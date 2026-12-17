@@ -236,7 +236,8 @@ pub(crate) fn server_reset_xfer() {
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
 pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let Some(sv) = net::global().server else { return };
-    let file = es_direct::lobby_file();
+    // (the lobby's file is still kept as a number in the screens' slots)
+    let file = ee_base::fs::FileHandle::from_raw(es_direct::lobby_file());
     let header = es_direct::lobby_header();
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);

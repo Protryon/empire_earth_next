@@ -9,7 +9,6 @@ use ee_sim::tech::pricing::PreparedCost;
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::P;
-use ee_base::fs::ResultCode as _;
 use ee_sim::tech::node_media::cost_string;
 use ee_sim::units::upgrade_media::Request;
 
@@ -94,18 +93,16 @@ pub(crate) fn tree(tree: P) -> ee_sim::tech::nodes::TreeWalk<'static> {
 pub(crate) fn load_database(cell: &crate::sim_world::WorldCell, file: ee_base::fs::FileHandle) -> i32 {
     let tree = cell.update(std::panic::Location::caller(), |w| w.tech_mut().global_tree());
     let mut result = TK_OK;
-    crate::gamecpp::db_text::file_open_read(file);
-    let mut length: u32 = 0;
-    crate::gamecpp::db_text::file_length(file, &mut length);
-    let mut position: i32 = 0;
+    let _ = crate::gamecpp::db_text::file_open_read(file);
+    let length = file.length().unwrap_or(0);
     let mut count = 0;
     cell.update(std::panic::Location::caller(), |w| w.tech_mut().begin_database());
-    while result == TK_OK && file.position().store_in(&mut position) as i64 == TK_OK && (position as u32) < length {
+    while result == TK_OK && file.position().is_ok_and(|position| (position as u32) < length) {
         result = load::load_epoch(cell, tree, count, crate::gamecpp::persistent::Pf(file));
         count += 1;
     }
     cell.update(std::panic::Location::caller(), |w| w.tech_mut().finish_database(tree, count as i32));
-    crate::gamecpp::db_text::file_close(file);
+    let _ = crate::gamecpp::db_text::file_close(file);
     result as i32
 }
 

@@ -15,9 +15,6 @@ use std::sync::atomic::Ordering;
 
 use super::P;
 
-/// `kErrorAlreadyExists`.
-const GFX_ALREADY_EXISTS: i64 = 2;
-
 /// The graphics thread reads only the shared frame lock mode.
 fn lock_mode(g: P) -> i32 {
     signals(g).map_or(0, |state| state.lock_mode.load(Ordering::Acquire))
@@ -166,7 +163,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
         };
         super::spec_set_file(file.handle(), name.as_bytes());
         index += 1;
-        if super::cpp_file_create(file.handle()) != GFX_ALREADY_EXISTS {
+        if file.handle().create() != Err(ee_base::fs::Error::AlreadyExists) {
             break;
         }
     }

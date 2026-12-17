@@ -273,14 +273,14 @@ impl ContagionIo for GameContagion {
         let class = super::records::cal_links(calamity as P).mClass as P;
         super::records::kl_mut(class).mFunctor as P as u64
     }
-    fn calamity_dump(&mut self, calamity: u64, file: u64) {
-        super::calamity_objects::calamity_dump(calamity as P, FileHandle::from_raw(file as P));
+    fn calamity_dump(&mut self, calamity: u64, file: FileHandle) {
+        super::calamity_objects::calamity_dump(calamity as P, file);
     }
-    fn text(&mut self, file: u64, text: &str) {
-        super::write_dump_text(FileHandle::from_raw(file as P), text);
+    fn text(&mut self, file: FileHandle, text: &str) {
+        super::write_dump_text(file, text);
     }
-    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32 {
-        let f = Pf(FileHandle::from_raw(file as P));
+    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32 {
+        let f = Pf(file);
         (match number {
             ContagionNumber::ReadUlong(v) => f.read_ulong(v),
             ContagionNumber::ReadLong(v) => f.read_long(v),

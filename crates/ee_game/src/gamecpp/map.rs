@@ -10,7 +10,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_base::fs::ResultCode as _;
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
@@ -407,12 +406,10 @@ pub fn map_load_tile(
     let tile = map_tile_at(m, next as i64);
     fields(m).mNextTile = next.wrapping_add(1);
     if major == 0 && minor <= 0x2e {
-        let mut terrain: u32 = 0;
-        let mut model: u32 = 0;
+        // the terrain (0 when the read fails), then the model, read past
         let mut f = file;
-        ee_base::fs::FsFile::read_u32(&mut f).store_in(&mut terrain);
-        ee_base::fs::FsFile::read_u32(&mut f).store_in(&mut model);
-        let terrain = terrain as i32;
+        let terrain = ee_base::fs::FsFile::read_u32(&mut f).unwrap_or(0) as i32;
+        let _ = ee_base::fs::FsFile::read_u32(&mut f);
         let t_ptr = db_media::terrain_get(terrain);
         if t_ptr != 0 {
             let set = db_media::terrain_texture_set_id(t_ptr);

@@ -372,8 +372,8 @@ fn area_effects_part(ctx: &PwCtx<'_>, file: FileHandle, load: bool, which: World
 enum WorldBlock {
     Ghosts(Vec<EeUnitsWorldGhost>),
     Regions(Vec<u8>),
-    Timers { file: u64, load: bool },
-    Resources { file: u64, load: bool },
+    Timers { file: ee_base::fs::FileHandle, load: bool },
+    Resources { file: ee_base::fs::FileHandle, load: bool },
 }
 impl WorldBlock {
     fn transfer(self, ctx: &PwCtx<'_>) -> i32 {
@@ -425,9 +425,9 @@ fn rust_part(ctx: &PwCtx<'_>, mut file: FileHandle, load: bool, which: WorldPart
         }
         WorldPart::ExperimentTimers | WorldPart::ResourceState => {
             let block = if which == WorldPart::ExperimentTimers {
-                WorldBlock::Timers { file: file.raw() as u64, load }
+                WorldBlock::Timers { file, load }
             } else {
-                WorldBlock::Resources { file: file.raw() as u64, load }
+                WorldBlock::Resources { file, load }
             };
             let status = block.transfer(ctx);
             if load {
@@ -467,7 +467,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
         #[cfg(not(test))]
         WorldPart::Towns if load => {
-            let (r, pending) = ee_sim::units::town_save::load_file(file.0.raw(), town_areas);
+            let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if let Some(towns) = pending {
                 ctx.owner().update(std::panic::Location::caller(), |world| towns.install(world));
             }
@@ -477,7 +477,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         WorldPart::Towns => {
             let towns =
                 ctx.owner().inspect(std::panic::Location::caller(), ee_sim::units::town_save::TownArchive::capture);
-            towns.save_file(file.0.raw());
+            towns.save_file(file.0);
             0
         }
         _ => rust_part(ctx, file.0, load, which).or_else(|| area_effects_part(ctx, file.0, load, which)).unwrap_or(0),

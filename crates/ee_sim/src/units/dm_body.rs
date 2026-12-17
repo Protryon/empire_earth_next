@@ -6,8 +6,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::fs::ResultCode as _;
-
 /// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_WAYPOINT: i64 = 0x104;
@@ -120,26 +118,24 @@ fn load(
     use super::dop_records::{queue_loaded_image, NewImage, RecordUpdate};
     let (major, minor) = version;
     if major == 0 && minor < 0xbd {
-        let mut value = 0;
-        let mut coordinate = 0;
-        file.read_u32().store_in(&mut value);
+        // The legacy record's fields are read past and dropped, whatever each read returns.
+        let _ = file.read_u32();
         for _ in 0..3 {
-            file.read_i32().store_in(&mut coordinate);
+            let _ = file.read_i32();
         }
-        file.read_u32().store_in(&mut value);
+        let _ = file.read_u32();
         if minor <= 0x64 {
-            file.read_u8().store_in(&mut 0);
+            let _ = file.read_u8();
         }
         if minor >= 0x27 {
-            file.read_u32().store_in(&mut value);
-            file.read_u32().store_in(&mut value);
+            let _ = file.read_u32();
+            let _ = file.read_u32();
         }
         return None;
     }
-    let mut flag = 0;
-    if file.read_u8().store_in(&mut flag) != 0 {
+    let Ok(flag) = file.read_u8() else {
         return None;
-    }
+    };
     let image = NewImage::Saved(flag != 0).apply(world, 0).id;
     super::dop_file::load(world, image, file, version);
     queue_loaded_image(world, image, tile)
