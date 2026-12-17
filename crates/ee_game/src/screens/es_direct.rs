@@ -468,12 +468,12 @@ pub fn intro_set_flag(which: u32, value: bool) {
 }
 
 /// `ee_screens_sci_get_map(Get(), spec)`.
-pub fn intro_get_map(spec: usize) {
+pub fn intro_get_map(spec: FileHandle) {
     sci::ee_screens_sci_get_map(sci::ee_screens_sci_get(), spec);
 }
 
 /// `ee_screens_sci_get_sound(Get(), spec)`.
-pub fn intro_get_sound(spec: usize) {
+pub fn intro_get_sound(spec: FileHandle) {
     sci::ee_screens_sci_get_sound(sci::ee_screens_sci_get(), spec);
 }
 
@@ -548,10 +548,10 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
 pub fn lobby_file_clear() {
-    slots::LOBBY_FILE.set(0)
+    slots::LOBBY_FILE.set(FileHandle::NULL)
 }
 
-pub fn lobby_file() -> usize {
+pub fn lobby_file() -> FileHandle {
     slots::LOBBY_FILE.get()
 }
 
@@ -566,7 +566,7 @@ pub fn gv_has_header() -> bool {
 
 /// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) && EEScratch<FSFileSpec*>(kScratchLobbyFile)`.
 pub fn lobby_has_file() -> bool {
-    lobby_header() != 0 && lobby_file() != 0
+    lobby_header() != 0 && !lobby_file().is_null()
 }
 
 pub fn lobby_copy() -> usize {
@@ -578,11 +578,11 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn cem_spec_clear() {
-    slots::CAMPAIGN_EDITOR_SPEC.set(0)
+    slots::CAMPAIGN_EDITOR_SPEC.set(FileHandle::NULL)
 }
 
 pub fn cem_file_clear() {
-    slots::CAMPAIGN_EDITOR_FILE.set(0)
+    slots::CAMPAIGN_EDITOR_FILE.set(FileHandle::NULL)
 }
 
 pub fn protocol_clear() {
@@ -590,10 +590,10 @@ pub fn protocol_clear() {
 }
 
 pub fn ll_check_clear() {
-    slots::LL_CHECK.set(0)
+    slots::LL_CHECK.set(FileHandle::NULL)
 }
 
-pub fn ll_check_file() -> usize {
+pub fn ll_check_file() -> FileHandle {
     slots::LL_CHECK.get()
 }
 
@@ -1537,9 +1537,8 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 }
 
 /// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
-pub fn tt_spec_installed_directory(spec: usize) {
-    FileHandle::from_raw(spec as usize)
-        .with(|f| wstr::narrow::copy_to(settings_member(gobj::SET_INSTALLED_DIRECTORY), &mut f.spec_mut().directory));
+pub fn tt_spec_installed_directory(spec: FileHandle) {
+    spec.with(|f| wstr::narrow::copy_to(settings_member(gobj::SET_INSTALLED_DIRECTORY), &mut f.spec_mut().directory));
 }
 
 /// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
@@ -1598,30 +1597,22 @@ pub fn server_refuse_boot(server: usize, player: &super::lobby_form::LobbyPlayer
 }
 
 /// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
-pub fn validate_save_game(spec: usize) -> bool {
+pub fn validate_save_game(spec: FileHandle) -> bool {
     let message = str_direct::scratch_handle(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(
-        ee_base::fs::FileHandle::from_raw(spec),
-        message as *mut c_void,
-    )
+    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec, message as *mut c_void)
 }
 
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
-pub fn world_dump_media(spec: usize, leaks: bool) {
+pub fn world_dump_media(spec: FileHandle, leaks: bool) {
     let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(
-        crate::sim_world::cell(),
-        world,
-        ee_base::fs::FileHandle::from_raw(spec),
-        leaks,
-    );
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec, leaks);
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
 
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
-fn name_from_file(target: gobj::LoadName, spec: usize) {
-    let name = FileHandle::from_raw(spec as usize).with(|f| {
+fn name_from_file(target: gobj::LoadName, spec: FileHandle) {
+    let name = spec.with(|f| {
         let name = &f.spec().file;
         name.is_allocated().then(|| name.indexed_substring(0, name.length().wrapping_sub(5)))
     });
@@ -1631,37 +1622,37 @@ fn name_from_file(target: gobj::LoadName, spec: usize) {
 }
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
-pub fn load_saved_game_name_from_spec(spec: usize) {
+pub fn load_saved_game_name_from_spec(spec: FileHandle) {
     name_from_file(gobj::LoadName::SavedGame, spec)
 }
 
 /// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
-pub fn load_scenario_name_from_spec(spec: usize) {
+pub fn load_scenario_name_from_spec(spec: FileHandle) {
     name_from_file(gobj::LoadName::Scenario, spec)
 }
 
 /// The same of the scenario intro's file (`EEScratch<FSFileSpec>(kScratchScenario)`).
 pub fn load_scenario_name_from_intro() {
-    load_scenario_name_from_spec(
-        crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw(),
-    )
+    load_scenario_name_from_spec(crate::screens::fs_direct::spec_slot(
+        crate::screens::scratch::SpecSlot::kScratchScenario,
+    ))
 }
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
-pub fn lobby_options_map_type_from_spec(spec: usize) {
-    set_lobby_text(gobj::OPT_MAP_TYPE, &FileHandle::from_raw(spec as usize).file_name());
+pub fn lobby_options_map_type_from_spec(spec: FileHandle) {
+    set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name());
 }
 
 /// The same of the scenario intro's file.
 pub fn options_map_type_from_intro() {
-    lobby_options_map_type_from_spec(
-        crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw(),
-    )
+    lobby_options_map_type_from_spec(crate::screens::fs_direct::spec_slot(
+        crate::screens::scratch::SpecSlot::kScratchScenario,
+    ))
 }
 
 /// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
 pub fn rc_si_get_scenario() -> u32 {
-    let spec = crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw();
+    let spec = crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario);
     sci::ee_screens_sci_get_scenario(sci::ee_screens_sci_get(), spec) as u32
 }
 

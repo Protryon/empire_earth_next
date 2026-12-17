@@ -165,14 +165,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             c.select_default_scenario(Text::of(&name));
             0
         }
-        EE_SCREENS_UG_OP_LOAD_HEADER => {
-            let header = c.header_new();
-            c.header_set_major(header);
-            c.header_set_minor(header);
-            let ok = c.header_load_file(header, a as usize) == 0;
-            c.header_delete(header);
-            ok as i64
-        }
         EE_SCREENS_UG_OP_NEW_SERVER => {
             c.delete_communications();
             c.new_local_server();
@@ -186,11 +178,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             c.server_set_game_state(2);
             c.server_set_humans(1);
             c.server_set_multiplayer(false);
-            0
-        }
-        EE_SCREENS_UG_OP_LOAD_OPTIONS => {
-            c.options_set_load_type(b as i32);
-            c.options_map_type_from_file(a as usize);
             0
         }
         EE_SCREENS_UG_OP_INVALID_SAVE => {

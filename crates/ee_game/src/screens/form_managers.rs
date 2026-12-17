@@ -173,7 +173,7 @@ pub(crate) fn gt_intro_history(out: crate::screens::game_cpp::EeScreensShimOut) 
 
 /// `EEUISCIFormManager::Get()->SetFile(spec)`: the scenario file it owns replaced (the old one deleted).
 #[cfg(not(test))]
-pub(crate) fn intro_set_file(spec: usize) {
+pub(crate) fn intro_set_file(spec: ee_base::fs::FileHandle) {
     let m = intro();
     sci_delete_file(m);
     with_sci_fields(m, |f| f.mFile = spec);
@@ -201,27 +201,25 @@ fn open_into(
     m: usize,
     name: crate::screens::game_cpp::EeScreensShimText,
     directory: &[u8],
-    slot: fn(&mut EeScreensSciFormFields) -> &mut usize,
-) -> i64 {
-    use crate::screens::game_cpp::{Cpp, EeScreensShimPtrOut, EeScreensShimText, Ffi};
-    let mut spec = with_sci_fields(m, |f| *slot(f));
-    let r = Ffi.open_save_game_file(name, EeScreensShimText::of(directory), EeScreensShimPtrOut(&mut spec));
-    with_sci_fields(m, |f| *slot(f) = spec);
-    r as i64
+    slot: fn(&mut EeScreensSciFormFields) -> &mut ee_base::fs::FileHandle,
+) -> ee_base::fs::Result<()> {
+    let file = crate::screens::ui15a_direct::find_save_game_file(name.bytes(), directory)?;
+    with_sci_fields(m, |f| *slot(f) = file);
+    Ok(())
 }
 /// `EEOpenSaveGameFile(name, "Scenarios\\", m->mMap)`.
 #[cfg(not(test))]
-pub(crate) fn sci_open_map(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
+pub(crate) fn sci_open_map(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> ee_base::fs::Result<()> {
     open_into(m, name, b"Scenarios\\", |f| &mut f.mMap)
 }
 /// `EEOpenSaveGameFile(name, "Scenarios\\", m->mFile)`.
 #[cfg(not(test))]
-pub(crate) fn sci_open_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
+pub(crate) fn sci_open_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> ee_base::fs::Result<()> {
     open_into(m, name, b"Scenarios\\", |f| &mut f.mFile)
 }
 /// `EEOpenSaveGameFile(name, "Sounds\\", m->mSound)`.
 #[cfg(not(test))]
-pub(crate) fn sci_open_sound(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
+pub(crate) fn sci_open_sound(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> ee_base::fs::Result<()> {
     open_into(m, name, b"Sounds\\", |f| &mut f.mSound)
 }
 

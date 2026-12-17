@@ -3,6 +3,7 @@
 
 use crate::gamecpp::camera_io::CameraIoHost;
 use core::ffi::c_void;
+use ee_base::fs::FileHandle;
 use ee_sim::world::game_hooks::SharedWorld;
 
 use crate::screens::game_actions::{EeScreensGaFields, EeScreensGaValue, Ga, GaEditorCall, GaHost};
@@ -10,7 +11,6 @@ use crate::screens::game_actions_host::{ee_screens_gah_run, GaCpp};
 
 mod sys {
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
-    pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file;
     pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
     pub(crate) use crate::gamecpp::session_objs::{boot, reconnect_wait_timed_out};
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
@@ -43,6 +43,38 @@ impl GaCpp for ScreenWorld<'_> {
             return v;
         }
         sys::ee_screenscpp_ga(self.owner, key, r, p, i, f)
+    }
+    fn file(&mut self, key: u32, r: &mut EeScreensGaFields, file: FileHandle, other: FileHandle) -> i64 {
+        use crate::screens::game_actions_host::*;
+        match key {
+            EE_SCREENS_GAH_E_DELETE_SPEC => crate::gamecpp::file_spec_delete(file),
+            EE_SCREENS_GAH_E_SPEC_VOLUME => crate::gamecpp::set_volume_startup(file),
+            EE_SCREENS_GAH_E_SPEC_DIRECTORY => {
+                crate::screens::fs_direct::set_directory_startup(file, b"data\\Scenarios\\")
+            }
+            EE_SCREENS_GAH_E_CREATE => {
+                let _ = file.create();
+            }
+            EE_SCREENS_GAH_E_LOAD => {
+                return i64::from(
+                    crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file(file, true, true, true) != 0,
+                )
+            }
+            EE_SCREENS_GAH_E_OPEN => return i64::from(file.open(2).is_ok()),
+            EE_SCREENS_GAH_E_CLOSE => {
+                let _ = file.close();
+            }
+            _ => return crate::gamecpp::game_actions_cpp_host::ga_file(key, r, file, other),
+        }
+        0
+    }
+    fn new_file(&mut self, key: u32) -> FileHandle {
+        use crate::screens::game_actions_host::{EE_SCREENS_GAH_E_NEW_MEMORY, EE_SCREENS_GAH_E_NEW_SPEC};
+        match key {
+            EE_SCREENS_GAH_E_NEW_SPEC => crate::gamecpp::file_spec_new(),
+            EE_SCREENS_GAH_E_NEW_MEMORY => crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle(),
+            _ => FileHandle::NULL,
+        }
     }
 }
 
@@ -388,20 +420,6 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             crate::gamecpp::msg_direct::ui_show_load_save_error();
             0
         }
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => {
-            ee_base::fs::FileHandle::from_raw(p).free();
-            0
-        }
-        _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
-        _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::FxFileSpecDelete, p, &[]),
-        _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => {
-            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle().raw() as i64
-        }
-        _ if key == EE_SCREENS_GAH_E_SPEC_VOLUME => h(O::FileSpecSetVolumeStartup, p, &[]),
-        _ if key == EE_SCREENS_GAH_E_CREATE => {
-            h(O::FileSpecCreate, p, &[]);
-            0
-        }
         _ if key == EE_SCREENS_GAH_E_MASTER => {
             f[0] = crate::gamecpp::persist_save::volume(false);
             0
@@ -482,6 +500,7 @@ impl GaHost for ScreenWorld<'_> {
                 sew::ee_screens_sew_run(&action, self.owner.expect("editor action world"))
             }
             GaEditorCall::WholeFree(action) => sew::ee_screens_sew_free(&action),
+            GaEditorCall::DeleteFile(file) => file.free(),
             GaEditorCall::UndoRedo(undo) => {
                 use crate::screens::actions_ffi as actions;
                 return (if undo {
@@ -689,22 +708,6 @@ fn direct_case(
         }
         EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {
             sys::reconnect_wait_timed_out(get!(gCommunications) as usize);
-            0
-        }
-        EE_SCREENS_GAH_E_SPEC_DIRECTORY => {
-            crate::screens::fs_direct::set_directory_startup(
-                ee_base::fs::FileHandle::from_raw(p as usize),
-                b"data\\Scenarios\\",
-            );
-            0
-        }
-        EE_SCREENS_GAH_E_LOAD => {
-            (sys::ee_gamecpp_ps_load_saved_game_file(ee_base::fs::FileHandle::from_raw(p as usize), true, true, true)
-                != 0) as i64
-        }
-        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == Ok(())) as i64,
-        EE_SCREENS_GAH_E_CLOSE => {
-            let _ = ee_base::fs::FileHandle::from_raw(p as usize).close();
             0
         }
         _ => match (op, field) {

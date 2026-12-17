@@ -1182,7 +1182,7 @@ fn load_civ_table(cell: &crate::sim_world::WorldCell, file: FileHandle, table: C
     #[cfg(not(test))]
     {
         let Some((source, bytes)) =
-            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file.raw(), table)
+            crate::screens::civ_manager_obj::read_database(&mut crate::screens::game_cpp::Ffi, file, table)
         else {
             return 1;
         };

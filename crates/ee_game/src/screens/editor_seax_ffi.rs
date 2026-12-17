@@ -185,12 +185,32 @@ impl SeaxHost for Seax<'_> {
         crate::screens::editor_form_ffi::editor_snapshot().elevation.tool
     }
 
-    fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize {
-        ee_base::fs::FileHandle::from_raw(spec as usize).with(|f| f.as_file_mut().read(buf)).unwrap_or_default()
+    fn new_spec(&mut self) -> ee_base::fs::FileHandle {
+        crate::screens::fs_direct::spec_new()
     }
 
-    fn set_file(&mut self, spec: usize, file: &[u8]) {
+    fn spec_directory(&mut self, spec: ee_base::fs::FileHandle) {
+        crate::screens::fs_direct::set_directory_startup(spec, b"data\\Scenarios\\Elevation Maps\\");
+    }
+
+    fn set_file(&mut self, spec: ee_base::fs::FileHandle, file: &[u8]) {
         crate::screens::fs_direct::spec_set_file(spec, crate::screens::game_cpp::EeScreensShimText::of(file));
+    }
+
+    fn open_spec(&mut self, spec: ee_base::fs::FileHandle) -> ee_base::fs::Result<()> {
+        crate::screens::fs_direct::spec_open_read(spec)
+    }
+
+    fn read_file(&mut self, spec: ee_base::fs::FileHandle, buf: &mut [u8]) -> usize {
+        spec.with(|f| f.as_file_mut().read(buf)).unwrap_or_default()
+    }
+
+    fn close_spec(&mut self, spec: ee_base::fs::FileHandle) {
+        crate::screens::fs_direct::spec_close(spec);
+    }
+
+    fn delete_spec(&mut self, spec: ee_base::fs::FileHandle) {
+        crate::screens::fs_direct::spec_delete(spec);
     }
 
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
