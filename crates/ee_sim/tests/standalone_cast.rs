@@ -10,7 +10,10 @@ use ee_sim::world::view::{PublishedWorld, WorldRecords};
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
+const EARTHQUAKE: i32 = 3;
+const HURRICANE: i32 = 4;
 const PLAGUE: i32 = 7;
+const VOLCANO: i32 = 9;
 const FIRE: i32 = 10;
 const MORALE: i32 = 13;
 const TIME_WARP: i32 = 14;
@@ -19,6 +22,7 @@ const CONSCRIPTION: i32 = 20;
 const LOGIC_BOMB: i32 = 21;
 const DROP_OBJECT: i32 = 22;
 const CLOAKING: i32 = 23;
+const METEOR_STORM: i32 = 24;
 const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
 const TARGET: u32 = 0x0100_0002;
@@ -115,6 +119,42 @@ impl Session {
                 victim.complex.mPreviousPart = Some(caster);
             }
         }
+        if matches!(kind, EARTHQUAKE | HURRICANE | VOLCANO | METEOR_STORM) {
+            let mut map = Self::sight_map();
+            map.terrain.create_flat_mesh(12, 12);
+            header.rts.mMap = world.install_map(map) as *mut _;
+            spell.mUnitClassIndex = 99; // No disaster unit class in this small roster.
+            spell.mLifeTime = 10.;
+            spell.mTickTime = 5000;
+            spell.mRadius = 2.;
+            match kind {
+                EARTHQUAKE => {
+                    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+                    let mut data = SimulationData::default();
+                    data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 1., ..Default::default() });
+                    world.install_data(std::sync::Arc::new(data));
+                    let source = &mut world.units_mut().get_mut(caster).unwrap().physical_model.location;
+                    source.m[0][3] = 3.5;
+                    source.m[1][3] = 3.5;
+                    spell.mSourceSpeed = 5.;
+                    spell.mSpeed = 2.;
+                    spell.mDuration = 1.;
+                    spell.mShakeInterval = 10.;
+                    spell.mCrackCount = 2;
+                }
+                HURRICANE => {
+                    spell.mStartSize = 2.;
+                    spell.mStormDelay = 5;
+                }
+                VOLCANO => spell.mVolcanoDelay = 10,
+                METEOR_STORM => {
+                    spell.mLifeTime = 300.;
+                    spell.mMinimumInterval = 50.;
+                    spell.mMaximumInterval = 50.;
+                }
+                _ => unreachable!(),
+            }
+        }
         if kind == LINE_OF_SIGHT {
             spell.mLifeTime = 10.;
             spell.mSightBonus = 3.;
@@ -148,7 +188,7 @@ impl Session {
             spell.mDamageShare = 0.5;
             spell.mPlacementRange = 0;
         }
-        if matches!(kind, DROP_OBJECT | TELEPORT | FIRE) {
+        if matches!(kind, DROP_OBJECT | TELEPORT | FIRE | HURRICANE | VOLCANO | EARTHQUAKE) {
             let graphic_kind = if kind == FIRE { 0x3e } else { 0x30 };
             let effects = &world.shared.graphic_effects;
             effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
@@ -1139,4 +1179,105 @@ fn contagion_drops_a_dead_victim_before_the_cast_is_retired() {
         session.store.shared().environment.calamities.destroy_orders(&session.store);
         session.check_contagion(kind, None, false);
     }
+}
+
+impl Session {
+    fn disaster(kind: i32) -> Self {
+        let session = Self::with_class(0, true, kind);
+        session.store.shared().random.set_seed(123);
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let admission = session.store.update(|world| order.issue(world));
+        assert!(admission.finish(&session.store));
+        session.check_disaster(kind, true, 0);
+        session
+    }
+
+    fn check_disaster(&self, kind: i32, active: bool, draws: usize) {
+        let mut expected = ee_base::random::URandom::new(123);
+        for _ in 0..draws {
+            expected.generate();
+        }
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(kind), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
+            assert_eq!(world.shared.random.seed(), expected.seed);
+        });
+    }
+}
+
+#[test]
+fn earthquake_waits_for_the_wave_then_draws_two_offsets_per_crack_once() {
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+    let session = Session::disaster(EARTHQUAKE);
+    // The epicenter is five tiles away, with source speed five tiles per second.
+    session.advance_casts(500.);
+    session.check_disaster(EARTHQUAKE, true, 0);
+    session.advance_casts(500.);
+    session.check_disaster(EARTHQUAKE, true, 4);
+    session.advance_casts(1000.);
+    session.check_disaster(EARTHQUAKE, true, 4);
+    session.advance_casts(1.);
+    session.check_disaster(EARTHQUAKE, false, 4);
+    let cracks = session.store.update(World::take_outputs).unwrap();
+    assert_eq!(cracks.len(), 2);
+    for event in cracks {
+        let Output::Effect { request: EffectRequest { place: EffectPlace::Between { from, to }, .. }, reserved: None } =
+            event
+        else {
+            panic!("expected a crack at the epicenter")
+        };
+        assert_eq!([from.x, from.y, from.z], [6.5, 7.5, 0.]);
+        assert!((1.5..2.5).contains(&from.distance_to(to)));
+    }
+}
+
+#[test]
+fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+    let session = Session::disaster(HURRICANE);
+    let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
+    let place =
+        EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.), goal_index: 0 };
+    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+    assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
+    session.advance_casts(5.);
+    session.check_disaster(HURRICANE, true, 0);
+    session.advance_casts(5.);
+    session.check_disaster(HURRICANE, false, 0);
+}
+
+#[test]
+fn volcano_launch_offsets_the_footprint_and_survives_exact_lifetime() {
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+    let session = Session::disaster(VOLCANO);
+    let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint::new(6., 6., 0.) };
+    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+    assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
+    session.advance_casts(10.);
+    session.check_disaster(VOLCANO, true, 0);
+    assert!(session.store.update(World::take_outputs).is_none());
+    session.advance_casts(1.);
+    session.check_disaster(VOLCANO, false, 0);
+}
+
+#[test]
+fn meteor_storm_keeps_separate_launch_and_sound_deadlines_without_a_renderer() {
+    let session = Session::disaster(METEOR_STORM);
+    session.advance_casts(100.);
+    session.check_disaster(METEOR_STORM, true, 0);
+    // The first launch draws two coordinates, the next interval, and a sound delay.
+    session.advance_casts(1.);
+    session.check_disaster(METEOR_STORM, true, 4);
+    session.advance_casts(49.);
+    session.check_disaster(METEOR_STORM, true, 4);
+    // One launch even when two are due. Sound is still on cooldown.
+    session.advance_casts(60.);
+    session.check_disaster(METEOR_STORM, true, 7);
+    session.advance_casts(90.);
+    session.check_disaster(METEOR_STORM, false, 7);
 }
