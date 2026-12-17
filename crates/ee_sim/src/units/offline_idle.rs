@@ -2,7 +2,7 @@
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
 use super::{ambient::Ambient, flight::Flight, orders::Orders, worker::Worker};
-use crate::ids::ActionHandle;
+use crate::ids::{ActionHandle, SavedUnitId};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 
@@ -16,6 +16,7 @@ pub(super) struct Idle {
     pub(super) flight: Option<Flight>,
     pub(super) worker: Option<Box<Worker>>,
     pub(super) ambient: Option<Ambient>,
+    pub(super) last_attacker: Option<SavedUnitId>,
     last_hp: i32,
     power: i32,
     regeneration: i32,
@@ -45,7 +46,11 @@ pub(super) struct Idle {
 }
 
 impl Idle {
-    pub(super) fn capture(world: &crate::World, unit: &crate::world::Unit) -> std::result::Result<Self, &'static str> {
+    pub(super) fn capture(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        last_attacker: Option<SavedUnitId>,
+    ) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
         let idle = Self {
@@ -55,6 +60,7 @@ impl Idle {
             paused: worker.is_none() && cx.mIsAnimationPaused,
             ai_state: if worker.is_none() { cx.mAIState } else { 0 },
             worker,
+            last_attacker,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
             regeneration: cx.mRegenerationTimer,
@@ -83,6 +89,7 @@ impl Idle {
         // Validate the two aliases against their owned queues once all owners are known.
         let mut restored = idle.fields(cx.mCommand);
         // Each counted attacker must match a retained target in the complete goal archive.
+        restored.mLastAttacker = cx.mLastAttacker;
         restored.mNumAttackers = cx.mNumAttackers;
         // Counted construction goals restore this field once per participating worker.
         restored.mNumBuilders = cx.mNumBuilders;
@@ -192,13 +199,17 @@ impl Idle {
                     | u8::from(self.shift) << 1
                     | u8::from(self.jobs.is_some()) << 2
                     | u8::from(self.ai_state != 0) << 3
-                    | u8::from(self.paused) << 4,
+                    | u8::from(self.paused) << 4
+                    | u8::from(self.last_attacker.is_some()) << 5,
             )?;
             if let Some(jobs) = &self.jobs {
                 jobs.write(file)?;
             }
             if self.ai_state != 0 {
                 file.write_i32(self.ai_state)?;
+            }
+            if let Some(id) = self.last_attacker {
+                file.write_u32(id.raw())?;
             }
         }
         Ok(())
@@ -211,6 +222,7 @@ impl Idle {
             || self.jobs.is_some()
             || self.ai_state != 0
             || self.paused
+            || self.last_attacker.is_some()
     }
     pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
         let has_roll = kind & super::WITH_ROLL != 0;
@@ -232,6 +244,7 @@ impl Idle {
             return Err(Error::Failed);
         }
         let mut state = Self {
+            last_attacker: None,
             jobs: None,
             ai_state: 0,
             paused: false,
@@ -284,7 +297,10 @@ impl Idle {
                 }
             }
             state.paused = bits & 16 != 0;
-            if bits > 31 || (state.paused && state.worker.is_some()) || !state.has_extension() {
+            if bits & 32 != 0 {
+                state.last_attacker = Some(SavedUnitId::new(file.read_u32()?));
+            }
+            if bits > 63 || (state.paused && state.worker.is_some()) || !state.has_extension() {
                 return Err(Error::Failed);
             }
         }

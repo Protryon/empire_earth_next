@@ -672,6 +672,7 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             let target = world.units().get_by_saved(guard).unwrap();
             assert_eq!(worker.unit.mHitPoints, 50);
             assert_eq!(target.unit.mHitPoints, 46);
+            assert_eq!(target.complex.mLastAttacker, world.units().id_by_saved(WORKER));
             let enemy = world.player(opponent()).unwrap();
             assert_eq!(enemy.fields.mDamageFrom[1], 4);
             let cp = enemy.computer().unwrap();
