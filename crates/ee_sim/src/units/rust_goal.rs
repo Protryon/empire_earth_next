@@ -1891,8 +1891,8 @@ impl BuildHost for OpHost<'_> {
         use super::goal_obj::GoalMutation;
         super::build::NextWork(goal).commit_for(self.owner)
     }
-    fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64 {
-        crate::units::goal_calls::gather_in(self.owner, arg, resource, storage)
+    fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64) {
+        goals::WorkerOrder::Gather { worker, resource, storage }.assign(self.owner);
     }
     fn set_goal(&mut self, unit: u64, goal: u64, queue: i32, flag: i32) {
         if let Ok(index) = usize::try_from(flag) {
@@ -2139,26 +2139,11 @@ impl GatherHost for OpHost<'_> {
         crate::units::world::build_farms(self, unit, goal);
     }
     fn hunt(&mut self, unit: u64, (goal, resource): (u64, u64)) -> bool {
-        use super::goals::{unit_set_goal_in, QueueEntry};
-        const HUNT_ACTION: i32 = 0x7e0;
-        // Arriving, testing the animal and copying the goal flag do not
-        // invoke callbacks. Attack construction may re-enter the same goal.
-        let Some(arg) = super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let world = step.world;
-            UnitEdit::PhysicsAction(0).apply_in(world, unit);
-            let arg = goal_obj::goal_base_in(world, goal).is_some_and(|base| base.b1c);
-            let target = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-            (target.hit_points() > 0
-                && super::rec::unit_and_class_in(world, unit)
-                    .and_then(|(_, class)| class)
-                    .is_some_and(|class| super::script::class_action(world, class, HUNT_ACTION) != 0))
-            .then_some(arg)
-        }) else {
+        let order = goals::WorkerOrder::Hunt { worker: unit, goal, resource };
+        if !order.assign(self.owner) {
             return false;
-        };
-        let goal = super::goal_calls::attack_in(self.owner, arg, unit, resource, false);
-        unit_set_goal_in(self.owner, unit, QueueEntry { index: 0, goal }, true);
-        self.start_action(unit, i64::from(HUNT_ACTION));
+        }
+        self.start_action(unit, i64::from(goals::WorkerOrder::HUNT_ACTION));
         true
     }
     fn set_gathered(&mut self, unit: u64, resource: u64) {
@@ -2544,8 +2529,8 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
             0
         }
     }
-    fn mine_goal(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> Option<u64> {
-        super::step::UnitStep::for_owner(self.owner, resource, |step| search.try_resource(step))
+    fn assign_mine(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> bool {
+        goals::WorkerOrder::Mine { search, resource }.assign(self.owner)
     }
     fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));

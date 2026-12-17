@@ -794,6 +794,59 @@ impl QueuePass {
     }
 }
 
+/// Choose and install a worker's order in one edit. Hunting keeps the
+/// previous gather goal, while mining and farming replace the front goal.
+/// Only queue callbacks (including old goal destruction) suspend the edit.
+pub(super) enum WorkerOrder<'a> {
+    Hunt { worker: u64, goal: u64, resource: u64 },
+    Mine { search: &'a mut super::gather_world::MineSearch, resource: u64 },
+    Gather { worker: u64, resource: u64, storage: u64 },
+}
+
+impl goal_obj::GoalMutation for WorkerOrder<'_> {
+    type Pending = Option<(u64, QueuePass, Option<Callback>)>;
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::goal_obj::GoalSeed;
+        let (worker, goal, keep) = match self {
+            Self::Hunt { worker, goal, resource } => {
+                super::uc_body::UnitEdit::PhysicsAction(0).apply_in(world, worker);
+                let arg = goal_obj::goal_b1c_in(world, goal);
+                let target = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
+                if target.hit_points() <= 0
+                    || super::rec::unit_and_class_in(world, worker)
+                        .and_then(|(_, class)| class)
+                        .is_none_or(|class| super::script::class_action(world, class, Self::HUNT_ACTION) == 0)
+                {
+                    return None;
+                }
+                let attack = GoalSeed::Attack { attacker: worker, target: resource, convert: false };
+                (worker, attack.insert_in(world, arg)?, true)
+            }
+            Self::Mine { search, resource } => {
+                let goal = search.try_resource(super::step::UnitStep::for_tick(world, resource))?;
+                (search.worker, goal, false)
+            }
+            Self::Gather { worker, resource, storage } => {
+                (worker, GoalSeed::Gather { resource, storage }.insert_in(world, false)?, false)
+            }
+        };
+        let mut pass = QueuePass::new(0, Phase::Set { goal, keep });
+        let pending = pass.advance(world, worker);
+        Some((worker, pass, pending))
+    }
+}
+
+impl WorkerOrder<'_> {
+    pub(super) const HUNT_ACTION: i32 = 0x7e0;
+    pub(super) fn assign(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        use super::goal_obj::GoalMutation;
+        let Some((worker, pass, pending)) = self.commit_for(owner) else { return false };
+        pass.resume(owner, worker, pending);
+        true
+    }
+}
+
 /// Resolve an order once, in the edit that begins replacing the queue.
 /// A destructor can rebind the ID, but the remaining steps still belong to
 /// the original handle.
