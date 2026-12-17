@@ -243,12 +243,7 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
             continue;
         };
         host.group_keep_ground_attackers(group);
-        let draw = host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            continue;
-        }
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        let unit = ids[index as usize];
+        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick) else { continue };
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
         host.group_order(group, GroupGoal::Create(spec), false, EE_ACTION_ATTACK_LOCATION, GroupStart::Replace);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0);
@@ -474,12 +469,7 @@ pub fn attack_unit(
     for slot in 1..6 {
         let Some(group) = host.form_group(player, selection, Formation::Attack { slot, queued }) else { continue };
         host.group_spread_around_unit(group, target_id, target.tile_x, target.tile_y);
-        let draw = host.group_ids(group, &mut ids);
-        if ids.is_empty() {
-            continue;
-        }
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        let unit = ids[index as usize];
+        let Some(unit) = host.read_group(group, &mut ids, super::host::GroupRead::Pick) else { continue };
         host.group_order(
             group,
             GroupGoal::Attack { selection, target: target_id, convert },
