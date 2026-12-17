@@ -1273,7 +1273,23 @@ fn installed_gather_orders_require_explored_registered_resources() {
         let (neutral, resource) = store.update(|world| {
             world.player_by_handle_mut(player).unwrap().rts.mSeesAll = visible;
             world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
-            let resource = if registered { resource_on_map(world) } else { install_resource(world) };
+            let resource = if registered {
+                let resource = resource_on_map(world);
+                // AddUnit accounts for the owner's citizen technologies,
+                // including when the new unit belongs to Gaia.
+                let tree = world.tech_mut().new_tree();
+                let epoch = world.tech_mut().prepare_epoch(tree, 0);
+                let node = world.tech_mut().prepare_node(epoch);
+                let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
+                fields.mID = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+                fields.mUnitClass = 17;
+                world.tech_mut().index_database_node(epoch, 0, node);
+                world.tech_mut().finish_database(tree, 1);
+                world.player_mut(PlayerId::new(0).unwrap()).unwrap().objects.mTechnologies = Some(tree);
+                resource
+            } else {
+                install_resource(world)
+            };
             if corner {
                 let rts = &mut world.units_mut().get_by_handle_mut(resource).unwrap().rts;
                 rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
