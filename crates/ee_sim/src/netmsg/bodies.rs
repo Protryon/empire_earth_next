@@ -1250,6 +1250,60 @@ pub use replant::AcceptedReplant;
 #[cfg(not(test))]
 pub(super) use replant::ReplantOrders;
 
+/// A unit command may need to read the next group slot or report a
+/// placement failure after a callback. Replay resumes in the same borrow
+/// as the next record, while live callers finish before leaving the command.
+#[cfg(not(test))]
+enum UnitPass {
+    Selection(membership::SelectionPass),
+    Unload(unload::UnloadPass),
+    Replant(replant::ReplantPass),
+}
+
+#[cfg(not(test))]
+enum UnitWork {
+    Selection(membership::SelectionStep),
+    Unload(unload::UnloadStep),
+    Replant(ReplantOrders, Option<crate::units::uc_create::FarmPlot>),
+}
+
+#[cfg(not(test))]
+impl UnitPass {
+    fn advance(self, world: &mut crate::World) -> Option<UnitWork> {
+        match self {
+            Self::Selection(pass) => pass.advance(world).map(UnitWork::Selection),
+            Self::Unload(pass) => pass.advance(world).map(UnitWork::Unload),
+            Self::Replant(pass) => pass.advance(world).map(|(orders, plot)| UnitWork::Replant(orders, plot)),
+        }
+    }
+
+    fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        loop {
+            // Looking up the next plot is read-only. Do not commit pending
+            // outputs until the replant itself or its final flush.
+            let work = match self {
+                Self::Replant(pass) => {
+                    owner.inspect(|world| pass.advance(world)).map(|(orders, plot)| UnitWork::Replant(orders, plot))
+                }
+                pass => owner.update(|world| pass.advance(world)),
+            };
+            let Some(next) = work.and_then(|work| work.deliver(owner)) else { return };
+            self = next;
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl UnitWork {
+    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<UnitPass> {
+        match self {
+            Self::Selection(step) => step.deliver(owner).map(UnitPass::Selection),
+            Self::Unload(step) => step.deliver(owner).map(UnitPass::Unload),
+            Self::Replant(orders, plot) => orders.plant(owner, plot).map(UnitPass::Replant),
+        }
+    }
+}
+
 /// These orders start under the same edit that resolves the player.
 /// Only payment, research, visibility callbacks and local notices escape.
 pub enum PlayerEdit<'r> {
