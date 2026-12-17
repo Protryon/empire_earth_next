@@ -48170,3 +48170,11 @@ when it answers one.
   generator.
 - A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
   only a strong count, so allow it at that one function and say why.
+
+## The TCP plug-in's transfer reset kept its slots (won-next, 2026-12-17)
+
+`reset_xfer` emptied `Server::connections`, the list `accept_for_xfer` indexes by client (`clients` keeps its entries).
+A saved game's launch resets the transfer and then accepts each joiner's transfer connection: the host panicked with
+"index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
+reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
+`accept_for_xfer` grows a short list to its client's index instead of panicking.
