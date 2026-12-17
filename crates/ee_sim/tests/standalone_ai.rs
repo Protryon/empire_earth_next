@@ -332,6 +332,7 @@ fn check_diplomacy(published: bool, ready: bool) {
             header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).cast();
         }
         world.set_player(receiver, p);
+        world.initialize_player_groups(receiver);
         handle
     });
     let cp = CpHandle::from(target);
