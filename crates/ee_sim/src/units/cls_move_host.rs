@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::math::types::Ge3DPoint;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_move::{self as mv, MoveHost};
@@ -122,6 +122,9 @@ impl MoveHost for ClsGame<'_> {
     }
     fn unit_tile(&mut self, obj: u64) -> Tile {
         rec::with_unit_in(self.owner, obj, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or([0, 0])
+    }
+    fn location(&mut self, unit: u64) -> GeTransformation {
+        self.queries.location(unit)
     }
     fn occupants(&mut self, at: Tile) -> Option<Vec<u64>> {
         use super::uu::PlacementRead;
