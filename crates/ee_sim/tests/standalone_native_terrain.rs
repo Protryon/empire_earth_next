@@ -4,6 +4,7 @@
 //! units and towns require a loaded game catalog and are outside this fixture.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
+    app::storm::StormSchedule,
     astar::{
         cm::EeAStarCmRecord,
         cm_file, pm,
@@ -49,6 +50,7 @@ fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>) {
 }
 
 fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
+    file.set_open(true);
     let width = file.read_i32().unwrap();
     let height = file.read_i32().unwrap();
     let players = file.read_u32().unwrap();
@@ -102,35 +104,46 @@ fn native_diamond_path_resumes_from_a_saved_match() {
     let mut target = World::new();
     TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
-    let from = (side / 4, side / 2);
-    let to = (3 * side / 4, side / 2);
-    let mut paths = Vec::new();
-    for world in [source, target] {
-        let store = WorldStore::new(world);
-        let request = pm::call(
-            &store,
-            pm::PathCall::RequestPath {
-                from,
-                to,
-                player: 1,
-                flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                kind: 1,
-                revs: 2000,
-                modifier: None,
-                unlimited: false,
-            },
-        )
-        .request();
-        for _ in 0..32 {
-            let mut tick = pm::PathUpdate::begin(&store).unwrap();
+    // Ask for a route across the diamond. A graph search normally stops
+    // after 15 expansions, before reaching this opposite coast.
+    let source = WorldStore::new(source);
+    let target = WorldStore::new(target);
+    for store in [&source, &target] {
+        store.shared().clock.set_standalone_rate(1, 1.);
+    }
+    source.update(|world| world.storms.install_manager(1));
+    let request = pm::call(
+        &source,
+        pm::PathCall::RequestPath {
+            from: (0, side / 2),
+            to: (side - 1, side / 2),
+            player: 1,
+            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+            kind: 1,
+            revs: 2000,
+            modifier: None,
+            unlimited: false,
+        },
+    )
+    .request();
+    assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
+    let schedule = StormSchedule::default();
+    let pending = schedule.checkpoint_with_requests(&source, 1, &[(9, request)]).unwrap();
+    let (restored, requests) =
+        StormSchedule::restore_checkpoint_with_requests(&target, 2, schedule.max_storms, &pending).unwrap();
+    assert_eq!(restored.checkpoint_with_requests(&target, 2, &[(9, requests[&9])]).unwrap(), pending);
+    for _ in 0..32 {
+        for store in [&source, &target] {
+            let mut tick = pm::PathUpdate::begin(store).unwrap();
             assert!(tick.run().is_none());
-            if let Some(path) = store.update(|world| take_completed(world, request)) {
-                assert!(path.len() > 1);
-                paths.push(path);
-                break;
-            }
+        }
+        let live = source.update(|w| take_completed(w, request));
+        let replayed = target.update(|w| take_completed(w, requests[&9]));
+        assert_eq!(live, replayed);
+        if let Some(path) = live {
+            assert!(path.len() > 1);
+            return;
         }
     }
-    assert_eq!(paths.len(), 2);
-    assert_eq!(paths[0], paths[1]);
+    panic!("native graph did not finish");
 }

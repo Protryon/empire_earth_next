@@ -38,6 +38,10 @@ impl External {
         Ok(route)
     }
 
+    pub fn pending(&self) -> bool {
+        self.active.is_some()
+    }
+
     pub fn validate(&self, world: &crate::World) -> Result<()> {
         let r = self.record.r;
         let map = world.map().ok_or(Error::Failed)?;
@@ -58,8 +62,9 @@ impl External {
                     continue;
                 }
                 let sub = world.areas().sub(handle).ok_or(Error::Failed)?;
-                // Gate ownership and passable links can change between passes.
-                if !(0..17).contains(&sub.kind) || sub.kind == 14 || !sub.lists.links.is_empty() {
+                // A gate can change owners between passes. Diagonal links
+                // depend only on checkpointed endpoint kinds and request flags.
+                if !(0..17).contains(&sub.kind) || sub.kind == 14 {
                     return Err(Error::Failed);
                 }
             }
