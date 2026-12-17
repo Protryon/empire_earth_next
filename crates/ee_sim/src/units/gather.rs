@@ -127,7 +127,7 @@ pub fn resource_type_in(world: &crate::World, goal: u64) -> u64 {
     world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.mResourceType as u64)
 }
 
-fn state_in(world: &crate::World, goal: u64) -> Gather {
+pub(super) fn state_in(world: &crate::World, goal: u64) -> Gather {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_in(world.goals(), goal).body {
         BodySnapshot::Gather(state) => state,
@@ -313,7 +313,7 @@ pub trait GatherHost: BuildHost {
     fn next_farm(&mut self, unit: u64, resource: u64);
     /// `FindStorage`'s search: the fire effect released; an AI that orders a settlement for the gatherer instead
     /// (`None`); else the storage found (0: none)
-    fn storage_search(&mut self, unit: u64) -> Option<u64>;
+    fn storage_search(&mut self, unit: u64, command: u32) -> Option<u64>;
     /// `FindGatherSpot`'s search: a waiting area by the resource
     fn gather_spot(&mut self, unit: u64, resource: u64) -> Option<[f32; 3]>;
     /// `BeginGathering`'s animation, effect, facing, work timer and stop
@@ -333,13 +333,8 @@ pub trait GatherHost: BuildHost {
     fn set_gathered(&mut self, unit: u64, resource: u64);
     /// `HasGatherRoom(unit, resource)`
     fn gather_room(&mut self, unit: u64, resource: u64, arrival: Option<Arrival>) -> bool;
-    /// the unit's last waypoint's location
-    fn last_waypoint(&mut self, unit: u64) -> [f32; 3];
-    /// `EEIsWithinReachOf(point, unit, resource)`; the storage's inner radius times sqrt 2 (2D) holds the point
-    fn resource_reach(&mut self, unit: u64, resource: u64, point: [f32; 3]) -> bool;
-    fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool;
-    /// the goal's `mIsActive`
-    fn set_active(&mut self, goal: u64, active: bool);
+    /// Resolve the last waypoint and destination together, then publish the active flag.
+    fn path_taken(&mut self, goal: u64, unit: u64);
     /// Resolve and install the link before its reference callback.
     fn restore_target(&mut self, goal: u64, target: SavedTarget) -> u64 {
         use super::goal_obj::GoalMutation;
@@ -647,9 +642,9 @@ impl Arrival {
 /// `Step`: the current command's handler.
 pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     match host.unit_command(unit) {
-        ACTION_FIND_NEW_STORAGE | ACTION_FIND_STORAGE => {
+        command @ (ACTION_FIND_NEW_STORAGE | ACTION_FIND_STORAGE) => {
             // FindStorage
-            if let Some(found) = host.storage_search(unit) {
+            if let Some(found) = host.storage_search(unit, command as u32) {
                 set_storage(goal, 0, host);
                 if found != 0 {
                     set_storage(goal, found, host);
@@ -724,25 +719,33 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     }
 }
 
-/// `PathTaken`: the goal active when the path's last waypoint reaches the waiting area, the resource or the storage.
-fn path_taken(goal: u64, unit: u64, host: &mut dyn GatherHost) {
-    let w = host.last_waypoint(unit);
-    let g = state(host, goal);
-    let active = if g.waiting {
-        let mut target = g.waiting_area;
-        if w[2] == 0.0 {
-            target[2] = 0.0;
-        }
-        let p = Ge3DPoint { x: w[0], y: w[1], z: w[2] };
-        p.distance_to_squared(Ge3DPoint { x: target[0], y: target[1], z: target[2] }) < 1.0
-    } else if g.gathering {
-        let r = g.resource.object();
-        r != 0 && host.resource_reach(unit, r, w)
-    } else {
-        let s = g.storage.object();
-        s != 0 && host.storage_reach(s, w)
-    };
-    host.set_active(goal, active);
+/// The resource reach check records a utility call and runs after the path and goal borrow ends.
+pub(super) enum PathEnd {
+    Active(bool),
+    Resource(u64),
+}
+
+impl Gather {
+    pub(super) fn path_end(self, w: [f32; 3], storage_reach: impl FnOnce(u64) -> bool) -> PathEnd {
+        let active = if self.waiting {
+            let mut target = self.waiting_area;
+            if w[2] == 0.0 {
+                target[2] = 0.0;
+            }
+            let p = Ge3DPoint { x: w[0], y: w[1], z: w[2] };
+            p.distance_to_squared(Ge3DPoint { x: target[0], y: target[1], z: target[2] }) < 1.0
+        } else if self.gathering {
+            let resource = self.resource.object();
+            if resource != 0 {
+                return PathEnd::Resource(resource);
+            }
+            false
+        } else {
+            let storage = self.storage.object();
+            storage != 0 && storage_reach(storage)
+        };
+        PathEnd::Active(active)
+    }
 }
 
 /// `EvaluateCondition`: the gather triggers; others the base goal's.
@@ -1140,7 +1143,7 @@ pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, h
         GoalAction::MaxPathAttempts => return 3,
         GoalAction::Suits => return i64::from(suits(a, host)),
         GoalAction::Step => step(goal, a, host),
-        GoalAction::PathTaken => path_taken(goal, a, host),
+        GoalAction::PathTaken => host.path_taken(goal, a),
         GoalAction::Save => return i64::from(save(goal, a as u32, b as u32, host)),
         GoalAction::Load => return i64::from(load(goal, host)),
         GoalAction::Repair => return i64::from(repair(goal, host)),
@@ -1319,7 +1322,7 @@ mod tests {
         fn next_farm(&mut self, u: u64, r: u64) {
             self.log.push(format!("next farm {u:x} {r:x}"));
         }
-        fn storage_search(&mut self, _u: u64) -> Option<u64> {
+        fn storage_search(&mut self, _u: u64, _command: u32) -> Option<u64> {
             match knob(self, "search") {
                 -1 => None,
                 s => Some(s as u64),
@@ -1360,17 +1363,12 @@ mod tests {
             Edit::Wait.apply(arrival.goal);
             false
         }
-        fn last_waypoint(&mut self, _u: u64) -> [f32; 3] {
-            [30.5, 40.5, 0.0]
-        }
-        fn resource_reach(&mut self, _u: u64, _r: u64, _p: [f32; 3]) -> bool {
-            true
-        }
-        fn storage_reach(&mut self, _s: u64, _p: [f32; 3]) -> bool {
-            false
-        }
-        fn set_active(&mut self, _g: u64, a: bool) {
-            self.log.push(format!("active {a}"));
+        fn path_taken(&mut self, goal: u64, _unit: u64) {
+            let active = match get(goal).path_end([30.5, 40.5, 0.0], |_| false) {
+                PathEnd::Active(flag) => flag,
+                PathEnd::Resource(_) => true,
+            };
+            self.log.push(format!("active {active}"));
         }
         fn restore_target(&mut self, goal: u64, target: SavedTarget) -> u64 {
             let (id, c) = target.request();
@@ -1537,6 +1535,26 @@ mod tests {
     }
 
     #[test]
+    fn path_end_checks_only_the_current_destination() {
+        let mut g = Gather {
+            waiting: true,
+            waiting_area: [1., 1., 5.],
+            gathering: true,
+            resource: Held::Object(R),
+            storage: Held::Object(B),
+            ..Gather::empty()
+        };
+        assert!(matches!(g.path_end([1., 1., 0.], |_| unreachable!()), PathEnd::Active(true)));
+        assert!(matches!(g.path_end([1., 1., 4.], |_| unreachable!()), PathEnd::Active(false)));
+        g.waiting = false;
+        assert!(matches!(g.path_end([1.; 3], |_| unreachable!()), PathEnd::Resource(R)));
+        g.resource = Held::None;
+        assert!(matches!(g.path_end([1.; 3], |_| unreachable!()), PathEnd::Active(false)));
+        g.gathering = false;
+        assert!(matches!(g.path_end([1.; 3], |storage| storage == B), PathEnd::Active(true)));
+    }
+
+    #[test]
     fn early_gather_reads_preserve_fields_and_exclude_callback_first_operations() {
         let mut w = gather_world();
         let g = goal(&mut w);
@@ -1695,15 +1713,15 @@ mod tests {
         change(g, |s| s.gathering = true);
         assert!(evaluate(g, W, TRIGGER_CANNOT_PATH_TO_TARGET, &mut w));
         assert!(evaluate(g, W, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w));
-        path_taken(g, W, &mut w);
+        w.path_taken(g, W);
         change(g, |s| {
             s.gathering = false;
             s.waiting = true;
             s.waiting_area = [30.5, 40.5, 2.0];
         });
-        path_taken(g, W, &mut w);
+        w.path_taken(g, W);
         change(g, |s| s.waiting = false);
-        path_taken(g, W, &mut w);
+        w.path_taken(g, W);
         assert_eq!(w.log, ["active true", "active true", "active false"]);
         // the storage taken over by another player: dropped
         replace_unit(g, B, S2, &mut w);
