@@ -157,6 +157,10 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 5;
     world.set_player(id, player);
+    let mut observer = Box::new(Player::new());
+    observer.rts.mPlayerID = 1;
+    observer.saved.mEnemies[5] = 1;
+    world.set_player(PlayerId::new(1).unwrap(), observer);
     let class = ClassId::new(2);
     let mut row = UnitClass::new();
     row.fields.mInfluence = 7;
@@ -183,7 +187,11 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     let snapshot = |w: &mut crate::World| {
         EeCpInfluence::ensure_installed(w).unwrap();
         let table = w.map().unwrap().standalone_influence.as_deref().unwrap();
-        (table.value(5, 0, 0), table.value(5, 1, 0))
+        let area = rect(0, 0, 1, 0);
+        assert_eq!(table.installed_enemy_sum(w, 5, area), 0);
+        let values = (table.value(5, 0, 0), table.value(5, 1, 0));
+        assert_eq!(table.installed_enemy_sum(w, 1, area), values.0 + values.1);
+        values
     };
     assert_eq!(snapshot(&mut world), (0, 0));
     world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(1);
