@@ -154,7 +154,7 @@ pub(crate) fn sound_object(id: u32) -> usize {
 
 /// `sound->LoadMedia()`.
 pub(crate) fn sound_load_media(sound: usize) {
-    preload_media::sound_load_media(sound);
+    let _ = preload_media::sound_load_media(sound);
 }
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
