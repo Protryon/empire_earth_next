@@ -1,5 +1,8 @@
 //! Standalone projectile section. All identities are unit save IDs, active
 //! graphic table indices and logical effect handles. Records are newest first.
+//! The saved definition already identifies square and circular icons. Their
+//! pending count lives on the complex unit, so they have no flight payload.
+//! Projectile-only checkpoints retain their original format.
 use super::*;
 use crate::ids::SavedUnitId;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
@@ -78,7 +81,7 @@ struct Restored {
     attachment: UnitId,
     target: Option<UnitId>,
     graphic: usize,
-    projectile: Projectile,
+    projectile: Option<Projectile>,
 }
 
 impl crate::World {
@@ -91,7 +94,7 @@ impl crate::World {
         if self.has_outputs()
             || store.count() != session.holders.len()
             || store.count() != store.list_len()
-            || store.count() != store.projectiles.len()
+            || store.count() != store.projectiles.len() + store.icons.len()
         {
             return Err(Error::Failed);
         }
@@ -104,8 +107,14 @@ impl crate::World {
         file.write_u32(u32::try_from(store.count()).map_err(|_| Error::Failed)?)?;
         let mut key = store.head();
         while key != 0 {
-            let &(handle, projectile) = store.projectiles.get(&key).ok_or(Error::Failed)?;
             let held = session.holders.get(&key).ok_or(Error::Failed)?;
+            let (handle, projectile) = match (store.projectiles.get(&key), store.icons.get(&key)) {
+                (Some((handle, flight)), None) => (*handle, Some(flight)),
+                (None, Some(icon)) if icon.attachment == Some(held.attachment) && held.target.is_none() => {
+                    (icon.handle, None)
+                }
+                _ => return Err(Error::Failed),
+            };
             if handle == 0 || handle > last || store.find(handle) != key || held.released_once {
                 return Err(Error::Failed);
             }
@@ -118,7 +127,11 @@ impl crate::World {
             }
             file.write_u32(ids.save(units, held.attachment)?)?;
             file.write_u32(held.target.map(|id| ids.save(units, id)).transpose()?.unwrap_or(NONE))?;
-            projectile.write_flight(&mut file, &definition.fields, definition.linked)?;
+            if let Some(flight) = projectile {
+                flight.write_flight(&mut file, &definition.fields, definition.linked)?;
+            } else if !GraphicKind(definition.fields.mKind).is_area_icon() {
+                return Err(Error::Failed);
+            }
             key = store.next(key);
         }
         file.write_u32(u32::try_from(store.destroyed_len()).map_err(|_| Error::Failed)?)?;
@@ -172,8 +185,14 @@ impl crate::World {
                 NONE => None,
                 id => Some(resolve(id)?),
             };
-            let projectile =
-                Projectile::read_flight(&mut file, &definition.fields, definition.linked, attachment, target)?;
+            let projectile = if GraphicKind(definition.fields.mKind).is_area_icon() {
+                if target.is_some() {
+                    return Err(Error::Failed);
+                }
+                None
+            } else {
+                Some(Projectile::read_flight(&mut file, &definition.fields, definition.linked, attachment, target)?)
+            };
             pending.push(Restored { handle, attachment, target, graphic: definition.handle, projectile });
         }
         let mut session = Projectiles::default();
@@ -191,12 +210,11 @@ impl crate::World {
                 self.units_mut().add_holder(target).expect("validated target");
             }
             let graphic = Graphic { table: table.clone(), handle: r.graphic };
-            session.next += 1;
-            session.holders.insert(
-                session.next,
+            session.admit(
                 Holders { attachment: r.attachment, target: r.target, graphic, released_once: false },
+                Some(EffectHandle(r.handle)),
+                r.projectile,
             );
-            session.store.admit(session.next, false, r.handle, Some(r.projectile));
         }
         session.store.set_last_handle(last);
         session.store.activate(&self.shared.effect_handles);
