@@ -111,7 +111,7 @@ impl EeUnitsPhysicsSaved {
         };
     }
 
-    pub fn restart_timer(&mut self, now: i32) {
+    pub(super) fn restart_timer(&mut self, now: i32) {
         self.mTickStartTime = now;
         self.mPreviousTickStartTime = now;
     }
