@@ -3444,3 +3444,50 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
     assert!(gather_spot::game_accessible(store.as_ref(), worker, resource));
     retire(&store, player);
 }
+
+#[test]
+fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
+    use ee_sim::units::{
+        goal_calls, goal_obj,
+        rust_goal::{EeUnitsGoalIo, GoalAction},
+    };
+    let (store, player, worker, building) = boarding_fixture(
+        r#"
+        if not memory.order then
+            memory.order=ai.garrison({0x01000001},0x01000002)
+        end
+    "#,
+        true,
+    );
+    store.update(|world| {
+        install_worker_action(world, b"ContainerInRange", b"LoadIntoContainer");
+        place_actor(world, worker, [7, 8]);
+        place_actor(world, building, [8, 8]);
+    });
+    store.shared().clock.set_standalone_rate(10, 1.);
+    let mut replies = ReplyReplay::default();
+    play(&store, 1, &mut replies);
+    let goal = store.inspect(|world| {
+        let actor = world.units().get_by_handle(worker).unwrap();
+        actor.owned_goal_queue(0).unwrap().goals[0]
+    });
+    let mut io = EeUnitsGoalIo::default();
+    goal_obj::invoke_io_in(store.as_ref(), goal, GoalAction::Destination, (worker, 0), &mut io);
+    store.inspect(|world| {
+        assert_eq!(io.f[..3], goal_calls::visual_location_in(world, goal));
+        let [x, y] = [io.f[0].floor() as i32, io.f[1].floor() as i32];
+        assert!((7..=10).contains(&x) && (7..=10).contains(&y), "{x},{y}");
+        assert!(!(8..=9).contains(&x) || !(8..=9).contains(&y), "{x},{y}");
+        assert_eq!(world.units().get_by_handle(building).unwrap().complex.mGarrisonCount, 0);
+    });
+    for tick in 2..=5 {
+        play(&store, tick, &mut replies);
+    }
+    store.inspect(|world| {
+        let garrison = world.units().get_by_handle(building).unwrap();
+        assert_eq!(garrison.complex.mGarrisonCount, 1);
+        assert!(garrison.complex.mCargo.is_empty());
+        assert!(!world.map().unwrap().tile(7, 8).unwrap().has_unit(worker));
+    });
+    retire(&store, player);
+}
