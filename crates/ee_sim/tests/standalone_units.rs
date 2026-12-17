@@ -240,8 +240,8 @@ fn active_state_and_changed_registration_reject_the_whole_restore() {
 fn terrain(world: &mut World) {
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     map.rts.mSize = 4;
-    map.reset_grid(16);
     map.reserve_tiles(1);
+    map.reset_grid(16);
     let (index, _) = map.take_next_tile(3.).unwrap();
     map.set_grid_slot(2, 1, Some(index));
     map.init_unit_regions(2, 2);
