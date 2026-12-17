@@ -229,16 +229,14 @@ impl VictoryCheck {
     fn depart(&mut self, world: &mut World, slot: u32, state: i32) -> Option<u64> {
         let handle = player(world, slot)?.handle();
         self.pending = Some((slot, state));
-        if state == LOST && self.local(slot) && world.shared.defeat_guard.prevent_local_defeat() {
-            return None;
-        }
-        world.player_by_handle_mut(handle).expect("departing player").rts.mObserverMode = true;
         super::player_diplomacy::Departure::Finished {
-            reveal: !self.input.scenario || state == WON,
+            won: state == WON,
+            local: self.local(slot),
+            scenario: self.input.scenario,
             time: self.input.time_ms,
         }
-        .record(world, handle, slot);
-        Some(handle)
+        .record(world, handle, slot)
+        .then_some(handle)
     }
 
     /// Drive the same result transitions without external presentation.

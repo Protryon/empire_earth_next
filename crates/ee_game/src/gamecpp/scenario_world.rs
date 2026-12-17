@@ -1,18 +1,14 @@
 //! Game services used by the active scenario run.
-use super::records::g_world;
 use crate::app::camera::EeAppCameraKey;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::scenario::store::ScenarioCameraKey;
-use std::ffi::c_void;
 
 impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_host::Game {
-    fn remove_player(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        _: ee_sim::world::WorldView<'_>,
-        won: bool,
-        player: u32,
-    ) {
-        super::world::ee_gamecpp_world_remove_player(owner, g_world() as *mut c_void, won, player);
+    fn mark_options_out(slot: u32) {
+        super::world::mark_options_out(slot);
+    }
+    fn local_player_out() {
+        super::world::local_player_out();
     }
     fn tick_rate(_: &ee_sim::units::physics_save::SessionClock, _: f32) -> u32 {
         super::records::physics_rts(super::globals::get!(gPhysics) as super::P).mTicksPerSecond
