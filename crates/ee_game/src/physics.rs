@@ -1007,9 +1007,12 @@ pub fn ticks_done() -> Option<u64> {
     (physics != 0).then(|| get!(physics, mNumTicksDone) as u64)
 }
 
-fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
+fn current_scenario(view: WorldView<'_>) -> Option<ee_sim::ids::ScenarioManagerId> {
     ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
-        .expect("live scenario manager")
+}
+
+fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
+    current_scenario(view).expect("live scenario manager")
 }
 
 /// The world's live effect manager (its Rust object is the first member).
@@ -1155,8 +1158,6 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     present_outcome(frame, check);
     let end_ms = time();
     let game_started = completion.finish(end_ms);
-    let shared = object(p).shared.clone();
-    let clock = &shared.clock;
     if game_started {
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
@@ -1167,20 +1168,16 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     if !crate::gamecpp::net::global().is_server() {
         return;
     }
-    let threshold = settings().mAutoSaveInMilliseconds;
-    if threshold == 0 {
+    let Some(threshold_ms) = std::num::NonZeroU32::new(settings().mAutoSaveInMilliseconds) else { return };
+    let input = ee_sim::units::physics_tick::Autosave {
+        interval_ms: crate::gamecpp::records::physics_rts(p).mTimerInterval,
+        threshold_ms,
+        cinematic: view.in_cinematic(),
+        manager: current_scenario(view),
+    };
+    if !frame.owner.update(std::panic::Location::caller(), |world| world.take_autosave(input)) {
         return;
     }
-    let interval = crate::gamecpp::records::physics_rts(p).mTimerInterval;
-    if !clock.update(|saved| saved.autosave_due(interval, threshold))
-        || view.in_cinematic()
-        || frame.owner.inspect(std::panic::Location::caller(), |world| {
-            world.scenario().manager(scenario_id(view)).expect("live scenario manager").fields.mShowingDialog.is_some()
-        })
-    {
-        return;
-    }
-    clock.update(|saved| saved.mAutoSaveClock = 0);
     h(O::ThreadPost, p, &[0x50a]);
     gc::net::global().current_ct();
     gc::net::global().current_ct();

@@ -50,7 +50,31 @@ impl SessionClock {
     }
 }
 
+/// Host inputs sampled after the game-start notification has returned.
+pub struct Autosave {
+    pub interval_ms: u32,
+    pub threshold_ms: std::num::NonZeroU32,
+    pub cinematic: bool,
+    pub manager: Option<crate::ids::ScenarioManagerId>,
+}
+
 impl crate::World {
+    /// Count every enabled server interval, including time spent in a
+    /// cinematic or dialog. Reset only when the caller should post a save.
+    pub fn take_autosave(&mut self, input: Autosave) -> bool {
+        self.shared.clock.update(|saved| {
+            if !saved.autosave_due(input.interval_ms, input.threshold_ms.get()) || input.cinematic {
+                return false;
+            }
+            let manager = input.manager.and_then(|id| self.scenario().manager(id)).expect("live scenario manager");
+            if manager.fields.mShowingDialog.is_some() {
+                return false;
+            }
+            saved.mAutoSaveClock = 0;
+            true
+        })
+    }
+
     /// A fresh match cancels the prior multiplayer seed and resets its
     /// timer as one destination edit. No old repair can reseed the new game.
     pub fn reset_physics(&mut self, start: i32, previous: i32) {
@@ -78,9 +102,7 @@ impl EeUnitsPhysicsSaved {
         self.mPreviousTickStartTime = now;
     }
 
-    /// The host decides whether saving is allowed. A dialog or cinematic
-    /// can defer a due save without clearing the accumulated interval.
-    pub fn autosave_due(&mut self, interval: u32, threshold: u32) -> bool {
+    fn autosave_due(&mut self, interval: u32, threshold: u32) -> bool {
         self.mAutoSaveClock = self.mAutoSaveClock.wrapping_add(interval as i32);
         self.mAutoSaveClock as u32 > threshold
     }
