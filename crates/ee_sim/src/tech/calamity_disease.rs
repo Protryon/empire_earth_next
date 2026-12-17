@@ -10,11 +10,16 @@ use super::{
 #[cfg(not(test))]
 use super::{calamity_infection as infection, calamity_record::OrderObservation, calamity_spread};
 
+#[cfg(test)]
 pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
+    let launch = step.owner.update(|world| fx::Launch::prepare(world, step));
+    finish_start(step, launch)
+}
+
+pub(super) fn finish_start(step: &mut InfectionStep<'_>, launch: fx::Launch) -> bool {
     let handle = step.handle;
     let sound = OrderMedia::StartSound { handle };
     let owner = step.owner;
-    let launch = owner.update(|world| fx::Launch::prepare(world, step));
     match launch {
         fx::Launch::Targeted(false) => return false,
         fx::Launch::Targeted(true) => {

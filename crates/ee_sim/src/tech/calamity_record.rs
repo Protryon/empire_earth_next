@@ -316,18 +316,13 @@ impl CastAdmission {
         use super::calamity_update::kind;
         let Some((db, mut prepared)) = CastBinding::New(&start).acquire(owner) else { return false };
         let class = prepared.class;
-        let handle = std::ptr::from_mut(&mut *prepared.head).expose_provenance();
+        let handle = prepared.handle();
         let capture = db.recording.active();
-        // Fire and plague infect the initial target during Reset. Their
-        // helper sees the original links, before the player or CALT prefix.
-        if prepared.create_helper {
-            let step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
-            let id = super::calamity_infection::create(&step, step.links.mTargetUnit as u64);
-            prepared.head.fields.mIntPlaceHolder1 = id;
-        }
-        prepared.head.fields.mPlayerNumber = start.order.player;
-        if capture {
-            OrderObservation::Begin { handle }.emit(owner);
+        if prepared.launch.is_none() {
+            prepared.head.fields.mPlayerNumber = start.order.player;
+            if capture {
+                OrderObservation::Begin { handle }.emit(owner);
+            }
         }
         let links = &prepared.head.links;
         let started = match class.kind {
@@ -343,7 +338,10 @@ impl CastAdmission {
             }
             kind if INFECTIONS.contains(&kind) => {
                 let mut step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
-                let started = super::calamity_disease::start(&mut step);
+                let started = super::calamity_disease::finish_start(
+                    &mut step,
+                    prepared.launch.take().expect("prepared infection"),
+                );
                 step.write(&mut prepared.head);
                 started
             }
@@ -706,7 +704,8 @@ impl CalamityStart {
 }
 
 /// Fresh and restored casts both acquire the caster before the target.
-/// Only a class with actual assets needs to leave the world in between.
+/// Media requests, initial infection and capture observations can reenter.
+/// Complete as much of the cast as possible before each such boundary.
 enum CastBinding<'a> {
     New(&'a CalamityStart),
     Saved { db: &'a Calamities, class: &'a ClassSnapshot, head: Box<CalamityHead> },
@@ -730,6 +729,7 @@ struct PreparedCast<'a> {
     class: &'a ClassSnapshot,
     head: Box<CalamityHead>,
     create_helper: bool,
+    launch: Option<super::calamity_disease_fx::Launch>,
     missing_link: bool,
 }
 
@@ -763,40 +763,90 @@ impl<'a> CastBinding<'a> {
     fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<Calamities>, PreparedCast<'a>)> {
         use std::ops::ControlFlow::{Break, Continue};
 
+        use super::{calamity_infection as infection, contagion_store::ActiveHelper};
         enum Bind<'a> {
             Caster(CastBinding<'a>),
             Target(CastMedia<'a>),
+            Infected(PreparedCast<'a>, ActiveHelper),
+            Launch(PreparedCast<'a>),
         }
+        let player = match &self {
+            Self::New(start) => Some(start.order.player),
+            Self::Saved { .. } => None,
+        };
         let mut phase = Bind::Caster(self);
         loop {
             let (shared, assets, next) = owner.update(|world| {
-                let media = match phase {
-                    Bind::Caster(binding) => binding.begin(world)?,
-                    Bind::Target(media) => return Some((world.shared.clone(), None, Break(media.bind_target(world)))),
+                let shared = world.shared.clone();
+                let capture = shared.environment.calamities.recording.active();
+                let mut assets = None;
+                let mut ready = match phase {
+                    Bind::Caster(binding) => {
+                        let media = binding.begin(world)?;
+                        assets = media.player.filter(|_| media.class.assets().next().is_some()).map(|player| {
+                            let phase = match media.target {
+                                TargetBinding::New(..) => AssetPhase::Cast,
+                                TargetBinding::Saved => AssetPhase::Restore,
+                            };
+                            (media.class, player, phase)
+                        });
+                        let live_target = match media.target {
+                            TargetBinding::New(_, destination) => matches!(destination, Destination::Unit(_)),
+                            TargetBinding::Saved => media.head.fields.mHasTargetUnit,
+                        };
+                        if assets.is_some() && live_target {
+                            return Some((shared, assets, Continue(Bind::Target(media))));
+                        }
+                        media.bind_target(world)
+                    }
+                    Bind::Target(media) => media.bind_target(world),
+                    Bind::Infected(mut cast, active) => {
+                        cast.head.fields.mIntPlaceHolder1 = active.finish(&mut world.contagions);
+                        cast
+                    }
+                    Bind::Launch(mut cast) => {
+                        cast.prepare_launch(world, owner, capture);
+                        return Some((shared, None, Break(cast)));
+                    }
                 };
-                let assets = media.player.filter(|_| media.class.assets().next().is_some()).map(|player| {
-                    let phase = match media.target {
-                        TargetBinding::New(..) => AssetPhase::Cast,
-                        TargetBinding::Saved => AssetPhase::Restore,
-                    };
-                    (media.class, player, phase)
-                });
-                // Only a live target can change during media delivery. Location
-                // and global casts already have their complete reset inputs.
-                let live_target = match media.target {
-                    TargetBinding::New(_, destination) => matches!(destination, Destination::Unit(_)),
-                    TargetBinding::Saved => media.head.fields.mHasTargetUnit,
-                };
-                let next =
-                    if assets.is_some() && live_target { Continue(media) } else { Break(media.bind_target(world)) };
-                Some((world.shared.clone(), assets, next))
+                // Repair never replays Reset or Start. Live fire and plague
+                // infect the held target before assigning the casting player.
+                if let Some(player) = player.filter(|_| INFECTIONS.contains(&ready.class.kind)) {
+                    if ready.create_helper {
+                        ready.create_helper = false;
+                        let step = ready.infection_step(owner, capture);
+                        let (id, active) = infection::create_in(world, &step);
+                        if let Some(active) = active {
+                            return Some((shared, assets, Continue(Bind::Infected(ready, active))));
+                        }
+                        ready.head.fields.mIntPlaceHolder1 = id;
+                    }
+                    ready.head.fields.mPlayerNumber = player;
+                    if capture || assets.is_some() {
+                        return Some((shared, assets, Continue(Bind::Launch(ready))));
+                    }
+                    ready.prepare_launch(world, owner, capture);
+                }
+                Some((shared, assets, Break(ready)))
             })?;
             if let Some((class, player, action)) = assets {
                 class.change_assets(owner, &shared, player, action);
             }
-            match next {
+            phase = match next {
                 Break(ready) => return Some((shared.environment.calamities.clone(), ready)),
-                Continue(media) => phase = Bind::Target(media),
+                Continue(next) => next,
+            };
+            let capture = shared.environment.calamities.recording.active();
+            match &mut phase {
+                Bind::Infected(cast, active) => {
+                    let step = cast.infection_step(owner, capture);
+                    infection::infect(&step, active, step.links.mTargetUnit as u64);
+                }
+                Bind::Launch(cast) if capture => {
+                    let handle = cast.handle();
+                    OrderObservation::Begin { handle }.emit(owner);
+                }
+                _ => {}
             }
         }
     }
@@ -839,7 +889,7 @@ impl<'a> CastMedia<'a> {
                 head.fields.mHasTargetUnit = target != 0;
                 missing_link |= target == 0;
             }
-            return PreparedCast { class, head, create_helper: false, missing_link };
+            return PreparedCast { class, head, launch: None, create_helper: false, missing_link };
         };
         start.request(&world.shared.environment.calamities).expect("cast resumed in its issuing session");
         let fields = &mut head.fields;
@@ -870,11 +920,28 @@ impl<'a> CastMedia<'a> {
         head.links.mTargetUnit = target as usize;
         head.links.mTargetLocation = at;
         head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 };
-        PreparedCast { class, head, create_helper: state.create_helper, missing_link: false }
+        PreparedCast { class, head, launch: None, create_helper: state.create_helper, missing_link: false }
     }
 }
 
 impl PreparedCast<'_> {
+    /// The boxed head keeps its identity across admission, callbacks and activation.
+    fn handle(&mut self) -> usize {
+        std::ptr::from_mut(self.head.as_mut()).expose_provenance()
+    }
+
+    fn infection_step<'a>(&'a mut self, owner: &'a dyn GameWorld, capture: bool) -> InfectionStep<'a> {
+        let handle = self.handle();
+        InfectionStep::read(owner, self.class, handle, &self.head, capture)
+    }
+
+    fn prepare_launch(&mut self, world: &mut crate::World, owner: &dyn GameWorld, capture: bool) {
+        let mut step = self.infection_step(owner, capture);
+        let launch = super::calamity_disease_fx::Launch::prepare(world, &mut step);
+        self.head.fields = step.fields;
+        self.launch = Some(launch);
+    }
+
     fn activate_special(mut self, db: &Calamities, player: u32) -> (usize, u32) {
         debug_assert!(!self.create_helper);
         self.head.fields.mPlayerNumber = player;

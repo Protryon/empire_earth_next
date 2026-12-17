@@ -463,6 +463,63 @@ impl GameWorld for CountEdits {
 }
 
 #[test]
+fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
+    use crate::tech::calamity_update::kind;
+    struct Probe {
+        edits: CountEdits,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, at: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.edits.write(at, edit)
+        }
+        // The test functor reads its target during the initial infection.
+        fn read(&self, _: &'static std::panic::Location<'static>, read: &mut dyn FnMut(&crate::World)) {
+            let state = self.edits.0.try_lock().expect("release the target borrow before infection");
+            assert_eq!(state.1, 1);
+            assert_eq!(state.0.contagions.next_id, 1);
+            assert!(state.0.contagions.helper(1).is_none());
+            read(&state.0);
+        }
+    }
+    for hp in [0, 12] {
+        let mut world = crate::World::new();
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let row = world.units_mut().get_mut(key).unwrap();
+        row.unit.mHitPoints = hp;
+        row.unit.mComplexUnit = Some(key);
+        let db = world.shared.environment.calamities.clone();
+        db.replace_classes(vec![Some(ClassSnapshot {
+            kind: kind::FIRE,
+            handle: 78,
+            functor: Some(Default::default()),
+            class_flags: 8,
+            ..Default::default()
+        })]);
+        let start = CalamityStart {
+            order: CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Unit(1) },
+            classes: db.classes.read().unwrap().clone().unwrap(),
+            cast: Some(ResolvedCast { caster: None, player: 4, target: Destination::Unit(key) }),
+        };
+        let owner = Probe { edits: CountEdits(std::sync::Mutex::new((world, 0))) };
+        let (_, mut cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert_eq!(cast.head.fields.mPlayerNumber, 4);
+        assert_eq!(cast.head.fields.mIntPlaceHolder1, 1);
+        assert!(matches!(cast.launch, Some(super::super::calamity_disease_fx::Launch::Targeted(true))));
+        let state = owner.edits.0.lock().unwrap();
+        let helper = state.0.contagions.helper(1).unwrap();
+        assert_eq!(helper.calamity, cast.handle() as u64);
+        assert_eq!(state.1, if hp > 0 { 2 } else { 1 });
+        if hp > 0 {
+            assert_eq!(helper.units, [target]);
+            assert_eq!(state.0.units().holders(key), Some(3));
+        } else {
+            assert!(helper.units.is_empty());
+            assert_eq!(state.0.units().holders(key), Some(2));
+        }
+    }
+}
+
+#[test]
 fn location_binding_needs_no_live_target_after_loading_media() {
     use crate::tech::calamity_update::kind;
     use crate::units::audio::SoundRecord;
