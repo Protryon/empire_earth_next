@@ -247,7 +247,7 @@ pub(super) fn sea_animal_path(world: &crate::World, depth: f32, unit_type: u32, 
     if path.is_empty() {
         return;
     }
-    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let map = super::rec::MapSource::Order.select(world).expect("terrain map");
     adjust_depth(
         path,
         depth,
@@ -305,7 +305,7 @@ pub(crate) mod game {
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
         fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
             self.map_records(|world| {
-                crate::units::rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
+                crate::units::rec::MapSource::Order.select(world).expect("terrain map").terrain.mesh_z(x, y)
             })
         }
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
