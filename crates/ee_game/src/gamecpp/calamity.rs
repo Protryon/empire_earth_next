@@ -24,7 +24,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arctan2, um_cos};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
@@ -48,7 +48,6 @@ mod kind {
     pub(crate) const CAL_K_LEPROSY: i32 = 8;
     pub(crate) const CAL_K_VOLCANO: i32 = 9;
     pub(crate) const CAL_K_FIRE: i32 = 10;
-    pub(crate) const CAL_K_TIME_WARP: i32 = 14;
     pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
     pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
     pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
@@ -57,8 +56,6 @@ mod kind {
 /// The C++ constants the steps pass (EEGameOps.cpp `static_assert`s each).
 mod k {
     pub(crate) const CAL_C_ACTION_IDLE: i64 = 5000;
-    pub(crate) const CAL_C_MOVEMENT_AIR: u8 = 1;
-    pub(crate) const CAL_C_MOVEMENT_SEA: u8 = 4;
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
     pub(crate) const CAL_C_EFFECT_3D_DISEASE: i64 = 0x23;
     pub(crate) const CAL_C_EFFECT_3D_TRACER_BEAM: i64 = 0x40;
@@ -183,10 +180,6 @@ fn effect(kl: P, n: u32) -> P {
     }) as P
 }
 
-fn mesh_valid(x: i64, y: i64) -> bool {
-    crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x, y], &[]) != 0
-}
-
 fn mesh_z(x: f32, y: f32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
 }
@@ -252,32 +245,6 @@ fn eff_between(from: &Ge3DPoint, to: &Ge3DPoint, effect: P) -> i64 {
     crate::gamecpp::gameops_direct::eff_between(0, &[cptr(from), cptr(to), pa(effect), 0], &[])
 }
 
-/// `gSoundManager->PlayAndReturnReferencedNode(sound's sample, volume, pan, pitch, sound's looping, NULL)`.
-fn play_node(sound: P, volume: f32, pan: f32, pitch: f32) -> P {
-    crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[volume, pan, pitch]) as P
-}
-
-fn volume(sound: P) -> f32 {
-    crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32
-}
-
-/// `SetSound(node)` and the node's own reference dropped (the calamity keeps one).
-fn keep_sound(c: P, node: P, secondary: bool) {
-    if secondary {
-        super::calamity_objects::calamity_set_sound(c, node, true);
-        let n = super::records::cal_links(c).mSecondarySound;
-        if n != 0 {
-            crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
-        }
-    } else {
-        super::calamity_objects::calamity_set_sound(c, node, false);
-        let n = super::records::cal_links(c).mSound;
-        if n != 0 {
-            crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
-        }
-    }
-}
-
 fn start_action(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, action: i64) {
     ee_sim::units::cu_body::start_action(
         &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
@@ -287,42 +254,8 @@ fn start_action(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, action:
     crate::gamecpp::gameops_direct::uc_action_changed(unit_class(cx), &[pa(cx)], &[]);
 }
 
-fn set_disabled(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, disabled: bool, reason: i64) {
-    ee_sim::units::cu_misc::set_disabled(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        cx as u64,
-        disabled,
-        reason as i32 as i64,
-    );
-}
-
 fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
     super::calamity_objects::calamity_set_unit(owner, c, u, true);
-}
-
-fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
-    ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-    owner.update(std::panic::Location::caller(), |world| {
-        ee_sim::units::player_lists::set_reason_in(world, cx as u64, reason as i32);
-    });
-}
-
-/// Transformation for the warp near the requested tile.
-fn find_placement(owner: &crate::sim_world::WorldCell, kl: P, cx: P, x: u32, y: u32) -> Option<GeTransformation> {
-    let size = super::records::try_with_unit_class_in(owner, cx, |c| c.fields.mTileSize).expect("a unit's class");
-    let p = ee_sim::units::uc_produce::FindPlacement {
-        point: [0.; 3],
-        unit: cx as u64,
-        class: 0,
-        x,
-        y,
-        size,
-        rings: klass(kl).mPlacementRange as i32,
-        flags: [true, true, false, false],
-        target: 0,
-    };
-    let mut t = GeTransformation::IDENTITY;
-    ee_sim::units::uu_ffi::find_placement_of_in(owner, &p, &mut t.m).then_some(t)
 }
 
 /// The run's host (calamity_io.rs `CalHost`, a Rust object the run's ffi context points at).
@@ -385,11 +318,6 @@ fn caster_effect(kl: P, c: P, call: &EeCalamityCall, with_handle: bool) -> u32 {
     start_point(&at);
     eff_at(caster(c), &at, effect(kl, 1), if with_handle { Some(&mut handle) } else { None });
     handle
-}
-
-/// A unit's orders cleared and the unit enabled (the time warp's start, the mind control's cure).
-pub(super) fn clear_orders(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) {
-    ee_sim::tech::contagion_functor::clear_orders(owner, cx as u64);
 }
 
 /// The quake's area around the target: `GERectangle(top left, bottom right)`.
@@ -635,98 +563,6 @@ fn create_volcano(run: &Run<'_>) {
     }
 }
 
-/// EECCTimeWarp::PlayEffect 0xb3ede: the departure (main sound; the secondary one without it) or arrival (secondary
-/// sound) effect at the location.
-fn warp_effect(kl: P, at: &Ge3DPoint, c: P, departing: bool) {
-    let mut handle = 0u32;
-    let e = if departing { effect(kl, 2) } else { effect(kl, 3) };
-    if e != 0 {
-        eff_placed(at, e, Some(&mut handle));
-        *effect_handle(c) = handle;
-    }
-    // the departure plays the main sound (the secondary one used to play here too, so the main sound was never heard)
-    let main = klass(kl).mSound as P;
-    let sound = if departing && main != 0 { main } else { klass(kl).mSecondarySound as P };
-    let node = play_node(sound, volume(sound), 0.0, 1.0);
-    keep_sound(c, node, !departing);
-}
-
-/// The ground under (x, y), 0 off the mesh.
-fn ground_at(x: f32, y: f32) -> (f32, bool) {
-    let valid = mesh_valid(floor(x) as i64, floor(y) as i64);
-    (if valid { mesh_z(x, y) } else { 0.0 }, valid)
-}
-
-/// EECCTimeWarp::Return 0xb3fc9: the target back near its old tile (at its old height above ground if it flies, a
-/// ship on the water, facing as before) with the arrival effects; killed if no place is found.
-fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
-    let target_unit = target(c);
-    if target_unit == 0 {
-        return;
-    }
-    let cx = complex(target_unit);
-    crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[1], &[]);
-    let tile = super::records::cal_tile(c);
-    let Some(mut t) = find_placement(owner, kl, cx, tile[0], tile[1]) else {
-        crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
-        return;
-    };
-    let (ground, valid) = ground_at(t.x(), t.y());
-    let class = unit_class(cx);
-    let domains = ucf(class).mDomains;
-    if domains & k::CAL_C_MOVEMENT_AIR != 0 {
-        t.m[2][3] = cal(c).mFloatPlaceHolder1 + ground;
-    } else if domains & k::CAL_C_MOVEMENT_SEA != 0 && valid {
-        // put the ship back on the water surface
-        let mut g = position(&t);
-        crate::gamecpp::gameops_direct::uc_ground_location(owner, class, &[ptr(&mut g)], &[]);
-        t.m[2][3] = g.z;
-    }
-    let mut at = position(&t);
-    at.z = ee_sim::units::cu_more::effect_height(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        cx as u64,
-        true,
-    ) * 0.5
-        + at.z;
-    eff_placed(&at, effect(kl, 4), None);
-    let mut at = position(&t);
-    at.z = ee_sim::units::cu_more::effect_height(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        cx as u64,
-        true,
-    ) + at.z
-        + 0.2;
-    warp_effect(kl, &at, c, false);
-    t.set_orientation(RotationOrder::Ypr, cal(c).mFloatPlaceHolder2, 0.0, 0.0);
-    set_transformation(cx, &t);
-}
-
-/// EECCTimeWarp::Depart 0xb41dd: the live target off the map (off-map reason 3), its height above ground, facing and
-/// position remembered; otherwise the calamity is marked finished.
-fn warp_depart(owner: &crate::sim_world::WorldCell, c: P) {
-    let target_unit = target(c);
-    if target_unit == 0 {
-        return;
-    }
-    let cx = complex(target_unit);
-    if rts(cx).mTileX == -10000 || !(uf(cx).mHitPoints > 0) {
-        let f = cal(c);
-        f.mIntPlaceHolder2 = -1;
-        f.mBoolPlaceHolder1 = true;
-        f.mBoolPlaceHolder2 = true;
-        return;
-    }
-    crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[0], &[]);
-    let p = unit_position(cx);
-    let (ground, _) = ground_at(p.x, p.y);
-    cal(c).mFloatPlaceHolder1 = p.z - ground;
-    let o: GeOrientation = location(cx).orientation();
-    cal(c).mFloatPlaceHolder2 = o.yaw;
-    super::records::cal_links(c).mTargetLocation = p;
-    off_map(owner, cx, 3);
-}
-
 /// EECCMeteorStorm::LaunchMeteor 0xb2795: a nature-owned meteor 7 tiles north of and above a random point near the
 /// target, diving onto that point.
 fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::RandomStream, kl: P, c: P) {
@@ -837,35 +673,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.x = volcano_maximum_height(&at);
     } else if is(kind::CAL_K_FIRE, 1) {
         eff_unit(target_unit, effect(kl, 1), None);
-    } else if is(kind::CAL_K_TIME_WARP, 1) {
-        let cx = complex(target_unit);
-        set_disabled(r.owner, cx, true, 0xf);
-        ee_sim::units::cu_misc::halt(
-            &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-            complex(target_unit) as u64,
-        );
-    } else if is(kind::CAL_K_TIME_WARP, 2) {
-        // the warp's effect above the unit
-        let cx = complex(target_unit);
-        let mut handle = 0u32;
-        let mut at = unit_position(cx);
-        at.z = ee_sim::units::cu_more::effect_height(
-            &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-            cx as u64,
-            true,
-        ) + at.z
-            + 0.2;
-        start_point(&at);
-        eff_at(caster_unit, &at, effect(kl, 1), Some(&mut handle));
-        out.id = handle;
-    } else if is(kind::CAL_K_TIME_WARP, 3) {
-        // untinted, its orders cleared, enabled; its category
-        let cx = complex(target_unit);
-        crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[0], &[]);
-        clear_orders(r.owner, cx);
-        out.value = ucf(unit_class(cx)).mCategory as i32;
-    } else if is(kind::CAL_K_TIME_WARP, 4) {
-        start_action(r.owner, complex(target_unit), call.value as i64);
     } else {
         return false;
     }
@@ -1119,52 +926,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let result = eff_unit(volcano, effect(kl, 2), None);
             capture(cap::CAL_W_CREATE_VOLCANO, result, 0, 0.0, 0.0);
             out.value = result as i32;
-        }
-        C::WarpTint | C::WarpAwayEffect => {
-            // the time warp's departure: the unit tinted, its effect and sound above it; or the placed effect where
-            // it leaves
-            let cx = complex(target(c));
-            let mut at = unit_position(cx);
-            if call.op == C::WarpAwayEffect {
-                at.z = ee_sim::units::cu_more::effect_height(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-                    cx as u64,
-                    true,
-                ) * 0.5
-                    + at.z;
-                eff_placed(&at, effect(kl, 4), None);
-                return true;
-            }
-            at.z = ee_sim::units::cu_more::effect_height(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
-                cx as u64,
-                true,
-            ) + at.z
-                + 0.2;
-            capture(cap::CAL_W_WARP_TINT, 0, 0, 0.0, 0.0);
-            crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[1], &[]);
-            warp_effect(kl, &at, c, true);
-        }
-        C::WarpDepart => {
-            capture(cap::CAL_W_WARP_DEPART, 0, 0, 0.0, 0.0);
-            warp_depart(r.owner, c);
-        }
-        C::WarpReturn => {
-            capture(cap::CAL_W_WARP_RETURN, 0, 0, 0.0, 0.0);
-            warp_return(r.owner, kl, c);
-        }
-        C::WarpBlink => {
-            let cx = complex(target(c));
-            capture(cap::CAL_W_WARP_BLINK, 0, 0, 0.0, 0.0);
-            // the warped unit's tint, blinking while it is away (were EEGameOps.cpp's sWarpColor and sBlackColor:
-            // EECCTimeWarp's two .bss colours 0x4e5fb8/0x4e5fc8)
-            const WARP: [f32; 3] = [0.484375, 0.0, 0.734375];
-            const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
-            if crate::gamecpp::gameops_direct::cx_is_color(cx, &[], &WARP) != 0 {
-                crate::gamecpp::gameops_direct::cx_set_color(cx, &[], &BLACK);
-            } else {
-                crate::gamecpp::gameops_direct::cx_set_color(cx, &[], &WARP);
-            }
         }
         C::CreateHelper => {
             let id = super::calamity_objects::contagion_create(r.owner, klass(kl).mFunctor as P, c, 0);
