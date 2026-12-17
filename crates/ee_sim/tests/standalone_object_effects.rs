@@ -825,12 +825,15 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(31)));
-        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mMaxHitPoints = 100;
         stats.fields.mScale = 1.;
         player.objects.upgrades.resize(32, 0);
         player.objects.upgrades[31] = world.register_upgrade(stats);
         world.set_player(target, player);
         world.initialize_player_groups(target);
+        let from = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
+        world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 35;
         other
     });
     run(&mut s).unwrap();
@@ -847,7 +850,7 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
         assert_eq!(unit.rts.mPlayer, Some(target));
         assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
-        assert!(unit.unit.mHitPoints > 0);
+        assert_eq!(unit.unit.mHitPoints, 50);
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
     });
 }
