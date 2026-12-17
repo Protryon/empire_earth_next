@@ -265,7 +265,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
             trilinear: p.mTrilinearFilter,
             host: &GOBJ_HOST,
         });
-        edit_graphic(object, |view, parts| gobj_media::ee_gfx_gobj_load(view, parts, &load))
+        edit_graphic(object, |view, parts| view.load_media(parts, &load))
     }
     #[cfg(test)]
     {
@@ -276,7 +276,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
 
 fn graphic_unload_step(object: &GraphicRow) -> bool {
     edit_graphic(object, |view, parts| {
-        gobj_media::ee_gfx_gobj_unload(view, &GOBJ_HOST);
+        view.unload_media(&GOBJ_HOST);
         *parts = GraphicParts::default();
     });
     true

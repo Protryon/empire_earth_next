@@ -383,7 +383,7 @@ pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, maj
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
 
 /// An entry's arguments: the graphic effect, everything else zero (the C++'s `= {}`).
-fn args(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs {
+fn args<'a>(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs<'a> {
     EeGfxEffectArgs {
         entry,
         graphic_effect: graphic as u64,
@@ -463,10 +463,9 @@ pub(super) fn create_storm(
     manager.visual(made?)
 }
 
-fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs {
+fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs<'_> {
     EeGfxEffectArgs {
-        tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
-        tile_count: tiles.len() as u32,
+        tiles,
         entry: EffectEntry::Weather,
         graphic_effect: graphic as u64,
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
@@ -496,9 +495,8 @@ mod tests {
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
         let tiles = [[1, 2], [-3, 4]];
         let a = weather_args(&tiles, 0x10);
-        assert_eq!(a.tile_count, 2);
-        assert_eq!(a.tiles, tiles.as_flattened().as_ptr());
-        assert!(weather_args(&[], 0).tiles.is_null());
+        assert_eq!(a.tiles, tiles);
+        assert!(weather_args(&[], 0).tiles.is_empty());
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);

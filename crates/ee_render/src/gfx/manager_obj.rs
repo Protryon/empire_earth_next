@@ -74,7 +74,7 @@ pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
 /// An entry point's arguments (the manager's `Create*` methods): the graphic effect, the units, the points, the
 /// transformation, the line, the tiles (x, y pairs) and the unit effect's flags.
 #[derive(Clone, Copy, Debug)]
-pub struct EeGfxEffectArgs {
+pub struct EeGfxEffectArgs<'a> {
     pub entry: EffectEntry,
     /// an `EEGraphicEffect*`
     pub graphic_effect: u64,
@@ -86,8 +86,7 @@ pub struct EeGfxEffectArgs {
     pub to: Ge3DPoint,
     pub transformation: GeTransformation,
     pub line: Ge3DLine,
-    pub tiles: *const i32,
-    pub tile_count: u32,
+    pub tiles: &'a [[i32; 2]],
     /// `CreateUnitEffect`'s: the light glow keeps its unit, the emitter's tag point, the confirmation's goal queue
     /// (and `CreateEffect`'s goal queue)
     pub keeps_unit: bool,
@@ -95,7 +94,7 @@ pub struct EeGfxEffectArgs {
     pub goal_index: u32,
 }
 
-impl Default for EeGfxEffectArgs {
+impl Default for EeGfxEffectArgs<'_> {
     fn default() -> Self {
         EeGfxEffectArgs {
             entry: EffectEntry::Unit,
@@ -106,8 +105,7 @@ impl Default for EeGfxEffectArgs {
             to: Ge3DPoint::default(),
             transformation: GeTransformation::IDENTITY,
             line: Ge3DLine::default(),
-            tiles: std::ptr::null(),
-            tile_count: 0,
+            tiles: &[],
             keeps_unit: false,
             tag_point: 0,
             goal_index: 0,
