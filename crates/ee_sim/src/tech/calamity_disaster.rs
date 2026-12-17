@@ -120,23 +120,6 @@ pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32) -> i32 {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn stop(step: &mut DisasterStep<'_>) {
-    if step.class.kind != kind::VOLCANO {
-        return;
-    }
-    OrderMedia::StopPrimary { handle: step.handle }.emit(step.owner);
-    if target_exists(step) {
-        let target = step.links.mTargetUnit as u64;
-        volcano::kill_target(step.owner, target);
-        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target);
-        step.fields.mTargetUnitID = u32::MAX;
-        step.links.mTargetUnit = 0;
-        step.fields.mHasTargetUnit = false;
-        step.commit();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
