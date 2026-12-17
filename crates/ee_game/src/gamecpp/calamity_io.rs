@@ -248,7 +248,7 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
     ContagionSession::new(owner, GameContagion)
 }
 
-impl ContagionIo for GameContagion {
+impl ContagionRuntime for GameContagion {
     fn class_flags(&mut self, calamity: u64) -> u32 {
         let class = super::records::cal_links(calamity as P).mClass;
         super::records::kl_mut(class).mClassFlags
@@ -263,6 +263,9 @@ impl ContagionIo for GameContagion {
     fn timers(&mut self, functor: u64, calamity: u64) -> (&mut ContagionFunctor, &mut EeCalamityFields) {
         (super::calamity_objects::fobj(functor as P), super::calamity_objects::cal(calamity as P))
     }
+}
+
+impl ContagionIo for GameContagion {
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
     }

@@ -42,7 +42,7 @@ fn number(owner: &dyn GameWorld, unit: u64) -> u32 {
     owner.inspect(|world| unit_in(world, unit).id / 0x11)
 }
 
-impl<W: ContagionIo> ContagionSession<'_, W> {
+impl<W: ContagionRuntime> ContagionSession<'_, W> {
     pub(super) fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64) {
         let unit = number(self.owner, unit);
         self.io.log().push(format!("infect {unit}"));
@@ -63,7 +63,7 @@ impl<W: ContagionIo> ContagionSession<'_, W> {
     }
 }
 
-impl ContagionIo for Log {
+impl ContagionRuntime for Log {
     fn functor(&self, _: u64) -> crate::tech::contagion_functor::ContagionFunctor {
         Default::default()
     }
@@ -73,6 +73,9 @@ impl ContagionIo for Log {
     fn log(&mut self) -> &mut Vec<String> {
         &mut self.log
     }
+}
+
+impl ContagionIo for Log {
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         calamity as i32 * 1000
     }
@@ -676,7 +679,7 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
 
 impl EeContagionHelper {
     /// `AddUnit`: a live unit not yet held is referenced, marked and infected if asked; whether it was added.
-    pub(super) fn add_unit<W: ContagionIo>(
+    pub(super) fn add_unit<W: ContagionRuntime>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
         unit: u64,
@@ -690,4 +693,26 @@ impl EeContagionHelper {
         }
         true
     }
+}
+
+#[test]
+fn a_live_spell_needs_only_the_runtime_for_its_entire_lifetime() {
+    fn run(owner: &dyn GameWorld, runtime: impl ContagionRuntime, targets: [u64; 2]) {
+        let mut session = ContagionSession::new(owner, runtime);
+        let id = create(&mut session, InfectionSource { functor: 50, calamity: 9 }, targets[0]);
+        add_target(&mut session, id, targets[1]);
+        let mut active = owner.update(|w| w.contagions.begin_update(id)).unwrap();
+        let params = EeContagionParams { spread_time: 50, ..Default::default() };
+        active.helper.update(&mut session, &params, 2., &ee_base::random::RandomStream::default());
+        assert_eq!(active.helper.units, targets);
+        assert_eq!(active.helper.fields.mTimeSinceLastUpdate, 2.);
+        owner.update(|w| active.finish(&mut w.contagions));
+        assert!(destroy(&mut session, id));
+    }
+
+    let (arena, [a, b, ..]) = world();
+    run(&arena, Log::default(), [a, b]);
+    assert_eq!(held(&arena, a), (1, 0));
+    assert_eq!(held(&arena, b), (1, 0));
+    assert!(arena.inspect(|w| w.contagions.helpers().next().is_none()));
 }
