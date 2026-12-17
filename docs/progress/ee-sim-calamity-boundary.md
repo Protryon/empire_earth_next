@@ -1,9 +1,9 @@
 # Moving calamity execution into ee_sim
 
-Rounds 131–139. The acceptance test is the same cast, tick, save
+Rounds 131–143. The acceptance test is the same cast, tick, save
 and retirement with the game output consumer disconnected.
 
-## Ten simulation-owned classes
+## All 20 supported classes run in simulation
 
 [CastOrder::issue](../../crates/ee_sim/src/tech/calamity_record.rs) returns a
 `CastAdmission`. The caller counts attempts and charges power according to
@@ -52,10 +52,24 @@ scenario, projectile, fixture and capture sweep callers all follow this rule.
   original return tile, height, facing and departure and return flags.
   Preserve tint changes, sound order and the aircraft action on release.
   Commit only simulation fields after media delivery.
+* [Fire, plague, leprosy and three area effects](../../crates/ee_sim/src/tech/calamity_disease.rs)
+  keep infection creation, immunity, spread and retirement in simulation.
+  Fire and plague create their helpers before player assignment. An area
+  effect can defer creation until impact. Preserve original draw order for
+  scatter and the saved helper identity.
+* [Meteor storm and volcano](../../crates/ee_sim/src/tech/calamity_disaster.rs)
+  use the session random stream. Launch deadlines advance from the previous
+  deadline, sound deadlines from the current age. Volcano can erupt on its
+  last tick. Volcano and hurricane release their spawned units after stop.
+* [Hurricane](../../crates/ee_sim/src/tech/calamity_hurricane.rs) and
+  [earthquake](../../crates/ee_sim/src/tech/calamity_quake.rs) share
+  ordered victim selection. The wave uses the previous age, the variant
+  damage factor and the class speed. Source travel and crack draws run even
+  if the local renderer cannot load or create the corresponding visual.
+  Local shake strength and location survive simulation record updates.
 
 [CalamityTick::advance](../../crates/ee_sim/src/tech/calamity_record.rs) runs
-these classes until it encounters a game-owned entry or exhausts the live
-list. A surviving entry advances the cursor. A retiring entry stays visible
+the entire live list, including casts appended by an earlier update. A surviving entry advances the cursor. A retiring entry stays visible
 through stop and target-then-caster release, then the shifted slot is visited.
 Teardown stops the entire list before releasing references. Wholesale
 `World::clear` discards owned entries before draining the unit arena.
@@ -74,28 +88,14 @@ Do not use those IDs as portable gameplay identities.
 [Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) exercise
 payment, holder counts, repaired links, reset, visibility and expiry.
 
-## Where gameplay still crosses the boundary
+## Remaining boundaries
 
-The remaining **10 of 20 class kinds** emit `StartCalamity`. Game
-[start_cast](../../crates/ee_game/src/gamecpp/calamity_objects.rs) loads
-media, binds the target, creates any helper and calls the CALT recorder.
-Even with capture off, that recorder runs the class. Its Boolean controls
-`PublishedCast::register`. Game
-[ClassRun](../../crates/ee_game/src/gamecpp/calamity_io.rs) still implements
-`CalamityHost` through `calamity_call` and numbered `ClassStep` operations.
-Migrate start, update, stop, restored ownership and teardown together.
-
-## Remaining class groups
-
-| Group | Operations to move together |
-| --- | --- |
-| Fire, plague, leprosy, area effect, extra damage, mind control | Move contagion creation, immunity, helper ticks and teardown. Fire and plague create helpers before player assignment. Area effect can defer creation until impact. |
-| Earthquake, hurricane, volcano, meteor storm | Pin variant and asset timing inputs. Preserve tile and victim order, damage, spawning and RNG draws, including sound delays. |
-
-Extend `ClassSnapshot` with the rule inputs now read by `run_class`. Replace
-host calls with borrowed operations and explicit resumptions after releases
-or spawns. Send ordered media requests and capture observations outward.
-Delete each unused operation and finally the host trait and start output.
+The former game start output, class execution adapter and capture-driven
+update have been deleted. The game still reads and writes legacy records,
+resolves sound and art, projects camera shake and records observations.
+Class checks operate on world views. These changes do not by themselves
+establish portable save identity, identical effect handles with delayed
+delivery, or a complete game-independent match loader.
 
 ## Verification
 

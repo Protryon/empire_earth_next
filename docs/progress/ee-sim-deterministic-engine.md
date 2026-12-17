@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 139
+## Current implementation through round 143
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -18,11 +18,9 @@ ordered events every tick with presentation immediate, delayed by up to
 yet load and advance a complete match by itself.
 
 The [output audit](ee-sim-output-audit.md) records where game delivery can
-still change the next tick. [Ten calamity classes](ee-sim-calamity-boundary.md)
-now run through retirement in simulation. Six contagion classes and
-four natural disasters still enter through game capture code even with
-recording off. Move the helper lifecycle together with the contagion spells.
-Keep testing without a game consumer.
+still change the next tick. [All 20 calamity classes](ee-sim-calamity-boundary.md)
+now run through retirement in simulation. Capture observes the lifecycle.
+Legacy saves and synchronous media still use session-local addresses.
 
 Keep accepted farm commands separate from outgoing proposals. Record the
 tick and logical ID of a dialog completion. Rendering never decides when
@@ -38,8 +36,8 @@ piece is the ability to complete the same work from saved state and inputs.
 * **Spells and area effects.** The shared driver now runs all six
   [area manager passes](../../crates/ee_sim/src/tech/area_manager.rs).
   Templates load from explicit records. The game resolves optional media
-  and records the result. Remaining spell work includes immunity checks,
-  spread, damage, disaster spawning and ordered random draws.
+  and records the result. Cover successful disaster unit creation and
+  compare restored orders with uninterrupted play without a media consumer.
 * **Weather.** Simulation computes daylight, yaw and storm routes. The
   [game manager](../../crates/ee_game/src/gamecpp/weather.rs) still owns
   storm objects, the schedule, wind updates and storm save repair. Test
@@ -144,9 +142,8 @@ For example, the game currently reads gCollisionDetectionUnit while the replay
 fixture supplies a constant. Replay the actual collision setting and changes.
 
 For every [output](../../crates/ee_sim/src/world/outputs.rs), ask whether
-discarding delivery changes the next gameplay decision. At review time,
-StartCalamity invokes game code to create and register a live cast. Move
-that operation inside simulation and report its consequences afterward.
+discarding delivery changes the next gameplay decision. The old StartCalamity output
+needed game code to create and register a live cast. Round 143 removes it.
 Replant can cause a network command. Preserve authority and deliver the
 accepted command exactly once through the input stream. Keep presentation
 failures from changing gameplay unless the outcome is an explicit input.
