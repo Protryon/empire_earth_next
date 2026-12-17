@@ -15,22 +15,13 @@ pub(super) struct SavedUnit<'a> {
 
 impl<'a> SavedUnit<'a> {
     pub(super) fn resolve(world: &'a crate::World, id: u32) -> Self {
-        let handle = match crate::world::WorldView::from_world(world) {
-            Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
-            None => {
-                let id = crate::ids::SavedUnitId::new(id);
-                id.player()
-                    .and_then(|slot| world.player(slot))
-                    .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
-                    .map_or(0, crate::world::Unit::as_handle)
-            }
-        };
+        let handle = crate::units::uu_cases::scenario_unit_in(world, id);
         Self { world, handle }
     }
 
     pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
-        let view = crate::world::WorldView::from_world(self.world)?;
-        views::effect_unit_in(self.world, &view, self.handle)
+        let view = crate::world::WorldView::from_world(self.world);
+        views::effect_unit_in(self.world, view.as_ref(), self.handle)
     }
 
     pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {

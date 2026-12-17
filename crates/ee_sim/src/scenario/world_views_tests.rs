@@ -54,7 +54,7 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
 }
 
 fn effect_target(f: &Fixture, handle: usize) -> EffectUnit {
-    read_world(|world| effect_unit_in(world, &WorldView::fixture(&f.world), handle as u64)).unwrap()
+    read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), handle as u64)).unwrap()
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_unit_s_values_by_id() {
     let _container = ArenaContainerGuard::install(&mut f);
     assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr as u64)), Some((0, 0)));
     let u = effect_target(&f, f.soldier_addr);
-    assert!(read_world(|world| effect_unit_in(world, &WorldView::fixture(&f.world), 0)).is_none());
+    assert!(read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), 0)).is_none());
     assert!(u.alive_complex() && u.damaged && u.on_tile);
     assert_eq!(u.hit_points, 90);
     assert_eq!(u.tile, (1, 1));
