@@ -494,3 +494,29 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     rebuilt.units_mut().get_mut(rebuilt_key).unwrap().complex.mRoll = f32::NAN;
     assert!(UnitArchive::capture(&rebuilt).is_err());
 }
+
+#[test]
+fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
+    let (world, [(id, source), _]) = fixture(true);
+    let store = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
+    store.update(|world| {
+        let request = EffectRequest {
+            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            place: EffectPlace::BetweenUnits { from: source, to: source },
+        };
+        for _ in 0..3 {
+            let handle = world.create_effect(request).handle;
+            assert!(!handle.is_none());
+            world.destroy_effect(handle);
+        }
+        assert_eq!(world.units().holders(id), Some(7));
+    });
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
+    store.inspect(|world| {
+        assert_eq!(world.units().holders(id), Some(1));
+        assert_eq!(world.units().get(id).unwrap().complex.mRoll, 0.);
+    });
+}

@@ -1007,6 +1007,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
         assert_eq!(units.resource_users(a), 0);
+        assert_eq!(units.active_resource_users().count(), 0);
         assert_eq!(units.resource_users.get(&7), Some(&0), "a read adds the unit at 0");
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
@@ -1018,6 +1019,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users(a), 1);
         assert_eq!(units.resource_users(b), 1);
+        assert!(units.active_resource_users().eq([(7, 1), (8, 1)]));
         units.remove(one);
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&1), "a stale link cannot release a new unit's claim");
