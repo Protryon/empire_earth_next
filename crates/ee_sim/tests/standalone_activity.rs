@@ -335,3 +335,86 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     check(&restored, [vec![A, B], vec![], vec![]], [3, 3]);
     assert_eq!(save(&restored), pristine.encode().unwrap());
 }
+
+#[test]
+fn movement_groups_keep_order_links_and_independent_goals_across_install() {
+    use ee_sim::{
+        units::{
+            goal_calls::{goal_new_location_in, location_goal_of_in, set_group_movement_for},
+            goal_obj::goal_base_in,
+            group_host::GameGroups,
+            group_obj::{self, GroupHost, GroupList},
+            location::EeUnitsLocationGoal,
+        },
+        world::group::GroupKind,
+    };
+    let source = registered();
+    update_active_units(&source);
+    let before = UnitArchive::decode(&save(&source)).unwrap();
+    let owner = source.inspect(|w| w.player_handle(slot()));
+    let mut host = GameGroups::for_owner(&source);
+    // Allocate the pending group first so restore must rebind both goals
+    // and memberships by identity, even with the same initial arena size.
+    for (id, list, x) in [(B, GroupList::Pending, 4.), (A, GroupList::Running, 7.)] {
+        let unit = source.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle());
+        let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
+        group_obj::add_member(&mut host, group, unit, false);
+        let goal = goal_new_location_in(
+            &source,
+            true,
+            EeUnitsLocationGoal {
+                location: [x, 9., 0.],
+                forced_move: true,
+                should_face: true,
+                yaw: 0.25,
+                ..Default::default()
+            },
+        );
+        set_group_movement_for(&source, goal, true);
+        group_obj::set_goal(&mut host, group, goal, id == B);
+        host.player_groups_push(owner, list, group as u64);
+    }
+    let bytes = save(&source);
+    assert!(bytes.starts_with(b"EEUA"));
+    let snapshot = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = empty();
+    snapshot.install(&mut dest).unwrap();
+    let installed = WorldStore::new(dest);
+    let restored = registered();
+    restored.update(|w| snapshot.restore(w)).unwrap();
+    for store in [&source, &installed, &restored] {
+        store.update(|w| snapshot.restore(w)).unwrap();
+        assert!(store.update(|w| before.restore(w)).is_err());
+        assert_eq!(save(store), bytes);
+        check(store, [vec![A, B], vec![], vec![]], [4, 4]);
+        let keys = store.inspect(|w| {
+            let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
+            assert_eq!((lists.running.len(), lists.pending.len()), (1, 1));
+            let keys = [lists.running[0], lists.pending[0]];
+            for (key, id, x, number) in [(keys[0], A, 7., 2), (keys[1], B, 4., 1)] {
+                let g = w.groups().get_raw(key).unwrap();
+                let member = w.units().get_by_saved(SavedUnitId::new(id)).unwrap();
+                assert_eq!(member.complex.mActiveGroup.unwrap().to_raw(), key);
+                assert_eq!(g.references, 2);
+                assert_eq!(g.units, [member.as_handle()]);
+                assert_eq!(g.fields.mIsQueued, id == B);
+                assert!(g.fields.mMovesTogether);
+                assert_eq!(goal_base_in(w, g.goal).unwrap().id, number);
+                let point = location_goal_of_in(w, g.goal);
+                assert_eq!(point.location, [x, 9., 0.]);
+                assert!(point.forced_move && point.group_movement && point.should_face);
+            }
+            keys
+        });
+        for key in keys {
+            group_obj::clear_goal(&mut GameGroups::for_owner(store), key as group_obj::G);
+        }
+        store.inspect(|w| assert!(w.goals().is_empty()));
+    }
+    assert_eq!(save(&source), save(&installed));
+    source.update(|w| {
+        let id = w.units().id_by_saved(SavedUnitId::new(B)).unwrap();
+        w.units_mut().get_mut(id).unwrap().complex.mActiveGroup = None;
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "unlinked active member");
+    });
+}

@@ -143,6 +143,7 @@ impl QueuedGoals {
         ids: &UnitsById,
         rows: &BTreeMap<SavedUnitId, Row>,
         full: bool,
+        group_goals: usize,
     ) -> std::result::Result<Self, &'static str> {
         let mut saved = Self::default();
         let mut builders = BTreeMap::<SavedUnitId, i32>::new();
@@ -214,7 +215,7 @@ impl QueuedGoals {
             }
         }
         if full {
-            if world.goals().len() != saved.queues.values().map(Vec::len).sum::<usize>() {
+            if world.goals().len() != group_goals + saved.queues.values().map(Vec::len).sum::<usize>() {
                 return Err("unowned live goal");
             }
             saved.counter = world.goal_counter();
@@ -234,6 +235,11 @@ impl QueuedGoals {
             }
         }
         let mut ids = BTreeSet::new();
+        for id in archive.selections.goal_ids() {
+            if id == 0 || id > self.counter || !ids.insert(id) {
+                return Err("duplicate or invalid group goal");
+            }
+        }
         for (&(unit, index), entries) in &self.queues {
             let owner = archive.rows.get(&unit).and_then(|row| row.idle.as_ref()).ok_or("invalid goal owner")?;
             if entries.is_empty() || index >= owner.orders.queue_count() {

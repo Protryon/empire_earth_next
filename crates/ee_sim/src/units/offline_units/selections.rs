@@ -1,9 +1,11 @@
 //! The two selections and numbered saved groups have stable player slots.
+//! Running then pending groups follow in command order. Every active member
+//! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
-use super::UnitArchive;
+use super::{group_order::GroupOrder, UnitArchive};
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
-    ids::{PlayerId, SavedUnitId},
+    ids::{GroupId, PlayerId, SavedUnitId},
     units::player_objects::{RtsUnitHandle, EE_UNITS_PLAYER_HOT_KEY_GROUPS},
     world::{group::GroupKind, unit::UnitsById, Player},
     World,
@@ -13,6 +15,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const SLOTS: usize = 2 + EE_UNITS_PLAYER_HOT_KEY_GROUPS;
 const NONE: u8 = u8::MAX;
+const OWNED: u8 = NONE - 1;
+// EEU9 reserves the first index past the hot keys for an owned formation.
+// EEUA needs that index for sharing with the first active group.
+fn owned_tag(orders: bool) -> u8 {
+    if orders {
+        OWNED
+    } else {
+        SLOTS as u8
+    }
+}
 type Counts = BTreeMap<i64, i64>;
 
 fn handles(p: &Player) -> [u64; SLOTS] {
@@ -33,6 +45,7 @@ enum Shape {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Slot {
+    order: Option<GroupOrder>,
     shape: Shape,
     members: Vec<SavedUnitId>,
     saved: u8,
@@ -44,12 +57,14 @@ struct Slot {
 #[derive(Clone, Debug, PartialEq)]
 struct Selection {
     views: [Option<SavedUnitId>; 2],
+    running: usize,
     slots: Vec<Slot>,
 }
 
 impl Selection {
     fn pristine(&self) -> bool {
-        self.views == [None; 2]
+        self.slots.len() == SLOTS
+            && self.views == [None; 2]
             && self.slots.iter().all(|g| {
                 g.members.is_empty()
                     && g.saved == NONE
@@ -65,35 +80,49 @@ impl Selection {
     }
 
     fn capture(w: &World, p: &Player, ids: &UnitsById) -> Result<Option<Self>, &'static str> {
-        if p.group_lists
-            .as_ref()
-            .is_some_and(|l| !l.pending.is_empty() || !l.finished.is_empty() || !l.running.is_empty())
-        {
-            return Err("unsupported running groups");
+        if p.group_lists.as_ref().is_some_and(|l| !l.finished.is_empty()) {
+            return Err("unsupported finished groups");
         }
         let saved = |h| ids.saved(w, h).map_err(|_| "unresolved selection member");
         let view = |h| if h == 0 { Ok(None) } else { saved(h).map(Some) };
         let views = [view(p.objects.mViewedUnit.raw() as u64)?, view(p.objects.mSelectedViewedUnit.raw() as u64)?];
-        let keys = handles(p);
+        let mut keys = handles(p).to_vec();
+        let mut running = 0;
+        if let Some(l) = &p.group_lists {
+            running = l.running.len();
+            keys.extend_from_slice(&l.running);
+            keys.extend_from_slice(&l.pending);
+        }
+        // Two one-byte tags distinguish new and absent formations.
+        if keys.len() > OWNED as usize {
+            return Err("too many active groups");
+        }
         if keys == [0; SLOTS] && views == [None; 2] {
             return Ok(None);
         }
         let mut seen = BTreeSet::new();
         let mut shapes = BTreeMap::new();
-        let mut slots = Vec::with_capacity(SLOTS);
-        for (i, key) in keys.into_iter().enumerate() {
+        let mut slots = Vec::with_capacity(keys.len());
+        for (i, &key) in keys.iter().enumerate() {
             let group = w.groups().get_raw(key).ok_or("missing selection group")?;
-            let expected = if i < 2 { (GroupKind::Selected, 0) } else { (GroupKind::Saved, i as i32 - 1) };
+            let active = i >= SLOTS;
+            let expected = if active {
+                (GroupKind::Active, 0)
+            } else if i < 2 {
+                (GroupKind::Selected, 0)
+            } else {
+                (GroupKind::Saved, i as i32 - 1)
+            };
             if !seen.insert(key)
                 || group.player != p.as_handle()
                 || (group.kind, group.index) != expected
-                || group.references != 1
-                || group.goal != 0
+                || group.references as usize != 1 + if active { group.units.len() } else { 0 }
+                || (!active && group.goal != 0)
                 || !group.destinations.is_empty()
                 || !group.requests.is_empty()
                 || !group.u48.is_empty()
                 || !group.u58.is_empty()
-                || group.fields != Default::default()
+                || (!active && group.fields != Default::default())
             {
                 return Err("unsupported selection group");
             }
@@ -120,6 +149,11 @@ impl Selection {
             let mut flags = 0;
             for &unit in &group.units {
                 let id = saved(unit)?;
+                if active
+                    && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != GroupId::from_raw(key)
+                {
+                    return Err("unlinked active member");
+                }
                 let class = w
                     .units()
                     .get_by_handle(unit)
@@ -133,12 +167,21 @@ impl Selection {
             if group.type_counts != counts || flags != group.kind_flags {
                 return Err("stale selection cache");
             }
-            slots.push(Slot { members, shape, saved: link, time: group.change_time, sort: group.needs_sort, flags });
+            let order = active.then(|| GroupOrder::capture(w, group.fields, group.goal)).transpose()?;
+            slots.push(Slot {
+                order,
+                members,
+                shape,
+                saved: link,
+                time: group.change_time,
+                sort: group.needs_sort,
+                flags,
+            });
         }
         if shapes.values().any(|&(_, left)| left != 0) {
             return Err("external formation references");
         }
-        let selection = Self { views, slots };
+        let selection = Self { views, running, slots };
         Ok((!selection.pristine()).then_some(selection))
     }
 }
@@ -149,6 +192,17 @@ pub(super) struct Selections(BTreeMap<PlayerId, Selection>);
 impl Selections {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+    pub fn has_orders(&self) -> bool {
+        self.0.values().any(|s| s.slots.len() > SLOTS)
+    }
+    pub fn goal_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.values().flat_map(|s| s.slots.iter().filter_map(|slot| slot.order.as_ref()?.id()))
+    }
+    // In-place replacement cannot discard an active order without invoking
+    // its cancellation callbacks. Reuse matching groups or install afresh.
+    pub fn accepts(&self, current: &Self) -> bool {
+        current.0.iter().all(|(seat, s)| s.slots.len() == SLOTS || self.0.get(seat) == Some(s))
     }
     pub fn seats(&self) -> impl Iterator<Item = PlayerId> + '_ {
         self.0.keys().copied()
@@ -176,6 +230,15 @@ impl Selections {
                 result.0.insert(id, selection);
             }
         }
+        let expected = result.0.values().flat_map(|s| &s.slots[SLOTS..]).map(|s| s.members.len()).sum::<usize>();
+        let linked = world
+            .units()
+            .iter()
+            .filter(|(_, u)| u.complex.mActiveGroup.is_some() && player.is_none_or(|seat| u.rts.mPlayer == Some(seat)))
+            .count();
+        if linked != expected {
+            return Err("unowned active membership");
+        }
         Ok(result)
     }
 
@@ -187,7 +250,11 @@ impl Selections {
             {
                 return Err("invalid selection roster");
             }
+            let mut joined = BTreeSet::new();
             for (i, g) in selection.slots.iter().enumerate() {
+                if g.order.as_ref().is_some_and(|o| !o.valid()) {
+                    return Err("invalid active order");
+                }
                 if g.saved != NONE && (i >= 2 || !(2..SLOTS).contains(&(g.saved as usize))) {
                     return Err("invalid selection hot key");
                 }
@@ -219,6 +286,7 @@ impl Selections {
                         || row.binding.class.is_none()
                         || row.idle.is_none()
                         || !seen.insert(member)
+                        || (i >= SLOTS && !joined.insert(member))
                     {
                         return Err("invalid selection member");
                     }
@@ -265,7 +333,26 @@ impl Selections {
                 }
             }
             w.initialize_player_groups(seat);
-            let keys = handles(w.player(seat).unwrap());
+            let mut keys = handles(w.player(seat).unwrap()).to_vec();
+            let owner = w.player_handle(seat);
+            if let Some(selection) = desired {
+                for (i, slot) in selection.slots[SLOTS..].iter().enumerate() {
+                    let order = slot.order.as_ref().unwrap();
+                    let key = crate::units::group_obj::new_active_group(w, owner);
+                    let goal = order.bind(w);
+                    let group = w.groups_mut().get_raw_mut(key).unwrap();
+                    group.fields = order.fields;
+                    group.goal = goal;
+                    group.references += slot.members.len() as u32;
+                    let lists = w.player_mut(seat).unwrap().group_lists.as_mut().unwrap();
+                    if i < selection.running {
+                        lists.running.push(key);
+                    } else {
+                        lists.pending.push(key);
+                    }
+                    keys.push(key);
+                }
+            }
             let mut retain = |member| {
                 let key = ids.resolve(member).unwrap();
                 w.units_mut().add_holder(key).unwrap();
@@ -278,7 +365,7 @@ impl Selections {
             p.objects.mViewedUnit = view;
             p.objects.mSelectedViewedUnit = network;
 
-            for (i, key) in keys.into_iter().enumerate() {
+            for (i, &key) in keys.iter().enumerate() {
                 let slot = desired.map(|s| &s.slots[i]);
                 let initial = Shape::Owned(EeFormationFields::default());
                 match slot.map_or(&initial, |g| &g.shape) {
@@ -298,6 +385,9 @@ impl Selections {
                 for &id in slot.into_iter().flat_map(|g| &g.members) {
                     let unit = ids.resolve(id).unwrap();
                     w.units_mut().add_holder(unit).unwrap();
+                    if i >= SLOTS {
+                        w.units_mut().get_mut(unit).unwrap().complex.mActiveGroup = GroupId::from_raw(key);
+                    }
                     let row = w.units().get(unit).unwrap();
                     let class = w.class(row.unit.mUnitClass.unwrap()).unwrap();
                     *counts.entry(i64::from(class.fields.mUnitType as i32)).or_default() += 1;
@@ -316,12 +406,20 @@ impl Selections {
 
     pub fn write(&self, f: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
         f.write_u8(self.0.len() as u8)?;
+        let orders = self.has_orders();
         for (&seat, s) in &self.0 {
             f.write_u8(seat.raw())?;
             for view in s.views {
                 f.write_u32(view.map_or(u32::MAX, SavedUnitId::raw))?;
             }
+            if orders {
+                f.write_u8(s.running as u8)?;
+                f.write_u8((s.slots.len() - SLOTS - s.running) as u8)?;
+            }
             for slot in &s.slots {
+                if let Some(order) = &slot.order {
+                    order.write(f)?;
+                }
                 f.write_u8(slot.saved)?;
                 f.write_i32(slot.time)?;
                 f.write_i32(slot.flags)?;
@@ -330,7 +428,7 @@ impl Selections {
                     Shape::Missing => f.write_u8(NONE)?,
                     Shape::Shared(index) => f.write_u8(*index)?,
                     Shape::Owned(shape) => {
-                        f.write_u8(SLOTS as u8)?;
+                        f.write_u8(owned_tag(orders))?;
                         f.write_u8(shape.mType as u8)?;
                         f.write_u8(u8::from(shape.mB5C))?;
                         for &v in shape
@@ -352,7 +450,7 @@ impl Selections {
         }
         Ok(())
     }
-    pub fn read(f: &mut MemoryBuffer, rows: usize) -> ee_base::fs::Result<Self> {
+    pub fn read(f: &mut MemoryBuffer, rows: usize, orders: bool) -> ee_base::fs::Result<Self> {
         let flag = |f: &mut MemoryBuffer| match f.read_u8()? {
             0 => Ok(false),
             1 => Ok(true),
@@ -369,15 +467,21 @@ impl Selections {
                 return Err(Error::Failed);
             }
             let views = [f.read_u32()?, f.read_u32()?].map(|id| (id != u32::MAX).then_some(SavedUnitId::new(id)));
-            let mut slots = Vec::with_capacity(SLOTS);
-            for _ in 0..SLOTS {
+            let (running, pending) = if orders { (f.read_u8()? as usize, f.read_u8()? as usize) } else { (0, 0) };
+            let count = SLOTS + running + pending;
+            if count > OWNED as usize {
+                return Err(Error::Failed);
+            }
+            let mut slots = Vec::with_capacity(count);
+            for index in 0..count {
+                let order = (index >= SLOTS).then(|| GroupOrder::read(f)).transpose()?;
                 let saved = f.read_u8()?;
                 let time = f.read_i32()?;
                 let flags = f.read_i32()?;
                 let sort = flag(f)?;
                 let shape = match f.read_u8()? {
                     NONE => Shape::Missing,
-                    tag if tag == SLOTS as u8 => {
+                    tag if tag == owned_tag(orders) => {
                         let mut shape =
                             EeFormationFields { mType: i32::from(f.read_u8()?), mB5C: flag(f)?, ..Default::default() };
                         for v in shape
@@ -401,9 +505,12 @@ impl Selections {
                 for _ in 0..count {
                     members.push(SavedUnitId::new(f.read_u32()?));
                 }
-                slots.push(Slot { shape, members, saved, time, flags, sort });
+                slots.push(Slot { order, shape, members, saved, time, flags, sort });
             }
-            result.0.insert(seat, Selection { views, slots });
+            result.0.insert(seat, Selection { views, running, slots });
+        }
+        if result.has_orders() != orders {
+            return Err(Error::Failed);
         }
         Ok(result)
     }
