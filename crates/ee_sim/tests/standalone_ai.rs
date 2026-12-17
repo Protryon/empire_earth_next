@@ -3461,6 +3461,12 @@ fn installed_garrison_finds_an_approach_before_admitting_the_worker() {
     );
     store.update(|world| {
         install_worker_action(world, b"ContainerInRange", b"LoadIntoContainer");
+        // A solid capitol requires a perimeter approach. Noncollidable
+        // decorations also offer their origin as the first candidate.
+        let row = &mut world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(52)).unwrap().fields;
+        row.mIsCollidable = true;
+        row.mInnerCollisionSphere = 1.;
+        row.mBlocksTile = true;
         place_actor(world, worker, [7, 8]);
         place_actor(world, building, [8, 8]);
     });
