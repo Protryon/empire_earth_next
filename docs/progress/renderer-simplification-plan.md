@@ -2840,3 +2840,49 @@ Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged on the way, last at `
     and `EeDx7NewWindowFn`'s `*mut c_void` window, which could all be `GameWindow` and a plain `Box`.
   - The statics in `gx/` and `renderer/` are the renderer's one system (`SYSTEM`), the display settings, the device
     lock and the `log` crate's logger, all `OnceLock`/`Mutex`/`AtomicBool`, with no `static mut`.
+
+### R4, lane r4-gx round 6: typed GX backend calls, and step (a) of the graphics system without a global (2026-12-17, branch `r4-gx`)
+
+Base: the round 5 tip merged with batch 4 (`render-batch` `412e6e31f0`), at `f9ba1400bf`.
+
+- **The blit sampler is a `BlitFilter`.**
+  - Every sampler GX makes is a blit's: clamped to the edge, one level, by point or linearly.
+  - The packed `GXSamplerKey` `u32` (Direct3D's address, filter and MIP states), its C++ golden
+    (`golden_samplers.txt`) and the `GXT*` constants are replaced by `keys::BlitFilter`. It keys the samplers and
+    the bind groups, and makes its own `wgpu::SamplerDescriptor`, unchanged from the key's.
+  - GX's copy of the texture filtering setting only reached that key, where a blit's missing MIP levels made it a
+    no-op. It is gone, with ee_game's `preferences.rs` call that set it. The 3D passes read the preference directly
+    (`TerrainSampler::for_settings`).
+- **The backend's sizes and kinds are typed.**
+  - `create_texture` takes a `TextureDesc`: a `TexSize` and a `TextureKind` (colour with its MIP levels, or
+    depth). It replaces width, height, levels and an `is_z` flag.
+  - `upload_level`, `read_texture` and `BlitDraw` carry a `TexSize`.
+  - A depth texture is made with one level. The game's one Z surface (the dx7 screen's Z buffer) asks for none.
+- **The display object's mode is a `DisplayMode`.** It describes itself for `EnumDisplayModes`/`GetDisplayMode`, and
+  `dd_set_display_mode` takes it.
+- **The CPU blit works over a `PixelLayout`.**
+  - A surface's pitch, size and format are its `PixelLayout`, which finds and reads a pixel.
+  - `cpu_blt` takes a `CpuTarget` beside the source's `CpuView`, without `too_many_arguments`.
+  - The C++ `CPUBlt` golden is unchanged.
+- **Step (a) of "Design note: the graphics system without a global"** (r4-dx7's note; the owner decides (b) to (d)):
+  - `System` holds the renderer, the display and the presenter as plain fields behind a `parking_lot::Mutex`. The
+    `RefCell`s and the `ReentrantMutex` are gone.
+  - `present`, `draw_into_frame`, `device_begin_scene` and a primary's release borrow the fields they need from the
+    one guard.
+  - The lock was re-entered in one place: the test capture hook read the frame back through `gx::ffi::read_frame`,
+    which locked again inside a present. The hook now gets a `PresentedFrame` that reads itself back with the display
+    the present holds (`Gx::read_frame`). ee_game's fixture calls `frame.read()`.
+  - The other renderer closures were checked: the `scene`/`with_live`/`media` closures, the model loads and the iced
+    overlay touch only the renderer or wgpu. A nesting across fields was all the old lock allowed: a nested borrow of
+    the same field already panicked on its `RefCell`.
+  - Locking twice on one thread now panics with a message instead of deadlocking.
+- **Counts** (ee_render, `render-batch` `412e6e31f0` -> `f9ba1400bf`, the GX slice):
+  - unsafe blocks 45 -> 43, `unsafe impl` 2 -> 0, extern blocks 1 -> 0, the word `unsafe` 54 -> 50;
+  - untyped fns 110 -> 95, int dispatch 64 -> 63, raw-pointer fns 23 -> 11, C types 98 -> 73.
+- **Where the rest lies:**
+  - No int dispatch is left in `gx/` or `renderer/`: the crate's are r4-gfx's effects.
+  - `gx/` has no C type but a comment's. The rest are ge's, gfx's and dx7's. The renderer's terrain keeps
+    `c_long`/`c_ulong` on purpose (the original's `unsigned long` quirks).
+  - The 8 untyped fns left in `gx/` are natural APIs: a rectangle's and a pixel format's constructors,
+    `write_pixel(x, y, pixel)`, the stats line and a test helper.
+- **Checks:** per slice, the Rust gate through the shared queue and the ratchet (`build/r6-gate*.log`).
