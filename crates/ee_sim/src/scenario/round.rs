@@ -662,8 +662,8 @@ mod tests {
     #[test]
     fn trigger_difficulty_belongs_to_the_update() {
         let mid = crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap();
-        let first = EeScenarioRoundHost::<()>::new(mid, Some(2), Default::default());
-        let second = EeScenarioRoundHost::<()>::new(mid, Some(1), Default::default());
+        let first = EeScenarioRoundHost::new(mid, Some(2), Default::default());
+        let second = EeScenarioRoundHost::new(mid, Some(1), Default::default());
         assert_eq!(first.difficulty(), 2);
         assert_eq!(second.difficulty(), 1);
         assert_eq!(first.difficulty(), 2);
@@ -677,7 +677,7 @@ mod tests {
         let owner = TestOwner::new();
         let manager = owner.update(|world| world.scenario_mut().new_manager());
         let scene = ScenarioContext::from(WorldView::fixture(&header));
-        let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
+        let host = EeScenarioRoundHost::new(manager, Some(2), scene);
 
         for (completed, requested) in [(true, true), (false, false), (false, true), (false, false)] {
             let mut schedule = Schedule::new(2., 0.1);
@@ -716,7 +716,7 @@ mod tests {
         let manager = world.scenario_mut().manager_mut(id).unwrap();
         manager.fields.mTime = 95_037.5;
         manager.fields.mIsEndingCinematic = true;
-        let host = EeScenarioRoundHost::<()>::new(id, Some(1), Default::default());
+        let host = EeScenarioRoundHost::new(id, Some(1), Default::default());
         let finish = |world: &mut crate::World| {
             let mut schedule = Schedule::new(2., 0.1);
             schedule.cursor = Update::CheckEnding;
@@ -868,7 +868,7 @@ mod tests {
         });
         let Work::Trigger(selected) = selected else { panic!("trigger") };
         schedule.evaluate(selected, &mut Condition(&owner, trigger), scene);
-        let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
+        let host = EeScenarioRoundHost::new(manager, Some(2), scene);
         let (work, record) = owner.update(|world| host.resume(world, &mut schedule));
         assert!(schedule.pending.is_none());
         let record = record.expect("trigger capture");
@@ -1014,7 +1014,7 @@ mod tests {
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.fields.mInCinematic = true;
         let view = crate::world::WorldView::fixture(&header);
-        let host = EeScenarioRoundHost::<()>::new(mid, Some(1), view.into());
+        let host = EeScenarioRoundHost::new(mid, Some(1), view.into());
         let mut schedule = Schedule::offline(2., 0.1);
         assert_eq!(host.resume(&mut world, &mut schedule).0, Work::Idle);
         assert_eq!(world.scenario().manager(mid).unwrap().fields.mTime, 50.);

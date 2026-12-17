@@ -648,7 +648,7 @@ impl AreaRecords {
         &self,
         effect: AreaEffectHandle,
         release_owner: impl FnOnce(AreaOwnerHandle),
-        mut emit: impl FnMut(AreaMedia),
+        emit: impl FnMut(AreaMedia),
     ) {
         self.effects.release(effect.raw(), || {
             let (template, owner) = self.effects.update(effect.raw(), |record| {

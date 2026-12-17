@@ -223,7 +223,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(state.player(1), Some(f.player_addr as u64));
     assert_eq!(state.player(usize::MAX), None);
     assert!(w.player(1).is_some() && w.player(0).is_none());
-    let round = crate::scenario::round::EeScenarioRoundHost::<()>::new(
+    let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
         w.into(),
