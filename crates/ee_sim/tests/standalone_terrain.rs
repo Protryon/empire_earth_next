@@ -311,3 +311,89 @@ fn sight_references_continue_across_mesh_restore_with_or_without_regions() {
         assert_eq!(cleared[4], if spatial { 2 } else { 1 });
     }
 }
+
+fn diamond() -> WorldStore {
+    let mut world = World::new();
+    let mut map = Box::new(ee_sim::world::Map::new(1.));
+    // Non-square mesh, so transposing the tile grid changes its corners.
+    map.configure_dimensions(7, 5, 3);
+    map.rts.mB195620 = true;
+    map.terrain.create_flat_mesh(7, 5);
+    map.reserve_tiles(144);
+    map.reset_grid(144);
+    for y in 0..12 {
+        for x in 0..12 {
+            if map.terrain.is_valid_tile(x, y) {
+                let (index, _) = map.take_next_tile(x as f32 - y as f32).unwrap();
+                map.set_grid_slot(x as usize, y as usize, Some(index));
+                let tile = map.tile_by_array_index_mut(index as usize).unwrap();
+                tile.set_terrain_type(index as i32);
+                tile.set_ai_value((3 * x + y) as i8);
+                tile.set_visibility_word(1, index + 1);
+            }
+        }
+    }
+    map.fields.mChecksumCursor = 97;
+    map.tile_by_array_index_mut(143).unwrap().set_visibility_word(0, 19);
+    world.install_map(map);
+    let source = WorldStore::new(world);
+    climate::install_terrain(&source);
+    source
+}
+
+#[test]
+fn native_diamond_restores_reserved_array_grid_positions_and_column_major_ai() {
+    let source = diamond();
+    for sight in [false, true] {
+        if sight {
+            source.update(|w| {
+                let map = w.map_mut().unwrap();
+                map.terrain.reference_tile(6, 6);
+                map.init_unit_regions(3, 5);
+            });
+        }
+        let bytes = source.inspect(TerrainArchive::save).unwrap();
+        assert!(bytes.starts_with(b"EETM\x04"));
+        let mut restored = World::new();
+        TerrainArchive::decode(&bytes).unwrap().install(&mut restored).unwrap();
+        let map = restored.map().unwrap();
+        source.inspect(|w| {
+            let old = w.map().unwrap();
+            assert_eq!(map.fields, old.fields);
+            assert_eq!(map.grid_len(), 144);
+            assert_eq!(map.tile_array_len(), 144);
+            assert_eq!(map.fields.mNextTile, 82);
+            for i in 0..144 {
+                match (old.tile_by_grid_index(i), map.tile_by_grid_index(i)) {
+                    (None, None) => continue,
+                    (Some(a), Some(b)) => {
+                        assert_eq!(old.array_index_of_handle(a.as_handle()), map.array_index_of_handle(b.as_handle()));
+                        assert_eq!(a.ai_value(), b.ai_value());
+                        assert_eq!(a.terrain_type(), b.terrain_type());
+                        assert_eq!(a.visibility_words(), b.visibility_words());
+                        assert_eq!(a.height(), b.height());
+                    }
+                    _ => panic!("diamond slot {i} changed"),
+                }
+            }
+        });
+        assert_eq!(TerrainArchive::save(&restored).unwrap(), bytes);
+        assert_eq!(restored.map_mut().unwrap().take_next_tile(1.).unwrap().0, 82);
+    }
+}
+
+#[test]
+fn diamond_rejects_holes_corner_aliases_and_noncanonical_array_order() {
+    for (x, index) in [(4, None), (0, Some(0)), (4, Some(1))] {
+        let source = diamond();
+        source.update(|w| w.map_mut().unwrap().set_grid_slot(x, 0, index));
+        assert!(source.inspect(TerrainArchive::save).is_err());
+    }
+    let mut bytes = diamond().inspect(TerrainArchive::save).unwrap();
+    bytes[9] = 4;
+    assert!(TerrainArchive::decode(&bytes).is_err());
+    bytes[9] = 0;
+    // The mesh shape must agree with the RTS map's height and width.
+    bytes[10 + 28..10 + 32].copy_from_slice(&6i32.to_le_bytes());
+    assert!(TerrainArchive::decode(&bytes).is_err());
+}
