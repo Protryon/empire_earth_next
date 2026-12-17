@@ -118,6 +118,11 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 26 then
+                    local buildings = {0x01000002}
+                    memory.rally = ai.rally(buildings, 10, 9) == "ok"
+                    memory.invalid = ai.rally(buildings, 26, 9) == "refused" and ai.rally(buildings, 0x02000004) == "refused"
+                end
                 if memory.width == 24 then
                     local buildings = {0x01000002}
                     local status, _, count = ai.train(buildings, 17, 2)
@@ -1372,21 +1377,29 @@ fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
     granary
 }
 
+fn add_producer(store: &WorldStore, player: u64, built: bool) -> u64 {
+    use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory};
+    let building = add_granary(store, player, built);
+    store.update(|world| {
+        let class = &mut world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields;
+        class.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.mIsLandBuildingClass = true;
+        let producer = world.units_mut().get_by_handle_mut(building).unwrap();
+        producer.complex.mCurrentResearch = 100000;
+        producer.complex.mIsCommandable = true;
+    });
+    building
+}
+
 #[test]
 fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
-    use ee_sim::{ids::ClassId, tech_tree_ids::EETechTreeTechID, unit_ids::EEUnitCategory};
+    use ee_sim::tech_tree_ids::EETechTreeTechID;
     let citizen = EETechTreeTechID::kTechCitizen as i32;
     for built in [false, true] {
         let (store, player, _) = citizen_session(24, false);
-        let building = add_granary(&store, player, built);
+        let building = add_producer(&store, player, built);
         let seat = PlayerId::new(1).unwrap();
         store.update(|world| {
-            let class = &mut world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields;
-            class.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
-            class.mIsLandBuildingClass = true;
-            let producer = world.units_mut().get_by_handle_mut(building).unwrap();
-            producer.complex.mCurrentResearch = 100000;
-            producer.complex.mIsCommandable = true;
             let owner = world.player(seat).unwrap();
             let tree = owner.objects.mTechnologies.unwrap();
             let stats = owner.objects.upgrades[17];
@@ -1421,6 +1434,40 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
         });
         retire(&store, player);
     }
+}
+
+#[test]
+fn installed_rally_updates_only_the_production_goal_queue() {
+    use ee_sim::{units::goals::EeUnitsGoalQueue, world::GoalKind};
+    let (store, player, _) = citizen_session(26, false);
+    let building = add_producer(&store, player, true);
+    store.update(|world| {
+        let producer = world.units_mut().get_by_handle_mut(building).unwrap();
+        for _ in 0..2 {
+            producer.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: building, ..Default::default() }));
+        }
+    });
+    let (end, ai) = turn(&store, 500);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+    end.finish(501);
+    let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+    let mut at = 13;
+    let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    for name in ["rally", "invalid"] {
+        assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
+    }
+    store.inspect(|world| {
+        let producer = world.units().get_by_handle(building).unwrap();
+        assert!(producer.owned_goal_queue(0).unwrap().goals.is_empty());
+        let queue = producer.owned_goal_queue(1).unwrap();
+        assert_eq!(queue.goals.len(), 1);
+        let GoalKind::Location(location) = &world.goals().get_raw(queue.goals[0]).unwrap().state else {
+            panic!("expected a move goal")
+        };
+        assert_eq!([location.location[0], location.location[1]], [10.5, 9.5]);
+    });
+    retire(&store, player);
 }
 
 fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
