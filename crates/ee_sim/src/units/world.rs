@@ -402,6 +402,22 @@ pub struct Harvest {
     pub(super) unit_type: i32,
 }
 
+pub enum NavalAction {
+    Idle,
+    FindFish,
+    Wait(f32),
+}
+
+impl NavalAction {
+    pub(super) fn immediate(kind: i32, computer: bool) -> Option<Self> {
+        match kind {
+            UNIT_TYPE_FARM if computer => Some(Self::Idle),
+            UNIT_TYPE_RES_FISH => Some(Self::FindFish),
+            _ => None,
+        }
+    }
+}
+
 pub trait GatheringHost: WorldHost + GatherHost {
     fn harvest(&mut self, unit: u64, resource: u64) -> Harvest;
     /// the resource's `TakeHit(unit, UMFloatToLong(unit's attack), 0, 1)`
@@ -419,8 +435,8 @@ pub trait GatheringHost: WorldHost + GatherHost {
     fn adopt_resource(&mut self, unit: u64, work: AdoptResource);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
-    /// Capture the controller and stream together, drawing only after facing the resource.
-    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>);
+    /// A waiting worker starts physics and faces the resource before the animation draw.
+    fn naval_start(&mut self, unit: u64, resource: u64) -> NavalAction;
     fn can_fire_over_walls(&mut self, unit: u64) -> bool;
 }
 
@@ -583,23 +599,22 @@ pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, resource: u64) -> (i64
     if resource == 0 {
         return (0, 0);
     }
-    let r = h.build_unit(resource);
-    let (computer, random) = h.naval_start(unit);
-    if computer && r.unit_type == UNIT_TYPE_FARM {
-        return (0, 0);
-    }
-    if r.unit_type == UNIT_TYPE_RES_FISH {
-        let found = h.find_fish(unit, resource);
-        if found == 0 || found == resource {
-            return (2, 0);
+    match h.naval_start(unit, resource) {
+        NavalAction::Idle => (0, 0),
+        NavalAction::FindFish => {
+            let found = h.find_fish(unit, resource);
+            if found == 0 || found == resource {
+                (2, 0)
+            } else {
+                (1, found)
+            }
         }
-        return (1, found);
+        NavalAction::Wait(draw) => {
+            let animation = if draw < 0.5 || h.can_fire_over_walls(unit) { 7 } else { 8 };
+            h.set_animation(unit, animation);
+            (3, 0)
+        }
     }
-    h.set_physics_action(unit, 4);
-    h.face_target(unit, resource);
-    let animation = if random.generate() < 0.5 || h.can_fire_over_walls(unit) { 7 } else { 8 };
-    h.set_animation(unit, animation);
-    (3, 0)
 }
 
 #[cfg(test)]
@@ -659,8 +674,15 @@ mod gathering_tests {
         fn find_fish(&mut self, _unit: u64, _fish: u64) -> u64 {
             self.knobs.get("fish").copied().unwrap_or(0) as u64
         }
-        fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
-            (crate::units::build::BuildHost::build_unit(self, unit).computer, self.naval_random.clone())
+        fn naval_start(&mut self, unit: u64, resource: u64) -> NavalAction {
+            use crate::units::{build::BuildHost, rust_goal::GoalHost};
+            let kind = self.build_unit(resource).unit_type;
+            if let Some(action) = NavalAction::immediate(kind, self.build_unit(unit).computer) {
+                return action;
+            }
+            self.set_physics_action(unit, 4);
+            self.face_target(unit, resource);
+            NavalAction::Wait(self.naval_random.generate())
         }
         fn can_fire_over_walls(&mut self, _unit: u64) -> bool {
             self.knobs.get("walls").copied().unwrap_or(0) != 0
@@ -826,7 +848,7 @@ mod gathering_tests {
         w.unit(U).computer = false;
         assert_eq!(w.naval_random.seed(), 8000);
         assert_eq!(naval_search(&mut w, U, R), (3, 0));
-        assert_eq!(w.log[w.log.len() - 2..], ["face 1000 2000", "animation 1000 8"]);
+        assert_eq!(w.log[w.log.len() - 3..], ["physics 1000 4", "face 1000 2000", "animation 1000 8"]);
         assert_eq!(w.naval_random.seed(), ee_base::random::URandom::new(8000).next_in_series());
         w.naval_random.set_seed(8000);
         w.knobs.insert("walls", 1);

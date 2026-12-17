@@ -1269,16 +1269,35 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             0
         }
     }
-    fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
+    fn naval_start(&mut self, unit: u64, resource: u64) -> super::world::NavalAction {
+        use super::world::NavalAction;
+        use std::ops::ControlFlow::{Break, Continue};
+        let action = super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let kind = crate::world::UnitView::from_world_handle(step.world, resource)
+                .expect("a unit handle")
+                .class_in(step.world)
+                .map_or(0, |class| class.unit_type() as i32);
             let computer = unit != 0
-                && target
-                    .view()
+                && crate::world::UnitView::from_world_handle(step.world, unit)
                     .expect("a unit handle")
-                    .player_in(target.world)
+                    .player_in(step.world)
                     .is_some_and(|p| p.has_computer_player());
-            (computer, target.world.shared.random.clone())
-        })
+            if let Some(action) = NavalAction::immediate(kind, computer) {
+                return Break(action);
+            }
+            let random = step.world.shared.random.clone();
+            if let Some(worker) = step.goal_unit() {
+                worker.complex.mCurrentPhysicsAction = 4;
+            }
+            Continue(random)
+        });
+        match action {
+            Break(done) => done,
+            Continue(random) => {
+                self.face_target(unit, resource);
+                NavalAction::Wait(random.generate())
+            }
+        }
     }
     fn can_fire_over_walls(&mut self, unit: u64) -> bool {
         read_unit_for(self.owner, unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
@@ -2737,6 +2756,30 @@ mod work_site_tests {
             session.0.lock().unwrap().shared.random.seed(),
             ee_base::random::URandom::new(8000).next_in_series()
         );
+    }
+
+    #[test]
+    fn naval_wait_commits_physics_before_the_animation_draw() {
+        use super::super::world::{GatheringHost, NavalAction};
+        let mut world = crate::World::new();
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, worker) = world.units_mut().insert(worker, false);
+        let (_, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let random = world.shared.random.clone();
+        random.set_seed(8000);
+        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
+        let observed = session.clone();
+        random.set_trace(Some(std::sync::Arc::new(move |_, _| {
+            assert_eq!(observed.0.try_lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 4);
+        })));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, session.as_ref());
+        let NavalAction::Wait(draw) = host.naval_start(worker, resource) else { panic!("worker must wait") };
+        random.set_trace(None);
+        let mut expected = ee_base::random::URandom::new(8000);
+        assert_eq!(draw, expected.generate());
+        assert_eq!(random.seed(), expected.seed);
     }
 
     #[test]
