@@ -19,16 +19,12 @@ use crate::units::eu_more::{BaseDestruction, UnitRecords};
 use crate::units::rec;
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
-pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(test)]
-    {
-        h.reset_complex(unit);
-        h.reset_unit(unit);
-        h.reset_rts(unit);
-        h.write_record(unit, Change::Field(Field::Invalidate));
-    }
-    #[cfg(not(test))]
-    super::cu_life::UnitReset::clear(h.world_owner(), unit);
+#[cfg(test)]
+fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    h.reset_complex(unit);
+    h.reset_unit(unit);
+    h.reset_rts(unit);
+    h.write_record(unit, Change::Field(Field::Invalidate));
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
