@@ -653,6 +653,17 @@ pub fn ee_gamecpp_world_remove_player(
     let Some(pl) = depart_player(owner, w, id, Some(won)) else {
         return;
     };
+    notify_departure(w, pl);
+}
+
+/// The simulation already removed the seat. Mirror the departure in the
+/// game's saved options before any cinematic or minimap callbacks.
+pub(super) fn publish_departure(id: u32, player: u64) {
+    mark_options_out(id);
+    notify_departure(super::records::g_world(), player as P);
+}
+
+fn notify_departure(w: P, pl: P) {
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -1333,8 +1344,12 @@ pub fn ee_gamecpp_world_set_count(
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
 fn world_mark_out(arena: &mut ee_sim::World, w: P, id: u32) {
-    let entry = super::options_player_new();
     arena.player_by_handle_mut(player(w, id) as u64).expect("departing player").rts.mObserverMode = true;
+    mark_options_out(id);
+}
+
+fn mark_options_out(id: u32) {
+    let entry = super::options_player_new();
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
