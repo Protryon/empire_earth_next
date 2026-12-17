@@ -357,6 +357,15 @@ pub(crate) enum GoalSeed {
         target: u64,
     },
     Heal(u64),
+    Build {
+        player: u64,
+        target: u64,
+    },
+    BuildByWorker {
+        worker: u64,
+        target: u64,
+    },
+    Cast(super::calamity::Cast),
     Gather {
         resource: u64,
         storage: u64,
@@ -394,6 +403,29 @@ impl GoalSeed {
                     return Some(goal);
                 }
                 crate::combat::goal_attack::create_in(world, goal, attacker, target, convert);
+                return Some(goal);
+            }
+            Self::BuildByWorker { worker, target } => {
+                let player =
+                    super::rec::player_handle_in(world, super::rec::unit_in(world, worker).and_then(|u| u.rts.mPlayer));
+                return Self::Build { player, target }.insert_in(world, arg);
+            }
+            Self::Build { player, target } => {
+                let goal = Self::Bare(super::build::GOAL_BUILD_REPAIR).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                GoalLinks::Build { player, target }.install(world, goal);
+                return Some(goal);
+            }
+            Self::Cast(order) => {
+                let goal = Self::Bare(super::rust_goal::GOAL_CAST_CALAMITY).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                GoalLinks::Cast(order).install(world, goal);
                 return Some(goal);
             }
             Self::Heal(patient) => {
@@ -484,6 +516,43 @@ impl GoalSeed {
     pub(crate) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
         (self, arg).commit_for(owner)
     }
+}
+
+/// Installing and repairing these links only acquires references. The
+/// same world resolves saved IDs, accepts each holder, and receives the body.
+pub(super) enum GoalLinks {
+    Build { player: u64, target: u64 },
+    Cast(super::calamity::Cast),
+    SavedBuild { major: u32, minor: u32 },
+    SavedCast,
+    SavedLoad(u8),
+}
+impl GoalLinks {
+    fn install(self, world: &mut World, goal: u64) -> i32 {
+        match self {
+            Self::Build { player, target } => super::build::install(world, goal, player, target),
+            Self::Cast(cast) => cast.install(world, goal),
+            Self::SavedBuild { major, minor } => return super::build::restore(world, goal, (major, minor)),
+            Self::SavedCast => return super::calamity::restore(world, goal),
+            Self::SavedLoad(kind) => return super::load::ManifestKey { goal, kind }.prepare_in(world),
+        }
+        0
+    }
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
+        (goal, self).commit_for(owner)
+    }
+}
+impl GoalMutation for (u64, GoalLinks) {
+    type Pending = i32;
+    fn prepare_in(self, world: &mut World) -> i32 {
+        self.1.install(world, self.0)
+    }
+}
+
+pub(super) fn retain_saved(world: &mut World, id: u32, lookup: super::ffi::UnitLookup) -> u64 {
+    let handle = lookup.resolve_in(world, id) as u64;
+    super::step::UnitStep::for_tick(world, handle).retain();
+    handle
 }
 
 impl GoalMutation for (u64, GoalUpdate) {
