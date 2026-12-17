@@ -66,7 +66,7 @@ impl Drop for CppCounted {
         unsafe {
             match self.kind {
                 CountedKind::Borrowed => {}
-                CountedKind::Texture => crate::ge::texobj_tex::EeGeTexture::destroy(rust.cast()),
+                CountedKind::Texture => Box::from_raw(rust.cast::<crate::ge::texobj_tex::EeGeTexture>()).destroy(),
                 #[cfg(not(test))]
                 CountedKind::Surface => crate::dx7::surfobj::ee_dx7sf_destroy(rust.cast()),
                 #[cfg(test)]
@@ -165,8 +165,8 @@ impl TextureShell {
 
     /// `texture->Dereference()`: the texture may delete itself, so no borrow outlives the call.
     pub fn dereference(self) {
-        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract)
-        unsafe { crate::ge::texobj_tex::EeGeTexture::dereference(self.object()) }
+        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract); the borrow ends with the read
+        unsafe { (*self.object()).handles() }.dereference();
     }
 }
 
