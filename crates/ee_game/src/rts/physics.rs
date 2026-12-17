@@ -1155,7 +1155,7 @@ mod tests {
             message_dereference(message: usize);
             handle_message(physics: usize, message: u32, first: usize, second: usize);
             idle(physics: usize);
-            update_timing(physics: usize);
+            update_timing(physics: usize, ticks_per_second: u32);
             ee_physics(physics: usize) -> usize;
             ticks_to_process(ee_physics: usize) -> u32;
             sim_server() -> Option<ServerId>;
