@@ -82,11 +82,21 @@ impl WorldHost for World {
     fn save_part(&mut self, part: WorldPart) {
         self.parts.push((false, part));
     }
-    fn chain_ids(&self) -> Vec<u32> {
-        self.chain.iter().map(|&u| self.unit_id(u)).collect()
-    }
-    fn step_ids(&self, list: StepList) -> Vec<u32> {
-        self.steps[list as usize].iter().map(|&u| self.unit_id(u)).collect()
+    fn order(&self, section: OrderSection) -> SavedOrder {
+        match section {
+            OrderSection::Units => SavedOrder::Units {
+                chain: self.chain.iter().map(|&u| self.unit_id(u)).collect(),
+                steps: self.steps.each_ref().map(|list| list.iter().map(|&u| self.unit_id(u)).collect()),
+            },
+            OrderSection::Tiles => SavedOrder::Tiles(
+                TileLists::snapshot(self.tiles.len() as u32, None, |i| &self.tiles[i as usize])
+                    .ids(|u| self.unit_id(u)),
+            ),
+            OrderSection::Regions => SavedOrder::Regions(vec![2, 3, 2, 7, u32::MAX, 5, 0]),
+            OrderSection::Players => SavedOrder::Players(
+                self.players.iter().map(|list| list.iter().map(|&u| self.unit_id(u)).collect()).collect(),
+            ),
+        }
     }
     fn timers(&self) -> SavedTimers {
         SavedTimers {
@@ -101,12 +111,6 @@ impl WorldHost for World {
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
-    }
-    fn tile_order(&self) -> Vec<(u32, Vec<u32>)> {
-        TileLists::snapshot(self.tiles.len() as u32, None, |i| &self.tiles[i as usize]).ids(|u| self.unit_id(u))
-    }
-    fn region_order(&self) -> Vec<u32> {
-        vec![2, 3, 2, 7, u32::MAX, 5, 0]
     }
     fn ghosts(&self) -> (Vec<u64>, usize) {
         (self.ghosts.clone(), 1)
@@ -130,12 +134,6 @@ impl WorldHost for World {
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
         install_ghost_records(&mut self.destination, records);
         assert!(self.ghost_cleanup_at.replace(self.after.len()).is_none());
-    }
-    fn player_count(&self) -> u32 {
-        self.players.len() as u32
-    }
-    fn player_unit_ids(&self, p: u32) -> Vec<u32> {
-        self.players[p as usize].iter().map(|&handle| self.unit_id(handle)).collect()
     }
 }
 
@@ -348,6 +346,21 @@ fn a_failed_read_stops_the_parts_after_it() {
     let mut l = World { file: v.file.clone(), has_upto: None, ..Default::default() };
     load_live(&mut l);
     assert_eq!(l.after.len(), 2);
+}
+
+#[test]
+fn short_order_sections_stop_before_the_next_field_and_never_publish_partial_ids() {
+    use OrderSection::*;
+    for section in [Units, Tiles, Regions, Players] {
+        let mut stream = sample();
+        assert_eq!(stream.order(section).write(&mut stream), OK);
+        for fail_at in 1..=stream.file.len() {
+            let mut read = World { file: stream.file.clone(), fail_read: Some(fail_at), ..Default::default() };
+            assert_eq!(section.load(&mut read), 2);
+            assert_eq!(read.reads, fail_at);
+            assert!(read.after.is_empty());
+        }
+    }
 }
 
 fn loaded(ids: &[u32]) -> crate::World {
