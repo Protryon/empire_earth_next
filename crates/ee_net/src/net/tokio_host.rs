@@ -13,9 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use ee_base::net_info;
-use ee_net_tcp::host::{
-    Adapter, Event, Host, Sock, SockAddr, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
-};
+use ee_net_tcp::host::{Adapter, Event, Host, Sock, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM};
 use ee_net_tcp::plugin::{Connection, Server, Tcp, WOULD_BLOCK};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
 use tokio::sync::Notify;
@@ -26,7 +24,6 @@ use crate::runtime::{NetHandle, NetRuntime};
 /// Winsock error constants for `Host::last_error`.
 const WSAEINTR: u32 = 10004;
 const WSAEACCES: u32 = 10013;
-const WSAEFAULT: u32 = 10014;
 const WSAEINVAL: u32 = 10022;
 const WSAENOTSOCK: u32 = 10038;
 const WSAEOPNOTSUPP: u32 = 10045;
@@ -72,26 +69,6 @@ fn io_error_to_winsock(err: &io::Error) -> u32 {
 fn fail_io(err: &io::Error) -> bool {
     set_last_error(io_error_to_winsock(err));
     false
-}
-
-/// Copies `text` and a NUL into `out` -> false, and nothing written, when they do not fit.
-fn copy_terminated(text: &[u8], out: &mut [u8]) -> bool {
-    if text.len() >= out.len() {
-        return false;
-    }
-    out[..text.len()].copy_from_slice(text);
-    out[text.len()] = 0;
-    true
-}
-
-fn to_v4(addr: &SockAddr) -> SocketAddrV4 {
-    let ip = Ipv4Addr::from(addr.address.to_ne_bytes());
-    let port = u16::from_be(addr.port);
-    SocketAddrV4::new(ip, port)
-}
-
-fn from_v4(addr: SocketAddrV4) -> SockAddr {
-    SockAddr::new(addr.port().to_be(), u32::from_ne_bytes(addr.ip().octets()))
 }
 
 /// The event a listening socket signals (none until one is selected).
@@ -294,8 +271,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn bind(&self, socket: Sock, address: &SockAddr) -> bool {
-        let v4 = to_v4(address);
+    fn bind(&self, socket: Sock, v4: SocketAddrV4) -> bool {
         let target = SocketAddr::V4(v4);
 
         let kind = {
@@ -467,7 +443,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn accept(&self, socket: Sock, peer: Option<&mut SockAddr>) -> Sock {
+    fn accept(&self, socket: Sock, peer: Option<&mut SocketAddrV4>) -> Sock {
         let (non_blocking, event, incoming, notify, closed) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
@@ -515,13 +491,13 @@ impl Host for TokioHost {
 
         let (stream, peer_v4) = accepted;
         if let Some(out) = peer {
-            *out = from_v4(peer_v4);
+            *out = peer_v4;
         }
         self.alloc_sock(SocketEntry::StreamConnected(StreamEntry { stream, non_blocking, watcher: None, rearm: None }))
     }
 
-    fn connect(&self, socket: Sock, address: &SockAddr) -> bool {
-        let target = SocketAddr::V4(to_v4(address));
+    fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool {
+        let target = SocketAddr::V4(address);
 
         enum ConnectKind {
             Stream { socket: Option<TcpSocket>, non_blocking: bool },
@@ -590,7 +566,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn get_name(&self, socket: Sock, address: &mut SockAddr) -> bool {
+    fn local_address(&self, socket: Sock) -> Option<SocketAddrV4> {
         let local = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
@@ -600,24 +576,24 @@ impl Host for TokioHost {
                 Some(SocketEntry::UdpBound(u)) => u.socket.local_addr(),
                 Some(_) => {
                     set_last_error(WSAEINVAL);
-                    return false;
+                    return None;
                 }
                 None => {
                     set_last_error(WSAENOTSOCK);
-                    return false;
+                    return None;
                 }
             }
         };
         match local {
-            Ok(SocketAddr::V4(v4)) => {
-                *address = from_v4(v4);
-                true
-            }
+            Ok(SocketAddr::V4(v4)) => Some(v4),
             Ok(_) => {
                 set_last_error(WSAEINVAL);
-                false
+                None
             }
-            Err(e) => fail_io(&e),
+            Err(e) => {
+                fail_io(&e);
+                None
+            }
         }
     }
 
@@ -799,7 +775,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn send_to(&self, socket: Sock, data: &[u8], to: &SockAddr) -> i32 {
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> i32 {
         let (udp, _, _) = match self.ensure_udp_bound(socket) {
             Ok(v) => v,
             Err(code) => {
@@ -807,7 +783,7 @@ impl Host for TokioHost {
                 return -1;
             }
         };
-        let target = SocketAddr::V4(to_v4(to));
+        let target = SocketAddr::V4(to);
         let res = self.handle.block_on(udp.send_to(data, target));
         match res {
             Ok(n) => n as i32,
@@ -818,7 +794,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SockAddr) -> i32 {
+    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SocketAddrV4) -> i32 {
         let (udp, non_blocking, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
@@ -840,7 +816,7 @@ impl Host for TokioHost {
         }
         match res {
             Ok((n, SocketAddr::V4(peer))) => {
-                *from = from_v4(peer);
+                *from = peer;
                 n as i32
             }
             Ok((n, _)) => n as i32,
@@ -932,7 +908,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn collect_datagrams(&self, socket: Sock, window_ms: u32, on_datagram: &mut dyn FnMut(&mut [u8], SockAddr)) {
+    fn collect_datagrams(&self, socket: Sock, window_ms: u32, on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
         let Some(udp) = self.get_udp(socket) else {
             return;
         };
@@ -942,7 +918,7 @@ impl Host for TokioHost {
             loop {
                 match tokio::time::timeout_at(deadline, udp.recv_from(&mut buffer)).await {
                     Ok(Ok((count, SocketAddr::V4(peer)))) if count > 0 => {
-                        on_datagram(&mut buffer[..count], from_v4(peer));
+                        on_datagram(&mut buffer[..count], peer);
                     }
                     Ok(Ok(_)) => continue,
                     // (no ConnectionReset from an ICMP port-unreachable: the socket was made with
@@ -953,47 +929,38 @@ impl Host for TokioHost {
         });
     }
 
-    fn get_host_name(&self, name: &mut [u8]) -> bool {
-        let ok = copy_terminated(&net_info::host_name(), name);
-        if !ok {
-            set_last_error(WSAEFAULT);
-        }
-        ok
+    fn host_name(&self) -> Option<Vec<u8>> {
+        Some(net_info::host_name())
     }
 
-    fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32 {
-        let found = net_info::resolve_ipv4(name);
-        let n = found.len().min(addresses.len());
-        addresses[..n].copy_from_slice(&found[..n]);
-        if n == 0 {
+    fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr> {
+        let found: Vec<Ipv4Addr> =
+            net_info::resolve_ipv4(name).into_iter().map(|address| Ipv4Addr::from(address.to_ne_bytes())).collect();
+        if found.is_empty() {
             set_last_error(WSAHOST_NOT_FOUND);
         }
-        n as u32
+        found
     }
 
-    fn reverse_lookup(&self, address: u32, name: &mut [u8]) -> bool {
-        let found = if name.is_empty() { None } else { net_info::reverse_lookup(address) };
-        let Some(found) = found else {
+    fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>> {
+        let found = net_info::reverse_lookup(u32::from_ne_bytes(address.octets()));
+        if found.is_none() {
             set_last_error(WSAHOST_NOT_FOUND);
-            return false;
-        };
-        // a long name is cut to the buffer, as before
-        let n = found.len().min(name.len() - 1);
-        copy_terminated(&found[..n], name)
+        }
+        found
     }
 
-    fn parse_ipv4(&self, text: &[u8]) -> u32 {
-        net_info::parse_ipv4(text).unwrap_or(net_info::INADDR_NONE)
-    }
-
-    fn format_ipv4(&self, address: u32) -> Vec<u8> {
-        net_info::format_ipv4(address)
+    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr> {
+        ee_net_tcp::host::parse_ipv4(text)
     }
 
     fn adapters(&self, max: u32) -> Vec<Adapter> {
-        net_info::adapters(max)
-            .into_iter()
-            .map(|(description, address, netmask)| Adapter { description, address, netmask })
+        let Ok(list) = net_info::adapters_ipv4() else {
+            return Vec::new();
+        };
+        list.into_iter()
+            .take(max as usize)
+            .map(|(description, address, netmask)| Adapter { description: description.into_bytes(), address, netmask })
             .collect()
     }
 

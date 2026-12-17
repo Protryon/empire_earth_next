@@ -5,6 +5,7 @@
 //! sockets are closed on its failure paths too; a datagram's cipher loop has no 16-bit counter limit; the searcher
 //! thread is a Rust thread woken by a channel instead of TSEvents, and it no longer sets the FPU mode.
 
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -42,12 +43,11 @@ const NAME_FIELD: usize = 0x41;
 const ADDRESS_FIELD: usize = 0x45;
 
 /// A connection handle (`TCPConnection`): the engine's handle slot holds a pointer to one.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Connection {
     pub socket: Sock,
     /// The peer address (read back by `connect_for_xfer`, whose "host" is the client's game connection).
-    pub address: SockAddr,
+    pub address: SocketAddrV4,
     /// 1 = stream.
     pub state: i32,
 }
@@ -56,23 +56,25 @@ pub struct Connection {
 pub struct Server {
     pub socket: Sock,
     pub xfer_socket: Sock,
-    pub clients: Vec<SockAddr>,
+    /// The datagram peers; a reset one has port 0.
+    pub clients: Vec<SocketAddrV4>,
     pub connections: Vec<Option<Connection>>,
     pub listening: bool,
     pub xfer: bool,
     pub name: Vec<u8>,
     pub address: Vec<u8>,
-    pub port: u32,
+    /// The bound port.
+    pub port: u16,
     pub allow_new_connections: bool,
     pub flag55: bool,
     pub announce: bool,
 }
 
 /// A game found by the LAN search.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct DetectedGame {
-    pub stream_address: SockAddr,
-    pub datagram_address: SockAddr,
+    pub stream_address: SocketAddrV4,
+    pub datagram_address: SocketAddrV4,
     pub name: Vec<u8>,
     pub host: Vec<u8>,
     pub address: Vec<u8>,
@@ -138,7 +140,7 @@ impl<H: Host> Tcp<H> {
         if offset == ANY_PORT {
             return 0;
         }
-        net16((i32::from(port) + offset) as u16)
+        (i32::from(port) + offset) as u16
     }
 
     fn record_error(&self) {
@@ -249,7 +251,7 @@ impl<H: Host> Tcp<H> {
         }
         let socket = self.host.accept(server.socket, None);
         if socket != SOCK_INVALID {
-            *out = Some(Box::new(Connection { socket, address: SockAddr::default(), state: 1 }));
+            *out = Some(Box::new(Connection { socket, address: ANY, state: 1 }));
             return OK;
         }
         self.would_block_or_error(self.host.last_error())
@@ -257,18 +259,17 @@ impl<H: Host> Tcp<H> {
 
     pub fn accept_for_xfer(&self, server: &mut Server, out: &mut Option<Box<Connection>>) -> i32 {
         let _lock = self.xfer_lock.lock().expect("no panics while locked");
-        let mut peer = SockAddr::default();
+        let mut peer = ANY;
         let socket = self.host.accept(self.listen_socket.load(Ordering::Relaxed), Some(&mut peer));
         if socket == SOCK_INVALID {
             return self.would_block_or_error(self.host.last_error());
         }
-        let slot =
-            server.clients.iter().position(|c| peer.family == c.family && c.port != 0 && peer.address == c.address);
+        let slot = server.clients.iter().position(|c| c.port() != 0 && peer.ip() == c.ip());
         let Some(i) = slot else {
             self.host.close(socket);
             return BAD_XFER;
         };
-        let conn = Connection { socket, address: SockAddr::default(), state: 1 };
+        let conn = Connection { socket, address: ANY, state: 1 };
         *out = Some(Box::new(conn));
         server.connections[i] = Some(conn);
         OK
@@ -294,20 +295,17 @@ impl<H: Host> Tcp<H> {
             return UNAVAILABLE;
         }
         self.adapter_index.store(self.find_adapter_address_index(adapter), Ordering::Relaxed);
-        let mut socket = SOCK_INVALID;
-        let mut target = SockAddr::default();
-        let result = self.resolve_address(name, host_name, address, kind, &mut socket, &mut target);
-        if result != OK {
-            return result;
-        }
-        if kind == 1 && !self.host.connect(socket, &target) {
+        let (socket, target) = match self.resolve_address(name, host_name, address, kind) {
+            Ok(found) => found,
+            Err(result) => return result,
+        };
+        if kind == 1 && !self.host.connect(socket, target) {
             let code = self.native_error_code();
             self.host.close(socket);
             return code;
         }
-        let local = SockAddr::new(0, 0);
         let _lock = self.socket_lock.lock().expect("no panics while locked");
-        if self.host.bind(socket, &local) {
+        if self.host.bind(socket, ANY) {
             self.host.select_event(socket, event, EVENT_READ);
             *out = Some(Box::new(Connection { socket, address: target, state: kind }));
             OK
@@ -332,8 +330,8 @@ impl<H: Host> Tcp<H> {
         let socket = self.host.open(SOCK_STREAM);
         self.xfer_socket.store(socket, Ordering::Relaxed);
         if socket != SOCK_INVALID {
-            let address = SockAddr::new(self.port(XFER_PORT), host.address.address);
-            if self.host.connect(socket, &address) {
+            let address = SocketAddrV4::new(*host.address.ip(), self.port(XFER_PORT));
+            if self.host.connect(socket, address) {
                 *out = Some(Box::new(Connection { socket, address, state: 1 }));
                 self.host.select_event(socket, event, EVENT_READ);
                 return OK;
@@ -342,50 +340,43 @@ impl<H: Host> Tcp<H> {
         self.native_error_code()
     }
 
+    /// The socket for a connection to a game and the game's address; else the result code.
     fn resolve_address(
         &self,
         name: &[u8],
         host_name: &[u8],
         address: &[u8],
         kind: i32,
-        out_socket: &mut Sock,
-        out_address: &mut SockAddr,
-    ) -> i32 {
+    ) -> Result<(Sock, SocketAddrV4), i32> {
         let detected = self.detected.lock().expect("no panics while locked");
         let socket = self.host.open(if kind == 1 { SOCK_STREAM } else { SOCK_DGRAM });
         if socket == SOCK_INVALID {
-            return self.native_error_code();
+            return Err(self.native_error_code());
         }
         if !detected.is_empty() {
-            let found = detected.iter().position(|g| g.name == name && g.host == host_name && g.address == address);
+            let found = detected.iter().find(|g| g.name == name && g.host == host_name && g.address == address);
             match found {
-                Some(i) => {
-                    *out_address = if kind == 1 { detected[i].stream_address } else { detected[i].datagram_address };
-                    out_address.port = self.port(GAME_PORT);
-                    *out_socket = socket;
-                    OK
+                Some(game) => {
+                    let found = if kind == 1 { game.stream_address } else { game.datagram_address };
+                    Ok((socket, SocketAddrV4::new(*found.ip(), self.port(GAME_PORT))))
                 }
                 None => {
                     self.host.close(socket);
-                    BAD_INDEX
+                    Err(BAD_INDEX)
                 }
             }
         } else {
             // gethostbyname, else (a dotted address) inet_addr + gethostbyaddr
-            let mut addresses = [0u32; 1];
-            let mut found = self.host.resolve_ipv4(name, &mut addresses) != 0;
-            if !found {
-                addresses[0] = self.host.parse_ipv4(name);
-                let mut scratch = [0u8; 0x400];
-                found = addresses[0] != INADDR_NONE && self.host.reverse_lookup(addresses[0], &mut scratch);
-            }
-            if found {
-                *out_socket = socket;
-                *out_address = SockAddr::new(self.port(GAME_PORT), addresses[0]);
-                OK
-            } else {
-                self.host.close(socket); // the C++ leaked it here
-                UNAVAILABLE
+            let found =
+                self.host.resolve_ipv4(name).first().copied().or_else(|| {
+                    self.host.parse_ipv4(name).filter(|&parsed| self.host.reverse_lookup(parsed).is_some())
+                });
+            match found {
+                Some(ip) => Ok((socket, SocketAddrV4::new(ip, self.port(GAME_PORT)))),
+                None => {
+                    self.host.close(socket); // the C++ leaked it here
+                    Err(UNAVAILABLE)
+                }
             }
         }
     }
@@ -402,21 +393,26 @@ impl<H: Host> Tcp<H> {
         let Some(chosen) = adapters.get(adapter as usize - 1) else {
             return 0;
         };
-        if chosen.address == 0 {
+        if chosen.address.is_unspecified() {
             return 0;
         }
-        let mut name = [0u8; 0x400];
-        if !self.host.get_host_name(&mut name) {
+        let Some(name) = self.host.host_name() else {
             return 0;
-        }
-        let mut addresses = [0u32; MAX_HOST_ADDRESSES];
-        let count = self.host.resolve_ipv4(c_field(&name), &mut addresses) as usize;
-        addresses[..count.min(MAX_HOST_ADDRESSES)].iter().position(|&a| a == chosen.address).map_or(0, |i| i as u32)
+        };
+        let addresses = self.local_addresses(&name);
+        addresses.iter().position(|&a| a == chosen.address).map_or(0, |i| i as u32)
+    }
+
+    /// The first addresses a name resolves to, as many as the C++ kept.
+    fn local_addresses(&self, name: &[u8]) -> Vec<Ipv4Addr> {
+        let mut addresses = self.host.resolve_ipv4(c_field(name));
+        addresses.truncate(MAX_HOST_ADDRESSES);
+        addresses
     }
 
     pub fn get_client_address(&self, server: &Server, index: u32) -> (i32, Vec<u8>) {
         match server.clients.get(index as usize) {
-            Some(client) => (OK, self.host.format_ipv4(client.address)),
+            Some(client) => (OK, client.ip().to_string().into_bytes()),
             None => (BAD_INDEX, Vec::new()),
         }
     }
@@ -438,26 +434,24 @@ impl<H: Host> Tcp<H> {
     pub fn get_local_address(&self, adapter: u32) -> Vec<u8> {
         let index = self.find_adapter_address_index(adapter);
         self.adapter_index.store(index, Ordering::Relaxed);
-        let mut local = SockAddr::default();
-        let mut name = [0u8; 0x400];
-        if self.host.get_host_name(&mut name) {
-            let mut addresses = [0u32; MAX_HOST_ADDRESSES];
-            let count = self.host.resolve_ipv4(c_field(&name), &mut addresses);
-            if count != 0 && index < count {
-                local.address = addresses[index as usize];
-            }
-        }
-        if local.address == 0 {
+        let mut local = self
+            .host
+            .host_name()
+            .and_then(|name| self.local_addresses(&name).get(index as usize).copied())
+            .unwrap_or(Ipv4Addr::UNSPECIFIED);
+        if local.is_unspecified() {
             let socket = self.host.open(SOCK_DGRAM);
             if socket != SOCK_INVALID {
-                let remote = SockAddr::new(net16(7), self.host.parse_ipv4(b"128.127.126.125"));
-                if self.host.connect(socket, &remote) {
-                    self.host.get_name(socket, &mut local);
+                let remote = SocketAddrV4::new(Ipv4Addr::new(128, 127, 126, 125), 7);
+                if self.host.connect(socket, remote) {
+                    if let Some(bound) = self.host.local_address(socket) {
+                        local = *bound.ip();
+                    }
                 }
                 self.host.close(socket);
             }
         }
-        self.host.format_ipv4(local.address)
+        local.to_string().into_bytes()
     }
 
     pub fn is_alive(&self, connection: &Connection) -> bool {
@@ -474,7 +468,7 @@ impl<H: Host> Tcp<H> {
 
     /// Creates a non-blocking stream or datagram socket bound to `*port` (restarting the plug-in first, as the C++
     /// `CreateSocket` does); `(result, socket, bound port)`.
-    fn create_socket(&self, kind: i32, port: u32) -> (i32, Sock, u32) {
+    fn create_socket(&self, kind: i32, port: u16) -> (i32, Sock, u16) {
         self.deactivate();
         self.activate();
         let socket = self.host.open(if kind == 1 { SOCK_STREAM } else { SOCK_DGRAM });
@@ -486,13 +480,16 @@ impl<H: Host> Tcp<H> {
             self.host.close(socket);
             return (code, SOCK_INVALID, port);
         }
-        let mut address = SockAddr::new(port as u16, 0);
-        if !self.host.bind(socket, &address) || !self.host.get_name(socket, &mut address) {
+        let bound = if self.host.bind(socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port)) {
+            self.host.local_address(socket)
+        } else {
+            None
+        };
+        let Some(bound) = bound.map(|address| address.port()) else {
             let code = self.native_error_code();
             self.host.close(socket);
             return (code, SOCK_INVALID, port);
-        }
-        let bound = u32::from(address.port);
+        };
         if kind != 1 || self.host.listen(socket, MAX_BACKLOG) {
             (OK, socket, bound)
         } else {
@@ -518,7 +515,7 @@ impl<H: Host> Tcp<H> {
         announce: bool,
         adapter: u32,
     ) -> i32 {
-        let mut port = u32::from(self.port(GAME_PORT));
+        let mut port = self.port(GAME_PORT);
         let found = if !flag55 && self.query_games(name) == OK {
             let games = self.detected.lock().expect("no panics while locked");
             games.iter().any(|g| g.address == address)
@@ -586,8 +583,8 @@ impl<H: Host> Tcp<H> {
             self.host.close(listen);
             return NATIVE_ERROR;
         }
-        let local = SockAddr::new(self.port(XFER_PORT), 0);
-        if !self.host.bind(listen, &local) || !self.host.listen(listen, MAX_BACKLOG) {
+        let local = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, self.port(XFER_PORT));
+        if !self.host.bind(listen, local) || !self.host.listen(listen, MAX_BACKLOG) {
             self.host.record_native_error(self.host.last_error());
             self.host.close(listen);
             return NATIVE_ERROR;
@@ -595,10 +592,6 @@ impl<H: Host> Tcp<H> {
         self.host.select_event(listen, listen_event, EVENT_READ);
         self.host.select_event(listen, accept_event, EVENT_ACCEPT);
         OK
-    }
-
-    fn matches(from: &SockAddr, peer: &SockAddr) -> bool {
-        from.family == peer.family && from.port == peer.port && from.address == peer.address
     }
 
     /// `NPIMReceive`: `(result, received)`. A datagram's discovery packets are dropped and other senders skipped.
@@ -624,7 +617,7 @@ impl<H: Host> Tcp<H> {
             };
         }
         loop {
-            let mut from = SockAddr::default();
+            let mut from = ANY;
             let count = self.host.recv_from(connection.socket, buffer, &mut from);
             if count == 0 {
                 return UNAVAILABLE;
@@ -647,7 +640,7 @@ impl<H: Host> Tcp<H> {
                 *received = 0;
                 continue;
             }
-            if Self::matches(&from, &connection.address) {
+            if from == connection.address {
                 *received = n as u32;
                 return OK;
             }
@@ -659,7 +652,7 @@ impl<H: Host> Tcp<H> {
         if !server.xfer {
             return UNAVAILABLE;
         }
-        let mut from = SockAddr::default();
+        let mut from = ANY;
         let count = self.host.recv_from(server.xfer_socket, buffer, &mut from);
         if count == 0 {
             return UNAVAILABLE;
@@ -687,17 +680,14 @@ impl<H: Host> Tcp<H> {
             }
             return WOULD_BLOCK;
         }
-        let existing = server
-            .clients
-            .iter()
-            .position(|c| from.family == c.family && from.address == c.address && from.port == c.port);
+        let existing = server.clients.iter().position(|&c| c == from);
         if let Some(i) = existing {
             *index = i as u32;
             *received = n as u32;
             return OK;
         }
         if n >= 4 && (buffer[1] == 0x22 || buffer[1] == 0x37) {
-            if server.allow_new_connections && from.port != 0 {
+            if server.allow_new_connections && from.port() != 0 {
                 server.clients.push(from);
                 *index = (server.clients.len() - 1) as u32;
                 *received = n as u32;
@@ -712,7 +702,7 @@ impl<H: Host> Tcp<H> {
         WOULD_BLOCK
     }
 
-    fn send_announcement(&self, server: &Server, mut from: SockAddr) {
+    fn send_announcement(&self, server: &Server, mut from: SocketAddrV4) {
         let socket = self.host.open(SOCK_DGRAM);
         if socket == SOCK_INVALID {
             self.record_error();
@@ -725,8 +715,8 @@ impl<H: Host> Tcp<H> {
         let key = self.new_key();
         packet[0] = key;
         self.encipher(&mut packet[1..], key);
-        from.port = self.port(GAME_PORT);
-        if self.host.send_to(socket, &packet, &from) == -1 {
+        from.set_port(self.port(GAME_PORT));
+        if self.host.send_to(socket, &packet, from) == -1 {
             self.record_error();
         }
         self.host.close(socket);
@@ -734,7 +724,7 @@ impl<H: Host> Tcp<H> {
 
     pub fn reset_client_connection(&self, server: &mut Server, index: u32) {
         if let Some(client) = server.clients.get_mut(index as usize) {
-            client.port = 0;
+            client.set_port(0);
         }
     }
 
@@ -760,7 +750,7 @@ impl<H: Host> Tcp<H> {
             data[0] = key;
             self.encipher(&mut data[1..], key);
         }
-        let count = self.host.send_to(connection.socket, data, &connection.address);
+        let count = self.host.send_to(connection.socket, data, connection.address);
         if count == data.len() as i32 {
             OK
         } else if count != -1 {
@@ -783,7 +773,7 @@ impl<H: Host> Tcp<H> {
             data[0] = key;
             self.encipher(&mut data[1..], key);
         }
-        let count = self.host.send_to(server.xfer_socket, data, client);
+        let count = self.host.send_to(server.xfer_socket, data, *client);
         if count == data.len() as i32 {
             OK
         } else if count == -1 {
@@ -801,31 +791,26 @@ impl<H: Host> Tcp<H> {
             return OK;
         }
         let mut result = OK;
-        let mut addresses = [0u32; MAX_HOST_ADDRESSES];
-        let mut count = self.host.resolve_ipv4(host_name, &mut addresses) as usize;
-        if count == 0 {
-            let parsed = self.host.parse_ipv4(host_name);
-            let mut scratch = [0u8; 0x400];
-            if parsed != INADDR_NONE && self.host.reverse_lookup(parsed, &mut scratch) {
-                addresses[0] = parsed;
-                count = 1;
+        let mut addresses = self.local_addresses(host_name);
+        if addresses.is_empty() {
+            if let Some(parsed) = self.host.parse_ipv4(host_name) {
+                if self.host.reverse_lookup(parsed).is_some() {
+                    addresses.push(parsed);
+                }
             }
         }
-        let mut to = SockAddr::default();
-        if count != 0 {
-            to = SockAddr::new(net16(port), 0);
+        let mut to = ANY;
+        if !addresses.is_empty() {
             // the index comes from the local host's list; an address the remote list lacks is 0
             let index = self.adapter_index.load(Ordering::Relaxed) as usize;
-            if index < count {
-                to.address = addresses[index];
-            }
+            let ip = addresses.get(index).copied().unwrap_or(Ipv4Addr::UNSPECIFIED);
+            to = SocketAddrV4::new(ip, port);
         } else {
             result = UNAVAILABLE;
         }
         if result == OK {
-            let local = SockAddr::new(0, 0);
-            if self.host.bind(socket, &local) {
-                let sent = self.host.send_to(socket, data, &to);
+            if self.host.bind(socket, ANY) {
+                let sent = self.host.send_to(socket, data, to);
                 result = if sent == data.len() as i32 {
                     OK
                 } else if sent != -1 {
@@ -898,13 +883,13 @@ impl<H: Host> Tcp<H> {
     }
 
     fn query_games_with(&self, send_socket: Sock, name: &[u8]) -> i32 {
-        let to = SockAddr::new(self.port(GAME_PORT), 0xffff_ffff);
+        let to = SocketAddrV4::new(Ipv4Addr::BROADCAST, self.port(GAME_PORT));
         if !self.host.set_broadcast(send_socket, true) {
             return self.native_error_code();
         }
-        let local = SockAddr::new(self.port(GAME_PORT), 0);
+        let local = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, self.port(GAME_PORT));
         let receive_socket = self.host.open(SOCK_DGRAM);
-        if !self.host.bind(receive_socket, &local) || !self.host.set_non_blocking(receive_socket, true) {
+        if !self.host.bind(receive_socket, local) || !self.host.set_non_blocking(receive_socket, true) {
             let code = self.native_error_code();
             self.host.close(receive_socket);
             return code;
@@ -915,7 +900,7 @@ impl<H: Host> Tcp<H> {
         let key = self.new_key();
         query[0] = key;
         self.encipher(&mut query[1..], key);
-        if self.host.send_to(send_socket, &query, &to) == -1 {
+        if self.host.send_to(send_socket, &query, to) == -1 {
             let code = self.native_error_code();
             self.host.close(receive_socket);
             return code;
@@ -925,13 +910,13 @@ impl<H: Host> Tcp<H> {
             let key = packet[0];
             self.encipher(&mut packet[1..], key);
             if packet.len() == ANNOUNCEMENT_PACKET_SIZE && packet[1] == ANNOUNCEMENT_PACKET_TYPE {
-                let ip = self.host.format_ipv4(from.address);
+                let ip = from.ip().to_string().into_bytes();
                 if found.iter().all(|g| g.name != ip) {
                     found.push(DetectedGame {
                         name: ip,
                         host: c_field(&packet[2..2 + NAME_FIELD]).to_vec(),
                         address: c_field(&packet[0x43..0x43 + ADDRESS_FIELD]).to_vec(),
-                        stream_address: SockAddr::default(),
+                        stream_address: ANY,
                         datagram_address: from,
                     });
                 }

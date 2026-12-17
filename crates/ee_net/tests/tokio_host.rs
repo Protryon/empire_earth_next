@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,12 +17,12 @@ use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{
-    net16, Host, SockAddr, EVENT_ACCEPT, EVENT_READ, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    Host, ANY, EVENT_ACCEPT, EVENT_READ, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
 use ee_net_tcp::plugin::{Tcp, NATIVE_ERROR, OK, WOULD_BLOCK};
 
-fn loopback_addr(port_host: u16) -> SockAddr {
-    SockAddr::new(net16(port_host), u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets()))
+fn loopback_addr(port: u16) -> SocketAddrV4 {
+    SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
 }
 
 // Readiness is advisory. A nonblocking peek or recv can still report E_WOULD_BLOCK,
@@ -59,10 +59,10 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     let listener = host.open(SOCK_STREAM);
     assert_ne!(listener, SOCK_INVALID);
     assert!(host.set_non_blocking(listener, true));
-    assert!(host.bind(listener, &loopback_addr(0)));
-    let mut bound = SockAddr::default();
-    assert!(host.get_name(listener, &mut bound));
-    assert_ne!(bound.port, 0);
+    assert!(host.bind(listener, loopback_addr(0)));
+
+    let bound = host.local_address(listener).expect("bound");
+    assert_ne!(bound.port(), 0);
     assert!(host.listen(listener, MAX_BACKLOG));
     assert!(host.select_event(listener, &accept_ev, EVENT_ACCEPT));
 
@@ -73,16 +73,16 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     // 2. Client connects -> accept_ev fires from tokio accept loop
     let client = host.open(SOCK_STREAM);
     assert_ne!(client, SOCK_INVALID);
-    assert!(host.connect(client, &bound));
+    assert!(host.connect(client, bound));
 
     assert_eq!(native::event_wait(&accept_ev, 2_000), Wait::Set, "accept_ev should fire on incoming TCP connection");
     native::event_clear(&accept_ev);
 
-    let mut peer = SockAddr::default();
+    let mut peer = ANY;
     let server_conn = host.accept(listener, Some(&mut peer));
     assert_ne!(server_conn, SOCK_INVALID);
-    assert_eq!(peer.address, u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets()));
-    assert_ne!(peer.port, 0);
+    assert_eq!(*peer.ip(), Ipv4Addr::LOCALHOST);
+    assert_ne!(peer.port(), 0);
 
     // 3. Register readability event on accepted connection
     assert!(host.select_event(server_conn, &read_ev, EVENT_READ));
@@ -135,26 +135,24 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 
     let rx = host.open(SOCK_DGRAM);
     let tx = host.open(SOCK_DGRAM);
-    assert!(host.bind(rx, &loopback_addr(0)));
-    assert!(host.bind(tx, &loopback_addr(0)));
+    assert!(host.bind(rx, loopback_addr(0)));
+    assert!(host.bind(tx, loopback_addr(0)));
 
-    let mut rx_addr = SockAddr::default();
-    let mut tx_addr = SockAddr::default();
-    assert!(host.get_name(rx, &mut rx_addr));
-    assert!(host.get_name(tx, &mut tx_addr));
+    let rx_addr = host.local_address(rx).expect("bound");
+    let tx_addr = host.local_address(tx).expect("bound");
 
     assert!(host.select_event(rx, &rx_ev, EVENT_READ));
 
     // Empty initially -> E_WOULD_BLOCK
     let mut buf = [0u8; 64];
-    let mut from = SockAddr::default();
+    let mut from = ANY;
     assert_eq!(host.recv_from(rx, &mut buf, &mut from), -1);
     assert_eq!(host.last_error(), E_WOULD_BLOCK);
 
     // Send a burst of 3 datagrams, drain all 3 until E_WOULD_BLOCK
     for i in 0..3u8 {
         let payload = [b'p', b'k', b't', b'0' + i];
-        assert_eq!(host.send_to(tx, &payload, &rx_addr), payload.len() as i32);
+        assert_eq!(host.send_to(tx, &payload, rx_addr), payload.len() as i32);
     }
 
     let mut got = Vec::new();
@@ -165,8 +163,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
         loop {
             let n = host.recv_from(rx, &mut buf, &mut from);
             if n > 0 {
-                assert_eq!(from.address, tx_addr.address);
-                assert_eq!(from.port, tx_addr.port);
+                assert_eq!(from, tx_addr);
                 got.push(buf[..n as usize].to_vec());
             } else {
                 assert_eq!(host.last_error(), E_WOULD_BLOCK);
@@ -177,7 +174,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     assert_eq!(got, vec![b"pkt0".to_vec(), b"pkt1".to_vec(), b"pkt2".to_vec()]);
 
     // Send a 4th datagram AFTER draining to prove the tokio readability watcher re-armed cleanly.
-    assert_eq!(host.send_to(tx, b"after-drain", &rx_addr), 11);
+    assert_eq!(host.send_to(tx, b"after-drain", rx_addr), 11);
     let mut after_drain = None;
     let deadline = Instant::now() + Duration::from_secs(2);
     while after_drain.is_none() && Instant::now() < deadline {
@@ -204,10 +201,10 @@ fn udp_lan_query_collect_datagrams_real_time_window() {
     let host = TokioHost::new(handle.clone());
 
     let rx = host.open(SOCK_DGRAM);
-    assert!(host.bind(rx, &loopback_addr(0)));
-    let mut rx_addr = SockAddr::default();
-    assert!(host.get_name(rx, &mut rx_addr));
-    let rx_port = u16::from_be(rx_addr.port);
+    assert!(host.bind(rx, loopback_addr(0)));
+
+    let rx_addr = host.local_address(rx).expect("bound");
+    let rx_port = rx_addr.port();
 
     // The responder's two datagrams are sent (and waited for) before the window opens: sent during the 120 ms window
     // from a tokio task, a loaded machine could schedule the task too late for them to land in it (the test failed
@@ -223,7 +220,7 @@ fn udp_lan_query_collect_datagrams_real_time_window() {
     let start = Instant::now();
     let mut collected = Vec::new();
     host.collect_datagrams(rx, 120, &mut |pkt, from| {
-        assert_eq!(from.address, u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets()));
+        assert_eq!(*from.ip(), Ipv4Addr::LOCALHOST);
         collected.push(pkt.to_vec());
     });
     let elapsed = start.elapsed();
