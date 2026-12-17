@@ -1114,6 +1114,40 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
 }
 
 #[test]
+fn blocking_creation_preserves_an_installed_path_graph_and_the_next_unit_id() {
+    use ee_sim::{
+        astar::{
+            cm::{EeAStarCmRecord, EeAStarCmTable},
+            pm,
+        },
+        unit_ids::EEUnitCategory::kUnitCategoryBuilding,
+    };
+    let mut s = assert_created_unit(34, kUnitCategoryBuilding);
+    let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+    let slot = PlayerId::new(1).unwrap();
+    let seed = s.owner.shared().random.seed();
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items.clear();
+        let (_, path) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
+        let mut grid = EeAStarCmRecord::new();
+        grid.width = 8;
+        grid.height = 8;
+        grid.tables_mut().tables[EeAStarCmTable::PathAreas as usize] = vec![0, path];
+        pm::install_standalone(world, grid);
+    });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 1, action: 0 })
+    );
+    s.owner.inspect(|world| {
+        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 7);
+        assert_eq!(world.player(slot).unwrap().saved.mNumVitalBuildings, 1);
+    });
+}
+
+#[test]
 fn campaign_buildings_complete_and_occupy_the_whole_footprint() {
     for id in [34, 35, 36, 54, 62, 63, 64, 69, 245, 462, 830] {
         assert_created_unit(id, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding);
