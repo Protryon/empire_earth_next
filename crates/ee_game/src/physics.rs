@@ -1128,15 +1128,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
     #[cfg(not(test))]
     let ai_tick = {
         let log = game_log.is_open();
-        let physics = object(p);
-        frame.owner.inspect(std::panic::Location::caller(), |world| {
-            ee_sim::ai::next_game::schedule::Tick::begin_in(
-                world,
-                ai_time,
-                log,
-                &physics.members.mInputMessagesProcessed,
-            )
-        })
+        completion.after_log(ai_time, log, &object(p).members.mInputMessagesProcessed)
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
@@ -1150,23 +1142,18 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, completion: TickCompletion<'_>) {
                 crate::screens::ui_objects::ui().map(|ui| ui.seed()),
                 crate::cp_engine::ais(),
             );
-            use ee_sim::ai::next_game::schedule::Request;
-            let mut run = tick.start(frame.owner.llm.take_response());
+            use ee_sim::units::tick_driver::ai::Request;
+            let Some(mut decisions) = tick.start(frame.owner.llm.take_response()) else { return };
             let mut profile = None;
-            while let Some(request) = run.request(scripts) {
+            while let Some(request) = decisions.run(scripts) {
                 match request {
-                    Request::Advance => {
-                        if !frame.owner.update(std::panic::Location::caller(), |world| run.advance_in(world)) {
-                            break;
-                        }
-                    }
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {
                         crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
                     }
                     Request::EndProfile => {
                         let start = profile.take().expect("started AI timer");
-                        run.report_profile(start.elapsed().as_micros() as i64);
+                        decisions.report_profile(start.elapsed().as_micros() as i64);
                     }
                 }
             }
