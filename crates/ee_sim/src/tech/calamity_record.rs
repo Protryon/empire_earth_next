@@ -370,9 +370,9 @@ impl CastAdmission {
                 }
                 true
             }
-            (kind::CLOAKING, None) => {
+            (_, Some(CastLaunch::Cloak(cloak))) => {
                 let caster = links.mCasterUnit as u64;
-                if let Some((at, area)) = super::calamity_cloak::install(owner, caster) {
+                if let Some((at, area)) = cloak.and_then(|cloak| cloak.install(owner)) {
                     // The sound and any capitol casts must see the installed position.
                     prepared.head.links.mTargetLocation = at;
                     OrderMedia::StartSound { handle }.emit(owner);
@@ -721,6 +721,7 @@ struct CastMedia<'a> {
 
 /// Prepared after target retention and Begin, never during save repair.
 enum CastLaunch {
+    Cloak(Option<super::calamity_cloak::Cloak>),
     Volcano(f32),
     Infection(super::calamity_disease_fx::Launch),
     Bomb(Option<super::calamity_bomb_fx::Launch>),
@@ -845,7 +846,12 @@ impl<'a> CastBinding<'a> {
                 if INFECTIONS.contains(&ready.class.kind)
                     || matches!(
                         ready.class.kind,
-                        kind::LOGIC_BOMB | kind::MORALE | kind::CONSCRIPTION | kind::TELEPORT | kind::VOLCANO
+                        kind::LOGIC_BOMB
+                            | kind::MORALE
+                            | kind::CONSCRIPTION
+                            | kind::TELEPORT
+                            | kind::VOLCANO
+                            | kind::CLOAKING
                     )
                 {
                     if ready.create_helper {
@@ -985,6 +991,7 @@ impl PreparedCast<'_> {
         use super::{calamity_orders as orders, calamity_update::kind};
         let links = &self.head.links;
         self.launch = Some(match self.class.kind {
+            kind::CLOAKING => CastLaunch::Cloak(super::calamity_cloak::Cloak::prepare(world, links.mCasterUnit as u64)),
             kind::VOLCANO => {
                 CastLaunch::Volcano(super::calamity_volcano::launch(world, self.class, links.mTargetLocation))
             }
@@ -1339,10 +1346,7 @@ impl Calamities {
             step.commit();
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::CLOAKING {
-            let caster = links.mCasterUnit as u64;
-            super::calamity_cloak::remove(owner, caster);
-            OrderMedia::StopPrimary { handle }.emit(owner);
-            super::calamity_cloak::clear(owner, caster);
+            super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);
         } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT) {
             if kind == kind::DROP_OBJECT {
                 let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
