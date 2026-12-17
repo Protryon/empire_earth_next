@@ -10,7 +10,7 @@ use wgpu::*;
 
 use crate::gx::gx::{self, BlitDraw, ReadBack};
 use crate::gx::gx::{UNIFORM_BINDING, UNIFORM_RING_SIZE};
-use crate::gx::keys::{self, BlitMode, SamplerDesc};
+use crate::gx::keys::{self, BlitFilter, BlitMode};
 use crate::gx::plat::gx_log;
 use crate::gx::shaders;
 use crate::gx::surface::SurfaceId;
@@ -66,7 +66,7 @@ struct GpuSurface {
     texture: Option<Texture>,
     view: Option<TextureView>,
     target_view: Option<TextureView>,
-    groups: HashMap<u32, BindGroup>,
+    groups: HashMap<BlitFilter, BindGroup>,
 }
 
 struct Core {
@@ -76,9 +76,9 @@ struct Core {
     pipeline_layout: PipelineLayout,
     blit_shader: ShaderModule,
     pipelines: HashMap<PipelineId, RenderPipeline>,
-    samplers: HashMap<u32, Sampler>,
+    samplers: HashMap<BlitFilter, Sampler>,
     white_view: TextureView,
-    white_groups: HashMap<u32, BindGroup>,
+    white_groups: HashMap<BlitFilter, BindGroup>,
 }
 
 #[derive(Default)]
@@ -130,17 +130,17 @@ impl WgpuBackend {
         self.encoder.as_mut().unwrap()
     }
 
-    fn group(&mut self, texture: Option<SurfaceId>, sampler_key: u32) -> BindGroup {
+    fn group(&mut self, texture: Option<SurfaceId>, filter: BlitFilter) -> BindGroup {
         let mut view = None;
         if let Some(id) = texture {
-            if let Some(found) = self.slot(id).groups.get(&sampler_key) {
+            if let Some(found) = self.slot(id).groups.get(&filter) {
                 return found.clone();
             }
             view = self.slot(id).view.clone();
-        } else if let Some(found) = self.core().white_groups.get(&sampler_key) {
+        } else if let Some(found) = self.core().white_groups.get(&filter) {
             return found.clone();
         }
-        let sampler = self.sampler(sampler_key);
+        let sampler = self.sampler(filter);
         let core = self.core();
         let view = view.unwrap_or_else(|| core.white_view.clone());
         let group = core.gpu.device.create_bind_group(&BindGroupDescriptor {
@@ -161,10 +161,10 @@ impl WgpuBackend {
         });
         match texture {
             Some(id) => {
-                self.slot(id).groups.insert(sampler_key, group.clone());
+                self.slot(id).groups.insert(filter, group.clone());
             }
             None => {
-                self.core.as_mut().unwrap().white_groups.insert(sampler_key, group.clone());
+                self.core.as_mut().unwrap().white_groups.insert(filter, group.clone());
             }
         }
         group
@@ -190,27 +190,12 @@ impl WgpuBackend {
         self.retire();
     }
 
-    fn sampler(&mut self, key: u32) -> Sampler {
-        if let Some(found) = self.core().samplers.get(&key) {
+    fn sampler(&mut self, filter: BlitFilter) -> Sampler {
+        if let Some(found) = self.core().samplers.get(&filter) {
             return found.clone();
         }
-        let SamplerDesc { address, min_filter, mag_filter, mip_filter, lod_min, lod_max, anisotropy } =
-            keys::sampler_desc(key);
-        let sampler = self.core().gpu.device.create_sampler(&SamplerDescriptor {
-            label: None,
-            address_mode_u: address,
-            address_mode_v: address,
-            address_mode_w: address,
-            mag_filter,
-            min_filter,
-            mipmap_filter: mip_filter,
-            lod_min_clamp: lod_min,
-            lod_max_clamp: lod_max,
-            compare: None,
-            anisotropy_clamp: anisotropy,
-            border_color: None,
-        });
-        self.core.as_mut().unwrap().samplers.insert(key, sampler.clone());
+        let sampler = self.core().gpu.device.create_sampler(&filter.sampler());
+        self.core.as_mut().unwrap().samplers.insert(filter, sampler.clone());
         sampler
     }
 
@@ -527,7 +512,7 @@ impl crate::gx::gx::Backend for WgpuBackend {
 
     fn draw_blit(&mut self, draw: &BlitDraw) {
         let format = TextureFormat::Bgra8Unorm;
-        let group = self.group(draw.source, draw.sampler_key);
+        let group = self.group(draw.source, draw.filter);
         self.set_pipeline(PipelineId::Blit(draw.mode, format, draw.depth));
         let pass = self.pass.as_mut().expect("an open pass");
         pass.set_viewport(0.0, 0.0, draw.width as f32, draw.height as f32, 0.0, 1.0);

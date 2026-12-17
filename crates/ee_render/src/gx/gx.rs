@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::gx::abi::*;
 use crate::gx::format::Format;
-use crate::gx::keys::{self, BlitMode};
+use crate::gx::keys::{BlitFilter, BlitMode};
 use crate::gx::modes::{self, DisplayInfo};
 use crate::gx::stats::DrawStats;
 use crate::gx::surface::{cpu_blt, CpuView, Surface, SurfaceId};
@@ -44,7 +44,7 @@ pub struct BlitDraw {
     pub width: u32,
     pub height: u32,
     pub source: Option<SurfaceId>,
-    pub sampler_key: u32,
+    pub filter: BlitFilter,
     pub mode: BlitMode,
     pub depth: bool,
     pub uniform_offset: u32,
@@ -182,7 +182,6 @@ pub struct PendingText {
 pub struct DisplaySettings {
     render_percent: AtomicU32,
     frame_limit: AtomicI64,
-    texture_filtering: AtomicU32,
     brightness_bits: AtomicU32,
 }
 
@@ -191,7 +190,6 @@ impl Default for DisplaySettings {
         DisplaySettings {
             render_percent: AtomicU32::new(100),
             frame_limit: AtomicI64::new(0),
-            texture_filtering: AtomicU32::new(0),
             brightness_bits: AtomicU32::new(1.0f32.to_bits()),
         }
     }
@@ -212,14 +210,6 @@ impl DisplaySettings {
 
     pub fn frame_limit(&self) -> i64 {
         self.frame_limit.load(Ordering::Relaxed)
-    }
-
-    pub fn set_texture_filtering(&self, mode: u32) {
-        self.texture_filtering.store(mode.min(2), Ordering::Relaxed);
-    }
-
-    pub fn texture_filtering(&self) -> u32 {
-        self.texture_filtering.load(Ordering::Relaxed)
     }
 
     pub fn set_brightness(&self, gamma: f32) {
@@ -479,10 +469,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         offset
     }
 
-    pub fn sampler_key(&self, address: u32, min: u32, mag: u32, mip: u32) -> u32 {
-        keys::sampler_key(address, min, mag, mip, self.settings.texture_filtering())
-    }
-
     // ---- the display settings
 
     pub fn set_render_percent(&mut self, percent: u32) {
@@ -491,10 +477,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
 
     pub fn set_frame_limit(&mut self, frames_per_second: i64) {
         self.settings.set_frame_limit(frames_per_second);
-    }
-
-    pub fn set_texture_filtering(&mut self, mode: u32) {
-        self.settings.set_texture_filtering(mode);
     }
 
     pub fn set_brightness(&mut self, gamma: f32) {
@@ -742,12 +724,11 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         linear: bool,
         uniform_offset: u32,
     ) -> BlitDraw {
-        let (min, mag) = if linear { (GXTFN_LINEAR, GXTFG_LINEAR) } else { (GXTFN_POINT, GXTFG_POINT) };
         BlitDraw {
             width,
             height,
             source: source.and_then(|s| self.sampled_texture(s)),
-            sampler_key: self.sampler_key(GXTADDRESS_CLAMP, min, mag, GXTFP_NONE),
+            filter: BlitFilter::new(linear),
             mode,
             depth: self.pass_depth.is_some(),
             uniform_offset,
