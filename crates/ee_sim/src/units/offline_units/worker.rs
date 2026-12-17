@@ -208,7 +208,7 @@ impl Worker {
                         [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
                             .into_iter()
                             .any(|id| id as u32 == kind)
-                            || (category == LAND && kind == kActionGetNextPatrolPoint as u32)
+                            || (matches!(category, LAND | SHIP) && kind == kActionGetNextPatrolPoint as u32)
                             || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
                     })
             }
@@ -567,4 +567,9 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(!worker.accepts_goal(None));
     assert!(!worker.accepts_goal(Some(crate::units::rust_goal::GOAL_EXPLORE)));
     assert!(worker.accepts_goal(Some(crate::units::rust_goal::GOAL_PATROL)));
+    assert!(!worker.accepts_class(123, SHIP));
+    let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker };
+    assert!(ship.accepts_class(123, SHIP));
+    assert!(!ship.accepts_class(123, LAND));
+    assert!(!ship.accepts_goal(None));
 }
