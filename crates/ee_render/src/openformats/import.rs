@@ -6,13 +6,13 @@
 
 use std::collections::HashMap;
 
-use crate::ge::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 use crate::openformats::document::{
     self, Accessor, AttributeKind, ComponentType, Data, Interpolation, Node, PrimitiveKind, Ref, TargetPath, ValueType,
 };
 use crate::openformats::json::{self, JsonNumber, Value};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 use ee_base::png::{fail, Failure};
+use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 
 /// `kErrorOK` and `kErrorFailed` (`LowLevelEngineCore.h`).
 const OK: i32 = 0;

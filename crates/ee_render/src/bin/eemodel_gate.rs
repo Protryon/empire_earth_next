@@ -16,9 +16,9 @@ use std::process::ExitCode;
 
 use ee_base::png::png_to_texture;
 use ee_base::png::PngTexture;
-use ee_render::ge::model_store::{CemModel, SharedFrames};
 use ee_render::openformats::gltf_to_model;
 use ee_render::openformats::Resolver;
+use ee_sim::geom::model_store::{CemModel, SharedFrames};
 
 /// FNV-1a over every field the game stores, floats by their bits.
 struct Hash(u64);

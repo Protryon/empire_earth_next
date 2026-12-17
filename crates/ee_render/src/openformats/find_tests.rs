@@ -108,9 +108,9 @@ fn the_directory_is_the_names_part_up_to_its_last_separator() {
 
 #[test]
 fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
-    use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
     use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
     use ee_sim::geom::collision::CollisionStore;
+    use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
     use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 
     let cem = CemModel {
@@ -804,7 +804,7 @@ fn verify_store_loaded_differential_collision(model: &CemModel, label: &str) -> 
 #[test]
 fn gltf_differential_collision_multi_node_multi_lod_multi_material() {
     let bytes = multi_node_multi_lod_gltf();
-    let cem = crate::openformats::gltf_to_model(&bytes, None, crate::ge::model_store::SharedFrames(&[]))
+    let cem = crate::openformats::gltf_to_model(&bytes, None, ee_sim::geom::model_store::SharedFrames(&[]))
         .expect("decode multi-node multi-LOD glTF");
     let counts = cem.counts.as_ref().expect("root counts");
     assert_eq!(counts.lod, 2, "expected 2 LODs from EE_model.lods");
@@ -851,7 +851,7 @@ fn gltf_differential_collision_retail_models_when_data_root_present() {
         let dir = path.parent().unwrap().to_path_buf();
         let mut resolve = |uri: &[u8]| std::str::from_utf8(uri).ok().and_then(|s| std::fs::read(dir.join(s)).ok());
         let cem =
-            crate::openformats::gltf_to_model(&bytes, Some(&mut resolve), crate::ge::model_store::SharedFrames(&[]))
+            crate::openformats::gltf_to_model(&bytes, Some(&mut resolve), ee_sim::geom::model_store::SharedFrames(&[]))
                 .unwrap_or_else(|e| panic!("decode retail {name}: {e:?}"));
         let (line_hits, scaled_hits) = verify_differential_collision(&cem, name);
         assert!(line_hits > 0, "expected line_walk hits on retail model {name}");
