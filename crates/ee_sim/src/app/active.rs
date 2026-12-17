@@ -211,9 +211,10 @@ pub fn flush_scenario(owner: &dyn crate::world::game_hooks::GameWorld, manager: 
 pub(crate) fn finish_tick(
     owner: &dyn crate::world::game_hooks::GameWorld,
     manager: Option<crate::ids::ScenarioManagerId>,
+    clock: &crate::units::physics_save::SessionClock,
     end_ms: u32,
 ) -> bool {
-    Phase::placement(true).run(owner, manager, Some(end_ms))
+    Phase::placement(true).run(owner, manager, Some((clock, end_ms)))
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -553,12 +554,17 @@ impl Phase<'_> {
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         installed: Option<crate::ids::ScenarioManagerId>,
-        end_ms: Option<u32>,
+        completion: Option<(&crate::units::physics_save::SessionClock, u32)>,
     ) -> bool {
         let mut started = false;
         let mut drained = false;
         loop {
             let step = owner.update(|world| {
+                // A callback can retire the round between any two edits.
+                // Never drain a replacement arena or charge it an old tick.
+                if completion.is_some_and(|(clock, _)| !std::ptr::eq(clock, world.shared.clock.as_ref())) {
+                    return DrainStep::Done;
+                }
                 if !drained {
                     let step = self.advance(world, installed);
                     if !matches!(step, DrainStep::Done) {
@@ -566,12 +572,12 @@ impl Phase<'_> {
                     }
                     // A delivery can set the start flag. Let it finish before
                     // consuming the flag, without replaying roster removals.
-                    if end_ms.is_some() && world.has_outputs() {
+                    if completion.is_some() && world.has_outputs() {
                         drained = true;
                         return DrainStep::Deliver;
                     }
                 }
-                started = end_ms.is_some_and(|end| world.finish_physics_tick(end));
+                started = completion.is_some_and(|(_, end)| world.finish_physics_tick(end));
                 DrainStep::Done
             });
             match step {

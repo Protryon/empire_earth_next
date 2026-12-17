@@ -123,7 +123,10 @@ pub struct TickLog<'a> {
 
 /// Commit the tick after AI, scenario and result work.
 #[must_use]
-pub struct TickCompletion<'a>(TickDriver<'a>);
+pub struct TickCompletion<'a> {
+    owner: &'a dyn GameWorld,
+    clock: &'a super::physics_save::SessionClock,
+}
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
@@ -316,6 +319,6 @@ impl TickCompletion<'_> {
     }
 
     fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
-        active::finish_tick(self.0.owner, manager, end_ms)
+        active::finish_tick(self.owner, manager, self.clock, end_ms)
     }
 }

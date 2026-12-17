@@ -500,6 +500,20 @@ fn final_delivery_precedes_tick_completion() {
 }
 
 #[test]
+fn stale_completion_cannot_consume_the_replacement_start_notification() {
+    let store = WorldStore::default();
+    let completion = through_log(&store, 2, 11);
+    store.update(|world| {
+        *world = World::new();
+        world.shared.clock.update(|saved| saved.mGameStarted = true);
+    });
+    assert!(!completion.finish(23));
+    let replacement = store.inspect(|world| world.shared.clock.saved());
+    assert!(replacement.mGameStarted);
+    assert_eq!(replacement.mNumTicksDone, 0);
+}
+
+#[test]
 fn interleaved_completions_keep_the_session_that_admitted_each_tick() {
     let first = WorldStore::new(World::new());
     let second = WorldStore::new(World::new());
