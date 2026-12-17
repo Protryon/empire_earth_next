@@ -3041,3 +3041,78 @@ fn installed_citizen_walks_after_a_scripted_move() {
     });
     retire(&store, player);
 }
+
+#[test]
+fn installed_replant_requires_farm_stats_before_spawning_eight_foundations() {
+    use ee_sim::{
+        ids::{ClassId, SavedUnitId, TileNodeHandle},
+        tech_tree_ids::EETechTreeTechID,
+        unit_ids::EEUnitCategory,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    for ready in [false, true] {
+        let (store, player, _) = citizen_with_micro(
+            16,
+            false,
+            Some(
+                r#"
+            memory.invalid = ai.replant(0x01000001) == "refused"
+            memory.order = ai.replant(0x01000002) == "ok"
+        "#,
+            ),
+        );
+        let granary = add_producer(&store, player, true);
+        let seat = PlayerId::new(1).unwrap();
+        let farm = ClassId::new(42);
+        store.update(|world| {
+            world.units_mut().get_by_handle_mut(granary).unwrap().rts.mTileNode = TileNodeHandle::from_u64(2);
+            let mut row = UnitClass::new();
+            row.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+            row.fields.mUnitType = 42;
+            row.fields.mTechnology = 1701;
+            row.fields.mTileSize = 2;
+            row.fields.mIsComplex = 1;
+            row.fields.mIsLandBuildingClass = true;
+            row.fields.mTerrainTypes[0] = true;
+            row.fields.mBuildsOnElevation = true;
+            world.unit_classes_mut().insert(farm, row);
+            let tree = world.player(seat).unwrap().objects.mTechnologies.unwrap();
+            let epoch = world.tech().tree_fields(tree).epochs()[0];
+            for id in [EETechTreeTechID::kTechRoboticFarmUpgrade as i32, 1701] {
+                let node = world.tech_mut().prepare_node(epoch);
+                let data = world.tech_mut().node_data_mut(node).unwrap();
+                data.fields.mID = id;
+                if id == 1701 {
+                    data.fields.mKind = 1;
+                    data.fields.mMakesUnit = true;
+                    data.fields.mUnitClass = 42;
+                    data.classes.classes.push(52);
+                    let flags = world.tech_mut().fields_mut(node);
+                    flags.mIsAvailable = true;
+                    flags.mIsAllowed = true;
+                }
+                world.tech_mut().index_database_node(epoch, 0, node);
+            }
+            world.player_mut(seat).unwrap().rts.mNextUniqueID = 3;
+            if ready {
+                let mut stats = UnitClassUpgrade::new(Some(farm));
+                stats.fields.mMaxHitPoints = 50;
+                stats.fields.mScale = 1.;
+                stats.fields.mCostScale = 1.;
+                let upgrade = world.register_upgrade(stats);
+                world.player_mut(seat).unwrap().objects.upgrades[farm.index()] = upgrade;
+            }
+        });
+        run_order_probe(&store, player, ready);
+        store.inspect(|world| {
+            let next = world.player(seat).unwrap().rts.mNextUniqueID;
+            assert_eq!(next, if ready { 11 } else { 3 });
+            for id in 3..next {
+                let unit = world.units().get_by_saved(SavedUnitId::from_parts(seat, id)).unwrap();
+                assert_eq!(unit.unit.mUnitClass, Some(farm));
+                assert_eq!(unit.unit.mHitPoints, 1);
+            }
+        });
+        retire(&store, player);
+    }
+}

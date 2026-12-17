@@ -2680,26 +2680,27 @@ fn lua_farm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
-    let Some(g) = input.game() else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let id = if is_int(l, 1) {
-        let raw = int_at(l, 1);
-        s.with(|st| st.forward_id(raw))
-    } else {
-        0
-    };
-    let granary = g.own(s, id).filter(|c| {
-        let k = c.class().map_or(0, |k| k.unit_type());
-        c.is_built() && c.has_tile_node() && (k == TYPE_GRANARY || k == TYPE_GRANARY_IMPROVED)
-    });
-    if granary.is_none() {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let t_now = g.world.game_time() as i32;
-    let allowed = s.with_mut(|st| {
+    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let raw = is_int(l, 1).then(|| int_at(l, 1));
+    let Some((id, allowed)) = s.scan(|world, st| {
+        let id = st.forward_id(raw?);
+        let c = g.own_in(world, st, id)?;
+        let k = c.class_in(world)?.unit_type();
+        if !c.is_built() || !c.has_tile_node() || !matches!(k, TYPE_GRANARY | TYPE_GRANARY_IMPROVED) {
+            return None;
+        }
+        if input.world.is_none()
+            && (world.unit_store.object_of(id as u32) != Some(c.handle())
+                || !crate::units::uc_create::FarmPlot::installed(world, c.handle(), g.me.handle()))
+        {
+            return None;
+        }
         st.ids2.clear();
         st.ids2.push(id);
-        st.within_limits(1, t_now)
-    });
+        Some((id, st.within_limits(1, g.game_time() as i32)))
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     if !allowed {
         return result(l, LIMIT, 0, 0);
     }

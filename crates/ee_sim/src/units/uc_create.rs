@@ -567,6 +567,24 @@ pub(crate) struct FarmPlot {
 }
 
 impl FarmPlot {
+    /// A replant can create all eight farms before the next world flush.
+    /// Check the complete registration budget before admitting an installed order.
+    #[cfg(not(test))]
+    pub(crate) fn installed(world: &crate::World, unit: u64, player: u64) -> bool {
+        use crate::scenario::create::{installed_class, installed_roster};
+        let Some(plot) = Self::resolve(world, unit, player) else { return false };
+        let Some(seat) = crate::ids::PlayerId::from_index(plot.owner as usize) else { return false };
+        let Some(owner) = world.player(seat).filter(|p| p.as_handle() == player) else { return false };
+        let Some(class) = world.unit_classes().by_handle(plot.class) else { return false };
+        let Some(map) = super::rec::MapSource::Order.select(world) else { return false };
+        matches!(plot.kind, 42 | 0x33a)
+            && (1..=5).contains(&plot.size)
+            && map.terrain.is_valid_tile(plot.center[0] as u32, plot.center[1] as u32)
+            && owner.objects.mTechnologies.and_then(|tree| world.tech().tree_get(tree, plot.technology)).is_some()
+            && installed_class(world, owner, class)
+            && installed_roster(world, seat, owner, 8)
+    }
+
     pub(crate) fn resolve(world: &crate::World, unit: u64, player: u64) -> Option<Self> {
         Self::read(world, (unit, player), farm_type_in(world, player))
     }
