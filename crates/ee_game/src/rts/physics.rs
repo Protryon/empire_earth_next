@@ -87,12 +87,6 @@ impl EeRtsPhysicsFields {
     }
 }
 
-/// An ordered rate input must be visible before any following save,
-/// checksum or idle command, even when the timer has no more ticks.
-pub(crate) fn apply_timing(clock: &ee_sim::units::physics_save::SessionClock, ticks_per_second: u32, speed: f32) {
-    clock.set_rate(ticks_per_second, speed);
-}
-
 ee_base::seam! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> usize = rust::f;
@@ -106,7 +100,6 @@ ee_base::seam! {
     fn message_dereference(message: usize) = rust::message_dereference;
     fn handle_message(physics: usize, message: u32, first: usize, second: usize) = rust::handle_message;
     fn idle(physics: usize) = rust::idle;
-    fn update_timing(physics: usize, ticks_per_second: u32) = rust::update_timing;
     fn ee_physics(physics: usize) -> usize = rust::ee_physics;
     fn ticks_to_process(ee_physics: usize) -> u32 = rust::ticks_to_process;
     fn sim_server() -> Option<ServerId> = rust::sim_server;
@@ -176,15 +169,6 @@ pub(crate) mod rust {
     }
     pub fn idle(physics: usize) {
         crate::physics::ee_physics_idle(physics as *mut c_void)
-    }
-    pub fn update_timing(physics: usize, ticks_per_second: u32) {
-        let object = crate::gamecpp::records::physics_obj(physics);
-        // Worker messages can run before the frame gate. Read only the
-        // RTS header so timer acknowledgement never waits on a UI writer.
-        let header = object.owner.publication();
-        let records = ee_sim::world::WorldRead::records_only(&header);
-        let speed = records.view().expect("published RTS header").game_speed();
-        apply_timing(&object.shared.clock, ticks_per_second, speed);
     }
     pub fn ee_physics(physics: usize) -> usize {
         physics
@@ -497,21 +481,10 @@ pub fn save<C: PhysicsCpp>(c: &mut C, physics: usize, file: usize) -> i32 {
     c.write_bool(file, slow)
 }
 
-/// `RTSPhysics::SetSpeed`: seconds per tick; a change reprograms the timer (restarted when it runs); then the
-/// timing is updated (a virtual).
-pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize, speed: f32) {
-    program_speed(c, p, physics, speed, true);
-}
-
-/// A stop/reset still advertises the old running state until the reset
-/// commits. In that path the stopped timer must never be restarted.
-fn program_speed<C: PhysicsCpp, P: PhysicsPlat>(
-    c: &mut C,
-    p: &mut P,
-    physics: usize,
-    speed: f32,
-    restart_if_running: bool,
-) {
+/// Program seconds per tick, restarting a running timer on change. The
+/// caller owns admission of the resulting frequency to the simulation.
+#[must_use]
+pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize, speed: f32) -> u32 {
     let changed = speed != pf(c, physics).mSpeed;
     if changed {
         let (interval, restart) = {
@@ -519,7 +492,7 @@ fn program_speed<C: PhysicsCpp, P: PhysicsPlat>(
             f.mSpeed = speed;
             f.mTimerInterval = ee_base::math::um::floor_unsigned(speed * 1000.0);
             f.mTicksPerSecond = ee_base::math::um::floor_unsigned(1.0 / speed);
-            (f.mTimerInterval, restart_if_running && f.timer_running())
+            (f.mTimerInterval, f.timer_running())
         };
         let t = pf(c, physics).mTimer.clone();
         let t = t.as_deref();
@@ -531,21 +504,16 @@ fn program_speed<C: PhysicsCpp, P: PhysicsPlat>(
     }
     // Timer callbacks have completed. Deliver even an unchanged interval
     // since the simulation multiplier can have changed independently.
-    let ticks_per_second = pf(c, physics).mTicksPerSecond;
-    c.update_timing(physics, ticks_per_second);
+    pf(c, physics).mTicksPerSecond
 }
 
-/// `RTSPhysics::HandleMessage`: quit; stop the timer; stop it and reset the speed; start it.
+/// `RTSPhysics::HandleMessage`: quit; stop the timer; start it.
 pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize, message: u32) {
     match message {
         MESSAGE_QUIT => pf(c, physics).mStopThread.store(true, Ordering::Release),
-        0x402 | 0x403 => {
+        0x402 => {
             p.timer_stop(pf(c, physics).mTimer.clone().as_deref());
             p.event_clear(pf(c, physics).mTimerTick.as_deref());
-            if message == 0x403 {
-                let default_tps = pf(c, physics).mDefaultTicksPerSecond;
-                program_speed(c, p, physics, 1.0 / default_tps as f32, false);
-            }
             let f = pf(c, physics);
             f.mTicksRun = 0;
             f.clear_ticks_owed();
@@ -872,7 +840,8 @@ pub fn physics_save(physics: usize, file: usize) -> i32 {
 
 /// `RTSPhysics::SetSpeed`.
 #[cfg(not(test))]
-pub fn physics_set_speed(physics: usize, speed: f32) {
+#[must_use]
+pub fn physics_set_speed(physics: usize, speed: f32) -> u32 {
     set_speed(&mut Ffi, &mut Plat, physics, speed)
 }
 
@@ -894,6 +863,7 @@ mod tests {
         receives: Vec<(i32, u32)>,
         times: Vec<u32>,
         sim: bool,
+        abort_clear: bool,
     }
     impl FakePlat<'_> {
         fn note(&self, s: String) {
@@ -914,6 +884,7 @@ mod tests {
         }
         fn event_clear(&mut self, _e: Option<&Event>) {
             self.note("event_clear".into());
+            assert!(!self.abort_clear, "injected event reset failure");
         }
         fn event_wait(&mut self, _e: Option<&Event>, t: u32) -> i32 {
             self.note(format!("event_wait({t})"));
@@ -999,7 +970,8 @@ mod tests {
         let mut f = record();
         let mut c = fake(&mut f);
         let log = std::cell::RefCell::new(Vec::new());
-        let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
         let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
         construct(&mut c, &mut p, 7, 8, Some(Arc::clone(&timer)), 15, ee_base::ts::ThreadPriority::Highest);
         assert!(f.mServerMessageQueueLock.is_some());
@@ -1032,7 +1004,8 @@ mod tests {
         c.out("read_bool", 1);
         c.out("read_float", 0);
         let log = std::cell::RefCell::new(Vec::new());
-        let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
         f.mTicksOwed.store(9, Ordering::Relaxed);
         let r = load(&mut c, &mut p, 1, 2);
         assert_eq!(r, 4, "the second bool's error");
@@ -1073,49 +1046,85 @@ mod tests {
         let mut f = record();
         let mut c = fake(&mut f);
         let log = std::cell::RefCell::new(Vec::new());
-        let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
-        set_speed(&mut c, &mut p, 1, 0.25);
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 4);
         assert_eq!((f.mTimerInterval, f.mTicksPerSecond), (250, 4));
-        set_speed(&mut c, &mut p, 1, 0.25);
-        assert_eq!(c.log.iter().filter(|s| s.as_str() == "update_timing(1, 4)").count(), 2);
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 4);
+        // An unchanged interval must return the actual loaded frequency,
+        // even if an old save disagrees with the rounded reciprocal.
+        f.mTicksPerSecond = 7;
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 7);
         assert_eq!(log.borrow().iter().filter(|l| *l == "plat:timer_stop").count(), 1);
-        f.mDefaultTicksPerSecond = 10;
         f.mTicksRun = 5;
         f.mTicksOwed.store(2, Ordering::Relaxed);
-        handle_message(&mut c, &mut p, 1, 0x403);
+        handle_message(&mut c, &mut p, 1, 0x402);
         assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 0);
-        assert!(c.calls().contains("update_timing(1, 10)"));
-        handle_message(&mut c, &mut p, 1, 0x403);
-        assert_eq!(c.log.iter().filter(|s| s.as_str() == "update_timing(1, 10)").count(), 2);
-        assert_eq!((f.mSpeed, f.mTicksRun, f.timer_running()), (0.1, 0, false));
+        assert_eq!((f.mSpeed, f.mTicksRun, f.timer_running()), (0.25, 0, false));
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.1), 10);
+        assert_eq!(f.mTicksPerSecond, 10);
         handle_message(&mut c, &mut p, 1, 0x404);
         assert!(f.timer_running());
         log.borrow_mut().clear();
-        set_speed(&mut c, &mut p, 1, 0.25);
+        assert_eq!(set_speed(&mut c, &mut p, 1, 0.25), 4);
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(250) plat:timer_start");
         handle_message(&mut c, &mut p, 1, 0x401);
         assert!(f.mStopThread.load(Ordering::Acquire));
     }
 
     #[test]
-    fn stop_acknowledges_after_reset_and_does_not_restart_the_timer() {
-        for (message, expected_timing) in [(0x402, None), (0x403, Some(true))] {
-            let mut f = record();
-            f.set_timer_running(true);
-            f.mDefaultTicksPerSecond = 10;
-            f.mTicksOwed.store(2, Ordering::Relaxed);
-            f.mTicksRun = 7;
-            let log = std::cell::RefCell::new(Vec::new());
-            let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
-            let mut pass = PassOnce { inner: fake(&mut f), ticks: 0, running_at_timing: None };
-            handle_message(&mut pass, &mut p, 1, message);
-            assert_eq!(pass.running_at_timing, expected_timing);
-            assert!(!f.timer_running());
-            assert_eq!((f.mTicksRun, f.mTicksOwed.load(Ordering::Relaxed)), (0, 0));
-            let events = log.borrow();
-            assert_eq!(events[..2].join(" "), "plat:timer_stop plat:event_clear");
-            assert!(!events.iter().any(|event| event == "plat:timer_start"));
-        }
+    fn worker_stops_and_starts_while_the_ui_holds_the_frame_writer() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::sim_world::write_lock();
+        let worker = std::thread::spawn(move || {
+            for debt in [0, 2] {
+                let mut f = record();
+                f.set_timer_running(true);
+                f.mTicksOwed.store(debt, Ordering::Relaxed);
+                f.mTicksRun = 7;
+                let log = std::cell::RefCell::new(Vec::new());
+                let mut p = FakePlat {
+                    log: &log,
+                    waits: vec![],
+                    receives: vec![],
+                    times: vec![],
+                    sim: false,
+                    abort_clear: false,
+                };
+                let mut c = fake(&mut f);
+                handle_message(&mut c, &mut p, 1, 0x402);
+                assert!(!f.timer_running());
+                assert_eq!((f.mTicksRun, f.mTicksOwed.load(Ordering::Relaxed)), (0, 0));
+                assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:event_clear");
+                log.borrow_mut().clear();
+                handle_message(&mut c, &mut p, 1, 0x404);
+                assert!(f.timer_running());
+                assert_eq!(log.borrow().join(" "), "plat:event_clear plat:timer_start");
+            }
+            tx.send(()).unwrap();
+        });
+        let ack = rx.recv_timeout(std::time::Duration::from_secs(5));
+        crate::sim_world::write_unlock();
+        worker.join().unwrap();
+        ack.expect("timer acknowledgements must not wait for the UI writer");
+    }
+
+    #[test]
+    fn stop_does_not_acknowledge_if_event_reset_aborts() {
+        let mut f = record();
+        f.set_timer_running(true);
+        f.mTicksOwed.store(2, Ordering::Relaxed);
+        let log = std::cell::RefCell::new(Vec::new());
+        let mut p =
+            FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: true };
+        let mut c = fake(&mut f);
+        let aborted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            handle_message(&mut c, &mut p, 1, 0x402);
+        }));
+        assert!(aborted.is_err());
+        assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:event_clear");
+        assert!(f.timer_running());
+        assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 2);
     }
 
     #[test]
@@ -1154,8 +1163,15 @@ mod tests {
         c.answer("current_ct", &[4]);
         let log = std::cell::RefCell::new(Vec::new());
         // no message; the time 35 after 0 at an interval of 10 is 3 ticks: 2 owed late
-        let mut p = FakePlat { log: &log, waits: vec![0], receives: vec![(1, 0)], times: vec![35, 40], sim: false };
-        let mut pass = PassOnce { inner: c, ticks: 0, running_at_timing: None };
+        let mut p = FakePlat {
+            log: &log,
+            waits: vec![0],
+            receives: vec![(1, 0)],
+            times: vec![35, 40],
+            sim: false,
+            abort_clear: false,
+        };
+        let mut pass = PassOnce { inner: c, ticks: 0 };
         let n = main_loop(&mut pass, &mut p, 1);
         assert_eq!(n, 0);
         assert_eq!(pass.ticks, 2, "two ticks at most per timer tick");
@@ -1169,7 +1185,6 @@ mod tests {
     struct PassOnce {
         inner: Fake,
         ticks: usize,
-        running_at_timing: Option<bool>,
     }
 
     impl TickDriver for PassOnce {
@@ -1207,10 +1222,6 @@ mod tests {
             write_ulong(file: usize, value: u32) -> i32;
             write_bool(file: usize, value: bool) -> i32;
             write_float(file: usize, value: f32) -> i32;
-        }
-        fn update_timing(&mut self, physics: usize, ticks_per_second: u32) {
-            self.running_at_timing = Some(pf(&mut self.inner, physics).timer_running());
-            self.inner.update_timing(physics, ticks_per_second);
         }
         fn signal_render_now(&mut self, physics: usize) {
             self.inner.signal_render_now(physics);

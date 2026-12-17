@@ -62,17 +62,17 @@ enum Resume {
     #[cfg(not(test))]
     Sight(crate::units::sight_host::PreparedSight, [u32; 2], bool),
     Notify(crate::world::ui_posts::IconRefresh, bool),
-    Draw(std::sync::Arc<ee_base::random::RandomStream>),
+    Draw,
     Cast(crate::tech::calamity_record::CastAdmission),
     Done(i32),
 }
 
 impl PostFire {
-    fn advance(self, mut step: UnitStep<'_>) -> Resume {
+    fn advance(self, step: &mut UnitStep<'_>) -> Resume {
         let unit = step.handle;
         let sight = match self {
             Self::Fired => {
-                let sight = Shot::after_fire(&mut step) > 0.;
+                let sight = Shot::after_fire(step) > 0.;
                 #[cfg(not(test))]
                 if sight {
                     if let Some((prepared, point)) =
@@ -90,7 +90,7 @@ impl PostFire {
                 return Shot::try_fire(step, roll).map_or(Resume::Done(goal), Resume::Cast);
             }
         };
-        let w = step.world;
+        let w = &mut *step.world;
         if matches!(self, Self::Fired | Self::Clear) {
             if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
                 return Resume::Notify(notice, sight);
@@ -103,10 +103,8 @@ impl PostFire {
             }
         }
         let flight = Flight::read(w, unit);
-        if flight.unit_type == super::shots::TYPE_FLAMING_ARROW {
-            if let Some(stream) = Shot::ignition_stream(w, unit) {
-                return Resume::Draw(stream);
-            }
+        if flight.unit_type == super::shots::TYPE_FLAMING_ARROW && Shot::can_ignite(w, unit) {
+            return Resume::Draw;
         }
         Resume::Done(flight.goal)
     }
@@ -208,28 +206,28 @@ impl Shot<'_> {
         let Some(u) = UnitView::from_world_id(w, key) else { return 0. };
         stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
     }
-    fn ignition_stream(w: &crate::World, unit: u64) -> Option<std::sync::Arc<ee_base::random::RandomStream>> {
+    fn can_ignite(w: &crate::World, unit: u64) -> bool {
         let set = w
             .shared
             .environment
             .calamities
             .class(crate::tech::calamity_class::ClassKey::Index(0x17))
             .map_or(0, |c| c.unit_set as usize);
-        let cx = UnitView::from_world_handle(w, unit)?.complex_unit_in(w)?;
-        let goal = cx.goal_id()?;
-        if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
-            return None;
+        let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
+        let Some(goal) = cx.goal_id().and_then(|id| w.goals().get(id)) else { return false };
+        if i32::from(goal.kind) != super::shots::GOAL_ATTACK_UNIT {
+            return false;
         }
         let target = attack_target(w, cx.goal_handle());
         let target_type = UnitView::from_world_handle(w, target)
             .and_then(|t| t.class_in(w))
             .map_or(0, |class| class.unit_type() as u32);
-        crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
+        crate::app::unit_sets::contains_in(w, set, target_type)
     }
-    fn try_fire(step: UnitStep<'_>, roll: IgnitionRoll) -> Option<crate::tech::calamity_record::CastAdmission> {
+    fn try_fire(step: &mut UnitStep<'_>, roll: IgnitionRoll) -> Option<crate::tech::calamity_record::CastAdmission> {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
 
-        let w = step.world;
+        let w = &mut *step.world;
         if !w.shared.environment.calamities.loaded() {
             return None;
         }
@@ -253,8 +251,18 @@ impl Shot<'_> {
     /// Each callback may replace the shot or its goal before we continue.
     pub(super) fn settle_projectile(&self) -> i32 {
         let mut phase = PostFire::Fired;
+        let session = self.owner.tick_session();
         loop {
-            let next = UnitStep::for_owner(self.owner, self.unit, |step| phase.advance(step));
+            // A VM only has a weak link to its world. Pin its draw source
+            // for an admitted roll, never across a sight, UI or cast callback.
+            let mut pinned = None;
+            let next = UnitStep::for_owner(self.owner, self.unit, |mut step| {
+                let next = phase.advance(&mut step);
+                if matches!(next, Resume::Draw) && session.is_none() {
+                    pinned = Some(step.world.shared.random.clone());
+                }
+                next
+            });
             phase = match next {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
@@ -273,7 +281,11 @@ impl Shot<'_> {
                         PostFire::Ignite
                     }
                 }
-                Resume::Draw(stream) => PostFire::Roll(IgnitionRoll::from_draw(stream.generate())),
+                Resume::Draw => {
+                    let random =
+                        session.map(|s| s.random.as_ref()).or(pinned.as_deref()).expect("admitted ignition stream");
+                    PostFire::Roll(IgnitionRoll::from_draw(random.generate()))
+                }
                 Resume::Cast(admission) => {
                     let _ = admission.finish(self.owner);
                     return self.flight().goal;
@@ -693,6 +705,40 @@ mod tests {
     }
 
     #[test]
+    fn ignition_draw_releases_the_shot_and_rechecks_the_live_goal() {
+        use crate::app::unit_sets::{load_record_in, DbUnitSet};
+        use crate::world::game_hooks::WorldStore;
+        use std::sync::Arc;
+        for installed in [false, true] {
+            let (cell, ids) = build_world(0, false);
+            let owner: Arc<dyn GameWorld + Send> =
+                if installed { Arc::new(WorldStore::new(cell.0.into_inner().unwrap())) } else { Arc::new(cell) };
+            let world: &dyn GameWorld = owner.as_ref();
+            let random = world.update(|w| {
+                // Slot zero is the fallback fire set. Empty sets match every target.
+                let mut row = [0; std::mem::size_of::<DbUnitSet>()];
+                row[std::mem::offset_of!(DbUnitSet, mID)] = 1;
+                load_record_in(w, &row);
+                assert!(Shot::can_ignite(w, ids.shot_handle));
+                w.shared.random.clone()
+            });
+            let probe = owner.clone();
+            let key = ids.shot_id;
+            random.set_seed(27);
+            random.set_trace(Some(Arc::new(move |_, _| {
+                let world: &dyn GameWorld = probe.as_ref();
+                world.update(|w| w.units_mut().get_mut(key).unwrap().complex.mGoalState = None);
+            })));
+            let shot =
+                Shot { owner: world, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+            let result = shot.settle_projectile();
+            random.set_trace(None);
+            assert_eq!(result, -1);
+            assert_eq!(random.seed(), ee_base::random::URandom::new(27).next_in_series());
+        }
+    }
+
+    #[test]
     fn each_callback_resumes_at_the_live_projectile_and_goal() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
@@ -702,13 +748,13 @@ mod tests {
         owner.update(|w| {
             assert_eq!(w.units().get(ids.shot_id).unwrap().complex.mCollisionResolutionCount, 0.);
             // Sight removal has just returned. No UI or ignition work is pending.
-            let end = PostFire::Clear.advance(UnitStep::retained(w, ids.shot_id));
+            let end = PostFire::Clear.advance(&mut UnitStep::retained(w, ids.shot_id));
             assert!(matches!(end, Resume::Done(super::super::shots::GOAL_ATTACK_UNIT)));
             let u = w.units_mut().get_mut(ids.shot_id).unwrap();
             assert_eq!(u.unit.mHitPoints, 0);
             // A traced draw can remove the goal even if no cast is admitted.
             u.complex.mGoalState = None;
-            let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(UnitStep::retained(w, ids.shot_id));
+            let end = PostFire::Roll(IgnitionRoll::from_draw(0.99)).advance(&mut UnitStep::retained(w, ids.shot_id));
             assert!(matches!(end, Resume::Done(-1)));
         });
     }

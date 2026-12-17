@@ -169,7 +169,8 @@ fn the_epochs_score_by_time() {
 fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     let mut w = world();
     w.players.truncate(3);
-    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, random: Default::default() };
+    let random = ee_base::random::RandomStream::default();
+    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, random: &random };
     scoring.random.set_seed(27);
     scoring.set(1, 7, 1000);
     scoring.set_cap(1, 2, 300);
@@ -220,7 +221,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
         default_name: Some(b"Computer"),
         recording: Default::default(),
     };
-    let sheet = ScoreSheet::capture(&owner.0.lock().unwrap(), &players, settings);
+    let sheet = ScoreSheet::capture(&owner.0.lock().unwrap(), &players, settings, &random);
     assert_eq!(sheet.end_time(), 10_000);
     let probe = owner.clone();
     let draws = Arc::new(Mutex::new(Vec::new()));
@@ -253,4 +254,21 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     assert_eq!(live.saved.mResourceCaps[2], 284);
     assert_eq!(ai.tail.resources[2], 284);
     assert_eq!(random.seed(), reference.seed);
+}
+
+#[test]
+#[should_panic(expected = "score session changed")]
+fn scoring_cannot_publish_to_a_replacement_session() {
+    let original = crate::World::new();
+    let settings = ScoreSettings {
+        current: 0,
+        is_scenario: false,
+        starting_resources: [0; 5],
+        default_name: None,
+        recording: Default::default(),
+    };
+    let sheet = ScoreSheet::capture(&original, &[], settings, &original.shared.random);
+    let scores = sheet.calculate();
+    let mut other = crate::World::new();
+    scores.publish(&mut other, &[], ArchiveSettings { teams: [0; 16], recording: Default::default() });
 }

@@ -171,11 +171,11 @@ impl ContinentChoice {
     pub(crate) fn read(world: &crate::World, u: &crate::world::UnitView<'_>) -> Option<Self> {
         const MOVEMENT_AIR: u8 = 1;
         const UNIT_TYPE_SP15_SPACE_FIGHTER: u64 = 0x2f6;
-        let manager = super::world_view::RegisteredManager::in_world(world).record()?;
+        let manager = crate::units::rec::order_terrain(world)?;
         let class = u.class_in(world);
         let domains = class.as_ref().map_or(0, |c| c.domains());
         let blocked = domains & MOVEMENT_AIR != 0
-            && super::world_view::published_map(world).is_some_and(|m| m.terrain.is_space_map())
+            && crate::units::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
             && !class.as_ref().is_some_and(|c| {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,

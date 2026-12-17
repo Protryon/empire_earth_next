@@ -107,7 +107,7 @@ impl DaylightCommand {
     /// A snap stops the clock and sets the world hour. Neither command
     /// clears the accumulated daylight step saved with the physics clock.
     #[must_use]
-    pub fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
+    fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
         match self {
             Self::Toggle => {
                 saved.mTimeOfDayRuns = !saved.mTimeOfDayRuns;
@@ -118,6 +118,27 @@ impl DaylightCommand {
                 Some(0.35)
             }
         }
+    }
+}
+
+impl crate::units::physics_save::SessionClock {
+    /// Live delivery is synchronous before the frame gate. Replay consumes
+    /// the prior step's commands together. Return the hour of the last snap
+    /// even if a subsequent toggle restarted the cycle.
+    #[must_use]
+    pub fn apply_daylight(&self, commands: &[DaylightCommand]) -> Option<f32> {
+        if commands.is_empty() {
+            return None;
+        }
+        self.update(|saved| {
+            let mut hour = None;
+            for &command in commands {
+                if let Some(next) = command.apply(saved) {
+                    hour = Some(next);
+                }
+            }
+            hour
+        })
     }
 }
 
@@ -1219,17 +1240,21 @@ impl GameSpeed {
     }
 
     pub(super) fn apply_in(self, world: &mut crate::World, ticks_per_second: u32) {
-        world.shared.clock.set_standalone_rate(ticks_per_second, self.0);
+        world.set_standalone_rate(ticks_per_second, self.0);
     }
 
     pub fn apply_live(
         self,
-        clock: &crate::units::physics_save::SessionClock,
+        world: &mut crate::World,
+        receiver: &crate::world::game_hooks::SharedWorld,
         ticks_per_second: u32,
         header: &mut crate::records::EeRtsWorldFields,
     ) {
+        if !std::ptr::eq(receiver, world.shared.as_ref()) {
+            return;
+        }
         header.mGameSpeed = self.0;
-        clock.set_rate(ticks_per_second, self.0);
+        world.set_physics_rate(ticks_per_second, self.0);
     }
 }
 
@@ -2154,25 +2179,52 @@ mod tests {
             };
             assert_eq!(input, expected);
             assert_eq!(clock.saved(), prior);
-            assert_eq!(clock.update(|saved| input.apply(saved)), hour);
+            assert_eq!(clock.apply_daylight(&[input]), hour);
             assert_eq!(clock.saved().mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
     }
 
     #[test]
+    fn snap_remains_visible_before_projection_and_a_later_cycle_change() {
+        use DaylightCommand::{Snap, Toggle};
+        let mut world = crate::World::new();
+        let clock = world.shared.clock.clone();
+        clock.publish();
+        clock.update(|saved| {
+            saved.mTimeOfDayStep = 0.007;
+            saved.mTimeOfDayRuns = true;
+        });
+        let hour = clock.apply_daylight(&[Snap]);
+        assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
+        // Scenario startup can run while the worker waits to project the hour.
+        world.set_time_of_day_running(true);
+        assert_eq!(hour, Some(0.35));
+        assert!(clock.saved().mTimeOfDayRuns);
+        assert_eq!(clock.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
+        assert!(clock.saved().mTimeOfDayRuns);
+        assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
+    }
+
+    #[test]
     fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
         let mut host = Script::default();
-        let live = crate::units::physics_save::SessionClock::default();
+        let mut game = crate::World::new();
+        let receiver = game.shared.clone();
         let mut world = crate::World::new();
         let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
+        let before = header.mGameSpeed;
+        GameSpeed(2.).apply_live(&mut game, &world.shared, 16, &mut header);
+        assert_eq!(header.mGameSpeed, before);
+        assert_eq!(game.shared.clock.saved(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
                 panic!("expected speed command")
             };
-            input.apply_live(&live, 23, &mut header);
+            input.apply_live(&mut game, &receiver, 23, &mut header);
+            let live = &game.shared.clock;
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
             let offline = &world.shared.clock;
             assert_eq!(header.mGameSpeed, speed);

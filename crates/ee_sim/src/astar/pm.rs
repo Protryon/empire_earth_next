@@ -277,20 +277,26 @@ pub(super) fn release_machine_holder(world: &mut crate::World, walker: u64) -> b
 
 enum MachineEnd {
     Release(Queue),
+    Discard(Queue),
     FinishRequest(u64),
 }
 
 impl MachineEnd {
     fn queue(&self) -> Queue {
         match self {
-            Self::Release(queue) => *queue,
+            Self::Release(queue) | Self::Discard(queue) => *queue,
             Self::FinishRequest(_) => Queue::Graph,
         }
     }
 }
 
+enum ReleasedSearch {
+    Tile(Box<super::path_search::PathSearch>),
+    Graph(Box<super::graph_search::GraphSearch>),
+}
+
 enum Retirement {
-    Machine,
+    Machine(crate::units::FinalRelease, ReleasedSearch),
     Node(u32, crate::units::FinalRelease),
 }
 
@@ -362,6 +368,13 @@ impl Expansion {
         Some(Self { queue, node, pool: m.pool, machine, complete })
     }
 
+    fn advance(self, world: &mut crate::World) -> Option<(bool, i64)> {
+        match self.queue {
+            Queue::Graph => super::graph_search::GraphSearch::resume_queued(world, self.machine, self.complete),
+            Queue::Tile => super::path_search::PathSearch::resume_queued(world, self.machine, self.complete),
+        }
+    }
+
     fn run(self, host: &mut dyn PathHost) -> (bool, i64) {
         match self.queue {
             Queue::Tile => host.run_tile(self.machine, self.complete),
@@ -403,7 +416,7 @@ impl Expansion {
         if m.pool == self.pool {
             return false;
         }
-        m.during_callback(host, |host| self.queue.delete(host, self.machine));
+        m.retire_machine(host, MachineEnd::Discard(self.queue), self.machine, None);
         true
     }
 
@@ -478,11 +491,7 @@ impl QueuePass {
     /// leave its machine untouched for expansion with published queues.
     fn advance(&mut self, queue: Queue, world: &mut crate::World, m: &mut PathManager) -> bool {
         while let Some(action) = self.next(queue, m) {
-            let answer = match queue {
-                Queue::Graph => super::graph_search::GraphSearch::resume_queued(world, action.machine),
-                Queue::Tile => super::path_search::PathSearch::resume_queued(world, action.machine),
-            };
-            let Some((running, steps)) = answer else { return false };
+            let Some((running, steps)) = action.advance(world) else { return false };
             self.spent = self.spent.wrapping_add(steps);
             if !running {
                 if queue == Queue::Graph && m.finish_queued_request(world, action) {
@@ -683,12 +692,14 @@ impl PathManager {
         if let MachineEnd::FinishRequest(request) = end {
             super::graph_search::GraphSearch::finish_request(world, machine, request);
         }
-        let released = match queue {
-            Queue::Tile => super::path_search::Searches::retire(world, machine, keep),
-            Queue::Graph => super::graph_search::GraphSearch::retire(world, machine, keep),
+        let last = match queue {
+            Queue::Tile => super::path_search::Searches::retire(world, machine, keep)
+                .map(|(last, search)| Retirement::Machine(last, ReleasedSearch::Tile(search))),
+            Queue::Graph => super::graph_search::GraphSearch::retire(world, machine, keep)
+                .map(|(last, search)| Retirement::Machine(last, ReleasedSearch::Graph(search))),
         };
-        if !released {
-            return Some(Retirement::Machine);
+        if last.is_some() {
+            return last;
         }
         if keep {
             queue.cache(self, machine);
@@ -711,7 +722,10 @@ impl PathManager {
     fn retire_machine(&mut self, host: &mut dyn PathHost, end: MachineEnd, machine: u64, node: Option<u32>) {
         let queue = end.queue();
         let pool = self.pool;
-        let keep = queue.room(self);
+        // An invalidated search belongs to the previous pool. Even free
+        // space in the current pool cannot make it a compatible spare.
+        let discard = matches!(end, MachineEnd::Discard(_));
+        let keep = !discard && queue.room(self);
         if let Some(generation) = self.live_generation(host) {
             let mut saved = Weak::new();
             let destination = Destination::Callback { generation: &generation, saved: &mut saved };
@@ -727,20 +741,32 @@ impl PathManager {
                     }
                     return;
                 }
-                Some(Retirement::Machine) => {
-                    self.resume_after(host, generation, saved, |host| queue.release(host, machine, keep));
+                Some(Retirement::Machine(last, search)) => {
+                    let result = catch_unwind(AssertUnwindSafe(|| finish_walker(last, host)));
+                    let after = (result.is_ok() && keep).then_some(AfterCallback::Spare { pool, machine, search });
+                    self.reclaim(host, generation, saved, after);
+                    resumed(result);
                 }
             }
         } else {
-            self.during_callback(host, |host| queue.release(host, machine, keep));
-        }
-        if self.retired() {
-            return;
-        }
-        if keep && self.pool == pool {
-            queue.cache(self, machine);
-        } else if keep || queue == Queue::Tile {
-            self.during_callback(host, |host| queue.delete(host, machine));
+            // A standalone manager outside an installation has no queues
+            // to publish. Test hosts can still simulate nested callbacks.
+            self.during_callback(host, |host| {
+                if discard {
+                    queue.delete(host, machine);
+                } else {
+                    queue.release(host, machine, keep);
+                }
+            });
+            if discard || self.retired() {
+                return;
+            }
+            if keep && self.pool == pool {
+                queue.cache(self, machine);
+            } else if keep || queue == Queue::Tile {
+                // Release already cleared the walker, even on a reset.
+                queue.delete(host, machine);
+            }
         }
         if let Some(n) = node {
             if self.pool == pool && !self.retired() {
@@ -916,18 +942,41 @@ impl PathManager {
 
     /// `FinishPath` on the node's machine and unit (pm_bounded.rs).
     fn finish_path(&mut self, host: &mut dyn PathHost, n: u32) {
-        let m = self.node(n).path_machine;
-        let walker = super::path_search::TileWalker::Held(self.node(n).unit);
-        self.during_callback(host, |host| crate::astar::pm_bounded::finish_path(host, m, walker));
+        use super::path_search::{TileResult, TileWalker};
+        let machine = self.node(n).path_machine;
+        let id = self.node(n).unit;
+        let Some(generation) = self.live_generation(host) else {
+            self.during_callback(host, |host| super::pm_bounded::finish_path(host, machine, TileWalker::Held(id)));
+            return;
+        };
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        // A missing walker consumes the path cursor without yielding the queues.
+        // A failed search marks the path complete before any detour can reenter.
+        if let Some(result) = self.publish(host.session(), destination, |world, _| TileResult::held(world, machine, id))
+        {
+            self.resume_after(host, generation, saved, |host| super::pm_bounded::deliver(host, machine, result));
+        }
     }
 
     /// Only unit paths can insert goals and reenter. A group request can
     /// be completed in the same borrow that releases its search.
     fn finish_graph(&mut self, host: &mut dyn PathHost, machine: u64, target: GraphTarget) -> MachineEnd {
-        if target.unit == 0 && self.live_generation(host).is_some() {
+        let Some(generation) = self.live_generation(host) else {
+            self.during_callback(host, |host| host.apply_graph(machine, target));
+            return MachineEnd::Release(Queue::Graph);
+        };
+        if target.unit == 0 {
             return MachineEnd::FinishRequest(target.request);
         }
-        self.during_callback(host, |host| host.apply_graph(machine, target));
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let delivery = self.publish(host.session(), destination, |world, _| {
+            super::graph_search::GraphDelivery::prepare(world, machine, target)
+        });
+        if let Some((delivery, action)) = delivery {
+            self.resume_after(host, generation, saved, |host| delivery.run(host.session(), action));
+        }
         MachineEnd::Release(Queue::Graph)
     }
 
@@ -939,9 +988,13 @@ impl PathManager {
         if node.unit != EE_PATH_NO_UNIT || world.graph_searches.get(action.machine).is_none_or(|s| s.goal().unit != 0) {
             return false;
         }
-        node.passes = node.passes.wrapping_add(1);
+        if !action.complete {
+            node.passes = node.passes.wrapping_add(1);
+        }
         let end = MachineEnd::FinishRequest(node.request);
-        self.auto_paths.pop_front();
+        // Forced completion and replay can select an interior node.
+        let index = self.auto_paths.iter().position(|&n| n == action.node).expect("queued graph");
+        self.auto_paths.remove(index);
         let pending = self.retire_in(world, end, action.machine, Some(action.node), Queue::Graph.room(self));
         debug_assert!(pending.is_none());
         true
@@ -976,7 +1029,7 @@ impl PathManager {
         if let Some(trace) = trace {
             let result = catch_unwind(AssertUnwindSafe(|| trace.emit()));
             let (after, panic) = match result {
-                Ok(search) => (Some(AfterWriter::Graph { machine, search }), None),
+                Ok(search) => (Some(AfterCallback::Graph { machine, search }), None),
                 Err(panic) => (None, Some(panic)),
             };
             self.reclaim(host, generation, saved, after);
@@ -988,6 +1041,57 @@ impl PathManager {
             None
         } else {
             answer
+        }
+    }
+
+    fn launch_short(
+        &mut self,
+        host: &mut dyn PathHost,
+        request: super::path_search::ShortPath,
+    ) -> Option<(bool, (i32, i32))> {
+        use super::path_search::ShortStep;
+        use super::pm_bounded::try_short_path;
+        use std::ops::ControlFlow;
+        let Some(generation) = self.live_generation(host) else {
+            return self.during_callback(host, |host| try_short_path(host, request, ShortStep::Start, None));
+        };
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let mut quiet = None;
+        let step = self.publish(host.session(), destination, |world, _| match request.start(world) {
+            ControlFlow::Break(result) => {
+                quiet = Some(result);
+                None
+            }
+            ControlFlow::Continue(step) => Some(step),
+        });
+        let Some(step) = step else { return quiet };
+        let pool = self.pool;
+        let result = self.resume_after(host, generation.clone(), saved, |host| {
+            try_short_path(host, request, step, Some(&generation))
+        });
+        if self.retired() || self.pool != pool {
+            None
+        } else {
+            result
+        }
+    }
+
+    fn launch_tile(&mut self, host: &mut dyn PathHost, machine: u64, args: TileStart) -> bool {
+        let Some(generation) = self.live_generation(host) else {
+            return self.during_callback(host, |host| host.start_tile(machine, args));
+        };
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let mut answer = None;
+        let writer = self.publish(host.session(), destination, |world, _| {
+            answer = args.run_quiet(world, machine);
+            answer.is_none().then_some(())
+        });
+        if writer.is_some() {
+            self.resume_after(host, generation, saved, |host| host.start_tile(machine, args))
+        } else {
+            answer.unwrap_or(false)
         }
     }
 
@@ -1077,15 +1181,14 @@ impl PathManager {
                 || unit == 0
                 || if cancelled { host.path_position(unit, None).count < 7 } else { request.waypoint_count < 7 })
         {
-            let queued = self.paths.len() as i32;
-            let mut short = to;
-            let done = self.during_callback(host, |host| {
-                crate::astar::pm_bounded::try_short_path(host, unit, map, kind, from, &mut short, queued)
-            });
-            from = short;
-            if done {
-                return;
-            }
+            let short = super::path_search::ShortPath {
+                unit,
+                spec: TileSpec { map, kind },
+                tiles: [from, to],
+                queued: self.paths.len() as i32,
+            };
+            let Some((false, reached)) = self.launch_short(host, short) else { return };
+            from = reached;
         }
         if graph != GraphAttempt::Started {
             let n = self.new_node(host, 0, 0);
@@ -1103,9 +1206,8 @@ impl PathManager {
             // The initial search has not joined the queue yet. A nested
             // reset may reuse its node while a trace or path is delivered.
             let Some(start) = Expansion::prepare(self, Queue::Tile, n, false) else { return };
-            let running = self.during_callback(host, |host| {
-                host.start_tile(machine, TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs })
-            });
+            let args = TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs };
+            let running = self.launch_tile(host, machine, args);
             if start.invalidated(self, host) {
                 return;
             }
@@ -1152,13 +1254,40 @@ impl PathManager {
     fn expand(&mut self, host: &mut dyn PathHost, action: Expansion) -> (i64, bool) {
         self.active.push((action.pool, action.node));
         let guard = ActiveSearch(self);
-        let (running, steps) = if let Some((generation, saved)) = guard.0.suspend(host) {
-            let result = catch_unwind(AssertUnwindSafe(|| action.run(host)));
-            let growth = (!action.complete && matches!(result, Ok((true, _)))).then_some(action);
-            #[cfg(test)]
-            let growth = growth.filter(|_| !host.uses_fixture_units());
-            guard.0.reclaim(host, generation, saved, growth.map(AfterWriter::Grow));
-            resumed(result)
+        let (running, steps) = if let Some(generation) = guard.0.installation.clone() {
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            // The scheduling borrow ended at an earlier delivery, or a
+            // caller requested this one search out of order. Continue
+            // quietly unless setup or a writer needs the live queues.
+            let mut quiet = None;
+            let publish = guard.0.publish(host.session(), destination, |world, m| {
+                #[cfg(test)]
+                if host.uses_fixture_units() {
+                    return Some(());
+                }
+                let Some((running, steps)) = action.advance(world) else { return Some(()) };
+                let finished = (!running || action.complete)
+                    && action.queue == Queue::Graph
+                    && m.finish_queued_request(world, action);
+                quiet = Some((running, steps, finished));
+                None
+            });
+            if let Some((running, steps, finished)) = quiet {
+                if finished {
+                    return (steps, false);
+                }
+                (running, steps)
+            } else if publish.is_some() {
+                let result = catch_unwind(AssertUnwindSafe(|| action.run(host)));
+                let growth = (!action.complete && matches!(result, Ok((true, _)))).then_some(action);
+                #[cfg(test)]
+                let growth = growth.filter(|_| !host.uses_fixture_units());
+                guard.0.reclaim(host, generation, saved, growth.map(AfterCallback::Grow));
+                resumed(result)
+            } else {
+                return (0, false);
+            }
         } else {
             action.run(host)
         };
@@ -2030,6 +2159,10 @@ pub(crate) struct Installed {
 }
 
 impl Installed {
+    pub(super) fn generation(&self) -> Weak<()> {
+        Arc::downgrade(&self.generation)
+    }
+
     fn queues(&self) -> Option<&PathManager> {
         if self.reserved.strong_count() != 0 {
             return None;
@@ -2080,9 +2213,8 @@ impl Installed {
     ) -> Option<Vec<Node>> {
         let m = self.queues()?;
         if !m.active.is_empty()
-            || (!land_saved && !m.paths.is_empty())
+            || (!land_saved && (!m.paths.is_empty() || m.updating_regions))
             || !m.pending.is_empty()
-            || m.updating_regions
             || m.loaded_running.is_some()
             || !m.loaded_graphs.is_empty()
             || !m.loaded_searches.is_empty()
@@ -2234,8 +2366,9 @@ impl Running {
     }
 }
 
-enum AfterWriter {
+enum AfterCallback {
     Grow(Expansion),
+    Spare { pool: u64, machine: u64, search: ReleasedSearch },
     Graph { machine: u64, search: Box<super::graph_search::GraphSearch> },
 }
 
@@ -2258,7 +2391,7 @@ impl<'a> Detached<'a> {
     fn begin(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         claim: Claim<'_>,
-        after: Option<AfterWriter>,
+        after: Option<AfterCallback>,
     ) -> Option<Self> {
         let std::ops::ControlFlow::Continue(((), prepared)) = open_path(
             owner,
@@ -2267,9 +2400,21 @@ impl<'a> Detached<'a> {
             |world, running, _, _| {
                 let mut manager = running.take(world)?;
                 match after {
-                    Some(AfterWriter::Grow(action)) => action.grow_after_run(world, &mut manager),
-                    Some(AfterWriter::Graph { machine, search }) => world.graph_searches.restore(machine, *search),
-                    None => {}
+                    Some(AfterCallback::Grow(action)) => action.grow_after_run(world, &mut manager),
+                    Some(AfterCallback::Graph { machine, search }) => world.graph_searches.restore(machine, *search),
+                    // Reset clears the old pool even without a new installation.
+                    Some(AfterCallback::Spare { pool, machine, search }) if manager.pool == pool => match search {
+                        ReleasedSearch::Graph(mut graph) => {
+                            graph.reset_spare();
+                            world.graph_searches.restore(machine, *graph);
+                            manager.spare_graphs.push_back(machine);
+                        }
+                        ReleasedSearch::Tile(tile) => {
+                            world.tile_searches.restore_spare(machine, *tile);
+                            manager.spare_paths.push_back(machine);
+                        }
+                    },
+                    Some(AfterCallback::Spare { .. }) | None => {}
                 }
                 Some(manager)
             },
@@ -2375,7 +2520,7 @@ impl PathManager {
 
     /// Reopen the caller's own reservation only after nested work finishes.
     /// A replaced manager leaves the old operation retired.
-    fn reclaim(&mut self, host: &dyn PathHost, generation: Weak<()>, saved: Weak<()>, after: Option<AfterWriter>) {
+    fn reclaim(&mut self, host: &dyn PathHost, generation: Weak<()>, saved: Weak<()>, after: Option<AfterCallback>) {
         let running = Running { generation, token: saved.upgrade().expect("live path reservation") };
         if let Some(action) = Detached::begin(host.session(), Claim::Reclaim(&running), after) {
             *self = action.manager;

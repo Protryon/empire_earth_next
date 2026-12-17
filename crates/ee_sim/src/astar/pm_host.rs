@@ -174,8 +174,18 @@ fn blocked_tiles(
     goal: (i64, i64),
     wide: bool,
 ) -> Option<Vec<(i64, i64)>> {
-    let (mut blocked, contacts) = rec::with_world_unit_in(owner, handle, |world, id, _| {
-        let walker = UnitView::from_world_id(world, id)?;
+    let blockers = rec::with_world_unit_in(owner, handle, |world, _, _| Blockers::read(world, handle))??;
+    Some(blockers.tiles(goal, wide, |h, margin| unit_tiles(owner, h, margin, None)))
+}
+
+struct Blockers {
+    blocked: Vec<(i64, i64)>,
+    contacts: Vec<u64>,
+}
+
+impl Blockers {
+    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+        let walker = UnitView::from_world_handle(world, handle)?;
         let game_time = PathClock::read(world).time;
         let wc = walker.class_in(world);
         let mut contacts = Vec::new();
@@ -191,15 +201,48 @@ fn blocked_tiles(
                 }
             }
         }
-        Some((walker.bounded_path_tiles(), contacts))
-    })??;
-    let margin = if wide { 2.0 } else { 1.0 };
-    let mut found = Vec::new();
-    for h in contacts {
-        new_blocked(&unit_tiles(owner, h, margin, None), goal, &blocked, &mut found);
+        Some(Self { blocked: walker.bounded_path_tiles(), contacts })
     }
-    blocked.extend(found);
-    Some(blocked)
+
+    fn tiles(
+        self,
+        goal: (i64, i64),
+        wide: bool,
+        mut footprint: impl FnMut(u64, f32) -> Vec<(i64, i64)>,
+    ) -> Vec<(i64, i64)> {
+        let Self { mut blocked, contacts } = self;
+        let margin = if wide { 2.0 } else { 1.0 };
+        let mut found = Vec::new();
+        for h in contacts {
+            new_blocked(&footprint(h, margin), goal, &blocked, &mut found);
+        }
+        blocked.extend(found);
+        blocked
+    }
+}
+
+/// Without a capture writer the walker and all contact footprints can
+/// share the same terrain and unit records.
+pub(super) fn quiet_obstacles(
+    world: &crate::World,
+    unit: u64,
+    goal: TilePoint,
+    wide: bool,
+) -> (Vec<TilePoint>, Vec<TilePoint>) {
+    #[cfg(not(test))]
+    let tiles = |handle, margin, domains| {
+        let Some((_, tiles)) = crate::units::uu_ffi::matching_footprint(world, handle, margin, domains) else {
+            return Vec::new();
+        };
+        tiles.into_iter().map(|[x, y]| (i64::from(x), i64::from(y))).collect()
+    };
+    #[cfg(test)]
+    let tiles = |_: u64, _: f32, _: Option<u8>| Vec::new();
+    let own = tiles(unit, 0.0, Some(MOVEMENT_SEA));
+    let blocked = Blockers::read(world, unit)
+        .map(|b| b.tiles((goal.x.into(), goal.y.into()), wide, |h, margin| tiles(h, margin, None)))
+        .unwrap_or_default();
+    (points(own), points(blocked))
 }
 
 fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> bool {

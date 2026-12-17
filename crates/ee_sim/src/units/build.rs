@@ -1733,7 +1733,7 @@ pub(crate) mod tests {
         pub(crate) users: i32,
         pub(crate) goal_state: u64,
         /// the gather mock's answers by name
-        pub(crate) naval_random: std::sync::Arc<ee_base::random::RandomStream>,
+        pub(crate) naval_random: ee_base::random::RandomStream,
         pub(crate) knobs: Map<&'static str, i64>,
         /// the world searches' answers (world.rs): the units in any radius, the footprint's tiles and units, the
         /// blocking and movable units by tile, the tile standing by unit

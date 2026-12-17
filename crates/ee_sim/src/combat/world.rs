@@ -337,10 +337,9 @@ fn linked_reach(
 }
 
 // Resolve both positions and links against the same manager after direct pathfinding finishes.
-#[cfg(not(test))]
 fn linked_reach_in(world: &crate::World, unit: &crate::world::Unit, target: u64) -> bool {
-    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint, world_view::RegisteredManager};
-    let Some(r) = RegisteredManager::in_world(world).record() else { return false };
+    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint};
+    let Some(r) = crate::units::rec::order_terrain(world) else { return false };
     let continent = |unit: &crate::world::Unit| {
         let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
         if x as u32 >= r.width || y as u32 >= r.height {

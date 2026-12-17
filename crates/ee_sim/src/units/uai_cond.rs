@@ -109,13 +109,11 @@ impl NearbySearch {
     #[cfg(not(test))]
     pub(super) fn prepare(
         self,
-        world: &crate::World,
-        unit: u64,
+        step: super::step::UnitStep<'_>,
     ) -> (u8, Option<super::uu_search::game::PreparedSearch>) {
-        use super::cu_records::RecordQuery;
         use super::uu_body::game::Search;
         let search = self.contact_tile().map_or(Search::Nearby, |tile| Search::Near(tile, 1.));
-        (self.kind, search.resolve(world, unit))
+        (self.kind, search.prepare(step))
     }
 }
 

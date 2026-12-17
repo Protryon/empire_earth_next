@@ -10,7 +10,7 @@ use ee_base::random::RandomStream;
 #[cfg(test)]
 use std::sync::Arc;
 
-pub struct TickStart {
+struct TickStart {
     pub clock_ms: f32,
     pub game_over: bool,
 }
@@ -22,21 +22,19 @@ impl SessionClock {
         self.saved().restored_tick_rate(previous_speed)
     }
 
-    pub fn set_rate(&self, ticks_per_second: u32, speed: f32) {
+    #[cfg(test)]
+    pub(crate) fn set_rate(&self, ticks_per_second: u32, speed: f32) {
         self.configure_rate(ticks_per_second, speed, false);
     }
 
-    /// Configure a session without a published game header. Storm movement
-    /// then uses the installed simulation map. Call again on restore with
-    /// the original speed. Further set_rate calls update the same clock.
-    /// This does not install a roster or a path manager for new storm routes.
-    pub fn set_standalone_rate(&self, ticks_per_second: u32, speed: f32) {
+    #[cfg(test)]
+    pub(crate) fn set_standalone_rate(&self, ticks_per_second: u32, speed: f32) {
         self.configure_rate(ticks_per_second, speed, true);
     }
 
     /// Commit game time before the draw. An observer can change the clock
     /// and debt in between, so commit only the remaining fields afterwards.
-    pub fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
+    fn begin_tick(&self, random: &RandomStream, start_ms: u32) -> Option<TickStart> {
         let start = self.update(EeUnitsPhysicsSaved::start_tick)?;
         let draw = lrintf(random.generate());
         self.update(|saved| saved.consume_tick(start_ms, draw));
@@ -45,7 +43,8 @@ impl SessionClock {
 
     /// Return the pending game-start notification once, on the first
     /// completed tick. An idle or terminal tick never reaches this point.
-    pub fn finish_tick(&self, end_ms: u32) -> bool {
+    #[cfg(test)]
+    pub(crate) fn finish_tick(&self, end_ms: u32) -> bool {
         self.update(|saved| saved.finish_tick(end_ms))
     }
 }
@@ -59,6 +58,36 @@ pub struct Autosave {
 }
 
 impl crate::World {
+    /// Set the live timer rate, clearing any standalone configuration.
+    pub fn set_physics_rate(&mut self, ticks_per_second: u32, speed: f32) {
+        self.shared.clock.configure_rate(ticks_per_second, speed, false);
+    }
+
+    /// Configure timing without a game header. Storm movement can use
+    /// the installed map. Supply the original speed when restoring a match.
+    pub fn set_standalone_rate(&mut self, ticks_per_second: u32, speed: f32) {
+        self.shared.clock.configure_rate(ticks_per_second, speed, true);
+    }
+
+    /// Record completion after pending outputs have reached the driver.
+    pub fn finish_physics_tick(&mut self, end_ms: u32) -> bool {
+        self.shared.clock.update(|saved| saved.finish_tick(end_ms))
+    }
+
+    /// A live header's timer can reenter after debt admission. Only the
+    /// original session may consume the returned rate. No timer callbacks
+    /// or header reads occur while editing this world.
+    pub fn admit_timer_rate(
+        &mut self,
+        receiver: &crate::world::game_hooks::SharedWorld,
+        ticks_per_second: u32,
+        multiplier: f32,
+    ) {
+        if std::ptr::eq(receiver, self.shared.as_ref()) {
+            self.set_physics_rate(ticks_per_second, multiplier);
+        }
+    }
+
     /// Count every enabled server interval, including time spent in a
     /// cinematic or dialog. Reset only when the caller should post a save.
     pub fn take_autosave(&mut self, input: Autosave) -> bool {
@@ -97,7 +126,7 @@ impl EeUnitsPhysicsSaved {
         };
     }
 
-    pub fn restart_timer(&mut self, now: i32) {
+    pub(super) fn restart_timer(&mut self, now: i32) {
         self.mTickStartTime = now;
         self.mPreviousTickStartTime = now;
     }
@@ -378,6 +407,29 @@ mod tests {
         saved.mAutoSaveClock = i32::MAX;
         assert!(saved.autosave_due(1, i32::MAX as u32));
         assert!(!saved.autosave_due(1 << 31, 1000));
+    }
+
+    #[test]
+    fn rate_returned_after_timer_callbacks_respects_replacement_and_debt() {
+        let mut world = crate::World::new();
+        let mut replacement = crate::World::new();
+        let receiver = world.shared.clone();
+        for debt in [0, 3] {
+            let tick = receiver.clock.saved().mCurrentTick;
+            world.admit_live_batch(debt);
+            // A timer callback changes the multiplier and may replace the session.
+            receiver.clock.set_rate(16, 0.5);
+            replacement.admit_timer_rate(&receiver, 16, 1.5);
+            assert_eq!(replacement.shared.clock.saved(), Default::default());
+            assert_eq!(receiver.clock.saved().mTicksPerGameSecond, 32.);
+            world.admit_timer_rate(&receiver, 16, 1.5);
+            let saved = receiver.clock.saved();
+            assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
+            assert_eq!(saved.mTickTime, 93.75);
+            assert_eq!(saved.mTicksToProcess, u32::from(debt));
+            assert_eq!(saved.mCurrentTick, tick.wrapping_add(u32::from(debt)));
+            assert_eq!(receiver.clock.standalone_speed(), None);
+        }
     }
 
     #[test]

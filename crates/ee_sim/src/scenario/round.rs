@@ -103,6 +103,7 @@ pub struct OfflineRound {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RoundError {
+    MissingSession,
     MissingManager,
     Trigger(super::trigger_members::TriggerError),
     Effect(super::effect::EffectError),
@@ -163,12 +164,13 @@ impl OfflineRound {
         mut inputs: OfflineInputs<'_>,
     ) -> Result<i64, RoundError> {
         use super::trigger_members::{OfflineCheck, OfflineTrigger};
-        use crate::world::game_hooks::SharedWorld;
         use std::ops::ControlFlow::{Break, Continue};
-        use std::sync::Arc;
+        // The session belongs to the admitting store. Only arena objects
+        // need to be resolved again after an external operation.
+        let shared = owner.tick_session().ok_or(RoundError::MissingSession)?;
         enum Boundary {
-            Trigger(TriggerCall, Arc<SharedWorld>),
-            Effect(super::effect::EffectCall, Arc<SharedWorld>),
+            Trigger(TriggerCall),
+            Effect(super::effect::EffectCall),
             Publish,
         }
         let id = self.victory.manager;
@@ -203,14 +205,14 @@ impl OfflineRound {
                                 schedule.cursor.reject(manager, selected);
                                 return Err(RoundError::Effect(error));
                             }
-                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call, world.shared.clone()))),
+                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call))),
                             Ok(None) if world.has_outputs() => return Ok(Continue(Boundary::Publish)),
                             Ok(None) => {}
                         }
                     }
                     if let Some(active) = &mut check {
                         if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
-                            return Ok(Continue(Boundary::Trigger(call, world.shared.clone())));
+                            return Ok(Continue(Boundary::Trigger(call)));
                         }
                         check = None;
                     }
@@ -249,10 +251,10 @@ impl OfflineRound {
             })?;
             match work {
                 Break(result) => return Ok(result),
-                Continue(Boundary::Trigger(call, shared)) => {
-                    check.as_mut().expect("pending trigger").resume(owner, &shared, inputs, call)
+                Continue(Boundary::Trigger(call)) => {
+                    check.as_mut().expect("pending trigger").resume(owner, shared, inputs, call)
                 }
-                Continue(Boundary::Effect(call, shared)) => effect = call.run(owner, &shared, inputs),
+                Continue(Boundary::Effect(call)) => effect = call.run(owner, shared, inputs),
                 Continue(Boundary::Publish) => {}
             }
         }

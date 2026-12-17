@@ -179,6 +179,59 @@ impl StormSchedule {
         Self::restore(store, manager, max_storms, bytes, RequestOwners::External)
     }
 
+    fn read_manager(
+        store: &WorldStore,
+        max_storms: i32,
+        file: &mut MemoryBuffer,
+        limit: usize,
+    ) -> Result<(Self, Vec<StormRecord>)> {
+        let mut records = Vec::new();
+        for _ in 0..file.read_u32()? {
+            let mut record = StormRecord { state: StormState::default(), effect: 0 };
+            record.read(file, limit)?;
+            records.push(record);
+        }
+        let shared = store.shared();
+        let mut fields = EeEnvironmentFields {
+            environment: shared.environment.clone(),
+            mMaxStorms: max_storms,
+            ..Default::default()
+        };
+        fields.load_weather_fields(file)?;
+        Ok((Self::from(&fields), records))
+    }
+
+    /// Load the native chunk 12 and its matching effect footprints. The
+    /// enabled setting and cap come from session setup. A route in flight
+    /// becomes a deferred request as on game load. No graphics are needed.
+    pub fn restore_native(
+        store: &WorldStore,
+        manager: usize,
+        enabled: bool,
+        max_storms: i32,
+        bytes: &[u8],
+        footprints: &[super::archive::NativeFootprint<'_>],
+    ) -> Result<Self> {
+        if manager == 0 {
+            return Err(Error::Failed);
+        }
+        let mut file = MemoryBuffer::over(bytes.into(), 2048, true);
+        let (schedule, mut records) = Self::read_manager(store, max_storms, &mut file, bytes.len() / 8)?;
+        if file.position() as usize != bytes.len() || footprints.len() != records.len() {
+            return Err(Error::Failed);
+        }
+        let mut by_id: BTreeMap<_, _> = footprints.iter().map(|p| (p.effect, p)).collect();
+        let mut last = 0;
+        for record in &mut records {
+            let footprint = by_id.remove(&record.effect).ok_or(Error::Failed)?;
+            record.state.restore(footprint.center, footprint.tiles);
+            last = last.max(record.effect);
+        }
+        let weather = WeatherRestore { schedule, manager, enabled, last };
+        restore_routes(store, Some(weather), records, None, None, RequestOwners::Storms)?;
+        Ok(schedule)
+    }
+
     fn restore(
         store: &WorldStore,
         manager: usize,
@@ -208,24 +261,12 @@ impl StormSchedule {
             1 => true,
             _ => return Err(Error::Failed),
         };
-        let mut records = Vec::new();
-        for _ in 0..file.read_u32()? {
-            let mut record = StormRecord { state: StormState::default(), effect: 0 };
-            record.read(&mut file, bytes.len() / 8)?;
-            records.push(record);
-        }
+        let (schedule, mut records) = Self::read_manager(store, max_storms, &mut file, bytes.len() / 8)?;
         let active = records.iter().map(|record| record.effect).max().unwrap_or(0);
         if sequence.is_some_and(|last| last <= active) {
             return Err(Error::Failed);
         }
         let last = sequence.unwrap_or(active);
-        let shared = store.shared();
-        let mut fields = EeEnvironmentFields {
-            environment: shared.environment.clone(),
-            mMaxStorms: max_storms,
-            ..Default::default()
-        };
-        fields.load_weather_fields(&mut file)?;
         for record in &mut records {
             let state = &mut record.state;
             let [x, y] = &mut state.center;
@@ -233,7 +274,6 @@ impl StormSchedule {
                 return Err(Error::Failed);
             }
         }
-        let schedule = Self::from(&fields);
         let continuation = if file.position() as usize == bytes.len() {
             None
         } else {

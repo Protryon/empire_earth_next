@@ -19,6 +19,9 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     let class = ClassId::new(52);
     let mut data = UnitClass::new();
     data.fields.mUnitType = 52;
+    // Registering the completed producer must not research epoch zero
+    // before the first paid order starts.
+    data.fields.mTechnology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32;
     data.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
     data.fields.mIsComplex = 1;
     data.fields.mIsLandBuildingClass = true;
@@ -217,7 +220,7 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
         FindPlacement { point: [0.; 3], unit: 0, class, x: 7, y: 6, size: 2, rings: 1, flags: [false; 4], target: 0 };
     let mut matrix = [[0.; 4]; 4];
     assert!(!find_placement_of_in(&store, &request, &mut matrix));
-    store.shared().clock.set_standalone_rate(10, 1.);
+    store.update(|world| world.set_standalone_rate(10, 1.));
     assert!(find_placement_of_in(&store, &request, &mut matrix));
     let [x, y] = [matrix[0][3] as i32, matrix[1][3] as i32];
     assert!((6..=9).contains(&x) && (5..=8).contains(&y));
@@ -254,8 +257,8 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
     unit.complex.mCurrentResearch = 100000;
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    source.set_standalone_rate(10, 1.);
     let store = Arc::new(WorldStore::new(source));
-    store.shared().clock.set_standalone_rate(10, 1.);
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| p.add_unit(store.as_ref(), handle, true));
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
     (store, handle)
@@ -263,7 +266,12 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
 
 fn production_step(session: &std::sync::Arc<WorldStore>) {
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
-    session.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    session.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mTicksToProcess: 1,
+            ..world.shared.clock.saved()
+        })
+    });
     assert!(advance(session, Inputs::default()).unwrap().is_some());
 }
 
@@ -290,6 +298,84 @@ fn research_completion_starts_the_following_paid_order_on_the_same_tick() {
 }
 
 #[test]
+fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
+    use std::sync::Arc;
+    let slot = PlayerId::new(1).unwrap();
+    let id = SavedUnitId::from_parts(slot, 7);
+    let configure = |world: &mut World| {
+        let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+        let tech = world.tech_mut();
+        let next = tech.prepare_epoch(tree, 1);
+        tech.node_data_mut(next).unwrap().fields.mID = 1;
+        tech.fields_mut(next).mRequiredSOL = 2;
+        tech.fields_mut(next).mIsCountingSOL = true;
+        tech.finish_database(tree, 2);
+        for (technology, duration) in [(1132, 350), (1131, 230)] {
+            let node = tech.tree_get(tree, technology).unwrap();
+            let data = &mut tech.node_data_mut(node).unwrap().fields;
+            data.mBuildTime = duration;
+            data.mCountsTowardEpoch = true;
+        }
+        tree
+    };
+    let (source, handle) = training_session();
+    source.update(configure);
+    let mut host = Game::for_owner(source.as_ref());
+    queue_research(&mut host, handle, 1132, false);
+    start_production(&mut host, handle);
+    queue_research(&mut host, handle, 1131, false);
+    production_step(&source);
+    let (seats, units, clock) = source.inspect(|world| {
+        let cx = &world.units().get_by_saved(id).unwrap().complex;
+        assert_eq!((cx.mCurrentResearch, cx.mProductionTime), (1132, 250));
+        assert_eq!(cx.mBuildQueue[0].mTechnology, 1131);
+        (
+            Roster::capture(world).unwrap().encode().unwrap(),
+            UnitArchive::capture(world).unwrap().encode().unwrap(),
+            world.checkpoint_clock().unwrap(),
+        )
+    });
+    let (mut dest, nodes) = definitions(&Roster::decode(&seats).unwrap());
+    training_ground(&mut dest);
+    let tree = configure(&mut dest);
+    let archive = UnitArchive::decode(&units).unwrap();
+    dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 2;
+    assert_eq!(archive.install(&mut dest), Err("production owner mismatch"));
+    assert!(dest.units().id_by_saved(id).is_none());
+    assert!(nodes.iter().all(|&n| dest.tech().fields(n).mIsAllowed));
+    dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    archive.install(&mut dest).unwrap();
+    dest.restore_clock(&clock).unwrap();
+    let restored = Arc::new(WorldStore::new(dest));
+
+    // The tick finishing the first technology starts the next one, but
+    // cannot spend that tick's time a second time on the new order.
+    for (current, remaining, done) in
+        [(1132, 150, 0), (1132, 50, 0), (1131, 230, 1), (1131, 130, 1), (1131, 30, 1), (100000, 0, 2), (100000, 0, 2)]
+    {
+        let clocks = [&source, &restored].map(|session| {
+            production_step(session);
+            session.inspect(|world| {
+                let building = &world.units().get_by_saved(id).unwrap().complex;
+                assert_eq!((building.mCurrentResearch, building.mProductionTime), (current, remaining));
+                assert_eq!(building.mBuildQueue.len(), usize::from(done == 0));
+                let seat = world.player(slot).unwrap();
+                assert_eq!(seat.saved.mResourceCaps[3], 12);
+                assert_eq!(seat.stats_store.last(0x13), done as u32);
+                let tech = world.tech();
+                let tree = seat.objects.mTechnologies.unwrap();
+                let researched = [1132, 1131].map(|id| tech.fields(tech.tree_get(tree, id).unwrap()).mIsResearched);
+                assert_eq!(researched, [done >= 1, done == 2]);
+                let next = tech.fields(tech.tree_fields(tree).epoch(1).unwrap());
+                assert_eq!((next.mCurrentSOL, next.mIsAvailable), (done, done == 2));
+                world.checkpoint_clock().unwrap()
+            })
+        });
+        assert_eq!(clocks[0], clocks[1]);
+    }
+}
+
+#[test]
 fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
@@ -309,8 +395,8 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     let (mut dest, _) = definitions(&stock);
     training_ground(&mut dest);
     UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    dest.set_standalone_rate(10, 1.);
     let restored = Arc::new(WorldStore::new(dest));
-    restored.shared().clock.set_standalone_rate(10, 1.);
     let points = [store, restored].map(|session| {
         production_step(&session);
         session.inspect(|world| {
@@ -335,7 +421,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
 #[test]
 fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     let (store, handle) = training_session();
-    store.shared().clock.set_standalone_rate(1, 1.);
+    store.update(|world| world.set_standalone_rate(1, 1.));
     let slot = PlayerId::new(1).unwrap();
     let mut host = Game::for_owner(store.as_ref());
     queue_research(&mut host, handle, 1130, false);

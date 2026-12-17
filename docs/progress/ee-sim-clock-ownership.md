@@ -10,7 +10,7 @@ sink or retained world view must have no way to mutate physics.
 
 ## Worker gate audit at `b3bc4c772b`
 
-The physics queue has three timer commands. The UI's stop poll waits
+The physics queue originally had three timer commands. The UI's stop poll waits
 for `0x402`, which does not change the rate. No production sender of
 physics `0x403` was found. Graphics resume and editor messages with
 the same number go to different queues.
@@ -22,7 +22,7 @@ the same number go to different queues.
 | Start `0x404` | Game `screens/ui_game.rs::start_game` and `gamecpp/server.rs::start_physics` | Submit the wall-time sample, clear worker debt, start the timer and publish running |
 
 The running-to-stopped release store now follows timer shutdown, event
-reset, any required timing update and the worker debt clear. An acquire
+reset and the worker debt clear. An acquire
 poll that observes this transition can proceed with replacement. An
 already stopped timer gives no guarantee about later queued work.
 Do not use this flag as a fence for a separate init or rate command.
@@ -56,7 +56,7 @@ randomness and the simulation's game clock are unaffected by submission.
 
 Only tick accounting and the legacy physics transfer consume these
 timestamps in the live game. Their first timing snapshot takes the
-pending sample under the same clock guard as the saved fields. This
+pending sample under the same World borrow as the saved fields. This
 also covers a save with no tick debt. A load uses the effective snapshot
 as its initial record after checking session identity. The legacy load
 commits even a partial record on error, superseding starts during its
@@ -74,15 +74,105 @@ The matching music-volume ID and editor output belong to UI controls.
 Keep both saved fields in EECL v1. The standalone clock restore test
 round-trips non-default values for both.
 
+**Retired timer reset at `cd4de582b8` plus this change.** A second audit
+checked `0x403` with leading zeroes, decimal `1027`, and offsets from
+`0x400`, `WM_USER` and `WM_APP` across Rust, C/C++ and Python sources.
+The graphics queue resumes rendering. UI posts, editor technology reload
+and the save screen use unrelated dispatchers. The decimal matches are
+fixture checkpoints and a language ID. The UI game operation passes only
+`PHYSICS_START` and `PHYSICS_STOP`. Return to Editor sends stop. Startup
+and server posts, `O::ThreadPost`, raw worker thread posts and the
+`ee_physics_post` and `msg_direct::physics_post` forwarders supply no
+reset. There is no external physics message API. The unposted reset
+handler has been removed. The constructor's `mDefaultTicksPerSecond`
+remains part of the RTS save record. The two active commands are tested
+with and without debt while a UI writer is held. A failed event reset
+leaves the timer running flag and worker debt unchanged.
+
 **Remaining cutover work.** The UI editor and startup stop polls precede
 their explicit world replacement locks. Keep those waits outside the
-gate. Preserve the existing held-writer regression for delivery of a
-rate input to a stopped worker.
-Live batch admission commits debt and samples timing averages together.
-The timer can then call back before the worker reads the input count.
-Move the saved rate to World only when the active writer can apply the
-captured rate before that read and before another command, save or
-checksum. An idle session may never tick again.
+gate. Keep the held-writer regression for both stop and start.
+
+**Ordered rate input at `b57abe1fe2` plus this change.** The RTS timer
+returns its actual frequency after any callbacks. An unchanged interval
+returns the stored frequency, including values from legacy saves. No RTS
+timing callback can edit the simulation. Live admission commits debt and
+samples averages before programming the timer. After that call the frame
+samples game speed and admits the resulting pair to its borrowed World.
+This precedes the input count read even for an idle or empty batch. A
+replacement session rejects a delayed rate. There is no timer callback,
+network access or frame acquisition inside the edit.
+
+The RecordFrames message checks the receiving session before changing
+slow playback. It uses the same frame admission as a live batch. All
+three production routes hold the gate. The batch driver already holds
+the frame. Game `gamecpp/server.rs::execute` and `execute_selection`
+both acquire `WorldScope::read` before dispatch. Local playback already
+reads the current player's slot through this owner before running the
+action. The lock order against graphics and client notifications is
+unchanged.
+
+Accepted speed changes and world setup check the live worker before
+taking its frequency, then check the receiving World before changing
+either the header or saved fields. Setup runs between the existing
+frame edits in `ee_gamecpp_world_start_game`. Network inputs have the
+same frame scopes as RecordFrames. Neither operation retains a writable
+clock handle.
+
+Init keeps its existing `WorldReadGuard` through the rate edit. A
+queued Init starts outside the tick but already takes this guard for
+the saved-state reset. The reset rejects a stale worker before clearing
+its restart or any replacement seed. The simulation edit ends before
+clearing the input and save queues. Both queue locks drop before timer
+programming and the final edit. This adds no frame wait or new lock
+order. Live `drain_input` and `serve_load_save_requests` already take the
+frame before their respective queue locks. The reverse direction is
+absent. In sim `netmsg/session.rs::communications_tick`, queue producers
+release the physics queue before any lobby dispatch. Game `queue_message`
+only pushes and references a message while holding the save lock.
+
+There are no direct `clock.set_rate` calls left under `ee_game/src`.
+The three timer callers admit through one borrowed simulation operation.
+The saved record itself remains inside the simulation's shared clock.
+Neither stop nor start waits on this operation.
+
+## Saved clock writers after `5e7de41e92`
+
+Live batch debt and game start now belong to the receiving World. Batch
+admission still precedes the timing averages, timer callbacks, rate
+commit and input-count read. The game-start notice is armed after
+resource center creation. Neither operation spans a game callback.
+
+The game submits the latest timer restart without waiting. A tick or
+transfer takes that input and snapshots the saved record under one
+World borrow. A transfer checks the destination before consuming a
+restart. Legacy loading uses a copy across file and RTS operations.
+The resulting prefix commits even on a failed read and supersedes
+restarts submitted during I/O. The separate seed commit still follows
+all eight counter reads. These rules do not apply to EECL, where a
+failed restore never commits any clock fields.
+
+Scenario cycle and cinematic speed edits now borrow the World selected
+by the retained scenario view. Both the scenario session and the
+view's clock observation must match. Cycle edits still check publication
+inside the clock guard. A zero admitted frequency still changes the
+header multiplier without modifying saved timing.
+
+There are no production calls to the general saved-clock edit closure
+in `ee_game/src`. **Daylight remains a synchronous shared mutation.**
+Game `physics.rs::apply_daylight` supplies a typed command to the same
+simulation transition as offline replay. Toggle (`0x502`) must take
+effect before a later load, scenario command or timer acknowledgement.
+A communications tick can dispatch a lobby input followed by StartGame
+while the network caller holds send locks. Waiting on the frame gate
+for toggle can therefore block the subsequent start acknowledgement.
+Snap (`0x503`) first disables the cycle, then acquires the frame writer
+to project hour 0.35. Concurrent scenario startup can restart the cycle
+between these events. Moving the flag edit inside the writer would
+erase that restart. A future handoff must serialize commands with
+startup effects and their captures, saves and partial loads, in addition
+to normal tick entry. A parity flag consumed only at tick time cannot
+preserve these observations.
 
 ## Cutover status at round 222
 
@@ -108,14 +198,8 @@ step unchanged.
   and clock edits update that stamp. A pending capture can outlive its
   session without keeping a clock alive. RNG tracing still observes the
   weak millisecond publication.
-* The RTS worker takes the rate after timer callbacks and samples speed
-  from its owner's records-only header. It applies that pair synchronously
-  before the next message, even with no tick owed. Tests cover a held UI
-  writer during rate application and timer reset with and without debt.
-  **Do not replace this call with a World acquisition.** The current
-  implementation still relies on a separately writable session clock.
-  For the final cutover the UI must release the writer before waiting or
-  the ordered rate must be applied by the writer before a dependent read.
+* The former RTS timing callback has been removed. See the ordered
+  rate input update above for frame ownership across all callers.
 * PhysicsTick keeps only HUD time. Its driver remains bound to the
   admitting session. Forest regrowth samples the borrowed World again
   after the last creation. The saved-state writers in the driver, game,
@@ -278,8 +362,8 @@ would change checkpoint continuation.
    observer nor the renderer should acquire World or write saved state.
 4. **Resolve the worker gate before changing writers.** Game
    `rts/physics.rs:564–635` dispatches messages outside the tick's writer
-   scope. StopAndReset is supported even though no live UI caller
-   was found in the worker gate audit above. `sim_world.rs::WorldScope::with_current` explicitly
+   scope. The unused StopAndReset command was retired after the
+   worker gate audit above. `sim_world.rs::WorldScope::with_current` explicitly
    permits a records-only view there. Taking a new World lock synchronously
    in that path risks deadlock. Separate host timer acknowledgement from
    the ordered rate input. Apply the captured rate and speed at the next

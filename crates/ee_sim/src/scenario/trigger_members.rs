@@ -232,6 +232,7 @@ pub struct OfflineTrigger {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TriggerError {
+    MissingSession,
     MissingManager,
     MissingTrigger,
     UnsupportedCondition { index: u32, kind: u32 },
@@ -333,6 +334,7 @@ impl OfflineTrigger {
         index: usize,
         mut inputs: super::round::OfflineInputs<'_>,
     ) -> Result<bool, TriggerError> {
+        let shared = owner.tick_session().ok_or(TriggerError::MissingSession)?;
         let mut check: Option<OfflineCheck> = None;
         loop {
             let work = owner.update(|world| {
@@ -341,13 +343,11 @@ impl OfflineTrigger {
                     Some(check) => check,
                     None => check.insert(self.start(world, index)?),
                 };
-                active.advance(world, inputs).map(|work| work.map_continue(|call| (call, world.shared.clone())))
+                active.advance(world, inputs)
             })?;
             match work {
                 std::ops::ControlFlow::Break(fired) => return Ok(fired),
-                std::ops::ControlFlow::Continue((call, shared)) => {
-                    check.as_mut().unwrap().resume(owner, &shared, inputs, call)
-                }
+                std::ops::ControlFlow::Continue(call) => check.as_mut().unwrap().resume(owner, shared, inputs, call),
             }
         }
     }

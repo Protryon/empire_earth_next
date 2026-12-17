@@ -12,6 +12,8 @@ use ee_sim::{
     World,
 };
 
+#[path = "support/advance_paths.rs"]
+mod advance_paths;
 #[path = "support/graph.rs"]
 mod graph;
 use graph::{area, words, Block};
@@ -51,14 +53,18 @@ fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
 }
 
 fn source_world() -> World {
+    square(2)
+}
+
+fn square(side: usize) -> World {
     let mut source = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
-    map.reserve_tiles(4);
-    map.reset_grid(4);
-    for i in 0..4 {
+    map.rts.mSize = side as i32;
+    map.reserve_tiles(side * side);
+    map.reset_grid(side * side);
+    for i in 0..side * side {
         let (index, _) = map.take_next_tile(0.).unwrap();
-        map.set_grid_slot(i % 2, i / 2, Some(index));
+        map.set_grid_slot(i % side, i / side, Some(index));
     }
     source.install_map(map);
     source
@@ -245,9 +251,9 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
             assert_ne!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 1 }), 0);
             assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
 
+            target.set_standalone_rate(1, 1.);
+            target.storms.install_manager(1);
             let store = WorldStore::new(target);
-            store.shared().clock.set_standalone_rate(1, 1.);
-            store.update(|w| w.storms.install_manager(1));
             let request = pm::call(
                 &store,
                 pm::PathCall::RequestPath {
@@ -279,27 +285,49 @@ fn native_path_holes_are_allowed_only_outside_the_playable_mesh() {
 }
 
 #[test]
-fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
+fn repaired_subsector_keeps_its_center_and_any_contained_land_patch() {
     use ee_sim::astar::cm_host;
-    let center = TilePoint { x: 1, y: 0 };
-    let edge = TilePoint { x: 1, y: 1 };
-    for (kind, singleton, valid) in [(1, edge, true), (1, center, false), (10, edge, false)] {
-        let mut source = source_world();
+    let center = TilePoint { x: 1, y: 1 };
+    let edge = TilePoint { x: 1, y: 2 };
+    let inside = TilePoint { x: 2, y: 2 };
+    let outside = TilePoint { x: 0, y: 2 };
+    for (kind, patch, mass, valid) in [
+        (1, vec![edge], 1i32, true),
+        (1, vec![edge], 2, true),
+        (1, vec![edge, inside], 2, true),
+        (1, vec![edge, outside], 2, false),
+        (1, vec![edge], 0, false),
+        (1, vec![edge], 3, false),
+        (1, vec![center], 1, false),
+        (10, vec![edge], 1, false),
+    ] {
+        let mut source = square(3);
         let mut record = EeAStarCmRecord::new();
-        let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
-        let mut original = graph::regions(2, [left, Block { x: 1, kind, ..left }], &COLUMNS, false, None);
-        // Both sub-sectors now point to area 1. The area owning the
-        // second cell of the right column still has its own serial.
+        let left = Block { x: 0, y: 0, width: 1, height: 3, kind: 1 };
+        let mut original = graph::regions(
+            3,
+            [left, Block { x: 1, width: 2, kind, ..left }],
+            &[1, 1, 1, 2, 2, 2, 2, 2, 2],
+            false,
+            None,
+        );
+        // A repair can leave two distinct land masses on the same surface.
+        // Allocate IDs 1 and 2, then set the secondary patch's land mass.
+        let mut area = Vec::new();
+        words(&mut area, &[1, 1, 1, 2, kind, -1, 1, 0, 1, 0]);
+        let offset = original.windows(area.len()).position(|b| b == area).unwrap() + 8 * 4;
+        original[offset..offset + 4].copy_from_slice(&mass.to_le_bytes());
+        // Both centers point to area 1. Area 2 keeps its own serial.
         let mut fields = Vec::new();
-        words(&mut fields, &[1, 0, 2, 1, 2, 2, kind, -1]);
+        words(&mut fields, &[1, 1, 6, 1, 2, 2, kind, -1]);
         let at = original.windows(fields.len()).rposition(|b| b == fields).unwrap();
         original[at + 16..at + 20].copy_from_slice(&1i32.to_le_bytes());
         let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
         record.finish_region_restore(loaded);
-        let other = if singleton == center { edge } else { center };
-        let [a, b] = column(0);
-        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &[a, b, other]);
-        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &[singleton]);
+        record.next_land_mass = 3;
+        let primary: Vec<_> = (0..9).map(|i| TilePoint { x: i / 3, y: i % 3 }).filter(|p| !patch.contains(p)).collect();
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &primary);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &patch);
         pm::install_standalone(&mut source, record);
         let bytes = TerrainArchive::save(&source);
         if !valid {
@@ -316,4 +344,94 @@ fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
         );
         assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
     }
+}
+
+#[test]
+fn region_deadline_requires_the_matching_pending_tiles() {
+    use ee_sim::{astar::hull::EeHullPoint, world::game_hooks::WorldStore};
+    let installed = |tile| {
+        let (mut world, mut record) = path_map(true);
+        if let Some((x, y)) = tile {
+            record.tables_mut().add_sector_tile(1, EeHullPoint::new(x, y));
+        }
+        pm::install_standalone(&mut world, record);
+        world.set_standalone_rate(1, 1.);
+        world
+    };
+    let source = WorldStore::new(installed(Some((1, 1))));
+    source.update(|world| {
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 120,
+            ..world.shared.clock.saved()
+        })
+    });
+    pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: false });
+    let land = source.inspect(pm::land::checkpoint).unwrap();
+    assert!(land.starts_with(b"LR02"));
+    let mut target = World::new();
+    target.set_standalone_rate(1, 1.);
+    let terrain = source.inspect(TerrainArchive::save).unwrap();
+    TerrainArchive::decode(&terrain).unwrap().install(&mut target).unwrap();
+    pm::land::restore(&mut target, &land).unwrap();
+    assert_eq!(pm::land::checkpoint(&target).unwrap(), land);
+    assert!(pm::land::restore(&mut target, &land).is_err());
+    let target = WorldStore::new(target);
+    for store in [&source, &target] {
+        advance_paths::at(store, 10_119);
+        assert_eq!(store.inspect(pm::land::checkpoint).unwrap(), land);
+        advance_paths::at(store, 10_120);
+        assert!(store.inspect(pm::land::checkpoint).unwrap().starts_with(b"LR01"));
+    }
+
+    for tile in [None, Some((0, 0))] {
+        let mut wrong = installed(tile);
+        let prior = pm::land::checkpoint(&wrong).unwrap();
+        assert!(prior.starts_with(b"LR01"));
+        assert!(pm::land::restore(&mut wrong, &land).is_err());
+        assert_eq!(pm::land::checkpoint(&wrong).unwrap(), prior);
+    }
+    let missing = installed(Some((0, 2)));
+    assert!(TerrainArchive::save(&missing).is_err());
+}
+
+#[test]
+fn native_running_block_preserves_history_repair_and_allocator_through_replay() {
+    use ee_sim::astar::hull::EeHullPoint;
+    let make = |queued| {
+        let (mut world, mut record) = path_map(false);
+        if queued {
+            record.tables_mut().add_sector_tile(1, EeHullPoint::new(1, 1));
+        }
+        pm::install_standalone(&mut world, record);
+        world.set_standalone_rate(16, 1.);
+        world
+    };
+    let mut native = Vec::new();
+    // One history entry, one region with one visit count, two prune
+    // deadlines, LCC, next request, repair deadline, enabled byte.
+    words(&mut native, &[1, 1, 2, 14, 127, 1, 14, 1, 1, 2, 7, 300, 400, 9, 127, 801]);
+    native.push(1);
+    for cut in 0..native.len() {
+        let mut input = &native[..cut];
+        assert!(pm::RunningState::read_native(&mut input).is_err());
+        assert_eq!(input.len(), cut);
+    }
+    native.push(97);
+    let mut input = &native[..];
+    let running = pm::RunningState::read_native(&mut input).unwrap();
+    assert_eq!(input, &[97]);
+    let mut bare = make(false);
+    let before = pm::land::checkpoint(&bare).unwrap();
+    assert!(running.clone().restore_native(&mut bare).is_err());
+    assert_eq!(pm::land::checkpoint(&bare).unwrap(), before);
+    let mut source = make(true);
+    running.clone().restore_native(&mut source).unwrap();
+    let checkpoint = pm::land::checkpoint(&source).unwrap();
+    assert!(checkpoint.starts_with(b"LR03"));
+    let mut payload = &checkpoint[12..];
+    assert_eq!(pm::RunningState::read_native(&mut payload).unwrap(), running);
+    let mut target = make(true);
+    pm::land::restore(&mut target, &checkpoint).unwrap();
+    assert_eq!(pm::land::checkpoint(&target).unwrap(), checkpoint);
+    assert!(running.restore_native(&mut target).is_err());
 }

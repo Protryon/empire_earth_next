@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use crate::app::sight_capture::Sight;
-use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, SightHost};
+use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, Footprint, Recipients, SightHost};
 use crate::units::tile_sight_host as ts;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
@@ -128,6 +128,13 @@ impl SightHost for OwnedGame<'_> {
         // entry, was the C++ forwarder)
         let scope = if on { Sight::CircleAdd } else { Sight::CircleRemove };
         ts::circle(self, scope, player, [x, y, 0., 0., radius]);
+    }
+    fn footprint(&mut self, area: Footprint, recipients: Recipients) {
+        if self.token.view().is_some() {
+            area.published(self, recipients);
+        } else {
+            self.installed_footprint(area, recipients);
+        }
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`

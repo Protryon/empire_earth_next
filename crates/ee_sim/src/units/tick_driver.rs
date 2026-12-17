@@ -123,7 +123,10 @@ pub struct TickLog<'a> {
 
 /// Commit the tick after AI, scenario and result work.
 #[must_use]
-pub struct TickCompletion<'a>(TickDriver<'a>);
+pub struct TickCompletion<'a> {
+    owner: &'a dyn GameWorld,
+    clock: &'a super::physics_save::SessionClock,
+}
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
@@ -220,6 +223,7 @@ impl<'a> StormStep<'a> {
                 manager,
                 time,
                 tick.recording,
+                tick.random,
                 &mut schedule,
             );
             StormUpdate { manager, schedule, changes }
@@ -316,10 +320,6 @@ impl TickCompletion<'_> {
     }
 
     fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
-        match manager {
-            Some(manager) => active::flush_scenario(self.0.owner, manager),
-            None => active::flush_world(self.0.owner),
-        }
-        self.0.clock.finish_tick(end_ms)
+        active::finish_tick(self.owner, manager, self.clock, end_ms)
     }
 }

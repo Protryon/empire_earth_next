@@ -301,6 +301,16 @@ impl SavedOrder {
 
 /// `LoadForests`: each forest's renewal and its tiles.
 fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
+    match read_forests(h) {
+        Ok(forests) => {
+            h.after_load(Pending::Forests(forests));
+            OK
+        }
+        Err(error) => error,
+    }
+}
+
+fn read_forests<H: SaveIo + ?Sized>(h: &mut H) -> Result<Vec<ForestRenewal>, i32> {
     let mut forests = Vec::new();
     let mut count: u32 = 0;
     let mut result = h.read_ulong(&mut count);
@@ -327,9 +337,10 @@ fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
         i += 1;
     }
     if result == OK {
-        h.after_load(Pending::Forests(forests));
+        Ok(forests)
+    } else {
+        Err(result)
     }
-    result
 }
 
 /// The save records a roster index and deadline. The loaded game supplies
@@ -349,6 +360,54 @@ impl SavedSchedule {
         }
         *self = saved;
         Ok(())
+    }
+}
+
+/// The current native world chunk through PathRunning. The rest begins
+/// with area effects. Unit order, forest timers and AI deadlines stay
+/// staged until the caller has restored their matching roster and map.
+pub struct NativeStart {
+    pub teams: Vec<Vec<u32>>,
+    pub speed: f32,
+    pub time_of_day: f32,
+    pub population_limit: u32,
+    pub units: Pending,
+    pub forests: Vec<ForestRenewal>,
+    pub schedule: SavedSchedule,
+    pub paths: crate::astar::pm::RunningState,
+}
+
+impl NativeStart {
+    /// Read a current game save (0.283+), consuming nothing on failure.
+    pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
+        let mut file = super::save_prim::NativeFields(bytes);
+        let word = |file: &mut super::save_prim::NativeFields<'_>| {
+            file.take().map(u32::from_le_bytes).ok_or("truncated native world")
+        };
+        let mut teams = Vec::new();
+        for _ in 0..word(&mut file)? {
+            let mut players = Vec::new();
+            for _ in 0..word(&mut file)? {
+                players.push(word(&mut file)?);
+            }
+            teams.push(players);
+        }
+        // Wonders, daylight, spare byte, zoom, population cap, speed,
+        // victory and rule flags, town/herd counters and Carbon flag.
+        let settings = file.take::<32>().ok_or("missing world settings")?;
+        let time_of_day = f32::from_le_bytes(settings[4..8].try_into().unwrap());
+        let population_limit = u32::from_le_bytes(settings[13..17].try_into().unwrap());
+        let speed = f32::from_le_bytes(settings[17..21].try_into().unwrap());
+        if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
+            return Err("invalid world clock");
+        }
+        let units = OrderSection::Units.read(&mut file).map_err(|_| "invalid world unit order")?;
+        let forests = read_forests(&mut file).map_err(|_| "invalid forest timers")?;
+        let schedule = SavedSchedule { next_player: word(&mut file)?, next_time: word(&mut file)? };
+        let paths =
+            crate::astar::pm::RunningState::read_native(&mut file.0).map_err(|_| "invalid path manager record")?;
+        *bytes = file.0;
+        Ok(Self { teams, speed, time_of_day, population_limit, units, forests, schedule, paths })
     }
 }
 

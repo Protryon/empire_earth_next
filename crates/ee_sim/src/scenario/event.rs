@@ -1749,10 +1749,9 @@ impl EventActor {
         (count, prepared)
     }
     fn from_tree(world: &crate::World, tree: crate::ids::TechTreeId, unit: Option<crate::ids::UnitId>) -> Self {
-        let tree = world.tech().tree_fields(tree);
-        let player = tree.mPlayer.raw() as u64;
+        let player = crate::tech::tree_objects::attached_player_in(world, tree);
         let player_index = if player == 0 {
-            tree.mPlayerIndex
+            world.tech().tree_fields(tree).mPlayerIndex
         } else {
             world.player_by_handle(player).map_or(0, |p| p.raw_id() as i32)
         };

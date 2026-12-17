@@ -1143,14 +1143,20 @@ impl MapRules for crate::World {
         publication.view().and_then(|view| view.current_player()).is_some_and(|p| p.handle() == player)
     }
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool {
-        let forbidden = crate::world::WorldView::from_world(self).and_then(|v| v.map()).is_some_and(|map| match dock {
+        let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
             Dock::Water => map.fields().get().mMapCharacteristics & 2 == 2,
             Dock::Space => !map.as_map().terrain.is_space_map(),
         });
         if forbidden {
             if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
                 for tech in dock.technologies() {
-                    allow_tech(self, tree, tech, false);
+                    // An installed scenario may supply a partial tree. A missing
+                    // dock cannot be produced and needs no new technology node.
+                    if let Some(node) = self.tech().tree_get(tree, tech as i32) {
+                        self.tech_mut().fields_mut(node).mIsAllowed = false;
+                    } else {
+                        assert!(self.standalone_match(), "the tree's tech node");
+                    }
                 }
             }
         }
@@ -2591,6 +2597,46 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     assert_ne!(route, replacement);
     assert_eq!(nearest_patrol(&world, member), None);
     assert_eq!(repatrol_target(&world, player, 0), None);
+}
+
+#[test]
+fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
+    for (waterless, space) in [(true, false), (false, true), (true, true), (false, false)] {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.fields.mMapCharacteristics = if waterless { 2 } else { 0 };
+        map.terrain.create_flat_mesh(4, 4);
+        if space {
+            map.terrain.set_is_space(1, 2, true);
+        }
+        world.install_map(map);
+        let store = world.tech_mut();
+        let global = store.global_tree();
+        store.grow_epochs(global, 1);
+        let tree = store.create_player_tree();
+        store.grow_epochs(tree, 1);
+        let epoch = store.tree_fields(tree).epochs()[0];
+        let nodes = [WATER_TECHS[3], SPACE_TECHS[2], TECH_CAPITOL].map(|id| {
+            let node = store.new_node(false);
+            let data = store.new_data();
+            store.data_mut(data).unwrap().fields.mID = id as i32;
+            let fields = store.fields_mut(node);
+            fields.mData = Some(data);
+            fields.mIsAllowed = true;
+            store.index_database_node(epoch, 0, node);
+            node
+        });
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.mTechnologies = Some(tree);
+        player.rts.mPlayerID = 4;
+        let handle = player.as_handle();
+        world.set_player(crate::ids::PlayerId::new(4).unwrap(), player);
+        assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
+        assert!(nodes.iter().all(|&id| world.tech().fields(id).mIsAllowed));
+        world.shared.clock.set_standalone_rate(2, 1.);
+        assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
+        assert_eq!(nodes.map(|id| world.tech().fields(id).mIsAllowed), [!waterless, space, true]);
+    }
 }
 
 #[test]

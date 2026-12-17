@@ -228,7 +228,11 @@ impl Idle {
                 file.write_u32(id.raw())?;
             }
             if let Some(angle) = self.initial_angle {
-                file.write_f32(angle)?;
+                // The initialization flag still restores growth, color and
+                // exit state. A ship already stores this phase with movement.
+                if self.worker.as_deref().and_then(Worker::bob_phase).is_none() {
+                    file.write_f32(angle)?;
+                }
             }
         }
         Ok(())
@@ -322,7 +326,10 @@ impl Idle {
                 state.last_attacker = Some(SavedUnitId::new(file.read_u32()?));
             }
             if bits & 64 != 0 {
-                let angle = file.read_f32()?;
+                let angle = match state.worker.as_deref().and_then(Worker::bob_phase) {
+                    Some(phase) => phase,
+                    None => file.read_f32()?,
+                };
                 if !angle.is_finite() || state.worker.is_none() || state.flight.is_some() {
                     return Err(Error::Failed);
                 }

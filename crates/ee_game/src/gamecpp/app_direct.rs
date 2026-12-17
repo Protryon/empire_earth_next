@@ -123,36 +123,34 @@ pub(crate) fn set_game_speed(
     speed: ee_sim::netmsg::bodies::GameSpeed,
 ) {
     let worker = super::globals::get!(gPhysics) as P;
-    if worker != 0 {
-        apply_game_speed(session, rec::physics_obj(worker), rec::world_rts(w), speed);
+    if worker == 0 {
+        return;
     }
+    let worker = rec::physics_obj(worker);
+    let Some(rate) = receiver_rate(session, worker) else { return };
+    worker.owner.update(std::panic::Location::caller(), |world| {
+        speed.apply_live(world, session, rate, rec::world_rts(w));
+    });
 }
 
-fn apply_game_speed(
+fn receiver_rate(
     session: &ee_sim::world::game_hooks::SharedWorld,
     worker: &crate::physics::EePhysicsObject,
-    header: &mut ee_sim::records::EeRtsWorldFields,
-    speed: ee_sim::netmsg::bodies::GameSpeed,
-) {
+) -> Option<u32> {
     if std::ptr::eq(session, worker.shared.as_ref()) {
-        speed.apply_live(&session.clock, worker.rts.mTicksPerSecond, header);
+        Some(worker.rts.mTicksPerSecond)
+    } else {
+        None
     }
 }
 
 #[test]
 fn stale_speed_input_cannot_take_a_replacement_workers_rate() {
-    use ee_sim::netmsg::bodies::GameSpeed;
     let old = ee_sim::World::new();
     let mut worker = crate::physics::EePhysicsObject::default();
     worker.rts.mTicksPerSecond = 16;
-    let mut header = ee_sim::records::EeRtsWorldFields { mGameSpeed: 1., ..Default::default() };
-    apply_game_speed(&old.shared, &worker, &mut header, GameSpeed(2.));
-    assert_eq!(header.mGameSpeed, 1.);
-    assert_eq!(worker.shared.clock.saved(), Default::default());
-    assert_eq!(old.shared.clock.saved(), Default::default());
-    apply_game_speed(&worker.shared, &worker, &mut header, GameSpeed(2.));
-    assert_eq!(header.mGameSpeed, 2.);
-    assert_eq!(worker.shared.clock.saved().mTicksPerGameSecond, 8.);
+    assert_eq!(receiver_rate(&old.shared, &worker), None);
+    assert_eq!(receiver_rate(&worker.shared, &worker), Some(16));
 }
 
 /// Retain the current data path for subsequent texture lookups.

@@ -344,7 +344,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let (session, class_count) =
         owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
     if !ee_base::util::system::shutdown_in_progress() && map(w) != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(owner, w);
+        super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);
@@ -982,10 +982,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64);
         }
     }
-    session.clock.update(|physics| {
-        physics.mGameStarted = true;
-        physics.mAutoSaveClock = 0;
-    });
+    owner.update(std::panic::Location::caller(), |world| world.mark_game_started(&session));
     if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
             let pl = super::records::g_player(i as usize);

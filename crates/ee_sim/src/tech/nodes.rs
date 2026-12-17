@@ -493,22 +493,8 @@ pub(crate) fn grant_scenario_node(world: &mut crate::World, node: TechNodeId, re
 /// `EETechTreeNode::ResearchNode`'s body: 0 researched (its event, the interface, the player), 2 already, 9 refused;
 /// the research delay counts down as the event left it.
 pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
-    let (result, researched) = h.commit_node(|s| {
-        let node = view(s, n);
-        let decision = tree::research_node(&node);
-        if !decision.research {
-            let fields = s.fields_mut(n);
-            fields.mResearchDelay = tree::research_delay_after(fields.mResearchDelay);
-            return ((decision.result, None), NodeNotice::None);
-        }
-        s.fields_mut(n).mIsResearched = true;
-        let event = s.node_data(n).expect("loaded technology").fields.mResearchedEvent;
-        ((decision.result, Some(node.id)), NodeNotice::Event { event, id: node.id, unit })
-    });
-    if let Some(id) = researched {
-        h.finish_research(id, Some(n));
-    }
-    result
+    let tree = h.tree();
+    apply_research(h, tree, n, ResearchTarget::Node, unit, None)
 }
 
 impl store::TechStore {
@@ -888,32 +874,88 @@ pub fn epoch_research<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
+    apply_research(h, t, e, ResearchTarget::Epoch(id), unit, None)
+}
+
+pub(super) enum ResearchTarget {
+    Node,
+    Epoch(i32),
+    Virtual,
+}
+
+impl ResearchTarget {
+    pub(super) fn epoch_id(self, store: &store::TechStore, n: TechNodeId) -> Option<i32> {
+        match self {
+            Self::Node => None,
+            Self::Epoch(id) => Some(id),
+            Self::Virtual => {
+                let id = store.node_data(n).expect("loaded technology").fields.mID;
+                store.is_epoch_id(id).then_some(id)
+            }
+        }
+    }
+}
+
+/// Select the concrete operation, record its prefix and commit the decision
+/// against one version of the node. Member research has its own nested record.
+pub(super) fn apply_research<H: TechHost + ?Sized>(
+    h: &mut H,
+    t: Tree,
+    target_node: TechNodeId,
+    target: ResearchTarget,
+    unit: Option<crate::ids::UnitId>,
+    trace: Option<&mut cap::TargetTrace>,
+) -> i32 {
     enum Research {
         Member(TechNodeId),
         Result(i32),
-        Epoch(Vec<TechNodeId>),
+        Node(i32),
+        Epoch(i32, Vec<TechNodeId>),
     }
-    let research = h.write_store(|s| {
-        if s.node_data(e).expect("loaded epoch").fields.mID != id {
-            return s.epoch_member(e, id).map_or(Research::Result(tree::RESULT_REFUSED), Research::Member);
+    let research = h.commit_node(|s| {
+        let epoch = target.epoch_id(s, target_node);
+        if let Some(trace) = trace {
+            trace.begin(s, t, target_node, epoch);
         }
-        let decision = tree::research_epoch(&view(s, e), &state(s, t, s.epoch_count()));
+        let Some(id) = epoch else {
+            let node = view(s, target_node);
+            let decision = tree::research_node(&node);
+            if !decision.research {
+                let fields = s.fields_mut(target_node);
+                fields.mResearchDelay = tree::research_delay_after(fields.mResearchDelay);
+                return (Research::Result(decision.result), NodeNotice::None);
+            }
+            s.fields_mut(target_node).mIsResearched = true;
+            let event = s.node_data(target_node).expect("loaded technology").fields.mResearchedEvent;
+            return (Research::Node(node.id), NodeNotice::Event { event, id: node.id, unit });
+        };
+        if s.node_data(target_node).expect("loaded epoch").fields.mID != id {
+            return (
+                s.epoch_member(target_node, id).map_or(Research::Result(tree::RESULT_REFUSED), Research::Member),
+                NodeNotice::None,
+            );
+        }
+        let decision = tree::research_epoch(&view(s, target_node), &state(s, t, s.epoch_count()));
         if !decision.research {
-            return Research::Result(decision.result);
+            return (Research::Result(decision.result), NodeNotice::None);
         }
-        s.fields_mut(e).mIsResearched = true;
-        Research::Epoch(s.epoch_nodes(e))
+        s.fields_mut(target_node).mIsResearched = true;
+        (Research::Epoch(id, s.epoch_nodes(target_node)), NodeNotice::None)
     });
-    let nodes = match research {
+    let (id, nodes) = match research {
         Research::Result(result) => return result,
         Research::Member(node) => return h.research_node(node, unit),
-        Research::Epoch(nodes) => nodes,
+        Research::Node(id) => {
+            h.finish_research(id, Some(target_node));
+            return tree::RESULT_RESEARCHED;
+        }
+        Research::Epoch(id, nodes) => (id, nodes),
     };
     for n in nodes {
         h.set_prerequisite(n, id);
     }
     h.commit_node(|s| {
-        let event = s.node_data(e).expect("loaded epoch").fields.mResearchedEvent;
+        let event = s.node_data(target_node).expect("loaded epoch").fields.mResearchedEvent;
         ((), NodeNotice::Event { event, id, unit })
     });
     h.update_tree(|f| f.mCurrentEpoch = id);
@@ -1910,8 +1952,9 @@ impl<'a> TreeMutation<'a> {
         }
         #[cfg(not(test))]
         {
-            // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
-            let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
+            // A published roster slot alone cannot receive a staged tree's statistics.
+            let player = crate::tech::tree_objects::attached_player_in(world, self.id);
+            let series = crate::units::player_stats::series(player, 0xc);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),

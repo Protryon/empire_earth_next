@@ -92,7 +92,20 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
         max_velocity: c.unit_class().fields.mMaxVelocity,
         wall: c.wall(),
     };
-    if !town_unit_kind(&facts, || u.player_in(w).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())) {
+    let installed = matches!(crate::ai::MatchRoster::current(w), Some(crate::ai::MatchRoster::Installed(_)));
+    if !town_unit_kind(&facts, || {
+        u.player_in(w).is_some_and(|p| {
+            if installed {
+                p.player().is_human()
+            } else {
+                !p.player().objects.mHumanPlayer.is_null()
+            }
+        })
+    }) {
+        return false;
+    }
+    // An installed seat can receive buildings before its continents are ready.
+    if installed && search_terrain(w).is_none() {
         return false;
     }
     let (r, (x, y)) = area_tile(w, u);
@@ -425,6 +438,60 @@ mod tests {
         assert_eq!(patrol_in(&w, town, player), Some(PatrolGroupId::from_parts(1, 1)));
         assert_eq!(patrol_in(&w, town, 0), None);
         assert_eq!(patrol_in(&w, 0, player), None);
+    }
+
+    #[test]
+    fn installed_towns_count_walls_of_human_controllers_without_a_game_link() {
+        use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+        use crate::ids::{ClassId, PlayerId, TilePos};
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, Unit, UnitClass, WorldView};
+        let mut w = crate::World::new();
+        let owner = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.rts.mPlayerID = 1;
+        w.set_player(owner, player);
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        map.set_grid_slot(0, 0, Some(0));
+        w.install_map(map);
+        let class = ClassId::new(1);
+        let mut wall = UnitClass::new();
+        wall.fields.mIsWall = true;
+        wall.fields.mIsLandBuildingClass = true;
+        wall.fields.mTileSize = 1;
+        w.unit_classes_mut().insert(class, wall);
+        let mut unit = Box::new(Unit::new(false));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.rts.mTile = Some(TilePos::new(0, 0));
+        unit.rts.mTileX = 0;
+        unit.rts.mTileY = 0;
+        unit.rts.mPlayer = Some(owner);
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = w.units_mut().insert(unit, false);
+        let counts = |world: &crate::World| crate::cp::read_unit_in(world, handle, is_town_unit).unwrap();
+        w.shared.clock.set_standalone_rate(2, 1.);
+        assert!(!counts(&w));
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 1;
+        cm.height = 1;
+        cm.continent_ids = Some(Box::new([1]));
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11];
+        let mut land = Box::<objects::EeAStarContinentObj>::default();
+        land.rec.id = 1;
+        land.rec.category = 1;
+        w.areas_mut().insert_continent_for_test(11, land);
+        crate::astar::pm::install_standalone(&mut w, cm);
+        assert!(counts(&w));
+        w.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+        assert!(!counts(&w));
+        w.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
+        let header = FakeWorld::default();
+        GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+        assert!(!counts(&w));
     }
 
     #[test]

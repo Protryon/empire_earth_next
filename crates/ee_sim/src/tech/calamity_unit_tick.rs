@@ -317,7 +317,7 @@ impl<'a> Update<'a> {
         }
     }
 
-    fn deliver(&mut self, event: Event, elapsed: f32) -> Option<i32> {
+    fn deliver(&mut self, event: Event, elapsed: f32, random: &ee_base::random::RandomStream) -> Option<i32> {
         let step = &mut self.step;
         let owner = step.owner;
         match event {
@@ -371,7 +371,7 @@ impl<'a> Update<'a> {
             }
             Event::Disease(event) => {
                 let Phase::Disease(cast) = &mut self.phase else { unreachable!() };
-                if !cast.deliver(step, elapsed, event) {
+                if !cast.deliver(step, elapsed, event, random) {
                     return Some(cast.finish(step));
                 }
             }
@@ -413,30 +413,31 @@ struct Start {
 
 pub(super) enum Next {
     Unit(Completed),
-    Outside(OrderSnapshot, Option<Arc<ee_base::random::RandomStream>>),
+    Outside(OrderSnapshot),
 }
 
 enum Boundary {
     Observe(Start),
-    Outside(OrderSnapshot, Option<Arc<ee_base::random::RandomStream>>),
+    Outside(OrderSnapshot),
     Deliver(Event),
 }
 
 impl CalamityTick {
     #[cfg(test)]
     pub(super) fn update_units(&mut self, owner: &dyn GameWorld) -> Option<Completed> {
-        match self.sweep(owner)? {
+        let random = owner.inspect(|world| world.shared.random.clone());
+        match self.sweep(owner, &random)? {
             Next::Unit(completed) => Some(completed),
-            Next::Outside(snapshot, rng) => {
-                panic!("unexpected outside order {} (disaster {})", snapshot.1, rng.is_some())
+            Next::Outside(snapshot) => {
+                panic!("unexpected outside order {}", snapshot.1)
             }
         }
     }
 
     /// Read the next live slot under the same edit as its quiet gameplay.
     /// A capture retains the original snapshot, but looks up the class only
-    /// after the observer returns. Disasters leave with their original RNG.
-    pub(super) fn sweep(&mut self, owner: &dyn GameWorld) -> Option<Next> {
+    /// after the observer returns. Draws use the session admitted for this pass.
+    pub(super) fn sweep(&mut self, owner: &dyn GameWorld, random: &ee_base::random::RandomStream) -> Option<Next> {
         let db = self.db.clone();
         let elapsed = self.elapsed;
         let mut observed = None;
@@ -466,8 +467,7 @@ impl CalamityTick {
                         } else {
                             let snapshot = world.active_casts.order(self.slot)?;
                             let Some(order) = UnitOrder::select(snapshot.1, elapsed) else {
-                                let random = DISASTERS.contains(&snapshot.1).then(|| world.shared.random.clone());
-                                return Some(Boundary::Outside(snapshot, random));
+                                return Some(Boundary::Outside(snapshot));
                             };
                             let start = Start { snapshot, order, capture: db.recording.active() };
                             if start.capture {
@@ -505,11 +505,11 @@ impl CalamityTick {
                     observed = Some(start);
                     continue;
                 }
-                Boundary::Outside(snapshot, random) => return Some(Next::Outside(snapshot, random)),
+                Boundary::Outside(snapshot) => return Some(Next::Outside(snapshot)),
                 Boundary::Deliver(event) => event,
             };
             let current = pending.as_mut().expect("a pending spell produced the event");
-            if let Some(result) = current.deliver(event, elapsed) {
+            if let Some(result) = current.deliver(event, elapsed, random) {
                 return Some(Next::Unit(Completed {
                     handle: current.step.handle,
                     kind: current.kind,

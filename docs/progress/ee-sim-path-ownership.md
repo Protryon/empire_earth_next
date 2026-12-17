@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `93bbadd956`. All counts are static Rust call sites. File paths
+Inventory at `3cadbb1fe9`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,25 +42,28 @@ for ownership of machine storage.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2871` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
-| `astar/pm.rs:2333` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2967` | Resolve inputs, reserve or reclaim the queues, and grow the next search budget after capture |
+| `astar/pm.rs:2429` | Complete the command, release a walker, or publish queues for nested work |
 | `astar/search_pool.rs:79` | Borrow a machine or return detached storage, including after an ASRN or ASGR writer |
 
-Eight production sites suspend queues for nested work, down from 27.
-Seven use `during_callback`. The fixture at line 964 is test-only.
-Expansion at line 1155 suspends directly so its result can update the
-next step budget while reclaiming the queues. Five other sites publish
-queues conditionally. These cover a node holder at line 580, machine
-and node retirement at line 718, the first ASGR writer at line 971,
-bounded search retirement at line 1194 and destruction of a waiting
-group at line 1899.
+Five production sites call `during_callback`, down from 27. Two suspend
+installed queues. The three uninstalled fallback paths have no live queues
+to publish. The extra call at line 1017 is test-only.
 
 | Lines | Calls | Action |
 |---|---:|---|
-| 406, 1155 | 2 | Retire invalidated expansion or run a queued tile or graph search |
-| 735, 743 | 2 | Release on an uninstalled manager or discard storage after a callback |
-| 921, 930 | 2 | Deliver a tile path or insert unit goals along a graph route |
-| 1082, 1106 | 2 | Start a short or full tile path |
+| 754 | 1 | Release or discard a search outside an installation |
+| 949 | 1 | Deliver a tile path outside an installation |
+| 966 | 1 | Deliver a graph route outside an installation |
+| 1135, 1159 | 2 | Start a short or full tile path |
+
+Eight sites publish only when a World edit encounters work requiring
+reentry. These cover a node holder at line 589, machine and node retirement
+at line 732, tile delivery at line 956, graph delivery at line 974,
+the first ASGR writer at line 1024, forced or resumed expansion at line
+1215, bounded search retirement at line 1274 and destruction of a waiting
+group at line 1979. The call at line 2451 implements the common suspension
+operation above.
 
 ## Starting and restoring searches
 
@@ -94,7 +97,9 @@ A completed quiet group route with no walkers updates the request, retires
 the machine and recycles its node in the scheduling edit. If a unit must
 receive a path or a saved graph has a separate goal walker, `QueuePass`
 carries the spent budget and the completed node into delivery. The driver
-pins the node and applies its result without expanding it again. Fresh tile setup, ASRN and ASGR
+pins the node and applies its result without expanding it again. A forced
+completion or a search after delivery can expand in a single edit. Quiet
+group completions retire in that same edit. Fresh tile setup, ASRN and ASGR
 still use the detached driver. During the writer, the live queues are
 available for reentry but the active machine is absent. After a writer
 returns, the manager checks the installation, pool, queued node and machine
@@ -102,21 +107,35 @@ handle before growing the limit. This avoids a second machine edit. A reset
 or replacement invalidates the old node before rotation or delivery. PMRQ
 observes the final queue order after the search writers return.
 
+Tile delivery collects the search points and resolves the retained walker
+in one edit. A missing walker leaves the queues private. A failed search
+sets the unit's completion flag before a detour can reenter. A found path
+sets the flag only when the unit installs the route.
+
+Graph delivery prepares the first waypoint in the edit that checks whether
+the unit can accept its path. Only a pending goal or movement notification
+needs the queues published. After each notification, the original
+installation must still own the arena before the delivery can read the
+next sector or return the search. Replacing the manager stops delivery
+even if the old manager is alive and both use the same machine handle.
+
 ## Retirement order
 
 The manager unlinks the node, releases the machine's walker, caches a
 compatible spare, then releases the node holder. Ordinary holders share one
-edit. A final release can reenter. Check both installation and pool epoch
-before returning any storage to a queue. Reset and clear empty the bounded
+edit. On a final walker release, the search stays detached while the
+destructor runs with live queues. The reclaim edit restores a spare only
+when the installation and pool epoch still match. An expansion invalidated
+by a reset discards its old search without touching the reused node or
+adding a spare to the new pool. Reset and clear empty the bounded
 slot before releasing its walker and preserve a nested replacement. They
 retire already-released spares with the first batch of request references.
 
 ## Next steps
 
-1. **Resume borrowed expansion after delivery.** The rest of a pass uses
-   the detached driver after its first callback. Resume the borrowed loop
-   with the remaining budget after revalidating the installation, pool and
-   current queue. Keep ASRN and ASGR outside the borrow and preserve their
+1. **Batch quiet expansions after delivery.** The resumed pass borrows
+   once per expansion. Continue the borrowed loop with the remaining
+   budget after revalidating the installation, pool and current queue. Keep ASRN and ASGR outside the borrow and preserve their
    order relative to PMRQ.
 2. **Combine saved bindings and setup.** Resolve saved handles in the edit
    that decodes each machine. Waiters registered during resolution belong to

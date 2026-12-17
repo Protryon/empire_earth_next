@@ -275,7 +275,10 @@ impl StormRoute {
                     }
                 }
                 if matches!(&draw, Draw::Point(point) if point.starts_point()) {
-                    point_random = Some(world.shared.random.clone());
+                    // The slot draw may have replaced the map's session.
+                    // Keep that replacement only for the current point.
+                    point_random = (!std::ptr::eq(request.random(), world.shared.random.as_ref()))
+                        .then(|| world.shared.random.clone());
                 }
                 draw
             });
@@ -442,6 +445,61 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
         assert_eq!(existing.map_size, plan.map_size);
         assert_eq!(cell.reads.load(Ordering::Relaxed), 1);
     }
+}
+
+#[test]
+fn replacing_the_session_during_slot_and_tile_draws_binds_each_endpoint_once() {
+    use crate::astar::continent_grid::TilePoint;
+    use crate::world::game_hooks::TestOwner;
+    let mut world = crate::World::new();
+    let original = world.shared.clone();
+    let alternate = crate::World::new().shared.clone();
+    let mut terrain = EeAStarCmRecord::new();
+    let table = EeAStarCmTable::Continents;
+    let continents = &mut terrain.tables_mut().tables[table as usize];
+    continents.push(0);
+    for category in [1, 2] {
+        let (_, handle) = world.areas_mut().alloc(table);
+        let obj = world.areas_mut().continent_mut(handle).unwrap();
+        obj.rec.id = u16::from(category);
+        obj.rec.category = category;
+        obj.base.tiles.set.create(&[TilePoint { x: i32::from(category), y: 6 }]);
+        continents.push(handle);
+    }
+    let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
+    original.random.set_seed(27);
+    alternate.random.set_seed(41);
+    // The slot draw selects the alternate session. During its first
+    // coordinate draw the original session takes over for the next endpoint.
+    let probe = owner.clone();
+    let replacement = alternate.clone();
+    original.random.set_trace(Some(Arc::new(move |rng, _| {
+        rng.set_trace(None);
+        probe.0.try_lock().unwrap().shared = replacement.clone();
+    })));
+    let probe = owner.clone();
+    let replacement = original.clone();
+    alternate.random.set_trace(Some(Arc::new(move |rng, _| {
+        rng.set_trace(None);
+        probe.0.try_lock().unwrap().shared = replacement.clone();
+    })));
+    let route = StormRoute::choose_standalone(
+        owner.as_ref(),
+        Precipitation::Rain,
+        &original.random,
+        PlayerId::new(1).unwrap(),
+        &terrain,
+    );
+    assert_eq!(route, StormRoute { goal: [1, 6], start: [2, 6] });
+    let seed_after = |seed, draws| {
+        let mut random = ee_base::random::URandom::new(seed);
+        for _ in 0..draws {
+            random.generate();
+        }
+        random.seed
+    };
+    assert_eq!(original.random.seed(), seed_after(27, 4));
+    assert_eq!(alternate.random.seed(), seed_after(41, 3));
 }
 
 #[test]

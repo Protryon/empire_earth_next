@@ -8,8 +8,9 @@ use ee_base::math::types::GeTransformation;
 
 use crate::units::uu::{self, PlacementReader};
 use crate::units::uu_host::Session as Scoped;
+pub(super) use crate::units::uu_note::{block_ring_in, stand_check};
+use crate::units::uu_note::{recorded_actor, recorded_id, units_in_rectangle_in, Note, Session};
 pub use crate::units::uu_note::{tile_direction, tile_in_direction};
-use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
 use crate::units::uu_reads;
 use crate::units::uu_spots;
@@ -100,29 +101,6 @@ pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2
     r
 }
 
-/// Record and evaluate the complete ring, including wall occlusion, in the
-/// same map as the class and the footprint that requested it.
-pub(super) fn block_ring_in(
-    world: &crate::World,
-    corners: i32,
-    [x, y, width, height]: [i32; 4],
-    tiles: &mut Vec<Tile>,
-    append: bool,
-    square: bool,
-) {
-    let n = Note::for_session(if square { 22 } else { 21 }, Some(Session::borrowed(&world.shared.recording)));
-    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
-    if !square {
-        n.i(height.into());
-    }
-    n.b(append).t(tiles);
-    if !append {
-        tiles.clear();
-    }
-    uu::block_ring_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height], tiles, append);
-    n.t(tiles);
-}
-
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
 pub(crate) fn ring_corners(
     owner: &dyn GameWorld,
@@ -203,30 +181,6 @@ impl uu_reads::VolcanoSite {
     ) {
         units_in_rectangle_in(&mut super::uu_cases::View(world), recording, self.area, units);
     }
-}
-
-pub(super) fn units_in_rectangle_in(
-    reader: &mut super::uu_cases::View<'_>,
-    recording: &crate::app::capture::Recording,
-    [left, top, right, bottom]: [f32; 4],
-    units: &mut Vec<u64>,
-) -> i32 {
-    let session = Session::borrowed(recording);
-    let floor = ee_base::math::um::floor;
-    let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
-    let mut tiles = Vec::new();
-    for x in l..=r {
-        for y in t..=b {
-            tiles.push([x, y]);
-        }
-    }
-    // Sorting large occupants can change the prefix, so sample both lists.
-    let prefix = session.unit_ids(reader.0, units);
-    let count = uu::units_on_tiles_in(reader, &tiles, units);
-    let result = session.unit_ids(reader.0, units);
-    let n = Note::for_session(38, Some(session));
-    n.f(left).f(top).f(right).f(bottom).ids(prefix.into_iter()).i(count.into()).ids(result.into_iter());
-    count
 }
 
 /// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `units`; their number.
@@ -326,11 +280,6 @@ impl PlayerUnits {
         n.i(self.unit_type.into()).i(self.index.into()).appended(self.ids, self.before, self.count);
         self.count
     }
-}
-
-/// Use the utility's initial unit read for both its inputs and its replay id.
-pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Session<'static>) {
-    (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
 }
 
 /// Accumulate the utility record in the caller's existing world read.
@@ -503,24 +452,6 @@ pub fn can_stand_on_in(owner: &dyn GameWorld, [x, y]: Tile, unit: u64) -> bool {
         let tile = reader.tile_handle(map, [x, y]);
         stand_check(reader, [x, y], unit, tile)
     })
-}
-
-fn recorded_id(record: &uu::UuView) -> i64 {
-    if record.obj() == 0 {
-        -2
-    } else {
-        i64::from(record.id())
-    }
-}
-
-/// The actor, terrain and occupants belong to the same map read.
-pub(super) fn stand_check(reader: &mut super::uu_cases::View<'_>, [x, y]: Tile, unit: u64, tile: u64) -> bool {
-    let (record, session) = recorded_actor(reader.0, unit);
-    let n = Note::for_session(8, Some(session));
-    n.i(x.into()).i(y.into()).i(recorded_id(&record));
-    let r = uu::stand_on_tile(reader, [x, y], unit, record, tile);
-    n.b(r);
-    r
 }
 
 /// `EEFindPlaceOnTile` (4): `io` (the location) gets the spot's x and y (its z stays).
@@ -842,24 +773,36 @@ pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Ve
 /// A filtered walker has no UUTL entry when its class does not match.
 /// Resolve the class and the footprint before handing the note to the writer.
 pub(crate) fn unit_tiles_matching(owner: &dyn GameWorld, unit: u64, margin: f32, domains: Option<u8>) -> Vec<Tile> {
-    let mut tiles = Vec::new();
-    let Some((id, session)) = super::uu_cases::read_records_in(owner, |reader| {
-        if let Some(domains) = domains {
-            let class = super::rec::unit_and_class_in(reader.0, unit)?.1?;
-            if class.fields.mDomains & domains == 0 {
-                return None;
-            }
-        }
+    let Some((id, tiles, session)) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        let actor = reader.record(unit);
-        uu_world::unit_tiles_from(reader, unit, actor, &mut tiles, margin);
-        Some((recorded_id(&actor), session))
+        let (id, tiles) = matching_footprint(reader.0, unit, margin, domains)?;
+        Some((id, tiles, session))
     }) else {
-        return tiles;
+        return Vec::new();
     };
     let n = Note::for_session(53, Some(session));
     n.i(id).f(margin).t(&[]).t(&tiles);
     tiles
+}
+
+/// The caller owns capture ordering. An unmatched domain produces no note.
+pub(crate) fn matching_footprint(
+    world: &crate::World,
+    unit: u64,
+    margin: f32,
+    domains: Option<u8>,
+) -> Option<(i64, Vec<Tile>)> {
+    if let Some(domains) = domains {
+        let class = super::rec::unit_and_class_in(world, unit)?.1?;
+        if class.fields.mDomains & domains == 0 {
+            return None;
+        }
+    }
+    let mut tiles = Vec::new();
+    let reader = &mut super::uu_cases::View(world);
+    let actor = reader.record(unit);
+    uu_world::unit_tiles_from(reader, unit, actor, &mut tiles, margin);
+    Some((recorded_id(&actor), tiles))
 }
 
 pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
@@ -1286,7 +1229,7 @@ impl uu_reads::VolcanoSite {
         let z = source.physical_model.location.z();
         block_ring_in(world, 0, self.square, tiles, false, true);
         self.order_ring(tiles);
-        let map = super::rec::MapSource::Published.select(world)?;
+        let map = super::rec::MapSource::Order.select(world)?;
         let mut reader = super::uu_cases::View(world);
         for &[x, y] in tiles.iter() {
             if !map.tile(i64::from(x as u32), i64::from(y as u32)).is_some_and(|tile| tile.is_units_empty()) {
@@ -1357,11 +1300,9 @@ pub(crate) fn collect_matching(
         && crate::world::WorldView::from_world(world).is_none()
     {
         world.map()
-    } else if matches!(&filter, RegionFilter::All) {
-        // Contagion spread scans the same map used for spell placement.
-        super::rec::MapSource::Order.select(world)
     } else {
-        super::rec::MapSource::Published.select(world)
+        // Gate, radius and contagion queries use the same active order map.
+        super::rec::MapSource::Order.select(world)
     };
     let Some(map) = map else { return out.len() as i32 };
     let Some(regions) = map.unit_regions_ref() else { return out.len() as i32 };

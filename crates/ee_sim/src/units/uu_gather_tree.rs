@@ -3,15 +3,47 @@
 
 const RESOURCE_WOOD: u32 = 3;
 
+trait ForestMap {
+    fn forest_id(&mut self, tile: [i32; 2]) -> u16;
+    fn forest_size(&mut self, id: u16) -> u32;
+}
+
+impl ForestMap for super::uu_cases::View<'_> {
+    fn forest_id(&mut self, [x, y]: [i32; 2]) -> u16 {
+        let w = self.0;
+        let Some(cm) = super::rec::order_terrain(w) else { return 0 };
+        let forest = cm.area_at_in(
+            w,
+            crate::astar::cm_queries::CmArea::Forest,
+            crate::astar::continent_grid::TilePoint { x, y },
+        );
+        if forest == 0 {
+            return 0;
+        }
+        crate::astar::objects::inspect_forest_in(w, forest, |f| f.id).unwrap_or(0)
+    }
+    fn forest_size(&mut self, id: u16) -> u32 {
+        let w = self.0;
+        let Some(cm) = super::rec::order_terrain(w) else { return 0 };
+        let forest = cm.tables().tables[crate::astar::cm::EeAStarCmTable::Forests as usize]
+            .get(usize::from(id))
+            .copied()
+            .unwrap_or(0);
+        if forest == 0 {
+            0
+        } else {
+            crate::astar::cm_io::area_tile_count_in(w, forest) as u32
+        }
+    }
+}
+
 /// Read-only map and unit facts. A route is planned entirely before any
 /// gather callbacks, while each later tile is read from the live map.
-trait GatherMap {
+trait GatherMap: ForestMap {
     fn gather_class(&mut self, unit: u64, tree: u64, tile: [i32; 2]) -> Option<u64>;
     fn resource_type(&mut self, unit: u64) -> u32;
     fn animal(&mut self, resource: u64) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
-    fn forest_id(&mut self, tile: [i32; 2]) -> u16;
-    fn forest_size(&mut self, id: u16) -> u32;
     fn sight(&mut self, unit: u64) -> f32;
     fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64>;
     fn player(&mut self, unit: u64) -> u64;
@@ -167,32 +199,6 @@ pub(crate) mod game {
         fn tile(&mut self, unit: u64) -> [i32; 2] {
             rec::unit_in(self.0, unit).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
         }
-        fn forest_id(&mut self, [x, y]: [i32; 2]) -> u16 {
-            let w = self.0;
-            let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
-            let forest = cm.area_at_in(
-                w,
-                crate::astar::cm_queries::CmArea::Forest,
-                crate::astar::continent_grid::TilePoint { x, y },
-            );
-            if forest == 0 {
-                return 0;
-            }
-            crate::astar::objects::inspect_forest_in(w, forest, |f| f.id).unwrap_or(0)
-        }
-        fn forest_size(&mut self, id: u16) -> u32 {
-            let w = self.0;
-            let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
-            let forest = cm.tables().tables[crate::astar::cm::EeAStarCmTable::Forests as usize]
-                .get(usize::from(id))
-                .copied()
-                .unwrap_or(0);
-            if forest == 0 {
-                0
-            } else {
-                crate::astar::cm_io::area_tile_count_in(w, forest) as u32
-            }
-        }
         fn sight(&mut self, unit: u64) -> f32 {
             unit_geom::geometry_in(self.0, unit, |_, u| {
                 Some(u.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight()))
@@ -268,6 +274,44 @@ pub(crate) mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_gatherers_find_the_target_forest_and_its_remaining_size() {
+        use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+        use crate::astar::continent::EeAStarContinentList;
+        use crate::astar::continent_grid::TilePoint;
+        use crate::units::uu_cases::View;
+
+        let mut w = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 4;
+        w.install_map(map);
+        let (_, land) = w.areas_mut().alloc(Table::Continents);
+        w.areas_mut().continent_mut(land).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 1);
+        let (_, forest) = w.areas_mut().alloc(Table::Forests);
+        w.areas_mut().forest_mut(forest).unwrap().rec.id = 1;
+        let points: Vec<_> = (0..3).flat_map(|y| (0..3).rev().map(move |x| TilePoint { x, y })).collect();
+        crate::astar::cm_host::area_create_in(&mut w, forest, &points);
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 4;
+        cm.height = 4;
+        cm.continent_ids = Some(vec![1; 16].into());
+        cm.tables_mut().tables[Table::Continents as usize] = vec![0, land];
+        cm.tables_mut().tables[Table::Forests as usize] = vec![0, forest];
+        crate::astar::pm::install_standalone(&mut w, cm);
+
+        assert_eq!(View(&w).forest_id([1, 1]), 0);
+        w.shared.clock.set_standalone_rate(2, 1.);
+        let mut view = View(&w);
+        let id = view.forest_id([1, 1]);
+        assert_eq!(id, 1);
+        assert_eq!(view.forest_size(id), 9);
+        assert_eq!(view.forest_id([3, 3]), 0);
+        assert_eq!(view.forest_size(0), 0);
+        crate::astar::cm_host::area_create_in(&mut w, forest, &points[..1]);
+        assert_eq!(View(&w).forest_size(id), 1);
+    }
+
     const UNIT: u64 = 1;
     const TREE: u64 = 2;
     #[derive(Default)]
@@ -290,6 +334,20 @@ mod tests {
         checked: Vec<Probe>,
         forest_size: u32,
     }
+    impl ForestMap for Mock {
+        fn forest_id(&mut self, tile: [i32; 2]) -> u16 {
+            self.forests.push(tile);
+            if tile == self.target {
+                4
+            } else {
+                self.tree_forest
+            }
+        }
+        fn forest_size(&mut self, id: u16) -> u32 {
+            assert_eq!(id, 4);
+            self.forest_size
+        }
+    }
     impl GatherMap for Mock {
         fn gather_class(&mut self, unit: u64, tree: u64, tile: [i32; 2]) -> Option<u64> {
             match (unit, tree, tile) {
@@ -310,18 +368,6 @@ mod tests {
                 TREE => self.target,
                 _ => [unit as i32, 0],
             }
-        }
-        fn forest_id(&mut self, tile: [i32; 2]) -> u16 {
-            self.forests.push(tile);
-            if tile == self.target {
-                4
-            } else {
-                self.tree_forest
-            }
-        }
-        fn forest_size(&mut self, id: u16) -> u32 {
-            assert_eq!(id, 4);
-            self.forest_size
         }
         fn sight(&mut self, _: u64) -> f32 {
             7.5

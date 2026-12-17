@@ -498,21 +498,24 @@ mod tests {
 
     #[test]
     fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates() {
-        let clock = ee_sim::units::physics_save::SessionClock::default();
-        clock.update(|saved| {
-            saved.mGameTime = -1;
-            saved.mGameClock = 50.25;
-            saved.mTickSeconds = 0.125;
+        use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+        let mut world = ee_sim::World::new();
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mGameTime: -1,
+            mGameClock: 50.25,
+            mTickSeconds: 0.125,
+            ..Default::default()
         });
-        let admitted = clock.saved().into();
-        clock.update(|saved| {
-            saved.mGameTime = 201;
-            saved.mGameClock = 201.5;
-            saved.mTickSeconds = 0.25;
+        let admitted = world.physics_snapshot(None).into();
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mGameTime: 201,
+            mGameClock: 201.5,
+            mTickSeconds: 0.25,
+            ..Default::default()
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
         let frame = effect_frame(admitted, 2, wind, 1.5, 1.25);
-        let created = effect_frame(clock.saved().into(), 3, Ge3DPoint::default(), 2., 1.);
+        let created = effect_frame(world.physics_snapshot(None).into(), 3, Ge3DPoint::default(), 2., 1.);
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(
             (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),

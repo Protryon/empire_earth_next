@@ -433,17 +433,9 @@ impl WaypointState {
     }
 }
 
-/// The closest published tile supplies off-map ground. Water is at sea level.
+/// Flight and landing use the same snapped tile. Water is at sea level.
 fn waypoint_ground(world: &crate::World, point: Ge3DPoint) -> f32 {
-    use super::rec;
-    let xy = [floor(point.x), floor(point.y)];
-    let height = if let Some((_, tile)) = super::uc_body::placement_tile(world, xy) {
-        tile.height()
-    } else {
-        let map = rec::MapSource::Published.select(world).expect("terrain map");
-        let (tile, _, _) = crate::terrain::ground::closest_tile_in(map, [point.x, point.y, point.z]);
-        rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
-    };
+    let height = super::cls_move::waypoint_height_in(world, point, true).unwrap_or(0.);
     if height < 0. {
         0.
     } else {
@@ -1106,6 +1098,27 @@ mod tests {
         assert_eq!(check(&world, TRIGGER_DYING_ANIMATION_FINISHED), Some(Landing::Answer(false)));
         assert_eq!(check(&world, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(Landing::Answer(true)));
         assert_eq!(check(&world, 4242), None);
+    }
+
+    #[test]
+    fn standalone_aircraft_snap_to_the_same_ground_for_routes_and_landing() {
+        use crate::units::cls_move::waypoint_height_in;
+        let mut world = crate::World::new();
+        world.shared.clock.set_standalone_rate(2, 1.);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 12;
+        map.terrain.create_flat_mesh(6, 6);
+        let outside = Ge3DPoint::new(-2., 6., 1.);
+        let (x, y) = map.terrain.closest_tile_to_point(outside);
+        assert!(map.terrain.is_valid_tile(x as u32, y as u32));
+        map.reserve_tiles(1);
+        map.reset_grid(144);
+        let (id, _) = map.take_next_tile(3.5).unwrap();
+        map.set_grid_slot(x as usize, y as usize, Some(id));
+        world.install_map(map);
+        assert_eq!(waypoint_height_in(&world, outside, false), None);
+        assert_eq!(waypoint_height_in(&world, outside, true), Some(3.5));
+        assert_eq!(waypoint_ground(&world, outside), 3.5);
     }
 
     #[test]

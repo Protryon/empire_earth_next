@@ -1037,6 +1037,72 @@ fn continent_checks_defer_flight_with_the_targets_current_tile() {
 }
 
 #[test]
+fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet() {
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+    use crate::ids::ClassId;
+    use crate::world::{Map, Unit, UnitClass};
+    let mut w = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.terrain.set_is_space(4, 3, true);
+    map.reserve_tiles(2);
+    map.reset_grid(64);
+    for y in [2, 4] {
+        let (idx, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(4, y, Some(idx));
+    }
+    w.install_map(map);
+    let mut cm = EeAStarCmRecord::new();
+    cm.width = 8;
+    cm.height = 8;
+    let mut ids = vec![0; 64];
+    let mut areas = vec![0];
+    let mut subs = vec![0];
+    for (index, y) in [(1, 2), (2, 4)] {
+        let (id, area) = w.areas_mut().alloc(Table::PathAreas);
+        let rec = &mut w.areas_mut().path_area_mut(id).unwrap().rec;
+        rec.id = index;
+        rec.surface_region = index + 4;
+        let (_, sub) = w.areas_mut().alloc(Table::PathSubSectors);
+        let rec = &mut w.areas_mut().sub_mut(sub).unwrap().rec;
+        rec.path_area_id = index;
+        rec.is_stale = false;
+        ids[4 * 8 + y] = index;
+        areas.push(area);
+        subs.push(sub);
+    }
+    cm.sub_sector_ids = Some(ids.into());
+    cm.tables_mut().tables[Table::PathAreas as usize] = areas;
+    cm.tables_mut().tables[Table::PathSubSectors as usize] = subs;
+    let mut add = |id, y| {
+        let class = ClassId::new(id);
+        w.unit_classes_mut().insert(class, UnitClass::new());
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 4;
+        unit.rts.mTileY = y;
+        unit.unit.mUnitClass = Some(class);
+        let (key, h) = w.units_mut().insert(unit, false);
+        w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        (key, h)
+    };
+    let (_, actor) = add(1, 2);
+    let (key, target) = add(2, 4);
+    w.shared.clock.set_standalone_rate(2, 1.);
+    assert_eq!(Continent::target(&w, actor, target), Continent::Different(false));
+    crate::astar::pm::install_standalone(&mut w, cm);
+    assert_eq!(Continent::target(&w, actor, target), Continent::Different(true));
+    w.class_mut(ClassId::new(2)).unwrap().fields.mUnitType = UNIT_TYPE_SPACE_DOCK as u32;
+    for planet in [5, 6] {
+        w.units_mut().get_mut(key).unwrap().complex.mPlanetID = planet;
+        assert_eq!(Continent::target(&w, actor, target), Continent::Different(planet != 5));
+    }
+    w.class_mut(ClassId::new(1)).unwrap().fields.mDomains = MOVEMENT_SPACE as u8;
+    assert_eq!(Continent::target(&w, actor, target), Continent::Different(false));
+}
+
+#[test]
 fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     use crate::ids::ClassId;
     let mut world = crate::World::new();

@@ -419,16 +419,16 @@ impl Driver {
         effects.activate(&shared.effect_handles);
         if fresh {
             shared.random.set_seed(seed);
-            shared.clock.set_rate(1, 1.0);
-            shared.clock.update(|s| {
-                s.mGameClock = 238_000.;
-                s.mTicksToProcess = ticks;
-                s.mCivTimerRuns = true;
-                s.mTimeOfDayRuns = true;
-                s.mTimeOfDayStep = -0.002;
-                s.mResourceTimerPending = true;
-            });
-            shared.clock.publish();
+            world.set_physics_rate(1, 1.0);
+            let mut s = world.shared.clock.saved();
+            s.mGameClock = 238_000.;
+            s.mTicksToProcess = ticks;
+            s.mCivTimerRuns = true;
+            s.mTimeOfDayRuns = true;
+            s.mTimeOfDayStep = -0.002;
+            s.mResourceTimerPending = true;
+            world.install_legacy_physics(s);
+            world.shared.clock.publish();
         }
         let store = WorldStore::new(world);
         if fresh {
@@ -484,11 +484,10 @@ impl Driver {
         if let Some((_, _, cursor)) = round.as_mut() {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
-                for command in cursor.pending_daylight.drain(..) {
-                    if let Some(hour) = shared.clock.update(|saved| command.apply(saved)) {
-                        self.time_of_day = hour;
-                    }
+                if let Some(hour) = shared.clock.apply_daylight(&cursor.pending_daylight) {
+                    self.time_of_day = hour;
                 }
+                cursor.pending_daylight.clear();
                 let mut messages = messages_for(n, commands);
                 let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
                 cursor
@@ -786,8 +785,10 @@ impl Driver {
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         archive.read_float(&mut clock.mShiftModeClock);
         archive.read_long(&mut clock.mTickRandom);
-        driver.store.shared().clock.update(|s| *s = clock);
-        driver.store.update(|world| world.fixups.restore_tick(clock.mCurrentTick, archive.seed));
+        driver.store.update(|world| {
+            world.install_legacy_physics(clock);
+            world.fixups.restore_tick(clock.mCurrentTick, archive.seed);
+        });
         driver.restore_state(archive)
     }
 
