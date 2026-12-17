@@ -307,6 +307,41 @@ fn check_object(
     Ok(())
 }
 
+/// Visual effects can still change the simulation. An ordinary placement
+/// shuffles area tiles and object evaluation can rebuild a stored selection.
+/// Check those inputs before issuing a load or consuming any random draws.
+#[cfg(not(test))]
+fn check_graphic(world: &crate::World, trigger: OfflineTrigger, e: &EeScenarioEffectFields) -> Result<(), EffectError> {
+    use crate::scenario::{trigger_members::supported_object, world_views::ScenarioRecords};
+    let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mGameAction };
+    let table = &world.shared.graphic_effects;
+    if table.count() == 0 {
+        return Err(unsupported);
+    }
+    // In a populated catalog an absent row is a defined no-op. The live
+    // loader never reaches the object or area in this case.
+    if table.get(e.mPlacedEffect) == 0 {
+        return Ok(());
+    }
+    let records = ScenarioRecords::installed(world, trigger);
+    let lists = records.current_lists();
+    let geography = records.geography();
+    if e.mUsesPlaceArea {
+        if let Some(area) = lists.area(e.mPlaceArea as usize) {
+            let area = &area.mFields;
+            if !area.is_unset()
+                && !area.is_off_map()
+                && (!geography.has_map() || (area.mSelectMode == 1 && !geography.has_continents()))
+            {
+                return Err(unsupported);
+            }
+        }
+    } else if !supported_object(&lists, &geography, e.mPlaceObject) {
+        return Err(EffectError::UnsupportedObject(e.mPlaceObject));
+    }
+    Ok(())
+}
+
 /// Speaker evaluation follows token expansion and recipient selection. Verify
 /// the installed inputs before any of those operations can consume a draw.
 #[cfg(not(test))]
@@ -464,7 +499,7 @@ impl TimedEffect {
                 || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2
                     && (matches!(e.mPlayerAction, 1 | 5..=8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
-                || (kind == 5 && e.mGameAction == 6) =>
+                || (kind == 5 && matches!(e.mGameAction, 3 | 6)) =>
             {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
@@ -473,6 +508,8 @@ impl TimedEffect {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
                         check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
                     }
+                } else if e.mType == 5 && e.mGameAction == 3 {
+                    check_graphic(world, trigger, &e)?;
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });

@@ -1096,3 +1096,185 @@ fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
         [Output::ScenarioCamera(ResetPath), Output::ScenarioCamera(Path { zoom: Some(1.), keys: vec![(unit, 4)] }),]
     );
 }
+
+fn graphic_effect(row: u32, area: bool) -> EeScenarioEffectFields {
+    EeScenarioEffectFields {
+        mType: 5,
+        mGameAction: 3,
+        mPlacedEffect: row,
+        mUsesPlaceArea: area,
+        mPlaceArea: 0,
+        mPlaceObject: 0,
+        ..Default::default()
+    }
+}
+
+fn install_graphics(s: &Session) {
+    use ee_sim::world::graphic_effects::EffectRow;
+    let row = |kind| {
+        let mut row = EffectRow { fields: Default::default(), object: 0, linked: [0; 3] };
+        row.fields.mKind = kind;
+        Some(row)
+    };
+    s.owner.shared().graphic_effects.replace(vec![None, row(1), row(0x2a), row(0x21)]);
+}
+
+#[test]
+fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
+    use ee_sim::scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas};
+    let mut s = Session::new();
+    let area = s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let id = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
+        let fields = &mut store.element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        fields.set_anchor(1, 1);
+        fields.set_rectangle(EeScenarioAreaRect { mLeft: 1., mTop: 2., mRight: 3., mBottom: 3. });
+        id
+    });
+    let place = s.schedule(graphic_effect(1, true));
+    let weather = s.schedule(graphic_effect(2, true));
+    let gap = s.schedule(graphic_effect(0, true));
+    let fire = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    s.owner.shared().random.set_seed(91);
+    let missing = Err(EffectError::Unsupported { kind: 5, action: 3 });
+    assert_eq!(fire(&mut s, place), missing);
+    install_graphics(&s);
+    assert_eq!(fire(&mut s, place), missing);
+    fire(&mut s, gap).unwrap();
+    assert_eq!(s.owner.shared().random.seed(), 91);
+    s.owner.update(install_task_map);
+    s.owner.shared().clock.update(|clock| clock.mCurrentTick = 123);
+    fire(&mut s, weather).unwrap();
+    assert_eq!(s.owner.shared().random.seed(), 91);
+    fire(&mut s, place).unwrap();
+
+    let mut tiles = [[1, 2], [1, 3], [2, 2], [2, 3], [3, 2], [3, 3]];
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(91);
+    for at in 1..tiles.len() {
+        let pick = expected.generate_int(0, at as i32);
+        tiles.swap(at, pick as usize);
+    }
+    assert_eq!(s.owner.shared().random.seed(), expected.seed());
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    s.owner.inspect(|world| {
+        let record = world.scenario().element(area).unwrap().as_area().unwrap();
+        assert_eq!(record.mFields.mTilesTime, 123);
+        assert_eq!(record.mTiles.items.len(), 6);
+    });
+    s.owner.shared().random.set_seed(91);
+    let sink = Graphics::new(&s.owner, s.object);
+    apply_offline(&sink, &mut s.round.victory, weather, false, &mut 0.).unwrap();
+    apply_offline(&sink, &mut s.round.victory, place, false, &mut 0.).unwrap();
+    assert_eq!(s.owner.shared().random.seed(), expected.seed());
+    use GraphicEvent::*;
+    let [x, y] = tiles[0];
+    assert_eq!(
+        *sink.seen.lock().unwrap(),
+        [
+            Load(2),
+            Weather(2, vec![[1, 2], [1, 3], [2, 2], [2, 3], [3, 2], [3, 3]]),
+            Unload(2),
+            Load(1),
+            Placed(1, [x as f32 + 0.5, y as f32 + 0.5, 2.]),
+            Unload(1),
+        ]
+    );
+}
+
+#[derive(Debug, PartialEq)]
+enum GraphicEvent {
+    Load(u32),
+    Unload(u32),
+    Weather(u32, Vec<[i32; 2]>),
+    Placed(u32, [f32; 3]),
+    Between(u32, [u32; 2]),
+    Unit(u32, u32),
+}
+
+struct Graphics<'a> {
+    store: &'a WorldStore,
+    object: ScenarioElementId,
+    seen: std::sync::Mutex<Vec<GraphicEvent>>,
+}
+
+impl<'a> Graphics<'a> {
+    fn new(store: &'a WorldStore, object: ScenarioElementId) -> Self {
+        Self { store, object, seen: Default::default() }
+    }
+}
+
+impl ee_sim::world::game_hooks::GameWorld for Graphics<'_> {
+    fn access(&self, _: &'static std::panic::Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
+        ee_sim::world::game_hooks::Access::Connected { store: self.store, sink: self }
+    }
+}
+
+impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
+    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
+        use ee_sim::world::outputs::{Output, ScenarioGraphic::*};
+        for output in batch.into_records() {
+            let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
+            let index = |handle| self.store.shared().graphic_effects.index_of(handle);
+            let saved = |handle| self.store.inspect(|world| world.units().get_by_handle(handle).unwrap().rts.mUnitID);
+            let event = match request {
+                Load(handle) => GraphicEvent::Load(index(handle)),
+                Unload(handle) => GraphicEvent::Unload(index(handle)),
+                Placed(handle, p) => GraphicEvent::Placed(index(handle), [p.x, p.y, p.z]),
+                Weather(handle, tiles) => GraphicEvent::Weather(index(handle), tiles),
+                Unit(handle, u) => GraphicEvent::Unit(index(handle), saved(u)),
+                Between(handle, pair) => {
+                    let ids = pair.map(saved);
+                    // Reentry replaces the second member before it is visited again.
+                    self.store.update(|world| {
+                        let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                        obj.mUnits.items[1] = ids[0];
+                    });
+                    GraphicEvent::Between(index(handle), ids)
+                }
+            };
+            self.seen.lock().unwrap().push(event);
+        }
+    }
+}
+
+#[test]
+fn graphic_pairs_recheck_the_selection_after_each_delivery() {
+    let mut s = Session::new();
+    install_graphics(&s);
+    let pair = s.schedule(graphic_effect(3, false));
+    let other = s.saved + 1;
+    s.owner.update(|world| {
+        let slot = PlayerId::new(1).unwrap();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mUnitID = other;
+        unit.unit.mHitPoints = 10;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items = vec![s.saved, other];
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+    });
+    let sink = Graphics::new(&s.owner, s.object);
+    assert_eq!(
+        apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0.),
+        Err(EffectError::UnsupportedObject(0))
+    );
+    assert!(sink.seen.lock().unwrap().is_empty());
+    s.owner.update(|world| {
+        world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mNearCheck = 0
+    });
+    apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0.).unwrap();
+    use GraphicEvent::{Between, Load, Unload};
+    assert_eq!(
+        *sink.seen.lock().unwrap(),
+        [Load(3), Between(3, [s.saved, other]), GraphicEvent::Unit(3, s.saved), Unload(3)]
+    );
+}
