@@ -327,6 +327,7 @@ pub trait GroupRecords {
     /// the player's units from `mFirstUnit` by `mNext` (`EEUnit*`)
     fn player_units(&self, player: u64) -> Vec<u64>;
     fn selection_pair(&self, player: u64) -> SelectionPair;
+    fn viewed_unit(&self, player: u64) -> u64;
     fn saved_group_at(&self, player: u64, index: i64) -> u64;
     fn current_selection(&self) -> Option<(u64, u64)>;
     fn area_effect_radius(&self, template: i64) -> f32;
@@ -611,11 +612,9 @@ pub trait GroupHost {
         self.update_world(|world| fill.prepare_in(world))
     }
 
-    /// Retaining is callback-free. Install the whole selection, including
-    /// its arena references, in the same edit that reads the source.
-    fn install_selection(&mut self, target: G, source: G) {
-        self.update_world(|world| install_selection(world, target, source));
-    }
+    /// Copy the current membership after releasing the old selection.
+    /// The returned viewed unit belongs to the start of the operation.
+    fn transfer_selection(&mut self, source: SelectionSource) -> u64;
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
     /// On removal, recalculate speeds and detach the member from its pending path.
@@ -1697,12 +1696,27 @@ pub(super) fn install_selection(world: &mut World, target: G, source: G) {
     group.change_time = time;
 }
 
+#[derive(Clone, Copy)]
+pub enum SelectionSource {
+    Groups { target: G, source: G },
+    Player(u64),
+}
+
+impl SelectionSource {
+    pub(super) fn prepare(self, world: &World, records: &impl GroupRecords) -> (SelectionCopy, u64) {
+        match self {
+            Self::Groups { target, source } => (SelectionCopy::prepare(world, target, source), 0),
+            Self::Player(player) => (SelectionCopy::for_player(world, records, player), records.viewed_unit(player)),
+        }
+    }
+}
+
 /// Only the previous selection is frozen. Releasing an old reference can
 /// reenter gameplay and change the source membership before the copy.
 pub(super) struct SelectionCopy {
-    target: G,
-    source: G,
-    previous: std::vec::IntoIter<u64>,
+    pub(super) target: G,
+    pub(super) source: G,
+    pub(super) previous: std::vec::IntoIter<u64>,
 }
 
 impl SelectionCopy {
@@ -1723,12 +1737,6 @@ impl SelectionCopy {
         }
         install_selection(world, self.target, self.source);
         None
-    }
-    fn finish(self, h: &mut impl GroupHost) {
-        for old in self.previous {
-            h.dereference_unit(old);
-        }
-        h.install_selection(self.target, self.source);
     }
 }
 
@@ -2317,18 +2325,14 @@ impl MemberOrder {
 
 /// `CopySelection(other)`: its units, sort flag and saved group; the time stamped.
 pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
-    h.inspect(|world, _| SelectionCopy::prepare(world, g, other)).finish(h);
+    h.transfer_selection(SelectionSource::Groups { target: g, source: other });
 }
 
 /// The viewed unit belongs to the player at the start of the copy. Keep
 /// its handle for the network selection even when releasing the old group
 /// changes the player's current view.
-pub fn copy_player_selection(h: &mut impl super::selection::SelectionHost, player: u64) -> u64 {
-    use super::selection::SelectionRecords;
-    let (copy, viewed) =
-        h.inspect(|world, records| (SelectionCopy::for_player(world, records, player), records.viewed_unit(player)));
-    copy.finish(h);
-    viewed
+pub fn copy_player_selection(h: &mut impl GroupHost, player: u64) -> u64 {
+    h.transfer_selection(SelectionSource::Player(player))
 }
 
 /// `SelectSavedGroup(group, remember)`: the saved group's units; the group remembered when asked; the time stamped.

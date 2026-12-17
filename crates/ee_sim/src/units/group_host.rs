@@ -208,6 +208,9 @@ mod live {
         fn player_units(&self, player: u64) -> Vec<u64> {
             crate::units::player_units::Roster::Player(player).handles_in(self, false)
         }
+        fn viewed_unit(&self, player: u64) -> u64 {
+            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
+        }
         fn selection_pair(&self, player: u64) -> go::SelectionPair {
             crate::units::player::with_player_in(self, player, |pl| go::SelectionPair {
                 active: pl.objects.mActiveGroup.raw() as u64,
@@ -238,6 +241,22 @@ mod live {
         }
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
+        }
+        fn transfer_selection(&mut self, source: go::SelectionSource) -> u64 {
+            let mut pending = None;
+            loop {
+                let release = self.update_world(|world| {
+                    let (copy, _) = pending.get_or_insert_with(|| source.prepare(world, world));
+                    copy.advance(world)
+                });
+                let Some(last) = release else {
+                    return pending.expect("prepared selection").1;
+                };
+                #[cfg(not(test))]
+                last.finish(self.world_owner());
+                #[cfg(test)]
+                let _ = last;
+            }
         }
         fn reference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
@@ -387,9 +406,6 @@ mod live {
             let tile = crate::units::rec::tile_handle_in(self, position);
             let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
             tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit, i64::from(id)).is_some()
-        }
-        fn viewed_unit(&self, player: u64) -> u64 {
-            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
         }
         fn sees_all(&self, player: u64) -> bool {
             self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)
@@ -623,16 +639,17 @@ mod tests {
     use crate::world::group::GroupKind;
     use crate::world::{Player, Unit, UnitClass, World};
 
-    struct IsolatedOwner(std::sync::Mutex<World>);
+    struct IsolatedOwner(std::sync::Mutex<World>, std::sync::atomic::AtomicUsize);
 
     impl IsolatedOwner {
         fn new() -> Self {
-            Self(std::sync::Mutex::new(World::new()))
+            Self(std::sync::Mutex::new(World::new()), 0.into())
         }
     }
 
     impl GameWorld for IsolatedOwner {
         fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             match self.0.try_lock() {
                 Ok(guard) => f(&guard),
                 Err(std::sync::TryLockError::Poisoned(e)) => f(&e.into_inner()),
@@ -640,6 +657,7 @@ mod tests {
             }
         }
         fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             match self.0.try_lock() {
                 Ok(mut guard) => f(&mut guard),
                 Err(std::sync::TryLockError::Poisoned(e)) => f(&mut e.into_inner()),
@@ -840,7 +858,10 @@ mod tests {
         let copy = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
         group_obj::copy_selection(&mut host_a, copy, sel_a);
         assert_eq!(holders(), before + 1);
+        let accesses = || cell_a.1.load(std::sync::atomic::Ordering::Relaxed);
+        let start = accesses();
         group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(accesses() - start, 1, "retained units can be replaced in one world edit");
         assert_eq!(holders(), before + 1);
         group_obj::dereference(&mut host_a, copy);
         assert_eq!(holders(), before);
