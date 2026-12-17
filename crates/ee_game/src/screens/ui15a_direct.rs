@@ -1376,12 +1376,7 @@ pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32) {
     let Some(owner) = call.owner.or(call.scope.owner) else { return };
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(
-        owner,
-        &session,
-        core::ptr::from_ref(&p).cast(),
-        ptr(r::unit_handle_opt_in(owner, call.o.mPicked)),
-    );
+    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, ptr(r::unit_handle_opt_in(owner, call.o.mPicked)));
 }
 
 pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
@@ -1389,7 +1384,7 @@ pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
     let session = call.session.clone().unwrap_or_else(|| owner.shared());
     let p = Ge2DPoint { x, y };
     let cx = ptr(r::complex_of_in(owner, r::unit_handle_opt_in(owner, call.o.mPicked)));
-    crate::gamecpp::utilities::order_at_cursor(owner, &session, core::ptr::from_ref(&p).cast(), cx);
+    crate::gamecpp::utilities::order_at_cursor(owner, &session, &p, cx);
 }
 
 pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
@@ -1399,7 +1394,7 @@ pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
     crate::gamecpp::utilities::make_click_effect(
         owner,
         &session,
-        core::ptr::from_ref(&p).cast(),
+        &p,
         ptr(r::unit_handle_opt_in(owner, call.o.mPicked)),
     );
 }

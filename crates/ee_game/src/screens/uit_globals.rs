@@ -3,8 +3,6 @@
 //! export of another Rust module (the ghosts, the tech tree, the button objects, the physics' clock, the computer
 //! players). Each is the shim's statement; the logic over [`Cpp`](crate::screens::game_cpp::Cpp) is unchanged.
 
-use core::ffi::c_void;
-
 use crate::gamecpp::globals::{get, have};
 use crate::screens::game_cpp::EeScreensShimULongOut;
 
@@ -56,12 +54,7 @@ pub(crate) fn sbt_node_hot_key(node: usize) -> usize {
 pub(crate) fn md_order_at_none(x: f32, y: f32) {
     let Some(ui) = super::ui_objects::ui() else { return };
     let point = ee_base::math::types::Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(
-        ui.owner,
-        &ui.session,
-        core::ptr::from_ref(&point).cast::<c_void>(),
-        core::ptr::null_mut(),
-    );
+    crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, core::ptr::null_mut());
 }
 /// Split the HUD timer into whole minutes and remaining seconds.
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
