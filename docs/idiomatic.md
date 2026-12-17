@@ -145,8 +145,8 @@ Scan (the patterns of "Reproducing the review"; ee_game, in brackets its gamecpp
 | revision | lifetimes | raw | blocks | `fn ee_` |
 | --- | --- | --- | --- | --- |
 | e3ca04faf5 (lane start) | 120 (110) | 962 (653) | 51 (29) | 498 (267) |
-| origin/rust bcb3b103fa | 120 (110) | 859 (583) | 50 (28) | 497 (267) |
-| p0-gamecpp slice 1 | 86 (76) | 849 (575) | 55 (33) | 497 (267) |
+| origin/rust 3d31eaf9f8 | 112 (102) | 811 (540) | 43 (22) | 496 (266) |
+| p0-gamecpp slice 1 (merged) | 80 (70) | 801 (532) | 48 (27) | 496 (266) |
 
 The unsafe census now counts the explicit World accesses (`world_hook`, `world_wrapped`): they
 were hidden behind `at_head_mut` before, not new. Passing `&World` down to them is world work.
