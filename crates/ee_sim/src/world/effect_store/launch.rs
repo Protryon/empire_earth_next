@@ -155,5 +155,44 @@ mod tests {
         assert_eq!(flight.step(&path, 20., false), ShotStep::Travel(end));
         assert!(matches!(flight.step(&path, 1., false), ShotStep::Hit(_)));
         assert_eq!(world.shared.random.seed(), 321);
+
+        // An ordinary effect request supplies the whole clock. There is no
+        // visual record to provide a position, a speed, or a retirement flag.
+        use crate::world::effect_store::{tracer::Projectile, EffectAction, EffectStore, EffectTick, EffectUpdate};
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        use crate::world::graphic_effects::EffectRow;
+        use ee_data::tables::EeDataGraphicEffectFields;
+        let table = &world.shared.graphic_effects;
+        table.replace(vec![
+            None,
+            Some(EffectRow {
+                fields: EeDataGraphicEffectFields { mKind: 0x21, mDuration: 50_000, ..Default::default() },
+                object: 0,
+                linked: [2, 0, 0],
+            }),
+            Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+        ]);
+        let graphic_effect = table.get(1) as u64;
+        let impact = table.get(2) as u64;
+        let request =
+            EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: from.handle(), to: to.handle() } };
+        let mut store = EffectStore::new();
+        let shot = Projectile::from_request(&world, request, 1200).unwrap();
+        store.admit(1, true, 0, Some(shot));
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let mut seen = Vec::new();
+        for dt in [20., 1.] {
+            let mut step = EffectUpdate::new(EffectTick { tick_time: dt, ..Default::default() });
+            while let Some(action) = step.advance(&mut store) {
+                if let EffectAction::Step(_, tick) = action {
+                    if let Some(child) = tick.linked_impact {
+                        seen.push((dt, child.graphic, child.position(&owner).unwrap()));
+                    }
+                    step.finish_step(&owner, None);
+                }
+            }
+        }
+        assert_eq!(seen, [(1., impact, end)]);
+        assert_eq!(store.count(), 0);
     }
 }
