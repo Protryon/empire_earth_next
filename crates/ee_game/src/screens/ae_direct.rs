@@ -9,8 +9,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp::records::{read_unit_in, UnitKey};
-use crate::screens::area_effect_obj;
-use crate::screens::game_cpp::AreaFfi;
 use crate::sim_world::WorldCell;
 use ee_sim::ids::{AreaEffectHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{EeAreaEffectList, EeAreaEffectManagerFields, UnitEffectList};

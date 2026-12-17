@@ -46,7 +46,6 @@ pub mod calamity_cast;
 pub mod calamity_cast_world;
 pub mod calamity_class;
 mod calamity_cloak;
-#[cfg(not(test))]
 mod calamity_drop;
 pub mod calamity_orders;
 pub mod calamity_record;
