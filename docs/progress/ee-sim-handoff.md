@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 186, 2026-12-17. Simulation checkpoint `33b685248d`. Fetch `origin/rust`
+Round 188, 2026-12-17. Simulation checkpoint `474bdbcabd`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -159,6 +159,7 @@ removed from the count before measuring round 65.
 | 179–180 (`bcc161e8a2`) | 0 | 0 | 0 | 0 | 0 |
 | 181–183 (`61a5d546b7`) | 0 | 0 | 0 | 0 | 0 |
 | 184–186 (`33b685248d`) | 0 | 0 | 0 | 0 | 0 |
+| 187–188 (`474bdbcabd`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -616,6 +617,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 179–180 | 22 | 46 | 68 | 1,130 |
 | 181–183 | 22 | 46 | 68 | 1,131 |
 | 184–186 | 22 | 46 | 68 | 1,127 |
+| 187–188 | 21 | 45 | 66 | 1,125 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1373,6 +1375,21 @@ inspect/update counts fell from 7/11 to 6/10. Direct GameWorld sites
 remain at 22/46. The production global scan still finds no mutable state.
 These results leave session locks and shared gameplay helpers to remove.
 
+## Rounds 187–188
+
+The two-seat replay restores the worker on a precomputed route and
+checks the route, motion and arrival against uninterrupted play. Each
+child passes its own save and all eight fixture words to its successor.
+Compare the terminal save as well. Location orders now have portable
+identities. The installed AI test follows the worker through the end of
+its route. Weather restores exercise a 96-tick sequence including storm
+limits. These fixtures still require explicit content and script setup.
+
+Direct GameWorld calls fell from 68 to 66. UnitStep::for_owner fell
+from 238 to 227 and WorldStore inspect/update from 6/10 to 5/8. The
+production scanner still reports zero mutable globals. Session-local
+locks and indirect access remain.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1433,6 +1450,10 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 187–188 evidence.** Linux Rust gate passed with 9,341 tests and eight ignored. Windows x64 cross-target Clippy passed at 5e52c56bea before a standalone clock fixture-only correction. Both 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 188. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 184–186 evidence.** Linux Rust gates passed with 9,297 tests at e5a8f9b331 and 9,316 at 33b685248d, eight ignored each. Windows x64 cross-target Clippy and both 4,096-tick replays passed. The live tour, two-AI, LAN, 28 scenarios, editor, 686-tick restore and eight save/load comparisons passed for round 186. All 12 seed-2 profiles passed, matching 662 C++
 golden digests. All 451 unbaselined streams shared with round 159
