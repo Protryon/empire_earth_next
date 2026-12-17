@@ -2655,12 +2655,21 @@ Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged on the way, last at `
   - The test-only `PlatFontTarget` is gone.
   - The `EE_GX_STDERR` redirect is ee_base's `plat_core::message::redirect_stderr`, over a std `File`. The
     `CreateFileA`/`open` externs and their C types are gone, and the unused `system_version` is dropped.
-- **Counts** (`origin/rust` -> tip):
-  - `ee_render`: COUNTS
-  - `ee_base`: unsafe 39 -> 39 (the redirect's block is offset by `GetVersion`'s); C types 16 -> 15.
+- **Counts** (`origin/rust` `3fc06734fc` -> tip):
+  - `ee_render`: unsafe blocks 95 -> 93, `unsafe impl` 2 -> 0, extern blocks 1 -> 0, the word `unsafe` 183 ->
+    179; raw-pointer fns 74 -> 62, C types 186 -> 161, untyped fns 113 -> 112, int dispatch 65 -> 64.
+  - `ee_base`: unchanged (unsafe 39; the redirect's block is offset by `GetVersion`'s).
 
   The ratchet passes.
-- **Checks:** CHECKS
+- **Checks** (on the merge tip `c84f2b5dc1`, per the owner's lane rule: the Rust gate and the ratchet only):
+  - `rust_build.py gate` PASS (`build/r5-gate5.log`). Two earlier attempts died of rustc out-of-memory under
+    six lanes' load: load, not the code.
+  - `unsafe_census.py --ratchet origin/rust` PASS (`build/r5-gate3.log`).
+  - Before that merge, tip `a7d8be366a` also passed both game builds (0/0), oracle seed 2 (identical, 7,879 lines)
+    and `gates.sh` (tour, ai-game time-cap with `alive_computers [2, 3]`, lan-game; `build/r5-gates.log`).
+  - render_compare `core` on `a7d8be366a`: `stone-home-mid` 74.66% (a camera framing difference) and `revealed`
+    "no frame presented" with GX read-back timeouts. A control run of r4-ge's exe on `revealed` under the same load
+    did not even reach the main menu. Left for the coordinator's batch run.
 - **Remaining:**
   - The attached surfaces are counted `GESurface` shells reached through `DxObjects` handles. Single ownership
     there needs the counted shell (`cppobj::CppCounted`, r4-ge's) to become a Rust `Rc`, so that a surface can hold
