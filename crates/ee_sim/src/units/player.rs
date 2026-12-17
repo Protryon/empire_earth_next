@@ -438,6 +438,7 @@ impl Metals {
 
 #[path = "player_improvement.rs"]
 mod improvement;
+pub(crate) use improvement::Order as ImprovementOrder;
 use improvement::{Offer, Order};
 
 /// A live player and the world it belongs to, borrowed until the next callback.
@@ -644,6 +645,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
     }
 
+    #[cfg(test)]
     pub fn refund_improvement(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -758,6 +760,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `RemoveQueuedImprovement`: the first queued `improvement` (past the running one with `not_running`) dropped and
     /// refunded; the timer stopped when it was the running one, the entry erased when empty.
+    #[cfg(test)]
     pub fn remove_queued(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
