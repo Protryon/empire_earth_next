@@ -2795,7 +2795,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
 }
 
 #[test]
-fn ship_at_a_patrol_marker_resumes_the_next_leg_after_restore() {
+fn ship_replays_outbound_and_return_patrol_legs_after_mid_motion_restore() {
     patrol_checkpoint(ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval);
 }
 
@@ -2820,9 +2820,18 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         world::{UnitClass, UnitClassUpgrade},
     };
     let naval = category == EEUnitCategory::kUnitCategoryNaval;
+    let slot = PlayerId::new(1).unwrap();
+    let mover = SavedUnitId::from_parts(slot, 6);
     let install_course = |w: &mut World| {
         if naval {
+            let ship = w.units().get_by_saved(mover).map(|unit| unit.as_handle());
             let map = w.map_mut().unwrap();
+            // The ship was placed before the course was installed. During
+            // restore the archive itself will populate the region index.
+            map.init_unit_regions(2, 4);
+            if let Some(ship) = ship {
+                map.unit_regions_mut().unwrap().add(0, 1, ship);
+            }
             for x in 0..8 {
                 for y in 0..8 {
                     let tile = map.tile_mut(x.into(), y.into()).unwrap();
@@ -2866,8 +2875,6 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let kind = if naval { pm::Kind::Naval } else { pm::Kind::Land };
         links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(kind as i32).cast());
     };
-    let slot = PlayerId::new(1).unwrap();
-    let mover = SavedUnitId::from_parts(slot, 6);
     let class = ClassId::new(if naval { 123 } else { 31 });
     let mut s = assert_created_unit(class.raw(), category);
     let (model, stats) = s.owner.update(|w| {
@@ -2881,6 +2888,10 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         fields.mCanPatrol = true;
         fields.mInnerCollisionSphere = 0.25;
         fields.mMaxVelocity = 1.;
+        if naval {
+            fields.mBobHeight = 0.12;
+            fields.mBobPitch = 0.05;
+        }
         let model = *fields;
         let key = w.units().id_by_saved(mover).unwrap();
         let unit = w.units_mut().get_mut(key).unwrap();
@@ -3025,15 +3036,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         store.update(|world| {
             world.set_standalone_rate(10, 1.);
             world.shared.random.set_seed(37);
-            if naval {
-                let mut sea = ee_sim::astar::cm::EeAStarCmRecord::new();
-                sea.width = 8;
-                sea.height = 8;
-                sea.continent_ids = Some(vec![0; 64].into());
-                ee_sim::astar::pm::install_standalone(world, sea);
-            } else {
-                install_patrol_graph(world);
-            }
+            install_patrol_graph(world, naval);
         });
         let (member, actor, [_, second, _]) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
@@ -3042,23 +3045,31 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
     assert_eq!(s.owner.shared().random.seed(), restored.shared().random.seed());
-    if !naval {
-        walk_patrol(s.owner, restored, mover, reload);
-    }
+    walk_patrol(s.owner, restored, mover, naval, reload);
 }
 
 #[path = "support/graph.rs"]
 mod graph;
 
-fn install_patrol_graph(w: &mut World) {
+fn install_patrol_graph(w: &mut World, naval: bool) {
     let map = w.map_mut().unwrap();
     map.configure_dimensions(4, 4, map.rts.mU19561C);
-    graph::install(w, 8);
+    if naval {
+        graph::install_surface(w, 8, true);
+    } else {
+        graph::install(w, 8);
+    }
 }
 
 /// Run the return and outbound legs through the path manager, command
-/// triggers and land physics, reloading in motion in both directions.
-fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, reload: impl Fn(&[u8]) -> WorldStore) {
+/// triggers and land or naval physics, reloading in motion in both directions.
+fn walk_patrol(
+    source: WorldStore,
+    resumed: WorldStore,
+    mover: SavedUnitId,
+    naval: bool,
+    reload: impl Fn(&[u8]) -> WorldStore,
+) {
     use ee_sim::units::{
         goal_obj::invoke_in,
         rust_goal::GoalAction,
@@ -3071,7 +3082,9 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
     #[derive(Debug, PartialEq)]
     struct Sample {
         tile: (i32, i32),
-        pose: [[f32; 4]; 4],
+        pose: [[u32; 4]; 4],
+        bob_phase: u32,
+        water_state: i32,
         speed: f32,
         command: Option<u32>,
         updates: u32,
@@ -3095,7 +3108,9 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
             assert!(w.map().unwrap().tile(tile.0.into(), tile.1.into()).unwrap().has_unit(unit.as_handle()));
             Sample {
                 tile,
-                pose: unit.physical_model.location.m,
+                pose: unit.physical_model.location.m.map(|row| row.map(f32::to_bits)),
+                bob_phase: unit.complex.mF220.to_bits(),
+                water_state: unit.complex.mWaterState,
                 speed: unit.complex.mVelocity,
                 command: script::registered_command(w, unit.complex.mCommand),
                 updates: unit.complex.mTimesUpdated,
@@ -3112,15 +3127,18 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
     let markers = [(3, 4), (3, 2), (5, 3)];
     for [from, to, next] in [[0, 1, 2], [1, 2, 1], [2, 1, 0], [1, 0, 1]] {
         let mut reloaded = false;
+        let mut bobbed = false;
         for n in 1..=90 {
             let sample = tick(&source);
             assert_eq!(sample, tick(&resumed), "leg {from}->{to}, tick {n}");
             assert_eq!(source.shared().random.seed(), resumed.shared().random.seed());
+            bobbed |= sample.speed > 0. && f32::from_bits(sample.pose[2][3]) < 0.;
             let marker = mover.raw() + 1;
             if sample.target != marker + to as u32 {
                 assert_eq!(sample.target, marker + next as u32);
                 assert_eq!(sample.tile, markers[to]);
                 assert!(reloaded, "no movement checkpoint on leg {from}->{to}");
+                assert!(!naval || bobbed, "no ship bob on leg {from}->{to}");
                 break;
             }
             assert!(n < 90, "patrol stalled on leg {from}->{to}: {sample:?}");
@@ -3132,7 +3150,7 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, relo
             assert_eq!(source.inspect(capture), image);
             let turn = Server::default().checkpoint_turn(&resumed).unwrap();
             let fresh = reload(&image);
-            fresh.update(install_patrol_graph);
+            fresh.update(|w| install_patrol_graph(w, naval));
             let server = Server::restore_turn(&fresh, &turn, None).unwrap();
             assert_eq!(server.checkpoint_turn(&fresh).unwrap(), turn);
             assert_eq!(fresh.inspect(capture), image);
