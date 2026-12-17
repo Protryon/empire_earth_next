@@ -645,7 +645,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     take();
     let f = file();
     // SAFETY: a live effect; the test's file
-    assert_eq!(e.save(token, &f, 0, 0x100), 0);
+    assert_eq!(e.save(token, &f, SaveVersion::minor(0x100)), 0);
     // Restore by the saved slot, not the prior live row's address.
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -659,7 +659,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     assert_ne!(restored, g.0);
     let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION).unwrap();
     // SAFETY: the copy; the test's file
-    assert_eq!(copy.load(token, &f, 0, 0x100), 0);
+    assert_eq!(copy.load(token, &f, SaveVersion::minor(0x100)), 0);
     let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));
     assert!(len != 0 && at == len, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);

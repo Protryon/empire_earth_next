@@ -1,6 +1,7 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::wall::EnergyWall;
@@ -328,15 +329,14 @@ pub fn wall_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if !load {
         return if base != OK { base } else { save_wall(r, f) };
     }
     let media = h.load_media();
-    if major == 0 && minor < 0xfa {
+    if version < SaveVersion::minor(0xfa) {
         load_wall_old(r, f, media)
     } else {
         load_wall(r, f, media)

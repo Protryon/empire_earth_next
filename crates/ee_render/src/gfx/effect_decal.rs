@@ -6,6 +6,7 @@
 //! The C++ keeps the decal's placement helpers (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's
 //! terrain walk, and the particle's pool.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 
@@ -168,8 +169,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if load {
@@ -180,7 +180,7 @@ pub fn decal_file<H: Effect2DHost, F: EffectFile>(
             return save_particle(r, f);
         }
         let mut loaded = false;
-        let res = load_particle(r, f, major, minor, &mut loaded);
+        let res = load_particle(r, f, version, &mut loaded);
         if loaded {
             r.particle.draw_position = r.position;
             r.particle.duration = h.particle_tick(r.position).duration as i32 as f32;

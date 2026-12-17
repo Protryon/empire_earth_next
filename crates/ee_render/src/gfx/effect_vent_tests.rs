@@ -1,5 +1,6 @@
 //! `effect_vent.rs`'s tests: the damage vent's virtuals over a mock host and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -320,8 +321,8 @@ impl EffectFile for NoFile {
 fn the_vent_loads_its_media_and_saves_the_base() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, 0, 268, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 3);
     assert_eq!(h.calls, ["media"]);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, 0, 268, &mut h), 5);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, 0, 268, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 5);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 0);
 }

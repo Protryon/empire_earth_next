@@ -1,5 +1,6 @@
 //! `effect_additive.rs`'s tests: the additive pass's virtuals over a mock host and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -205,11 +206,11 @@ impl EffectFile for NoFile {
 fn save_is_the_base_and_load_the_base_then_the_media() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, 0, 0, &mut h), 0);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, 0, 0, &mut h), 5);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, SaveVersion::default(), &mut h), 5);
     assert!(h.calls.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, 0, 0, &mut h), 5);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, SaveVersion::default(), &mut h), 5);
     assert!(h.calls.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut r, &mut NoFile, 0, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut r, &mut NoFile, SaveVersion::default(), &mut h), 3);
     assert_eq!(h.calls, ["media"]);
 }

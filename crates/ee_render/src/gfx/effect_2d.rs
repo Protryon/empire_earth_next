@@ -10,6 +10,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the position, the radius) during
 //! the host calls, so no Rust reference to it lives across one.
 
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -452,8 +453,7 @@ pub fn effect2d_file<H: Effect2DHost, F: EffectFile>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     match r.kind {
@@ -466,8 +466,8 @@ pub fn effect2d_file<H: Effect2DHost, F: EffectFile>(
         }
         EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow_file(op == EeGfxEffect3DOp::Load, r, f),
         EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => {
-            decal_file(op == EeGfxEffect3DOp::Load, r, f, major, minor, h)
+            decal_file(op == EeGfxEffect3DOp::Load, r, f, version, h)
         }
-        _ => sprite_file(op == EeGfxEffect3DOp::Load, r, f, major, minor, h),
+        _ => sprite_file(op == EeGfxEffect3DOp::Load, r, f, version, h),
     }
 }

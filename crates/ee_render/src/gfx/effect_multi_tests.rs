@@ -1,5 +1,6 @@
 //! `effect_multi.rs`'s tests: the multi-effect's virtuals over a mock host and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -149,8 +150,8 @@ fn the_multi_effect_loads_and_saves_only_the_base() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
     for base in [0, 5] {
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, base, &mut r, &mut NoFile, 0, 268, &mut h), base);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, base, &mut r, &mut NoFile, 0, 268, &mut h), base);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), base);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), base);
     }
     assert!(h.calls.is_empty());
 }

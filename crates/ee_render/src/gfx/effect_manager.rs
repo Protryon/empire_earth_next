@@ -3,6 +3,7 @@
 //! Only borrow the store for one operation at a time. A release or step
 //! can enqueue work and create more effects in this same manager.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::EffectFile;
 use ee_sim::world::effect_store::tracer::Projectile;
@@ -128,8 +129,7 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
     s: &mut S,
     h: &mut H,
     file: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     // the original's local starts uninitialized (the counter of a failed read is garbage there)
     let mut last: u32 = 0;
@@ -157,7 +157,7 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
         if e != 0 {
             result = h.load(e, file);
             let handle = h.handle(e);
-            let new_handle = major == 0 && minor <= 0xc8 && (handle == NO_HANDLE || handle > last);
+            let new_handle = version <= SaveVersion::minor(0xc8) && (handle == NO_HANDLE || handle > last);
             let registration = h.loaded_registration(e);
             add_effect(s, h, e, new_handle, registration);
         }
@@ -700,7 +700,7 @@ mod tests {
         f.items.insert(8, ('i', 0));
         let mut t = Plain(EffectStore::new());
         let mut g = Host::default();
-        assert_eq!(load(&mut t, &mut g, &mut f, 0, 0x10c), 0);
+        assert_eq!(load(&mut t, &mut g, &mut f, SaveVersion::minor(0x10c)), 0);
         assert_eq!(t.0.last_handle(), 3);
         let l = list(&t);
         assert_eq!(
@@ -733,7 +733,7 @@ mod tests {
         ];
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), 0, 0xc8), 0);
+        assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), SaveVersion::minor(0xc8)), 0);
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
         assert_eq!(got, vec![(4, 7), (4, 6)]);
         assert_eq!(s.0.last_handle(), 7);
@@ -741,24 +741,24 @@ mod tests {
         // later saves keep the handles
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(load(&mut s, &mut h, &mut file(items2), 0, 0xc9), 0);
+        assert_eq!(load(&mut s, &mut h, &mut file(items2), SaveVersion::minor(0xc9)), 0);
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
         assert_eq!(got, vec![(4, 9), (4, 0)]);
         // an effect's failed load: it is still added, and the load stops there
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
         let mut f = file(vec![('u', 5), ('i', 2), ('u', 4), ('u', 3)]);
-        assert_eq!(load(&mut s, &mut h, &mut f, 0, 0x10c), 5);
+        assert_eq!(load(&mut s, &mut h, &mut f, SaveVersion::minor(0x10c)), 5);
         assert_eq!(s.0.list_len(), 1);
         // a failed counter read still sets the counter (to the local's value)
         let mut s = Plain(EffectStore::new());
         s.0.set_last_handle(9);
-        assert_eq!(load(&mut s, &mut h, &mut file(vec![]), 0, 0x10c), 5);
+        assert_eq!(load(&mut s, &mut h, &mut file(vec![]), SaveVersion::minor(0x10c)), 5);
         assert_eq!(s.0.last_handle(), 0);
         // a negative count loads nothing and goes on to the goals
         let mut s = Plain(EffectStore::new());
         assert_eq!(
-            load(&mut s, &mut h, &mut file(vec![('u', 1), ('i', (-2i32) as u32), ('i', 0), ('u', 0)]), 0, 0x10c),
+            load(&mut s, &mut h, &mut file(vec![('u', 1), ('i', (-2i32) as u32), ('i', 0), ('u', 0)]), SaveVersion::minor(0x10c)),
             0
         );
     }

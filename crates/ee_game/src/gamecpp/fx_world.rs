@@ -10,6 +10,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_render::gfx::effect_state::SaveVersion;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_common::{EeGfxEffectFile, EeGfxStormHost};
@@ -272,8 +273,10 @@ fn manager_world() -> EeGfxManagerWorld {
         memory_file_data: ee_gamecpp_fx_memory_file_data,
         memory_file_rewind,
         memory_file_free,
-        save_major: super::global_objects::kSaveGameMajorVersion as u32,
-        save_minor: super::global_objects::kSaveGameMinorVersion as u32,
+        save_version: SaveVersion::new(
+            super::global_objects::kSaveGameMajorVersion as u32,
+            super::global_objects::kSaveGameMinorVersion as u32,
+        ),
     }
 }
 
@@ -349,26 +352,26 @@ fn file(handle: FileHandle) -> EeGfxEffectFile {
     }
 }
 
-fn manager_io(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32, save: bool) -> i32 {
+fn manager_io(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion, save: bool) -> i32 {
     let Some(m) = m else { return 0 };
     let f = file(file_);
     crate::sim_world::WorldScope::with_current(|scope| {
         if save {
-            m.save(scope.token(), &f, major, minor, super::weather::missing_storms(m))
+            m.save(scope.token(), &f, version, super::weather::missing_storms(m))
         } else {
-            m.load(scope.token(), &f, major, minor)
+            m.load(scope.token(), &f, version)
         }
     })
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32) -> i32 {
-    manager_io(m, file_, major, minor, false)
+pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
+    manager_io(m, file_, version, false)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
-pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32) -> i32 {
-    manager_io(m, file_, major, minor, true)
+pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
+    manager_io(m, file_, version, true)
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)

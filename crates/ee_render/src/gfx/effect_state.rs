@@ -293,6 +293,26 @@ impl EeGfxEffectRecord {
 
 pub use ee_base::fs::effect_file::EffectFile;
 
+/// A saved game's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`): the effects' loads read what the
+/// version that wrote them wrote. Ordered as the original's tests read it (`major > 0 || minor >= n` is
+/// `version >= SaveVersion::minor(n)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SaveVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl SaveVersion {
+    pub const fn new(major: u32, minor: u32) -> SaveVersion {
+        SaveVersion { major, minor }
+    }
+
+    /// Version 0.`minor`.
+    pub const fn minor(minor: u32) -> SaveVersion {
+        SaveVersion { major: 0, minor }
+    }
+}
+
 /// `GE3DPoint::Load(FSFile&)`: 4 on a closed file.
 pub(crate) fn load_point<F: EffectFile>(f: &mut F, p: &mut Ge3DPoint) -> i32 {
     if !f.is_open() {
@@ -861,8 +881,7 @@ pub fn particle_clear(r: &mut EeGfxEffectRecord) {
 pub fn load_particle<F: EffectFile>(
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     loaded: &mut bool,
 ) -> i32 {
     let three_d = r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D;
@@ -894,7 +913,7 @@ pub fn load_particle<F: EffectFile>(
     if res != OK {
         return res;
     }
-    if major == 0 && minor <= 0xd9 {
+    if version <= SaveVersion::minor(0xd9) {
         p.last_time = 0.0;
     } else {
         res = f.read_f32(&mut p.last_time);
@@ -1138,8 +1157,7 @@ pub fn load_damaged<F: EffectFile>(
     finished: &mut bool,
     lists: &mut EeGfxEffectLists,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     let mut has_second = false;
     let mut res = f.read_bool(&mut has_second);
@@ -1168,7 +1186,7 @@ pub fn load_damaged<F: EffectFile>(
             lists.secondary.push(handle);
         }
     }
-    if res == OK && (major > 0 || minor >= 0xf9) {
+    if res == OK && version >= SaveVersion::minor(0xf9) {
         res = f.read_bool(finished);
     }
     res
@@ -1772,12 +1790,12 @@ mod tests {
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
         let mut loaded = false;
-        assert_eq!(load_particle(&mut back, &mut g, 0, 0x10c, &mut loaded), 0);
+        assert_eq!(load_particle(&mut back, &mut g, SaveVersion::minor(0x10c), &mut loaded), 0);
         assert!(loaded);
         assert_eq!(back.particle, s.particle);
         let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_particle(&mut old, &mut g, 0, 0xd9, &mut loaded), 0);
+        assert_eq!(load_particle(&mut old, &mut g, SaveVersion::minor(0xd9), &mut loaded), 0);
         assert_eq!((old.particle.last_time, g.at), (0.0, 8));
         let mut two = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
         two.particle = s.particle;
@@ -1882,13 +1900,13 @@ mod tests {
         let mut back = EeGfxEffectLists::default();
         let mut fin = false;
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_damaged(&mut fin, &mut back, &mut g, 0, 0x10c), 0);
+        assert_eq!(load_damaged(&mut fin, &mut back, &mut g, SaveVersion::minor(0x10c)), 0);
         assert_eq!((back, fin), (full.clone(), true));
         // before 0.249 the flag was not saved
         let mut old = EeGfxEffectLists::default();
         let mut fin2 = false;
         let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_damaged(&mut fin2, &mut old, &mut g, 0, 0xf8), 0);
+        assert_eq!(load_damaged(&mut fin2, &mut old, &mut g, SaveVersion::minor(0xf8)), 0);
         assert!(!fin2);
     }
 

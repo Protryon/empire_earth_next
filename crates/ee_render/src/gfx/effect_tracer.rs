@@ -1,6 +1,7 @@
 //! Tracer endpoint lookup, event delivery, queued draw data and save format.
 //! The simulation owns beam geometry and the transition for each tick.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -157,8 +158,7 @@ pub fn tracer_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if !load {
@@ -170,7 +170,7 @@ pub fn tracer_file<H: Effect3DHost, F: EffectFile>(
         return media;
     }
     let (mut id, mut read) = (0, false);
-    let result = load_tracer(r, f, major, minor, &mut id, &mut read);
+    let result = load_tracer(r, f, version, &mut id, &mut read);
     if read {
         h.tracer_saved_target(id);
     }
@@ -183,8 +183,7 @@ pub fn tracer_file<H: Effect3DHost, F: EffectFile>(
 pub fn load_tracer<F: EffectFile>(
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     id: &mut u32,
     read: &mut bool,
 ) -> i32 {
@@ -208,7 +207,7 @@ pub fn load_tracer<F: EffectFile>(
         if res == OK {
             res = load_point(f, &mut b.target_point);
         }
-        if res == OK && (major > 0 || minor >= 0xfa) {
+        if res == OK && version >= SaveVersion::minor(0xfa) {
             return f.read_i32(&mut b.weapon_tag_point);
         }
     }
@@ -320,7 +319,7 @@ mod tests {
         assert_eq!(types, "ufbffffffi");
         let mut back = EeGfxEffectRecord::new(EffectKind(0x40));
         let (mut id, mut read) = (0, false);
-        assert_eq!(load_tracer(&mut back, &mut m, 0, 0xfa, &mut id, &mut read), 0);
+        assert_eq!(load_tracer(&mut back, &mut m, SaveVersion::minor(0xfa), &mut id, &mut read), 0);
         assert!(read);
         assert_eq!(id, 0xffff_ffff);
         let mut want = r.tracer;
@@ -330,7 +329,7 @@ mod tests {
         m.at = 0;
         let mut old = EeGfxEffectRecord::new(EffectKind(0x40));
         old.tracer.weapon_tag_point = 9;
-        assert_eq!(load_tracer(&mut old, &mut m, 0, 0xf9, &mut id, &mut read), 0);
+        assert_eq!(load_tracer(&mut old, &mut m, SaveVersion::minor(0xf9), &mut id, &mut read), 0);
         assert_eq!(old.tracer.weapon_tag_point, 0);
         assert_eq!(m.at, 9);
         // an empty file: no id, the tag point 0
@@ -338,7 +337,7 @@ mod tests {
         let mut none = EeGfxEffectRecord::new(EffectKind(0x40));
         none.tracer.weapon_tag_point = 9;
         let mut read2 = false;
-        assert_eq!(load_tracer(&mut none, &mut e, 1, 0, &mut id, &mut read2), 3);
+        assert_eq!(load_tracer(&mut none, &mut e, SaveVersion::new(1, 0), &mut id, &mut read2), 3);
         assert!(!read2);
         assert_eq!(none.tracer.weapon_tag_point, 0);
     }

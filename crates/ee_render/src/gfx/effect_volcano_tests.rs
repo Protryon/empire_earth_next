@@ -1,5 +1,6 @@
 //! `effect_volcano.rs`'s virtuals: the volcano over a mock host and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -254,11 +255,11 @@ fn load_and_save_ignore_the_base() {
     r.volcano.done = true;
     let mut f = Mem::default();
     let mut h = Host::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut f, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(f.items.len(), 4 + 3 + 4);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
     back.volcano.done = true;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut f, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut f, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(h.calls, ["media"]);
     let mut want = r.volcano.clone();
     want.done = false;
@@ -266,5 +267,5 @@ fn load_and_save_ignore_the_base() {
     assert_eq!(back.volcano, want);
     // a short file: the first error
     let mut short = Mem { items: f.items[..5].to_vec(), at: 0 };
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut short, 0, 0x10c, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut short, SaveVersion::minor(0x10c), &mut h), 3);
 }

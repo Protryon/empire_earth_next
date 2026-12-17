@@ -6,6 +6,7 @@
 //!
 //! The record is reached through its raw pointer field by field, as there: the C++ reads it in the host calls.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 
@@ -227,7 +228,7 @@ pub(crate) fn follow<H: Effect3DHost>(
 
 /// The shield's own Load after the base's and the media load (both ignored): the age, opacity, hit points, scroll
 /// and, from version 0.180, the scroll direction; the first error.
-pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, major: u32, minor: u32) -> i32 {
+pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, version: SaveVersion) -> i32 {
     let mut res = f.read_f32(&mut r.aged.age);
     let s = &mut r.shield;
     if res == 0 {
@@ -239,7 +240,7 @@ pub fn load_shield<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, major: u
     if res == 0 {
         res = f.read_f32(&mut s.scroll);
     }
-    if res == 0 && (major > 0 || minor >= 0xb4) {
+    if res == 0 && version >= SaveVersion::minor(0xb4) {
         res = f.read_bool(&mut s.scrolling_down);
     }
     res

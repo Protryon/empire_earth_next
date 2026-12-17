@@ -2,6 +2,7 @@
 //! terrain the particles bounce off, the weather storms' tiles and moves, the damage controller's lists, Load and
 //! Save.
 
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
 
@@ -134,8 +135,8 @@ pub fn damaged_step(r: &mut EeGfxEffectRecord, tick: &EeGfxDamagedTick, host: &m
 }
 
 /// `EEEDamagedEffect::Load`'s own reads.
-pub fn load_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
-    with_lists(r, |finished, lists| effect_state::load_damaged(finished, lists, &mut File(file), major, minor))
+pub fn load_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, version: SaveVersion) -> i32 {
+    with_lists(r, |finished, lists| effect_state::load_damaged(finished, lists, &mut File(file), version))
 }
 
 /// `EEEDamagedEffect::Save`'s own writes (`has_linked2`: the graphic effect's linked effect 2 is set).

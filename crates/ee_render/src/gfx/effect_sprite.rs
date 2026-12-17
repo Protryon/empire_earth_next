@@ -5,6 +5,7 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -152,14 +153,13 @@ pub fn sprite<H: Effect2DHost>(
     }
 }
 
-/// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `major`/`minor` the file's
+/// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `version` the file's
 /// version.
 pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     let kind = r.kind;
@@ -183,7 +183,7 @@ pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
                     return res;
                 }
                 res = f.read_f32(&mut s.life);
-                if res == OK && (major > 0 || minor >= 0xf5) {
+                if res == OK && version >= SaveVersion::minor(0xf5) {
                     res = f.read_u32(&mut s.tag_index);
                 } else {
                     s.tag_index = 0;

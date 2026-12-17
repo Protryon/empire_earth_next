@@ -16,6 +16,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_arena as arena;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
 use std::cell::RefCell;
@@ -1086,7 +1087,7 @@ impl EffectId {
     /// keeps-unit flag; its result ignored by every class), then the 3D kinds' transformation and radius or the 2D kinds'
     /// position, radius and parts, then the kind's own; the command confirmation is never saved, the explosion has no
     /// state of its own, the damage controller its children's handles; the first error.
-    pub fn load(self, token: EffectScope<'_>, f: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn load(self, token: EffectScope<'_>, f: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let k = arena::with(self, |fx| fx.record.kind);
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None);
@@ -1120,19 +1121,19 @@ impl EffectId {
                 }
                 base
             });
-            return file_op(token, self, EeGfxEffect3DOp::Load, f, base, major, minor);
+            return file_op(token, self, EeGfxEffect3DOp::Load, f, base, version);
         }
         let base = arena::with(self, |fx| {
             let mut parts = LoadParts { token, graphic_effect: fx.head.graphic_effect, parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
-            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, major, minor));
+            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, version));
         }
         if k == kind::EXPLOSION {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, major, minor)
+        file_op(token, self, EeGfxEffect3DOp::Load, f, 0, version)
     }
 }
 
@@ -1140,7 +1141,7 @@ impl EffectId {
     /// `Save`: the base's state (the graphic effect's id, the region, the unit's id or -1, the handle, the keeps-unit
     /// flag; its result ignored), then the 3D kinds' or the 2D kinds' (the particle where it was drawn), then the kind's
     /// own (the marching icons stop at the 2D part's error); the command confirmation is never saved.
-    pub fn save(self, token: EffectScope<'_>, f: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn save(self, token: EffectScope<'_>, f: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let (k, position, drawn) =
             arena::with(self, |fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
         if k == kind::CONFIRMATION {
@@ -1157,7 +1158,7 @@ impl EffectId {
         arena::with(self, |fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
         if !is_2d {
             let base = arena::with(self, |fx| effect_state::save_3d(&fx.record, &mut File(f)));
-            return file_op(token, self, EeGfxEffect3DOp::Save, f, base, major, minor);
+            return file_op(token, self, EeGfxEffect3DOp::Save, f, base, version);
         }
         let base = arena::with(self, |fx| {
             let mut parts = LoadParts { token, graphic_effect, parts: &mut fx.parts };
@@ -1173,7 +1174,7 @@ impl EffectId {
         {
             return base;
         }
-        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, major, minor)
+        file_op(token, self, EeGfxEffect3DOp::Save, f, 0, version)
     }
 }
 
@@ -1896,8 +1897,7 @@ fn file_op(
     op: EeGfxEffect3DOp,
     f: &EeGfxEffectFile,
     base: i32,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     arena::with(e, |fx| {
         let ask = lend(e, fx, op, EffectArg::None, None);
@@ -1908,10 +1908,10 @@ fn file_op(
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
             let h = host2d(&ask, unit, is_confirm);
-            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), major, minor, &mut &h)
+            effect_2d::effect2d_file(op, &mut fx.record, &mut File(f), version, &mut &h)
         } else {
             let h = host3d(&ask, unit);
-            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), major, minor, &mut &h)
+            effect_rising::effect3d_file(op, base, &mut fx.record, &mut File(f), version, &mut &h)
         };
         restore(fx, ask);
         res

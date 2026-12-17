@@ -1,5 +1,6 @@
 //! `effect_farm.rs`'s virtuals: a farm over a mock host and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -287,9 +288,9 @@ fn a_saved_farm_loads_and_repairs() {
     let (mut r, mut h, mut x) = made();
     r.farm.bb4 = true;
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(l.farm.area, r.farm.area);
     assert!(l.farm.rebuild && !l.farm.bb4);
     h.unit.built = true;

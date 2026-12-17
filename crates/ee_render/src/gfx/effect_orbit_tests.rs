@@ -1,5 +1,6 @@
 //! `effect_orbit.rs`'s tests: the orbiting effects' virtuals over a mock host and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -261,11 +262,11 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     let mut r = projectile(&mut h);
     r.shot.position = 0.25;
     let mut m = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(m.0.len(), 8);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     h.calls.clear();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h), 0);
     let mut expected = ee_base::random::URandom::new(1);
     expected.generate(); // projectile speed
     for orbital in &list(&back).list {
@@ -277,7 +278,7 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     assert_eq!((back.orbit.count, list(&back).list.len()), (2, 2));
     // a short file: the first error
     let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..3].to_vec(), 0), 0, 0, &mut h), 9);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..3].to_vec(), 0), SaveVersion::default(), &mut h), 9);
     // the record frees its orbitals
     drop((back, short));
 }
@@ -385,16 +386,16 @@ fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
         r.aged.age = 0.5;
         r.orbit.scroll = 0.75;
         let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
         assert_eq!(m.0.len(), words);
         let mut back = EeGfxEffectRecord::new(kind);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h), 0);
         assert_eq!((back.orbit.time, back.orbit.frame, back.aged.age), (12.5, 3, 0.5));
         assert_eq!(back.orbit.scroll, if words == 4 { 0.75 } else { 0.0 });
         assert_eq!((back.orbit.count, list(&back).list[0].angle), (2, 0.5));
         let mut short = EeGfxEffectRecord::new(kind);
         assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..2].to_vec(), 0), 0, 0, &mut h),
+            effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..2].to_vec(), 0), SaveVersion::default(), &mut h),
             9
         );
     }

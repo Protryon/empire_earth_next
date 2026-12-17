@@ -279,14 +279,14 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     let mut m = Words::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, 0, 268, &mut h), 4);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 4, &mut r, &mut m, SaveVersion::minor(268), &mut h), 4);
     assert!(m.0.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, 0, 268, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut m, SaveVersion::minor(268), &mut h), 0);
     assert_eq!(m.0.len(), 34);
     h.calls.clear();
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     // the base's result is ignored
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), 0, 268, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), SaveVersion::minor(268), &mut h), 0);
     assert_eq!(h.calls, ["media"]);
     assert_eq!(
         (back.wall.state.points, back.wall.state.segments, back.wall.state.placed),
@@ -298,7 +298,7 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     old.extend([0u32; 54]);
     old.extend([0b11, 250]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), 0, 249, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), SaveVersion::minor(249), &mut h), 0);
     assert_eq!(
         (back.wall.state.gate, back.wall.state.placed, back.wall.state.segments, back.wall.state.timer),
         (true, false, 0b11, 250)

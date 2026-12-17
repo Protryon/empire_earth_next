@@ -15,6 +15,7 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -447,8 +448,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     match r.kind {
@@ -459,7 +459,7 @@ pub fn particles_file<H: Effect3DHost, F: EffectFile>(
             }
             h.load_media();
             let mut loaded = false;
-            let res = load_particle(r, f, major, minor, &mut loaded);
+            let res = load_particle(r, f, version, &mut loaded);
             if loaded {
                 let t = r.transformation;
                 r.particle.draw_position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };

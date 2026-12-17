@@ -192,11 +192,11 @@ fn the_shield_saves_and_loads_by_version() {
     assert_eq!(save_shield(&s, &mut m), 0);
     assert_eq!(m.0.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
-    assert_eq!(load_shield(&mut back, &mut Mem(m.0.clone(), 0), 0, 0xb4), 0);
+    assert_eq!(load_shield(&mut back, &mut Mem(m.0.clone(), 0), SaveVersion::minor(0xb4)), 0);
     assert_eq!((back.aged.age, back.shield), (0.5, s.shield));
     // before 0.180 the direction was not saved
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
     let mut f = Mem(m.0[..4].to_vec(), 0);
-    assert_eq!(load_shield(&mut old, &mut f, 0, 0xb3), 0);
+    assert_eq!(load_shield(&mut old, &mut f, SaveVersion::minor(0xb3)), 0);
     assert!(!old.shield.scrolling_down && f.1 == 4);
 }

@@ -11,6 +11,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
 use ee_sim::ids::UnitId;
@@ -61,8 +62,7 @@ pub struct EeGfxManagerWorld {
     pub memory_file_rewind: fn(file: ee_base::fs::FileHandle),
     pub memory_file_free: fn(file: ee_base::fs::FileHandle),
     /// the save's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
-    pub save_major: u32,
-    pub save_minor: u32,
+    pub save_version: SaveVersion,
 }
 
 static WORLD: parking_lot::RwLock<Option<&'static EeGfxManagerWorld>> = parking_lot::RwLock::new(None);
@@ -146,13 +146,12 @@ struct Objects<'a> {
     token: EffectScope<'a>,
     m: &'a EeGfxEffectManager,
     file: Option<&'a EeGfxEffectFile>,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 }
 
 impl<'a> Objects<'a> {
     fn of(token: EffectScope<'a>, m: &'a EeGfxEffectManager) -> Self {
-        Objects { token, m, file: None, major: 0, minor: 0 }
+        Objects { token, m, file: None, version: SaveVersion::default() }
     }
 }
 
@@ -230,11 +229,11 @@ impl ManagerHost for Objects<'_> {
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         // the manager's own file (the one `file` wraps)
         let file = self.file.expect("the manager's file");
-        ep(e).load(self.token, file, self.major, self.minor)
+        ep(e).load(self.token, file, self.version)
     }
     fn save<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         let file = self.file.expect("the manager's file");
-        ep(e).save(self.token, file, self.major, self.minor)
+        ep(e).save(self.token, file, self.version)
     }
     fn goals_update(&mut self) {
         self.m.goals.borrow_mut().update_in(self.token, self.m.units, &mworld().goals);
@@ -535,16 +534,15 @@ impl EeGfxEffectManager {
     }
 
     /// `Load`: the handle counter, each effect by kind, the markers, the destruction queue; the first read error.
-    pub fn load(&self, world: &WorldRead, file: &EeGfxEffectFile, major: u32, minor: u32) -> i32 {
+    pub fn load(&self, world: &WorldRead, file: &EeGfxEffectFile, version: SaveVersion) -> i32 {
         let session = self.session();
         let token = EffectScope { world, session: &session };
         let mut f = File(file);
         effect_manager::load(
             &mut Store(self),
-            &mut Objects { token, m: self, file: Some(file), major, minor },
+            &mut Objects { token, m: self, file: Some(file), version },
             &mut f,
-            major,
-            minor,
+            version,
         )
     }
 
@@ -553,8 +551,7 @@ impl EeGfxEffectManager {
         &self,
         world: &WorldRead,
         file: &EeGfxEffectFile,
-        major: u32,
-        minor: u32,
+        version: SaveVersion,
         missing_storms: Vec<super::effect_storm::ArchivedStorm>,
     ) -> i32 {
         let session = self.session();
@@ -562,7 +559,7 @@ impl EeGfxEffectManager {
         let mut f = File(file);
         effect_manager::save(
             &mut Store(self),
-            &mut Objects { token, m: self, file: Some(file), major, minor },
+            &mut Objects { token, m: self, file: Some(file), version },
             &mut f,
             missing_storms,
         )
@@ -637,7 +634,7 @@ impl EeGfxEffectManager {
             f.write_bool(local_only);
             f.write_bool(saved);
             if saved {
-                ep(e).save(token, &file, w.save_major, w.save_minor);
+                ep(e).save(token, &file, w.save_version);
             }
             count += 1;
         }

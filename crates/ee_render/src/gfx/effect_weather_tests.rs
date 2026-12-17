@@ -1,5 +1,6 @@
 //! `effect_weather.rs`'s virtuals: a rain and a snow over a mock map and the logging rasterizer.
 
+use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
@@ -260,12 +261,12 @@ fn a_storm_saves_and_loads_after_its_base() {
     let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
     let mut f = Mem::default();
     let rr = &mut *r;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, rr, &mut f, 0, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, rr, &mut f, SaveVersion::default(), &mut h), 3);
     assert!(f.items.is_empty());
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, rr, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, rr, &mut f, SaveVersion::default(), &mut h), 0);
     let mut l = Box::new(EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SNOW));
     let lr = &mut *l;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!((lr.storm.center_x, lr.storm.center_y), (3, 3));
     // SAFETY: both live
     assert_eq!(l.storm_tile_count(), 4);

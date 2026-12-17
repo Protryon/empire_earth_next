@@ -8,6 +8,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
 //! during the host calls, so no Rust reference to it lives across one.
 
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
@@ -808,8 +809,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     let load = op == EeGfxEffect3DOp::Load;
@@ -818,7 +818,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             // the base's and the media's results are ignored
             if load {
                 h.load_media();
-                load_shield(r, f, major, minor)
+                load_shield(r, f, version)
             } else {
                 save_shield(r, f)
             }
@@ -887,7 +887,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         }
         // the base's alone
         EE_GFX_EFFECT_KIND_MULTI_EFFECT => base,
-        EE_GFX_EFFECT_KIND_ENERGY_WALL => wall_file(load, base, r, f, major, minor, h),
+        EE_GFX_EFFECT_KIND_ENERGY_WALL => wall_file(load, base, r, f, version, h),
         // the base's result ignored on loading: the media's
         EE_GFX_EFFECT_KIND_DAMAGE_VENT => {
             if load {
@@ -906,7 +906,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
                 save_icon(r, f)
             }
         }
-        EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer_file(load, base, r, f, major, minor, h),
+        EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer_file(load, base, r, f, version, h),
         // the base's result is ignored
         EE_GFX_EFFECT_KIND_VOLCANO => volcano_file(load, r, f, h),
         // the base's result is ignored
@@ -922,7 +922,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
             }
         }
         k if is_weather(k) => weather_file(load, base, r, f),
-        k if is_particle(k) => particles_file(load, base, r, f, major, minor, h),
+        k if is_particle(k) => particles_file(load, base, r, f, version, h),
         EE_GFX_EFFECT_KIND_BLAST_WAVE if load => {
             // the base's result is ignored; the media's stops the load
             let res = h.load_media();
