@@ -342,6 +342,18 @@ impl GraphSearch {
         )
     }
 
+    /// Group routes end in request storage. No goal is inserted and no
+    /// callback can observe the search between delivery and retirement.
+    pub(super) fn finish_request(world: &mut crate::World, h: u64, request: u64) {
+        if request == 0 {
+            return;
+        }
+        let Some(search) = world.graph_searches.get_mut(h) else { return };
+        let path = search.path();
+        let from = search.goal.from as u64;
+        super::pm_apply::finish_request_in(world, request, &path, from);
+    }
+
     /// Only an actual destructor needs the detached reset driver.
     pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
         let Some(search) = world.graph_searches.get(h) else { return true };
@@ -1226,24 +1238,31 @@ pub(super) mod tests {
         assert!(route.next(&mut world).is_none());
     }
 
+    fn queued_search(world: &mut crate::World, row: &[Obj]) -> u64 {
+        let mut search = GraphSearch::new(1, row.len() as i32 + 2);
+        search.notes = Notes::new(world.shared.recording.clone());
+        search.goal.from = row[0];
+        search.goal.to = *row.last().unwrap();
+        search.goal.path_flags[1] = true;
+        search.goal.start = TilePoint { x: 10, y: 0 };
+        search.goal.goal = TilePoint { x: row.len() as i32 * 10, y: 0 };
+        search.goal.start_sector = row.len() as i32;
+        search.goal.goal_sector = 1;
+        search.goal.rev_limit = 15;
+        search.goal.max_revs = 200;
+        world.graph_searches.insert(search)
+    }
+
+    pub(in crate::astar) fn group_search(world: &mut crate::World) -> u64 {
+        let row = install_row(world, 5);
+        queued_search(world, &row)
+    }
+
     /// Four independent continuations. Three 15-step runs cross the
     /// manager budget, leaving the fourth at the front for the next tick.
     pub(in crate::astar) fn graph_queue(world: &mut crate::World) -> [u64; 4] {
         let row = row_sectors(world, 64);
-        std::array::from_fn(|_| {
-            let mut search = GraphSearch::new(1, 66);
-            search.notes = Notes::new(world.shared.recording.clone());
-            search.goal.from = row[0];
-            search.goal.to = row[63];
-            search.goal.path_flags[1] = true;
-            search.goal.start = TilePoint { x: 10, y: 0 };
-            search.goal.goal = TilePoint { x: 640, y: 0 };
-            search.goal.start_sector = 64;
-            search.goal.goal_sector = 1;
-            search.goal.rev_limit = 15;
-            search.goal.max_revs = 200;
-            world.graph_searches.insert(search)
-        })
+        std::array::from_fn(|_| queued_search(world, &row))
     }
 
     #[test]

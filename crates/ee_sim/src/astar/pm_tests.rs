@@ -374,8 +374,8 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
 
         let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
         let graph = host.new_graph(1, 5);
-        m.retire_machine(host, Queue::Tile, tile, None);
-        m.retire_machine(host, Queue::Graph, graph, None);
+        m.retire_machine(host, MachineEnd::Release(Queue::Tile), tile, None);
+        m.retire_machine(host, MachineEnd::Release(Queue::Graph), graph, None);
         m.new_node(host, request, 0);
         probe.writes.store(0, Ordering::Relaxed);
         m.free_nodes(host);
@@ -575,6 +575,33 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
     assert!(tick.run().is_none());
     drop(tick);
     assert_eq!(with_manager(owner, |m, _| (m.next_region_time, m.updating_regions)), Some((88, false)));
+}
+
+#[test]
+fn completed_group_route_is_delivered_and_recycled_in_the_borrowed_pass() {
+    let mut world = crate::World::new();
+    let machine = crate::astar::graph_search::tests::group_search(&mut world);
+    let request = request::from_record_in(&mut world, RequestRecord::default());
+    let mut manager = PathManager::default();
+    manager.nodes.push(Node {
+        graph_machine: machine,
+        unit: EE_PATH_NO_UNIT,
+        request,
+        passes: 1,
+        ..Default::default()
+    });
+    manager.auto_paths.push_back(0);
+    let mut pass = QueuePass::default();
+    assert!(pass.advance(Queue::Graph, &mut world, &mut manager));
+    assert!(pass.delivery.is_none());
+    assert!(manager.auto_paths.is_empty());
+    assert_eq!(manager.free, [0]);
+    assert_eq!(manager.spare_graphs.back(), Some(&machine));
+    assert_eq!((manager.node(0).request, manager.node(0).passes), (request, 2));
+    let route = request::get_in(&world, request).unwrap().record();
+    assert!(route.r.done);
+    assert_eq!(route.path, [[10, 0], [20, 0], [30, 0], [40, 0], [50, 0]]);
+    assert_eq!(route.r.length, 100);
 }
 
 #[test]
