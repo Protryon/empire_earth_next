@@ -181,6 +181,7 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
         player.rts.mPlayerID = 1;
         player.lists = Some(Box::default());
         world.set_player(id, player);
+        world.initialize_player_groups(id);
     });
     let session = store.shared();
     session.clock.set_standalone_rate(4, 1.);
