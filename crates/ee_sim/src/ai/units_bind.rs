@@ -386,10 +386,6 @@ impl<'t> Seat<'t> {
     }
 
     /// `EECPUnitsKnown`: a unit the player may know of
-    fn known(&self, s: StateRef, id: i32) -> Option<UnitView<'t>> {
-        s.read(|world, state| self.known_in(world, state, id).map(|record| record.unit))
-    }
-
     fn known_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<KnownUnit<'t>> {
         let gaia = self.gaia_in(world).map_or(0, |p| p.handle());
         let forwarded = state.forward_id(id);
@@ -2017,19 +2013,6 @@ fn forwarded_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
     }
 }
 
-macro_rules! command {
-    ($l:ident, $input:ident, $g:ident, $s:ident, $inside:expr, $test:expr, $verb:expr) => {
-        let Some($g) = $input.game() else {
-            StateRef::of($l, $input.player);
-            return result($l, BAD_ARGUMENT, 0, 0);
-        };
-        let $s = match begin($l, &$g, $inside, $test, $verb) {
-            Ok(state) => state,
-            Err(n) => return n,
-        };
-    };
-}
-
 /// The usual end: the trace line, then ok with the units' count
 fn done(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, verb: &str, a: i32, b: i32) -> i32 {
     let n = ids_len(s);
@@ -2550,9 +2533,14 @@ fn place_or_unit(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, i: i32, check_tile: b
     }
     if is_int(l, i) {
         let raw = int_at(l, i);
-        let Some(u) = g.known(s, raw) else { return Err(NOT_SEEN) };
-        let (x, y) = u.tile_xy();
-        return Ok((u.id() as i32, x as i32, y as i32));
+        return s.read(|world, state| {
+            let u = g.known_in(world, state, raw).ok_or(NOT_SEEN)?.unit;
+            if g.t.view().is_none() && world.unit_store.object_of(u.id()) != Some(u.handle()) {
+                return Err(BAD_ARGUMENT);
+            }
+            let (x, y) = u.tile_xy();
+            Ok((u.id() as i32, x as i32, y as i32))
+        });
     }
     Err(BAD_ARGUMENT)
 }
@@ -2722,7 +2710,10 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.cast(ids, tech, target)` / `ai.cast(ids, tech, x, y)`: a power or calamity by the first caster that can
 fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Any, "cast");
+    let (g, s) = match begin_selection(l, input, Test::Any, "cast") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let tech = if l.type_of(2) == LUA_TSTRING {
         tech_by_name(l, 2)
     } else if is_int(l, 2) {
@@ -2730,10 +2721,20 @@ fn lua_cast(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     } else {
         -1
     };
-    if tech < 0 || s.read(|world, _| tech_ops::player_node_in(world, &g.me, tech)).is_none() {
+    if tech < 0
+        || !s.read(|world, _| {
+            let Some(node) = tech_ops::player_node_in(world, &g.me, tech) else { return false };
+            if input.world.is_some() {
+                return true;
+            }
+            let Some(data) = world.tech().node_data(node) else { return false };
+            let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
+            world.shared.environment.calamities.class(class).is_some_and(|c| c.handle != 0)
+        })
+    {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let (target, x, y) = match place_or_unit(l, &g, s, 3, false) {
+    let (target, x, y) = match place_or_unit(l, &g, s, 3, input.world.is_none()) {
         Ok(v) => v,
         Err(r) => return result(l, r, 0, 0),
     };
