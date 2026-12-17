@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 186
+## Current implementation through round 188
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -28,7 +28,8 @@ first save has a temporarily inactive unit. The opponent gains wood on tick
 16 and buys food on tick 17, then every 256 ticks. The scenario awards the
 human victory on tick 4,096. Check these outcomes independently in addition
 to comparing the selected state and saved bytes with uninterrupted play.
-Each child saves its own match. Compare every archive byte before handing
+Each child saves its own match and the remaining fixture words. Compare
+every byte, including terminal saves in both replays, before handing
 that child's checkpoint to the next process. Supplying the reference save
 at every boundary could conceal accumulated restore errors.
 
@@ -61,7 +62,9 @@ the keyed weather API.
 
 Restore into a fresh unpublished session. Supply matching content, roster,
 terrain and any units referenced by saved effects before restoring the turn.
-Supply the destination weather manager and map limit independently. Queue
+Supply the destination weather manager and the matching storm limit. New
+turns check that limit before changing the clock. Legacy weather tag 2
+uses the limit supplied by the caller. Queue
 first-tick repairs after restoring time and seeds. Install AI danger fields
 only after the destination terrain exists. Discard the destination on any
 restore error because an earlier section may already have committed.
@@ -82,7 +85,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 186
+### Standalone restoration through round 188
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -101,7 +104,10 @@ grid and region dimensions. Units own x chain, tile and region order.
 Rebind live IDs after building the lists. Validate the installed placement
 before restoring RNG and clock values. Standalone unit tests also cover
 ambient script actions, completed waypoint paths and empty goal queue timers.
-Active goal bodies and arbitrary orders remain outside these checks.
+Full unit archives also support independent location goal queues,
+including current and active aliases and the goal ID counter. They reject
+foreign links, shared groups and unfinished searches. Test a moving worker
+on a real issued order before relying on this for ordinary groups.
 
 The match saver reads turn, weather, route, roster and controller information
 under one borrow. It releases the borrow before calling the Lua interpreters
@@ -110,7 +116,9 @@ orders without a game. They check admission, deferred routes and physical
 movement across a tile boundary. Without a region table, moving between
 tiles must skip the region shortcut. Use the installed clock and update
 both the old and new tile lists even without a published map header.
-Arrival and longer routes still need independent verification.
+The scripted worker reaches its second waypoint and returns to idle.
+The two-seat fixture uses a prepared route. Its moving worker crosses
+three checkpoints and reaches its destination by tick 40.
 
 ### Remaining feature work in the live tick
 
@@ -133,7 +141,8 @@ piece is the ability to complete the same work from saved state and inputs.
   checks deadlines alone. The [game adapter](../../crates/ee_game/src/gamecpp/weather.rs)
   still owns the legacy effects container. Standalone sessions share the
   manager, storm and footprint codecs with the game and renderer.
-  Cover that restore path in a standalone match. Existing storms can
+  A 96-tick standalone match restores during a search and again during
+  movement, comparing turn bytes and ordered output. Existing storms can
   advance on an installed map with an explicit standalone clock rate.
   Standalone route choice uses the installed roster, last player slot
   and borrowed continent data. Standalone weather can install the path graph from terrain and
@@ -201,9 +210,10 @@ after tick 8 and checks the ID through the remaining commands. It runs with
 an unpublished clock. The [cursor checkpoint](../../crates/ee_sim/src/netmsg/replay_checkpoint.rs)
 includes unconsumed daylight edits. The snap issued on tick 8 takes effect
 on tick 9 and the toggle restores daylight cycling on tick 10. Group
-orders share all 24 variants and the live record writebacks. Nine selected-unit
-messages share the live member traversal. The separate JIT edit visits living
-complex units before toggling the sender. Tribute is already paid when the
+orders share all 24 variants and the live record writebacks. Ten selected-unit
+messages share the live member traversal. JIT manufacturing visits living
+complex units before toggling the sender. Adjacent replay edits, including
+departures, keep one borrow until a callback can change the next command. Tribute is already paid when the
 message executes. It uses the recipient seat even if the network slot changes.
 An unsupported input reports its position. Dispatch coverage alone does
 not establish parity for every order on a populated map.
