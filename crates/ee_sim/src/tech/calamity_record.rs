@@ -501,17 +501,14 @@ impl ClassSnapshot {
                 ),
                 ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, load),
                 ClassAsset::Unit(index) => {
-                    #[cfg(not(test))]
-                    if phase == AssetPhase::Cast {
-                        owner.update(|world| {
-                            // A minimal standalone owner has no media warning log.
-                            if world.player_by_handle(player).is_some_and(|p| p.lists.is_some()) {
-                                crate::units::player_rest::media_check(world, player, index, false);
-                            }
-                        });
-                    }
-                    let request = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
-                    UpgradeRequest::slot(player, index as u32 as usize, request).submit(owner);
+                    let request = match phase {
+                        AssetPhase::Cast => UpgradeRequest::cast_unit(player, index),
+                        AssetPhase::Restore => {
+                            UpgradeRequest::slot(player, index as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
+                        }
+                        AssetPhase::Unload => UpgradeRequest::slot(player, index as u32 as usize, Request::Unload),
+                    };
+                    request.submit(owner);
                 }
                 ClassAsset::Buttons(index) => {
                     let request = if load { Request::LoadButtons } else { Request::UnloadButtons };

@@ -729,6 +729,7 @@ pub struct UpgradeRequest(Order);
 
 #[derive(Debug, PartialEq)]
 enum Order {
+    CastUnit { player: u64, index: i32 },
     Begin { source: MediaSource, player: u64, request: Request, preload: bool },
     Destroy(crate::ids::StatsHandle),
     Replace(crate::ids::StatsHandle, MediaSlot, u64),
@@ -738,6 +739,10 @@ enum Order {
 impl UpgradeRequest {
     fn begin(source: MediaSource, player: u64, request: Request) -> Self {
         Self(Order::Begin { source, player, request, preload: false })
+    }
+
+    pub(crate) fn cast_unit(player: u64, index: i32) -> Self {
+        Self(Order::CastUnit { player, index })
     }
 
     pub fn slot(player: u64, index: usize, request: Request) -> Self {
@@ -760,16 +765,10 @@ impl UpgradeRequest {
             // loader waits nor callbacks may hold the arena borrow.
             owner.flush_before_transaction();
             let mut driver = UpgradeDriver::new(self);
-            while let Some(phase) = driver.phase() {
-                match phase {
-                    MediaPhase::Prepare | MediaPhase::Wait => {
-                        owner.inspect(|world| driver.read(world));
-                        driver.resume();
-                    }
-                    MediaPhase::Advance => {
-                        let delivery = owner.update(|world| driver.advance(world));
-                        driver.deliver(owner, delivery);
-                    }
+            while driver.phase().is_some() {
+                match owner.update(|world| driver.advance(world)) {
+                    Some(work) => driver.deliver(owner, work),
+                    None => driver.resume(),
                 }
             }
         }
@@ -777,9 +776,19 @@ impl UpgradeRequest {
 
     /// Resolve the original handle once. The button pass remembers the
     /// class slot, but must resolve its upgrade only after the first pass.
-    fn prepare(self, world: &crate::World) -> (Option<MediaJob>, Option<Self>) {
+    fn prepare(self, world: &mut crate::World) -> (Option<MediaJob>, Option<Self>) {
         let mut buttons = None;
         let (session, stage) = match self.0 {
+            Order::CastUnit { player, index } => {
+                // Only a live cast warns. Resolve the same slot before any
+                // wait or I/O, even when no player warning log is installed.
+                #[cfg(not(test))]
+                if world.player_by_handle(player).is_some_and(|p| p.lists.is_some()) {
+                    super::player_rest::media_check(world, player, index, false);
+                }
+                let opened = MediaSource::Slot(index as u32 as usize).bind(world, player);
+                (opened.session, Stage::Begin(EE_UNITS_UPGRADE_MEDIA_LOAD))
+            }
             Order::Begin { source, player, request, preload } => {
                 let opened = source.bind(world, player);
                 if preload {
@@ -865,22 +874,31 @@ impl UpgradeDriver {
         self.phase
     }
 
-    /// A wait refreshes only the signal. Never rebind a slot that could
-    /// have been replaced while another thread was finishing its load.
-    fn read(&mut self, world: &crate::World) {
-        match self.phase {
-            Some(MediaPhase::Prepare) => {
+    /// Return work for delivery, or yield to resume outside the world
+    /// for a completion wait, loader lock or an empty slot. Destruction
+    /// and release need neither lock, so start them in the binding edit.
+    fn advance(&mut self, world: &mut crate::World) -> Option<Work> {
+        match self.phase.expect("active media driver") {
+            MediaPhase::Prepare => {
                 (self.job, self.next) = self.next.take().expect("pending upgrade").prepare(world);
+                if self.job.as_ref()?.domain.is_some() {
+                    return None;
+                }
+                self.phase = Some(MediaPhase::Advance);
             }
-            Some(MediaPhase::Wait) => {
+            MediaPhase::Wait => {
+                // Only refresh the signal. Never rebind a slot replaced
+                // while another thread was finishing its load.
                 let job = self.job.as_mut().expect("pending load");
                 job.signal = job.pending(world);
+                return None;
             }
-            _ => unreachable!("media read outside prepare or wait"),
+            MediaPhase::Advance => {}
         }
+        Some(self.job.as_mut().expect("active upgrade").cursor.advance(world))
     }
 
-    /// Called after releasing the read borrow. A joining load has already
+    /// Called after releasing the world borrow. A joining load has already
     /// acquired its reference and only needs the final lock round trip.
     fn resume(&mut self) {
         let Some(job) = self.job.as_mut() else {
@@ -898,11 +916,6 @@ impl UpgradeDriver {
         } else {
             self.phase = Some(MediaPhase::Advance);
         }
-    }
-
-    #[cfg(not(test))]
-    fn advance(&mut self, world: &mut crate::World) -> Work {
-        self.job.as_mut().expect("active upgrade").cursor.advance(world)
     }
 
     fn finish(&mut self) {
@@ -1014,7 +1027,7 @@ mod tests {
             panic!("missing upgrade")
         };
         assert!(outputs.is_empty());
-        let (job, buttons) = request.prepare(&world);
+        let (job, buttons) = request.prepare(&mut world);
         assert!(buttons.is_none());
         let mut job = job.unwrap();
         assert!(Arc::ptr_eq(&job.assets, &world.shared));
@@ -1024,11 +1037,14 @@ mod tests {
         drop(job);
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 55);
         let release = UpgradeRequest(Order::Release(MediaSession::new(&world, 0, cursor.upgrade)));
-        let mut job = release.prepare(&world).0.unwrap();
-        assert!(matches!(job.cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 55, load: false }));
+        let mut driver = UpgradeDriver::new(release);
+        assert!(matches!(
+            driver.advance(&mut world),
+            Some(Work::Member { kind: Media::Model, object: 55, load: false })
+        ));
         assert!(world.is_live_upgrade(key));
-        assert!(matches!(job.cursor.advance(&mut world), Work::Removed(Some(_))));
-        assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&world).0.is_none());
+        assert!(matches!(driver.advance(&mut world), Some(Work::Removed(Some(_)))));
+        assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&mut world).0.is_none());
     }
 
     #[test]
@@ -1125,16 +1141,16 @@ mod tests {
         use std::sync::mpsc;
         use std::time::Duration;
 
-        // Each read signals after releasing the borrow so the test can
+        // Each edit signals after releasing the borrow so the test can
         // finish the load as soon as both threads have observed it.
         struct Owner(Mutex<crate::World>, mpsc::Sender<()>);
         impl GameWorld for Owner {
             fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
                 f(&self.0.lock().unwrap());
-                self.1.send(()).unwrap();
             }
             fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
                 f(&mut self.0.lock().unwrap());
+                self.1.send(()).unwrap();
             }
         }
 
@@ -1156,7 +1172,7 @@ mod tests {
                 let mut driver = UpgradeDriver::new(request);
                 for phase in [MediaPhase::Prepare, MediaPhase::Wait] {
                     assert_eq!(driver.phase(), Some(phase));
-                    owner.inspect(|world| driver.read(world));
+                    assert!(owner.update(|world| driver.advance(world)).is_none());
                     driver.resume();
                 }
                 assert_eq!(driver.phase(), Some(MediaPhase::Advance));
@@ -1192,17 +1208,17 @@ mod tests {
         let player = world.register_unplaced_player(p);
         world.upgrade_mut(key).unwrap().pending_media = Some(PendingLoad::default());
         let mut driver = UpgradeDriver::new(UpgradeRequest::slot(player, 0, Request::Unload));
-        driver.read(&world);
+        assert!(driver.advance(&mut world).is_none());
         world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = other;
         // Replacing the token completes the old load but starts a new one.
         world.upgrade_mut(key).unwrap().pending_media = Some(PendingLoad::default());
         driver.resume();
         assert_eq!(driver.phase(), Some(MediaPhase::Wait));
-        driver.read(&world);
+        assert!(driver.advance(&mut world).is_none());
         world.upgrade_mut(key).unwrap().pending_media = None;
         driver.resume();
         assert_eq!(driver.phase(), Some(MediaPhase::Wait));
-        driver.read(&world);
+        assert!(driver.advance(&mut world).is_none());
         driver.resume();
         assert_eq!(driver.phase(), Some(MediaPhase::Advance));
         assert_eq!(driver.job.as_ref().unwrap().cursor.upgrade.raw_u64(), key);
