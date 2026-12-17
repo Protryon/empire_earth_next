@@ -340,11 +340,11 @@ fn fast_moves_capture_contacts_before_the_position_write() {
     u.rts.mTileX = 3;
     u.rts.mTileY = 4;
     let (_, unit) = w.units_mut().insert(u, true);
-    let (movement, origin) = ContactMove::start(UnitStep::new(&mut w, unit, false), (5, 4), false);
+    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), (5, 4), false);
     assert!(movement.moved);
     assert!(origin.is_none());
     assert_eq!(Query::TileX.get(&w, unit), 5);
-    let (movement, origin) = ContactMove::start(UnitStep::new(&mut w, unit, false), (5, 4), true);
+    let (movement, origin) = ContactMove::start(&mut UnitStep::new(&mut w, unit, false), (5, 4), true);
     assert!(!movement.moved);
     assert!(origin.is_none());
 }
@@ -1129,4 +1129,28 @@ fn delete_permission_uses_the_live_flag_without_a_citizen_tree() {
     assert!(can_delete(&world, unit));
     world.units_mut().get_mut(key).unwrap().complex.mIsDeletable = false;
     assert!(!can_delete(&world, unit));
+}
+
+#[test]
+fn pop_suspends_after_unlinking_a_dead_target_and_rechecks_the_front() {
+    use crate::{units::step::UnitStep, world::Unit};
+    let mut w = crate::World::new();
+    let (owner, builder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (dead, first) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
+    let (live, second) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(live).unwrap().rts.mIsValid = true;
+    w.units_mut().set_holders(live, 2);
+    let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
+    cx.mCitizenBuildQueue = vec![None, Some(dead)];
+    cx.mHasShiftQueuedBuild = true;
+    let (target, release) = UnitStep::for_tick(&mut w, builder).pop_valid_target();
+    assert_eq!(target, 0);
+    assert_eq!(release.unwrap().unit, first);
+    let queue = &mut w.units_mut().get_mut(owner).unwrap().complex.mCitizenBuildQueue;
+    assert!(queue.is_empty());
+    queue.push(Some(live));
+    assert_eq!(UnitStep::for_tick(&mut w, builder).pop_valid_target(), (second, None));
+    assert_eq!(w.units().get(live).unwrap().reference_count, 1);
+    assert!(w.units().get(owner).unwrap().complex.mHasShiftQueuedBuild);
 }
