@@ -2,7 +2,7 @@
 //! the first error with what they read so far.
 
 use super::*;
-use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
+use ee_base::fs::field_io::BufferIo;
 
 fn sample() -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
@@ -25,23 +25,23 @@ fn a_transformation_saves_row_by_row_and_a_short_file_keeps_what_was_read() {
     let s = sample();
     let mut out = BufferIo::writer();
     let mut src = s;
-    assert_eq!(transform_io(&mut src, &mut out, true), OK);
+    assert_eq!(transform_io(&mut src, &mut out, true), Ok(()));
     assert_eq!(out.bytes.len(), 64);
     assert_eq!(&out.bytes[4..8], &s.m[0][1].to_le_bytes());
     let mut back = GeTransformation::IDENTITY;
-    assert_eq!(transform_io(&mut back, &mut BufferIo::reader(out.bytes.clone()), false), OK);
+    assert_eq!(transform_io(&mut back, &mut BufferIo::reader(out.bytes.clone()), false), Ok(()));
     assert_eq!(bits(&back), bits(&s));
     // 5 floats and a half: rows 0 and [1][0] read, the rest as they were
     let mut part = GeTransformation::IDENTITY;
     let r = transform_io(&mut part, &mut BufferIo::reader(out.bytes[..22].to_vec()), false);
-    assert_eq!(r, END_OF_FILE);
+    assert_eq!(r, Err(Error::EndOfFile));
     assert_eq!(part.m[0], s.m[0]);
     assert_eq!(part.m[1][0], s.m[1][0]);
     assert_eq!(part.m[1][1..], GeTransformation::IDENTITY.m[1][1..]);
     assert_eq!(part.m[3], GeTransformation::IDENTITY.m[3]);
     // a write refused at the third float stops there
     let mut limited = BufferIo { write_limit: 10, ..BufferIo::writer() };
-    assert_eq!(transform_io(&mut src, &mut limited, true), FAILED);
+    assert_eq!(transform_io(&mut src, &mut limited, true), Err(Error::Failed));
     assert_eq!(limited.bytes.len(), 8);
 }
 
@@ -51,7 +51,7 @@ fn a_closed_file_is_not_open_and_reads_nothing() {
     let mut io = BufferIo::reader(vec![0; 12]);
     let [a, b, c] = &mut v;
     let r = fields_io(&mut [a, b, c], &mut io, 0, false, false);
-    assert_eq!(r, 4);
+    assert_eq!(r, Err(Error::NotOpen));
     assert_eq!(io.position, 0);
     assert_eq!(v, [1.0, 2.0, 3.0]);
 }
@@ -62,13 +62,13 @@ fn the_fields_go_in_the_order_given_and_stop_at_the_first_error() {
     let mut rect = [10.0f32, 20.0, 30.0, 40.0];
     let mut out = BufferIo::writer();
     let [r0, r1, r2, r3] = &mut rect;
-    assert_eq!(fields_io(&mut [r1, r0, r2, r3], &mut out, 1, true, false), OK);
+    assert_eq!(fields_io(&mut [r1, r0, r2, r3], &mut out, 1, true, false), Ok(()));
     assert_eq!(&out.bytes[0..4], &20.0f32.to_le_bytes());
     // an unasked open state (-1, GEColor) reads all; a short file keeps what was read
     let mut back = [0.0f32; 4];
     let [b0, b1, b2, b3] = &mut back;
     let r = fields_io(&mut [b0, b1, b2, b3], &mut BufferIo::reader(out.bytes[..9].to_vec()), -1, false, false);
-    assert_eq!(r, END_OF_FILE);
+    assert_eq!(r, Err(Error::EndOfFile));
     assert_eq!(back, [20.0, 10.0, 0.0, 0.0]);
 }
 
@@ -79,12 +79,12 @@ fn a_failed_texture_coordinate_sets_the_position_back() {
     let mut io = BufferIo::reader(vec![0; 6]);
     io.position = 2;
     let r = fields_io(&mut [u, v], &mut io, 1, false, true);
-    assert_eq!(r, END_OF_FILE);
+    assert_eq!(r, Err(Error::EndOfFile));
     assert_eq!(io.position, 2);
     assert_eq!(uv, [0.0, 0.25]);
     // without the restore the position stays after the read field
     io.position = 2;
     let [u, v] = &mut uv;
-    fields_io(&mut [u, v], &mut io, 1, false, false);
+    let _ = fields_io(&mut [u, v], &mut io, 1, false, false);
     assert_eq!(io.position, 6);
 }

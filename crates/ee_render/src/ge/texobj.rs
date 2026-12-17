@@ -9,6 +9,7 @@
 //! `managers.rs`'s process-wide state.
 
 use std::collections::BTreeMap;
+#[cfg(not(test))]
 use std::ffi::c_void;
 
 use crate::ge::managers::{self, NOT_FOUND, OK};
@@ -119,9 +120,15 @@ pub struct TextureLoad<'a> {
     pub frame_format: u32,
 }
 
-/// The calls the texture manager makes on the objects around it. Locks, paths, files, surfaces, screens and
-/// textures are their addresses (`usize`); a texture is one the manager caches or was handed.
-pub trait ManagerHost: Sync {
+/// The calls the texture manager makes on the objects around it. Locks, files, surfaces, screens and textures are
+/// their addresses (`usize`); a texture is one the manager caches or was handed. The search path is the host's
+/// [`ManagerHost::Path`], which the manager holds (a clone is `path->Reference()`, a drop `path->Dereference()`),
+/// and a dump goes to a [`ManagerHost::DumpFile`].
+pub trait ManagerHost: Sync + 'static {
+    /// The texture search path (`FSPath`, reference counted).
+    type Path: Clone;
+    /// The file a dump writes to.
+    type DumpFile: Copy;
     /// `TSScheduler::CreateCriticalSection` (checked: always `kErrorOK`): the lock.
     fn lock_create(&self) -> usize;
     /// `TSScheduler::DestroyCriticalSection(lock)`.
@@ -130,15 +137,10 @@ pub trait ManagerHost: Sync {
     fn lock_enter(&self, lock: usize);
     /// `lock->Leave()`.
     fn lock_leave(&self, lock: usize);
-    /// `path->Reference()`.
-    fn path_reference(&self, path: usize);
-    /// `path->Dereference()`.
-    fn path_release(&self, path: usize);
-    /// `fprintf(*(FSFileSpec*)file, "%s", text)`: the dump's heading or one of its lines (`file` a `FileHandle`'s
-    /// raw value).
-    fn dump_text(&self, file: usize, text: &[u8]);
+    /// `fprintf(*(FSFileSpec*)file, "%s", text)`: the dump's heading or one of its lines.
+    fn dump_text(&self, file: Self::DumpFile, text: &[u8]);
     /// `GEFindTextureFile(path, name, &file)`: the decoded file, or the lookup's status.
-    fn find_file(&self, path: usize, name: &[u8]) -> Result<usize, i32>;
+    fn find_file(&self, path: Option<&Self::Path>, name: &[u8]) -> Result<usize, i32>;
     /// The decoded file freed.
     fn free_file(&self, file: usize);
     /// `new GETexture(manager)`.
@@ -189,8 +191,8 @@ const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
 /// The texture manager.
-pub struct EeGeTextureManager {
-    host: &'static dyn ManagerHost,
+pub struct EeGeTextureManager<H: ManagerHost> {
+    host: &'static H,
     /// The `GETextureManager*` the textures know their manager by.
     owner: usize,
     /// `mTextures`: name -> texture (the cache's reference).
@@ -198,15 +200,16 @@ pub struct EeGeTextureManager {
     /// `mCriticalSection`.
     lock: usize,
     /// `mTexturePath` (referenced).
-    path: usize,
+    path: Option<H::Path>,
     /// `mScreen`.
     screen: usize,
     /// `mMemoryFootprint`: the cached textures' `GetAllocatedSize`s.
     footprint: u32,
 }
 
-/// The name the game's glue knows the manager by.
-pub type TextureManager = EeGeTextureManager;
+/// The name the game's glue knows the manager by: the manager over the game's host.
+#[cfg(not(test))]
+pub type TextureManager = EeGeTextureManager<GameManagerHost>;
 
 /// The game's objects: the lock is ee_base's, a path an `FSPath`, a file ee_openformats' decoded texture, a texture
 /// a `cppobj` shell over its [`EeGeTexture`](crate::ge::texobj_tex::EeGeTexture).
@@ -218,7 +221,8 @@ mod game_host {
     use super::*;
     use crate::ge::cppobj::{self, TextureShell};
     use crate::ge::texobj_tex::EeGeTexture;
-    use ee_base::fs::path_obj::PathHandle;
+    use ee_base::fs::path_obj::SharedPath;
+    use ee_base::fs::FileHandle;
     use ee_base::png::PngTexture;
     use ee_base::ts::ReentrantMutex;
 
@@ -234,17 +238,15 @@ mod game_host {
         shell(texture).get()
     }
 
-    fn path_handle(path: usize) -> Option<PathHandle> {
-        // SAFETY: 0 or the manager's path, which it holds referenced (the trait's contract)
-        unsafe { PathHandle::from_handle(path) }
-    }
-
     fn lock<'a>(lock: usize) -> &'a ReentrantMutex {
         // SAFETY: a lock `lock_create` made and `lock_destroy` has not freed (the trait's contract)
         unsafe { &*(lock as *const ReentrantMutex) }
     }
 
     impl ManagerHost for GameManagerHost {
+        type Path = SharedPath;
+        type DumpFile = FileHandle;
+
         fn lock_create(&self) -> usize {
             Box::into_raw(Box::new(ReentrantMutex::new())) as usize
         }
@@ -259,18 +261,11 @@ mod game_host {
         fn lock_leave(&self, lock: usize) {
             self::lock(lock).leave()
         }
-        fn path_reference(&self, path: usize) {
-            path_handle(path).expect("a path").retain();
+        fn dump_text(&self, file: FileHandle, text: &[u8]) {
+            managers::write_dump(file, text)
         }
-        fn path_release(&self, path: usize) {
-            path_handle(path).expect("a path").release();
-        }
-        fn dump_text(&self, file: usize, text: &[u8]) {
-            managers::write_dump(ee_base::fs::FileHandle::from_raw(file), text)
-        }
-        fn find_file(&self, path: usize, name: &[u8]) -> Result<usize, i32> {
-            let path = path_handle(path).map(PathHandle::path);
-            crate::openformats::find::find_texture_in_path(path, name)
+        fn find_file(&self, path: Option<&SharedPath>, name: &[u8]) -> Result<usize, i32> {
+            crate::openformats::find::find_texture_in_path(path.map(|path| &**path), name)
                 .map(|file| Box::into_raw(Box::new(file)) as usize)
                 .map_err(|error| error.status())
         }
@@ -399,12 +394,10 @@ fn status(code: i32) -> Result<(), i32> {
     }
 }
 
-impl EeGeTextureManager {
+impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made.
-    pub fn new(host: &'static dyn ManagerHost, owner: usize, path: usize) -> Box<Self> {
-        if path != 0 {
-            host.path_reference(path);
-        }
+    pub fn new(host: &'static H, owner: usize, path: Option<&H::Path>) -> Box<Self> {
+        let path = path.cloned();
         let lock = host.lock_create();
         Box::new(Self { host, owner, textures: BTreeMap::new(), lock, path, screen: 0, footprint: 0 })
     }
@@ -419,12 +412,12 @@ impl EeGeTextureManager {
     fn find_cached(&self, name: &[u8], from_pack: bool) -> Result<usize, i32> {
         if from_pack {
             if let Some(packed) = with_pack(|k| k.pack_name(name)) {
-                if let Ok(file) = self.host.find_file(self.path, &buffered(packed, PACK_NAME_CAPACITY)) {
+                if let Ok(file) = self.host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)) {
                     return Ok(file);
                 }
             }
         }
-        self.host.find_file(self.path, text(name))
+        self.host.find_file(self.path.as_ref(), text(name))
     }
 
     /// `SetTexturePackSizes`: a texture just loaded from the pack with `mips` more levels dropped than the caller asked.
@@ -464,8 +457,8 @@ impl EeGeTextureManager {
         status(result)
     }
 
-    /// `DumpAllLoadedMedia(file)` (`file` a `FileHandle`'s raw value).
-    pub fn dump(&self, file: usize) {
+    /// `DumpAllLoadedMedia(file)`.
+    pub fn dump(&self, file: H::DumpFile) {
         let host = self.host;
         host.lock_enter(self.lock);
         host.dump_text(file, TEXTURE_DUMP_HEADER);
@@ -493,9 +486,9 @@ impl EeGeTextureManager {
         self.screen = screen;
     }
 
-    /// The texture path the manager holds referenced (0 for none).
-    pub fn texture_path(&self) -> *mut c_void {
-        self.path as *mut c_void
+    /// The texture path the manager holds referenced.
+    pub fn texture_path(&self) -> Option<&H::Path> {
+        self.path.as_ref()
     }
 
     /// `GetTextureCount`.
@@ -521,12 +514,12 @@ impl EeGeTextureManager {
             let mut from_pack = false;
             if t.use_texture_pack {
                 if let Some(packed) = with_pack(|k| k.enabled_pack_name(&stem)) {
-                    file = host.find_file(self.path, &buffered(packed, PACK_NAME_CAPACITY)).ok();
+                    file = host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)).ok();
                     from_pack = file.is_some();
                 }
             }
             if !from_pack {
-                file = host.find_file(self.path, &stem).ok();
+                file = host.find_file(self.path.as_ref(), &stem).ok();
             }
             if let Some(file) = file {
                 let mut description = EeGeSurfaceDescription::default();
@@ -596,7 +589,7 @@ impl EeGeTextureManager {
             let cached = host.texture_facts(tex);
             if let Ok(file) = self.find_cached(&key, cached.from_pack) {
                 host.texture_surface_description(tex, &mut description);
-                let frame_count = |host: &dyn ManagerHost| host.texture_facts(tex).frame_count as usize;
+                let frame_count = |host: &H| host.texture_facts(tex).frame_count as usize;
                 let count = frame_count(host);
                 if count > 1 {
                     if count > frames.len() {
@@ -718,14 +711,9 @@ impl EeGeTextureManager {
     }
 
     /// `SetTexturePath(path)`: the old path released, the new one referenced.
-    pub fn set_path(&mut self, path: usize) {
-        if self.path != 0 {
-            self.host.path_release(self.path);
-        }
-        self.path = path;
-        if path != 0 {
-            self.host.path_reference(path);
-        }
+    pub fn set_path(&mut self, path: Option<&H::Path>) {
+        drop(self.path.take());
+        self.path = path.cloned();
     }
 
     /// `UpdateMIPFilterMode(mode)`: every texture filtering between MIP levels set to `mode`.
@@ -743,13 +731,11 @@ impl EeGeTextureManager {
     }
 }
 
-impl Drop for EeGeTextureManager {
+impl<H: ManagerHost> Drop for EeGeTextureManager<H> {
     /// `~GETextureManager`: every texture it can release released, the path released, the lock destroyed.
     fn drop(&mut self) {
         let _ = self.remove_all();
-        if self.path != 0 {
-            self.host.path_release(self.path);
-        }
+        drop(self.path.take());
         self.host.lock_destroy(self.lock);
     }
 }

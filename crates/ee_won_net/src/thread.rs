@@ -11,10 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::ThreadId;
 use std::time::Duration;
 
-use ee_base::plat_sys::constants::{
-    PLAT_PRIORITY_ABOVE_NORMAL, PLAT_PRIORITY_BELOW_NORMAL, PLAT_PRIORITY_HIGHEST, PLAT_PRIORITY_LOWEST,
-    PLAT_PRIORITY_NORMAL, PLAT_WAIT_INFINITE,
-};
+use ee_base::ts::ThreadPriority;
 use tokio::sync::Notify;
 
 use crate::asyncop::{OpHandle, OpQueue, PumpPlan, QueueResult, TimerQueue};
@@ -28,13 +25,29 @@ use std::cell::RefCell;
 pub const EE_WON_THREAD_PRIORITY_NORMAL: i32 = 2;
 
 /// The platform priority of a `ThreadPriority` (`SetPriorityHook`'s switch; another value is normal).
-pub fn platform_priority(priority: i32) -> i32 {
+pub fn platform_priority(priority: i32) -> ThreadPriority {
     match priority {
-        0 => PLAT_PRIORITY_HIGHEST,
-        1 => PLAT_PRIORITY_ABOVE_NORMAL,
-        3 => PLAT_PRIORITY_BELOW_NORMAL,
-        4 => PLAT_PRIORITY_LOWEST,
-        _ => PLAT_PRIORITY_NORMAL,
+        0 => ThreadPriority::Highest,
+        1 => ThreadPriority::AboveNormal,
+        3 => ThreadPriority::BelowNormal,
+        4 => ThreadPriority::Lowest,
+        _ => ThreadPriority::Normal,
+    }
+}
+
+/// A WON wait in milliseconds as a timeout: `u32::MAX` (Win32's `INFINITE`) is none, a wait for ever.
+pub fn timeout_of(milliseconds: u32) -> Option<Duration> {
+    (milliseconds != u32::MAX).then(|| Duration::from_millis(u64::from(milliseconds)))
+}
+
+/// Waits for `notify` (true) or until `timeout` passes (false); no timeout waits for ever.
+async fn notified_within(notify: &Notify, timeout: Option<Duration>) -> bool {
+    match timeout {
+        None => {
+            notify.notified().await;
+            true
+        }
+        Some(timeout) => tokio::time::timeout(timeout, notify.notified()).await.is_ok(),
     }
 }
 
@@ -143,15 +156,10 @@ impl EeWonThread {
         self.notify.notify_one();
     }
 
-    /// `mSignalEvent.WaitFor`: true when signalled; runs on real wall-clock time (`tokio::time`).
-    pub fn wait_signal(&self, milliseconds: u32) -> bool {
-        if milliseconds == PLAT_WAIT_INFINITE {
-            runtime::block_on(self.notify.notified());
-            true
-        } else {
-            let dur = Duration::from_millis(u64::from(milliseconds));
-            runtime::block_on(async { tokio::time::timeout(dur, self.notify.notified()).await }).is_ok()
-        }
+    /// `mSignalEvent.WaitFor`: true when signalled, false once `timeout` passed (none: waits for ever); runs on
+    /// real wall-clock time (`tokio::time`).
+    pub fn wait_signal(&self, timeout: Option<Duration>) -> bool {
+        runtime::block_on(notified_within(&self.notify, timeout))
     }
 
     /// `InThisThread`.
@@ -253,13 +261,7 @@ impl EeWonTimerThread {
         let task = Arc::clone(&self.task);
         runtime::spawn(async move {
             loop {
-                let wait_ms = task.wait_time();
-                if wait_ms == PLAT_WAIT_INFINITE {
-                    task.notify.notified().await;
-                } else {
-                    let _ =
-                        tokio::time::timeout(Duration::from_millis(u64::from(wait_ms)), task.notify.notified()).await;
-                }
+                notified_within(&task.notify, timeout_of(task.wait_time())).await;
                 if task.stopped.load(Ordering::SeqCst) {
                     break;
                 }
@@ -487,12 +489,7 @@ impl EeWonOpContainer {
         let mut plan = PumpPlan::new(ops::tick(), wait, max_ops, queued);
         if plan.should_wait(queued) {
             drop(held);
-            if wait == PLAT_WAIT_INFINITE {
-                runtime::block_on(self.notify.notified());
-            } else {
-                let dur = Duration::from_millis(u64::from(wait));
-                let _ = runtime::block_on(async { tokio::time::timeout(dur, self.notify.notified()).await });
-            }
+            runtime::block_on(notified_within(&self.notify, timeout_of(wait)));
             held = self.state.lock();
         }
         while let Some(op) = self.pop() {

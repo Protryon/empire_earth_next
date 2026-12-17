@@ -63,20 +63,14 @@ impl OpenFormatHost for FsPathHost<'_> {
 
 /// A whole file's bytes; None when it cannot be read (it is closed after a successful open).
 fn read_whole(file: &mut FoundFile) -> Option<Vec<u8>> {
-    const OK: i32 = 0;
     const K_FILE_ACCESS_READ: u32 = 1;
-    if file.file_mut().open(K_FILE_ACCESS_READ) != OK {
-        return None;
-    }
-    let mut length: u32 = 0;
-    let mut data = Vec::new();
-    let mut ok = file.file().length(&mut length) == OK;
-    if ok {
-        data.resize(length as usize, 0);
-        ok = length == 0 || file.file_mut().read_bytes(&mut data) == (OK, Some(length));
-    }
-    file.file_mut().close();
-    ok.then_some(data)
+    file.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
+    let data = file.as_file().length().ok().and_then(|length| {
+        let mut data = vec![0; length as usize];
+        (length == 0 || file.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)
+    });
+    let _ = file.as_file_mut().close();
+    data
 }
 
 /// "models\x" -> "models\" (the directory part, with its separator).

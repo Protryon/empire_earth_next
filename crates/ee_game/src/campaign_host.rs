@@ -5,7 +5,7 @@
 use core::ptr::addr_of;
 
 use crate::screens::file_archive;
-use ee_base::fs::{status, FileHandle};
+use ee_base::fs::FileHandle;
 use ee_base::ustring::{startup_path, UString};
 
 use crate::campaign::{path_find_file, EeCampaignCpp as O};
@@ -14,6 +14,7 @@ use crate::gamecpp::globals as g;
 use crate::gamecpp::startup::with_data_path;
 use crate::gamecpp::wstr;
 use crate::screens::fs_direct;
+use ee_base::fs::ResultCode as _;
 
 /// The editor keeps one selection across screen transitions and scenario saves.
 pub(crate) fn editor_campaign() -> usize {
@@ -75,7 +76,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             fs_direct::spec_delete(p);
             0
         }
-        O::SpecRemove => FileHandle::from_raw(p).delete() as i64,
+        O::SpecRemove => FileHandle::from_raw(p).delete().code() as i64,
         O::ArchiveNew => FileHandle::from_raw(p).with(|f| file_archive::create(Some(f.spec()))) as i64,
         O::ArchiveOpen => fs_direct::cem_archive_open(p),
         O::ArchiveClose => {
@@ -109,12 +110,13 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl) as i64
         }
         O::DataPathFindFile(name, out) => {
-            let found = with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(status::NOT_FOUND));
+            let found =
+                with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(ee_base::fs::Error::NotFound.code()));
             *out = found.unwrap_or(0);
-            i64::from(found.err().unwrap_or(status::OK))
+            i64::from(found.err().unwrap_or(0))
         }
         O::DataPathExists(value) => {
-            i64::from(with_data_path(|path| path.has_file_bytes(value.to_bytes())) == Some(status::OK))
+            i64::from(with_data_path(|path| path.has_file_bytes(value.to_bytes())) == Some(true))
         }
         O::ErrorReadingTag => {
             wstr::resource(p, IDS_THERE_WAS_ERROR_READING_TAG);
@@ -163,10 +165,10 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             FileHandle::from_raw(p).with(|f| f.spec_mut().file.assign_bytes(value.to_bytes()));
             0
         }
-        O::SpecCreate => FileHandle::from_raw(p).create() as i64,
-        O::SpecOpenWrite => FileHandle::from_raw(p).open(2) as i64,
-        O::SpecClose => FileHandle::from_raw(p).close() as i64,
-        O::SpecCopy(value) => FileHandle::from_raw(p).with(|f| f.as_file_mut().copy(value, false, false)) as i64,
+        O::SpecCreate => FileHandle::from_raw(p).create().code() as i64,
+        O::SpecOpenWrite => FileHandle::from_raw(p).open(2).code() as i64,
+        O::SpecClose => FileHandle::from_raw(p).close().code() as i64,
+        O::SpecCopy(value) => FileHandle::from_raw(p).with(|f| f.as_file_mut().copy(value, false, false)).code() as i64,
         O::SpecPathText => {
             output.extend_from_slice(&FileHandle::from_raw(p).with(|f| f.spec().full_path_bytes()));
             0

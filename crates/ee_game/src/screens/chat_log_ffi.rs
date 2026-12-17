@@ -34,7 +34,7 @@ pub(crate) fn text(index: u32, which: u32) -> Vec<u8> {
 }
 
 #[cfg(not(test))]
-struct HostFile(usize);
+struct HostFile(ee_base::fs::FileHandle);
 
 // the saved game's file through the screens' shims (EEScreens.cpp: the string and colour are its statics)
 #[cfg(not(test))]

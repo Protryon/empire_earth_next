@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
+use crate::dmusic::seam::{DmError, LoaderId, PerformanceId, SegmentId};
 use crate::mixer::mixer::SourceFn;
 use crate::sound::conductor::result_code;
 use crate::sound::conductor::{ConductorFields, Score, OK};
@@ -348,7 +349,7 @@ fn delete_wave_data(s: usize) {
 }
 fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
     let copy = Sample(s).duplicate().map_or(0, |c| c.0);
-    Sample(copy).store_data(Sample(s).data().unwrap_or(0));
+    Sample(copy).store_data(Sample(s).data());
     let from = label(s);
     let n = new_label(copy);
     t(format!("dup:S{from}>S{n}"));
@@ -412,7 +413,8 @@ fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
     let len = name.len() as u32;
     Sample(s).store_wave(WaveMeta {
         filename: &name,
-        data: (0x1000 + n) as usize,
+        // the fake's wave: its frame count names it in the log
+        data: Some(crate::mixer::SampleData::tone(0x1000 + n as u32, 1, 8000)),
         length_in_bytes: len * 1000,
         bits: 8,
         length_in_samples: len * 500 + if name[1] == b'2' { 0 } else { 17 },
@@ -551,29 +553,28 @@ fn mark(fail: bool) -> &'static str {
         ""
     }
 }
-pub(crate) fn dm_loader_create(out: &mut usize, options: i32) -> i32 {
+pub(crate) fn dm_loader_create(options: i32) -> Result<LoaderId, DmError> {
     let f = w(|w| w.fail_loader);
     t(format!("dmloader{options}{}", mark(f)));
     if f {
-        return 1;
+        return Err(DmError::InvalidArgument);
     }
     let id = next_dm();
-    *out = w(|w| alloc(&mut w.loaders, Loader { id, resolve: None }));
-    0
+    Ok(LoaderId::of_index(w(|w| alloc(&mut w.loaders, Loader { id, resolve: None })) - 1))
 }
-pub(crate) fn dm_loader_release(l: usize) {
-    let id = if l == 0 { 0 } else { w(|w| w.loaders[l - 1].take().unwrap().id) };
+pub(crate) fn dm_loader_release(l: Option<LoaderId>) {
+    let id = l.map_or(0, |l| w(|w| w.loaders[l.index()].take().unwrap().id));
     t(format!("dmloader-{id}"));
 }
-pub(crate) fn dm_loader_add_resolver(l: usize, resolve: Resolve) -> i32 {
+pub(crate) fn dm_loader_add_resolver(l: LoaderId, resolve: Resolve) -> Result<(), DmError> {
     t("resolver".into());
-    w(|w| w.loaders[l - 1].as_mut().unwrap().resolve = Some(resolve));
-    0
+    w(|w| w.loaders[l.index()].as_mut().unwrap().resolve = Some(resolve));
+    Ok(())
 }
-pub(crate) fn dm_loader_get_segment(l: usize, name: &str, out: &mut usize) -> i32 {
-    let mut resolve = w(|w| w.loaders[l - 1].as_mut().unwrap().resolve.take().unwrap());
+pub(crate) fn dm_loader_get_segment(l: LoaderId, name: &str) -> Result<SegmentId, DmError> {
+    let mut resolve = w(|w| w.loaders[l.index()].as_mut().unwrap().resolve.take().unwrap());
     let data = resolve(name);
-    w(|w| w.loaders[l - 1].as_mut().unwrap().resolve = Some(resolve));
+    w(|w| w.loaders[l.index()].as_mut().unwrap().resolve = Some(resolve));
     let len = data.as_ref().map_or(99, |d| d.len());
     let mut text = data.as_ref().map_or_else(|| b"-".to_vec(), |d| d.clone());
     for b in &mut text {
@@ -583,91 +584,101 @@ pub(crate) fn dm_loader_get_segment(l: usize, name: &str, out: &mut usize) -> i3
     }
     t(format!("getseg:{name}={len}:{}", String::from_utf8_lossy(&text)));
     if data.is_none() || text.first() == Some(&b'F') {
-        return 2;
+        return Err(DmError::NotFound);
     }
     let id = next_dm();
-    *out = w(|w| alloc(&mut w.segments, Segment { id, repeats: 0 }));
-    0
+    Ok(SegmentId::of_index(w(|w| alloc(&mut w.segments, Segment { id, repeats: 0 })) - 1))
 }
-pub(crate) fn dm_segment_release(s: usize) {
-    let id = w(|w| w.segments[s - 1].take().unwrap().id);
+pub(crate) fn dm_segment_release(s: SegmentId) {
+    let id = w(|w| w.segments[s.index()].take().unwrap().id);
     t(format!("seg-{id}"));
 }
-pub(crate) fn dm_segment_get_repeats(s: usize) -> u32 {
+pub(crate) fn dm_segment_get_repeats(s: SegmentId) -> u32 {
     let (id, rep) = w(|w| {
-        let seg = w.segments[s - 1].as_ref().unwrap();
+        let seg = w.segments[s.index()].as_ref().unwrap();
         (seg.id, seg.repeats)
     });
     t(format!("getrep{id}"));
     rep
 }
-pub(crate) fn dm_segment_set_repeats(s: usize, r: u32) {
+pub(crate) fn dm_segment_set_repeats(s: SegmentId, r: u32) {
     let id = w(|w| {
-        let seg = w.segments[s - 1].as_mut().unwrap();
+        let seg = w.segments[s.index()].as_mut().unwrap();
         seg.repeats = r;
         seg.id
     });
     t(format!("setrep{id}={r}"));
 }
-pub(crate) fn dm_performance_create(out: &mut usize, rate: u32) -> i32 {
+pub(crate) fn dm_performance_create(rate: u32) -> Result<PerformanceId, DmError> {
     let f = w(|w| w.fail_performance);
     t(format!("dmperf{rate}{}", mark(f)));
     if f {
-        return 1;
+        return Err(DmError::InvalidArgument);
     }
     let id = next_dm();
-    *out = w(|w| alloc(&mut w.perfs, id));
-    0
+    Ok(PerformanceId::of_index(w(|w| alloc(&mut w.perfs, id)) - 1))
 }
-pub(crate) fn dm_performance_release(p: usize) {
-    let id = if p == 0 { 0 } else { w(|w| w.perfs[p - 1].take().unwrap()) };
+pub(crate) fn dm_performance_release(p: Option<PerformanceId>) {
+    let id = p.map_or(0, |p| w(|w| w.perfs[p.index()].take().unwrap()));
     t(format!("dmperf-{id}"));
 }
-fn seg_id(s: usize) -> i32 {
-    if s == 0 {
-        0
+fn seg_id(s: Option<SegmentId>) -> i32 {
+    s.map_or(0, |s| w(|w| w.segments[s.index()].as_ref().unwrap().id))
+}
+fn played(fail: bool) -> Result<(), DmError> {
+    if fail {
+        Err(DmError::FileCorrupt)
     } else {
-        w(|w| w.segments[s - 1].as_ref().unwrap().id)
+        Ok(())
     }
 }
-pub(crate) fn dm_performance_play_segment(_p: usize, s: usize, timing: i32) -> i32 {
+pub(crate) fn dm_performance_play_segment(
+    _p: Option<PerformanceId>,
+    s: Option<SegmentId>,
+    timing: i32,
+) -> Result<(), DmError> {
     let f = w(|w| w.fail_play);
     t(format!("playseg{}/{timing}{}", seg_id(s), mark(f)));
-    if f {
-        3
-    } else {
-        0
-    }
+    played(f)
 }
-pub(crate) fn dm_performance_play_transition(_p: usize, s: usize, e: i32, timing: i32) -> i32 {
+pub(crate) fn dm_performance_play_transition(
+    _p: Option<PerformanceId>,
+    s: Option<SegmentId>,
+    e: i32,
+    timing: i32,
+) -> Result<(), DmError> {
     let f = w(|w| w.fail_play);
     t(format!("trans{}/{e}/{timing}{}", seg_id(s), mark(f)));
-    if f {
-        3
-    } else {
-        0
-    }
+    played(f)
 }
-pub(crate) fn dm_performance_set_volume(_p: usize, v: f32) {
+pub(crate) fn dm_performance_set_volume(_p: Option<PerformanceId>, v: f32) {
     t(format!("dmvol={}", bits(v)));
 }
-pub(crate) fn dm_performance_set_groove_level(_p: usize, level: u8) {
+pub(crate) fn dm_performance_set_groove_level(_p: Option<PerformanceId>, level: u8) {
     t(format!("groove={level}"));
 }
-pub(crate) fn dm_performance_stop(_p: usize, lookahead_ms: u32) {
+pub(crate) fn dm_performance_stop(_p: Option<PerformanceId>, lookahead_ms: u32) {
     t(format!("dmstop{lookahead_ms}"));
 }
-pub(crate) fn dm_performance_set_reverb(_p: usize, enabled: bool, gain: f32, mix: f32, time: f32, hf: f32) {
+pub(crate) fn dm_performance_set_reverb(
+    _p: Option<PerformanceId>,
+    enabled: bool,
+    gain: f32,
+    mix: f32,
+    time: f32,
+    hf: f32,
+) {
     t(format!("reverb{}/{}/{}/{}/{}", enabled as i32, bits(gain), bits(mix), bits(time), bits(hf)));
 }
 /// The built-in general MIDI set (SEGeneralMIDI.c): four bytes here.
 pub(crate) fn general_midi_set() -> &'static [u8] {
     b"RIFF"
 }
-pub(crate) fn dm_performance_render_pcm(_p: usize, buffer: &mut [f32], options: i32) -> i32 {
-    t(format!("render{}/{options}", buffer.len()));
+pub(crate) fn dm_performance_render_pcm(_p: PerformanceId, buffer: &mut [f32]) -> Result<(), DmError> {
+    // the options the conductor always asked for: float stereo (DmRender_FLOAT | DmRender_STEREO)
+    t(format!("render{}/6", buffer.len()));
     buffer.fill(0.5);
-    0
+    Ok(())
 }
 
 // ---- the replay
@@ -716,7 +727,7 @@ fn dump_samples() {
         t(format!(
             "S{l}[{},{:x},{},{},{},{},{},{},{},{},{}]",
             if file.is_empty() { "-" } else { file },
-            s.data().unwrap_or(0),
+            s.data().map_or(0, |d| d.frames),
             bits(s.volume().unwrap_or(0.0)),
             bits(s.pan().unwrap_or(0.0)),
             bits(s.pitch().unwrap_or(0.0)),

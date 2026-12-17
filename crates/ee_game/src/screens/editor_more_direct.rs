@@ -8,6 +8,7 @@ use ee_base::math::types::GeRectangle;
 use crate::screens::mouse_modes::{
     EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts, Placement,
 };
+use ee_base::fs::ResultCode as _;
 
 /// `EESEOut`: stores a handle in `i[0]` (low 32 bits) and `i[1]` (high 32 bits).
 fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
@@ -187,10 +188,10 @@ pub(crate) fn seltx(
         }
         EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {
             let mode = if op == EE_SCREENS_SELTX_FOPEN_W { c"w" } else { c"r" };
-            file.with(|f| f.as_file_mut().fopen(mode)) as i64
+            file.with(|f| f.as_file_mut().fopen(mode)).code() as i64
         }
         EE_SCREENS_SELTX_CLOSE => {
-            file.close();
+            let _ = file.close();
             0
         }
         EE_SCREENS_SELTX_SPEC_FILE => {

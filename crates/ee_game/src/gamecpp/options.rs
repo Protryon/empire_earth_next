@@ -298,12 +298,12 @@ pub fn ee_gamecpp_options_can_buy_civilization(options: *mut c_void) -> bool {
 /// A saved game's file under the options: its primitives (`EESavePrimitive`), the slots' names and the strings.
 struct OptionsFile {
     o: P,
-    file: P,
+    file: ee_base::fs::FileHandle,
 }
 
 impl SaveIo for OptionsFile {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-        ee_sim::units::player_save::SaveCtx(self.file).transfer(field)
+        ee_sim::units::player_save::SaveCtx::of(self.file).transfer(field)
     }
 }
 impl OptionsFile {
@@ -317,12 +317,12 @@ impl OptionsFile {
 }
 impl SaveHost for OptionsFile {
     fn load_text(&mut self, text: Text) -> i32 {
-        let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
-        wstr::load(name, &mut ee_base::fs::FileHandle::from_raw(self.file as usize))
+        let Some(name) = self.text(text) else { return ee_base::fs::Error::Failed.code() };
+        wstr::load(name, &mut { self.file })
     }
     fn save_text(&mut self, text: Text) -> i32 {
-        let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
-        wstr::save(name, &mut ee_base::fs::FileHandle::from_raw(self.file as usize))
+        let Some(name) = self.text(text) else { return ee_base::fs::Error::Failed.code() };
+        wstr::save(name, &mut { self.file })
     }
     fn variant_known(&mut self, index: u32) -> bool {
         !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null()
@@ -338,13 +338,13 @@ pub fn ee_gamecpp_options_load(
     options: *mut c_void,
     major: u32,
     minor: u32,
-    file: *mut c_void,
+    file: ee_base::fs::FileHandle,
 ) -> i32 {
     let o = options as P;
     let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), true);
     let mut f = *fields(o);
     let mut p = slots_in(o);
-    let r = game_options::load(&mut OptionsFile { o, file: file as P }, &mut f, &mut p, major as u32, minor as u32, &l);
+    let r = game_options::load(&mut OptionsFile { o, file }, &mut f, &mut p, major as u32, minor as u32, &l);
     *fields(o) = f;
     for (i, v) in p.iter().enumerate() {
         *super::records::opt_player_mut(gobj::opt_slot(o, i as u32)) = *v;
@@ -353,11 +353,11 @@ pub fn ee_gamecpp_options_load(
 }
 
 /// `Save`: the sixteen slots and the options to a saved game (game_options.rs save) -> the first write error.
-pub fn ee_gamecpp_options_save(options: *mut c_void, file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_options_save(options: *mut c_void, file: ee_base::fs::FileHandle) -> i32 {
     let o = options as P;
     let f = *fields(o);
     let p = slots_in(o);
-    game_options::save(&mut OptionsFile { o, file: file as P }, &f, &p) as i32
+    game_options::save(&mut OptionsFile { o, file }, &f, &p) as i32
 }
 
 #[cfg(test)]
@@ -385,10 +385,10 @@ mod tests {
 
     #[test]
     fn invalid_string_indices_fail_before_reading_options_or_file() {
-        let mut host = OptionsFile { o: 0, file: 0 };
+        let mut host = OptionsFile { o: 0, file: ee_base::fs::FileHandle::NULL };
         for text in [Text::Slot(EE_APP_OPTIONS_SLOTS), Text::Option(STRINGS.len() as u32)] {
-            assert_eq!(host.load_text(text), ee_base::fs::status::FAILED);
-            assert_eq!(host.save_text(text), ee_base::fs::status::FAILED);
+            assert_eq!(host.load_text(text), ee_base::fs::Error::Failed.code());
+            assert_eq!(host.save_text(text), ee_base::fs::Error::Failed.code());
         }
     }
 

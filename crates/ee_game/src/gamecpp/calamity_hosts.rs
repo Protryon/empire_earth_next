@@ -11,10 +11,10 @@ use super::P;
 pub fn ee_gamecpp_calamity_io_class(
     manager: &ee_sim::tech::calamity_record::Calamities,
     calamity: *mut c_void,
-    file: *mut c_void,
+    file: ee_base::fs::FileHandle,
     loading: bool,
 ) -> i32 {
-    let (c, f) = (calamity as P, file as P);
+    let (c, f) = (calamity as P, file);
     let links = crate::gamecpp::records::cal_links(c);
     if !loading {
         // SAFETY: the calamity's live class record
@@ -28,7 +28,12 @@ pub fn ee_gamecpp_calamity_io_class(
 }
 
 /// The place holder's coordinate saved as a long, or read into it.
-pub fn ee_gamecpp_calamity_io_tile(calamity: *mut c_void, file: *mut c_void, loading: bool, y: bool) -> i32 {
+pub fn ee_gamecpp_calamity_io_tile(
+    calamity: *mut c_void,
+    file: ee_base::fs::FileHandle,
+    loading: bool,
+    y: bool,
+) -> i32 {
     let tile = |c: P| {
         let t = &mut crate::gamecpp::records::cal_tail(c).mTilePlaceHolder1;
         if y {
@@ -38,10 +43,10 @@ pub fn ee_gamecpp_calamity_io_tile(calamity: *mut c_void, file: *mut c_void, loa
         }
     };
     if !loading {
-        return Pf(file as P).write_long(*tile(calamity as P) as i32) as i32;
+        return Pf(file).write_long(*tile(calamity as P) as i32) as i32;
     }
     let mut value: i32 = 0;
-    let result = Pf(file as P).read_long(&mut value) as i32;
+    let result = Pf(file).read_long(&mut value) as i32;
     *tile(calamity as P) = value as u32;
     result
 }

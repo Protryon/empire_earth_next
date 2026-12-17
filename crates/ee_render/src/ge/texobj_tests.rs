@@ -96,7 +96,7 @@ struct Replay {
     lines: Vec<Vec<u8>>,
     at: usize,
     world: World,
-    mgr: *mut EeGeTextureManager,
+    mgr: *mut EeGeTextureManager<Mock>,
     last_dump: usize,
 }
 
@@ -331,7 +331,7 @@ impl Replay {
         let t = words(&line);
         let me = self as *mut Replay as usize;
         if t[1] == b"new" {
-            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, id(t[2])));
+            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref()));
             self.expect(b"ret");
             return;
         }
@@ -362,7 +362,7 @@ impl Replay {
             b"remove" => code(m.remove(id(t[2]))),
             b"remove_all" => code(m.remove_all()),
             b"set_path" => {
-                m.set_path(id(t[2]));
+                m.set_path(MockPath::of(t[2]).as_ref());
                 Vec::new()
             }
             b"update_mip" => {
@@ -377,7 +377,7 @@ impl Replay {
             b"footprint" => m.footprint().to_string().into_bytes(),
             b"count" => m.count().to_string().into_bytes(),
             b"screen" => tok(m.screen()),
-            b"path" => tok(m.texture_path() as usize),
+            b"path" => tok(m.texture_path().map_or(0, |path| path.id)),
             b"at" => tok(m.texture_at(unum(t[2]) as usize).unwrap_or(0)),
             b"set_screen" => {
                 m.set_screen(id(t[2]));
@@ -473,6 +473,36 @@ fn states_first(w: &World) -> Option<Vec<u8>> {
 /// The traced fakes of the driver: each call out of the manager is the trace's next line (or a world read).
 struct Mock;
 
+/// A traced path: the trace's token. The manager's clone is `PathReference`, the drop of that clone
+/// `PathDereference`; the replay's own value (`held` false) is neither.
+struct MockPath {
+    id: usize,
+    held: bool,
+}
+
+impl MockPath {
+    /// The trace's path token (`0`: none).
+    fn of(token: &[u8]) -> Option<MockPath> {
+        let id = id(token);
+        (id != 0).then_some(MockPath { id, held: false })
+    }
+}
+
+impl Clone for MockPath {
+    fn clone(&self) -> Self {
+        replay().expect(&cat(&[b"PathReference ", &tok(self.id)]));
+        MockPath { id: self.id, held: true }
+    }
+}
+
+impl Drop for MockPath {
+    fn drop(&mut self) {
+        if self.held {
+            replay().expect(&cat(&[b"PathDereference ", &tok(self.id)]));
+        }
+    }
+}
+
 static MOCK: Mock = Mock;
 
 /// The stage setting's index in the trace (`EeGeTexStage`: alpha 1 .. addressing 7) and its value (the bias's bits).
@@ -503,16 +533,14 @@ impl ManagerHost for Mock {
     fn lock_leave(&self, lock: usize) {
         replay().expect(&cat(&[b"LockLeave ", &tok(lock)]));
     }
-    fn path_reference(&self, path: usize) {
-        replay().expect(&cat(&[b"PathReference ", &tok(path)]));
-    }
-    fn path_release(&self, path: usize) {
-        replay().expect(&cat(&[b"PathDereference ", &tok(path)]));
-    }
+    type Path = MockPath;
+    type DumpFile = usize;
+
     fn dump_text(&self, file: usize, text: &[u8]) {
         replay().world.dumps.entry(file).or_default().extend_from_slice(text);
     }
-    fn find_file(&self, path: usize, name: &[u8]) -> Result<usize, i32> {
+    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, i32> {
+        let path = path.map_or(0, |path| path.id);
         let r = replay().expect_answer(&cat(&[b"TexFindFile ", &tok(path), b" [", name, b"]"]));
         match num(&r[0]) as i32 {
             OK => Ok(id(&r[1])),

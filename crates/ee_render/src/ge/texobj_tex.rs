@@ -204,7 +204,7 @@ mod game_host {
     use crate::dx7::api::SurfaceDescription;
     use crate::dx7::gx::{RawGx, RawHost};
     use crate::ge::cppobj::{self, ScreenShell, SurfaceShell, TextureShell};
-    use crate::ge::texobj::EeGeTextureManager;
+    use crate::ge::texobj::TextureManager;
     use ee_base::png::PngTexture;
 
     // The handles are the live objects a texture holds referenced or was handed by its manager (the trait's
@@ -230,7 +230,7 @@ mod game_host {
         unsafe { &*(f as *const PngTexture) }
     }
 
-    fn manager<'a>(m: usize) -> &'a mut EeGeTextureManager {
+    fn manager<'a>(m: usize) -> &'a mut TextureManager {
         // SAFETY: the texture's live manager (the trait's contract)
         unsafe { cppobj::ManagerShell::from_handle(m) }.and_then(cppobj::Slot::get).expect("a texture manager")
     }

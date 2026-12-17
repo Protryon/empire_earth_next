@@ -7,6 +7,8 @@
 
 use crate::units::player_save::SaveFile;
 use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
+use ee_base::fs::status_code;
+use ee_base::fs::ResultCode as _;
 
 /// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` / `stats` over `file`: the name, then the series and
 /// the end time; the first error.
@@ -18,8 +20,8 @@ pub fn ee_units_statistics_file(
 ) -> i32 {
     let mut handle = file.file();
     let r = if save { s.mName.save(&mut handle) } else { s.mName.load(&mut handle) };
-    if r != 0 {
-        r
+    if r != Ok(()) {
+        r.code()
     } else if save {
         crate::units::player_stats::save(stats, s.mEndTime, &mut file)
     } else {
@@ -102,8 +104,8 @@ pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Se
                     );
                     0
                 }
-                Section::Civilization if save => pl.civilization.save(&mut { f }),
-                Section::Civilization => pl.civilization.load(major, minor, &mut { f }),
+                Section::Civilization if save => status_code(&pl.civilization.save(&mut { f })),
+                Section::Civilization => status_code(&pl.civilization.load(major, minor, &mut { f })),
                 Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut { f }),
                 Section::CivilizationFile => pl.names.mCivilizationFile.load(&mut { f }),
                 Section::Events => crate::units::player_events::ee_units_events_file(

@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
@@ -132,7 +133,7 @@ fn copy_name(name: &mut UString, from: &EeDataName) {
 /// record `lead(index)` and `each(index, bytes)`; a failed read still hands the buffer on, and with `stop_on_error`
 /// the loop ends after that record. Returns the last read status.
 pub(super) fn read_records(
-    file: P,
+    file: FileHandle,
     size: usize,
     begin: &mut dyn FnMut(u32) -> bool,
     lead: &mut dyn FnMut(u32),
@@ -187,7 +188,7 @@ fn before_nul(bytes: &[u8]) -> &[u8] {
 }
 
 /// fprintf(file, "%s", text) on a media dump file (its stream).
-fn print(file: P, text: &[u8]) {
+fn print(file: FileHandle, text: &[u8]) {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     super::fwrite_bytes(file, &text[..end]);
 }
@@ -408,8 +409,7 @@ fn texture_at(t: P, i: i32) -> Option<AnimatedTextureId> {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
-    let file = file as P;
+pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
     super::globals::set!(gDefaultTerrain, -1);
     let base = Cell::new(0 as i32);
     let terrain = Cell::new(0 as P);
@@ -427,7 +427,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             if m.mTextureName.is_allocated() {
-                m.mTextureName.load(&mut ee_base::fs::FileHandle::from_raw(file as usize));
+                let _ = m.mTextureName.load(&mut { file });
             }
         },
         &mut |i, record| {
@@ -471,8 +471,7 @@ pub fn ee_gamecpp_db_terrain_unload() {
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
-pub fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
-    let file = file as P;
+pub fn ee_gamecpp_db_terrain_dump(file: FileHandle) {
     print(file, b"\n\n**********Terrain Table*********\n\n");
     let count = terrains().len() as u32;
     for i in 0..count {
@@ -625,10 +624,10 @@ pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
-pub fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_cliff_load(file: FileHandle) -> i32 {
     let mut found = false;
     read_records(
-        file as P,
+        file,
         ee_data_cliff_terrain_record_size(),
         &mut |count| {
             cliff_terrains().resize(count as usize);
@@ -712,9 +711,9 @@ impl Drop for EeGameButton {
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
-pub fn ee_gamecpp_db_button_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_button_load(file: FileHandle) -> i32 {
     read_records(
-        file as P,
+        file,
         ee_data_button_record_size(),
         &mut |count| {
             buttons().reset(count as usize);
@@ -735,8 +734,7 @@ pub fn ee_gamecpp_db_button_unload() {
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
-pub fn ee_gamecpp_db_button_dump(file: *mut c_void) {
-    let file = file as P;
+pub fn ee_gamecpp_db_button_dump(file: FileHandle) {
     print(file, b"\n\n**********Button Database Table*********\n\n");
     for row in buttons().snapshot() {
         let count = row.count() as i32;
@@ -844,10 +842,10 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
 // ---- the animal types
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
-pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_animal_load(file: FileHandle) -> i32 {
     ee_gamecpp_db_animal_unload();
     read_records(
-        file as P,
+        file,
         ee_data_animal_record_size(),
         &mut |_| true,
         &mut |_| {},
