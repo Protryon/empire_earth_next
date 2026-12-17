@@ -2254,21 +2254,26 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Err(n) => return n,
     };
     let unit_type = class_arg(l, s, 2);
-    let tech = s.read(|world, _| {
-        class_at(world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c)).map(|c| c.technology())
-    });
-    let Some(tech) = tech.filter(|_| is_int(l, 3) && is_int(l, 4)) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if !is_int(l, 3) || !is_int(l, 4) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
     let (x, y) = (int_at(l, 3), int_at(l, 4));
-    if crate::units::player_kind::approved_production(
-        g.world_owner(),
-        g.me_ptr.0,
-        (tech as i32, 0x20, 1),
-        true,
-        3,
-        None,
-    )
-    .is_none()
-    {
+    // The builder tests the base decision, including for a computer.
+    let offer = crate::units::player::PlayerEdit::run(g.world_owner(), g.me_ptr.0, |edit| {
+        let tech =
+            class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?.technology();
+        let approved = crate::units::player_econ::game::approved_production(
+            edit.world,
+            g.me_ptr.0,
+            (tech as i32, 0x20, 1),
+            true,
+            3,
+            None,
+        );
+        Some((tech, approved.is_some()))
+    });
+    let Some((tech, approved)) = offer else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if !approved {
         trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }

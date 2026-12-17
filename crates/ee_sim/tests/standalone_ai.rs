@@ -1418,6 +1418,52 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
 }
 
 #[test]
+fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
+    use ee_sim::units::player_kind::{can_produce, EeUnitsPlayerKindTag};
+    let (store, player, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    let node = store.update(|world| {
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+        let node = tech.prepare_node(epoch);
+        let data = tech.node_data_mut(node).unwrap();
+        data.fields.mID = 120;
+        data.fields.mCosts[3] = 10;
+        data.classes.classes.push(1);
+        tech.fields_mut(node).mIsAvailable = true;
+        tech.index_database_node(epoch, 0, node);
+        tech.finish_database(tree, 1);
+        let buyer = world.player_mut(slot).unwrap();
+        buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        buyer.objects.mTechnologies = Some(tree);
+        buyer.saved.mResourceCaps[3] = 9;
+        buyer.computer_mut().unwrap().fields.mIsCheating = false;
+        node
+    });
+    let allowed = |id, check| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None);
+    // Computer players accept epochs even when the tree lacks the entry.
+    assert!(allowed(14, true));
+    assert!(!allowed(15, false));
+    assert!(allowed(120, false));
+    assert!(!allowed(120, true));
+    store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[3] = 10);
+    assert!(allowed(120, true));
+    store.update(|world| world.tech_mut().node_data_mut(node).unwrap().fields.mKind = 5);
+    assert!(!allowed(120, true));
+    store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
+    assert!(allowed(120, true));
+    assert!(!allowed(14, true));
+    store.update(|world| {
+        let buyer = world.player_mut(slot).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[3], 10);
+        buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    });
+    retire(&store, player);
+}
+
+#[test]
 fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     use ee_data::tables::{upgrade_default, EeDataGameVariantFields, SimulationData};
     use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;

@@ -512,11 +512,15 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_field(-2, c"producers");
         set_bool(l, c"plain_producer", plain);
         push_cost(l, &g, Some(node), if class >= 0 { class } else { TYPE_CITIZEN }, 5);
-        let produce = |afford| {
-            crate::cp::player_game::can_produce_in(g.world_owner(), me_ptr.0, (did, first, 1), afford, 3, None)
-        };
-        set_bool(l, c"producible", produce(false));
-        set_bool(l, c"affordable", produce(true));
+        // Keep both decisions in order, including any cap initialized by
+        // the first. Return plain booleans before writing the Lua table.
+        let [producible, affordable] = crate::units::player::PlayerEdit::run(g.world_owner(), me_ptr.0, |edit| {
+            [false, true].map(|afford| {
+                crate::cp::player_game::can_produce_in(edit.world, me_ptr.0, (did, first, 1), afford, 3, None)
+            })
+        });
+        set_bool(l, c"producible", producible);
+        set_bool(l, c"affordable", affordable);
         set_bool(l, c"citizen_upgrade", citizen_upgrade);
         n += 1;
         l.raw_seti(-2, n);
