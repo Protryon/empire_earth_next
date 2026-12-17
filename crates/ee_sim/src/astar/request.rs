@@ -482,8 +482,8 @@ mod tests {
         let mut first = crate::World::new();
         register(&mut first, 7, Attach::Group { group: 3, key: 17 });
         let second = crate::World::new();
-        assert!(second.shared.fixups.is_empty());
-        assert!(!first.shared.fixups.is_empty());
+        assert!(second.fixups.is_empty());
+        assert!(!first.fixups.is_empty());
         assert!(second.path_waits.awaited.is_empty());
         assert!(first.path_waits.awaited.contains_key(&7));
     }
