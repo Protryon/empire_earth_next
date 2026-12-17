@@ -139,6 +139,25 @@ fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
 }
 
 #[test]
+fn replacement_walk_rechecks_the_live_slot_and_sees_appended_queues() {
+    let mut unit = crate::world::Unit::new(true);
+    let pairs = [(1, 2), (3, 4)];
+    super::super::goals::grow_unit_goal_queues(&mut unit, 2);
+    unit.owned_goal_queue_mut(1).unwrap().goals.extend([11, 12]);
+    let mut walk = ReplacementWalk::default();
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((11, pairs[0])));
+    unit.owned_goal_queue_mut(1).unwrap().goals[0] = 99;
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((12, pairs[0])));
+    super::super::goals::grow_unit_goal_queues(&mut unit, 3);
+    unit.owned_goal_queue_mut(2).unwrap().goals.push(0);
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((12, pairs[1])));
+    assert_eq!(walk.next(Some(&unit), &pairs), Some((0, pairs[0])));
+    // A null entry remains distinct from the end of the queue.
+    unit.owned_goal_queue_mut(2).unwrap().goals.clear();
+    assert_eq!(walk.next(Some(&unit), &pairs), None);
+}
+
+#[test]
 fn replace_units_renames_the_build_targets_once_using_the_first_match() {
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1, 0])
