@@ -116,7 +116,7 @@ pub struct EffectCreated {
 pub const EFFECT_NOT_MADE: i32 = 10;
 
 impl EffectRequest<'_> {
-    fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
+    pub(crate) fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
         use super::effect_store::{plan, EffectEntry};
         use super::graphic_effects::GraphicKind;
         let (entry, from, to) = match self.place {
