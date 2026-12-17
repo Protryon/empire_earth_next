@@ -29,7 +29,7 @@ impl<'a, 'view> Transition<'a, 'view> {
             // belongs to the manager selected by the calling round.
             let idle = super::entry::current_manager_in(self.world)
                 .and_then(|id| self.world.scenario().manager(id))
-                .is_some_and(|m| m.fields.mShowingDialog.is_none() && m.messages.items.is_empty());
+                .is_some_and(dialogue_idle);
             if !idle {
                 super::manager_compose::set_timed_has_run(self.manager(), effect, false);
                 return None;
@@ -49,6 +49,26 @@ impl<'a, 'view> Transition<'a, 'view> {
             }
         }
         self.manager().fields.mCinematicStartTime = 0.;
+    }
+}
+
+fn dialogue_idle(manager: &ScenarioManager) -> bool {
+    manager.fields.mShowingDialog.is_none() && manager.messages.items.is_empty()
+}
+
+/// A queued message blocks the same way as a visible one. Rearm the
+/// effect in its own manager, leaving this round's scan cursor alone.
+pub(super) fn end_offline_after_dialogue(
+    world: &mut crate::World,
+    manager: ScenarioManagerId,
+    effect: ScenarioElementId,
+    cinematic: bool,
+) {
+    let current = world.scenario_mut().manager_mut(manager).expect("checked manager");
+    if !dialogue_idle(current) {
+        super::manager_compose::set_timed_has_run(current, Some(effect), false);
+    } else if cinematic {
+        end_offline(world, manager);
     }
 }
 

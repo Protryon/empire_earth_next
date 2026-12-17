@@ -20,6 +20,12 @@ use crate::scenario::host::Host;
 /// The tags in the original's order.
 const MARKERS: [&[u8]; 3] = [b"/#OA", b"/#PA", b"/#OC"];
 
+#[cfg(not(test))]
+pub(super) fn may_expand(text: &[u8]) -> bool {
+    let len = utf8::char_len(text);
+    MARKERS.iter().any(|marker| find(text, len, marker) < len.wrapping_sub(4))
+}
+
 /// `UWideString::Find(inString, 0)`: the first character position where `m` occurs, `len` (the text's characters)
 /// when it does not.
 fn find(s: &[u8], len: usize, m: &[u8]) -> usize {
