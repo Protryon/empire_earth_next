@@ -119,6 +119,14 @@ impl NativeSetup {
         Ok(self)
     }
 
+    pub fn teams(&self) -> &[Vec<u32>] {
+        crate::app::teams_ffi::all_in(&self.world)
+    }
+
+    pub fn population_rules(&self) -> crate::units::player_econ::PopulationRules {
+        self.world.population_rules.expect("staged native match rules")
+    }
+
     /// Staging without terrain defers these counts until a map is available.
     pub fn pending_event_sight(&self) -> &[(PlayerId, [i32; 2])] {
         &self.pending_event_sight
@@ -195,6 +203,7 @@ impl NativePlayers {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
             }
         }
+        super::native_limits::install(&mut world, &seats, &start.teams, start.population_limit, start.wonders_to_win)?;
         crate::units::player_diplomacy::restore_shared_sight(&mut world, &seats);
         Ok(NativeSetup {
             world,

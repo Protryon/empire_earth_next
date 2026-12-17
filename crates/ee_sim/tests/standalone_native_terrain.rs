@@ -282,6 +282,23 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             setup.transport_counters()[7],
             u32::from_le_bytes(physics.as_ref().unwrap().last_chunk().copied().unwrap())
         );
+        let active = setup
+            .pending()
+            .players
+            .iter()
+            .skip(1)
+            .filter(|(state, _)| !state.staged.observer || state.saved.mGameResult != 0)
+            .count() as u32;
+        let rules = setup.population_rules();
+        assert_eq!(rules.player_limit, header.population_limit.checked_div(active).unwrap_or_default() as i32);
+        assert_eq!(rules.wonders_to_win, header.wonders_to_win);
+        assert_eq!(rules.lobby_difficulty, directory.options.mDifficulty);
+        assert_eq!(rules.deathmatch, directory.options.mResources == 4 && !directory.options.mIsScenarioGame);
+        if !header.teams.is_empty()
+            && header.teams.iter().flatten().all(|&slot| (slot as usize) < setup.pending().seats.count)
+        {
+            assert_eq!(setup.teams(), header.teams);
+        }
         eprintln!("Restored {} native tile images", setup.staged_image_count());
         for (state, controller) in &setup.pending().players {
             let input = &state.staged.player;
@@ -876,6 +893,7 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
     assert_eq!(input, &[0xaa, 0x11, 0x22]);
     assert_eq!((header.area_ids.town, header.area_ids.herd), (19, 8));
     assert_eq!(header.teams, [vec![1, 3], vec![2]]);
+    assert_eq!(header.wonders_to_win, 3);
     assert_eq!((header.time_of_day, header.population_limit, header.speed), (0.625, 1200, 2.5));
     assert_eq!(header.units, Pending::UnitOrder(vec![7, 5], [vec![5], vec![7], vec![]]));
     assert_eq!(header.forests, [(300, vec![(5, 4), (8, 1)])]);
