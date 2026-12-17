@@ -135,3 +135,6 @@ pub use roster::{ComputerSeat, Roster, Seat};
 #[path = "offline_ai_checkpoint.rs"]
 mod ai_checkpoint;
 pub use ai_checkpoint::AiCheckpoint;
+#[path = "offline_units.rs"]
+mod ordinary;
+pub use ordinary::UnitArchive;
