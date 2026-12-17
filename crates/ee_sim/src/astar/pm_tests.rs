@@ -1020,6 +1020,29 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
 }
 
 #[test]
+fn order_edits_survive_absent_and_busy_queues() {
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let goal = owner.update(|w| w.goals_mut().alloc(0, false, 0));
+    let issue = || {
+        issue_order(owner, |w| {
+            crate::units::goal_obj::goal_add_path_attempts_in(w, goal.to_raw(), 1);
+            PathCall::PathGoal { unit: 0 }
+        })
+    };
+    issue();
+    owner.update(|w| {
+        assert_eq!(w.goals().get(goal).unwrap().path_attempts, 1);
+        install(w, unexpected_tile);
+    });
+    let queues = prepare_path(owner, None, |_, _, _| ()).unwrap();
+    issue();
+    assert!(prepare_path(owner, None, |_, _, _| ()).unwrap().queues.is_none());
+    drop(queues);
+    issue();
+    assert_eq!(owner.inspect(|w| w.goals().get(goal).unwrap().path_attempts), 3);
+}
+
+#[test]
 fn bounded_searches_use_the_manager_session_recording() {
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
@@ -1032,7 +1055,7 @@ fn bounded_searches_use_the_manager_session_recording() {
         owner,
         None,
         |world| world.shared.recording.clone(),
-        |_, _, _| panic!("busy queues have no opening snapshot"),
+        |_, _, _, _| panic!("busy queues have no opening snapshot"),
     );
     assert!(Arc::ptr_eq(&sample, &host.recording));
     let busy = busy.unwrap();

@@ -333,21 +333,18 @@ impl MoveHost for ClsGame<'_> {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::GraphPlanner;
         use crate::units::step::UnitStep;
-        let owner = self.owner;
-        let (from, modifier, mv::PathOptions { revs, graph, arg8 }) = UnitStep::for_owner(owner, unit, |mut step| {
-            let (origin, options) = step.begin_path_request(goal, location);
-            match origin {
-                mv::PathOrigin::Ready(tile) => (tile, None, options),
+        crate::astar::pm::issue_order(self.owner, |world| {
+            let mut step = UnitStep::for_tick(world, unit);
+            let (origin, mv::PathOptions { revs, graph, arg8 }) = step.begin_path_request(goal, location);
+            let (from, modifier) = match origin {
+                mv::PathOrigin::Ready(tile) => (tile, None),
                 mv::PathOrigin::CheckAvoidance(player) => {
                     let player = step.world.player_by_handle(player).expect("live computer player");
                     let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
                         .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
-                    (step.finish_path_request(goal), modifier, options)
+                    (step.finish_path_request(goal), modifier)
                 }
-            }
-        });
-        crate::astar::pm::call(
-            self.owner,
+            };
             crate::astar::pm::PathCall::RequestUnitPath {
                 unit,
                 from,
@@ -357,8 +354,8 @@ impl MoveHost for ClsGame<'_> {
                 graph,
                 modifier,
                 arg8,
-            },
-        );
+            }
+        });
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64) {
         use goal_obj::GoalMutation;
