@@ -1,0 +1,94 @@
+//! Advance a standalone session after its ordered input batch. Load repairs
+//! must run before that batch. No file, network or presentation callbacks run
+//! here. Drain queued outputs separately, even when a replay is rejected.
+use super::{CivTimer, Divergence, StormUpdate, TickDriver, Weather, WeatherManager};
+use crate::{
+    ai::{llm::ReplyReplay, manifest::Entry},
+    ids::PlayerId,
+    scenario::round::{OfflineRound, RoundError},
+    tech::civ_file::Civilization,
+    world::game_hooks::WorldStore,
+};
+use std::{collections::BTreeMap, sync::Arc};
+
+pub struct Scripts<'a> {
+    pub catalog: &'a [Entry],
+    pub civilizations: &'a BTreeMap<Vec<u8>, Civilization>,
+    pub replies: &'a mut ReplyReplay,
+}
+
+#[derive(Default)]
+pub struct Inputs<'a> {
+    pub authority: bool,
+    pub local: Option<PlayerId>,
+    pub scenario_game: bool,
+    pub processed: i32,
+    pub time_of_day: f32,
+    pub yaw: f32,
+    pub weather: Option<WeatherManager>,
+    pub scripts: Option<Scripts<'a>>,
+    pub round: Option<&'a mut OfflineRound>,
+}
+
+pub struct Outcome {
+    pub civilization: CivTimer,
+    pub resources_due: bool,
+    pub weather: Weather,
+    pub time_of_day: f32,
+    pub storms: Option<StormUpdate>,
+    pub area_due: bool,
+    pub shift_due: bool,
+    pub result: Option<i64>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Capture(Divergence),
+    MissingScripts,
+    Ai(&'static str),
+    Scenario(RoundError),
+}
+
+/// The session clock admits at most one tick. The caller carries daylight,
+/// yaw and any changed storm schedule into the next tick. An error stops the
+/// replay at the failing phase. Earlier edits remain committed, so recover
+/// from a checkpoint instead of retrying the input on this session.
+pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
+    // Profiling is disabled during deterministic replay.
+    let Some(tick) = TickDriver::begin(store.as_ref(), 0) else { return Ok(None) };
+    let (resources, civilization) = store.inspect(|world| {
+        tick.civilization(super::CivilizationInputs {
+            server: input.authority,
+            local: input.local.and_then(|id| world.player(id)),
+            scenario_game: input.scenario_game,
+            scenario_editor: false,
+        })
+    });
+    let step = resources.after_civilization();
+    let resources_due = step.resources_due;
+    let (step, weather) = step.weather(input.time_of_day, input.yaw, input.weather);
+    let (paths, storms) = step.advance_storms();
+    let area = paths.after_weather();
+    let area_due = area.area_due;
+    let players = area.after_area();
+    let shift_due = players.shift_due;
+    let (units, capture) = players.update_units(None);
+    capture.map_err(Error::Capture)?;
+    let log = units.after_effects().after_calamities();
+    let (completion, ai) = log.after_log(false, &input.processed);
+    if let Some(ai) = ai {
+        let scripts = input.scripts.ok_or(Error::MissingScripts)?;
+        ai.replay(store, scripts.catalog, scripts.civilizations, scripts.replies).map_err(Error::Ai)?;
+    }
+    let mut time_of_day = weather.daylight.unwrap_or(input.time_of_day);
+    let result = if let Some(round) = input.round {
+        round.time_of_day = time_of_day;
+        let result = round.run(store.as_ref()).map_err(Error::Scenario)?;
+        time_of_day = round.time_of_day;
+        Some(result)
+    } else {
+        None
+    };
+    completion.finish(0);
+    Ok(Some(Outcome { civilization, resources_due, weather, time_of_day, storms, area_due, shift_due, result }))
+}

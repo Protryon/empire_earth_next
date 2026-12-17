@@ -278,9 +278,11 @@ fn config(enabled: bool) -> ClientConfig {
 
 fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
-    let (end, ai) = turn(store, tick * 1000);
-    ai.replay(store, &catalog, &Default::default(), replies).unwrap();
-    end.finish(tick * 1000 + 1);
+    use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    let scripts = Scripts { catalog: &catalog, civilizations: &Default::default(), replies };
+    let input = TickInputs { scripts: Some(scripts), ..Default::default() };
+    assert!(advance(store, input).unwrap().is_some());
     assert_eq!(store.inspect(World::tick_count), u64::from(tick));
     store
         .update(World::take_outputs)
