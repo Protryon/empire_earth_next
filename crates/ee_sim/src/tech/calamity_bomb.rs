@@ -14,11 +14,10 @@ use crate::world::game_hooks::GameWorld;
 
 const LOGIC_BOMB: i32 = 0x1c;
 
-pub(super) fn protected(owner: &dyn GameWorld, target: u64) -> bool {
-    rec::with_world_unit_in(owner, UnitKey::ComplexOf(target), |_, _, unit| {
-        unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c)
-    })
-    .unwrap_or(false)
+pub(super) fn protected(world: &crate::World, target: u64) -> bool {
+    UnitKey::ComplexOf(target)
+        .resolve(world)
+        .is_some_and(|(_, unit)| unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c))
 }
 
 pub(super) fn dead(owner: &dyn GameWorld, target: u64) -> bool {
@@ -130,15 +129,15 @@ mod tests {
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         assert!(!dead(owner, target));
         disable(owner, target);
-        assert!(protected(owner, target));
+        assert!(owner.inspect(|world| protected(world, target)));
         let fractions = owner.inspect(|w| pieces.map(|id| w.units().get(id).unwrap().complex.mOpenFraction));
         assert_eq!(fractions, [1., 0., 0., 1., 1.]);
         owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.mHitPoints = 0);
         assert!(dead(owner, target));
         restore(owner, target);
-        assert!(!protected(owner, target));
+        assert!(!owner.inspect(|world| protected(world, target)));
         disable(owner, target);
-        assert!(!protected(owner, target));
+        assert!(!owner.inspect(|world| protected(world, target)));
     }
 
     #[test]
@@ -154,10 +153,10 @@ mod tests {
                 u.complex.mIsDisabled = disabled;
                 u.complex.mDisabledReason = reason;
             });
-            assert_eq!(protected(owner, target), expected);
+            assert_eq!(owner.inspect(|world| protected(world, target)), expected);
         }
         owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = None);
-        assert!(!protected(owner, target));
+        assert!(!owner.inspect(|world| protected(world, target)));
         assert!(!dead(owner, target));
     }
 }

@@ -380,12 +380,11 @@ impl CastAdmission {
                 }
             }
             kind::LOGIC_BOMB => {
-                if super::calamity_bomb::protected(owner, links.mTargetUnit as u64) {
-                    false
-                } else {
-                    let at = super::calamity_bomb_fx::launch(owner, links, class);
+                if let Some(at) = super::calamity_bomb_fx::launch(owner, links, class) {
                     OrderMedia::StartAt { handle, at }.emit(owner);
                     true
+                } else {
+                    false
                 }
             }
             kind::MORALE => {
@@ -762,31 +761,44 @@ impl<'a> CastBinding<'a> {
     }
 
     fn acquire(self, owner: &dyn GameWorld) -> Option<(Arc<Calamities>, PreparedCast<'a>)> {
-        use std::ops::ControlFlow;
-        let (shared, next) = owner.update(|world| {
-            let media = self.begin(world)?;
-            let next = match media.player {
-                Some(player) if media.class.assets().next().is_some() => ControlFlow::Continue((media, player)),
-                _ => ControlFlow::Break(media.bind_target(world)),
-            };
-            Some((world.shared.clone(), next))
-        })?;
-        let prepared = match next {
-            ControlFlow::Break(ready) => ready,
-            ControlFlow::Continue((media, player)) => {
-                let phase = match media.target {
-                    TargetBinding::New(..) => AssetPhase::Cast,
-                    TargetBinding::Saved => AssetPhase::Restore,
+        use std::ops::ControlFlow::{Break, Continue};
+
+        enum Bind<'a> {
+            Caster(CastBinding<'a>),
+            Target(CastMedia<'a>),
+        }
+        let mut phase = Bind::Caster(self);
+        loop {
+            let (shared, assets, next) = owner.update(|world| {
+                let media = match phase {
+                    Bind::Caster(binding) => binding.begin(world)?,
+                    Bind::Target(media) => return Some((world.shared.clone(), None, Break(media.bind_target(world)))),
                 };
-                media.class.change_assets(owner, &shared, player, phase);
-                if phase == AssetPhase::Restore && !media.head.fields.mHasTargetUnit {
-                    PreparedCast { class: media.class, head: media.head, create_helper: false, missing_link: false }
-                } else {
-                    owner.update(|world| media.bind_target(world))
-                }
+                let assets = media.player.filter(|_| media.class.assets().next().is_some()).map(|player| {
+                    let phase = match media.target {
+                        TargetBinding::New(..) => AssetPhase::Cast,
+                        TargetBinding::Saved => AssetPhase::Restore,
+                    };
+                    (media.class, player, phase)
+                });
+                // Only a live target can change during media delivery. Location
+                // and global casts already have their complete reset inputs.
+                let live_target = match media.target {
+                    TargetBinding::New(_, destination) => matches!(destination, Destination::Unit(_)),
+                    TargetBinding::Saved => media.head.fields.mHasTargetUnit,
+                };
+                let next =
+                    if assets.is_some() && live_target { Continue(media) } else { Break(media.bind_target(world)) };
+                Some((world.shared.clone(), assets, next))
+            })?;
+            if let Some((class, player, action)) = assets {
+                class.change_assets(owner, &shared, player, action);
             }
-        };
-        Some((shared.environment.calamities.clone(), prepared))
+            match next {
+                Break(ready) => return Some((shared.environment.calamities.clone(), ready)),
+                Continue(media) => phase = Bind::Target(media),
+            }
+        }
     }
 }
 
