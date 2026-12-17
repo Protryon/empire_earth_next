@@ -470,7 +470,7 @@ impl Calamities {
     fn activate(&self, handle: usize, class: &ClassSnapshot) -> u32 {
         let mut active = self.active.write().unwrap();
         let slot = active.len();
-        active.push((handle, class.kind));
+        active.push(ActiveRecord::legacy(handle, class.kind));
         slot as u32
     }
 }
@@ -482,7 +482,101 @@ pub struct Calamities {
     pub recording: Arc<crate::app::capture::Recording>,
     pub(super) cast_depth: std::sync::atomic::AtomicUsize,
     classes: RwLock<Option<Arc<Classes>>>,
-    active: RwLock<Vec<(usize, i32)>>,
+    active: RwLock<Vec<ActiveRecord>>,
+}
+
+/// Both kinds of casts keep one save order. For simulation orders the
+/// allocation stays here for its entire lifetime, including during final
+/// unit release. Legacy records are still destroyed by the game.
+#[derive(Debug)]
+struct ActiveRecord {
+    handle: usize,
+    kind: i32,
+    owned: Option<Box<CalamityHead>>,
+}
+
+impl ActiveRecord {
+    fn legacy(handle: usize, kind: i32) -> Self {
+        Self { handle, kind, owned: None }
+    }
+}
+
+impl Calamities {
+    pub fn owns_order(kind: i32) -> bool {
+        use super::calamity_update::kind;
+        matches!(kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION)
+    }
+
+    /// The compatibility save and capture readers need a stable address.
+    /// They never own this record, including when restoring a saved order.
+    pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
+        assert!(Self::owns_order(class.kind));
+        assert_eq!(head.links.mClass as u64, class.handle);
+        debug_assert!(class.assets().next().is_none());
+        let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
+        let mut active = self.active.write().unwrap();
+        let slot = active.len() as u32;
+        active.push(ActiveRecord { handle, kind: class.kind, owned: Some(head) });
+        (handle, slot)
+    }
+
+    fn order(&self, slot: usize) -> Option<(usize, i32, EeCalamityFields, EeCalamityLinks)> {
+        let list = self.active.read().unwrap();
+        let record = list.get(slot)?;
+        let head = record.owned.as_ref()?;
+        Some((record.handle, record.kind, head.fields, head.links))
+    }
+
+    /// Teardown first stops the entire list, then releases each cast in
+    /// insertion order. No gameplay runs for an order's Stop.
+    #[cfg(not(test))]
+    pub fn stop_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
+        let Some((handle, ..)) = self.order(slot) else { return false };
+        if self.recording.active() {
+            OrderObservation::Stopped { handle }.emit(owner);
+        }
+        true
+    }
+
+    /// Neither the world nor the active-list lock may span a final release.
+    /// The previous link remains observable until the unit action returns.
+    #[cfg(not(test))]
+    pub fn release_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
+        let mut destruction = Destruction::default();
+        loop {
+            let step = {
+                let mut active = self.active.write().unwrap();
+                let Some(head) = active.get_mut(slot).and_then(|entry| entry.owned.as_deref_mut()) else {
+                    return false;
+                };
+                destruction.advance(&head.fields, &mut head.links)
+            };
+            match step {
+                Some(Release::Unit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
+                // Order classes own neither class assets nor sound nodes.
+                Some(Release::Media { .. } | Release::StopSounds | Release::ReleaseSounds) => {}
+                None => return true,
+            }
+        }
+    }
+
+    /// Standalone sessions must also release orders that never reached an update.
+    #[cfg(not(test))]
+    pub fn destroy_orders(&self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let count = self.active_count();
+        for slot in 0..count {
+            self.stop_order(owner, slot);
+        }
+        for slot in 0..count {
+            self.release_order(owner, slot);
+        }
+        let mut active = self.active.write().unwrap();
+        for slot in (0..count).rev() {
+            if active[slot].owned.is_some() {
+                active.remove(slot);
+            }
+        }
+    }
 }
 
 /// Walk the live list in insertion order. A class update can add another
@@ -509,8 +603,61 @@ impl CalamityTick {
         Self { db: db.clone(), slot: 0, elapsed }
     }
 
-    pub fn current(&mut self) -> Option<ActiveCast<'_>> {
-        let (handle, kind) = self.db.active.read().unwrap().get(self.slot).copied()?;
+    /// Run simulation orders until the next legacy callback, or the end
+    /// of the live list. An order appended during execution runs this tick.
+    #[cfg(not(test))]
+    pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<ActiveCast<'_>> {
+        use super::calamity_orders::{Observation, OrderPhase};
+        use super::calamity_update::kind;
+        while let Some((handle, kind, fields, links)) = self.db.order(self.slot) {
+            let slot = self.slot;
+            let elapsed = self.elapsed;
+            let capture = self.db.recording.active();
+            let before = fields.mTimeAlive;
+            if capture {
+                OrderObservation::Updating { handle, elapsed }.emit(owner);
+            }
+            let result = if kind == kind::CONSCRIPTION {
+                // The spell was paid and applied during Start.
+                7
+            } else {
+                let phase = OrderPhase::select(kind, cc::Phase::Update { elapsed }).expect("special order");
+                let at = links.mTargetLocation;
+                let units = [links.mCasterUnit as u64, links.mTargetUnit as u64];
+                let prepared = owner.inspect(|world| phase.prepare(world, units, [at.x, at.y, at.z]));
+                if capture {
+                    match prepared.observation() {
+                        Some(Observation::SpecialAttack(id)) => OrderObservation::SpecialAttack(id).emit(owner),
+                        Some(Observation::SpecialLocation) => OrderObservation::SpecialLocation.emit(owner),
+                        None => {}
+                    }
+                }
+                prepared.execute(owner)
+            };
+            if capture {
+                OrderObservation::Updated { handle, result }.emit(owner);
+            }
+            let lifetime = if capture {
+                self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class").lifetime
+            } else {
+                0.
+            };
+            let active = self.current().expect("active order");
+            assert_eq!(active.handle, handle);
+            let retire = active.updated(before, &fields, lifetime, result).expect("order expires on first update");
+            if capture {
+                OrderObservation::Aged { handle, slot: slot as u32, before }.emit(owner);
+            }
+            let db = &retire.tick.db;
+            assert!(db.stop_order(owner, slot));
+            assert!(db.release_order(owner, slot));
+            retire.finish();
+        }
+        self.current()
+    }
+
+    pub(crate) fn current(&mut self) -> Option<ActiveCast<'_>> {
+        let (handle, kind) = self.db.active.read().unwrap().get(self.slot).map(|r| (r.handle, r.kind))?;
         Some(ActiveCast { tick: self, kind, handle })
     }
 }
@@ -602,7 +749,7 @@ impl Calamities {
 
     /// The most recently added live instance, in the same order used for saves.
     pub fn last_active(&self, class_enum: i32) -> Option<usize> {
-        self.active.read().unwrap().iter().rev().find_map(|&(handle, kind)| (kind == class_enum).then_some(handle))
+        self.active.read().unwrap().iter().rev().find_map(|entry| (entry.kind == class_enum).then_some(entry.handle))
     }
 
     pub fn active_count(&self) -> usize {
@@ -610,19 +757,19 @@ impl Calamities {
     }
 
     pub fn active_handle(&self, index: usize) -> Option<usize> {
-        self.active.read().unwrap().get(index).map(|&(handle, _)| handle)
+        self.active.read().unwrap().get(index).map(|entry| entry.handle)
     }
 
     pub fn active_handles(&self) -> Vec<usize> {
-        self.active.read().unwrap().iter().map(|&(handle, _)| handle).collect()
+        self.active.read().unwrap().iter().map(|entry| entry.handle).collect()
     }
 
     pub fn is_active(&self, class_enum: i32) -> bool {
-        self.active.read().unwrap().iter().any(|&(_, k)| class_enum == k)
+        self.active.read().unwrap().iter().any(|entry| class_enum == entry.kind)
     }
 
     pub fn add_active(&self, handle: usize, class_enum: i32) {
-        self.active.write().unwrap().push((handle, class_enum));
+        self.active.write().unwrap().push(ActiveRecord::legacy(handle, class_enum));
     }
 
     pub fn remove_active(&self, index: usize) {

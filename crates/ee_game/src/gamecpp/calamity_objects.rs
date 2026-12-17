@@ -294,17 +294,24 @@ pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::w
     let index = &env.calamities;
     let n = index.active_count();
     for i in 0..n {
+        if index.stop_order(owner, i) {
+            continue;
+        }
         let c = index.active_handle(i).expect("active calamity");
         cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
         // CALT (TEST ONLY): Stop
     }
     // DeleteVectorContents: each deleted, the list emptied (its storage freed: a std::vector's clear kept it)
     let list = index.active_handles();
-    for &c in &list {
-        calamity_delete(owner, c);
+    for (slot, &c) in list.iter().enumerate() {
+        if !index.release_order(owner, slot) {
+            calamity_delete(owner, c);
+        }
     }
     index.clear_active();
-    crate::gamecpp::gameops_direct::verify(0, &[(list.len() == n) as i64, 77], &[]);
+    if list.len() != n {
+        crate::gamecpp::gameops_direct::verify(0, &[0, 77], &[]);
+    }
 }
 
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
@@ -393,7 +400,7 @@ pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamitySta
         cast.initialize(cal(c), helper);
         let started = cap::ee_gamecpp_capture_calamity_start(owner, env, class as *mut c_void, c as *mut c_void, false);
         if let Some(slot) = cast.register(&env.calamities, cal(c), started) {
-            cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c as *mut c_void, slot);
+            cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c, slot);
         } else {
             calamity_delete(owner, c);
         }
@@ -433,13 +440,22 @@ pub fn calamity_restore(
     env: &ee_sim::world::environment::Environment,
     major: u32,
     minor: u32,
-    list: &[P],
+    list: &mut [P],
 ) {
     let index = &env.calamities;
     calamity_destroy_all(owner, env);
-    for &c in list {
-        if c != 0 {
-            index.restore(c, klass(class_of(c)).mClassEnum, (major, minor));
+    for entry in list {
+        let c = std::mem::take(entry);
+        if c == 0 {
+            continue;
+        }
+        let class = index.class(cc::ClassKey::Handle(class_of(c) as u64)).expect("repaired calamity class");
+        if Calamities::owns_order(class.kind) {
+            // The repaired record already owns both references. Transfer the
+            // box without moving the address used by restored links.
+            index.activate_order(super::take_boxed(c), &class);
+        } else {
+            index.restore(c, class.kind, (major, minor));
         }
     }
 }
@@ -479,7 +495,7 @@ pub fn calamity_update_all<'a>(
             cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed);
         let lifetime = klass(class_of(c)).mLifeTime;
         let retire = cast.updated(before, cal(c), lifetime, update);
-        cap::ee_gamecpp_capture_calamity_aged(owner, index, c as *mut c_void, slot, before);
+        cap::ee_gamecpp_capture_calamity_aged(owner, index, c, slot, before);
         if let Some(retire) = retire {
             let c = retire.handle();
             cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
@@ -826,8 +842,34 @@ mod tests {
         assert_eq!(class_of(c), handle);
         assert_eq!(cal(c).mPlayerNumber, 4);
         assert_eq!(target_location(c).x, 0.5);
-        calamity_delete(&owner, c);
-        db.remove_active(0);
+        db.destroy_orders(&owner);
+        assert_eq!(db.active_count(), 0);
+        assert_eq!(owner.calamity_classes.unload(db), 1);
+    }
+
+    #[test]
+    fn restored_conscription_retires_without_gameplay_or_media_callbacks() {
+        let owner = crate::sim_world::WorldCell::isolated();
+        let shared = owner.shared();
+        let env = &shared.environment;
+        let db = &env.calamities;
+        let mut class = Box::<EeCalamityClassFields>::default();
+        class.mClassEnum = 20;
+        let handle = Box::into_raw(class).expose_provenance();
+        owner.calamity_classes.install(db, vec![Some(GameClass { handle, table: env.graphic_effects().clone() })]);
+        let make = || {
+            let mut record = ee_sim::world::heads::CalamityHead::empty();
+            record.links.mClass = handle;
+            record.publish()
+        };
+        let mut list = [make(), 0, make()];
+        let expected = [list[0], list[2]];
+        calamity_restore(&owner, env, 0, 30, &mut list);
+        assert_eq!(list, [0; 3]);
+        assert_eq!(db.active_handles(), expected);
+        let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
+        assert!(tick.advance(&owner).is_none());
+        assert_eq!(db.active_count(), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
     }
 
