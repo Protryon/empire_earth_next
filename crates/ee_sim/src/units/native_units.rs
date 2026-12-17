@@ -107,7 +107,9 @@ impl NativeSetup {
             }
             link(world, owner, order)?;
         }
+        super::native_cp::queue_timers(world, &roster.timers);
         super::super::native_ghosts::install(world, roster)?;
+        super::native_cp::queue_resources(world, roster)?;
         // A resource center may name another seat. None are resolved
         // until every arena entry has both its saved ID and live index.
         for (state, computer) in &self.pending.players {
