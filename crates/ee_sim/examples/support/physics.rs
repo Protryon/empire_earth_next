@@ -8,6 +8,15 @@ use ee_sim::app::{
     active_ffi::{active_list_in, queue_unit_in},
 };
 use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
+use ee_sim::message_ids::EEMessageID;
+use ee_sim::netmsg::{
+    batch::TickHeader,
+    bodies::{
+        replay::{Cursor, Message, Rules},
+        Record,
+    },
+    records::EE_NETMSG_RECORD_BYTES,
+};
 use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::{contagion, contagion_store};
@@ -33,6 +42,40 @@ use std::sync::Mutex;
 pub(super) const TICKS: u32 = 66;
 pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
+
+/// Use the same record members and admission sequence as the server.
+/// The first child starts after a selection and must retain its ID.
+fn admit(store: &WorldStore, cursor: &mut Cursor, tick: u32, processed: u32, commands: &[CollisionCommand]) -> u32 {
+    let mut messages = Vec::new();
+    let empty = Message {
+        slot: 1,
+        target: u8::MAX,
+        kind: EEMessageID::kMessageUnselectAllUnits as u8,
+        fast: 7,
+        fields: [0; EE_NETMSG_RECORD_BYTES],
+        list: &[],
+    };
+    if tick == 7 {
+        messages.push(empty);
+    }
+    for command in commands {
+        let mut msg = Message {
+            kind: EEMessageID::kMessageToggleCollisionDetection as u8,
+            fast: if tick < 7 { 0 } else { 7 },
+            ..empty
+        };
+        let mut record = Record::new(msg.kind, &mut msg.fields);
+        record.set_i32(1, command.unit);
+        record.set_i32(2, command.mode);
+        messages.push(msg);
+    }
+    cursor.processed = processed as i32;
+    let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: None };
+    let header = TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 };
+    cursor.play(store, rules, header, &messages).expect("accepted input batch");
+    assert!(cursor.pending_daylight.is_empty());
+    cursor.processed as u32
+}
 
 pub(super) struct Driver {
     pub(super) store: std::sync::Arc<WorldStore>,
@@ -236,7 +279,7 @@ impl Driver {
         &mut self,
         connected: bool,
         commands: &[CollisionCommand],
-        round: Option<(offline::Inputs<'_>, &mut super::climate::Climate)>,
+        mut round: Option<(offline::Inputs<'_>, &mut super::climate::Climate, &mut Cursor)>,
     ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
@@ -244,7 +287,10 @@ impl Driver {
         assert!(shared.fixups.records_for(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
-        if !commands.is_empty() {
+        let n = shared.clock.saved().mNumTicksDone + 1;
+        if let Some((_, _, cursor)) = round.as_mut() {
+            self.processed = admit(&self.store, cursor, n, self.processed, commands);
+        } else if !commands.is_empty() {
             self.store.update(|world| {
                 for &command in commands {
                     self.processed = self.processed.wrapping_add(1);
@@ -252,7 +298,6 @@ impl Driver {
                 }
             });
         }
-        let n = shared.clock.saved().mNumTicksDone + 1;
         // One citizen reservation request every other tick. Cancel the
         // batch every eight ticks. The player's ledger decides which
         // requests succeed and how much to debit and refund.
@@ -292,6 +337,7 @@ impl Driver {
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
+        let round = round.map(|(inputs, climate, _)| (inputs, climate));
         let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
         {
             assert!(!connected);

@@ -140,6 +140,24 @@ pub fn plan(entry: EffectEntry, kind: GraphicKind, detail_ok: bool, from_alive: 
     EffectPlan { create: true, saved: kind.0 != MULTI_EFFECT, result: 0 }
 }
 
+/// Check unit admission using a single snapshot of the source and target.
+/// Shells retain the original exception to the complex-unit checks.
+pub fn unit_plan(
+    entry: EffectEntry,
+    kind: GraphicKind,
+    detail_ok: bool,
+    from: Option<&super::UnitView<'_>>,
+    to: Option<&super::UnitView<'_>>,
+) -> EffectPlan {
+    plan(
+        entry,
+        kind,
+        detail_ok,
+        from.and_then(super::UnitView::complex_unit_id).is_some(),
+        to.and_then(super::UnitView::complex_unit_id).is_some(),
+    )
+}
+
 /// An opaque record key. Zero means no record.
 pub type EffectKey = usize;
 
@@ -167,6 +185,7 @@ pub struct EffectStore {
     handles: EffectHandles,
     by_handle: BTreeMap<u32, EffectKey>,
     links: BTreeMap<EffectKey, Link>,
+    projectiles: BTreeMap<EffectKey, tracer::ProjectileClock>,
     head: EffectKey,
     destroyed: VecDeque<u32>,
 }
@@ -195,8 +214,23 @@ impl EffectStore {
     /// `AddEffect`: a new handle when asked (else `own`), the effect at the head of the list and in the index under
     /// its handle (unless the handle is there already); returns the handle.
     pub fn add(&mut self, effect: EffectKey, new_handle: bool, own: u32) -> u32 {
+        self.admit(effect, new_handle, own, None)
+    }
+
+    /// Admit both freshly launched and restored projectiles at the same
+    /// list position as their presentation record.
+    pub fn admit(
+        &mut self,
+        effect: EffectKey,
+        new_handle: bool,
+        own: u32,
+        projectile: Option<tracer::ProjectileClock>,
+    ) -> u32 {
         let handle = if new_handle { self.handles.reserve() } else { own };
         self.unlink(effect);
+        if let Some(clock) = projectile {
+            self.projectiles.insert(effect, clock);
+        }
         let old = self.head;
         if old != 0 {
             if let Some(l) = self.links.get_mut(&old) {
@@ -212,6 +246,7 @@ impl EffectStore {
     /// `RemoveEffect`'s unlink (the C++ releases the effect).
     pub fn unlink(&mut self, effect: EffectKey) {
         let Some(l) = self.links.remove(&effect) else { return };
+        self.projectiles.remove(&effect);
         if l.prev != 0 {
             if let Some(p) = self.links.get_mut(&l.prev) {
                 p.next = l.next;
@@ -286,6 +321,8 @@ impl EffectStore {
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EffectTick {
+    /// Set by EffectUpdate for the current projectile only.
+    pub projectile: Option<tracer::ProjectileFrame>,
     pub tick_seconds: f32,
     pub tick_time: f32,
     /// `(unsigned long)gPhysics->mGameTime`
@@ -404,7 +441,8 @@ impl EffectUpdate {
             return None;
         }
         self.phase = Phase::Stepping { effect, next: store.next(effect) };
-        Some(EffectAction::Step(effect, self.tick))
+        let projectile = store.projectiles.get_mut(&effect).map(|clock| clock.advance(self.tick.tick_time));
+        Some(EffectAction::Step(effect, EffectTick { projectile, ..self.tick }))
     }
 
     /// Unlike queued destruction, a finished effect leaves both indexes
@@ -569,6 +607,57 @@ mod tests {
         assert_eq!(update.advance(&mut store), Some(Step(33, next)));
         update.finish_step(None);
         assert_eq!(update.advance(&mut store), None);
+    }
+
+    #[test]
+    fn queued_destruction_precedes_projectile_deadlines_and_reuse_resets_the_clock() {
+        use tracer::{BeamClock, ProjectileClock, ProjectileHit, ShotFlight, Tracer, TracerTick};
+        use EffectAction::*;
+
+        let mut store = EffectStore::new();
+        let shot = ProjectileClock::Shot(ShotFlight { position: 0.75, speed: 0.25 });
+        // Restored effects continue at the saved fraction. This beam will
+        // land exactly on its threshold, then hit again on the next tick.
+        let beam = ProjectileClock::Beam(BeamClock::new(
+            &Tracer { timed: true, age: 0.25, ..Default::default() },
+            &TracerTick { duration: 4, hit_age: 0.5, ..Default::default() },
+        ));
+        store.admit(1, false, 41, Some(shot));
+        store.admit(2, false, 42, Some(beam));
+        store.admit(3, false, 43, Some(shot));
+        store.queue_destroy(43);
+        let tick = EffectTick { tick_time: 1., ..Default::default() };
+        for pass in 0..2 {
+            let mut update = EffectUpdate::new(tick);
+            assert_eq!(update.advance(&mut store), Some(UpdateGoals));
+            if pass == 0 {
+                for _ in 0..2 {
+                    assert_eq!(update.advance(&mut store), Some(Release(3)));
+                }
+            } else {
+                assert_eq!(update.advance(&mut store), Some(Step(3, tick)));
+                update.finish_step(None);
+            }
+            let Some(Step(2, frame)) = update.advance(&mut store) else { panic!("beam") };
+            assert_eq!(frame.projectile.unwrap().hit(true), Some(ProjectileHit::Beam));
+            assert_eq!(frame.projectile.unwrap().hit(false), None);
+            update.finish_step(None);
+            let Some(Step(1, frame)) = update.advance(&mut store) else { panic!("shot") };
+            let shot = frame.projectile.unwrap();
+            assert_eq!(shot.hit(true), (pass == 1).then_some(ProjectileHit::Shot));
+            update.finish_step(shot.finished().then_some(41));
+            if pass == 1 {
+                assert_eq!(update.advance(&mut store), Some(Release(1)));
+                assert_eq!(update.advance(&mut store), Some(Release(1)));
+            }
+            assert_eq!(update.advance(&mut store), None);
+            if pass == 0 {
+                assert!(!store.projectiles.contains_key(&3));
+                store.add(3, false, 44);
+            }
+        }
+        assert_eq!(store.projectiles.len(), 1);
+        assert!(store.projectiles.contains_key(&2));
     }
 
     #[test]

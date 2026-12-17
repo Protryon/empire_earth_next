@@ -493,3 +493,43 @@ fn remove_improvement_refunds_per_matching_member_and_prefers_waiting_orders() {
         assert_eq!(player.fields.mQueued.map[&1], (0., vec![2]));
     });
 }
+
+#[test]
+fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_senders() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Error, Message, Rules};
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let session = Session::new();
+    let mut cursor = Cursor::default();
+    let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
+    let header = |inputs| TickHeader { inputs, ticks: 2, speed_divisor: 1 };
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let first = [
+        message(1, CLEAR, 7, empty),
+        message(1, STOCK, 7, stock(8, false)),
+        Message { target: 1, ..message(1, STOCK, 7, stock(10, true)) },
+        message(1, COLLISION, 6, collision(99)),
+        message(1, COLLISION, 7, collision(16)),
+    ];
+    assert_eq!(cursor.play(&session.store, rules, header(4), &first), Err(Error::Count));
+    assert_eq!(cursor.processed, 0);
+    assert_eq!(session.store.shared().clock.saved().mCurrentTick, 0);
+    cursor.play(&session.store, rules, header(5), &first).unwrap();
+    assert_eq!((cursor.processed, cursor.selection[1], session.wood(), session.collision_unit()), (4, 7, 15, 16));
+    session.store.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 9);
+    let mut flags = empty;
+    flags[..4].copy_from_slice(&[2, 1, 0, 1]);
+    let next = [
+        message(1, COLLISION, 7, collision(33)),
+        message(9, COLLISION, 7, collision(42)),
+        message(9, REMOVE, 0, flags),
+        message(2, COLLISION, 0, collision(55)),
+    ];
+    cursor.play(&session.store, rules, header(4), &next).unwrap();
+    assert_eq!((cursor.processed, session.collision_unit()), (8, 42));
+    let saved = session.store.shared().clock.saved();
+    assert_eq!((saved.mCurrentTick, saved.mTicksToProcess, saved.mTickTimeMs), (4, 2, 500));
+    let bad =
+        [message(9, COLLISION, 7, collision(19)), message(9, 0xff, 7, empty), message(9, COLLISION, 7, collision(22))];
+    assert_eq!(cursor.play(&session.store, rules, header(3), &bad), Err(Error::Unsupported { index: 1, kind: 0xff }));
+    assert_eq!((cursor.processed, session.collision_unit()), (10, 19));
+}

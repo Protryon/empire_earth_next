@@ -1,6 +1,6 @@
 //! Shared graphic records. The preloader publishes a complete table and
 //! retains renderer resources through the last in-flight row reader.
-use super::graphic::{GraphicPart, Tags, TurretLayout, TurretPart};
+use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPart};
 use super::model_handle::ModelHandle;
 use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
@@ -86,7 +86,7 @@ impl Default for EeGameGraphicObject {
 
 pub struct GraphicRow {
     /// Fixed for the lifetime of this row, independent of renderer residency.
-    layout: TurretLayout,
+    geometry: GraphicGeometry,
     /// The model registry belongs to the session that published this row.
     pub collision: super::collision::CollisionStore,
     pub usage: MediaUse,
@@ -139,20 +139,29 @@ impl GraphicTable {
         self.push_with_layout(owner, collision, TurretLayout(mounts))
     }
 
-    /// Install geometry alongside the graphic definition, before any output
-    /// consumer runs.
     pub fn push_with_layout(
         &mut self,
         owner: GraphicAllocation,
         collision: &super::collision::CollisionStore,
         layout: TurretLayout,
     ) -> usize {
+        self.push_with_geometry(owner, collision, GraphicGeometry { layout, initial_radius: None })
+    }
+
+    /// Install geometry alongside the graphic definition, before any output
+    /// consumer runs.
+    pub fn push_with_geometry(
+        &mut self,
+        owner: GraphicAllocation,
+        collision: &super::collision::CollisionStore,
+        geometry: GraphicGeometry,
+    ) -> usize {
         if owner.record.fields.mMediaIndex == 0 {
             self.rows.push(None);
             return 0;
         }
         let row = Arc::new(GraphicRow {
-            layout,
+            geometry,
             usage: MediaUse::default(),
             storage: Box::new(Mutex::new(owner)),
             collision: collision.shared(),
@@ -253,8 +262,12 @@ impl GraphicLibrary {
         storage.record.mModel
     }
 
+    pub fn initial_radius(&self, handle: u64) -> Option<f32> {
+        self.lookup(handle as usize)?.geometry.initial_radius
+    }
+
     pub fn turret_count(&self, handle: u64) -> usize {
-        self.lookup(handle as usize).map_or(0, |row| row.layout.mounts().len())
+        self.lookup(handle as usize).map_or(0, |row| row.geometry.layout.mounts().len())
     }
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
@@ -262,7 +275,7 @@ impl GraphicLibrary {
         let storage = row.storage.lock().unwrap();
         let parts = &storage.parts;
         crate::units::cu_life::GraphicComponents {
-            turrets: row.layout.mounts().len(),
+            turrets: row.geometry.layout.mounts().len(),
             orbitals: parts
                 .orbitals
                 .iter()
@@ -278,13 +291,13 @@ impl GraphicLibrary {
 
     pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
         let row = self.lookup(handle as usize)?;
-        row.layout.mounts().get(index).copied()
+        row.geometry.layout.mounts().get(index).copied()
     }
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
         let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
         let storage = row.storage.lock().unwrap();
-        part_snapshot(&storage, animation, tags, row.layout.mounts().len())
+        part_snapshot(&storage, animation, tags, row.geometry.layout.mounts().len())
     }
 }
 

@@ -270,15 +270,6 @@ fn clock(w: &crate::World) -> u32 {
     w.game_time_ms()
 }
 
-pub(crate) fn set_next_attack_time_in(world: &mut crate::World, player: u64, time: u32) {
-    let options = WorldView::from_world(world).map(|w| *w.game_options().get()).unwrap_or_default();
-    let epochs = (options.mEpochEnd - options.mEpochStart + 1) as i32;
-    let p = world.player_by_handle_mut(player).expect("registered player");
-    let random = p.ai_session().shared.random.clone();
-    let fields = &mut p.computer_mut().expect("computer player").fields;
-    fields.set_next_attack_time(time, epochs, is_deathmatch(&options), &random);
-}
-
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
 pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -> bool {
     options.mResources == 4 && !options.mIsScenarioGame

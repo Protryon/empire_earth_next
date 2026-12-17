@@ -9,7 +9,7 @@ use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
-use ee_sim::geom::graphic::{is_turret_name, TurretLayout};
+use ee_sim::geom::graphic::{is_turret_name, GraphicGeometry};
 use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
@@ -118,53 +118,60 @@ impl ModelSource {
             .map_err(|f| FindError::Invalid { file, problem: f.0 })
     }
 
-    /// Most models contain no turrets. Skip JSON parsing for obvious
-    /// negatives, allowing for Unicode escapes in either keys or names.
-    /// Only mesh nodes become models. A matching tag or material alone
-    /// must not trigger a read of any external geometry buffers.
-    fn has_mounts(&self) -> bool {
-        let Ok((json, _)) = super::document::chunks(&self.source) else { return false };
-        let Ok(text) = std::str::from_utf8(json) else { return false };
-        if !text.contains("turret_") && !text.contains("\\u") {
-            return false;
+    fn geometry(self, host: &impl OpenFormatHost) -> Option<GraphicGeometry> {
+        let doc = super::document::parse(&self.source).ok()?;
+        let root = super::import::root_node(&doc)?;
+        // Most shared models declare radii and have no mounts. These need
+        // neither external geometry buffers nor animation decoding.
+        let has_mounts =
+            doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
+        if !has_mounts {
+            if let Some(radius) = super::import::declared_radius(&doc, root) {
+                return Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() });
+            }
         }
-        super::document::parse(&self.source).is_ok_and(|doc| {
-            doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name))
-        })
+        drop(doc);
+        // Shared frames remap vertices and tags only. The radius and transform
+        // belong to the original frame even when its arrays are shared.
+        let model = self.decode(host, &[]).ok()?;
+        model.result.ok()?;
+        Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[])))
     }
 }
 
-/// One graphic table's shared models. No renderer, model cache, verification
-/// dialog or texture loader participates. The normal media load retains its
+/// One graphic table's model geometry. Normal media loads retain their
 /// existing error reporting for invalid files if the game requests them.
-pub struct TurretLayouts<H> {
+pub struct GraphicDefinitions<H> {
     host: H,
-    layouts: std::collections::BTreeMap<Vec<u8>, TurretLayout>,
+    models: std::collections::BTreeMap<Vec<u8>, GraphicGeometry>,
 }
 
-impl<H: OpenFormatHost> TurretLayouts<H> {
+impl<H: OpenFormatHost> GraphicDefinitions<H> {
     pub fn new(host: H) -> Self {
-        Self { host, layouts: Default::default() }
+        Self { host, models: Default::default() }
     }
 
-    pub fn layout(&mut self, name: &[u8]) -> TurretLayout {
+    fn model(&mut self, name: &[u8]) -> GraphicGeometry {
         if name.is_empty() {
-            return TurretLayout::default();
+            return GraphicGeometry::default();
         }
-        if let Some(layout) = self.layouts.get(name) {
-            return layout.clone();
+        if let Some(model) = self.models.get(name) {
+            return model.clone();
         }
-        let layout = ModelSource::find(&self.host, name)
-            .ok()
-            .filter(ModelSource::has_mounts)
-            // Frame sharing remaps vertex and tag arrays only. Frame zero's
-            // transform is always its own, including for a shared animation.
-            .and_then(|source| source.decode(&self.host, &[]).ok())
-            .filter(|model| model.result.is_ok())
-            .map(|model| TurretLayout::from_model(&ModelInfo::from_cem(&model, &[])))
-            .unwrap_or_default();
-        self.layouts.insert(name.to_vec(), layout.clone());
-        layout
+        let model =
+            ModelSource::find(&self.host, name).ok().and_then(|source| source.geometry(&self.host)).unwrap_or_default();
+        self.models.insert(name.to_vec(), model.clone());
+        model
+    }
+
+    /// Part zero defaults to the shared model only when it has no name.
+    /// Turrets always come from the shared model.
+    pub fn geometry(&mut self, shared: &[u8], part_zero: &[u8]) -> GraphicGeometry {
+        let mut geometry = self.model(shared);
+        if !part_zero.is_empty() && part_zero != shared {
+            geometry.initial_radius = self.model(part_zero).initial_radius;
+        }
+        geometry
     }
 }
 

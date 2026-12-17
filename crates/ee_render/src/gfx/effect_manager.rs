@@ -19,6 +19,9 @@ pub trait StoreAccess {
 pub trait ManagerHost {
     fn kind(&mut self, e: EffectPtr) -> i32;
     fn handle(&mut self, e: EffectPtr) -> u32;
+    fn registration(&mut self, e: EffectPtr) -> (u32, Option<ee_sim::world::effect_store::tracer::ProjectileClock>) {
+        (self.handle(e), None)
+    }
     fn set_handle(&mut self, e: EffectPtr, handle: u32);
     fn saved(&mut self, e: EffectPtr) -> bool;
     fn set_saved(&mut self, e: EffectPtr, saved: bool);
@@ -42,8 +45,8 @@ pub trait ManagerHost {
 
 /// `AddEffect`: the effect first in the list, indexed under a new handle (`new_handle`) or its own, referenced.
 pub fn add_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, new_handle: bool) {
-    let own = h.handle(e);
-    let handle = s.with(|s| s.add(e, new_handle, own));
+    let (own, clock) = h.registration(e);
+    let handle = s.with(|s| s.admit(e, new_handle, own, clock));
     h.set_handle(e, handle);
     h.reference(e);
 }

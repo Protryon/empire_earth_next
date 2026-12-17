@@ -85,6 +85,8 @@ pub use crate::units::player_econ::PopulationRules;
 pub struct OfflineInputs<'a> {
     pub continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
     pub population: Option<PopulationRules>,
+    /// The session's epoch range and deathmatch rules drive AI attack delays.
+    pub game_options: Option<&'a crate::app::options_fields::EeAppOptionsFields>,
 }
 
 /// Standalone inputs for the manager update. The caller advances the physics
@@ -207,13 +209,14 @@ impl OfflineRound {
                     check.as_mut().expect("pending trigger").resume(owner, inputs, call)
                 }
                 Continue(Boundary::Effect(effect, cinematic)) => {
-                    if let Err(error) = super::effect::apply_offline_with_inputs(
+                    if let Err(error) = super::effect::apply_timed(
                         owner,
                         &mut self.victory,
                         effect,
                         cinematic,
                         &mut self.time_of_day,
                         inputs,
+                        Some((self.difficulty, self.speed)),
                     ) {
                         rejected = Some((error, effect));
                     }

@@ -30,7 +30,7 @@ impl Regrowth {
         );
         let area = world.areas().forest(forest)?;
         let clock = world.shared.clock.clone();
-        let now = clock.snapshot().map_or(0, |p| p.mGameTime);
+        let now = clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
         if area.rec.next_renewal > now as u32 || area.base.tiles.set.size() <= 1 {
             return None;
         }
@@ -59,7 +59,7 @@ impl Regrowth {
 
     fn next(mut self, world: &mut World) -> Option<Self> {
         if self.remaining == 0 {
-            let now = self.clock.snapshot().map_or(0, |p| p.mGameTime);
+            let now = self.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
             let next = now.wrapping_add(self.random.generate_int(125_000, 275_000));
             cm_io::set_forest_next_renewal_in(world, self.forest, next as u32);
             return None;

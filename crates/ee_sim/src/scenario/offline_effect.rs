@@ -138,11 +138,23 @@ pub fn apply_offline_with_inputs(
     time_of_day: &mut f32,
     _inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
+    apply_timed(owner, victory, id, _cinematic, time_of_day, _inputs, None)
+}
+
+pub(in crate::scenario) fn apply_timed(
+    owner: &dyn GameWorld,
+    victory: &mut OfflineVictory,
+    id: ScenarioElementId,
+    _cinematic: bool,
+    time_of_day: &mut f32,
+    _inputs: crate::scenario::round::OfflineInputs<'_>,
+    _round: Option<(i32, f32)>,
+) -> Result<(), EffectError> {
     enum Work {
         Finished,
         Players(PlayerChoice, PlayerAction, std::sync::Arc<ee_base::random::RandomStream>),
         #[cfg(not(test))]
-        Object(
+        Gameplay(
             Box<crate::scenario::manager_compose::ScheduledEffect>,
             std::sync::Arc<crate::world::game_hooks::SharedWorld>,
         ),
@@ -157,10 +169,23 @@ pub fn apply_offline_with_inputs(
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
         match e.mType {
             #[cfg(not(test))]
-            1 => {
-                check_object(world, manager, &e, _inputs)?;
+            1 | 6 => {
+                if e.mType == 1 {
+                    check_object(world, manager, &e, _inputs)?;
+                } else {
+                    // Validate before any player selection or random draw.
+                    let available = match e.mAIAction {
+                        4 => e.mAIToggle <= 7,
+                        5 => crate::scenario::aivar::supported_variable(&e, _inputs.game_options),
+                        6 => true,
+                        _ => false,
+                    };
+                    if !available {
+                        return Err(EffectError::Unsupported { kind: e.mType, action: e.mAIAction });
+                    }
+                }
                 let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
-                return Ok(Work::Object(Box::new(effect), world.shared.clone()));
+                return Ok(Work::Gameplay(Box::new(effect), world.shared.clone()));
             }
             2 => {
                 let action = PlayerAction::read(&e)?;
@@ -206,7 +231,7 @@ pub fn apply_offline_with_inputs(
         Work::Finished => return Ok(()),
         Work::Players(choice, action, random) => (choice, action, random),
         #[cfg(not(test))]
-        Work::Object(effect, shared) => {
+        Work::Gameplay(effect, shared) => {
             use crate::scenario::{
                 entry::{execute_effect, Offline},
                 trigger_members::OfflineTrigger,
@@ -214,9 +239,13 @@ pub fn apply_offline_with_inputs(
             };
             let scene = ScenarioContext {
                 inputs: _inputs,
+                offline_speed: _round.map(|(_, speed)| speed),
                 offline: Some(OfflineTrigger {
                     manager,
-                    difficulty: 0,
+                    difficulty: _round.map_or_else(
+                        || _inputs.game_options.map_or(0, |options| options.mDifficulty as i32),
+                        |(difficulty, _)| difficulty,
+                    ),
                     time_of_day: *time_of_day,
                     cinematic: victory.cinematic,
                 }),

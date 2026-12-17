@@ -98,3 +98,37 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
         assert_eq!(queue.first_improvement(4), 0x10);
     });
 }
+
+#[test]
+fn admitted_cheats_require_permission_and_a_live_non_gaia_sender() {
+    use ee_sim::app::cheats::CheatOutput;
+    use ee_sim::netmsg::bodies::AcceptedCheat;
+
+    let store = WorldStore::default();
+    let slot = PlayerId::new(3).unwrap();
+    let command =
+        |code, enabled| store.inspect(|world| AcceptedCheat { slot: 5, code, parameter: 0 }.resolve(world, enabled));
+    store.update(|world| {
+        let mut gaia = Box::new(Player::new());
+        gaia.rts.mSlot = 5;
+        world.set_player(PlayerId::new(0).unwrap(), gaia);
+    });
+    assert!(command(0xb, true).is_none());
+    store.update(|world| {
+        let mut player = Box::new(Player::new());
+        player.rts.mSlot = 5;
+        world.set_player(slot, player);
+    });
+    assert!(command(0xb, false).is_none());
+    assert!(command(0x17, false).is_none());
+    let mut grant = command(0xb, true).unwrap();
+    assert_eq!(grant.advance(&store), None);
+    assert_eq!(grant.advance(&store), None);
+    store.inspect(|world| {
+        assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[2..], [100000; 5]);
+        assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.mResourceCaps[2..], [0; 5]);
+    });
+    let mut list = command(0x17, true).unwrap();
+    assert_eq!(list.advance(&store), Some(CheatOutput::List));
+    assert_eq!(list.advance(&store), None);
+}

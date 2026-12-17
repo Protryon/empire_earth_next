@@ -732,6 +732,32 @@ fn to4(v: Vec<f64>) -> [f64; 4] {
 /// Reads an external buffer a glTF names (its uri, percent-decoded): the bytes, or `None` when it cannot be found.
 pub type Resolver<'r> = dyn FnMut(&[u8]) -> Option<Vec<u8>> + 'r;
 
+pub(super) fn root_node(d: &Data) -> Option<usize> {
+    // the root model: the first node with a mesh, depth first from the scene's roots
+    let scene = if d.scene != 0 { Some(&d.scenes[d.scene as usize - 1]) } else { d.scenes.first() };
+    let mut stack: Vec<usize> = match scene {
+        Some(s) => s.nodes.iter().rev().map(|r| *r as usize - 1).collect(),
+        None => (0..d.nodes.len()).rev().filter(|&i| d.nodes[i].parent.is_none()).collect(),
+    };
+    while let Some(n) = stack.pop() {
+        if d.nodes[n].mesh != 0 {
+            return Some(n);
+        }
+        stack.extend(d.nodes[n].children.iter().rev().map(|r| *r as usize - 1));
+    }
+    None
+}
+
+/// Missing or malformed radii are computed from the vertices by import_model.
+/// Match its frame count and rounding when the asset already supplies them.
+pub(super) fn declared_radius(d: &Data, root: usize) -> Option<f32> {
+    let node = &d.nodes[root];
+    let mesh = &d.meshes[node.mesh as usize - 1];
+    let frames = mesh.primitives.first()?.targets.len() + 1;
+    let radii = float_list(extension_data(node)?.get("radii"), frames)?;
+    Some(radii[0] as f32)
+}
+
 /// A .gltf or .glb -> the imported model (gltf.py `import_`).
 fn import(input: &[u8], mut resolve: Option<&mut Resolver>) -> Result<Model, Failure> {
     let Ok(mut d) = document::parse(input) else { return fail("not a glTF 2.0 file") };
@@ -763,21 +789,7 @@ fn import(input: &[u8], mut resolve: Option<&mut Resolver>) -> Result<Model, Fai
         return fail("the glTF is not valid (cgltf_validate)");
     }
     let mut importer = Importer { data: &d, channels: HashMap::new() };
-    // the root model: the first node with a mesh, depth first from the scene's roots
-    let scene = if d.scene != 0 { Some(&d.scenes[d.scene as usize - 1]) } else { d.scenes.first() };
-    let mut stack: Vec<usize> = match scene {
-        Some(s) => s.nodes.iter().rev().map(|r| *r as usize - 1).collect(),
-        None => (0..d.nodes.len()).rev().filter(|&i| d.nodes[i].parent.is_none()).collect(),
-    };
-    let mut root = None;
-    while let Some(n) = stack.pop() {
-        if d.nodes[n].mesh != 0 {
-            root = Some(n);
-            break;
-        }
-        stack.extend(d.nodes[n].children.iter().rev().map(|r| *r as usize - 1));
-    }
-    let Some(root) = root else { return fail("no node with a mesh") };
+    let Some(root) = root_node(&d) else { return fail("no node with a mesh") };
     let mut above = IDENTITY;
     let mut k = d.nodes[root].parent;
     while let Some(p) = k {

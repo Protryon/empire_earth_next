@@ -44,7 +44,6 @@ pub enum UnitCommand {
 pub enum PlayerCommand {
     ShowShiftMode { enabled: bool },
     RedrawMinimap,
-    Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
     UpdateJit,
 }
@@ -65,13 +64,57 @@ impl GateOrder {
     }
 }
 
+/// A daylight message carries no payload. The game posts it to physics,
+/// while offline replay applies it at the corresponding input boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DaylightCommand {
+    Toggle,
+    Snap,
+}
+
+impl DaylightCommand {
+    pub fn decode(kind: u8) -> Option<Self> {
+        match kind {
+            t::TOGGLE_DAY_NIGHT => Some(Self::Toggle),
+            t::SNAP_TO_DAYLIGHT => Some(Self::Snap),
+            _ => None,
+        }
+    }
+
+    /// A snap stops the clock and sets the world hour. Neither command
+    /// clears the accumulated daylight step saved with the physics clock.
+    #[must_use]
+    pub fn apply(self, clock: &crate::units::physics_save::SessionClock) -> Option<f32> {
+        match self {
+            Self::Toggle => {
+                clock.update(|s| s.mTimeOfDayRuns = !s.mTimeOfDayRuns);
+                None
+            }
+            Self::Snap => {
+                clock.update(|s| s.mTimeOfDayRuns = false);
+                Some(0.35)
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    pub fn apply_offline(
+        self,
+        clock: &crate::units::physics_save::SessionClock,
+        input: &mut crate::units::tick_driver::offline::Inputs<'_>,
+    ) {
+        if let Some(hour) = self.apply(clock) {
+            input.time_of_day = hour;
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
     EndCinematic,
     MigratingOff,
     Lag { status: i64, detail: i64 },
     LoadPercent { player: i64, percent: i64 },
-    PostPhysics { event: i64 },
     Zoom { zoom: f32 },
     RecordFrames { slow: bool },
     OptionsLock { lock: bool },
@@ -511,38 +554,59 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
-    if message_type == t::RESIGN {
-        return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
-    }
-    if let Some(speed) = GameSpeed::decode(&b.m) {
-        return Some(AcceptedEdit::Speed(speed));
-    }
-    if message_type == t::INCREMENT_EPIC {
-        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
-    }
-    if message_type == t::SET_DIPLOMATIC_STANCE {
-        return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, &b.m)));
-    }
-    if message_type == t::REPLANT_FARMS {
-        return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
-    }
-    if let Some(input) = AcceptedUnload::from_record(&b.m) {
-        return Some(AcceptedEdit::Unload(input));
-    }
-    if let Some(mut input) = AcceptedSelection::from_record(slot, &b.m, list) {
-        if input.toggles() {
-            input.executing_selection = b.h.executing_selection();
-        }
-        return Some(AcceptedEdit::Selection(input));
-    }
-    if let Some(input) = AcceptedImprovement::decode(&b.m) {
-        return Some(AcceptedEdit::Improve(input));
+    if let Some(edit) = accepted_edit(slot, &b.m, list, || b.h.executing_selection()) {
+        return Some(edit);
     }
     if orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
         return None;
     }
     let order = players(&mut b, message_type)?;
     Some(AcceptedEdit::Player(PlayerEdit { order, record: b.m }))
+}
+
+/// Resolve the same immediate edits for the live queue and standalone
+/// server. The selection flag is sampled only for toggle messages.
+fn accepted_edit<'r>(
+    slot: u8,
+    record: &Record<'_>,
+    list: &[u8],
+    executing_selection: impl FnOnce() -> bool,
+) -> Option<AcceptedEdit<'r>> {
+    let message_type = record.message_type;
+    if message_type == t::CHEAT_CODE {
+        return Some(AcceptedEdit::Cheat(AcceptedCheat { slot, code: record.i32(1), parameter: record.i32(2) }));
+    }
+    if message_type == t::RESIGN {
+        return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
+    }
+    if let Some(command) = DaylightCommand::decode(message_type) {
+        return Some(AcceptedEdit::Daylight(command));
+    }
+    if let Some(speed) = GameSpeed::decode(record) {
+        return Some(AcceptedEdit::Speed(speed));
+    }
+    if message_type == t::INCREMENT_EPIC {
+        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
+    }
+    if message_type == t::SET_DIPLOMATIC_STANCE {
+        return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, record)));
+    }
+    if message_type == t::REPLANT_FARMS {
+        return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, record.u32(1))));
+    }
+    if let Some(input) = AcceptedUnload::from_record(record) {
+        return Some(AcceptedEdit::Unload(input));
+    }
+    if let Some(mut input) = AcceptedSelection::from_record(slot, record, list) {
+        if input.toggles() {
+            input.executing_selection = executing_selection();
+        }
+        return Some(AcceptedEdit::Selection(input));
+    }
+    if let Some(input) = AcceptedImprovement::decode(record) {
+        return Some(AcceptedEdit::Improve(input));
+    }
+    None
 }
 
 #[path = "stance.rs"]
@@ -842,6 +906,9 @@ mod accepted;
 pub(crate) use accepted::linked_unit;
 pub(crate) use accepted::sender as command_sender;
 pub use accepted::AcceptedCommand;
+#[cfg(not(test))]
+#[path = "replay.rs"]
+pub mod replay;
 
 #[path = "improvement.rs"]
 mod improvement;
@@ -1291,7 +1358,31 @@ pub enum AcceptedEdit<'r> {
     Improve(AcceptedImprovement),
     Epoch(AcceptedEpoch),
     Speed(GameSpeed),
+    Daylight(DaylightCommand),
     Resign(AcceptedResignation),
+    Cheat(AcceptedCheat),
+}
+
+/// The transport already accepted this frame. Check the sender and
+/// cheat setting at execution time, including during standalone replay.
+pub struct AcceptedCheat {
+    pub slot: u8,
+    pub code: i32,
+    pub parameter: i32,
+}
+
+impl AcceptedCheat {
+    pub fn resolve(self, world: &crate::World, standalone_enabled: bool) -> Option<crate::app::cheats::CheatPlan> {
+        let sender = accepted::sender(world, self.slot)?;
+        let (player, enabled, count) = if let Some(view) = crate::world::WorldView::from_world(world) {
+            (sender.raw_id(), view.cheats_enabled(), view.num_players() as u32)
+        } else {
+            let player = world.player_id_of_addr(sender.as_handle() as usize)?.raw();
+            let count = world.players().map(|(id, _)| u32::from(id.raw()) + 1).max()?;
+            (u32::from(player), standalone_enabled, count)
+        };
+        crate::app::cheats::CheatPlan::decode(self.code, player, self.parameter, enabled, count)
+    }
 }
 
 /// An admitted resignation addresses the network slot. The simulation
@@ -1414,11 +1505,6 @@ impl PlayerNotice {
 
 fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
     match message_type {
-        // EEMCheatCode (0x4bced6)
-        t::CHEAT_CODE => {
-            let p = b.sender();
-            b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
-        }
         // EEMChat (0x4bcd63): the multiplayer lobby's chat line, which nothing sends any more (no game opens that
         // lobby; PORT_LEARNINGS, p3-2c)
         t::CHAT => {}
@@ -1591,8 +1677,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LAG_STATUS => {
             b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
         }
-        t::SNAP_TO_DAYLIGHT => b.h.world_command(b.message, WorldCommand::PostPhysics { event: 0x503 }),
-        t::TOGGLE_DAY_NIGHT => b.h.world_command(b.message, WorldCommand::PostPhysics { event: 0x502 }),
         // the bodies the C++ keeps
         t::CIV_UPGRADES_PURCHASED => b.body(GameMessage::CivUpgradesPurchased),
         t::CIV_UPGRADES_REQUESTED => b.body(GameMessage::CivUpgradesRequested),
@@ -2139,6 +2223,27 @@ mod tests {
     }
 
     #[test]
+    fn daylight_messages_wait_for_physics_without_dispatching_a_world_command() {
+        let mut host = Script::default();
+        let clock = host.simulation_owner().inspect(|world| world.shared.clock.clone());
+        for (kind, expected, running, hour) in [
+            (t::TOGGLE_DAY_NIGHT, DaylightCommand::Toggle, true, None),
+            (t::SNAP_TO_DAYLIGHT, DaylightCommand::Snap, false, Some(0.35)),
+        ] {
+            let prior = clock.saved();
+            let mut bytes = record(kind, &[]);
+            let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
+                panic!("expected a queued daylight change")
+            };
+            assert_eq!(input, expected);
+            assert_eq!(clock.saved(), prior);
+            assert_eq!(input.apply(&clock), hour);
+            assert_eq!(clock.saved().mTimeOfDayRuns, running);
+        }
+        assert!(host.world.is_empty());
+    }
+
+    #[test]
     fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
         let mut host = Script::default();
         let live = crate::units::physics_save::SessionClock::default();
@@ -2452,6 +2557,18 @@ mod tests {
             .on(Question::At(0), 0x11)
             .on(Question::At(1), 0x22)
             .on(Question::Unit(UnitField::HitPoints), 1)
+    }
+
+    #[test]
+    fn cheat_frame_decodes_without_invoking_a_player_callback() {
+        let mut host = Script::default();
+        let kind = t::CHEAT_CODE;
+        let mut bytes = record(kind, &[(1, &12i32.to_le_bytes()), (2, &4i32.to_le_bytes())]);
+        let Some(AcceptedEdit::Cheat(command)) = execute(&mut host, 1, kind, 7, &mut bytes, &[]) else {
+            panic!("expected cheat code")
+        };
+        assert_eq!((command.slot, command.code, command.parameter), (7, 12, 4));
+        assert!(host.player_commands.is_empty());
     }
 
     #[test]

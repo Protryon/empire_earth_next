@@ -5,6 +5,7 @@
 use super::{is_granary, Simulation, View};
 #[cfg(test)]
 use crate::ids::SavedUnitId;
+use crate::units::uc_create::FarmPlot;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::World;
@@ -39,9 +40,7 @@ impl AcceptedReplant {
     /// WorldStore playback has no live route to resubmit proposals.
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn GameWorld) {
-        if let Some(orders) = owner.inspect(|world| self.resolve(world)) {
-            orders.apply(owner);
-        }
+        ReplantPass::Accepted(self).apply(owner);
     }
 }
 
@@ -50,7 +49,7 @@ impl AcceptedReplant {
 pub(crate) struct ReplantOrders {
     player: u64,
     group: u64,
-    first: u64,
+    first: Option<u64>,
     remaining: std::ops::Range<u32>,
 }
 
@@ -66,17 +65,20 @@ impl ReplantOrders {
             if !is_granary(view.unit_type(farm)) {
                 return None;
             }
-            return Some(Self { player: view.owner(farm), group: 0, first: farm, remaining: 0..0 });
+            return Some(Self { player: view.owner(farm), group: 0, first: Some(farm), remaining: 0..0 });
         }
         let first = view.group_unit(group, 0);
         if first == 0 || !is_granary(view.unit_type(first)) {
             return None;
         }
         let count = view.group_count(group);
-        Some(Self { player, group, first, remaining: 1..count })
+        Some(Self { player, group, first: Some(first), remaining: 1..count })
     }
 
     fn next_member(&mut self, world: &World) -> Option<u64> {
+        if let Some(first) = self.first.take() {
+            return Some(first);
+        }
         let mut view = View(world);
         for i in self.remaining.by_ref() {
             let unit = view.group_unit(self.group, i);
@@ -88,14 +90,43 @@ impl ReplantOrders {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn apply(mut self, owner: &dyn GameWorld) {
-        let mut next = Some(self.first);
-        while let Some(farm) = next {
-            crate::units::uc_create::game::replant(owner, farm, self.player);
-            if self.remaining.is_empty() {
+    pub(crate) fn apply(self, owner: &dyn GameWorld) {
+        ReplantPass::Selected(self).apply(owner);
+    }
+}
+
+/// AI commands already selected their first granary in the sender's edit.
+/// Read its plot after that edit returns, just as for subsequent members.
+enum ReplantPass {
+    Accepted(AcceptedReplant),
+    Selected(ReplantOrders),
+}
+
+impl ReplantPass {
+    fn advance(self, world: &World) -> Option<(ReplantOrders, Option<FarmPlot>)> {
+        let mut orders = match self {
+            Self::Accepted(input) => input.resolve(world)?,
+            Self::Selected(orders) => orders,
+        };
+        while let Some(farm) = orders.next_member(world) {
+            if let Some(plot) = FarmPlot::resolve(world, farm, orders.player) {
+                return Some((orders, Some(plot)));
+            }
+        }
+        // A valid order still flushes outputs when no class was installed.
+        Some((orders, None))
+    }
+
+    #[cfg(not(test))]
+    fn apply(mut self, owner: &dyn GameWorld) {
+        loop {
+            let Some((orders, plot)) = owner.inspect(|world| self.advance(world)) else { return };
+            let Some(plot) = plot else { break };
+            crate::units::uc_create::game::replant(owner, plot, orders.player);
+            if orders.remaining.is_empty() {
                 break;
             }
-            next = owner.inspect(|world| self.next_member(world));
+            self = Self::Selected(orders);
         }
         crate::app::active::flush_world(owner);
     }
@@ -152,7 +183,7 @@ mod tests {
         world.units_mut().get_by_handle_mut(farm).unwrap().rts.mPlayer = Some(current);
         let mut orders = delayed.resolve(&world).unwrap();
         assert_eq!(orders.player, world.player_handle(current));
-        assert_eq!(orders.first, farm);
+        assert_eq!(orders.next_member(&world), Some(farm));
         assert!(orders.next_member(&world).is_none());
         assert!(world.take_outputs().is_none());
 
@@ -177,7 +208,18 @@ mod tests {
         assert!(AcceptedReplant::new(7, u32::MAX).resolve(&world).is_none());
         let mut orders = AcceptedReplant::new(8, u32::MAX).resolve(&world).unwrap();
         assert_eq!(orders.player, world.player_handle(id));
-        assert_eq!(orders.first, a);
+        assert_eq!(orders.next_member(&world), Some(a));
+        let accepted = || ReplantPass::Accepted(AcceptedReplant::new(8, u32::MAX));
+        let (_, missing) = accepted().advance(&world).unwrap();
+        assert!(missing.is_none());
+        // Missing technology tree chooses slot zero. The second plot must
+        // reflect a change to the group after the first production check.
+        world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
+        let (batch, first) = accepted().advance(&world).unwrap();
+        assert!(first.is_some());
+        world.groups_mut().get_mut(group).unwrap().units = vec![a];
+        let (_, second) = ReplantPass::Selected(batch).advance(&world).unwrap();
+        assert!(second.is_none());
         world.groups_mut().get_mut(group).unwrap().units = vec![a, c, b];
         assert_eq!(orders.next_member(&world), Some(c));
         assert_eq!(orders.next_member(&world), None);

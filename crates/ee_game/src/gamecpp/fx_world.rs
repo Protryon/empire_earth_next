@@ -81,6 +81,7 @@ pub(crate) fn tick() -> EeGfxEffectTick {
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
+        projectile: None,
         tick_seconds: clock.mTickSeconds,
         tick_time: clock.mTickTime,
         game_time_bits: game_time_bits(game_time),
