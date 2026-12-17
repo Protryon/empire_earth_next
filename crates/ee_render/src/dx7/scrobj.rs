@@ -337,12 +337,11 @@ pub use ffi::*;
 
 #[cfg(not(test))]
 mod ffi {
-    use core::ffi::c_void;
-
     use super::*;
-    /// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
-    pub type EeDx7NewWindowFn = unsafe fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
-    pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
+    /// The game's side of `CreateAWindow`: the window's constructor (a `GEWindow` over the platform window) and the
+    /// failure's debug line (the platform's error).
+    pub type EeDx7NewWindowFn = fn(window: H, width: u32, height: u32, style: u32) -> H;
+    pub type EeDx7WindowErrorFn = fn(error: &str);
 
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -368,16 +367,12 @@ mod ffi {
             }
         }
         fn failed(&mut self) {
-            let message =
-                std::ffi::CString::new(std::mem::take(&mut self.last_error).replace('\0', " ")).unwrap_or_default();
-            unsafe {
-                (self.error)(message.as_ptr());
-                // Windows: the system's last error (POSIX has none to record)
-                #[cfg(windows)]
-                ee_base::error::record_native_error(
-                    std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
-                );
-            }
+            (self.error)(&std::mem::take(&mut self.last_error));
+            // Windows: the system's last error (POSIX has none to record)
+            #[cfg(windows)]
+            ee_base::error::record_native_error(
+                std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
+            );
             ee_base::error::native_error();
         }
         fn shown(&mut self) {
@@ -385,14 +380,14 @@ mod ffi {
             ee_base::ts::dispatch_window_events();
         }
         fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {
-            unsafe { (self.new_window)(window, width, height, style) }
+            (self.new_window)(window, width, height, style)
         }
     }
 
     /// `DX7Screen::CreateAWindow(inOrigin, inWidth, inHeight, inClassName, inTitle, outWindow, inStyle, inParent)` (the
     /// class name and the parent are unused, as they were).
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_dx7sc_create_window(
+    pub fn ee_dx7sc_create_window(
         sim: bool,
         x: f32,
         y: f32,
@@ -400,12 +395,12 @@ mod ffi {
         height: u32,
         title: &str,
         style: u32,
-        out_window: *mut *mut c_void,
+        out_window: &mut H,
         new_window: EeDx7NewWindowFn,
         error: EeDx7WindowErrorFn,
     ) -> i32 {
         let mut calls = PlatWindowCalls { title, new_window, error, last_error: String::new() };
-        create_window(&mut calls, sim, x, y, width, height, style, &mut *out_window)
+        create_window(&mut calls, sim, x, y, width, height, style, out_window)
     }
 }
 
