@@ -54,7 +54,7 @@ struct World {
 impl World {
     fn store_path(&self, id: i32, done: bool, path: Vec<[i32; 2]>) -> u64 {
         let record = RequestRecord { r: EePathRequestRecord { id, done, ..Default::default() }, path };
-        self.update_world(|world| request::from_record_in(world, &record))
+        self.update_world(|world| request::from_record_in(world, record))
     }
     fn path_refs(&self, path: u64) -> u32 {
         self.inspect(|world, _| request::get_in(world, path).map_or(0, request::PathRequest::references))
@@ -611,7 +611,7 @@ fn the_selection_sorter_follows_its_rules() {
 struct File {
     values: VecDeque<(i32, i64, f32)>,
     paths: Vec<RequestRecord>,
-    loaded: VecDeque<u64>,
+    loaded: VecDeque<RequestRecord>,
 }
 
 impl SaveIo for File {
@@ -640,8 +640,8 @@ impl SavedPaths for File {
     fn save_path(&mut self, path: &RequestRecord) {
         self.paths.push(path.clone());
     }
-    fn load_path(&mut self) -> (i32, u64) {
-        (0, self.loaded.pop_front().unwrap_or(0))
+    fn load_path(&mut self) -> Result<RequestRecord, i32> {
+        self.loaded.pop_front().ok_or(-92)
     }
 }
 
@@ -993,11 +993,13 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
     });
     let mut saved = SavedGroup { units: vec![(1, true), (2, true)], ..Default::default() };
     for (key, done) in [(10, true), (11, false), (12, true), (13, false)] {
-        saved.requests.push(SavedRequest { key, request: w.store_path(key + 100, done, vec![]), ..Default::default() });
+        let request = RequestRecord {
+            r: EePathRequestRecord { id: key + 100, done, ..Default::default() },
+            ..Default::default()
+        };
+        saved.requests.push(SavedRequest { key, request, ..Default::default() });
     }
-    let missing = w.store_path(700, false, vec![]);
-    let gone =
-        SavedGroup { requests: vec![SavedRequest { request: missing, ..Default::default() }], ..Default::default() };
+    let gone = SavedGroup { requests: vec![SavedRequest::default()], ..Default::default() };
     let mut restore = GroupRestore::new(vec![vec![saved], vec![SavedGroup::default()], vec![gone]]);
     let Some(RestorePause::Destroy(clear)) = w.update_world(|world| restore.advance(world)) else {
         panic!("last old reference")
@@ -1032,7 +1034,7 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
             Some(request::Attach::Group { group: owner, key: 13 }) if owner == group));
         assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
         assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
-        assert!(request::get_in(world, missing).is_none());
+        assert_eq!(world.path_requests.len(), 4, "missing players never allocate paths");
     });
 }
 
@@ -1076,10 +1078,12 @@ fn active_groups_save_load_and_restore() {
         w.update_world(|world| free_detached(world, saved));
         let path = w.inspect(|world, _| requests(world, g))[0].1.path;
         assert_eq!(f.paths, vec![w.inspect(|world, _| request::get_in(world, path).unwrap().record())]);
-        // the loaded request is a new one with one reference
-        let loaded = w.store_path(99, false, vec![]);
-        f.loaded.push_back(loaded);
-        let lists = load_all(&mut w, &mut f).expect("loaded");
+        let mut record = f.paths[0].clone();
+        record.r.id = 99;
+        f.loaded.push_back(record.clone());
+        let before_load = w.inspect(|world, _| world.path_requests.len());
+        let lists = load_all(&mut f).expect("loaded");
+        assert_eq!(w.inspect(|world, _| world.path_requests.len()), before_load);
         assert!(f.values.is_empty(), "every value read back");
         assert_eq!(lists.len(), 4, "two players' running and pending lists");
         assert_eq!(lists[0].len(), 1);
@@ -1124,7 +1128,9 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mAction, 77);
         assert!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mIsQueued);
         assert_eq!(w.inspect(|world, _| destinations(world, r)), vec![(2, [4.0, 5.0, 6.0])]);
-        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, loaded);
+        let loaded = w.inspect(|world, _| requests(world, r))[0].1.path;
+        assert_ne!(loaded, path);
+        assert_eq!(w.inspect(|world, _| request::get_in(world, loaded).unwrap().record()), record);
         assert_eq!(w.path_refs(loaded), 1, "the group request's reference");
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
         let rebuilt = w.store_path(99, false, vec![]);

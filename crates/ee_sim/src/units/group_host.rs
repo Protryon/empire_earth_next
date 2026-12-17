@@ -526,17 +526,16 @@ mod live {
 
         /// The saved game's file (the player save's primitives, `EESaveFilePrimitive` over the `FSFile`) and its path
         /// requests.
-        struct SaveFile<'a> {
-            owner: &'a dyn crate::world::game_hooks::GameWorld,
+        struct SaveFile {
             file: ee_base::fs::FileHandle,
         }
-        impl SaveIo for SaveFile<'_> {
+        impl SaveIo for SaveFile {
             fn transfer(&mut self, field: Primitive<'_>) -> i32 {
                 crate::units::player_save::SaveCtx::of(self.file).transfer(field)
             }
         }
 
-        impl FileOut for SaveFile<'_> {
+        impl FileOut for SaveFile {
             fn put(&mut self, item: Item) {
                 match item {
                     Item::I32(v) => self.write_long(v),
@@ -546,7 +545,7 @@ mod live {
                 };
             }
         }
-        impl FileIn for SaveFile<'_> {
+        impl FileIn for SaveFile {
             fn u32(&mut self) -> Result<u32, i32> {
                 let mut v = Default::default();
                 match self.read_ulong(&mut v) {
@@ -579,16 +578,12 @@ mod live {
             }
         }
 
-        impl SavedPaths for SaveFile<'_> {
+        impl SavedPaths for SaveFile {
             fn save_path(&mut self, path: &RequestRecord) {
                 path.write(self);
             }
-            fn load_path(&mut self) -> (i32, u64) {
-                // `EELoadAutoPathRequest`: a new request (one reference, the caller's), none on an error
-                match RequestRecord::read(self) {
-                    Ok(rr) => (0, request::from_record(self.owner, &rr)),
-                    Err(e) => (e, 0),
-                }
+            fn load_path(&mut self) -> Result<RequestRecord, i32> {
+                RequestRecord::read(self)
             }
         }
 
@@ -599,17 +594,16 @@ mod live {
             owner: &dyn crate::world::game_hooks::GameWorld,
             file: ee_base::fs::FileHandle,
         ) {
-            go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file })
+            go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { file })
         }
 
         /// `EELoadActiveGroups(file)`: the first read error; the groups come back at the loaded game's first tick.
         pub fn ee_units_groups_load_active(
-            owner: &dyn crate::world::game_hooks::GameWorld,
             file: ee_base::fs::FileHandle,
             fixups: &crate::world::game_hooks::LoadQueue,
         ) -> i32 {
-            match go::load_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file }) {
-                Err(e) => e as i32,
+            match go::load_all(&mut SaveFile { file }) {
+                Err(e) => e,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
                     fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));

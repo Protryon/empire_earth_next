@@ -1699,6 +1699,21 @@ impl Installed {
     }
 }
 
+/// Restore an unconsumed result without advancing any graph queue. Allocate
+/// its new request ID and arena handle against the same installed manager.
+pub(crate) fn restore_completed(
+    owner: &crate::world::game_hooks::WorldStore,
+    mut record: RequestRecord,
+) -> Option<u64> {
+    let (_, _, handle) = prepare_path(owner, None, |world, manager, _| {
+        record.r.id = manager.next_request_id;
+        manager.next_request_id = manager.next_request_id.wrapping_add(1);
+        request::from_record_in(world, record)
+    })?
+    .into_manager()?;
+    Some(handle)
+}
+
 /// Rebuild one freshly issued standalone request without spending another
 /// queue's update budget. Each resume must grow its normal per-pass limit.
 /// A completed request can still be waiting for the next weather sweep.
@@ -1849,8 +1864,10 @@ impl GraphRestore {
     fn take(world: &mut crate::World, manager: &mut PathManager) -> Self {
         let searches = std::mem::take(&mut manager.loaded_graphs)
             .into_iter()
-            .map(|search| {
-                let request = search.request.as_ref().map_or(0, |r| request::from_record_in(world, r));
+            .map(|mut search| {
+                let request = search.request.as_mut().map_or(0, |r| {
+                    request::from_record_in(world, RequestRecord { r: r.r, path: std::mem::take(&mut r.path) })
+                });
                 (search, request)
             })
             .collect();

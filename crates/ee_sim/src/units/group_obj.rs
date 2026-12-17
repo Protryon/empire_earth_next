@@ -3047,8 +3047,7 @@ pub struct SavedRequest {
     pub flags_player: i32,
     pub flags: [bool; 17],
     pub l30: i32,
-    /// the load's request (one reference)
-    pub request: u64,
+    pub request: crate::astar::pm::RequestRecord,
 }
 
 /// An active group as the saved game holds it (every member but its goal, which only the command that made the
@@ -3092,8 +3091,7 @@ impl Default for SavedGroup {
 /// The saved game's path requests (`EESaveAutoPathRequest`, `EELoadAutoPathRequest`).
 pub trait SavedPaths {
     fn save_path(&mut self, path: &crate::astar::pm::RequestRecord);
-    /// the file's error, or 0 with the new request (one reference)
-    fn load_path(&mut self) -> (i32, u64);
+    fn load_path(&mut self) -> Result<crate::astar::pm::RequestRecord, i32>;
 }
 
 fn write_point<F: SaveIo + ?Sized>(file: &mut F, p: &[f32; 3]) {
@@ -3349,9 +3347,10 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
             result = file.read_long(&mut r.l30);
         }
         if result == OK {
-            let (e, request) = file.load_path();
-            result = e;
-            r.request = request;
+            match file.load_path() {
+                Ok(request) => r.request = request,
+                Err(error) => return error,
+            }
         }
         i += 1;
     }
@@ -3406,7 +3405,6 @@ impl GroupRestore {
             };
             let player = players.get(self.list / SAVED_LISTS.len()).copied().unwrap_or(0);
             if player == 0 {
-                saved.release_paths(world);
                 self.index += 1;
                 continue;
             }
@@ -3450,10 +3448,9 @@ impl GroupRestore {
                 RestorePhase::Requests { group, mut next } => {
                     while let Some(r) = saved.requests.get_mut(next) {
                         next += 1;
-                        let path = std::mem::take(&mut r.request);
                         let key = i64::from(r.key);
-                        let record = request::get_in(world, path).expect("loaded path request");
-                        let pending = (!record.r.done).then_some(i64::from(record.r.id));
+                        let pending = (!r.request.r.done).then_some(i64::from(r.request.r.id));
+                        let path = request::from_record_in(world, std::mem::take(&mut r.request));
                         let request = PathRequest {
                             path,
                             unit_ids: std::mem::take(&mut r.unit_ids),
@@ -3479,14 +3476,6 @@ impl GroupRestore {
             }
         }
         None
-    }
-}
-
-impl SavedGroup {
-    fn release_paths(&mut self, world: &mut World) {
-        for r in &mut self.requests {
-            request::release_in(world, std::mem::take(&mut r.request));
-        }
     }
 }
 
@@ -3518,12 +3507,9 @@ pub fn save_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(h: &mut H, file: 
     }
 }
 
-/// `EELoadActiveGroups`: the saved groups per player and list (running, then pending), or the first read error
-/// (the loaded requests released).
-pub fn load_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(
-    h: &mut H,
-    file: &mut F,
-) -> Result<Vec<Vec<SavedGroup>>, i32> {
+/// Read running and pending lists without publishing any arena references.
+/// Only groups with a live destination player install paths at restore.
+pub fn load_all<F: SaveIo + SavedPaths + ?Sized>(file: &mut F) -> Result<Vec<Vec<SavedGroup>>, i32> {
     let mut lists: Vec<Vec<SavedGroup>> = Vec::new();
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -3542,11 +3528,6 @@ pub fn load_all<H: GroupHost, F: SaveIo + SavedPaths + ?Sized>(
         p += 1;
     }
     if result != OK {
-        h.update_world(|world| {
-            for group in lists.iter_mut().flatten() {
-                group.release_paths(world);
-            }
-        });
         return Err(result);
     }
     Ok(lists)
@@ -4019,7 +4000,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     UnitStep::new(&mut world, handle, false).reserve_destination([1.; 3]);
     let path = request::from_record_in(
         &mut world,
-        &crate::astar::pm::RequestRecord {
+        crate::astar::pm::RequestRecord {
             r: crate::astar::pm::EePathRequestRecord { id: 7, ..Default::default() },
             ..Default::default()
         },
