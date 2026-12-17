@@ -232,7 +232,12 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         0
     };
     let mut eff_handle: u32 = 0;
-    super::fx_world::ee_gamecpp_fw_weather(super::fx_world::current(), &visited, graphic as *mut c_void, &mut eff_handle);
+    super::fx_world::ee_gamecpp_fw_weather(
+        super::fx_world::current(),
+        &visited,
+        graphic as *mut c_void,
+        &mut eff_handle,
+    );
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[eff_handle as i64], &[]) as usize;
     effect_reference(*effect(s));
     effect_bounds(s);

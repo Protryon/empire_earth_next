@@ -497,7 +497,13 @@ impl EeGfxEffectManager {
         let session = self.session();
         let token = EffectScope { world, session: &session };
         let mut f = File(file);
-        effect_manager::load(&mut Store(self), &mut Objects { token, m: self, file, major, minor }, &mut f, major, minor)
+        effect_manager::load(
+            &mut Store(self),
+            &mut Objects { token, m: self, file, major, minor },
+            &mut f,
+            major,
+            minor,
+        )
     }
 
     /// `Save`: the handle counter, the saved effects (kind, then data), the destruction queue.
