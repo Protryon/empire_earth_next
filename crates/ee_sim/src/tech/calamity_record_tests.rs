@@ -357,10 +357,10 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(matches!(cast.target, Destination::Location(_)));
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
-        let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
-        let mut fields = cast.head.fields;
-        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51, helper_target: None };
-        published.initialize(&mut fields, None);
+        let mut cast = start.begin(&mut world).unwrap().bind_target(&mut world);
+        cast.assign_player();
+        let fields = cast.head.fields;
+        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51 };
         recording.commit(started, b"start");
         assert_eq!(published.register(&db, &fields, false), None);
         assert_eq!(db.active_count(), 0);
@@ -421,17 +421,84 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!((cast.head.links.mTargetLocation.x, cast.head.links.mTargetLocation.y), (5., 6.));
     assert_eq!(w.units().holders(target), Some(2));
     assert!(!cast.create_helper);
-    let fields = &mut cast.head.fields;
+    let fields = &cast.head.fields;
     assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
-    fields.mPlayerNumber = start.order.player;
+    cast.assign_player();
     db.add_active(71, 8);
     let (handle, slot) = db.activate_order(cast.head, cast.class);
     assert_eq!(slot, 1);
     assert_eq!(db.last_active(kind::TIME_WARP), Some(handle));
     assert_eq!(db.order(slot as usize).unwrap().2.mPlayerNumber, 4);
     start.finish(&db);
+}
+
+#[test]
+fn admitted_area_effect_without_a_launch_is_never_queued_or_registered() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::game_hooks::TestOwner;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (slot, _) = map.take_next_tile(3.25).unwrap();
+    map.set_grid_slot(1, 0, Some(slot));
+    world.install_map(map);
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { kind: kind::AREA_EFFECT, handle: 17, ..Default::default() })]);
+    let order = CastOrder { class: 0, caster: u32::MAX, target: CastTarget::Location(1, 0), player: 5 };
+    let admission = order.issue(&mut world);
+    assert!(admission.accepted());
+    let (_, _, cast) = admission.pending.as_ref().unwrap().request(&db).unwrap();
+    let Destination::Location(point) = cast.target else { panic!("expected location") };
+    assert_eq!(point, Ge3DPoint::new(1.5, 0.5, 3.25));
+    assert!(world.take_outputs().is_none());
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    assert!(admission.finish(owner));
+    assert_eq!(db.active_count(), 0);
+    assert!(owner.update(crate::World::take_outputs).is_none());
+}
+
+#[test]
+fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
+    use crate::world::game_hooks::TestOwner;
+    let owner = TestOwner(std::sync::Mutex::new(crate::World::new()));
+    for &kind in INFECTIONS {
+        let db = Calamities::default();
+        let class = ClassSnapshot { kind, handle: 39, ..Default::default() };
+        db.replace_classes(vec![Some(class)]);
+        let mut head = CalamityHead::empty();
+        head.links.mClass = 39;
+        head.fields.mTimeAlive = 15.;
+        head.fields.mIntPlaceHolder1 = 5;
+        head.fields.mBoolPlaceHolder1 = true;
+        let saved = db.stage_restore(head, (0, 30)).unwrap();
+        let (handle, _) = db.activate_order(Box::new(saved), &class);
+        let mut step = db.infection_step(&owner, &class, 0);
+        assert_eq!(step.fields.mTimeAlive, 15.);
+        assert_eq!(step.fields.mIntPlaceHolder1, 5);
+        db.edit_order(0, handle, |head| {
+            head.links.mSound = 77;
+            head.links.mSecondarySound = 78;
+        });
+        db.add_active(300, crate::tech::calamity_update::kind::VOLCANO);
+        step.fields.mDiscreteUpdateTime = 20.;
+        step.fields.mTimeElapsedSinceLastUpdate = 2.;
+        step.links.mEffectHandle.mValue = 11;
+        step.commit();
+        let (_, _, fields, links) = db.order(0).unwrap();
+        assert_eq!(fields.mTimeAlive, 15.);
+        assert_eq!(fields.mDiscreteUpdateTime, 20.);
+        assert_eq!(fields.mTimeElapsedSinceLastUpdate, 2.);
+        assert_eq!(links.mEffectHandle.mValue, 11);
+        assert_eq!((links.mSound, links.mSecondarySound), (77, 78));
+        step.fields.mTimeAlive = 25.;
+        step.commit();
+        assert_eq!(db.order(0).unwrap().2.mTimeAlive, 25.);
+        assert_eq!(db.active_handles(), [handle, 300]);
+    }
 }
 
 #[test]
@@ -685,7 +752,7 @@ fn restored_cloak_keeps_its_age_and_media_in_the_mixed_active_list() {
     db.remove_active(0);
     let (handle, kind, fields, links) = db.order(0).unwrap();
     assert_eq!(address, handle);
-    assert!(MEDIA_ORDERS.contains(&kind));
+    assert!(owns_media(kind));
     assert_eq!(links.mCasterUnit, 44);
     assert_eq!(links.mTargetLocation, Ge3DPoint::new(3., 4., 5.));
     assert_eq!(fields.mTimeAlive, 700.);

@@ -440,6 +440,7 @@ mod tests {
         let recording = owner.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
             map.rts.mSize = 2;
+            map.terrain.create_flat_mesh(1, 1);
             map.reserve_tiles(1);
             map.reset_grid(4);
             let (slot, _) = map.take_next_tile(3.25).unwrap();
@@ -447,10 +448,10 @@ mod tests {
             world.install_map(map);
             let class = ClassSnapshot {
                 handle: 9,
-                kind: kind::AREA_EFFECT,
+                kind: kind::EARTHQUAKE,
                 cast: EeCalamityCast {
                     mode: EeCalamityCastMode::Location,
-                    class_enum: kind::AREA_EFFECT,
+                    class_enum: kind::EARTHQUAKE,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -484,7 +485,7 @@ mod tests {
         let expected = |x, y, result| {
             let words = [
                 0,
-                kind::AREA_EFFECT as u32,
+                kind::EARTHQUAKE as u32,
                 u32::MAX,
                 2.5f32.to_bits(),
                 1.5f32.to_bits(),
