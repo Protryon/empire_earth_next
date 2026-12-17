@@ -1391,3 +1391,21 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
     assert_eq!(*probe.1.lock().unwrap(), [20.]);
     assert_eq!(probe.0.inspect(|w| w.active_casts.order(0).unwrap()).2.mTimeAlive, 30.);
 }
+
+#[test]
+fn releasing_a_prefix_preserves_casts_appended_during_teardown() {
+    use crate::tech::calamity_update::kind;
+    let mut casts = ActiveCasts::default();
+    let first = activate_fixture(&mut casts, kind::HURRICANE, 11);
+    let second = activate_fixture(&mut casts, kind::VOLCANO, 12);
+    let count = casts.active_count();
+    AfterRelease::Keep.finish(&mut casts, 0);
+    let nested = activate_fixture(&mut casts, kind::LOGIC_BOMB, 13);
+    assert_eq!(casts.active_handles(), [first, second, nested]);
+    AfterRelease::DrainThroughSlot.finish(&mut casts, count - 1);
+    assert_eq!(casts.active_handles(), [nested]);
+
+    let next = activate_fixture(&mut casts, kind::TIME_WARP, 14);
+    AfterRelease::Retire(nested).finish(&mut casts, 0);
+    assert_eq!(casts.active_handles(), [next]);
+}

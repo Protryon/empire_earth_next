@@ -1344,20 +1344,19 @@ impl Calamities {
         owner: &'a dyn GameWorld,
         class: &'a ClassSnapshot,
         slot: usize,
+        snapshot: OrderSnapshot,
     ) -> DisasterStep<'a> {
-        owner.inspect(|world| {
-            let record = &world.active_casts.active[slot];
-            let mut step = DisasterStep::read(
-                owner,
-                class,
-                record.handle,
-                &record.owned,
-                self.recording.active(),
-                self.random.clone(),
-            );
-            step.active = Some((self, slot));
-            step
-        })
+        let (handle, _, fields, links) = snapshot;
+        DisasterStep {
+            random: self.random.clone(),
+            owner,
+            class,
+            handle,
+            capture: self.recording.active(),
+            fields,
+            links,
+            active: Some((self, slot)),
+        }
     }
 
     fn unit_spell<'a>(&'a self, owner: &'a dyn GameWorld, class: &ClassSnapshot, slot: usize) -> UnitSpell<'a> {
@@ -1381,16 +1380,25 @@ impl Calamities {
     /// insertion order. Sight removal runs while the caster is still retained.
     #[cfg(not(test))]
     pub fn stop_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
+        self.stop_at(owner, slot).is_some()
+    }
+
+    /// Return the list length before Stop so callbacks that append casts
+    /// cannot extend the set selected for teardown.
+    #[cfg(not(test))]
+    fn stop_at(&self, owner: &dyn GameWorld, slot: usize) -> Option<usize> {
         use super::calamity_update::kind;
-        let Some((handle, kind, fields, links)) = owner.inspect(|world| world.active_casts.order(slot)) else {
-            return false;
-        };
+        let (count, snapshot) = owner.inspect(|world| {
+            let casts = &world.active_casts;
+            Some((casts.active_count(), casts.order(slot)?))
+        })?;
+        let (handle, kind, fields, links) = snapshot;
         if self.recording.active() {
             OrderObservation::Stopping { handle }.emit(owner);
         }
         if DISASTERS.contains(&kind) {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live disaster class");
-            let mut step = self.disaster_step(owner, &class, slot);
+            let mut step = self.disaster_step(owner, &class, slot, snapshot);
             match kind {
                 kind::EARTHQUAKE => super::calamity_quake::stop(&mut step),
                 kind::HURRICANE | kind::VOLCANO => super::calamity_hurricane::stop(&mut step),
@@ -1413,33 +1421,33 @@ impl Calamities {
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::CLOAKING {
             super::calamity_cloak::stop(owner, links.mCasterUnit as u64, handle);
-        } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT) {
-            if kind == kind::DROP_OBJECT {
-                let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
-                super::calamity_drop::perform(owner, &links, &class);
-            }
-            let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue);
-            if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
-                super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording);
-            } else {
-                end.finish(owner, self.recording.active());
-            }
-            if links.mEffectHandle.mValue != 0 {
-                owner.update(|world| {
-                    world.active_casts.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0)
-                });
-            }
-            OrderMedia::StopSounds { handle }.emit(owner);
-        } else if kind == kind::MORALE {
-            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
-            if links.mTargetUnit != 0 {
-                super::calamity_orders::EffectEnd::Morale {
-                    target: links.mTargetUnit as u64,
-                    positive: class.positive,
-                    applied: fields.mBoolPlaceHolder1,
-                    effect: links.mEffectHandle.mValue,
+        } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT | kind::MORALE) {
+            let clear = if kind == kind::MORALE {
+                let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
+                if links.mTargetUnit != 0 {
+                    super::calamity_orders::EffectEnd::Morale {
+                        target: links.mTargetUnit as u64,
+                        positive: class.positive,
+                        applied: fields.mBoolPlaceHolder1,
+                        effect: links.mEffectHandle.mValue,
+                    }
+                    .finish(owner, self.recording.active());
                 }
-                .finish(owner, self.recording.active());
+                links.mTargetUnit != 0
+            } else {
+                if kind == kind::DROP_OBJECT {
+                    let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
+                    super::calamity_drop::perform(owner, &links, &class);
+                }
+                let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue);
+                if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
+                    super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording);
+                } else {
+                    end.finish(owner, self.recording.active());
+                }
+                links.mEffectHandle.mValue != 0
+            };
+            if clear {
                 owner.update(|world| {
                     world.active_casts.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0)
                 });
@@ -1452,44 +1460,80 @@ impl Calamities {
         if self.recording.active() {
             OrderObservation::Stopped { handle }.emit(owner);
         }
-        true
+        Some(count)
+    }
+
+    /// Release links while retaining the caller's slot.
+    #[cfg(not(test))]
+    pub fn release_order(&self, owner: &dyn GameWorld, slot: usize) -> bool {
+        self.release_at(owner, slot, AfterRelease::Keep)
     }
 
     /// Release the world borrow before each final unit or media action.
     /// The previous link remains observable until the unit action returns.
     #[cfg(not(test))]
-    pub fn release_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
+    fn release_at(&self, owner: &dyn GameWorld, slot: usize, after: AfterRelease) -> bool {
+        use std::ops::ControlFlow::{Break, Continue};
         let mut destruction = Destruction::default();
         loop {
-            let Some((handle, media, action)) = owner.update(|world| {
-                let entry = world.active_casts.active.get_mut(slot)?;
+            let next = owner.update(|world| {
+                let casts = &mut world.active_casts;
+                let Some(entry) = casts.active.get_mut(slot) else { return Break(false) };
                 let head = entry.owned.as_mut();
-                Some((entry.handle, entry.media, destruction.advance(&head.fields, &mut head.links)))
-            }) else {
-                return false;
-            };
-            let Some(action) = action else {
-                return true;
-            };
-            action.perform(owner, self, handle, media);
+                while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
+                    if entry.media || matches!(action, Release::Unit(_)) {
+                        return Continue((entry.handle, entry.media, action));
+                    }
+                }
+                after.finish(casts, slot);
+                Break(true)
+            });
+            match next {
+                Break(found) => return found,
+                Continue((handle, media, action)) => action.perform(owner, self, handle, media),
+            }
         }
     }
 
     /// Standalone sessions must also release orders that never reached an update.
     #[cfg(not(test))]
-    pub fn destroy_orders(&self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let count = owner.inspect(|world| world.active_casts.active_count());
-        for slot in 0..count {
+    pub fn destroy_orders(&self, owner: &dyn GameWorld) {
+        let Some(count) = self.stop_at(owner, 0) else { return };
+        for slot in 1..count {
             self.stop_order(owner, slot);
         }
         for slot in 0..count {
-            self.release_order(owner, slot);
+            let after = if slot + 1 == count { AfterRelease::DrainThroughSlot } else { AfterRelease::Keep };
+            self.release_at(owner, slot, after);
         }
-        if count != 0 {
-            owner.update(|world| {
-                world.active_casts.active.drain(..count);
-            });
+    }
+}
+
+enum AfterRelease {
+    Keep,
+    Retire(usize),
+    DrainThroughSlot,
+}
+
+impl AfterRelease {
+    fn finish(&self, casts: &mut ActiveCasts, slot: usize) {
+        match self {
+            Self::Keep => {}
+            Self::Retire(handle) => {
+                assert_eq!(casts.active_handle(slot), Some(*handle));
+                casts.remove_active(slot);
+            }
+            Self::DrainThroughSlot => {
+                casts.active.drain(..=slot);
+            }
         }
+    }
+}
+
+#[cfg(not(test))]
+impl Retirement<'_> {
+    fn release(self, owner: &dyn GameWorld) {
+        assert!(self.tick.db.release_at(owner, self.tick.slot, AfterRelease::Retire(self.handle)));
     }
 }
 
