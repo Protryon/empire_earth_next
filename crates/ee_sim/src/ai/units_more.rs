@@ -584,14 +584,12 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             _ => -1,
         };
     }
-    let mut c = EeAiUnitsImproveCost::default();
-    if unit_type < 0 || what < 0 {
+    if unit_type < 0 || !(0..16).contains(&what) {
         return 0;
     }
     let Some(g) = input.command_seat(l) else { return 0 };
-    if !case_ops::improve_cost(&g, unit_type, what, &mut c) {
-        return 0;
-    }
+    let order = crate::units::player::ImprovementOrder { unit_type: unit_type as u32, index: what };
+    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_ptr.0, order)) else { return 0 };
     l.create_table(0, 7);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         set_int(l, name, c.cost[i]);

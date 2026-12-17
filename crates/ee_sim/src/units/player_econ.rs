@@ -433,6 +433,11 @@ pub mod game {
         decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed)
     }
 
+    pub(in crate::units) fn record_level(world: &crate::World, player: u64, order: ImprovementOrder, level: i32) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host).finish(Trace::Level, &[order.unit_type as i32, order.index], level);
+    }
+
     pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {
         let mut host = borrowed_host(world, player);
         Decision::new(&mut host).finish(Trace::CountQueued, &[order.unit_type as i32, order.index], count);
