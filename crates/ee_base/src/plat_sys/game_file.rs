@@ -127,9 +127,16 @@ fn errno_of(error: &io::Error) -> Option<i32> {
     error.raw_os_error()
 }
 
-/// A game path resolved; a failure reports `ERROR_PATH_NOT_FOUND`, or `ERROR_FILENAME_EXCED_RANGE` for a path too
-/// long.
+/// A game path resolved; a failure reports `ERROR_PATH_NOT_FOUND`, or `ERROR_FILENAME_EXCED_RANGE` for a native path
+/// too long.
+///
+/// A game path of `MAX_PATH` bytes or more is `ERROR_PATH_NOT_FOUND` on every system, as the game's Win32 ANSI calls
+/// (`CreateFileA`, `DeleteFileA`, `CopyFileA`, ...) reported it; std's verbatim paths would reach past the limit on
+/// Windows and report what is (not) there instead.
 fn resolve(path: &[u8]) -> io::Result<PathBuf> {
+    if path.len() >= MAX_PATH {
+        return Err(coded_error(io::ErrorKind::NotFound, win32::PATH_NOT_FOUND));
+    }
     native_path(path).map_err(|e| {
         if e.raw_os_error().is_some() {
             e
@@ -375,10 +382,20 @@ pub fn create_new(path: &[u8]) -> io::Result<()> {
 }
 
 /// Copies a file (its permissions and write time with it); with `fail_if_exists` an existing destination is refused
-/// (`ERROR_FILE_EXISTS`), as Win32's `CopyFile`.
+/// (`ERROR_FILE_EXISTS`), as Win32's `CopyFile`. The source is looked at before a destination that does not resolve,
+/// as `CopyFileA` opened it first: a missing source, or a directory (`ERROR_ACCESS_DENIED`), is what is reported.
 pub fn copy(source: &[u8], destination: &[u8], fail_if_exists: bool) -> io::Result<()> {
     let from = resolve(source)?;
-    let to = resolve(destination)?;
+    let to = match resolve(destination) {
+        Ok(to) => to,
+        Err(e) => {
+            let meta = std::fs::metadata(&from).map_err(|m| missing_path(m, &from))?;
+            if meta.is_dir() {
+                return Err(coded_error(io::ErrorKind::PermissionDenied, win32::ACCESS_DENIED));
+            }
+            return Err(e);
+        }
+    };
     #[cfg(windows)]
     {
         if fail_if_exists && std::fs::symlink_metadata(&to).is_ok() {
