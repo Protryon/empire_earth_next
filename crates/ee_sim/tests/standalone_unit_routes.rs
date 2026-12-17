@@ -1104,3 +1104,111 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         }
     }
 }
+
+fn loaded_fortress() -> (World, [UnitId; 3]) {
+    use ee_sim::units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle};
+    let (mut w, first) = actor();
+    boarding_content(&mut w, false);
+    let second = append_boarding_unit(&mut w, first, SavedUnitId::from_parts(owner(), 7), ClassId::new(18));
+    let carrier = append_boarding_unit(&mut w, second, SavedUnitId::from_parts(owner(), 8), ClassId::new(19));
+    let hold = &mut w.units_mut().get_mut(carrier).unwrap().complex;
+    hold.mCargoRoom = 6;
+    hold.mCargo = vec![Some(second), Some(first)];
+    hold.mGarrisonCount = 2;
+    hold.mGarrisonPopulation = 3;
+    // The off-map roster need not be in the same order as cargo slots.
+    for (time, key) in [(42, first), (43, second)] {
+        let passenger = w.units_mut().get_mut(key).unwrap();
+        passenger.complex.mContainer = Some(carrier);
+        let record = EeUnitsOffMapInfo {
+            mLocation: [passenger.rts.mTileX, passenger.rts.mTileY],
+            mUnit: RtsUnitHandle::from_raw(passenger.as_handle() as usize),
+            mTime: time,
+            mReason: 6,
+        };
+        passenger.rts.mTileX = -10000;
+        passenger.rts.mTileY = -10000;
+        w.player_mut(owner()).unwrap().lists.get_or_insert_with(Default::default).off_map.push(record);
+        w.units_mut().add_holder(key).unwrap();
+        w.units_mut().add_holder(key).unwrap();
+        w.units_mut().add_holder(carrier).unwrap();
+    }
+    (w, [carrier, first, second])
+}
+
+#[test]
+fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
+    use ee_sim::{
+        units::{cu_body::game::Game, cu_cargo::release_cargo},
+        world::game_hooks::WorldStore,
+    };
+    let (source, original) = loaded_fortress();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU8");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    boarding_content(&mut dest, false);
+    dest.player_mut(owner()).unwrap().saved.mPopulationCount = 11;
+    archive.install(&mut dest).unwrap();
+    let [carrier, first, second] = original.map(|key| {
+        let src = source.units().get(key).unwrap();
+        let id = dest.units().id_by_saved(SavedUnitId::new(src.rts.mUnitID)).unwrap();
+        assert_ne!(dest.units().handle_of(id).unwrap(), src.as_handle());
+        id
+    });
+    let handles = [carrier, first, second].map(|key| dest.units().handle_of(key).unwrap());
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let hold = &dest.units().get(carrier).unwrap().complex;
+        assert_eq!(hold.mCargo, [Some(second), Some(first)]);
+        assert_eq!((hold.mCargoRoom, hold.mGarrisonCount, hold.mGarrisonPopulation), (6, 2, 3));
+        assert_eq!(dest.units().holders(carrier), Some(3));
+        let p = dest.player(owner()).unwrap();
+        assert_eq!(p.saved.mPopulationCount, 11);
+        let records = &p.lists.as_ref().unwrap().off_map;
+        assert_eq!(records.len(), 2);
+        for (i, key) in [first, second].into_iter().enumerate() {
+            assert_eq!(dest.units().get(key).unwrap().complex.mContainer, Some(carrier));
+            assert_eq!(dest.units().holders(key), Some(3));
+            assert_eq!(records[i].mUnit.raw() as u64, handles[i + 1]);
+            assert_eq!((records[i].mTime, records[i].mReason), (42 + i as u32, 6));
+        }
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    let store = WorldStore::new(dest);
+    for _ in 0..2 {
+        release_cargo(&mut Game::for_owner(&store), handles[0], handles[2]);
+        store.inspect(|w| {
+            let hold = &w.units().get(carrier).unwrap().complex;
+            assert_eq!(hold.mCargo, [Some(first)]);
+            assert_eq!(hold.mCargoRoom, 7);
+            assert_eq!(w.units().get(second).unwrap().complex.mContainer, None);
+            assert_eq!(w.units().holders(carrier), Some(2));
+            assert_eq!(w.units().holders(first), Some(3));
+            // ReleaseCargo does not place the unit back on the map.
+            assert_eq!(w.units().holders(second), Some(2));
+            assert_eq!(w.player(owner()).unwrap().saved.mPopulationCount, 12);
+        });
+    }
+}
+
+#[test]
+fn cargo_rejects_stale_links_and_incompatible_content_before_install() {
+    let (mut source, [carrier, first, second]) = loaded_fortress();
+    let archive = UnitArchive::capture(&source).unwrap();
+    assert!(UnitArchive::capture_player(&source, owner()).is_err());
+    source.units_mut().get_mut(second).unwrap().complex.mContainer = None;
+    assert_eq!(UnitArchive::capture(&source).unwrap_err(), "inconsistent cargo links");
+    source.units_mut().get_mut(second).unwrap().complex.mContainer = Some(carrier);
+    source.units_mut().get_mut(carrier).unwrap().complex.mCargo.swap(0, 1);
+    assert!(archive.restore(&mut source).is_err());
+    assert_eq!(source.units().get(carrier).unwrap().complex.mCargo, [Some(first), Some(second)]);
+    source.units_mut().get_mut(carrier).unwrap().complex.mCargo[1] = Some(first);
+    assert_eq!(UnitArchive::capture(&source).unwrap_err(), "inconsistent cargo links");
+    let mut dest = prepared();
+    boarding_content(&mut dest, false);
+    dest.unit_classes_mut().get_mut(ClassId::new(18)).unwrap().fields.mWeight = 2;
+    assert_eq!(archive.install(&mut dest), Err("changed passenger weight"));
+    assert_eq!(dest.player(owner()).unwrap().rts.mUnitCount, 0);
+    assert!(dest.units().get_by_saved(saved()).is_none());
+}

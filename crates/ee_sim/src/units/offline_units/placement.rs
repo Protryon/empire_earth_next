@@ -120,6 +120,9 @@ impl Placement {
         Ok(Some(Self { side, region_size, chain, tiles, regions }))
     }
 
+    pub(super) fn contains_tiled(&self, ids: &BTreeSet<SavedUnitId>) -> bool {
+        self.chain.iter().any(|node| node.tiled && ids.contains(&node.id))
+    }
     pub(super) fn has_untiled(&self) -> bool {
         self.chain.iter().any(|node| !node.tiled)
     }
