@@ -12,19 +12,11 @@
 
 use crate::tech::calamity_update::{
     kind, CalamityHost, EeCalamityCall, EeCalamityOp, EeCalamityParams, EeCalamityReply, EeCalamityState,
-    EE_CALAMITY_EFFECT1, EE_CALAMITY_SOUND,
+    EE_CALAMITY_EFFECT1,
 };
 
 /// [`EeCalamityParams::flags`]: the morale class counts positive morale (`EECCMorale::mPositive`).
 pub const EE_CALAMITY_POSITIVE: u32 = 32;
-
-/// The `ESVERIFY_AT` lines of the classes' `DestroyContagionHelper` checks (the C++'s assertion texts).
-const VERIFY_FIRE: i32 = 118;
-const VERIFY_PLAGUE: i32 = 86;
-const VERIFY_LEPROSY: i32 = 112;
-const VERIFY_AREA_EFFECT: i32 = 150;
-const VERIFY_EXTRA_DAMAGE: i32 = 126;
-const VERIFY_MIND_CONTROL: i32 = 122;
 
 fn call<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, op: EeCalamityOp) -> EeCalamityReply {
     h.call(s, &EeCalamityCall::new(op))
@@ -38,17 +30,6 @@ fn step_at<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, index: i32, at: 
     h.call(s, &EeCalamityCall { index, x: at[0], y: at[1], z: at[2], ..EeCalamityCall::new(EeCalamityOp::ClassStep) })
 }
 
-/// `SetSound(PlayAndReturnReferencedNode(...))` of the class's sound: at its own volume (`at` None), or with the
-/// volume, pan and pitch `EEComputeSoundParameters` gives for a location.
-fn start_sound<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, at: Option<[f32; 3]>) {
-    let (value, at) = match at {
-        Some(at) => (1, at),
-        None => (0, [0.0; 3]),
-    };
-    h.call(s, &EeCalamityCall { value, x: at[0], y: at[1], z: at[2], ..EeCalamityCall::new(EeCalamityOp::StartSound) });
-}
-
-/// `StopSound` and `StopSecondarySound`.
 fn stop_sounds<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, secondary: bool) {
     h.call(s, &EeCalamityCall { index: 0, ..EeCalamityCall::new(EeCalamityOp::StopSound) });
     if secondary {
@@ -57,20 +38,6 @@ fn stop_sounds<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, secondary: b
 }
 
 /// The calamity's effect destroyed if it has one (`mEffectHandle != kNoEffectHandle`), the handle cleared.
-fn destroy_effect<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState) {
-    if s.effect_handle != 0 {
-        let handle = s.effect_handle as i32;
-        h.call(s, &EeCalamityCall { value: handle, ..EeCalamityCall::new(EeCalamityOp::DestroyEffect) });
-        s.effect_handle = 0;
-    }
-}
-
-/// `ESVERIFY_AT(DestroyContagionHelper(id), line)`.
-fn destroy_helper<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, helper: i32, line: i32) {
-    h.call(s, &EeCalamityCall { index: helper, value: line, ..EeCalamityCall::new(EeCalamityOp::DestroyHelper) });
-}
-
-/// One calamity's start: the class's `Start(calamity)`; whether it started (one that did not is deleted).
 pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams) -> bool {
     let has = |f: u32| p.flags & f != 0;
     match p.class_enum {
@@ -113,74 +80,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             true
         }
         kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION => true,
-        kind::FIRE => {
-            if !call(h, s, EeCalamityOp::TargetExists).ok {
-                return false;
-            }
-            if has(EE_CALAMITY_EFFECT1) {
-                step(h, s, 1);
-            }
-            if has(EE_CALAMITY_SOUND) {
-                start_sound(h, s, None);
-            }
-            true
-        }
-        kind::PLAGUE => {
-            step(h, s, 1);
-            true
-        }
-        kind::LEPROSY => {
-            let helper = call(h, s, EeCalamityOp::StartHelper);
-            if !helper.ok {
-                return false;
-            }
-            s.int1 = helper.value;
-            step(h, s, 1);
-            start_sound(h, s, None);
-            true
-        }
-        kind::AREA_EFFECT => {
-            if !(has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok) {
-                return false;
-            }
-            // (GetSourceLocation's point is not used: the effect goes from the caster to the target on the ground,
-            // at sea level on water terrain 1 and 10)
-            let mut at = s.target;
-            let tile = h.call(
-                s,
-                &EeCalamityCall {
-                    index: ee_base::math::um::floor(at[0]),
-                    index2: ee_base::math::um::floor(at[1]),
-                    ..EeCalamityCall::new(EeCalamityOp::TileTerrain)
-                },
-            );
-            let terrain = if tile.ok { tile.value } else { 0 };
-            at[2] = if terrain != 1 && terrain != 10 {
-                h.call(s, &EeCalamityCall { x: at[0], y: at[1], ..EeCalamityCall::new(EeCalamityOp::MeshZ) }).x
-            } else {
-                0.0
-            };
-            s.effect_handle = step_at(h, s, 1, at).id;
-            if has(EE_CALAMITY_SOUND) {
-                start_sound(h, s, None);
-            }
-            true
-        }
-        kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
-            let helper = call(h, s, EeCalamityOp::StartHelper);
-            if !helper.ok {
-                return false;
-            }
-            s.int1 = helper.value;
-            // the effect's handle is not kept; the sound is placed at the target, or the origin without an effect
-            let mut at = [0.0; 3];
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                at = s.target;
-                step_at(h, s, 1, at);
-            }
-            start_sound(h, s, Some(at));
-            true
-        }
         _ => false,
     }
 }
@@ -200,27 +99,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
             if call(h, s, EeCalamityOp::TargetExists).ok {
                 call(h, s, EeCalamityOp::KillTarget);
             }
-        }
-        kind::FIRE | kind::PLAGUE | kind::LEPROSY => {
-            let helper = s.int1;
-            stop_sounds(h, s, true);
-            let line = match p.class_enum {
-                kind::FIRE => VERIFY_FIRE,
-                kind::PLAGUE => VERIFY_PLAGUE,
-                _ => VERIFY_LEPROSY,
-            };
-            destroy_helper(h, s, helper, line);
-        }
-        kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
-            let helper = s.int1;
-            destroy_effect(h, s);
-            stop_sounds(h, s, true);
-            let line = match p.class_enum {
-                kind::AREA_EFFECT => VERIFY_AREA_EFFECT,
-                kind::AE_EXTRA_DAMAGE => VERIFY_EXTRA_DAMAGE,
-                _ => VERIFY_MIND_CONTROL,
-            };
-            destroy_helper(h, s, helper, line);
         }
         _ => {}
     }
@@ -311,70 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn the_contagions_start_their_helper_or_fail() {
-        let p = params(kind::LEPROSY, EE_CALAMITY_SOUND);
-        let mut s = EeCalamityState::default();
-        assert!(!start(&mut Host::default(), &mut s, &p));
-        let mut h = Host::default();
-        h.answer(Op::StartHelper, 0, EeCalamityReply { ok: true, value: 12, ..Default::default() });
-        assert!(start(&mut h, &mut s, &p));
-        assert_eq!(s.int1, 12);
-        assert_eq!(h.ops(), vec![(Op::StartHelper, 0), (Op::ClassStep, 1), (Op::StartSound, 0)]);
-        // the extra damage: the sound at the target when the effect plays, at the origin without
-        let p = params(kind::AE_EXTRA_DAMAGE, EE_CALAMITY_EFFECT1);
-        let mut h = Host::default();
-        h.answer(Op::StartHelper, 0, EeCalamityReply { ok: true, value: 3, ..Default::default() });
-        h.answer(Op::CasterExists, 0, ok());
-        let mut s = EeCalamityState { target: [4.0, 5.0, 6.0], ..Default::default() };
-        assert!(start(&mut h, &mut s, &p));
-        let sound = h.log.last().unwrap();
-        assert_eq!((sound.0, sound.2, sound.3, sound.4, sound.5), (Op::StartSound, 1, 4.0, 5.0, 6.0));
-        assert_eq!(s.effect_handle, 0);
-        let mut h = Host::default();
-        h.answer(Op::StartHelper, 0, EeCalamityReply { ok: true, value: 3, ..Default::default() });
-        start(&mut h, &mut s, &p);
-        let sound = h.log.last().unwrap();
-        assert_eq!((sound.2, sound.3, sound.4, sound.5), (1, 0.0, 0.0, 0.0));
-        // the fire needs a target
-        assert!(!start(&mut Host::default(), &mut s, &params(kind::FIRE, EE_CALAMITY_EFFECT1)));
-    }
-
-    #[test]
-    fn the_area_effect_sits_on_the_ground_or_the_sea() {
-        let p = params(kind::AREA_EFFECT, EE_CALAMITY_EFFECT1 | EE_CALAMITY_SOUND);
-        let mut h = Host::default();
-        h.answer(Op::CasterExists, 0, ok());
-        h.answer(Op::TileTerrain, 3, EeCalamityReply { ok: true, value: 10, ..Default::default() });
-        h.answer(Op::MeshZ, 0, EeCalamityReply { x: 7.0, ..Default::default() });
-        h.answer(Op::ClassStep, 1, EeCalamityReply { id: 44, ..Default::default() });
-        let mut s = EeCalamityState { target: [3.7, 8.2, 1.0], ..Default::default() };
-        assert!(start(&mut h, &mut s, &p));
-        let tile = h.log.iter().find(|l| l.0 == Op::TileTerrain).unwrap();
-        assert_eq!(tile.1, 3);
-        assert_eq!(h.log.iter().find(|l| l.0 == Op::ClassStep).unwrap().5, 0.0);
-        assert_eq!(s.effect_handle, 44);
-        // land: the mesh height
-        h.answer(Op::TileTerrain, 3, EeCalamityReply { ok: true, value: 2, ..Default::default() });
-        h.log.clear();
-        start(&mut h, &mut s, &p);
-        assert_eq!(h.log.iter().find(|l| l.0 == Op::ClassStep).unwrap().5, 7.0);
-        // no caster: not started
-        assert!(!start(&mut Host::default(), &mut s, &p));
-    }
-
-    #[test]
-    fn the_stops_tear_down_in_order() {
-        let mut h = Host::default();
-        let mut s = EeCalamityState { int1: 5, effect_handle: 9, ..Default::default() };
-        stop(&mut h, &mut s, &params(kind::AE_MIND_CONTROL, 0));
-        assert_eq!(
-            h.ops(),
-            vec![(Op::DestroyEffect, 0), (Op::StopSound, 0), (Op::StopSound, 1), (Op::DestroyHelper, 5)]
-        );
-        assert_eq!(h.log[0].2, 9);
-        assert_eq!(h.log[3].2, VERIFY_MIND_CONTROL);
-        assert_eq!(s.effect_handle, 0);
-        // the volcano kills its unit, after its one sound
+    fn the_volcano_kills_its_unit_after_stopping_sound() {
         let mut h = Host::default();
         h.answer(Op::TargetExists, 0, ok());
         stop(&mut h, &mut EeCalamityState::default(), &params(kind::VOLCANO, 0));

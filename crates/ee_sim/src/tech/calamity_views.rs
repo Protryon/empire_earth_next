@@ -14,7 +14,7 @@ pub fn reply(op: EeCalamityOp, f: &Facts) -> Option<EeCalamityReply> {
         CasterHitPoints => r.value = f.caster?.hit_points,
         CasterPower => r.value = f.caster?.complex?.power as i32,
         TileExists => r.ok = f.terrain.is_some(),
-        TileTerrain | TerrainType => {
+        TerrainType => {
             r.ok = f.terrain.is_some();
             r.value = f.terrain.unwrap_or(0) as i32;
         }
@@ -36,7 +36,7 @@ pub fn subject(op: EeCalamityOp) -> Option<Subject> {
     Some(match op {
         TargetExists => Subject::Target,
         CasterExists | CasterHitPoints | CasterPower => Subject::Caster,
-        TileExists | TileTerrain | TerrainType => Subject::Tile,
+        TileExists | TerrainType => Subject::Tile,
         _ => return None,
     })
 }
@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(reply(CasterHitPoints, &f).unwrap().value, 40);
         assert_eq!(reply(CasterPower, &f).unwrap().value, 25);
         assert!(reply(CasterExists, &f).unwrap().ok);
-        let tile = reply(TileTerrain, &f).unwrap();
+        let tile = reply(TerrainType, &f).unwrap();
         assert!(tile.ok && tile.value == 10);
         let off = reply(TerrainType, &Facts::default()).unwrap();
         assert!(!off.ok && off.value == 0);

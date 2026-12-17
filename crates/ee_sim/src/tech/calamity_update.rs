@@ -45,8 +45,6 @@ pub(crate) mod kind {
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeCalamityOp {
-    /// The contagion helper `index`'s `Update(x)` (if it exists).
-    HelperUpdate = 1,
     /// `UpdateSound(calamity, sound index (0 the class's sound, 1 its secondary), volume x, falloff y, primary
     /// node when value is 1)`.
     Sound = 2,
@@ -93,20 +91,10 @@ pub enum EeCalamityOp {
     RandomRange = 21,
     /// The volcano's `CreateVolcano` and its two effects: value the last effect's result.
     CreateVolcano = 22,
-    /// `gEffectManager->DestroyEffect(value)`.
-    DestroyEffect = 26,
     /// The casting part must be alive at admission.
     CasterHitPoints = 31,
     /// The calamity has a caster: ok.
     CasterExists = 32,
-    /// A contagion helper for the class's functor at the calamity: value its id.
-    CreateHelper = 38,
-    /// The class's `ApplyEffect(calamity)`.
-    ApplyEffect = 39,
-    /// The terrain mesh's height at (x, y): x.
-    MeshZ = 40,
-    /// The class's second graphic effect placed at (x, y, z): id its handle.
-    PlacedEffect = 41,
     // the casts' (calamity_cast.rs): a tile is (index, index2)
     /// The caster's player index (`EEWorld::GetPlayerIndex`): value.
     CasterPlayerIndex = 46,
@@ -155,19 +143,10 @@ pub enum EeCalamityOp {
     // the starts and stops' (calamity_start.rs)
     /// `StopSound` (index 0) or `StopSecondarySound` (index 1).
     StopSound = 68,
-    /// `ESVERIFY_AT(DestroyContagionHelper(index), value)`.
-    DestroyHelper = 69,
-    /// A contagion helper for the class's functor at the calamity, no unit: value its id, ok when it exists.
-    StartHelper = 70,
-    /// The class's sound started for the calamity: at its volume (value 0) or with the volume, pan and pitch
-    /// `EEComputeSoundParameters` gives at (x, y, z) (value 1).
-    StartSound = 71,
     /// The calamity's height (`mHeight`) set to x.
     SetHeight = 72,
     /// The target unit killed, deselected and cleared.
     KillTarget = 73,
-    /// The terrain type of the tile (index, index2): ok when the tile exists, value the type.
-    TileTerrain = 78,
     /// The class's own start or stop step `index` (its unit's `StartStep`), with (x, y, z) and value.
     ClassStep = 80,
     /// The target unit's address in key (0: none), for the world views' reads (calamity_views.rs).
@@ -294,7 +273,7 @@ pub struct EeCalamityReply {
 
 /// The world, as the C++ answers an update's calls (a test host in the tests).
 pub trait CalamityHost {
-    fn call(&mut self, state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply;
+    fn call(&mut self, _state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply;
 }
 
 fn call<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, op: EeCalamityOp) -> EeCalamityReply {
@@ -327,17 +306,8 @@ fn wmin(a: f32, b: f32) -> f32 {
 
 /// `EECalamityClass::UpdateTimeAlive`: the age, the helper's update (in the C++'s order: the age computed before
 /// it, stored after), 7 at the end of the lifetime.
-fn time_alive<H: CalamityHost>(
-    h: &mut H,
-    s: &mut EeCalamityState,
-    p: &EeCalamityParams,
-    elapsed: f32,
-    helper: i32,
-) -> i32 {
+fn time_alive(s: &mut EeCalamityState, p: &EeCalamityParams, elapsed: f32) -> i32 {
     let age = update_time_alive(s.time_alive, elapsed, p.lifetime);
-    if helper != -1 {
-        h.call(s, &EeCalamityCall { index: helper, x: elapsed, ..EeCalamityCall::new(EeCalamityOp::HelperUpdate) });
-    }
     s.time_alive = age.time_alive;
     if age.done {
         7
@@ -361,24 +331,9 @@ fn sound<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, which: i32, volume
 
 /// One calamity's update: the class's `Update(calamity, elapsed)`; the result (7: done).
 pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityParams, elapsed: f32) -> i32 {
-    let has = |f: u32| p.flags & f != 0;
     match p.class_enum {
         kind::EARTHQUAKE => earthquake(h, s, p, elapsed),
         kind::HURRICANE => hurricane(h, s, p, elapsed),
-        kind::PLAGUE => {
-            let helper = s.int1;
-            time_alive(h, s, p, elapsed, helper)
-        }
-        kind::LEPROSY => {
-            let helper = s.int1;
-            let result = time_alive(h, s, p, elapsed, helper);
-            if s.time_alive >= p.area_delay as f32 && !s.bool1 {
-                call(h, s, EeCalamityOp::ApplyEffect);
-                s.bool1 = true;
-            }
-            sound(h, s, 0, -1.0, 4.0, true);
-            result
-        }
         kind::VOLCANO => {
             let time = s.time_alive + elapsed;
             let mut result = 0;
@@ -392,52 +347,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             }
             result
         }
-        kind::FIRE => {
-            let helper = s.int1;
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            time_alive(h, s, p, elapsed, helper)
-        }
-        kind::AREA_EFFECT => {
-            let helper = if s.bool1 { s.int1 } else { -1 };
-            let result = time_alive(h, s, p, elapsed, helper);
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            if !(s.time_alive >= p.area_delay as f32) || s.bool1 {
-                return result;
-            }
-            let id = call(h, s, EeCalamityOp::CreateHelper).value;
-            s.int1 = id;
-            call(h, s, EeCalamityOp::ApplyEffect);
-            s.bool1 = true;
-            result
-        }
-        kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
-            let helper = s.int1;
-            let result = time_alive(h, s, p, elapsed, helper);
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            if s.time_alive >= p.area_delay as f32 && !s.bool1 {
-                s.bool1 = true;
-                if has(EE_CALAMITY_EFFECT2) {
-                    let [x, y, _] = s.target;
-                    let ground = h.call(s, &EeCalamityCall { x, y, ..EeCalamityCall::new(EeCalamityOp::MeshZ) }).x;
-                    let z = ground + 0.05;
-                    let handle =
-                        h.call(s, &EeCalamityCall { x, y, z, ..EeCalamityCall::new(EeCalamityOp::PlacedEffect) }).id;
-                    s.effect_handle = handle;
-                }
-            }
-            if s.time_alive >= p.area_time2 as f32 && !s.bool2 {
-                s.bool2 = true;
-                call(h, s, EeCalamityOp::ApplyEffect);
-            }
-            result
-        }
-        kind::CONSCRIPTION => 7,
         kind::METEOR_STORM => {
             let time = s.time_alive + elapsed;
             s.time_alive = time;
@@ -622,7 +531,7 @@ fn hurricane<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             s.int1 = lrintf(time - tick * ticks as f32);
         }
     }
-    time_alive(h, s, p, elapsed, -1)
+    time_alive(s, p, elapsed)
 }
 
 #[cfg(test)]
@@ -646,11 +555,8 @@ mod tests {
     }
 
     impl CalamityHost for Host {
-        fn call(&mut self, state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply {
+        fn call(&mut self, _state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply {
             self.log.push((call.op, call.index, call.value, call.x, call.y));
-            if call.op == EeCalamityOp::CreateHelper {
-                state.int2 = 99; // a world step may change the calamity
-            }
             self.replies.iter().rev().find(|r| r.0 == call.op && r.1 == call.index).map(|r| r.2).unwrap_or_default()
         }
     }
@@ -661,36 +567,6 @@ mod tests {
 
     fn value(v: i32) -> EeCalamityReply {
         EeCalamityReply { value: v, ..Default::default() }
-    }
-
-    #[test]
-    fn plain_classes_age_and_end() {
-        let p = EeCalamityParams { class_enum: kind::PLAGUE, lifetime: 1000.0, ..Default::default() };
-        let mut s = EeCalamityState { int1: 5, ..Default::default() };
-        let mut h = Host::default();
-        assert_eq!(update(&mut h, &mut s, &p, 10.0), 0);
-        assert_eq!(h.log, vec![(EeCalamityOp::HelperUpdate, 5, 0, 10.0, 0.0)]);
-        assert_eq!(s.time_alive, 10.0);
-        let p = EeCalamityParams { class_enum: kind::CONSCRIPTION, ..Default::default() };
-        assert_eq!(update(&mut Host::default(), &mut EeCalamityState::default(), &p, 1.0), 7);
-    }
-
-    #[test]
-    fn area_effects_start_once_after_the_first_effect() {
-        let p =
-            EeCalamityParams { class_enum: kind::AREA_EFFECT, lifetime: 5000.0, area_delay: 600, ..Default::default() };
-        let mut s = EeCalamityState { time_alive: 590.0, int1: 3, ..Default::default() };
-        let mut h = Host::default();
-        h.answer(EeCalamityOp::CreateHelper, 0, value(12));
-        assert_eq!(update(&mut h, &mut s, &p, 20.0), 0);
-        // no helper update before the start; then the helper, the effect
-        assert_eq!(h.ops(), vec![EeCalamityOp::CreateHelper, EeCalamityOp::ApplyEffect]);
-        assert!(s.bool1);
-        assert_eq!(s.int1, 12);
-        assert_eq!(s.int2, 99);
-        h.log.clear();
-        update(&mut h, &mut s, &p, 20.0);
-        assert_eq!(h.log, vec![(EeCalamityOp::HelperUpdate, 12, 0, 20.0, 0.0)]);
     }
 
     #[test]
@@ -835,26 +711,6 @@ mod tests {
         assert_eq!((s.float1, s.float2), (200.0, 850.0));
         let mut s = EeCalamityState { time_alive: 2990.0, ..Default::default() };
         assert_eq!(update(&mut Host::default(), &mut s, &p, 20.0), 7);
-    }
-
-    #[test]
-    fn extra_damage_marks_the_ground_then_applies() {
-        let p = EeCalamityParams {
-            class_enum: kind::AE_EXTRA_DAMAGE,
-            lifetime: 9000.0,
-            flags: EE_CALAMITY_EFFECT2,
-            area_delay: 600,
-            area_time2: 1200,
-            ..Default::default()
-        };
-        let mut h = Host::default();
-        h.answer(EeCalamityOp::MeshZ, 0, EeCalamityReply { x: 2.0, ..Default::default() });
-        h.answer(EeCalamityOp::PlacedEffect, 0, EeCalamityReply { id: 41, ..Default::default() });
-        let mut s = EeCalamityState { time_alive: 1190.0, int1: -1, target: [3.0, 4.0, 0.0], ..Default::default() };
-        update(&mut h, &mut s, &p, 20.0);
-        assert_eq!(h.ops(), vec![EeCalamityOp::MeshZ, EeCalamityOp::PlacedEffect, EeCalamityOp::ApplyEffect]);
-        assert_eq!(s.effect_handle, 41);
-        assert!(s.bool1 && s.bool2);
     }
 
     #[test]
