@@ -292,6 +292,10 @@ impl UnitArchive {
             if entry.holders > holders || u.complex.mNumAttackers != 0 {
                 extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
             }
+            let linked = |key: UnitId| {
+                let other = world.units().get(key).ok_or("stale unit link")?;
+                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
+            };
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
                 (EE_OBJECT_UNIT, false, None)
                     if u.complex == Default::default()
@@ -302,7 +306,7 @@ impl UnitArchive {
                     None
                 }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
-                    let idle = Idle::capture(world, u)?;
+                    let idle = Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?)?;
                     if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
                         != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
                     {
@@ -335,10 +339,6 @@ impl UnitArchive {
                 }
                 None if u.unit.mStats.is_none() => None,
                 None => return Err("unit stats without a class"),
-            };
-            let linked = |key: UnitId| {
-                let other = world.units().get(key).ok_or("stale unit link")?;
-                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
             };
             let handle = u.as_handle();
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
@@ -380,6 +380,12 @@ impl UnitArchive {
                 },
             );
         }
+        // Last-attacker links retain an independent reference even when the
+        // same unit is targeted by a current or queued attack.
+        for target in rows.values().filter_map(Row::last_attacker) {
+            let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
+            *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
+        }
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
@@ -407,6 +413,11 @@ impl UnitArchive {
         }
         let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
+            if let Some(other) = row.last_attacker() {
+                if self.player.is_some() || other == id || self.rows.get(&other).is_none_or(|u| u.idle.is_none()) {
+                    return Err("invalid last attacker");
+                }
+            }
             row.resources.validate(self, id)?;
             let b = &row.binding;
             if b.stored && (!b.registered || !b.indexed) {
@@ -505,6 +516,7 @@ impl UnitArchive {
                         || match (&row.idle, &other.idle) {
                             (Some(saved), Some(current)) => {
                                 !saved.orders.accepts(&current.orders)
+                                    || (current.last_attacker.is_some() && current.last_attacker != saved.last_attacker)
                                     || (current.jobs.is_some() && current.jobs != saved.jobs)
                             }
                             (None, None) => false,
@@ -533,6 +545,7 @@ impl UnitArchive {
         if self.player.is_none() {
             self.selections.restore(world, &ids, &current.selections);
             self.cargo.restore(world, &ids, Some(&current.cargo));
+            self.restore_attackers(world, &ids, Some(&current));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
             self.pool.restore(world.units_mut());
@@ -546,12 +559,29 @@ impl UnitArchive {
         }
         Ok(())
     }
+
+    fn restore_attackers(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        for (&id, row) in &self.rows {
+            let Some(saved) = row.last_attacker() else { continue };
+            let victim = ids.resolve(id).expect("installed defender");
+            let attacker = ids.resolve(saved).expect("installed last attacker");
+            // In-place restoration already holds the validated prior link.
+            if prior.is_none_or(|old| old.rows[&id].last_attacker().is_none()) {
+                world.units_mut().add_holder(attacker).expect("retained attacker");
+            }
+            world.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(attacker);
+        }
+    }
 }
 
 // The normal unit save converts health to a fraction of the upgrade maximum.
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
+    fn last_attacker(&self) -> Option<SavedUnitId> {
+        self.idle.as_ref()?.last_attacker
+    }
+
     fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
         [u.rts.mTileX, u.rts.mTileY] = self.tile;
         u.rts.mIsValid = self.valid;
