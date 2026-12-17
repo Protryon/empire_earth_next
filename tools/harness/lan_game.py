@@ -84,11 +84,11 @@ def parse_lobby(text):
 class End(fixture_game.Game):
     """One end of the LAN game: the staged exe under the fixture, its evidence in out/<label>."""
 
-    def __init__(self, a, out, label):
+    def __init__(self, a, out, label, stage=None):
         self.label = label
         self.rows = []   # the milestones' rows with their views (summary.json "milestones")
         # its own single-instance mutex (EECreateInstanceMutex, TEST ONLY: EE_TEST_INSTANCE <label> or s<K>-<label>)
-        super().__init__(a, pathlib.Path(out) / label, label)
+        super().__init__(a, pathlib.Path(out) / label, label, stage)
 
     def note(self, text):
         super().note(f'[{self.label}] {text}')
