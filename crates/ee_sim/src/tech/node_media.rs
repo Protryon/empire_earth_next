@@ -11,6 +11,7 @@ use ee_base::util::strings::resource_string;
 
 use crate::ids::TechNodeId;
 use crate::tech::store::TechStore;
+use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Media {
@@ -18,8 +19,6 @@ pub enum Media {
     AreaEffect,
     Item,
     Sound,
-    Class,
-    ClassButtons,
     Sleep,
 }
 
@@ -30,9 +29,35 @@ fn effect_media(e: &crate::scenario::event::EeScenarioEvEffect) -> Option<(Media
         2 if e.mAttribute == 0x28 => (Media::AreaEffect, e.mAreaEffect),
         6 => (Media::Item, e.mMediaIndex),
         0xf | 0x10 | 0x11 | 0x12 | 0x14 | 0x15 => (Media::Sound, e.mSoundID),
-        0x13 => (Media::Class, e.mNewUnitClass),
         _ => return None,
     })
+}
+
+/// Class work re-enters the simulation after the tech edit. Only device
+/// work goes through the optional technology output consumer.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum MediaStep {
+    Published,
+    Unit(i32),
+    Replacement(i32),
+}
+
+impl MediaStep {
+    fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+        let (class, buttons) = match self {
+            Self::Published => return,
+            Self::Unit(class) => (class, true),
+            Self::Replacement(class) => (class, false),
+        };
+        let slot = class as u32 as usize;
+        let op = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
+        UpgradeRequest::slot(player as u64, slot, op).submit(owner);
+        if buttons {
+            // Resolve the same slot again after any callbacks from the class load.
+            let op = if load { Request::LoadButtons } else { Request::UnloadButtons };
+            UpgradeRequest::slot(player as u64, slot, op).submit(owner);
+        }
+    }
 }
 
 /// Keep the node data that precedes the class callbacks. The research event
@@ -41,13 +66,20 @@ pub struct NodeMedia {
     node: TechNodeId,
     id: i32,
     class: Option<i32>,
+    sleep_after_class: bool,
     effects: Option<std::ops::Range<usize>>,
 }
 
 impl NodeMedia {
     pub fn read(store: &TechStore, node: TechNodeId) -> Self {
         let data = &store.node_data(node).expect("a loaded tech node's data").fields;
-        Self { node, id: data.mID, class: data.mMakesUnit.then_some(data.mUnitClass), effects: None }
+        Self {
+            node,
+            id: data.mID,
+            class: data.mMakesUnit.then_some(data.mUnitClass),
+            effects: None,
+            sleep_after_class: false,
+        }
     }
 
     pub(crate) fn for_kind(store: &TechStore, node: TechNodeId, kind: i32) -> Option<Self> {
@@ -57,11 +89,13 @@ impl NodeMedia {
 
     /// Publish one callback group. The class and buttons use the same saved
     /// class ID. Each later effect is read after the prior output was delivered.
-    pub(super) fn publish_next(&mut self, world: &mut crate::World, player: usize, load: bool) -> bool {
+    pub(super) fn publish_next(&mut self, world: &mut crate::World, load: bool) -> Option<MediaStep> {
         if let Some(class) = self.class.take() {
-            world.tech_media(player, Media::Class, class, load);
-            world.tech_media(player, Media::ClassButtons, class, load);
-            return true;
+            return Some(MediaStep::Unit(class));
+        }
+        if std::mem::take(&mut self.sleep_after_class) {
+            world.tech_media(Media::Sleep, 0, true);
+            return Some(MediaStep::Published);
         }
         let effects = self.effects.get_or_insert_with(|| {
             let count = world.tech().research_step(self.node, None, None).0 as i32;
@@ -69,18 +103,23 @@ impl NodeMedia {
         });
         for index in effects {
             let (_, step) = world.tech().research_step(self.node, Some(index), Some(100000));
-            let media = step.and_then(|step| step.effect).and_then(|effect| effect_media(&effect));
+            let effect = step.and_then(|step| step.effect);
+            if let Some(replacement) = effect.as_ref().filter(|effect| effect.mKind == 0x13) {
+                self.sleep_after_class = load;
+                return Some(MediaStep::Replacement(replacement.mNewUnitClass));
+            }
+            let media = effect.as_ref().and_then(effect_media);
             if let Some((kind, id)) = media {
-                world.tech_media(player, kind, id, load);
+                world.tech_media(kind, id, load);
             }
             if load {
-                world.tech_media(player, Media::Sleep, 0, true);
+                world.tech_media(Media::Sleep, 0, true);
             }
             if load || media.is_some() {
-                return true;
+                return Some(MediaStep::Published);
             }
         }
-        false
+        None
     }
 
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
@@ -124,20 +163,22 @@ pub(super) enum MediaWalk<'a> {
 }
 
 impl MediaWalk<'_> {
-    pub(super) fn publish_next(&mut self, world: &mut crate::World, player: usize, load: bool) -> bool {
+    pub(super) fn publish_next(&mut self, world: &mut crate::World, load: bool) -> Option<MediaStep> {
         let media = match self {
-            Self::Ready(media) => return media.publish_next(world, player, load),
+            Self::Ready(media) => return media.publish_next(world, load),
             Self::AfterClasses(node) => super::tree_objects::MediaUnload::finish_epoch(world.tech_mut(), *node),
             Self::Next(nodes) => EpochMedia::next(world.tech(), nodes),
         };
-        let Some(mut media) = media else { return false };
-        let emitted = media.publish_next(world, player, load);
+        let mut media = media?;
+        let emitted = media.publish_next(world, load);
         *self = Self::Ready(media);
         emitted
     }
 
     pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
-        while super::store::edit_in(owner, |edit| edit.publish_media(&mut self, player, load)) {}
+        while let Some(step) = super::store::edit_in(owner, |edit| edit.publish_media(&mut self, load)) {
+            step.finish(owner, player, load);
+        }
         if let Self::Ready(media) = self {
             #[cfg(not(test))]
             crate::units::player_kind::epoch_media(owner, player as u64, media.id, load);
@@ -211,14 +252,11 @@ mod tests {
         changed.mMakesUnit = true;
         changed.mUnitClass = 15;
         let mut walk = MediaWalk::Next(&mut epoch.rest);
-        assert!(walk.publish_next(&mut world, 9, true));
+        assert_eq!(walk.publish_next(&mut world, true), Some(MediaStep::Unit(15)));
         assert!(matches!(walk, MediaWalk::Ready(ref media) if media.node == nodes[3]));
         assert!(epoch.rest.as_slice().is_empty());
-        assert!(!MediaWalk::Next(&mut epoch.rest).publish_next(&mut world, 9, true));
-        assert!(matches!(
-            world.take_outputs().unwrap().first(),
-            Some(crate::world::outputs::Output::TechMedia { player: 9, kind: Media::Class, id: 15, load: true })
-        ));
+        assert!(MediaWalk::Next(&mut epoch.rest).publish_next(&mut world, true).is_none());
+        assert!(world.take_outputs().is_none());
     }
 
     #[test]
@@ -234,13 +272,10 @@ mod tests {
         let mut walk = MediaWalk::AfterClasses(node);
         store.data_mut(data).unwrap().fields =
             EeTechNodeDataFields { mID: 101, mMakesUnit: true, mUnitClass: 42, ..Default::default() };
-        assert!(walk.publish_next(&mut world, 1, false));
+        assert_eq!(walk.publish_next(&mut world, false), Some(MediaStep::Unit(42)));
         assert!(world.tech().lists(node).unwrap().loaded.is_empty());
         assert!(matches!(walk, MediaWalk::Ready(ref media) if media.id == 101));
-        assert!(matches!(
-            world.take_outputs().unwrap().first(),
-            Some(crate::world::outputs::Output::TechMedia { player: 1, kind: Media::Class, id: 42, load: false })
-        ));
+        assert!(world.take_outputs().is_none());
     }
 
     #[test]
@@ -273,54 +308,57 @@ mod tests {
         assert!(NodeMedia::for_kind(store, n, 3).is_none());
         let mut walk = NodeMedia::for_kind(store, n, 7).unwrap();
         assert_eq!(walk.id, 1074);
-        assert!(walk.publish_next(&mut world, 7, true));
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let cell = TestOwner(std::sync::Mutex::new(world));
+        let owner: &dyn GameWorld = &cell;
+        let mut advance = || {
+            let Some(step) = owner.update(|world| walk.publish_next(world, true)) else { return false };
+            step.finish(owner, 7, true);
+            true
+        };
+        assert!(advance());
         // The class callback installs the event. Keep its original length
         // even when an effect callback switches the event during the walk.
-        world.tech_mut().events = EvTable::from_records(
-            vec![
-                EeScenarioEvent { mID: 0, mNumEffects: 7, effects: vec![0; 7] },
-                EeScenarioEvent { mID: 1, mNumEffects: 8, effects: (0..8).collect() },
-            ],
-            effects,
-        );
-        assert!(walk.publish_next(&mut world, 7, true));
-        world.tech_mut().node_data_mut(n).unwrap().fields.mResearchedEvent = 1;
-        while walk.publish_next(&mut world, 7, true) {}
-        let drain = |world: &mut crate::World| {
-            world
-                .take_outputs()
-                .unwrap()
-                .into_iter()
-                .map(|output| {
-                    let Output::TechMedia { player: 7, kind, id, load } = output else { panic!("unexpected output") };
-                    (kind, id, load)
-                })
-                .collect::<Vec<_>>()
-        };
-        let sleep = (Media::Sleep, 0, true);
+        owner.update(|world| {
+            world.tech_mut().events = EvTable::from_records(
+                vec![
+                    EeScenarioEvent { mID: 0, mNumEffects: 7, effects: vec![0; 7] },
+                    EeScenarioEvent { mID: 1, mNumEffects: 8, effects: (0..8).collect() },
+                ],
+                effects,
+            )
+        });
+        assert!(advance());
+        owner.update(|world| world.tech_mut().node_data_mut(n).unwrap().fields.mResearchedEvent = 1);
+        while advance() {}
+        let sleep = || Output::TechMedia { kind: Media::Sleep, id: 0, load: true };
+        let asset = |kind, id| Output::TechMedia { kind, id, load: true };
+        let upgrade = |slot, request| Output::UpgradeMedia(UpgradeRequest::slot(7, slot, request));
         assert_eq!(
-            drain(&mut world),
+            owner.update(|world| world.take_outputs()).unwrap(),
             vec![
-                (Media::Class, 9, true),
-                (Media::ClassButtons, 9, true),
-                (Media::Button, 40, true),
-                sleep,
-                sleep,
-                (Media::AreaEffect, 4, true),
-                sleep,
-                (Media::Item, 5, true),
-                sleep,
-                (Media::Sound, 6, true),
-                sleep,
-                (Media::Class, 7, true),
-                sleep,
-                sleep,
+                upgrade(9, EE_UNITS_UPGRADE_MEDIA_LOAD),
+                upgrade(9, Request::LoadButtons),
+                asset(Media::Button, 40),
+                sleep(),
+                sleep(),
+                asset(Media::AreaEffect, 4),
+                sleep(),
+                asset(Media::Item, 5),
+                sleep(),
+                asset(Media::Sound, 6),
+                sleep(),
+                upgrade(7, EE_UNITS_UPGRADE_MEDIA_LOAD),
+                sleep(),
+                sleep(),
             ]
         );
-        let mut unload = NodeMedia::read(world.tech(), n);
-        while unload.publish_next(&mut world, 7, false) {}
-        let unloaded = drain(&mut world);
+        owner.inspect(|world| NodeMedia::read(world.tech(), n)).apply(owner, 7, false);
+        let unloaded = owner.update(|world| world.take_outputs()).unwrap();
         assert_eq!(unloaded.len(), 7);
-        assert!(unloaded.iter().all(|&(kind, _, load)| !load && kind != Media::Sleep));
+        assert_eq!(unloaded[0], upgrade(9, Request::Unload));
+        assert_eq!(unloaded[1], upgrade(9, Request::UnloadButtons));
+        assert_eq!(unloaded[6], upgrade(7, Request::Unload));
+        assert!(unloaded[2..6].iter().all(|o| matches!(o, Output::TechMedia { load: false, .. })));
     }
 }
