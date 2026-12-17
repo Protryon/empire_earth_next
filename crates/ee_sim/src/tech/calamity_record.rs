@@ -288,6 +288,7 @@ impl CastAdmission {
 
     pub fn finish(self, owner: &dyn GameWorld) -> bool {
         let Some(start) = self.pending else { return self.accepted };
+        owner.flush_before_cast();
         let Some((db, mut prepared)) = owner.update(|world| {
             let db = world.shared.environment.calamities.clone();
             let cast = start.begin(world)?.bind_target(world);
