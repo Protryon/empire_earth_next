@@ -466,3 +466,66 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
         assert_eq!(seat.rts.mNextUniqueID, 9);
     });
 }
+
+#[test]
+fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
+    use std::sync::Arc;
+    let slot = PlayerId::new(1).unwrap();
+    let producer = SavedUnitId::from_parts(slot, 7);
+    let configure = |world: &mut World| {
+        let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+        let node = world.tech().tree_get(tree, 1130).unwrap();
+        // Both installations know how to train this class. Creating a
+        // unit must not be the operation that unlocks its technology.
+        world.tech_mut().fields_mut(node).mIsResearched = true;
+        world.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 200;
+    };
+    let (live, handle) = training_session();
+    live.update(configure);
+    let mut host = Game::for_owner(live.as_ref());
+    queue_research(&mut host, handle, 1130, false);
+    start_production(&mut host, handle);
+    queue_research(&mut host, handle, 1130, false);
+    production_step(&live);
+    production_step(&live);
+    let snapshot = |world: &World| {
+        (
+            Roster::capture(world).unwrap().encode().unwrap(),
+            UnitArchive::capture(world).unwrap().encode().unwrap(),
+            world.checkpoint_clock().unwrap(),
+        )
+    };
+    let check = |world: &World, remaining, next| {
+        let seat = world.player(slot).unwrap();
+        assert_eq!(seat.saved.mResourceCaps[3], 6);
+        assert_eq!(seat.rts.mNextUniqueID, next);
+        let cx = &world.units().get_by_saved(producer).unwrap().complex;
+        assert_eq!(cx.mProductionTime, remaining);
+        assert_eq!(cx.mCurrentResearch, if remaining == 0 { 100000 } else { 1130 });
+        assert!(cx.mBuildQueue.is_empty());
+        for number in 8..next {
+            let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, number)).unwrap();
+            assert_eq!(child.rts.mPlayer, Some(slot));
+            assert_eq!(child.unit.mUnitClass, Some(ClassId::new(31)));
+            assert_eq!(child.unit.mHitPoints, 70);
+            let tile = world.map().unwrap().tile_at_pos(child.rts.mTile.unwrap()).unwrap();
+            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.as_handle()).count(), 1);
+        }
+    };
+    live.inspect(|w| check(w, 200, 9));
+    let (roster, units, clock) = live.inspect(snapshot);
+    let (mut world, _) = definitions(&Roster::decode(&roster).unwrap());
+    training_ground(&mut world);
+    configure(&mut world);
+    UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
+    world.restore_clock(&clock).unwrap();
+    assert_eq!(snapshot(&world), (roster, units, clock));
+    let restored = Arc::new(WorldStore::new(world));
+    for (remaining, next) in [(100, 9), (0, 10), (0, 10)] {
+        for session in [&live, &restored] {
+            production_step(session);
+            session.inspect(|w| check(w, remaining, next));
+        }
+        assert_eq!(live.inspect(snapshot), restored.inspect(snapshot));
+    }
+}
