@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 173, 2026-12-17. Simulation checkpoint `d378fe8bd2`. Fetch `origin/rust`
+Round 175, 2026-12-17. Simulation checkpoint `b0de6ce110`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -153,6 +153,7 @@ removed from the count before measuring round 65.
 | 169 (`afb5ba18c6`) | 0 | 0 | 0 | 0 | 0 |
 | 170 (`29903cff05`) | 0 | 0 | 0 | 0 | 0 |
 | 171–173 (`d378fe8bd2`) | 0 | 0 | 0 | 0 | 0 |
+| 174–175 (`b0de6ce110`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -604,6 +605,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 169 | 34 | 54 | 88 | 1,120 |
 | 170 | 34 | 54 | 88 | 1,120 |
 | 171–173 | 33 | 54 | 87 | 1,121 |
+| 174–175 | 31 | 54 | 85 | 1,125 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1253,6 +1255,22 @@ requests. Land movement and region-bound healing use installed terrain.
 The renderer still manages the connected visual objects. See the
 [architecture notes](ee-sim-deterministic-engine.md) for limits.
 
+## Rounds 174–175
+
+Standalone replay now sends the exact admitted command bytes to a child
+process, including supplemental fields and pending daylight. The portable
+clock section preserves the saved gameplay fields, exact speed, remaining
+ticks and three random streams. Both game and server apply the receiving
+session seed before delayed repairs. The child restores the terrain before
+validating the AI danger layers. Pending land routes, delivered waypoints
+and mixed graph queues have independent restore tests.
+
+Player repair, slot replacement and deferred AI manager decisions now
+use simulation routines. Scenario technology grants and weather admission
+can run from installed data. Tick startup reads its session without taking
+the arena lock. Session services and their own synchronization still exist.
+The fixed match does not exercise arbitrary campaign saves.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1313,6 +1331,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 174–175 evidence.** The Linux Rust gate passed with 9,189 tests and eight
+ignored. Both 4,096-tick proofs and Windows x64 cross-target Clippy passed.
+Verification used b0de6ce110 before merging the parallel renderer and lobby
+changes. The tour, two-AI, LAN, editor, 28 scenarios, 686-tick restore and
+eight save/load comparisons passed for round 175. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 171–173 evidence.** The Linux Rust gate passed with 9,173 tests and
 eight ignored. Windows x64 cross-target Clippy and both 4,096-tick proofs
