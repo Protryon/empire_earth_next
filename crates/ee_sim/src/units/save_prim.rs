@@ -20,6 +20,11 @@ pub enum Primitive<'a> {
 }
 /// Save sections interleave these fields with their own domain-specific work.
 pub trait SaveIo {
+    /// In-memory readers can reject oversized runs before allocating them.
+    fn remaining_bytes(&self) -> Option<usize> {
+        None
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32;
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
         self.transfer(Primitive::ReadU32(v))
@@ -106,6 +111,10 @@ impl NativeFields<'_> {
 }
 
 impl SaveIo for NativeFields<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        Some(self.0.len())
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         i32::from(self.read(field).is_none())
     }
@@ -132,19 +141,10 @@ impl SaveIo for crate::units::player_save::SaveCtx {
 
 /// Byte runs used by improvement levels and town areas.
 pub trait FilePrims {
-    /// In-memory readers can reject oversized runs before allocating them.
-    fn remaining_bytes(&self) -> Option<usize> {
-        None
-    }
-
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32;
     fn write_bytes(&mut self, data: &[u8], written: &mut u32) -> i32;
 }
 impl FilePrims for NativeFields<'_> {
-    fn remaining_bytes(&self) -> Option<usize> {
-        Some(self.0.len())
-    }
-
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
         let Some((bytes, rest)) = self.0.split_at_checked(data.len()) else { return 1 };
         data.copy_from_slice(bytes);
