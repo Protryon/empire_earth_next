@@ -46,21 +46,9 @@ struct Native {
     map: Box<MemoryBuffer>,
     regions: Vec<u8>,
     types: Vec<i32>,
-    speed: f32,
+    header: world_save::NativeStart,
     physics: Vec<u8>,
     weather: Vec<u8>,
-}
-
-fn world_speed(world: &[u8]) -> f32 {
-    let mut input = buffer(world);
-    for _ in 0..input.read_u32().unwrap() {
-        for _ in 0..input.read_u32().unwrap() {
-            input.read_u32().unwrap();
-        }
-    }
-    // Wonders, time of day, spare byte, zoom, population cap.
-    input.read_value(&mut [0; 17]).unwrap();
-    input.read_f32().unwrap()
 }
 
 fn chunks(save: &[u8]) -> Native {
@@ -79,33 +67,28 @@ fn chunks(save: &[u8]) -> Native {
     let mut map = None;
     let mut terrain = None;
     let mut physics = None;
-    loop {
+    let mut weather = None;
+    while terrain.is_none() || map.is_none() || physics.is_none() || weather.is_none() {
         let mut chunk = Chunk::new();
         chunk.load_from_file(&mut file).unwrap();
         match chunk.tag {
             4 => map = chunk.data,
             7 => {
                 let world = chunk.payload().unwrap().contents();
-                let at = world.windows(4).position(|tag| tag == b"CMRG").expect("saved native path regions");
-                let regions = cm_file::load(&mut buffer(&world[at - 4..])).unwrap();
+                let mut tail = world;
+                let header = world_save::NativeStart::read(&mut tail).unwrap();
+                let at = tail.windows(4).position(|tag| tag == b"CMRG").expect("saved native path regions");
+                let regions = cm_file::load(&mut buffer(&tail[at - 4..])).unwrap();
                 let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
-                terrain = Some((regions, terrain_types(world, side), world_speed(world)));
+                terrain = Some((regions, terrain_types(world, side), header));
             }
             8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
-            12 => {
-                let (regions, types, speed) = terrain.unwrap();
-                return Native {
-                    map: map.unwrap(),
-                    regions,
-                    types,
-                    speed,
-                    physics: physics.unwrap(),
-                    weather: chunk.payload().unwrap().contents().to_vec(),
-                };
-            }
+            12 => weather = Some(chunk.payload().unwrap().contents().to_vec()),
             _ => {}
         }
     }
+    let (regions, types, header) = terrain.unwrap();
+    Native { map: map.unwrap(), regions, types, header, physics: physics.unwrap(), weather: weather.unwrap() }
 }
 
 fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
@@ -158,7 +141,8 @@ fn native_diamond_path_resumes_from_a_saved_match() {
 }
 
 fn replay(bytes: &[u8]) {
-    let Native { mut map, regions, types, speed, physics, weather } = chunks(bytes);
+    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes);
+    let speed = header.speed;
     let mut source = World::new();
     let handle = source.install_map(terrain(&mut map));
     world_save::restore_terrain(&mut source, handle, &types);
@@ -189,11 +173,9 @@ fn replay(bytes: &[u8]) {
     let target = WorldStore::new(target);
     // These oracle saves use the normal cap, with no active weather effects.
     let mut schedule = StormSchedule::restore_native(&source, 1, true, 3, &weather, &[]).unwrap();
-    if repairs != 0 {
-        // The native path manager is outside this fixture. Arm its queued
-        // batches for one millisecond after the restored simulation clock.
-        pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: true });
-    }
+    assert_eq!(header.paths.updating_regions, repairs > 0);
+    let deadline = header.paths.next_region_time;
+    source.update(|world| header.paths.restore_native(world)).unwrap();
     let request = issue(&source, (0, side / 2), (side - 1, side / 2), true);
     assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
     let pending = schedule.checkpoint_with_routes(&source, 1, &[(9, request)]).unwrap();
@@ -210,7 +192,7 @@ fn replay(bytes: &[u8]) {
         assert_eq!(live, replayed);
         if let Some(path) = live {
             assert!(path.len() > 1);
-            resume_repairs(&source, &target, repairs);
+            resume_repairs(&source, &target, repairs, deadline);
             let now = source.shared().clock.saved().mGameTime as u32;
             let before = source.shared().random.seed();
             for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
@@ -233,8 +215,8 @@ fn replay(bytes: &[u8]) {
     panic!("native graph did not finish");
 }
 
-fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize) {
-    let start = source.shared().clock.saved().mGameTime;
+fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize, deadline: u32) {
+    let start = deadline as i32 - 1;
     for round in 0..repairs {
         let time = start + round as i32 * 100;
         for now in [time, time + 1] {
@@ -246,7 +228,12 @@ fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize) {
             assert!(graph == target.inspect(TerrainArchive::save).unwrap(), "sector graph at {now}ms");
             let land = source.inspect(pm::land::checkpoint).unwrap();
             assert_eq!(land, target.inspect(pm::land::checkpoint).unwrap());
-            assert_eq!(land.starts_with(b"LR02"), remaining > 0);
+            assert!(land.starts_with(b"LR03"));
+            let running = pm::RunningState::read_native(&mut &land[12..]).unwrap();
+            assert_eq!(running.updating_regions, remaining > 0);
+            if remaining > 0 {
+                assert_eq!(running.next_region_time, deadline + 100 * (repairs - remaining) as u32);
+            }
             let mut replay = World::new();
             replay.shared.clock.set_standalone_rate(1, 1.);
             let record = TerrainArchive::decode(&graph).unwrap().install(&mut replay).unwrap();

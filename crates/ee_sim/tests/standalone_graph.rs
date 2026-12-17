@@ -393,3 +393,45 @@ fn region_deadline_requires_the_matching_pending_tiles() {
     let missing = installed(Some((0, 2)));
     assert!(TerrainArchive::save(&missing).is_err());
 }
+
+#[test]
+fn native_running_block_preserves_history_repair_and_allocator_through_replay() {
+    use ee_sim::astar::hull::EeHullPoint;
+    let make = |queued| {
+        let (mut world, mut record) = path_map(false);
+        if queued {
+            record.tables_mut().add_sector_tile(1, EeHullPoint::new(1, 1));
+        }
+        pm::install_standalone(&mut world, record);
+        world.shared.clock.set_standalone_rate(16, 1.);
+        world
+    };
+    let mut native = Vec::new();
+    // One history entry, one region with one visit count, two prune
+    // deadlines, LCC, next request, repair deadline, enabled byte.
+    words(&mut native, &[1, 1, 2, 14, 127, 1, 14, 1, 1, 2, 7, 300, 400, 9, 127, 801]);
+    native.push(1);
+    for cut in 0..native.len() {
+        let mut input = &native[..cut];
+        assert!(pm::RunningState::read_native(&mut input).is_err());
+        assert_eq!(input.len(), cut);
+    }
+    native.push(97);
+    let mut input = &native[..];
+    let running = pm::RunningState::read_native(&mut input).unwrap();
+    assert_eq!(input, &[97]);
+    let mut bare = make(false);
+    let before = pm::land::checkpoint(&bare).unwrap();
+    assert!(running.clone().restore_native(&mut bare).is_err());
+    assert_eq!(pm::land::checkpoint(&bare).unwrap(), before);
+    let mut source = make(true);
+    running.clone().restore_native(&mut source).unwrap();
+    let checkpoint = pm::land::checkpoint(&source).unwrap();
+    assert!(checkpoint.starts_with(b"LR03"));
+    let mut payload = &checkpoint[12..];
+    assert_eq!(pm::RunningState::read_native(&mut payload).unwrap(), running);
+    let mut target = make(true);
+    pm::land::restore(&mut target, &checkpoint).unwrap();
+    assert_eq!(pm::land::checkpoint(&target).unwrap(), checkpoint);
+    assert!(running.restore_native(&mut target).is_err());
+}
