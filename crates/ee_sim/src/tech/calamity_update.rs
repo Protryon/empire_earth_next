@@ -1,6 +1,6 @@
 //! The calamity classes' own updates (`src/Empire Earth/Calamities/EECC*.cpp`, every class's `Update`): the timing,
 //! the damage ticks and their arithmetic, which units a tick hits, the camera shake's and the meteors' random
-//! intervals, the phases of the time warp and teleport. Every world effect (damage, units,
+//! intervals, the phases of the time warp. Every world effect (damage, units,
 //! graphic effects, sounds, the camera, the contagion helpers, random draws) is a call to the host
 //! ([`CalamityHost`]), which the C++ (`EECalamityUpdate.cpp`) answers on the C++ objects.
 //!
@@ -113,10 +113,6 @@ pub enum EeCalamityOp {
     CasterHitPoints = 31,
     /// The calamity has a caster: ok.
     CasterExists = 32,
-    /// The teleport's `HoldCaster`.
-    Hold = 33,
-    /// The teleport's `Teleport`.
-    Teleport = 34,
     /// A contagion helper for the class's functor at the calamity: value its id.
     CreateHelper = 38,
     /// The class's `ApplyEffect(calamity)`.
@@ -425,31 +421,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             time_alive(h, s, p, elapsed, helper)
         }
         kind::TIME_WARP => time_warp(h, s, p, elapsed),
-        kind::TELEPORT => {
-            let mut result = time_alive(h, s, p, elapsed, -1);
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            if has(EE_CALAMITY_SECONDARY_SOUND) {
-                sound(h, s, 1, -1.0, 15.0, false);
-            }
-            if call(h, s, EeCalamityOp::CasterHitPoints).value > 0 {
-                let hold = p.teleport_hold_time as f32;
-                if s.time_alive >= hold && !s.bool1 {
-                    call(h, s, EeCalamityOp::Hold);
-                    s.bool1 = true;
-                }
-                if s.time_alive >= p.lifetime - hold && !s.bool2 {
-                    if call(h, s, EeCalamityOp::CasterExists).ok {
-                        call(h, s, EeCalamityOp::Teleport);
-                    }
-                    s.bool2 = true;
-                }
-            } else {
-                result = 7;
-            }
-            result
-        }
         kind::AREA_EFFECT => {
             let helper = if s.bool1 { s.int1 } else { -1 };
             let result = time_alive(h, s, p, elapsed, helper);
@@ -980,28 +951,6 @@ mod tests {
         let mut s = EeCalamityState::default();
         assert_eq!(update(&mut h, &mut s, &p, 20.0), 7);
         assert_eq!(s.int2, -1);
-    }
-
-    #[test]
-    fn teleport_holds_then_jumps_and_ends_with_its_caster() {
-        let p = EeCalamityParams {
-            class_enum: kind::TELEPORT,
-            lifetime: 5000.0,
-            teleport_hold_time: 2000,
-            ..Default::default()
-        };
-        let mut h = Host::default();
-        h.answer(EeCalamityOp::CasterHitPoints, 0, value(5));
-        h.answer(EeCalamityOp::CasterExists, 0, ok());
-        let mut s = EeCalamityState { time_alive: 2990.0, ..Default::default() };
-        assert_eq!(update(&mut h, &mut s, &p, 20.0), 0);
-        assert_eq!(
-            h.ops(),
-            vec![EeCalamityOp::CasterHitPoints, EeCalamityOp::Hold, EeCalamityOp::CasterExists, EeCalamityOp::Teleport]
-        );
-        assert!(s.bool1 && s.bool2);
-        h.answer(EeCalamityOp::CasterHitPoints, 0, value(0));
-        assert_eq!(update(&mut h, &mut EeCalamityState::default(), &p, 20.0), 7);
     }
 
     #[test]

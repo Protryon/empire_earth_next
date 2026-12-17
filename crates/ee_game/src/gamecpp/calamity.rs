@@ -25,7 +25,7 @@ use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeRectangle, GeTransformation, GeVector};
-use ee_base::math::um::{floor, lrintf, um_arctan2, um_cos};
+use ee_base::math::um::{floor, um_arctan2, um_cos};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
@@ -49,7 +49,6 @@ mod kind {
     pub(crate) const CAL_K_VOLCANO: i32 = 9;
     pub(crate) const CAL_K_FIRE: i32 = 10;
     pub(crate) const CAL_K_TIME_WARP: i32 = 14;
-    pub(crate) const CAL_K_TELEPORT: i32 = 15;
     pub(crate) const CAL_K_AREA_EFFECT: i32 = 16;
     pub(crate) const CAL_K_AE_EXTRA_DAMAGE: i32 = 17;
     pub(crate) const CAL_K_AE_MIND_CONTROL: i32 = 19;
@@ -200,6 +199,14 @@ pub(crate) fn capture_destroy(handle: u32) {
     capture(cap::CAL_W_DESTROY_EFFECT, handle as i32 as i64, 0, 0.0, 0.0);
 }
 
+pub(super) fn capture_teleport_hold() {
+    capture(cap::CAL_W_HOLD, 0, 0, 0., 0.);
+}
+
+pub(super) fn capture_teleport_jump() {
+    capture(cap::CAL_W_TELEPORT, 0, 0, 0., 0.);
+}
+
 pub(crate) fn capture_bomb_mark() {
     capture(cap::CAL_W_LOGIC_BOMB_MARK, 0, 0, 0., 0.);
 }
@@ -300,7 +307,7 @@ fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
     });
 }
 
-/// Transformation for the warp or teleport near the requested tile.
+/// Transformation for the warp near the requested tile.
 fn find_placement(owner: &crate::sim_world::WorldCell, kl: P, cx: P, x: u32, y: u32) -> Option<GeTransformation> {
     let size = super::records::try_with_unit_class_in(owner, cx, |c| c.fields.mTileSize).expect("a unit's class");
     let p = ee_sim::units::uc_produce::FindPlacement {
@@ -720,57 +727,6 @@ fn warp_depart(owner: &crate::sim_world::WorldCell, c: P) {
     off_map(owner, cx, 3);
 }
 
-/// The teleported caster placed at the tile (EECCTeleport::Teleport's two tries): its group told, the arrival
-/// effect, its hit points scaled by the damage share (at least 1), enabled; false if no place is found.
-fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i32, y: i32) -> bool {
-    let cx = complex(caster_unit);
-    let Some(t) = find_placement(owner, kl, cx, x as u32, y as u32) else { return false };
-    set_transformation(cx, &t);
-    let at = position(&t);
-    ee_sim::units::group_host::notify_group(owner, cx as u64, [at.x, at.y, at.z]);
-    eff_unit(caster_unit, effect(kl, 2), None);
-    let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
-    ee_sim::units::eu_body::game::set_hit_points_in(owner, cx as u64, i64::from(hit_points.max(1)));
-    set_disabled(owner, cx, false, 0);
-    true
-}
-
-/// EECCTeleport::Teleport 0xb3665: the live caster near the target, else near where it left, else killed; the
-/// arrival sound.
-fn teleport(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
-    let caster_unit = caster(c);
-    if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
-        return;
-    }
-    let sound = klass(kl).mSecondarySound as P;
-    let node = play_node(sound, volume(sound), 0.0, 1.0);
-    keep_sound(c, node, true);
-    let cx = complex(caster_unit);
-    let at = target_location(c);
-    // SAFETY: the unit's U2DPoint<float> member
-    let left =
-        *super::records::at_head_mut::<[f32; 2]>(crate::gamecpp::gameops_direct::cx_u0_dc(cx, &[], &[]) as usize, 0);
-    if !teleport_to(owner, kl, caster_unit, floor(at.x) as i32, floor(at.y) as i32)
-        && !teleport_to(owner, kl, caster_unit, floor(left[0]) as i32, floor(left[1]) as i32)
-    {
-        crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
-    }
-}
-
-/// EECCTeleport::HoldCaster 0xb390b: the live caster off the map at its position, disabled, off-map reason 4.
-fn teleport_hold(owner: &crate::sim_world::WorldCell, c: P) {
-    let caster_unit = caster(c);
-    if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
-        return;
-    }
-    let cx = complex(caster_unit);
-    set_disabled(owner, cx, true, 0);
-    let t = location(cx);
-    let p = [t.x(), t.y()];
-    crate::gamecpp::gameops_direct::cx_set2_d_position(cx, &[cptr(&p)], &[]);
-    off_map(owner, cx, 4);
-}
-
 /// EECCMeteorStorm::LaunchMeteor 0xb2795: a nature-owned meteor 7 tiles north of and above a random point near the
 /// target, diving onto that point.
 fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::RandomStream, kl: P, c: P) {
@@ -910,11 +866,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.value = ucf(unit_class(cx)).mCategory as i32;
     } else if is(kind::CAL_K_TIME_WARP, 4) {
         start_action(r.owner, complex(target_unit), call.value as i64);
-    } else if is(kind::CAL_K_TELEPORT, 1) {
-        set_disabled(r.owner, complex(caster_unit), true, 0x10);
-        eff_unit(caster_unit, effect(kl, 1), None);
-    } else if is(kind::CAL_K_TELEPORT, 2) {
-        set_disabled(r.owner, complex(caster_unit), false, 0);
     } else {
         return false;
     }
@@ -1215,14 +1166,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 crate::gamecpp::gameops_direct::cx_set_color(cx, &[], &WARP);
             }
         }
-        C::Hold => {
-            capture(cap::CAL_W_HOLD, 0, 0, 0.0, 0.0);
-            teleport_hold(r.owner, c);
-        }
-        C::Teleport => {
-            capture(cap::CAL_W_TELEPORT, 0, 0, 0.0, 0.0);
-            teleport(r.owner, kl, c);
-        }
         C::CreateHelper => {
             let id = super::calamity_objects::contagion_create(r.owner, klass(kl).mFunctor as P, c, 0);
             capture(cap::CAL_W_CREATE_HELPER, id as i64, 0, 0.0, 0.0);
@@ -1303,11 +1246,7 @@ mod tests {
     #[test]
     fn the_class_steps_are_keyed_as_the_cpp_switch() {
         // ClassStep's `mClassEnum * 8 + index`: no two keys of the classes collide
-        let keys = [
-            kind::CAL_K_EARTHQUAKE * 8 + 1,
-            kind::CAL_K_HURRICANE * 8 + 1,
-            kind::CAL_K_AREA_EFFECT * 8 + 1,
-        ];
+        let keys = [kind::CAL_K_EARTHQUAKE * 8 + 1, kind::CAL_K_HURRICANE * 8 + 1, kind::CAL_K_AREA_EFFECT * 8 + 1];
         let mut sorted = keys.to_vec();
         sorted.sort();
         sorted.dedup();
