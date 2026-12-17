@@ -28,6 +28,9 @@ use std::fmt::Write as _;
 #[path = "native_header.rs"]
 mod native_header;
 pub use native_header::NativeHeader;
+#[path = "native_chunks.rs"]
+mod native_chunks;
+pub use native_chunks::NativeChunks;
 
 #[path = "native_complex.rs"]
 mod native_complex;
