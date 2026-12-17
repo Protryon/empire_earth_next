@@ -55,11 +55,18 @@ enum Phase {
     Jump,
     Disease(disease::Disease),
     Warp(warp::Phase),
+    Bomb(BombPhase),
+    Special(OrderPhase),
+}
+
+enum BombPhase {
+    Begin,
     Mark,
+    Trigger,
     Effect,
+    Attach(u32),
     Disable(Disable),
     Check,
-    Special(OrderPhase),
 }
 
 enum Event {
@@ -70,7 +77,9 @@ enum Event {
     Jump,
     Disease(disease::Event),
     Warp(warp::Event),
+    ObserveMark,
     Marked,
+    ObserveDisable,
     Reserved(u32),
     Action(bomb::Callback),
     Special(PreparedOrder),
@@ -113,42 +122,60 @@ impl UnitSpell<'_> {
         Event::Done(false)
     }
 
-    fn publish_bomb(&self, world: Option<&mut crate::World>, edit: impl FnOnce(&mut CalamityHead)) {
-        let (_, slot) = self.active.expect("active bomb");
-        let publish = |world: &mut crate::World| world.active_casts.edit_order(slot, self.handle, edit);
-        match world {
-            Some(world) => publish(world),
-            None => self.owner.update(publish),
-        }
-    }
-
-    // Only these flags are published during a logic bomb. Other links
-    // can change while running the preceding sound or visual callback.
-    fn trigger(&mut self, observe: bool, world: Option<&mut crate::World>) -> Phase {
-        if self.fields.mTimeAlive >= self.class.bomb_time3 as f32 && !self.fields.mBoolPlaceHolder2 {
-            self.fields.mBoolPlaceHolder2 = true;
-            self.publish_bomb(world, |head| head.fields.mBoolPlaceHolder2 = true);
-            if observe {
-                OrderObservation::BombDisable.emit(self.owner);
-            }
-            Phase::Effect
-        } else {
-            Phase::Check
-        }
-    }
-
-    fn mark(&mut self, observe: bool, mut world: Option<&mut crate::World>) -> Phase {
-        if self.fields.mTimeAlive >= self.class.bomb_time2 as f32 && !self.fields.mBoolPlaceHolder1 {
-            self.fields.mBoolPlaceHolder1 = true;
-            self.publish_bomb(world.as_deref_mut(), |head| head.fields.mBoolPlaceHolder1 = true);
-            if self.class.effects[1] != 0 {
-                if observe {
-                    OrderObservation::BombMark.emit(self.owner);
+    /// Each callback sees the new flag and the previous visual. After a
+    /// reservation, bind its handle before resolving the new target generation.
+    fn advance_bomb(&mut self, world: &mut crate::World, mut phase: BombPhase) -> Event {
+        use BombPhase::*;
+        let (db, slot) = self.active.expect("active bomb");
+        let target = self.links.mTargetUnit as u64;
+        let action = loop {
+            phase = match phase {
+                Begin if self.fields.mTimeAlive >= self.class.bomb_time2 as f32 && !self.fields.mBoolPlaceHolder1 => {
+                    self.fields.mBoolPlaceHolder1 = true;
+                    world.active_casts.edit_order(slot, self.handle, |head| head.fields.mBoolPlaceHolder1 = true);
+                    if self.class.effects[1] == 0 {
+                        Trigger
+                    } else if db.recording.active() {
+                        return Event::ObserveMark;
+                    } else {
+                        Mark
+                    }
                 }
-                return Phase::Mark;
-            }
+                Begin => Trigger,
+                Mark => {
+                    calamity_bomb_fx::mark(world, &self.links, &self.class);
+                    return Event::Marked;
+                }
+                Trigger => {
+                    if self.fields.mTimeAlive >= self.class.bomb_time3 as f32 && !self.fields.mBoolPlaceHolder2 {
+                        self.fields.mBoolPlaceHolder2 = true;
+                        world.active_casts.edit_order(slot, self.handle, |head| head.fields.mBoolPlaceHolder2 = true);
+                        if db.recording.active() {
+                            return Event::ObserveDisable;
+                        }
+                        Effect
+                    } else {
+                        Check
+                    }
+                }
+                Effect => {
+                    if let Some(effect) = calamity_bomb_fx::disable_effect(world, &self.links, &self.class) {
+                        return Event::Reserved(effect);
+                    }
+                    break bomb::Disable::Begin;
+                }
+                Attach(effect) => {
+                    world.active_casts.edit_order(slot, self.handle, |head| head.links.mEffectHandle.mValue = effect);
+                    break bomb::Disable::Begin;
+                }
+                Disable(action) => break action,
+                Check => return Event::Done(bomb::dead(world, target)),
+            };
+        };
+        match action.advance(world, target) {
+            Some(action) => Event::Action(action),
+            None => Event::Done(bomb::dead(world, target)),
         }
-        self.trigger(observe, world)
     }
 }
 
@@ -243,7 +270,7 @@ impl<'a> Update<'a> {
             UnitOrder::Teleport => Phase::Teleport(None),
             UnitOrder::Infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed, world)),
             UnitOrder::Warp => Phase::Warp(warp::Phase::Check),
-            UnitOrder::Bomb => step.mark(!borrowed && db.recording.active(), world),
+            UnitOrder::Bomb => Phase::Bomb(BombPhase::Begin),
             UnitOrder::Special(phase) => Phase::Special(phase),
         };
         Some(Self { step, kind, before, capture, expired, phase })
@@ -251,10 +278,10 @@ impl<'a> Update<'a> {
 
     fn advance(&mut self, world: &mut crate::World, elapsed: f32) -> Event {
         let step = &mut self.step;
+        let target = step.links.mTargetUnit as u64;
         let links = &step.links;
-        let target = links.mTargetUnit as u64;
-        let action = match std::mem::replace(&mut self.phase, Phase::Check) {
-            Phase::Timed => return Event::Done(false),
+        match std::mem::replace(&mut self.phase, Phase::Timed) {
+            Phase::Timed => Event::Done(false),
             phase @ (Phase::Morale | Phase::ApplyMorale) => {
                 let (db, slot) = step.active.expect("active morale");
                 if matches!(phase, Phase::Morale) {
@@ -276,7 +303,11 @@ impl<'a> Update<'a> {
                     links.mEffectHandle.mValue,
                 );
                 world.active_casts.edit_order(slot, step.handle, |head| head.links.mEffectHandle.mValue = effect);
-                return if step.class.sounds[1] != 0 { Event::PlaySecondary } else { Event::Done(false) };
+                if step.class.sounds[1] != 0 {
+                    Event::PlaySecondary
+                } else {
+                    Event::Done(false)
+                }
             }
             Phase::Teleport(previous) => {
                 if let Some(done) = previous {
@@ -291,17 +322,17 @@ impl<'a> Update<'a> {
                     return Event::Done(true);
                 };
                 match due.next() {
-                    None => return Event::Done(false),
-                    Some(TeleportStep::Hold) => return Event::Hold,
-                    Some(TeleportStep::Jump) if step.capture => return Event::ObserveJump,
-                    Some(TeleportStep::Jump) => return step.jump(world),
+                    None => Event::Done(false),
+                    Some(TeleportStep::Hold) => Event::Hold,
+                    Some(TeleportStep::Jump) if step.capture => Event::ObserveJump,
+                    Some(TeleportStep::Jump) => step.jump(world),
                 }
             }
-            Phase::Jump => return step.jump(world),
+            Phase::Jump => step.jump(world),
             Phase::Disease(mut cast) => {
                 let event = cast.advance_in(world, step);
                 self.phase = Phase::Disease(cast);
-                return Event::Disease(event);
+                Event::Disease(event)
             }
             Phase::Warp(mut phase) => {
                 let event = phase.advance(world, step, elapsed);
@@ -310,25 +341,10 @@ impl<'a> Update<'a> {
                     return Event::Warp(event);
                 }
                 step.commit_in(world);
-                return Event::Done(step.fields.mIntPlaceHolder2 == -1);
+                Event::Done(step.fields.mIntPlaceHolder2 == -1)
             }
-            Phase::Special(order) => return Event::Special(order.prepare_for(world, links)),
-            Phase::Mark => {
-                calamity_bomb_fx::mark(world, links, &step.class);
-                return Event::Marked;
-            }
-            Phase::Effect => {
-                if let Some(effect) = calamity_bomb_fx::disable_effect(world, links, &step.class) {
-                    return Event::Reserved(effect);
-                }
-                Disable::Begin
-            }
-            Phase::Disable(action) => action,
-            Phase::Check => return Event::Done(bomb::dead(world, target)),
-        };
-        match action.advance(world, target) {
-            Some(action) => Event::Action(action),
-            None => Event::Done(bomb::dead(world, target)),
+            Phase::Special(order) => Event::Special(order.prepare_for(world, links)),
+            Phase::Bomb(phase) => step.advance_bomb(world, phase),
         }
     }
 
@@ -369,12 +385,19 @@ impl<'a> Update<'a> {
                 }
             }
             Event::Warp(event) => event.deliver(step),
-            Event::Marked => self.phase = step.trigger(step.active.expect("active bomb").0.recording.active(), None),
-            Event::Reserved(effect) => {
-                step.publish_bomb(None, |head| head.links.mEffectHandle.mValue = effect);
-                self.phase = Phase::Disable(Disable::Begin);
+            Event::ObserveMark => {
+                OrderObservation::BombMark.emit(owner);
+                self.phase = Phase::Bomb(BombPhase::Mark);
             }
-            Event::Action(call) => self.phase = call.resume(owner).map_or(Phase::Check, Phase::Disable),
+            Event::Marked => self.phase = Phase::Bomb(BombPhase::Trigger),
+            Event::ObserveDisable => {
+                OrderObservation::BombDisable.emit(owner);
+                self.phase = Phase::Bomb(BombPhase::Effect);
+            }
+            Event::Reserved(effect) => self.phase = Phase::Bomb(BombPhase::Attach(effect)),
+            Event::Action(call) => {
+                self.phase = Phase::Bomb(call.resume(owner).map_or(BombPhase::Check, BombPhase::Disable))
+            }
             Event::Special(order) => {
                 if self.capture {
                     match order.observation() {
