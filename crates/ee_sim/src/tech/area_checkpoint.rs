@@ -84,6 +84,10 @@ impl From<ee_base::fs::Error> for Error {
 }
 
 impl AreaCheckpoint {
+    pub(crate) fn elapsed_ms(&self) -> f32 {
+        self.elapsed_ms
+    }
+
     pub fn capture(world: &World) -> Result<Self, Error> {
         if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);

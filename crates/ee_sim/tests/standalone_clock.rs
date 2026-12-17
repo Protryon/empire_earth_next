@@ -154,6 +154,15 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     let settings = ee_sim::units::tick::CollisionSettings::from_saved(51, 6).unwrap();
     live.update(|w| w.restore_collision(settings, std::num::NonZeroU32::new(7).unwrap()));
     let bytes = reference.checkpoint_turn(&live).unwrap();
+    let mut inconsistent = bytes.clone();
+    let phase = inconsistent.windows(4).position(|w| w == b"ARE1").unwrap() + 4;
+    inconsistent[phase..phase + 4].copy_from_slice(&351_f32.to_le_bytes());
+    let rejected = WorldStore::default();
+    rejected.shared().random.set_seed(77);
+    let before = rejected.inspect(|w| w.saved_physics());
+    assert!(matches!(Server::restore_turn(&rejected, &inconsistent, None), Err("inconsistent area clock")));
+    assert_eq!(rejected.inspect(|w| w.saved_physics()), before);
+    assert_eq!(rejected.shared().random.seed(), 77);
     let legacy = [b"EETR\x01".as_slice(), &bytes[17..]].concat();
     let old = WorldStore::default();
     Server::restore_turn(&old, &legacy, None).unwrap();
