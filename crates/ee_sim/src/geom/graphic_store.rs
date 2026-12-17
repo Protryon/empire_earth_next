@@ -215,6 +215,12 @@ impl GraphicLibrary {
         std::mem::replace(&mut *current, next)
     }
 
+    /// Technology effects address the active graphic table by database
+    /// index. Keep gaps and pin only this row across the delivery.
+    pub(crate) fn at_index(&self, index: u32) -> Option<Arc<GraphicRow>> {
+        self.active.lock().unwrap().rows.get(index as usize)?.clone()
+    }
+
     pub fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
         self.active.lock().unwrap().lookup(handle)
     }
