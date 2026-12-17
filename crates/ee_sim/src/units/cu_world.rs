@@ -720,13 +720,11 @@ impl UnitEffects {
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<EffectWork> {
         use super::step::UnitStep;
         if matches!(self.phase, EffectPhase::Strongest) {
-            let links = AreaLinks::capture(world, self.unit, UnitEffectList::Affecting).expect("live effect owner");
-            let kept = links.strongest(world);
-            links.retain_winners(&kept);
-            self.phase = EffectPhase::Replace(kept);
-            if !links.items.is_empty() {
+            if let Some((links, kept)) = AreaLinks::select(world, self.unit) {
+                self.phase = EffectPhase::Replace(kept);
                 return Some(EffectWork::Release(links));
             }
+            self.phase = EffectPhase::Clear;
         }
         if let EffectPhase::Replace(kept) = &mut self.phase {
             UnitStep::for_tick(world, self.unit).change(Change::Field(Field::ReplaceAffecting(std::mem::take(kept))));
@@ -737,8 +735,7 @@ impl UnitEffects {
         }
         while let Some((&list, rest)) = self.lists.split_first() {
             self.lists = rest;
-            let links = AreaLinks::capture(world, self.unit, list).expect("live effect owner");
-            if !links.items.is_empty() {
+            if let Some(links) = AreaLinks::clear_unit(world, self.unit, list) {
                 self.released = Some(list);
                 return Some(EffectWork::Release(links));
             }

@@ -1081,13 +1081,13 @@ fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
 #[test]
 fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw() {
     use super::super::{cu_small::ModelPlacement, step::UnitStep};
-    use crate::ids::{AreaEffectHandle, ClassId};
+    use crate::ids::ClassId;
     use UnitEffectList::{Affecting, Generated};
     let mut world = crate::World::new();
     let class = ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let generated = AreaEffectHandle::from_raw(1).unwrap();
-    let incoming = AreaEffectHandle::from_raw(2).unwrap();
+    let generated = world.shared.areas.fixture_healing(1);
+    let incoming = world.shared.areas.fixture_healing(2);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(class);
     unit.complex.mAreaEffects.items.push(generated);

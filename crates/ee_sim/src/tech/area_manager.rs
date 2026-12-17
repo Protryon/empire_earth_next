@@ -156,6 +156,7 @@ mod live {
     enum Callback {
         Show(UnitDot),
         PublishGraphic,
+        Select { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Replace { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
         Release(AreaLinks),
         Notify(Arc<crate::world::game_hooks::SharedWorld>),
@@ -173,9 +174,7 @@ mod live {
                                 *resume = Some((unit, next));
                                 return Some(Callback::Show(dot));
                             }
-                            let links =
-                                AreaLinks::capture(world, unit, UnitEffectList::Affecting).expect("live effect owner");
-                            if !links.items.is_empty() {
+                            if let Some(links) = AreaLinks::clear_unit(world, unit, UnitEffectList::Affecting) {
                                 return Some(Callback::Replace { unit, links, kept: EeAreaEffectList::default() });
                             }
                         }
@@ -197,10 +196,15 @@ mod live {
                     }
                     Self::Select(pass) => {
                         while let Some(unit) = pass.next(world) {
-                            let links =
-                                AreaLinks::capture(world, unit, UnitEffectList::Affecting).expect("live effect owner");
-                            if !links.items.is_empty() {
-                                let kept = links.strongest(world);
+                            if world.has_outputs() {
+                                // The old pass delivered earlier notifications before
+                                // taking winner references. Keep that order on reentry.
+                                let (kept, items) = world.shared.areas.strongest_in(world, unit);
+                                if !items.is_empty() {
+                                    let links = AreaLinks { records: world.shared.areas.clone(), items };
+                                    return Some(Callback::Select { unit, links, kept });
+                                }
+                            } else if let Some((links, kept)) = AreaLinks::select(world, unit) {
                                 return Some(Callback::Replace { unit, links, kept });
                             }
                         }
@@ -237,8 +241,13 @@ mod live {
             match callback {
                 Callback::Show(dot) => dot.apply(Movement::Show),
                 Callback::PublishGraphic => {}
+                Callback::Select { unit, links, kept } => {
+                    links.records.effects.transfer(kept.items(), &[]);
+                    links.release(owner);
+                    replacement = Some((unit, kept));
+                }
                 Callback::Replace { unit, links, kept } => {
-                    links.replace_affecting(owner, &kept);
+                    links.release(owner);
                     replacement = Some((unit, kept));
                 }
                 Callback::Release(links) => links.release(owner),

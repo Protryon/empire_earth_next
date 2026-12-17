@@ -748,8 +748,7 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        let links = AreaLinks::capture(step.world, unit, list).expect("live effect owner");
-                        if !links.items.is_empty() {
+                        if let Some(links) = AreaLinks::clear_unit(step.world, unit, list) {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }

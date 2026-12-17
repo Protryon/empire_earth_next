@@ -189,12 +189,39 @@ impl EffectRecords {
         update(objects.get_mut(&id).expect("live area record"))
     }
 
+    fn add_reference(record: &mut AreaEffectHead) {
+        let count = &mut record.count.mReferenceCount;
+        assert_ne!(*count, 0, "retaining a destroyed area record");
+        *count = count.checked_add(1).expect("area reference overflow");
+    }
+
     pub fn retain(&self, id: usize) {
-        self.update(id, |record| {
+        self.update(id, Self::add_reference);
+    }
+
+    /// Reserve the entire replacement before releasing even its first
+    /// predecessor. A destructor can change the counts of later entries.
+    pub(super) fn transfer<'a>(
+        &self,
+        keep: &[AreaEffectHandle],
+        previous: &'a [AreaEffectHandle],
+    ) -> &'a [AreaEffectHandle] {
+        if keep.is_empty() && previous.is_empty() {
+            return &[];
+        }
+        let mut objects = self.objects.lock().unwrap();
+        for handle in keep {
+            Self::add_reference(objects.get_mut(&handle.raw()).expect("live winner"));
+        }
+        for (index, handle) in previous.iter().enumerate() {
+            let record = objects.get_mut(&handle.raw()).expect("live area record");
             let count = &mut record.count.mReferenceCount;
-            assert_ne!(*count, 0, "retaining a destroyed area record");
-            *count = count.checked_add(1).expect("area reference overflow");
-        });
+            if *count <= 1 {
+                return &previous[index..];
+            }
+            *count -= 1;
+        }
+        &[]
     }
 
     pub fn release(&self, id: usize, destroy: impl FnOnce()) {
@@ -666,14 +693,7 @@ impl AreaRecords {
     /// A shared area can be detached while its owner is borrowed. Leave
     /// the last reference intact for release after leaving that borrow.
     pub(super) fn release_if_shared(&self, effect: AreaEffectHandle) -> bool {
-        self.effects.update(effect.raw(), |record| {
-            let count = &mut record.count.mReferenceCount;
-            if *count <= 1 {
-                return false;
-            }
-            *count -= 1;
-            true
-        })
+        self.effects.transfer(&[], &[effect]).is_empty()
     }
 
     pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
@@ -830,6 +850,15 @@ impl AreaRecords {
         self.effects.read(effect, |e| e.template.as_ref().map_or(0, |t| t.read(|t| t.fields.mMaxLevel)))
     }
     #[cfg(test)]
+    pub(crate) fn fixture_healing(&self, level: i32) -> AreaEffectHandle {
+        let template = self.template_from_parts(
+            EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, mLevel: level, ..Default::default() },
+            Default::default(),
+        );
+        self.construct(Some(template), || unreachable!(), |_| unreachable!()).unwrap()
+    }
+
+    #[cfg(test)]
     pub(crate) fn replace_graphic(&self, effect: AreaEffectHandle, graphic: Option<AreaGraphicHandle>) {
         let (fields, mut links) = self.with_template(effect.raw(), |_, t| (t.fields, t.links));
         links.mGraphicEffect = graphic;
@@ -861,18 +890,58 @@ pub struct AreaLinks {
 }
 
 impl AreaLinks {
-    /// Release the non-final prefix in list order. At the first destructor
-    /// return the remaining releases for delivery outside the world borrow.
-    /// Leave the complete old list visible until the caller finishes delivery.
+    /// Leave the complete old list visible through the last destructor,
+    /// but copy only the suffix starting with the first final reference.
+    fn pending(world: &crate::World, items: &[AreaEffectHandle], keep: &[AreaEffectHandle]) -> Option<Self> {
+        if items.is_empty() {
+            return None;
+        }
+        let records = &world.shared.areas;
+        let pending = if world.has_outputs() {
+            // Pending callbacks may alter reference counts before release.
+            records.effects.transfer(keep, &[]);
+            items
+        } else {
+            records.effects.transfer(keep, items)
+        };
+        (!pending.is_empty()).then(|| Self { records: records.clone(), items: pending.to_vec() })
+    }
+
     pub fn release_active(world: &mut crate::World) -> Option<Self> {
         let records = &world.shared.areas;
-        let items = world.active_area_effects.items();
-        for (i, &effect) in items.iter().enumerate() {
-            if !records.release_if_shared(effect) {
-                return Some(Self { records: records.clone(), items: items[i..].to_vec() });
-            }
+        let pending = records.effects.transfer(&[], world.active_area_effects.items());
+        if pending.is_empty() {
+            world.active_area_effects.clear();
+            None
+        } else {
+            Some(Self { records: records.clone(), items: pending.to_vec() })
         }
-        world.active_area_effects.clear();
+    }
+
+    pub(crate) fn clear_unit(world: &mut crate::World, unit: u64, kind: UnitEffectList) -> Option<Self> {
+        let record = rec::unit_in(world, unit).expect("live effect owner");
+        let items = kind.get(&record.complex).items();
+        if items.is_empty() {
+            return None;
+        }
+        if let Some(pending) = Self::pending(world, items, &[]) {
+            return Some(pending);
+        }
+        kind.get_mut(&mut rec::unit_mut_in(world, unit).unwrap().complex).clear();
+        None
+    }
+
+    pub(crate) fn select(world: &mut crate::World, unit: u64) -> Option<(Self, ae::EeAreaEffectList)> {
+        let record = rec::unit_in(world, unit).expect("live effect owner");
+        let items = record.complex.mAffectingAreaEffects.items();
+        if items.is_empty() {
+            return None;
+        }
+        let kept = world.shared.areas.winners_in(world, items);
+        if let Some(pending) = Self::pending(world, items, kept.items()) {
+            return Some((pending, kept));
+        }
+        rec::unit_mut_in(world, unit).unwrap().complex.mAffectingAreaEffects = kept;
         None
     }
 
@@ -881,27 +950,6 @@ impl AreaLinks {
         Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
     }
 
-    pub(crate) fn strongest(&self, world: &crate::World) -> ae::EeAreaEffectList {
-        self.records.winners_in(world, &self.items)
-    }
-
-    /// Keep every winner alive before the first release. Callers install
-    /// the replacement only once the final destructor returns.
-    #[cfg(not(test))]
-    pub(crate) fn replace_affecting(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        kept: &ae::EeAreaEffectList,
-    ) {
-        self.retain_winners(kept);
-        self.release(owner);
-    }
-
-    pub(crate) fn retain_winners(&self, kept: &ae::EeAreaEffectList) {
-        for effect in &kept.items {
-            self.records.effects.retain(effect.raw());
-        }
-    }
     pub fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         for effect in self.items {
             self.records.release(owner, effect);
@@ -1349,6 +1397,65 @@ mod tests {
             assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
             w.units_mut().remove(id);
         });
+    }
+
+    #[test]
+    fn winner_is_retained_before_the_first_destructor_and_the_old_list_remains_visible() {
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let records = world.shared.areas.clone();
+        let winner = records.fixture_healing(6);
+        let loser = records.fixture_healing(1);
+        let trailing = records.fixture_healing(3);
+        records.effects.retain(trailing.raw());
+        // The winner is itself a final reference before selection. The
+        // extra trailing holder must survive the loser's release callback.
+        let original = vec![winner, loser, trailing];
+        world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items = original.clone();
+        let (links, kept) = AreaLinks::select(&mut world, unit).unwrap();
+        assert_eq!(kept.items, [winner]);
+        assert_eq!(links.items, [loser, trailing]);
+        let count = |effect: AreaEffectHandle| records.effects.read(effect.raw(), |e| e.count.mReferenceCount);
+        assert_eq!((count(winner), count(loser), count(trailing)), (1, 1, 2));
+        records.effects.update(loser.raw(), |r| r.fields.mUnit = AreaOwnerHandle::from_u64(unit));
+        records.destroy(
+            loser,
+            |owner| {
+                assert_eq!(owner.raw_u64(), unit);
+                assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, original);
+                assert_eq!((count(winner), count(loser), count(trailing)), (1, 0, 2));
+                records.effects.retain(trailing.raw());
+            },
+            |_| unreachable!(),
+        );
+        records.destroy(trailing, |_| unreachable!(), |_| unreachable!());
+        assert_eq!(count(trailing), 2);
+        world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects = kept;
+        assert!(AreaLinks::select(&mut world, unit).is_none());
+        assert_eq!(count(winner), 1);
+    }
+
+    #[test]
+    fn shared_duplicate_lists_clear_without_a_callback_but_queued_output_delays_release() {
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let records = world.shared.areas.clone();
+        let effect = records.fixture_healing(6);
+        for _ in 0..2 {
+            records.effects.retain(effect.raw());
+        }
+        world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items = vec![effect, effect];
+        world.destroy_effect(crate::world::effects::EffectHandle(7));
+        let pending = AreaLinks::clear_unit(&mut world, unit, UnitEffectList::Affecting).unwrap();
+        assert_eq!(pending.items, [effect, effect]);
+        assert_eq!(records.effects.read(effect.raw(), |e| e.count.mReferenceCount), 3);
+        assert_eq!(world.take_outputs().unwrap().len(), 1);
+        // Pending work has no automatic release. Recalculate after dropping
+        // the plan, with no intervening callback.
+        drop(pending);
+        assert!(AreaLinks::clear_unit(&mut world, unit, UnitEffectList::Affecting).is_none());
+        assert!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.is_empty());
+        assert_eq!(records.effects.read(effect.raw(), |e| e.count.mReferenceCount), 1);
     }
 
     #[test]
