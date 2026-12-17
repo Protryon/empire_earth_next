@@ -1035,9 +1035,11 @@ fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
         let p = world.player(me).unwrap();
         assert_eq!(p.rts.mSlot, 8);
         assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
-        let pending = &p.group_lists.as_ref().unwrap().pending;
-        assert_eq!(pending.len(), 1);
-        let wall = world.groups().get_raw(pending[0]).unwrap();
+        // The active phase promotes the pending group before the tick returns.
+        let groups = p.group_lists.as_ref().unwrap();
+        assert!(groups.pending.is_empty());
+        assert_eq!(groups.running.len(), 1);
+        let wall = world.groups().get_raw(groups.running[0]).unwrap();
         assert_eq!(wall.units, [worker]);
         assert_eq!(wall.player, player);
     });
