@@ -8,7 +8,7 @@
 //! Only final unit releases and path delivery can reenter during a graph edit.
 
 use super::pm_apply::{RouteAction, UnitRoute};
-use super::search_pool::{Machine, Pool};
+use super::search_pool::{ArenaOrigin, Machine, Pool};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::capture_graph_storage;
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphMachineState, GraphNodeView, GraphStorage, Obj};
@@ -20,7 +20,6 @@ use crate::astar::pm_record::PathRecord;
 use crate::astar::search_note::*;
 use crate::world::game_hooks::GameWorld;
 use std::ops::ControlFlow;
-use std::sync::Weak;
 
 const KIND_GATE: i64 = 0xe;
 /// The goal's flags (`mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`).
@@ -902,7 +901,7 @@ pub struct GraphLoad<'a> {
 /// The first waypoint is prepared before any host call. Only an actual
 /// goal or movement notification needs to hold the graph outside World.
 pub(super) struct GraphDelivery {
-    generation: Option<Weak<()>>,
+    generation: ArenaOrigin,
     machine: u64,
     search: GraphSearch,
     unit: u64,
@@ -925,7 +924,7 @@ impl GraphDelivery {
         if unit != 0 {
             if let Some(mut route) = UnitRoute::begin(world, unit, path) {
                 if let Some(action) = route.next(world) {
-                    let generation = world.path_manager.as_ref().map(Installed::generation);
+                    let generation = ArenaOrigin::of(world);
                     let delivery = Self { generation, machine, search, unit, route };
                     return (None, ControlFlow::Continue((delivery, action)));
                 }
@@ -952,16 +951,7 @@ impl GraphDelivery {
         let Self { generation, machine, search, unit, mut route } = self;
         GraphSearch::phase(
             owner,
-            |world| {
-                // The callback may have installed a different arena with
-                // exactly the same numeric graph and unit handles.
-                match (&generation, &world.path_manager) {
-                    (Some(saved), Some(current)) if saved.ptr_eq(&current.generation()) => {}
-                    (None, None) => {}
-                    _ => return None,
-                }
-                Some((machine, search))
-            },
+            |world| generation.matches(world).then_some((machine, search)),
             |world, _, search| {
                 if let Some(action) = route.next(world) {
                     let delivery = Self { generation: generation.clone(), machine, search, unit, route };
@@ -976,7 +966,7 @@ impl GraphDelivery {
 
     pub(super) fn run(mut self, owner: &dyn GameWorld, mut action: RouteAction) -> bool {
         loop {
-            if self.generation.as_ref().is_some_and(|g| g.strong_count() == 0) {
+            if self.generation.retired() {
                 return false;
             }
             action.deliver(owner, self.unit);
