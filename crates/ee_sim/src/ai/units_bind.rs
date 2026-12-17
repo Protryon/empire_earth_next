@@ -1839,6 +1839,8 @@ fn stats_velocity(c: &UnitView<'_>) -> Option<f32> {
 #[derive(Clone, Copy)]
 enum Test {
     Any,
+    Pack(bool),
+    Explore,
     Mobile,
     CanAttack,
     AttackGround,
@@ -1850,8 +1852,8 @@ enum Test {
 fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'_>>, t: Test) -> bool {
     let mobile = || !class.is_some_and(|k| is_building(&k)) && stats_velocity(c).is_some_and(|v| v > 0.0);
     match t {
-        Test::Any => true,
-        Test::Mobile => mobile(),
+        Test::Any | Test::Pack(_) => true,
+        Test::Mobile | Test::Explore => mobile(),
         Test::CanAttack | Test::AttackGround => {
             // A missile base can also attack while holding its ICBM.
             mobile()
@@ -1913,6 +1915,13 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
         if !st.within_limits(st.ids2.len() as i32, g.game_time() as i32) {
             return Err(LIMIT);
         }
+        if g.t.view().is_none() {
+            match test {
+                Test::Explore if world.path_manager.is_none() => return Err(CANNOT_DO),
+                Test::Pack(on) if !installed_pack(world, g.me.handle(), &st.ids2, on) => return Err(CANNOT_DO),
+                _ => {}
+            }
+        }
         Ok(())
     })
 }
@@ -1956,23 +1965,19 @@ fn begin<'a>(l: LuaCtx<'a>, g: &Seat<'_>, inside: bool, test: Test, verb: &str) 
     Ok(s)
 }
 
-// Terrain orders sample the mesh. The installed rectangular grid can
-// include cells outside the playable diamond.
-fn order_point(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef) -> Option<(i32, i32)> {
+fn point_arg(l: LuaCtx<'_>) -> Option<(i32, i32)> {
     if !is_int(l, 2) || !is_int(l, 3) {
         return None;
     }
     let (x, y) = (int_at(l, 2), int_at(l, 3));
-    if x < 0 || y < 0 {
-        return None;
-    }
-    s.read(|world, _| {
-        order_tiles(world, g, &[(x, y)])?;
-        if g.t.view().is_none() && !world.map()?.terrain.is_valid_tile(x as u32, y as u32) {
-            return None;
-        }
-        Some((x, y))
-    })
+    (x >= 0 && y >= 0).then_some((x, y))
+}
+
+// Terrain orders sample the mesh. The installed rectangular grid can
+// include cells outside the playable diamond.
+fn valid_order_point(world: &crate::World, g: &Seat<'_>, (x, y): (i32, i32)) -> bool {
+    order_tiles(world, g, &[(x, y)]).is_some()
+        && (g.t.view().is_some() || world.map().is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32)))
 }
 
 fn ids_len(s: StateRef) -> i32 {
@@ -2031,18 +2036,18 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    if !is_int(l, 2) || !is_int(l, 3) {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let (x, y) = (int_at(l, 2), int_at(l, 3));
-    if x < 0 || y < 0 || s.read(|world, _| order_tiles(world, &g, &[(x, y)])).is_none() {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    // A valid tile alone cannot service a route. Reject before changing
-    // the selection or taking ownership of any installed actor.
-    if g.t.view().is_none() && s.read(|world, _| world.path_manager.is_none()) {
-        trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
-        return result(l, CANNOT_DO, 0, 0);
+    let Some((x, y)) = point_arg(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    // A valid grid tile alone cannot service a route.
+    match s.read(|world, _| {
+        order_tiles(world, &g, &[(x, y)])?;
+        Some(g.t.view().is_some() || world.path_manager.is_some())
+    }) {
+        None => return result(l, BAD_ARGUMENT, 0, 0),
+        Some(false) => {
+            trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
+            return result(l, CANNOT_DO, 0, 0);
+        }
+        Some(true) => {}
     }
     let queue = opt_bool(l, 4, c"queue", false);
     let forced = opt_bool(l, 4, c"forced", false);
@@ -2117,7 +2122,9 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    let Some((x, y)) = order_point(l, &g, s) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some((x, y)) = point_arg(l).filter(|&point| s.read(|world, _| valid_order_point(world, &g, point))) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     run(
         &g,
         s,
@@ -2350,17 +2357,27 @@ fn lua_unload(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    let Some((x, y)) = order_point(l, &g, s) else { return result(l, BAD_ARGUMENT, 0, 0) };
-    if input.world.is_none() && s.read(|world, _| crate::units::rec::order_terrain(world).is_none()) {
-        return result(l, CANNOT_DO, 0, 0);
-    }
+    let Some((x, y)) = point_arg(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let first = s.read(|world, st| {
+        if !valid_order_point(world, &g, (x, y)) {
+            return Err(BAD_ARGUMENT);
+        }
+        if input.world.is_none() && crate::units::rec::order_terrain(world).is_none() {
+            return Err(CANNOT_DO);
+        }
+        Ok(i64::from(st.ids2[0]))
+    });
+    let first = match first {
+        Ok(id) => id,
+        Err(reason) => return result(l, reason, 0, 0),
+    };
     run(
         &g,
         s,
         &message(
             EEMessageID::kMessageUnloadTransport,
             Execution::Selection,
-            &[V::I(first_id(s)), V::I(x as i64), V::I(y as i64)],
+            &[V::I(first), V::I(x as i64), V::I(y as i64)],
         ),
         true,
     );
@@ -2462,7 +2479,7 @@ fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn plain(l: LuaCtx<'_>, input: BindingWorld<'_>, verb: &'static str) -> i32 {
     let (inside, test, msg, take_them) = match verb {
         "stop" => (false, Test::Any, EEMessageID::kMessageStopActiveGroup, true),
-        "explore" => (false, Test::Mobile, EEMessageID::kMessageExplore, true),
+        "explore" => (false, Test::Explore, EEMessageID::kMessageExplore, true),
         _ => (true, Test::Any, EEMessageID::kMessageKillUnit, false),
     };
     let Some(g) = input.command_seat(l) else {
@@ -2473,10 +2490,6 @@ fn plain(l: LuaCtx<'_>, input: BindingWorld<'_>, verb: &'static str) -> i32 {
         Ok(state) => state,
         Err(n) => return n,
     };
-    if msg == EEMessageID::kMessageExplore && input.world.is_none() && s.read(|world, _| world.path_manager.is_none()) {
-        trace_cmd(&g, s, verb, CANNOT_DO, 0, 0, 0);
-        return result(l, CANNOT_DO, 0, 0);
-    }
     let m = if msg == EEMessageID::kMessageKillUnit {
         message(msg, Execution::Selection, &[V::I(1)])
     } else {
@@ -2651,14 +2664,11 @@ fn switch(l: LuaCtx<'_>, input: BindingWorld<'_>, lock: bool) -> i32 {
         StateRef::of(l, input.player);
         return result(l, BAD_ARGUMENT, 0, 0);
     };
-    let s = match begin(l, &g, false, if lock { Test::Gate } else { Test::Any }, verb) {
+    let on = l.to_boolean(2);
+    let s = match begin(l, &g, false, if lock { Test::Gate } else { Test::Pack(on) }, verb) {
         Ok(state) => state,
         Err(n) => return n,
     };
-    let on = l.to_boolean(2);
-    if !lock && input.world.is_none() && !s.read(|world, st| installed_pack(world, g.me.handle(), &st.ids2, on)) {
-        return result(l, CANNOT_DO, 0, 0);
-    }
     let msg = if lock { EEMessageID::kMessageLockUnlock } else { EEMessageID::kMessagePackUnpack };
     run(&g, s, &message(msg, Execution::Selection, &[V::I(on as i64)]), !lock);
     done(l, &g, s, verb, l.to_boolean(2) as i32, 0)
