@@ -169,9 +169,9 @@ impl VolcanoTerrain for MapVolcanoTerrain {
 
     /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left,
     /// 1 bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-    fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor {
-        let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
-        let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
+    fn light(&mut self, x: i32, y: i32, corner: ee_render::gfx::volcano::Corner) -> EeGfxColor {
+        let (dx, dy) = corner.vertex_offset();
+        let (vx, vy) = ((x + dx) as u32, (y + dy) as u32);
         let idx = u32::from(crate::gamecpp::map::world_terrain().point(vx, vy).color_table_index);
         let [red, green, blue] =
             if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
