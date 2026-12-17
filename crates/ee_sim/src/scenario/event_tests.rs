@@ -876,13 +876,14 @@ impl EventFile for File {
         assert!(self.opened);
         self.length.unwrap_or(fallback)
     }
-    fn number(&mut self) -> (u32, i32) {
-        self.numbers.pop_front().unwrap()
+    fn number(&mut self) -> ee_base::fs::Result<u32> {
+        let (value, status) = self.numbers.pop_front().unwrap();
+        ee_base::fs::Error::check(status).map(|()| value)
     }
-    fn block(&mut self, out: &mut [u8]) -> i32 {
+    fn block(&mut self, out: &mut [u8]) -> ee_base::fs::Result<()> {
         let (data, status) = self.blocks.pop_front().unwrap();
         out.copy_from_slice(&data);
-        status
+        ee_base::fs::Error::check(status)
     }
 }
 
@@ -895,7 +896,7 @@ fn event_databases_keep_length_fallback_empty_rows_and_last_read_status() {
         ..Default::default()
     };
     let (table, status) = EvTable::load(&mut events, &mut effects);
-    assert_eq!(status, 5);
+    assert_eq!(status, Err(ee_base::fs::Error::AlreadyOpen));
     assert_eq!(table.effects.len(), 2);
     assert_eq!(table.events.len(), 2);
     let ev = table.event_by_id(1).unwrap();
@@ -911,12 +912,12 @@ fn event_block_reads_keep_the_file_status_and_little_endian_record_order() {
     let mut effects = File { length: Some(176), blocks: [(data, 8)].into(), ..Default::default() };
     let mut events = File {
         length: Some(116),
-        numbers: [(7, 0), (2, 3)].into(),
+        numbers: [(7, 0), (2, 0)].into(),
         blocks: [(vec![0; 100], 0), (vec![1, 0, 0, 0, 255, 255, 255, 255], 7)].into(),
         ..Default::default()
     };
     let (table, status) = EvTable::load(&mut events, &mut effects);
-    assert_eq!(status, 7);
+    assert_eq!(status, Err(ee_base::fs::Error::NoMoreFiles));
     let row = table.event_by_id(0).unwrap();
     assert_eq!((row.mID, row.mNumEffects), (7, 2));
     assert_eq!(row.effects, [1, -1]);

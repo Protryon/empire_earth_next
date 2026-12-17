@@ -182,13 +182,13 @@ impl PlayerArchive for Mock {
     fn copy_database(&mut self, _: Self::Technology) {
         self.log.push((Trace::TechCopy, 0, 0));
     }
-    fn load_patrol(&mut self) -> i32 {
-        self.obj("patrol", -1)
+    fn load_patrol(&mut self) -> ee_base::fs::Result<()> {
+        ee_base::fs::Error::check(self.obj("patrol", -1))
     }
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
+    fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()> {
         self.log.push((Trace::PatrolSave, patrol.fields.id, 0));
         self.out.push(Tok::Obj("patrol", -1));
-        OK
+        Ok(())
     }
     fn release_wonders(&mut self, _: WonderReleases) {
         self.log.push((Trace::WondersClear, 0, 0));

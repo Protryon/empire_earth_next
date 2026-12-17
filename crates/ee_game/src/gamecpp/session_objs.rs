@@ -8,7 +8,7 @@
 //! Network code: a single-player game makes a server (the constructor, the destructor) but sends nothing; the rest
 //! only a LAN game (the lead's gates) runs.
 
-use ee_base::fs::ResultCode as _;
+use ee_base::fs::FileHandle;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
@@ -667,25 +667,23 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         nemsg::new_response(self.0, kind, sent)
     }
     /// a transfer's file spec, the manager's own copy (FSFileSpec's copy constructor: the names, closed, read)
-    fn file_clone(&self, spec: usize) -> usize {
-        sd::file_clone(ee_base::fs::FileHandle::from_raw(spec)).raw()
+    fn file_clone(&self, spec: FileHandle) -> FileHandle {
+        sd::file_clone(spec)
     }
-    fn file_free(&self, f: usize) {
-        sd::file_free(ee_base::fs::FileHandle::from_raw(f));
+    fn file_free(&self, f: FileHandle) {
+        sd::file_free(f);
     }
-    fn file_is_open(&self, f: usize) -> bool {
-        ee_base::fs::FileHandle::from_raw(f).is_open()
+    fn file_is_open(&self, f: FileHandle) -> bool {
+        f.is_open()
     }
-    fn file_open(&self, f: usize) -> bool {
-        ee_base::fs::FileHandle::from_raw(f).open(1) == Ok(())
+    fn file_open(&self, f: FileHandle) -> bool {
+        f.open(1).is_ok()
     }
-    fn file_close(&self, f: usize) {
-        let _ = ee_base::fs::FileHandle::from_raw(f).close();
+    fn file_close(&self, f: FileHandle) {
+        let _ = f.close();
     }
-    fn file_length(&self, f: usize) -> u32 {
-        let mut length: u32 = 0;
-        ee_base::fs::FileHandle::from_raw(f).length().store_in(&mut length);
-        length
+    fn file_length(&self, f: FileHandle) -> u32 {
+        f.length().unwrap_or(0)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
         boot(self.0, i64::from(slot), was_booted, game_is_exiting);
@@ -756,15 +754,15 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     fn msg_add_input(&self, response: usize, input: usize) -> i32 {
         nemsg::add_input(response, input)
     }
-    fn file_close(&self, f: usize) {
-        let _ = ee_base::fs::FileHandle::from_raw(f).close();
+    fn file_close(&self, f: FileHandle) {
+        let _ = f.close();
     }
-    fn file_delete(&self, f: usize) {
-        let _ = ee_base::fs::FileHandle::from_raw(f).delete();
+    fn file_delete(&self, f: FileHandle) {
+        let _ = f.delete();
     }
     /// the transfer's file spec (CreateXferFile's)
-    fn file_free(&self, f: usize) {
-        sd::file_free(ee_base::fs::FileHandle::from_raw(f));
+    fn file_free(&self, f: FileHandle) {
+        sd::file_free(f);
     }
     /// a server migration in progress
     fn is_playback_recording_session(&self) -> bool {

@@ -15,7 +15,6 @@
     clippy::too_many_arguments
 )]
 
-use ee_base::fs::ResultCode as _;
 use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
@@ -311,8 +310,7 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 
 /// The file's bytes so far: their length and the bytes.
 fn file_bytes(r: &mut Record, file: FileHandle) {
-    let mut length: i32 = 0; // GetPosition's out value
-    file.position().store_in(&mut length);
+    let length = file.position().unwrap_or(0);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
         r.u32(end as u32);
@@ -424,11 +422,11 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     let memory = super::persistent::MemFile::new_with(1000, true, 1);
     let file = memory.handle();
-    r.i32(m.save(&mut io, file.raw() as u64, true, &db.active_handles()) as i32);
+    r.i32(m.save(&mut io, file, true, &db.active_handles()) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file.raw() as u64, 0, minor, true) as i32);
+    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true) as i32);
     r.i32(copy.next_id as i32);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -447,10 +445,10 @@ pub fn ee_gamecpp_capture_contagion_save(
     if let Some(first) = m.helpers().next() {
         let helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
         let helper_file = helper_memory.handle();
-        r.i32(first.save(&mut io, helper_file.raw() as u64) as i32);
+        r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut contagion(owner), helper_file.raw() as u64, 0, 0xe6) as i32);
+        r.i32(old.load(&mut contagion(owner), helper_file, 0, 0xe6) as i32);
         r.i32(old.fields.mHelperID as i32);
         r.f32(old.fields.mTimeSinceLastSpread);
         r.f32(old.fields.mTimeSinceLastUpdate);

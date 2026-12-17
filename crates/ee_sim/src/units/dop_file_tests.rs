@@ -38,7 +38,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
 }
 
 use ee_base::fs::field_io::BufferIo;
-const FAILED: i32 = ee_base::fs::Error::Failed.code();
+use ee_base::fs::Error;
 
 fn sample() -> EeUnitsComplexDopFields {
     EeUnitsComplexDopFields {
@@ -57,7 +57,7 @@ fn sample() -> EeUnitsComplexDopFields {
 #[test]
 fn reads_and_writes_match_the_wire_format() {
     let mut f = BufferIo::writer();
-    assert_eq!(write_tail(&mut f, &sample(), 64), 0);
+    assert_eq!(write_tail(&mut f, &sample(), 64), Ok(()));
     let mut expected = Vec::new();
     for word in [64i32, -0x7fff_ff9c, 7, 3, 1.5f32.to_bits() as i32, -4, 90] {
         expected.extend_from_slice(&word.to_le_bytes());
@@ -67,7 +67,7 @@ fn reads_and_writes_match_the_wire_format() {
     for (major, minor, flag) in [(0, 0xe6, true), (0, 0xe5, false), (1, 0, true)] {
         let mut r = EeUnitsComplexDopFields::default();
         let mut f = BufferIo::reader(expected.clone());
-        assert_eq!(read_tail(&mut f, &mut r, major, minor), 0);
+        assert_eq!(read_tail(&mut f, &mut r, major, minor), Ok(()));
         assert_eq!(r, EeUnitsComplexDopFields { mIsFoundation: flag, ..sample() });
         assert_eq!(f.bytes.len() - f.position, usize::from(!flag));
     }
@@ -76,7 +76,7 @@ fn reads_and_writes_match_the_wire_format() {
 #[test]
 fn partial_reads_and_writes_stop_at_the_first_failure() {
     let mut file = BufferIo::writer();
-    assert_eq!(write_tail(&mut file, &sample(), 64), 0);
+    assert_eq!(write_tail(&mut file, &sample(), 64), Ok(()));
     for n in (0..=28).step_by(4) {
         let mut f = BufferIo::reader(file.bytes[..n].to_vec());
         let mut r = EeUnitsComplexDopFields {
@@ -85,12 +85,12 @@ fn partial_reads_and_writes_stop_at_the_first_failure() {
             mIsFoundation: true,
             ..Default::default()
         };
-        assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), 0x12);
+        assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), Err(Error::EndOfFile));
         assert_eq!(r.mModel.raw(), if n == 0 { 0 } else { 64 });
         assert_eq!(r.mFrame, if n < 12 { 142 } else { 7 });
         assert!(r.mIsFoundation);
         let mut f = BufferIo { write_limit: n, ..BufferIo::writer() };
-        assert_eq!(write_tail(&mut f, &sample(), 64), FAILED);
+        assert_eq!(write_tail(&mut f, &sample(), 64), Err(Error::Failed));
         assert_eq!(f.bytes, file.bytes[..n]);
     }
 }

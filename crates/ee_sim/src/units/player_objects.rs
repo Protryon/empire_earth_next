@@ -13,7 +13,6 @@ use crate::wide_text::WideText;
 use crate::world::unit_fields::{
     EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
-use ee_base::fs::ResultCode as _;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 
@@ -64,18 +63,18 @@ impl CivilizationFile {
         self.0.clone().unwrap_or_default()
     }
 
-    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> i32 {
-        let Some(text) = self.0.as_mut() else { return 0 };
+    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> ee_base::fs::Result<()> {
+        let Some(text) = self.0.as_mut() else { return Ok(()) };
         let mut record = UString::new();
         let status = record.load(file);
         text.clear();
         text.extend_from_slice(record.bytes());
-        status.code()
+        status
     }
 
-    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
-        let Some(text) = self.0.as_ref() else { return 0 };
-        UString::from_bytes(text).save(file).code()
+    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> ee_base::fs::Result<()> {
+        let Some(text) = self.0.as_ref() else { return Ok(()) };
+        UString::from_bytes(text).save(file)
     }
 }
 
@@ -292,19 +291,19 @@ mod tests {
         let mut file = NameFile::default();
         let mut name = CivilizationFile::default();
         name.assign_bytes(b"ignored");
-        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 0);
         let mut name = CivilizationFile::allocated();
         name.assign_bytes(b"a\xff\0ignored");
-        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 3);
         assert_eq!(file.text, b"a\xff\0");
         name.assign_bytes(b"other");
-        assert_eq!(name.load(&mut file), 0);
+        assert_eq!(name.load(&mut file), Ok(()));
         // UString decodes invalid UTF-8 as Windows-1252 on load.
         assert_eq!(name.bytes_vec(), "aÿ".as_bytes());
         file.text.pop();
-        assert_ne!(name.load(&mut file), 0);
+        assert!(name.load(&mut file).is_err());
         assert!(name.bytes_vec().is_empty());
     }
 
