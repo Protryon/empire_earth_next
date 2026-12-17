@@ -6,7 +6,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::units::cls_air::{self as air, AirHost, FlightHost};
+use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -16,8 +16,8 @@ use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
 use crate::unit_ids::EEUnitGoalKind as K;
+use crate::units::rec;
 use crate::units::unit_queries::UnitQueries;
-use crate::units::{rec, waypoints};
 
 fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
@@ -36,20 +36,10 @@ pub(super) fn set_flight_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     point: Ge3DPoint,
-    keep_exploration: bool,
+    runway: bool,
 ) {
-    let goal = crate::units::goal_calls::goal_new_location_in(
-        owner,
-        false,
-        crate::units::location::EeUnitsLocationGoal {
-            location: [point.x, point.y, point.z],
-            forced_move: true,
-            ..Default::default()
-        },
-    );
-    let keep = keep_exploration
-        && UnitQueries { unit, class: 0 }
-            .inspect_target_for(owner, |target| target.current_goal().is_kind(K::kGoalExplore));
+    use super::goal_obj::GoalMutation;
+    let (goal, keep) = air::FlightGoal { unit, point, runway }.commit_for(owner);
     if !keep {
         crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
     }
@@ -268,28 +258,6 @@ impl TrHost for ClsGame<'_> {
     }
 }
 
-impl AirHost for ClsGame<'_> {
-    fn turn_speeds(&mut self, unit: u64) -> (f32, f32) {
-        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
-    }
-    fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        use super::uu::PlacementRead;
-        self.queries.read_placement(|reader| {
-            let map = reader.map_handle();
-            reader.tile_handle(map, [x, y])
-        })
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
-    }
-}
-
-fn turn_speeds_in(w: &crate::World, unit: Option<&crate::world::Unit>) -> (f32, f32) {
-    unit.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-        .map_or((0., 0.), |s| (s.fields.mMaxVelocity, s.fields.mMaxAngularVelocity))
-}
-
 impl air::HeightMap for super::uu_cases::View<'_> {
     fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
         use super::uu::PlacementReader;
@@ -299,7 +267,7 @@ impl air::HeightMap for super::uu_cases::View<'_> {
         rec::unit_in(self.0, unit).map_or(0, |u| u.complex.mCurrentPhysicsOrder)
     }
     fn circle_speeds(&mut self, unit: u64) -> (f32, f32) {
-        turn_speeds_in(self.0, rec::unit_in(self.0, unit))
+        air::turn_speeds_in(self.0, rec::unit_in(self.0, unit))
     }
     fn height_tile(&mut self, x: i32, y: i32) -> u64 {
         use super::uu::PlacementReader;
@@ -343,7 +311,7 @@ impl FlightHost for ClsGame<'_> {
     fn flight_turn(&mut self, unit: u64) -> Option<air::FlightTurn> {
         use super::uu::PlacementReader;
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
-            let speeds = turn_speeds_in(world, u);
+            let speeds = air::turn_speeds_in(world, u);
             let unit_record = u?;
             let target = unit_record
                 .waypoints
@@ -357,9 +325,6 @@ impl FlightHost for ClsGame<'_> {
                 location: super::uu_cases::View(world).transform(unit),
             })
         })
-    }
-    fn drop_path(&mut self, unit: u64) {
-        waypoints::drop_path(self.owner, unit);
     }
     fn add_waypoint(&mut self, _class: u64, unit: u64, point: Ge3DPoint, snap: bool) {
         crate::units::cls_move_host::ee_units_mv_add_waypoint_at_in(
@@ -396,8 +361,8 @@ impl FlightHost for ClsGame<'_> {
         #[cfg(test)]
         let _ = (class, unit, point);
     }
-    fn runway_goal(&mut self, unit: u64, point: Ge3DPoint) {
-        set_flight_goal(self.owner, unit, point, true);
+    fn runway_goal(&mut self, unit: u64, [x, y]: [f32; 2]) {
+        set_flight_goal(self.owner, unit, Ge3DPoint { x, y, z: 0. }, true);
     }
 }
 
