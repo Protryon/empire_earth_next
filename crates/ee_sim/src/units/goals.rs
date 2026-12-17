@@ -1580,12 +1580,17 @@ mod tests {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
-        world.shared.clock.update(|p| p.mGameTime = 1200);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 1200,
+            ..world.shared.clock.saved()
+        });
         assert_eq!(world.simulation_time_ms(), 0);
-        world.shared.clock.set_standalone_rate(20, 1.0);
+        world.set_standalone_rate(20, 1.0);
         let update = TimerUpdate::Restart { delay: 100 };
         assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));
-        world.shared.clock.update(|p| p.mGameTime += p.mTickTimeMs);
+        let mut saved = world.shared.clock.saved();
+        saved.mGameTime += saved.mTickTimeMs;
+        world.install_legacy_physics(saved);
         assert_eq!(queue_time_left(&world, world.units().get(id).unwrap(), 0), 50);
         assert!(world.shared.clock.snapshot().is_none());
     }
@@ -1600,7 +1605,10 @@ mod tests {
             assert_eq!((QueueChange::Insert { index: 0, at, goal }).apply(&mut world, unit), Some(7));
         }
         for (reset, delay, now, remaining) in [(true, 11, 20, 11), (false, 5, 22, 14), (true, 2, 25, 2)] {
-            world.shared.clock.update(|p| p.mGameTime = now as i32);
+            world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+                mGameTime: now as i32,
+                ..world.shared.clock.saved()
+            });
             world.shared.clock.publish();
             let update = if reset { TimerUpdate::Restart { delay } } else { TimerUpdate::Extend { delay } };
             assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));

@@ -618,7 +618,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     world.standalone_options =
         Some(crate::app::options_fields::EeAppOptionsFields { mIsScenarioGame: true, ..Default::default() });
     check(&world, false); // Staged data alone cannot authorize an order.
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     check(&world, true);
     world.tech_mut().fields_mut(node).mIsAllowed = false;
     assert!(matches!(order.resolve(&world, unit), Eligibility::Disallowed));

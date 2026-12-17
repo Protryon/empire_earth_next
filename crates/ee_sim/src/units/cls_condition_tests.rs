@@ -1076,7 +1076,7 @@ fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_ta
     let check = |w: &crate::World, kind| TriggerState::read(w, w.units().get(id), Focus::Map(kind)).map_match;
     assert!(check(&world, MapCheck::OffMap));
     assert!(!check(&world, MapCheck::Space));
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     assert!(!check(&world, MapCheck::OffMap));
     assert!(check(&world, MapCheck::Space));
     assert!(check(&world, MapCheck::BelowGround));

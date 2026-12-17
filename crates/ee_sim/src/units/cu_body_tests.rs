@@ -129,7 +129,7 @@ fn free_unit_power_visits_sparse_installed_enemies_and_rechecks_diplomacy() {
     let (_, unit) = world.units_mut().insert(lost, true);
     let scan = |world: &crate::World, pass: &mut DeathPass| pass.next_enemy_in(world, unit, true);
     assert_eq!(scan(&world, &mut DeathPass::default()), None, "staged slots");
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut pass = DeathPass::default();
     assert_eq!(scan(&world, &mut pass), Some(world.player_handle(first)));
     world.player_mut(last).unwrap().saved.mEnemies[1] = 0;

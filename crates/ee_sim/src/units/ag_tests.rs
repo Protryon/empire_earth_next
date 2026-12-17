@@ -786,7 +786,7 @@ fn reserved_destinations() {
     map.init_unit_regions(2, 8);
     world.install_map(map);
     assert!(!is_cell_taken(&world, &g, [15.9, 8.0, 0.0]));
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     assert!(is_cell_taken(&world, &g, [15.9, 8.0, 0.0]));
     assert!(!is_cell_taken(&world, &g, [16.0, 8.0, 0.0]));
     assert!(!reserved_by(&g, [1.1, 1.0, 0.0], radius));
