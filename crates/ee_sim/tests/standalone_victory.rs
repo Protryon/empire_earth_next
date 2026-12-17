@@ -267,8 +267,8 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     manager.lists.list_mut(Effects).push(win);
     manager.timed.add(0, 1000, false);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    world.set_standalone_rate(2, 1.);
     let store = Arc::new(WorldStore::new(world));
-    store.shared().clock.set_standalone_rate(2, 1.);
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
     store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 3, ..world.shared.clock.saved() })
