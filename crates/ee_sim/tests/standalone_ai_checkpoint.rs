@@ -1,5 +1,6 @@
 //! Two computers share a scheduler and a reply cursor. Each interpreter,
 //! its RNG and its per-unit memory still belong to one specific seat.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
         llm::{ClientConfig, LlmRequestId, ReplyReplay},
@@ -108,7 +109,9 @@ fn start(store: &WorldStore) {
 }
 
 fn tick(store: &Arc<WorldStore>, mut replies: ReplyReplay) -> Vec<LlmRequestId> {
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+    });
     let scripts = offline::Scripts { catalog: &catalog(), civilizations: &Default::default(), replies: &mut replies };
     let inputs = offline::Inputs { scripts: Some(scripts), ..Default::default() };
     assert!(offline::advance(store, inputs).unwrap().is_some());
@@ -192,7 +195,7 @@ fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     assert_eq!(checkpoint.engine(id(2)), Some(b"first".as_slice()));
     assert_eq!(checkpoint.engine(id(3)), Some(b"second".as_slice()));
     let restored = install(&[2, 3]);
-    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
     restored.shared().random.set_seed(live.shared().random.seed());
     checkpoint.restore(&restored, Some(config())).unwrap();
     assert_eq!(restored.inspect(schedule::snapshot).next_player, 1);
@@ -226,7 +229,7 @@ fn legacy_checkpoints_keep_the_supplied_seed_and_explicit_zero_replaces_it() {
     for (checkpoint, expected) in [(&bytes, 0_u32), (&legacy, 97)] {
         let restored = install(&[2, 3]);
         restored.update(|world| world.set_ai_seed(97));
-        restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+        restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
         restored.shared().random.set_seed(live.shared().random.seed());
         AiCheckpoint::decode(checkpoint).unwrap().restore(&restored, Some(config())).unwrap();
         let current = AiCheckpoint::save(&restored).unwrap();
@@ -280,7 +283,7 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
     let saved = AiCheckpoint::save(&live).unwrap();
     let roster = live.inspect(Roster::capture).unwrap().encode().unwrap();
     let restored = install_roster(Roster::decode(&roster).unwrap());
-    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
     restored.shared().random.set_seed(live.shared().random.seed());
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     for store in [&live, &restored] {
@@ -319,7 +322,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     truncated.remove(saved.len() - 5);
     assert!(AiCheckpoint::decode(&truncated).is_err());
     let restored = install(&[2, 3]);
-    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.update(|world| world.install_legacy_physics(live.shared().clock.saved()));
     restored.shared().random.set_seed(live.shared().random.seed());
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     restored.inspect(|world| {

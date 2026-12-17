@@ -1,4 +1,5 @@
 //! Resolve results with owned seats and clock, without publishing a game header.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
@@ -41,7 +42,7 @@ fn scripted_and_last_team_wins_finish_sparse_seats_on_the_installed_clock() {
         assert_eq!(rules.resolve(&mut world, before), 0);
         assert!(!world.shared.clock.saved().mGameOver);
         let before = rules.before(&world);
-        world.shared.clock.update(|clock| clock.mGameTime = 42_000);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42_000, ..world.shared.clock.saved() });
         let winner = PlayerId::new(5).unwrap();
         let loser = PlayerId::new(1).unwrap();
         if scripted {
@@ -98,7 +99,7 @@ fn cinematic_end_exposes_the_scenario_result_and_finishes_active_players() {
 fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() {
     let (mut world, victory) = game();
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    world.shared.clock.update(|clock| clock.mTickSeconds = 0.25);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.25, ..world.shared.clock.saved() });
     let store = world.scenario_mut();
     let trigger = store.new_element(Triggers);
     let condition = store.new_element(Conditions);
@@ -124,7 +125,9 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
         if tick == 3 {
             round.difficulty = 2;
         }
-        store.shared().clock.update(|clock| clock.mGameTime = tick * 250);
+        store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: tick * 250, ..world.shared.clock.saved() })
+        });
         assert_eq!(round.run(&store), Ok(if tick == 8 { 2 } else { 0 }));
         store.inspect(|world| {
             let m = world.scenario().manager(victory.manager).unwrap();
@@ -152,7 +155,7 @@ fn headerless_round_schedules_then_runs_a_delayed_win_before_checking_victory() 
 fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
     let (mut world, victory) = game();
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    world.shared.clock.update(|clock| clock.mTickSeconds = 0.5);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
     let store = world.scenario_mut();
     let daylight = store.new_element(Effects);
     let unsupported = store.new_element(Effects);
@@ -184,7 +187,7 @@ fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
 fn dialog_completion_advances_the_queue_once_and_respects_pause() {
     let (mut world, victory) = game();
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
-    world.shared.clock.update(|clock| clock.mTickSeconds = 0.125);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.125, ..world.shared.clock.saved() });
     world.scenario_mut().manager_mut(victory.manager).unwrap().messages.resize(3);
     let store = WorldStore::new(world);
     assert_eq!(round.run(&store), Ok(0));
@@ -216,7 +219,7 @@ fn cinematic_exit_shifts_timers_once_and_exposes_a_win_after_the_scaled_tick() {
     let (mut world, mut victory) = game();
     victory.cinematic = true;
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 2. };
-    world.shared.clock.update(|clock| clock.mTickSeconds = 0.25);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.25, ..world.shared.clock.saved() });
     let m = world.scenario_mut().manager_mut(victory.manager).unwrap();
     m.fields.mTime = 700.;
     m.fields.mCinematicStartTime = 200.;
@@ -267,7 +270,9 @@ fn admitted_ticks_resolve_the_scheduled_win_and_stop_on_the_terminal_clock() {
     let store = Arc::new(WorldStore::new(world));
     store.shared().clock.set_standalone_rate(2, 1.);
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
-    store.shared().clock.update(|clock| clock.mTicksToProcess = 3);
+    store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 3, ..world.shared.clock.saved() })
+    });
     for expected in [0, 2] {
         let input = Inputs { local: victory.local, scenario_game: true, round: Some(&mut round), ..Default::default() };
         let outcome = advance(&store, input).unwrap().expect("admitted tick");
@@ -289,8 +294,8 @@ fn accepted_migration_moves_then_loses_a_sparse_seat_without_a_header() {
         execute::TYPE_MIGRATION_SLOT_INFO,
         records::{record_member, EE_NETMSG_RECORD_BYTES},
     };
-    let (world, victory) = game();
-    world.shared.clock.update(|clock| clock.mGameTime = 42_000);
+    let (mut world, victory) = game();
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42_000, ..world.shared.clock.saved() });
     let store = WorldStore::new(world);
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 1, cheats_enabled: false, victory: Some(victory) };

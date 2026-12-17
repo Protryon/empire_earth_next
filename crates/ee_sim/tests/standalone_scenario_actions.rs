@@ -1,4 +1,5 @@
 //! Scenario actions run with installed simulation data and no game header or presentation sink.
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     app::storm::{new_fields, StormState, STORM_SNOW},
     ids::{PlayerId, TechNodeId},
@@ -28,7 +29,7 @@ impl Session {
         }
         world.shared.random.set_seed(73);
         world.shared.clock.set_standalone_rate(16, 1.);
-        world.shared.clock.update(|clock| clock.mGameTime = 900);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 900, ..world.shared.clock.saved() });
         let store = world.scenario_mut();
         let manager = store.new_manager();
         store.manager_mut(manager).unwrap().fields.mB234 = false;
