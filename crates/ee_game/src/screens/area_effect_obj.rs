@@ -71,7 +71,6 @@ pub(crate) fn modify<C: AreaCpp + ?Sized>(c: &mut C, effect: usize, kind: i32, v
 /// `ClearEffects` 0x27b064: the active list released and emptied.
 pub(crate) fn clear_effects<C: AreaCpp + ?Sized>(c: &mut C, manager: usize) {
     c.aem_effects_release(manager);
-    c.aem_effects_erase(manager);
 }
 
 /// `Clear` 0x27b5d1: every template dereferenced, the templates and the active list emptied.
@@ -145,7 +144,7 @@ mod tests {
         fake.answer("aem_templates_count", &[2, 2, 2]).answer("aem_template_at", &[0, 21]);
         manager_clear(&mut fake, 9);
         assert!(fake.calls().ends_with(
-            "aem_template_at(9, 1)\nae_template_dereference(21)\naem_templates_count(9)\naem_templates_clear(9)\naem_effects_release(9)\naem_effects_erase(9)"
+            "aem_template_at(9, 1)\nae_template_dereference(21)\naem_templates_count(9)\naem_templates_clear(9)\naem_effects_release(9)"
         ));
     }
 }

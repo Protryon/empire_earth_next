@@ -10,16 +10,11 @@
 
 use crate::gamecpp::records::{read_unit_in, UnitKey};
 use crate::sim_world::WorldCell;
-use ee_sim::ids::{AreaEffectHandle, AreaTemplateHandle};
+use ee_sim::ids::AreaTemplateHandle;
 use ee_sim::tech::area_effect::{EeAreaEffectList, EeAreaEffectManagerFields, UnitEffectList};
-use ee_sim::tech::area_records::AreaRecords;
+use ee_sim::tech::area_records::{AreaLinks, AreaRecords};
 
 // ---- the objects
-
-/// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
-fn effect_dereference(owner: Option<&WorldCell>, records: &AreaRecords, effect: AreaEffectHandle) {
-    records.release(owner.expect("area effect release requires world owner"), effect);
-}
 
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(records: &AreaRecords, t: usize) {
@@ -76,24 +71,13 @@ fn with_manager<R>(records: &AreaRecords, m: usize, f: impl FnOnce(&mut EeAreaEf
     f(&mut manager)
 }
 
-pub(crate) fn aem_effects_count(records: &AreaRecords, m: usize) -> usize {
-    with_manager(records, m, |manager| manager.mEffects.len())
-}
-
-pub(crate) fn aem_effects_at(records: &AreaRecords, m: usize, index: usize) -> usize {
-    with_manager(records, m, |manager| manager.mEffects.items[index].raw())
-}
-
 pub(crate) fn aem_effects_release(owner: Option<&WorldCell>, records: &AreaRecords, m: usize) {
-    for effect in with_manager(records, m, |manager| manager.mEffects.items.clone()) {
-        effect_dereference(owner, records, effect);
-    }
-    aem_effects_erase(records, m);
-}
-
-/// `mEffects.mItems.clear()` (after the release: already empty).
-pub(crate) fn aem_effects_erase(records: &AreaRecords, m: usize) {
-    with_manager(records, m, |manager| manager.mEffects.clear());
+    let owner = owner.expect("area effect release requires world owner");
+    assert_eq!(m, aem_manager(records));
+    let Some(links) = owner.update(std::panic::Location::caller(), AreaLinks::release_active) else { return };
+    assert!(std::ptr::eq(links.records.as_ref(), records));
+    links.release(owner);
+    owner.update(std::panic::Location::caller(), |world| world.active_area_effects.clear());
 }
 
 pub(crate) fn aem_templates_count(records: &AreaRecords, m: usize) -> usize {
