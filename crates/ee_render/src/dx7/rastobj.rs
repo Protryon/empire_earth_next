@@ -53,12 +53,10 @@ mod objects {
         screen.get().dx7.as_deref_mut().expect("screen initialized")
     }
 
-    /// The surface shell of a surface handle the activation passes (null: none).
-    ///
-    /// # Safety
-    /// `s` is null or a live `GESurface`, live while the value is used.
-    pub(super) unsafe fn shell(s: H) -> Option<SurfaceShell> {
-        SurfaceShell::from_handle(s.expose_provenance())
+    /// The shell of a surface the screen just made or a surface's attachment (null: none).
+    fn made(s: H) -> Option<SurfaceShell> {
+        // SAFETY: `s` is null or a `GESurface` a screen made (`CreateSurface`, or an attachment it holds referenced)
+        unsafe { SurfaceShell::from_handle(s.expose_provenance()) }
     }
 
     /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen`.
@@ -100,10 +98,13 @@ mod objects {
     }
 
     /// `screen->CreateSurface(description, &surface)`: the result and the surface.
-    pub(super) fn screen_create_surface(screen: ScreenShell, description: &mut SurfaceDescription) -> (i32, H) {
+    pub(super) fn screen_create_surface(
+        screen: ScreenShell,
+        description: &mut SurfaceDescription,
+    ) -> (i32, Option<SurfaceShell>) {
         let mut surface = core::ptr::null_mut();
         let result = display(screen).create_surface(&mut RawGx, &mut RawHost, description, &mut surface);
-        (result as i32, surface)
+        (result as i32, made(surface))
     }
 
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
@@ -116,8 +117,8 @@ mod objects {
     }
 
     /// `surface->GetAttachedSurface(0)`.
-    pub(super) fn surface_attached(s: SurfaceShell) -> H {
-        s.surface().first_attached()
+    pub(super) fn surface_attached(s: SurfaceShell) -> Option<SurfaceShell> {
+        made(s.surface().first_attached())
     }
 
     /// `surface->AttachSurface(attached)`.
@@ -407,14 +408,8 @@ impl Activation<'_> {
     }
 }
 
-/// The shell of a surface the activation made (its handles are the screen's `CreateSurface`'s and
-/// `GetAttachedSurface`'s, live through the activation).
-fn made(surface: H) -> SurfaceShell {
-    // SAFETY: as above: the raster algorithm passes back only the surfaces this activation's calls returned
-    unsafe { objects::shell(surface) }.expect("a surface the activation made")
-}
-
 impl RasterHost for Activation<'_> {
+    type Surface = SurfaceShell;
     fn is_full_screen(&mut self) -> bool {
         objects::screen_is_full_screen(self.screen())
     }
@@ -427,24 +422,25 @@ impl RasterHost for Activation<'_> {
     fn mode(&mut self, index: u32) -> VideoMode {
         objects::screen_mode(self.screen(), index)
     }
-    fn create_surface(&mut self, description: &mut SurfaceDescription) -> (i32, H) {
+    fn create_surface(&mut self, description: &mut SurfaceDescription) -> (i32, Option<SurfaceShell>) {
         objects::screen_create_surface(self.screen(), description)
     }
-    fn attached_surface(&mut self, surface: H) -> H {
-        objects::surface_attached(made(surface))
+    fn attached_surface(&mut self, surface: SurfaceShell) -> Option<SurfaceShell> {
+        objects::surface_attached(surface)
     }
-    fn attach_surface(&mut self, surface: H, attached: H) -> i32 {
-        objects::surface_attach(made(surface), made(attached))
+    fn attach_surface(&mut self, surface: SurfaceShell, attached: SurfaceShell) -> i32 {
+        objects::surface_attach(surface, attached)
     }
-    fn dereference(&mut self, surface: H) {
-        made(surface).shared().release();
+    fn dereference(&mut self, surface: SurfaceShell) {
+        surface.shared().release();
     }
-    fn activate_the_screen(&mut self, _primary: H, secondary: H) -> i32 {
+    fn activate_the_screen(&mut self, _primary: SurfaceShell, secondary: Option<SurfaceShell>) -> i32 {
         let screen = self.0.activation.0;
-        self.0.activate_the_screen(screen, made(secondary))
+        // the game always activates with a back buffer or an offscreen target
+        self.0.activate_the_screen(screen, secondary.expect("a secondary surface"))
     }
-    fn commit_activation(&mut self, primary: H, secondary: H) {
-        self.0.commit_activation(made(primary), made(secondary));
+    fn commit_activation(&mut self, primary: SurfaceShell, secondary: Option<SurfaceShell>) {
+        self.0.commit_activation(primary, secondary.expect("a secondary surface"));
     }
     fn verify(&mut self, ok: bool, line: u32) {
         if !ok {
