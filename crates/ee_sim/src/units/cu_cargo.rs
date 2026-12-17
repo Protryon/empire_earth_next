@@ -1652,8 +1652,8 @@ pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
     }
 }
 
-/// Resolved from the same generation as the selected passenger. The recorded
-/// room check runs after releasing the world, before testing hit points.
+/// Resolve the carrier class and cargo link from the same generation
+/// as the selected passenger. Record the room check before testing life.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RoomCheck {
     pub(super) class: u64,
@@ -1673,6 +1673,7 @@ impl Passenger {
         UnloadSlot::LastMatch(cargo).resolve(world, carrier)
     }
 
+    #[cfg(test)]
     fn can_unload(self, h: &mut (impl CuHost + ?Sized), unit: u64, transport: bool) -> bool {
         self.check.is_none_or(|check| transport && h.transport_has_room(unit, check))
     }
@@ -1889,6 +1890,165 @@ impl super::cu_records::RecordQuery for UnloadWalk {
     }
 }
 
+/// Tile unloads scan backwards, re-reading the slot after each callback.
+/// A damaged carrier instead walks the original handles in forward order.
+/// A stored missile uses the first cargo handle but removes its last match.
+enum Manifest {
+    Tile {
+        walk: UnloadWalk,
+        at: (i64, i64, bool),
+        transport: Option<bool>,
+    },
+    Evacuate(std::vec::IntoIter<u64>),
+    Stored {
+        first: Option<u64>,
+    },
+    #[cfg(not(test))]
+    NoPower([i32; 2]),
+}
+
+impl Manifest {
+    fn next(&mut self, world: &crate::World, unit: u64) -> UnloadAction {
+        use super::cu_records::RecordQuery;
+        match self {
+            Self::Tile { walk, transport, .. } => {
+                transport.get_or_insert_with(|| UnloadStart.resolve(world, unit));
+                let action = walk.resolve(world, unit);
+                walk.arrival = None;
+                if let UnloadAction::Passenger(passenger) = &action {
+                    walk.index = Some(passenger.index - 1);
+                }
+                action
+            }
+            Self::Evacuate(passengers) => passengers
+                .find_map(|cargo| Passenger::aboard(world, unit, cargo).map(UnloadAction::Passenger))
+                .unwrap_or(UnloadAction::Done),
+            Self::Stored { first } => {
+                if first.is_some() {
+                    return UnloadAction::Done;
+                }
+                let cargo = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.cargo_handle(0));
+                *first = Some(cargo);
+                Passenger::aboard(world, unit, cargo).map_or(UnloadAction::Done, UnloadAction::Passenger)
+            }
+            #[cfg(not(test))]
+            Self::NoPower(_) => UnloadAction::Done,
+        }
+    }
+
+    #[cfg(not(test))]
+    fn failure(&self, world: &mut crate::World, unit: u64) -> Option<super::player_events::EventBatch> {
+        use super::{
+            cu_records::RecordQuery,
+            player_events::{EventBatch, UnitAlert},
+        };
+        match *self {
+            Self::Tile { transport: Some(transport), .. } => {
+                let text = UnloadFailure { transport }.resolve(world, unit)?;
+                Some(EventBatch::unit(world, unit, UnitAlert::Text(text)))
+            }
+            Self::NoPower([x, y]) => {
+                let slot = super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+                Some(EventBatch::message(super::rec::player_handle_in(world, slot), (x, y), 0x274e))
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(not(test))]
+    fn run(mut self, h: &mut (impl CuCargoHost + ?Sized), unit: u64) -> Option<u64> {
+        use super::player_events::{EventBatch, EventBoundary};
+        enum Callback {
+            Unload(ImmediateUnload),
+            Arrival(super::uu_cases::Attachment),
+            Event(EventBoundary),
+        }
+        let mut matrix = identity();
+        let mut events: Option<EventBatch> = None;
+        while let Some(call) = UnitStep::for_owner(h.world_owner(), unit, |step| loop {
+            if let Some(batch) = &mut events {
+                return batch.advance(step.world).map(Callback::Event);
+            }
+            match self.next(step.world, unit) {
+                UnloadAction::Arrival(target) => return Some(Callback::Arrival(target)),
+                UnloadAction::Passenger(passenger) => {
+                    let plan = match &self {
+                        Self::Tile { transport: Some(transport), at, .. } => {
+                            ImmediateUnload::prepare_at(step.world, unit, passenger, *transport, Some(*at))
+                        }
+                        _ => ImmediateUnload::prepare(step.world, unit, passenger),
+                    };
+                    if let Some(plan) = plan {
+                        return Some(Callback::Unload(plan));
+                    }
+                }
+                UnloadAction::Done => events = Some(self.failure(step.world, unit)?),
+            }
+        }) {
+            match call {
+                Callback::Unload(plan) => match &mut self {
+                    Self::Tile { walk, .. } => {
+                        // The tile search reuses the previous matrix. Immediate
+                        // releases always begin with a fresh identity.
+                        let arrival = plan.placement.is_some().then_some(plan.cargo);
+                        if plan.place(h, unit, &mut matrix) {
+                            walk.arrival = arrival;
+                        }
+                    }
+                    Self::Stored { .. } => {
+                        plan.run(h, unit);
+                        break;
+                    }
+                    Self::Evacuate(rest) => {
+                        plan.run(h, unit);
+                        if rest.as_slice().is_empty() {
+                            break;
+                        }
+                    }
+                    Self::NoPower(_) => unreachable!("no placement without power"),
+                },
+                Callback::Arrival(target) => target.emit(
+                    h.world_owner(),
+                    crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
+                    false,
+                ),
+                Callback::Event(event) => event.deliver(h.world_owner()),
+            }
+        }
+        // The launcher still acts on its original missile if placement failed.
+        match self {
+            Self::Stored { first } => first,
+            _ => None,
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn unload_stored(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+    Manifest::Stored { first: None }.run(&mut super::cu_body::game::Game::for_owner(owner), unit).unwrap_or(0)
+}
+
+#[cfg(not(test))]
+pub(super) fn evacuate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, passengers: Vec<u64>) {
+    if !passengers.is_empty() {
+        Manifest::Evacuate(passengers.into_iter()).run(&mut super::cu_body::game::Game::for_owner(owner), unit);
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn no_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tile: [i32; 2]) {
+    Manifest::NoPower(tile).run(&mut super::cu_body::game::Game::for_owner(owner), unit);
+}
+
+/// Scan the current passengers from the tail, preserving the starting
+/// transport eligibility even if a placement changes the carrier class.
+#[cfg(not(test))]
+pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
+    let walk = UnloadWalk { index: None, arrival: None };
+    Manifest::Tile { walk, transport: None, at: (x, y, corners) }.run(h, unit);
+}
+
+#[cfg(test)]
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
@@ -1900,13 +2060,6 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
         walk.arrival = None;
         let passenger = match action {
             UnloadAction::Arrival(target) => {
-                #[cfg(not(test))]
-                target.emit(
-                    h.world_owner(),
-                    crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
-                    false,
-                );
-                #[cfg(test)]
                 h.record(super::cu_records::Trace::TeleportInEffect, unit, target, 0, 0, &mut [0.; 4]);
                 continue;
             }
@@ -1944,50 +2097,57 @@ impl ImmediateUnload {
     #[cfg(not(test))]
     pub(crate) fn prepare(world: &mut crate::World, unit: u64, passenger: Passenger) -> Option<Self> {
         use super::cu_records::RecordQuery;
-        let Passenger { cargo, index, check } = passenger;
         let transport = UnloadStart.resolve(world, unit);
+        Self::prepare_at(world, unit, passenger, transport, None)
+    }
+
+    #[cfg(not(test))]
+    fn prepare_at(
+        world: &mut crate::World,
+        unit: u64,
+        passenger: Passenger,
+        transport: bool,
+        at: Option<(i64, i64, bool)>,
+    ) -> Option<Self> {
+        use super::cu_records::RecordQuery;
+        let Passenger { cargo, index, check } = passenger;
         if let Some(check) = check {
             if !transport || !super::ucn_noted::has_room_in(world, check.class, unit, check.complex) {
                 return None;
             }
         }
-        let placement = UnloadSearch { cargo, transport, at: None }.resolve(world, unit);
+        let placement = UnloadSearch { cargo, transport, at }.resolve(world, unit);
         Some(Self { cargo, index, placement })
     }
 
     pub(crate) fn run(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64) -> bool {
+        self.place(h, unit, &mut identity())
+    }
+
+    fn place(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64, matrix: &mut [[f32; 4]; 4]) -> bool {
         let Some(placement) = self.placement else {
             h.release_cargo(unit, self.cargo);
             return true;
         };
-        let mut matrix = identity();
-        if !h.find_placement(&placement, &mut matrix) {
+        if !h.find_placement(&placement, matrix) {
             return false;
         }
-        h.unload_cargo_at(unit, self.index, &matrix);
+        h.unload_cargo_at(unit, self.index, matrix);
         true
     }
 }
 
 /// `UnloadCargoNow(cargo)`: unload next to the transport or release a dead passenger.
-pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
-    #[cfg(not(test))]
-    let plan = UnitStep::for_owner(h.world_owner(), unit, |step| {
-        let passenger = Passenger::aboard(step.world, unit, cargo)?;
-        ImmediateUnload::prepare(step.world, unit, passenger)
-    });
-    #[cfg(test)]
-    let plan = {
-        let transport = h.read_record(unit, UnloadStart);
-        let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
-        let index = passenger.index;
-        if !passenger.can_unload(h, unit, transport) {
-            return false;
-        }
-        let placement = h.read_record(unit, UnloadSearch { cargo, transport, at: None });
-        Some(ImmediateUnload { cargo, index, placement })
-    };
-    plan.is_some_and(|request| request.run(h, unit))
+#[cfg(test)]
+fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
+    let transport = h.read_record(unit, UnloadStart);
+    let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
+    let index = passenger.index;
+    if !passenger.can_unload(h, unit, transport) {
+        return false;
+    }
+    let placement = h.read_record(unit, UnloadSearch { cargo, transport, at: None });
+    ImmediateUnload { cargo, index, placement }.run(h, unit)
 }
 
 #[derive(Clone, Copy)]

@@ -872,3 +872,59 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     );
     assert_eq!(world.units().holders(id), Some(1));
 }
+
+#[test]
+fn tile_manifest_rescans_the_next_slot_but_keeps_the_initial_transport_check() {
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = UnitClass::new();
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    world.unit_classes_mut().insert(class, item);
+    let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (c, third) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.unit.mUnitClass = Some(class);
+    carrier.complex.mCargo = vec![Some(a), Some(b)];
+    let (id, unit) = world.units_mut().insert(carrier, true);
+    let mut tile =
+        Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: None };
+    let UnloadAction::Passenger(p) = tile.next(&world, unit) else { panic!("tail passenger") };
+    assert_eq!((p.index, p.cargo), (1, second));
+    assert!(p.check.is_some());
+    let current = world.units_mut().get_mut(id).unwrap();
+    current.unit.mUnitClass = None;
+    current.complex.mCargo = vec![Some(c), Some(a)];
+    let UnloadAction::Passenger(p) = tile.next(&world, unit) else { panic!("new first passenger") };
+    assert_eq!((p.index, p.cargo, p.check), (0, third, None));
+    assert!(matches!(tile.next(&world, unit), UnloadAction::Done));
+    assert!(matches!(tile, Manifest::Tile { transport: Some(true), at: (10, 21, true), .. }));
+    assert_ne!(first, third);
+}
+
+#[test]
+fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (c, third) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.complex.mCargo = vec![Some(a), Some(b), Some(a), Some(c)];
+    let (id, unit) = world.units_mut().insert(carrier, true);
+    let mut stored = Manifest::Stored { first: None };
+    let mut emergency = Manifest::Evacuate(vec![first, second, third].into_iter());
+    for source in [&mut stored, &mut emergency] {
+        let UnloadAction::Passenger(p) = source.next(&world, unit) else { panic!("first passenger") };
+        assert_eq!((p.index, p.cargo), (2, first));
+    }
+    // A placement callback removed the second passenger. A missile launch
+    // never substitutes a new first slot. Evacuation skips the missing one.
+    world.units_mut().get_mut(id).unwrap().complex.mCargo = vec![Some(c)];
+    assert!(matches!(stored.next(&world, unit), UnloadAction::Done));
+    assert!(matches!(stored,Manifest::Stored{first:Some(handle)} if handle==first));
+    let UnloadAction::Passenger(p) = emergency.next(&world, unit) else { panic!("third passenger") };
+    assert_eq!((p.index, p.cargo), (0, third));
+    assert!(matches!(emergency.next(&world, unit), UnloadAction::Done));
+}

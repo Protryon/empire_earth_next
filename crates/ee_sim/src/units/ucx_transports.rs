@@ -110,7 +110,7 @@ pub trait TransportCargo: UcRust {
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]);
 }
 pub trait UcxRust: UcHost {
-    fn unload_now(&mut self, unit: u64, cargo: u64);
+    fn evacuate(&mut self, unit: u64, passengers: Vec<u64>);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
     fn clear_built(&mut self, unit: u64);
 }
@@ -173,17 +173,13 @@ impl UnloadPassengers {
             return None;
         }
         let transport = world.units().get(unit.unit.mComplexUnit?)?;
-        let passengers = transport.complex.mCargo.iter().map(|&id| world.units().handle_of_opt(id)).collect();
+        let passengers = transport.complex.mCargo.iter().filter_map(|&id| world.units().handle_of(id?)).collect();
         Some(Self { transport: transport.as_handle(), passengers })
     }
 
     /// `LandTransportBadlyHurt`: unload the original list in order, skipping holes.
     pub(super) fn run(self, h: &mut (impl UcxRust + ?Sized)) {
-        for one in self.passengers {
-            if one != 0 {
-                h.unload_now(self.transport, one);
-            }
-        }
+        h.evacuate(self.transport, self.passengers);
     }
 }
 
@@ -264,7 +260,7 @@ pub fn fortress_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{cu_body, cu_cargo, rec, uca_air::UcaRust};
+    use crate::units::{cu_body, cu_cargo, uca_air::UcaRust};
     impl crate::units::ucg_ground::PathToward for crate::units::uc_body::game::SessionGame<'_> {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             UcaRust::path_toward(self, unit, from, to, snap)
@@ -285,22 +281,12 @@ pub(crate) mod game {
             );
         }
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            use crate::units::{eu_more::UnitRecords, player_events::EventBatch};
-            let mut events = None;
-            while let Some(boundary) = self.records.records(|world| {
-                let batch = events.get_or_insert_with(|| {
-                    let slot = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-                    EventBatch::message(rec::player_handle_in(world, slot), (x, y), 0x274e)
-                });
-                batch.advance(world)
-            }) {
-                boundary.deliver(self.records.owner);
-            }
+            cu_cargo::no_power(self.records.owner, unit, [x, y]);
         }
     }
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn unload_now(&mut self, unit: u64, cargo: u64) {
-            cu_cargo::unload_cargo_now(&mut cu_body::game::Game::for_owner(self.records.owner), unit, cargo);
+        fn evacuate(&mut self, unit: u64, passengers: Vec<u64>) {
+            cu_cargo::evacuate(self.records.owner, unit, passengers);
         }
         fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
             self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))

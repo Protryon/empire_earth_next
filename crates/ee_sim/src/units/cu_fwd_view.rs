@@ -244,9 +244,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         })
         .unwrap_or_default()
     }
-    fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
-    }
     fn sight_on_here(&mut self, unit: u64) {
         sight(self.world_owner(), unit, None, true);
     }

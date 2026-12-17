@@ -7,7 +7,6 @@
 
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
@@ -550,24 +549,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
 
-    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
-        use super::eu_more::{Game, UnitRecords};
-        use super::player_events::{EventBatch, UnitAlert};
-        let owner = CuHost::world_owner(self);
-        let mut records = Game::for_owner(owner);
-        let mut events = None;
-        while let Some(boundary) = records.records(|world| {
-            let batch = events.get_or_insert_with(|| {
-                let failure = super::cu_cargo::UnloadFailure { transport };
-                failure
-                    .resolve(world, unit)
-                    .map_or_else(EventBatch::default, |text| EventBatch::unit(world, unit, UnitAlert::Text(text)))
-            });
-            batch.advance(world)
-        }) {
-            boundary.deliver(owner);
-        }
-    }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }
