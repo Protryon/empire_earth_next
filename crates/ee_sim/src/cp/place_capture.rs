@@ -175,7 +175,7 @@ fn begin(
 
 /// A placement edit with no game callbacks can open and close its own
 /// PLCE scope inside one world borrow. Keep the installed-player check.
-pub(super) fn placement_in(
+pub(crate) fn placement_in(
     world: &crate::World,
     recording: &Arc<Recording>,
     player: u64,
@@ -222,7 +222,7 @@ impl EeCpPlaceScope {
         record(self).commit();
     }
 
-    pub(super) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
+    pub(crate) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
         debug_assert!(!self.events);
         self.state(placement);
         self.owner.with_placement(|scopes| scopes.leave(false, std::thread::current().id()));
