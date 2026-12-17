@@ -118,3 +118,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
 #[path = "offline_server.rs"]
 mod server;
 pub use server::{Batch, Server, ServerError, Step, Turn};
+
+#[path = "offline_batch.rs"]
+mod batch;
+pub use batch::RestoredBatch;

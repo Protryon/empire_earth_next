@@ -175,3 +175,96 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
         assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
     });
 }
+
+#[test]
+fn restored_batch_runs_the_same_commands_on_an_independent_server() {
+    use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Server, Turn};
+    use std::sync::Arc;
+
+    let mut grant = frame(EEMessageID::kMessageCivUpgradesPurchased);
+    grant.fields[record_member(grant.kind, 1).offset as usize] = 2;
+    grant.fields[60..].copy_from_slice(&0x7fc0_3456u32.to_le_bytes());
+    grant.list = &[2, 0, 0, 0, 1, 0, 0, 0];
+    let mut messages = [
+        frame(EEMessageID::kMessageInGameChat),
+        grant,
+        frame(EEMessageID::kMessageChangeSelectedUnitCollisionSphere),
+        frame(EEMessageID::kMessageToggleDayNight),
+        frame(EEMessageID::kMessageSnapToDaylight),
+    ];
+    let batch = Batch {
+        header: TickHeader { inputs: messages.len() as u32, ticks: 0, speed_divisor: 3 },
+        messages: &mut messages,
+        ticks_per_second: 12,
+        cheats_enabled: true,
+    };
+    let fields = [
+        Supplement::Chat(b"\xff\x00chat"),
+        Supplement::Civilization { name: b"Rome\0tail", resource: 0, can_buy: true, allow_custom: true },
+        Supplement::CollisionMode(-10),
+        Supplement::None,
+    ];
+    let turn = Turn { local: Some(player(2)), message_fields: &fields, scenario_game: true, ..Default::default() };
+    let saved = batch.checkpoint(&turn).unwrap();
+    let mut restored = RestoredBatch::restore(&saved).unwrap();
+    let (replayed, context) = restored.resume(Turn::default());
+    assert_eq!(replayed.checkpoint(&context).unwrap(), saved);
+    assert_eq!(replayed.messages[1].fields, grant.fields);
+    assert!(matches!(context.message_fields[2], Supplement::CollisionMode(-10)));
+    let run = |batch: Batch<'_, '_>, turn: Turn<'_>| {
+        let store = Arc::new(session());
+        store.update(|world| world.player_mut(player(2)).unwrap().civilization.mAvailablePoints = 8);
+        let mut server = Server::default();
+        assert!(server.step(&store, Some(batch), turn).tick.unwrap().is_none());
+        store.inspect(|world| {
+            let p = world.player(player(2)).unwrap();
+            assert!(p.saved.mCivUpgradesPurchased && !p.saved.mCivilizationLocked);
+            assert_eq!(p.civilization.mName.bytes_vec(), b"Rome");
+            assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
+        });
+        assert_eq!(server.cursor.pending_daylight.len(), 2);
+        (server.cursor, store.shared().clock.saved())
+    };
+    assert_eq!(run(batch, turn), run(replayed, context));
+}
+
+#[test]
+fn batch_sections_bound_counts_lengths_and_tags_before_replay() {
+    use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Turn};
+
+    let mut messages = [frame(EEMessageID::kMessageInGameChat); 256];
+    messages[0].list = &[1, 2, 3];
+    messages[255].fast = 0xab;
+    messages[255].target = 4;
+    let batch = Batch { header: header(256), messages: &mut messages, ticks_per_second: 2, cheats_enabled: false };
+    let bytes = batch.checkpoint(&Turn { message_fields: &[Supplement::Chat(b"\xff")], ..Default::default() }).unwrap();
+    let mut restored = RestoredBatch::restore(&bytes).unwrap();
+    let (batch, turn) = restored.resume(Turn::default());
+    assert_eq!(batch.header, header(256));
+    assert_eq!(batch.messages[0].list, &[1, 2, 3]);
+    assert_eq!((batch.messages[255].fast, batch.messages[255].target), (0xab, 4));
+    assert_eq!(batch.checkpoint(&turn).unwrap(), bytes);
+
+    let mut short_batch =
+        Batch { header: header(1), messages: &mut messages[..1], ticks_per_second: 2, cheats_enabled: false };
+    let text = Turn { message_fields: &[Supplement::Chat(b"x")], ..Default::default() };
+    let bytes = short_batch.checkpoint(&text).unwrap();
+    for n in 0..bytes.len() {
+        assert!(RestoredBatch::restore(&bytes[..n]).is_err(), "prefix {n}");
+    }
+    for i in [4, 15, 16, bytes.len() - 6] {
+        let mut bad = bytes.clone();
+        bad[i] = 0xfe;
+        assert!(RestoredBatch::restore(&bad).is_err());
+    }
+    for i in [5, 17, 21 + 4 + EE_NETMSG_RECORD_BYTES, bytes.len() - 5] {
+        let mut bad = bytes.clone();
+        bad[i..i + 4].fill(0xff);
+        assert!(RestoredBatch::restore(&bad).is_err());
+    }
+    let mut trailing = bytes;
+    trailing.push(0);
+    assert!(RestoredBatch::restore(&trailing).is_err());
+    short_batch.header.inputs = 0;
+    assert!(short_batch.checkpoint(&text).is_err());
+}

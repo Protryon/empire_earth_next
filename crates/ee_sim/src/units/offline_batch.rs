@@ -1,0 +1,169 @@
+//! Post-admission input section. The network codec drops local record
+//! members and limits nested input counts to a byte. Keep all 64 fixed
+//! bytes (including float bit patterns), saved IDs and variable fields.
+//! EEIB v1 uses little-endian u32 lengths and the original u8 message IDs.
+use super::{Batch, PlayerId, Turn};
+use crate::netmsg::{
+    batch::TickHeader,
+    bodies::replay::{Message, Supplement},
+};
+
+const MAGIC: &[u8] = b"EEIB\x01";
+const RECORD_SIZE: usize = 64;
+const NO_PLAYER: u8 = 0xff;
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), &'static str> {
+    let len = u32::try_from(bytes.len()).map_err(|_| "oversized command field")?;
+    out.extend(len.to_le_bytes());
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+impl Batch<'_, '_> {
+    /// Save before stepping. Orders can write results back into the records.
+    /// Keep the server cursor, world, scripts and scenario round separately.
+    pub fn checkpoint(&self, turn: &Turn<'_>) -> Result<Vec<u8>, &'static str> {
+        if self.header.inputs as usize != self.messages.len() || turn.message_fields.len() > self.messages.len() {
+            return Err("inconsistent command count");
+        }
+        let mut out = MAGIC.to_vec();
+        out.extend(self.header.inputs.to_le_bytes());
+        out.extend([self.header.ticks, self.header.speed_divisor]);
+        out.extend(self.ticks_per_second.to_le_bytes());
+        out.push(u8::from(self.cheats_enabled) | u8::from(turn.scenario_game) << 1);
+        out.push(turn.local.map_or(NO_PLAYER, PlayerId::raw));
+        out.extend((turn.message_fields.len() as u32).to_le_bytes());
+        for message in self.messages.iter() {
+            out.extend([message.slot, message.target, message.kind, message.fast]);
+            out.extend(message.fields);
+            put_bytes(&mut out, message.list)?;
+        }
+        for field in turn.message_fields {
+            match *field {
+                Supplement::None => out.push(0),
+                Supplement::Chat(bytes) => {
+                    out.push(1);
+                    put_bytes(&mut out, bytes)?;
+                }
+                Supplement::CollisionMode(mode) => {
+                    out.push(2);
+                    out.extend(mode.to_le_bytes());
+                }
+                Supplement::Civilization { name, resource, can_buy, allow_custom } => {
+                    out.push(3);
+                    out.extend(resource.to_le_bytes());
+                    out.push(u8::from(can_buy) | u8::from(allow_custom) << 1);
+                    put_bytes(&mut out, name)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn read<const N: usize>(&mut self) -> Result<[u8; N], &'static str> {
+        let (bytes, tail) = self.0.split_first_chunk::<N>().ok_or("truncated command batch")?;
+        self.0 = tail;
+        Ok(*bytes)
+    }
+
+    fn bytes(&mut self) -> Result<&'a [u8], &'static str> {
+        let length = u32::from_le_bytes(self.read()?) as usize;
+        let (bytes, tail) = self.0.split_at_checked(length).ok_or("truncated command field")?;
+        self.0 = tail;
+        Ok(bytes)
+    }
+
+    fn flags(&mut self) -> Result<(bool, bool), &'static str> {
+        let [flags] = self.read::<1>()?;
+        if flags > 3 {
+            return Err("unknown command flags");
+        }
+        Ok((flags & 1 != 0, flags & 2 != 0))
+    }
+
+    fn supplement(&mut self) -> Result<Supplement<'a>, &'static str> {
+        let [tag] = self.read::<1>()?;
+        Ok(match tag {
+            0 => Supplement::None,
+            1 => Supplement::Chat(self.bytes()?),
+            2 => Supplement::CollisionMode(i32::from_le_bytes(self.read()?)),
+            3 => {
+                let resource = i32::from_le_bytes(self.read()?);
+                let (can_buy, allow_custom) = self.flags()?;
+                Supplement::Civilization { name: self.bytes()?, resource, can_buy, allow_custom }
+            }
+            _ => return Err("unknown command supplement"),
+        })
+    }
+}
+
+/// Mutable fixed records for one execution. Lists and text borrow the
+/// saved section so their lengths never drive a second allocation.
+pub struct RestoredBatch<'a> {
+    header: TickHeader,
+    messages: Vec<Message<'a>>,
+    ticks_per_second: u32,
+    cheats_enabled: bool,
+    local: Option<PlayerId>,
+    scenario_game: bool,
+    fields: Vec<Supplement<'a>>,
+}
+
+impl<'a> RestoredBatch<'a> {
+    /// Decode one complete section from an already admitted input stream.
+    /// The network layer must validate commands before admission.
+    pub fn restore(bytes: &'a [u8]) -> Result<Self, &'static str> {
+        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown command batch version")?);
+        let inputs = u32::from_le_bytes(input.read()?);
+        let [ticks, speed_divisor] = input.read::<2>()?;
+        let ticks_per_second = u32::from_le_bytes(input.read()?);
+        let (cheats_enabled, scenario_game) = input.flags()?;
+        let local = match input.read::<1>()? {
+            [NO_PLAYER] => None,
+            [slot] => Some(PlayerId::new(slot).ok_or("invalid local seat")?),
+        };
+        let count = u32::from_le_bytes(input.read()?);
+        // Every command needs a four-byte envelope, fixed record and list length.
+        // Reject forged counts before allocating either table.
+        if count > inputs || inputs as usize > input.0.len() / (4 + RECORD_SIZE + 4) {
+            return Err("inconsistent command count");
+        }
+        let mut messages = Vec::new();
+        messages.try_reserve_exact(inputs as usize).map_err(|_| "command batch exceeds memory")?;
+        for _ in 0..inputs {
+            let [slot, target, kind, fast] = input.read::<4>()?;
+            let fields = input.read::<RECORD_SIZE>()?;
+            messages.push(Message { slot, target, kind, fast, fields, list: input.bytes()? });
+        }
+        let fields = (0..count).map(|_| input.supplement()).collect::<Result<Vec<_>, _>>()?;
+        if !input.0.is_empty() {
+            return Err("trailing command batch bytes");
+        }
+        Ok(Self {
+            header: TickHeader { inputs, ticks, speed_divisor },
+            messages,
+            ticks_per_second,
+            cheats_enabled,
+            local,
+            scenario_game,
+            fields,
+        })
+    }
+
+    /// Reattach the session's scripts and scenario state and supply both
+    /// returned values to the normal standalone server step.
+    pub fn resume<'b>(&'b mut self, turn: Turn<'b>) -> (Batch<'b, 'a>, Turn<'b>) {
+        let batch = Batch {
+            header: self.header,
+            messages: &mut self.messages,
+            ticks_per_second: self.ticks_per_second,
+            cheats_enabled: self.cheats_enabled,
+        };
+        let turn = Turn { local: self.local, scenario_game: self.scenario_game, message_fields: &self.fields, ..turn };
+        (batch, turn)
+    }
+}
