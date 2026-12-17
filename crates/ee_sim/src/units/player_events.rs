@@ -475,6 +475,9 @@ pub struct EeUnitsPlayerEventList {
 /// An add made while the player's list was out of the World ([`EeUnitsPlayerEventList::deferred`]).
 #[derive(Debug, Clone, Copy)]
 pub struct DeferredAdd {
+    // An installed scenario chooses its local seat explicitly. Retain this
+    // decision even if another alert has the event list detached.
+    local: Option<bool>,
     tile: (i32, i32),
     from: (i32, i32),
     kind: i32,
@@ -515,7 +518,7 @@ impl UnitAlert {
             }
         };
         let player = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
-        Some(DeferredAdd { tile, from, kind, player, text, force: false })
+        Some(DeferredAdd { local: None, tile, from, kind, player, text, force: false })
     }
 
     /// Resolve the source and reserve its owner's list in one operation.
@@ -568,7 +571,15 @@ impl Flare {
                 self.allies = Some(flare_allies(world, self.sender).into_iter());
                 self.sender
             };
-            let add = DeferredAdd { tile: self.tile, from: (-10000, -10000), kind: 3, player, text: -1, force: true };
+            let add = DeferredAdd {
+                local: None,
+                tile: self.tile,
+                from: (-10000, -10000),
+                kind: 3,
+                player,
+                text: -1,
+                force: true,
+            };
             if let Some(access) = world.player_by_handle_mut(player).and_then(|pl| ListAccess::take(pl, Some(add))) {
                 let more =
                     self.notify.is_some() || self.allies.as_ref().is_some_and(|list| !list.as_slice().is_empty());
@@ -636,6 +647,7 @@ impl SightCall {
 // Keep the list detached until every sight call and presentation output
 // has been delivered. Both can cause reentrant additions to this list.
 struct LiveEvents<'a> {
+    local: Option<bool>,
     world: &'a crate::World,
     player: u64,
     channel: Option<AlertChannel>,
@@ -650,7 +662,7 @@ impl EventHost for LiveEvents<'_> {
         self.effects.push_back(Effect::Sight(Sight { tile: [e.x, e.y], show }));
     }
     fn is_local(&mut self) -> bool {
-        super::player_units::Roster::Current.resolve(self.world) == self.player
+        self.local.unwrap_or_else(|| super::player_units::Roster::Current.resolve(self.world) == self.player)
     }
     fn play_if_idle(&mut self, sound: AlertSound) {
         if let Some(channel) = self.channel {
@@ -750,6 +762,7 @@ impl Delivery {
 }
 
 struct Active {
+    local: Option<bool>,
     owner: u64,
     player: u64,
     list: EeUnitsPlayerEventList,
@@ -794,7 +807,7 @@ impl EventBatch {
     }
 
     pub fn message(player: u64, tile: (i32, i32), text: i32) -> Self {
-        let add = DeferredAdd { tile, from: (-10000, -10000), kind: 2, player, text, force: false };
+        let add = DeferredAdd { local: None, tile, from: (-10000, -10000), kind: 2, player, text, force: false };
         Self { next: Some(Delivery::Player(player, Edit::Add(add))), ..Self::default() }
     }
 
@@ -810,10 +823,15 @@ impl EventBatch {
             previous.finish(world);
         }
         loop {
-            if let Some(Active { player, list, .. }) = &mut self.active {
+            if let Some(Active { local, player, list, .. }) = &mut self.active {
                 while let Some(effect) = self.effects.pop_front() {
-                    let mut host =
-                        LiveEvents { world, player: *player, channel: list.channel, effects: &mut self.effects };
+                    let mut host = LiveEvents {
+                        local: *local,
+                        world,
+                        player: *player,
+                        channel: list.channel,
+                        effects: &mut self.effects,
+                    };
                     match effect {
                         Effect::Sight(change) => {
                             let call = change.prepare(world, *player);
@@ -858,12 +876,12 @@ impl EventBatch {
                 self.accepted = Some(());
             }
             let ListAccess::Owned { owner, mut list } = access else { continue };
-            let player = match &edit {
-                Edit::Add(add) => add.player,
-                Edit::Clear(player) => *player,
-                _ => owner,
+            let (player, local) = match &edit {
+                Edit::Add(add) => (add.player, add.local),
+                Edit::Clear(player) => (*player, None),
+                _ => (owner, None),
             };
-            let mut host = LiveEvents { world, player, channel: list.channel, effects: &mut self.effects };
+            let mut host = LiveEvents { local, world, player, channel: list.channel, effects: &mut self.effects };
             let events = list.events.as_mut().expect("reserved events");
             match edit {
                 Edit::Add(add) => {
@@ -877,7 +895,7 @@ impl EventBatch {
                 Edit::Repair => events.repair(&mut host),
                 Edit::Tick(elapsed) => events.tick(&mut host, elapsed),
             }
-            self.active = Some(Active { owner, player, list });
+            self.active = Some(Active { local, owner, player, list });
         }
     }
 }
@@ -904,8 +922,8 @@ impl EventBatch {
     }
 
     /// A scenario flare addresses one slot and does not notify allies.
-    pub(crate) fn scenario_flare(player: u64, tile: (i32, i32)) -> Self {
-        let add = DeferredAdd { tile, from: (-10000, -10000), kind: 3, player, text: -1, force: true };
+    pub(crate) fn scenario_flare(player: u64, tile: (i32, i32), local: Option<bool>) -> Self {
+        let add = DeferredAdd { local, tile, from: (-10000, -10000), kind: 3, player, text: -1, force: true };
         Self { next: Some(Delivery::Player(player, Edit::Add(add))), ..Self::default() }
     }
 

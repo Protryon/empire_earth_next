@@ -315,7 +315,9 @@ mod live {
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, target: FlareTarget) {
             let mut events = None;
-            while let Some(boundary) = self.scene.edit(|edit| edit.flare(player as usize, target, &mut events)) {
+            while let Some(boundary) =
+                self.scene.edit(|edit| edit.flare(player as usize, target, self.scene.offline_local, &mut events))
+            {
                 boundary.deliver(self.scene.owner());
             }
         }

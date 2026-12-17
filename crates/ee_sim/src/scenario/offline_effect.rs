@@ -464,7 +464,8 @@ impl TimedEffect {
             #[cfg(not(test))]
             kind if matches!(kind, 1 | 6)
                 || (kind == 4 && e.mMediaAction <= 3)
-                || (kind == 2 && (e.mPlayerAction == 5 || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                || (kind == 2
+                    && (matches!(e.mPlayerAction, 5 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
                 || (kind == 5 && e.mGameAction == 6) =>
             {
                 if e.mType == 1 {
@@ -477,6 +478,34 @@ impl TimedEffect {
                 } else if e.mType == 5 {
                     if !world.shared.environment.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                } else if e.mType == 2 && e.mPlayerAction == 11 {
+                    use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
+                    let lists = ScenarioLists::new(store, Some(manager));
+                    let geography = Geography::new(world, None);
+                    let unsupported = EffectError::Unsupported { kind, action: e.mPlayerAction };
+                    if !geography.has_map()
+                        || PlayerChoice::installed_players(world, (e.mPlayer as i32).into())
+                            .any(|p| p.events.events.is_none() && p.events.deferred.is_none())
+                    {
+                        return Err(unsupported);
+                    }
+                    if e.mUsesLocationArea {
+                        let area = &lists.area(e.mLocationArea as usize).ok_or(unsupported)?.mFields;
+                        if area.mSelectMode == 1
+                            && !area.is_off_map()
+                            && !area.is_unset()
+                            && !geography.has_continents()
+                        {
+                            return Err(unsupported);
+                        }
+                    } else {
+                        lists
+                            .object(e.mLocationObject as usize)
+                            .ok_or(EffectError::MissingObject(e.mLocationObject))?;
+                        if !supported_object(&lists, &geography, e.mLocationObject) {
+                            return Err(EffectError::UnsupportedObject(e.mLocationObject));
+                        }
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 5 {
                     if !crate::scenario::technology_effects::installed_technology(world, &e) {
