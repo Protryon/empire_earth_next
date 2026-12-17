@@ -306,7 +306,7 @@ pub(crate) mod game {
             }
         }
         fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3] {
-            model.assets.graphics.box_top(model.handle, animation, frame)
+            model.box_top(animation, frame)
         }
         fn sound_frame(&mut self, model: &Self::Model) -> u32 {
             if model.handle == 0 {

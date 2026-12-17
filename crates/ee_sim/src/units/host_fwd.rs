@@ -83,6 +83,10 @@ pub(crate) struct UnitModel {
 }
 
 impl UnitModel {
+    pub(crate) fn box_top(&self, animation: usize, frame: u32) -> [f32; 3] {
+        self.assets.graphics.lookup(self.handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+    }
+
     pub(crate) fn linked(world: &crate::World, record: Option<&crate::world::Unit>) -> Self {
         let model = record.map_or(0, |u| {
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));

@@ -99,6 +99,11 @@ impl GraphicRow {
         self.targets.default
     }
 
+    pub fn box_top(&self, animation: usize, frame: u32) -> [f32; 3] {
+        let p = self.geometry.targets.box_top(animation, frame);
+        [p.x, p.y, p.z]
+    }
+
     pub fn attack_point(&self, time: i32) -> ee_base::math::types::Ge3DPoint {
         self.targets.pick(time)
     }
@@ -282,12 +287,6 @@ impl GraphicLibrary {
         storage.record.mModel
     }
 
-    pub fn box_top(&self, handle: u64, animation: usize, frame: u32) -> [f32; 3] {
-        let p =
-            self.lookup(handle as usize).map(|row| row.geometry.targets.box_top(animation, frame)).unwrap_or_default();
-        [p.x, p.y, p.z]
-    }
-
     pub fn top_point(&self, handle: u64) -> Option<[f32; 3]> {
         let row = self.lookup(handle as usize)?;
         let p = row.targets.top;
@@ -435,10 +434,10 @@ mod tests {
         assert_eq!(row.attack_point(16), child);
         assert_eq!(row.default_point(), root);
         assert_eq!(graphics.top_point(handle), Some([7.5, 0., 0.]));
-        assert_eq!(graphics.box_top(handle, 0, 2), [2., 2., 4.]);
-        assert_eq!(graphics.box_top(handle, 1, 0), [1., 1., 2.]);
-        assert_eq!(graphics.box_top(handle, 2, 0), [0.; 3]);
-        assert_eq!(graphics.box_top(handle, 0, 3), [0.; 3]);
+        assert_eq!(row.box_top(0, 2), [2., 2., 4.]);
+        assert_eq!(row.box_top(1, 0), [1., 1., 2.]);
+        assert_eq!(row.box_top(2, 0), [0.; 3]);
+        assert_eq!(row.box_top(0, 3), [0.; 3]);
     }
 
     #[test]
