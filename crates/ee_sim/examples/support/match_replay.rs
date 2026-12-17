@@ -130,8 +130,13 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
         let goal = actor.complex.mActiveGoal.expect("active movement goal");
         assert!(queue.goals.contains(&goal.to_raw()));
         assert_eq!(ee_sim::units::location::get_in(world, goal.to_raw()).location, DESTINATION);
-        assert!(!route.is_empty(), "worker has no delivered route at tick {tick}");
-        assert!(actor.complex.mVelocity > 0. && y > 1.5 && y < 9.5, "worker stalled at tick {tick}, y={y}");
+        assert_eq!(actor.complex.mNumPathRequests, 1, "worker requested a replacement route at tick {tick}");
+        assert!(actor.complex.mIsPathDone);
+        // A straight one-tile leg takes four ticks. At each checkpoint
+        // the actor still holds the waypoint it has just reached.
+        assert_eq!(route.len(), 9 - tick as usize / 4, "worker route at tick {tick}");
+        assert_eq!(y, 1.5 + tick as f32 * 0.25, "worker progress at tick {tick}");
+        assert_eq!(actor.complex.mVelocity, 0.25);
         assert!(map.tile(10, 1).unwrap().is_units_empty());
     }
     if tick >= 40 {
@@ -139,6 +144,10 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
         assert!((y - DESTINATION[1]).abs() < 0.1, "worker arrival at tick {tick}, y={y}");
         assert!(route.is_empty() && queue.goals.is_empty());
         assert!(actor.complex.mActiveGoal.is_none());
+        assert_eq!(
+            ee_sim::units::script::registered_command(world, actor.complex.mCommand),
+            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle as u32)
+        );
         assert_eq!(actor.complex.mVelocity, 0.);
         assert_eq!(actor.complex.mCurrentPhysicsAction, 3);
     }
