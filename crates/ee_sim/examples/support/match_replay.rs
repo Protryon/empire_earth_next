@@ -1,8 +1,8 @@
-//! A fixed two-seat match. Static roster and rules are fixture data.
-//! Persist the changing ledger alongside the production manager bytes.
+//! A two-seat match with a portable roster, turn and scenario. The fixture
+//! supplies the map, class definitions, unit layout and AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
-use ee_sim::units::tick_driver::offline::{Inputs, Server};
+use ee_sim::units::tick_driver::offline::{ComputerSeat, Inputs, Roster, Seat, Server};
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
@@ -29,15 +29,14 @@ impl Match {
     }
 }
 use ee_sim::{
-    app::teams_ffi,
     ids::PlayerId,
     scenario::{
         lists::ScenarioElementKind::{Conditions, Effects, Triggers},
         round::OfflineRound,
         stream::new_offline_manager,
     },
-    units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
-    world::{view::WorldView, Player},
+    units::game_over::OfflineVictory,
+    world::view::WorldView,
 };
 use std::io;
 
@@ -62,23 +61,28 @@ pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Resu
         (None, None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
-        let mut second = Box::new(Player::new_computer());
-        second.lists = Some(Box::default());
-        world.set_player(opponent(), second);
-        world.initialize_player_groups(opponent());
-        for (team, slot) in [1u8, 2].into_iter().enumerate() {
-            let player = world.player_mut(PlayerId::new(slot).unwrap()).unwrap();
-            player.rts.mPlayerID = slot.into();
-            player.rts.mSlot = slot;
-            player.kind.mKind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
-            player.saved.mEndOfGameCount = 1;
-            teams_ffi::set_team_in(world, team, &[slot.into()]);
-        }
         if let Some(bytes) = saved {
-            let (wood, payload) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
-            world.player_mut(opponent()).unwrap().saved.mResourceCaps[3] = i32::from_le_bytes(*wood);
-            return OfflineRound::restore(world, payload).map_err(io::Error::other);
+            return OfflineRound::restore(world, bytes).map_err(io::Error::other);
         }
+        let id = PlayerId::new(1).unwrap();
+        let mut first = Seat::human(id);
+        first.saved = world.player(id).unwrap().saved;
+        first.heals_units = true;
+        first.saved.mEndOfGameCount = 1;
+        let mut second = Seat::computer(
+            opponent(),
+            ComputerSeat {
+                difficulty: 0,
+                active: true,
+                started: true,
+                population_cap: 31,
+                next_population_time: i32::MAX,
+            },
+        );
+        second.saved.mEndOfGameCount = 1;
+        second.saved.mResourceCaps[5] = 1_000_000;
+        let roster = Roster { seats: vec![first, second], teams: vec![vec![id], vec![opponent()]] };
+        roster.install_with_human(world, id).map_err(io::Error::other)?;
         let manager = {
             let store = world.scenario_mut();
             let id = new_offline_manager(store);
@@ -136,13 +140,9 @@ pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Resu
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
     let round = &state.round;
-    let scenario = driver
+    let (roster, scenario) = driver
         .store
-        .update(|world| {
-            let mut bytes = world.player(opponent()).unwrap().saved.mResourceCaps[3].to_le_bytes().to_vec();
-            bytes.extend(round.checkpoint(world)?);
-            Ok::<_, &'static str>(bytes)
-        })
+        .update(|world| Ok::<_, &'static str>((Roster::capture(world)?.encode()?, round.checkpoint(world)?)))
         .map_err(io::Error::other)?;
     let server = Server {
         cursor: state.cursor.clone(),
@@ -151,7 +151,9 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         yaw: driver.yaw,
     };
     let turn = server.checkpoint_turn(&driver.store).map_err(io::Error::other)?;
-    let mut payload = (turn.len() as u32).to_le_bytes().to_vec();
+    let mut payload = (roster.len() as u32).to_le_bytes().to_vec();
+    payload.extend(roster);
+    payload.extend((turn.len() as u32).to_le_bytes());
     payload.extend(turn);
     payload.extend((scenario.len() as u32).to_le_bytes());
     payload.extend(scenario);

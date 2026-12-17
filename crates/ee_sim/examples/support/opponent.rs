@@ -8,7 +8,6 @@ use ee_sim::{
         next_game::{self, schedule},
         next_save, units_bind, units_save, CpHandle, LuaModules,
     },
-    cp::placement::EeCpPlacementObj,
     ids::PlayerId,
     tech::civ_file::Civilization,
     units::{
@@ -37,7 +36,7 @@ return {
 }
 "#;
 
-const MAGIC: &[u8] = b"EAOP\x01";
+const MAGIC: &[u8] = b"EAOP\x02";
 
 fn slot() -> PlayerId {
     PlayerId::new(2).unwrap()
@@ -62,7 +61,7 @@ fn disconnected() -> ClientConfig {
 }
 
 struct Saved<'a> {
-    stock: [i32; 3],
+    schedule: SavedSchedule,
     strategy: &'a [u8],
     units: &'a [u8],
     replies: ReplyCheckpoint,
@@ -85,10 +84,10 @@ impl<'a> Saved<'a> {
             Ok(block)
         }
         let mut input = bytes.strip_prefix(MAGIC).ok_or_else(|| invalid("unsupported opponent snapshot"))?;
-        let mut stock = [0; 3];
-        for amount in &mut stock {
-            *amount = i32::from_le_bytes(word(&mut input)?);
-        }
+        let schedule = SavedSchedule {
+            next_player: u32::from_le_bytes(word(&mut input)?),
+            next_time: u32::from_le_bytes(word(&mut input)?),
+        };
         let strategy = block(&mut input)?;
         let units = block(&mut input)?;
         let replies = ReplyCheckpoint::decode(block(&mut input)?).map_err(invalid)?;
@@ -99,7 +98,7 @@ impl<'a> Saved<'a> {
         if state.script != b"merchant" || !state.started || state.failed || state.memory.is_empty() {
             return Err(invalid("unexpected opponent script"));
         }
-        Ok(Self { stock, strategy, units, replies })
+        Ok(Self { schedule, strategy, units, replies })
     }
 }
 
@@ -150,21 +149,8 @@ impl Opponent {
             seat.buckets[1].first = head as usize;
             seat.buckets[1].count = 1;
             seat.objects.mTechnologies = Some(tree);
-            let [food, gold, trade] = saved.as_ref().map_or([0, 1_000_000, 0], |s| s.stock);
-            seat.saved.mResourceCaps[2] = food;
-            seat.saved.mResourceCaps[5] = gold;
-            seat.saved.mResourceTrade[0] = trade;
-            let cp = seat.computer_mut().unwrap();
-            cp.fields.mIsStarted = true;
-            cp.fields.mActive = true;
-            cp.fields.mLists = Some(Box::default());
-            cp.fields.mPopulationCap = 31;
-            cp.fields.mNextPopulationTime = i32::MAX;
-            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
-            // Exactly one strategy seat at 1 Hz. A completed turn schedules
-            // the next game second, including at a checkpoint boundary.
-            let next_time = if saved.is_some() { world.shared.clock.saved().mGameTime as u32 + 1000 } else { 0 };
-            schedule::restore_installed_players(world, SavedSchedule { next_player: 0, next_time }).map_err(invalid)?;
+            let cursor = saved.as_ref().map_or_else(SavedSchedule::default, |s| s.schedule);
+            schedule::restore_installed_players(world, cursor).map_err(invalid)?;
             Ok::<_, io::Error>(player)
         })?;
         let opponent = Self {
@@ -202,12 +188,9 @@ impl Opponent {
     pub(super) fn save(&self) -> io::Result<Vec<u8>> {
         let replies = self.store.inspect(ReplyCheckpoint::save).map_err(invalid)?.encode().map_err(invalid)?;
         let mut out = MAGIC.to_vec();
-        self.store.inspect(|world| {
-            let seat = world.player(slot()).unwrap();
-            for value in [seat.saved.mResourceCaps[2], seat.saved.mResourceCaps[5], seat.saved.mResourceTrade[0]] {
-                out.extend(value.to_le_bytes());
-            }
-        });
+        let cursor = self.store.inspect(schedule::snapshot);
+        out.extend(cursor.next_player.to_le_bytes());
+        out.extend(cursor.next_time.to_le_bytes());
         let mut strategy = Vec::new();
         let cp = CpHandle::from(self.player);
         if !next_game::next_save(self.store.as_ref(), cp, &mut strategy) {

@@ -449,7 +449,7 @@ impl<'a> Run<'a> {
 }
 
 /// Save only the cursor. The roster itself is rebuilt at setup.
-pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
+pub fn snapshot(world: &crate::World) -> SavedSchedule {
     world.ai_schedule.cursor
 }
 
