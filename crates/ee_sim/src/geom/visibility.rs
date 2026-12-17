@@ -85,6 +85,85 @@ pub fn volumes_visible(
     model_visible(location, scale, &internal, volumes.center, volumes.radius, &volumes.bbox, viewport, orthographic)
 }
 
+// ---- `GetPixelSize`: the picker's size of a placed model in pixels
+
+/// `GEViewport::NormalizePerspectiveCameraPoint`'s x and w.
+fn perspective_x(v: &GeViewport, p: Ge3DPoint) -> (f32, f32) {
+    (p.x * v.perspective_scale, p.y)
+}
+
+/// `GEViewport::NormalizeOrthographicCameraPoint`'s x.
+fn orthographic_x(v: &GeViewport, p: Ge3DPoint) -> f32 {
+    p.x * v.orthographic_scale
+}
+
+/// A placed model's transformation: its location times its frame's internal transform, scaled about its location.
+fn placed_transformation(location: &GeTransformation, internal: &GeTransformation, scale: f32) -> GeTransformation {
+    let mut t = location.compose(internal);
+    if scale != 1.0 {
+        t.scale(scale, scale, scale);
+        t.m[0][3] = location.m[0][3];
+        t.m[1][3] = location.m[1][3];
+        t.m[2][3] = location.m[2][3];
+    }
+    t
+}
+
+/// `GetPixelSize(placed model, viewport, orthographic)` of a loaded model: its location times its frame's internal
+/// transform, scaled about its location, its record's centre through that and the camera, and its frame's radius.
+pub fn placed_pixel_size(
+    location: &GeTransformation,
+    scale: f32,
+    frame: usize,
+    model: &crate::geom::model_info::ModelInfo,
+    v: &GeViewport,
+    orthographic: bool,
+) -> f32 {
+    let internal = model.internal(frame).unwrap_or(GeTransformation::IDENTITY);
+    let t = placed_transformation(location, &internal, scale);
+    let camera = v.camera_inverse.apply_point(t.apply_point(model.center));
+    let radius = model.radius(frame).unwrap_or_default() * scale;
+    pixel_width(v, camera, radius, orthographic)
+}
+
+/// `GetPixelSize(placed model, viewport, orthographic)` of a built model a unit's physical model keeps as its
+/// bounding volumes (the farm's ground; its internal transform the identity).
+pub fn volumes_pixel_size(
+    location: &GeTransformation,
+    scale: f32,
+    volumes: &ModelVolumes,
+    v: &GeViewport,
+    orthographic: bool,
+) -> f32 {
+    let t = placed_transformation(location, &GeTransformation::IDENTITY, scale);
+    let camera = v.camera_inverse.apply_point(t.apply_point(volumes.center));
+    pixel_width(v, camera, volumes.radius * scale, orthographic)
+}
+
+/// The width in pixels of a sphere of `radius` around the camera point `camera` (the end of both `GetPixelSize`s).
+pub(crate) fn pixel_width(v: &GeViewport, mut camera: Ge3DPoint, radius: f32, orthographic: bool) -> f32 {
+    let x = camera.x;
+    camera.x = x - radius;
+    let mut width;
+    if !orthographic {
+        let (px, w) = perspective_x(v, camera);
+        let left = if w != 0.0 { px / w } else { 0.0 };
+        camera.x = x + radius;
+        let (px, w) = perspective_x(v, camera);
+        width = if w != 0.0 { px / w - left } else { 0.0 };
+    } else {
+        let left = orthographic_x(v, camera);
+        camera.x = x + radius;
+        width = orthographic_x(v, camera) - left;
+    }
+    if width >= 0.0 {
+        width *= v.half_width;
+    } else {
+        width = v.half_width * 2.0;
+    }
+    width
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,5 +197,20 @@ mod tests {
         at.m[0][3] = -200.0;
         assert!(!model_visible(&at, 1.0, &id, Ge3DPoint::default(), 1.0, &b, &v, false));
         assert!(model_visible(&at, 1.0, &id, Ge3DPoint::default(), 300.0, &b, &v, false));
+    }
+
+    #[test]
+    fn the_pixel_size_of_a_sphere_scales_by_the_half_width_and_a_negative_width_is_the_whole_view() {
+        let v =
+            GeViewport { perspective_scale: 2.0, orthographic_scale: 0.5, half_width: 100.0, ..GeViewport::default() };
+        let camera = Ge3DPoint { x: 0.0, y: 10.0, z: 0.0 };
+        // perspective: (x+r)*2/10 - (x-r)*2/10 = 0.4 r
+        assert_eq!(pixel_width(&v, camera, 5.0, false), 0.4 * 5.0 * 100.0);
+        // a camera point at y 0 has no width
+        assert_eq!(pixel_width(&v, Ge3DPoint { y: 0.0, ..camera }, 5.0, false), 0.0);
+        // orthographic: 2r * 0.5
+        assert_eq!(pixel_width(&v, camera, 5.0, true), 5.0 * 100.0);
+        // a negative radius gives a negative width: the whole view
+        assert_eq!(pixel_width(&v, camera, -5.0, true), 200.0);
     }
 }

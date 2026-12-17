@@ -226,7 +226,7 @@ impl PickHost for Walk<'_> {
 
     fn pixel_size(&mut self, entry: &EeGfxPickEntry) -> f32 {
         if let Some(volumes) = &entry.volumes {
-            return ee_render::ge::rastobj::volumes_pixel_size(
+            return ee_sim::geom::visibility::volumes_pixel_size(
                 &entry.location,
                 entry.scale,
                 volumes,
@@ -235,7 +235,7 @@ impl PickHost for Walk<'_> {
             );
         }
         let info = ee_render::gfx::effect_reads::model_info(entry.model);
-        ee_render::ge::rastobj::placed_pixel_size(
+        ee_sim::geom::visibility::placed_pixel_size(
             &entry.location,
             entry.scale,
             entry.frame as usize,
