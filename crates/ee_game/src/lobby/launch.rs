@@ -274,11 +274,7 @@ pub(crate) mod session {
         let lock = options_lock();
         lock.write_lock();
         let defaults = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
-        crate::gamecpp::options::ee_gamecpp_options_assign(
-            crate::gamecpp::records::user_interface().owner,
-            lobby_options_ptr() as *mut std::ffi::c_void,
-            defaults as *const std::ffi::c_void,
-        );
+        crate::gamecpp::options::assign(crate::gamecpp::records::user_interface().owner, lobby_options_ptr(), defaults);
         crate::gamecpp::records::edit_lobby_options(|options| {
             options.mIsMultiplayer = true;
             options.mCheatCodes = false;

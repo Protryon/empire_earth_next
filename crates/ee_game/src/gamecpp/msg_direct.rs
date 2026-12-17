@@ -145,7 +145,7 @@ pub(crate) fn lobby_slot(i: i64) -> P {
 }
 
 fn lobby_lock() -> P {
-    *records::at_head_mut::<P>(records::lobby_options_ptr(), super::global_objects::OPT_LOCK)
+    super::global_objects::options_lock(records::lobby_options_ptr())
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadLock()`.
@@ -237,7 +237,7 @@ pub(crate) fn player_refs(
 /// `gWorld.mGameOptions` allows buying civilizations.
 pub(crate) fn can_buy_civilization() -> bool {
     let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
-    super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
+    super::options::can_buy_civilization(options)
 }
 
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).

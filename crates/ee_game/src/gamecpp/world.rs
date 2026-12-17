@@ -766,10 +766,10 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     // SAFETY: the state's lock, made by its constructor
     super::ts_lock(sf(st).mLock as P).read_lock();
     crate::screens::ui_objects::ui_set_load_progress(0.5);
-    super::options::ee_gamecpp_options_assign(
+    super::options::assign(
         owner,
-        super::records::world_options_ptr(w) as *mut c_void,
-        super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P) as *const c_void,
+        super::records::world_options_ptr(w),
+        super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P),
     );
     ee_sim::units::uu_cases::set_sight_updates_in(owner, false);
     let map_seed = sf(st).mRandomSeed;
@@ -1013,8 +1013,8 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         }
     }
     let civ_name = super::str_new();
-    let lobby = super::records::lobby_options_ptr() as *mut std::ffi::c_void;
-    if super::options::ee_gamecpp_options_campaign_map_name(lobby, civ_name as *mut std::ffi::c_void) {
+    let lobby = super::records::lobby_options_ptr();
+    if super::options::campaign_map_name(lobby, civ_name) {
         super::pl_civ_set_name(super::records::world_current_player(w), civ_name);
     }
     let load_type = crate::gamecpp::records::state_options(st).mLoadType;

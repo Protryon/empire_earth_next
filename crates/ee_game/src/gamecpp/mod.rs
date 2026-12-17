@@ -544,9 +544,7 @@ impl Drop for OwnedSpec {
 
 /// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
 pub(crate) fn entry_options_write_lock(lock: bool) {
-    let slot =
-        records::g_world() + core::mem::offset_of!(global_objects::WorldM, mLobbyOptions) + global_objects::OPT_LOCK;
-    let l = ts_lock(*records::at_head_mut::<P>(slot, 0));
+    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr()));
     if lock {
         l.write_lock();
     } else {

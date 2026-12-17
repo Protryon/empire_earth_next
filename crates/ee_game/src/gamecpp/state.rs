@@ -411,7 +411,7 @@ fn create_loaded(
             }
         }
     } else if crate::gamecpp::records::options(opt).mLoadType == 4 {
-        if !super::options::ee_gamecpp_options_campaign_map_name(opt as *mut c_void, l.map_name.0 as *mut c_void) {
+        if !super::options::campaign_map_name(opt, l.map_name.0) {
             wstr::assign(l.map_name.0, b"");
         }
         {
@@ -615,7 +615,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             }
         }
     };
-    let (width, height) = super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void);
+    let (width, height) = super::options::map_dimensions_of(opt);
     let terrain = super::globals::get!(gDefaultTerrain);
     let (map, session) = super::map_more::map_new(owner, width, height, player_count(st), terrain);
     tail(st).mMap = map.cast();
@@ -673,7 +673,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         tail(st).mNumPlayersMade = 3;
     }
     let mine = crate::gamecpp::records::state_options_ptr(st);
-    super::options::ee_gamecpp_options_assign(owner, mine as *mut c_void, opt as *const c_void);
+    super::options::assign(owner, mine, opt);
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
         if engines[i] >= 0 {

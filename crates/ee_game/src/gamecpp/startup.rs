@@ -1393,9 +1393,9 @@ pub fn ee_gamecpp_startup_game_objects(
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
-    super::options::set_defaults(cell, super::records::lobby_options_ptr() as *mut c_void, &generators);
+    super::options::set_defaults(cell, super::records::lobby_options_ptr(), &generators);
     let world = super::records::world_options_ptr(super::records::g_world());
-    super::options::set_defaults(cell, world as *mut c_void, &generators);
+    super::options::set_defaults(cell, world, &generators);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds();

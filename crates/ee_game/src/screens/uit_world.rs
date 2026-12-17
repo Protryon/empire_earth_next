@@ -3,8 +3,6 @@
 //! and the exports that take one of them. Each is the shim's statement; the logic over
 //! [`Cpp`](crate::screens::game_cpp::Cpp) is unchanged.
 
-use core::ffi::c_void;
-
 use crate::gamecpp::records;
 use crate::screens::es_direct;
 
@@ -47,18 +45,13 @@ pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64) -> i64 {
 pub(crate) fn mf_lag_status() -> i64 {
     crate::gamecpp::records::world_fields().mLagStatus as i64
 }
-/// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
+/// `set_lobby_defaults(&gWorld.mLobbyOptions)`.
 pub(crate) fn ug_options_defaults() {
-    crate::gamecpp::options::ee_gamecpp_options_set_defaults(
-        records::user_interface().owner,
-        records::lobby_options_ptr() as *mut c_void,
-    )
+    crate::gamecpp::options::set_lobby_defaults(records::user_interface().owner, records::lobby_options_ptr())
 }
-/// `ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions)`.
+/// `can_buy_civilization(&gWorld.mGameOptions)`.
 pub(crate) fn ug_can_buy_civ() -> bool {
-    crate::gamecpp::options::ee_gamecpp_options_can_buy_civilization(
-        records::world_options_ptr(records::g_world()) as *mut c_void
-    )
+    crate::gamecpp::options::can_buy_civilization(records::world_options_ptr(records::g_world()))
 }
 pub(crate) fn group_count(group: usize) -> u32 {
     crate::gamecpp::message::group_len(records::user_interface().owner, group)

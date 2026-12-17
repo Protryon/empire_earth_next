@@ -145,10 +145,10 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
             }
         });
     }
-    super::options::ee_gamecpp_options_assign(
+    super::options::assign(
         super::records::user_interface().owner,
-        super::persist_parts::hdr_options(header) as *mut c_void,
-        super::records::world_options_ptr(super::records::g_world()) as *const c_void,
+        super::persist_parts::hdr_options(header),
+        super::records::world_options_ptr(super::records::g_world()),
     );
     f.mNumPlayers = crate::gamecpp::records::world_fields().mMaxPlayers as u32;
 }
@@ -779,10 +779,10 @@ fn load_game(
         let (hmaj, hmin) = hdr_versions(header.0);
         tail(st).mMajorVersion = hmaj as i32;
         tail(st).mMinorVersion = hmin;
-        super::options::ee_gamecpp_options_assign(
+        super::options::assign(
             owner,
-            super::records::state_options_ptr(st) as *mut c_void,
-            super::persist_parts::hdr_options(header.0) as *const c_void,
+            super::records::state_options_ptr(st),
+            super::persist_parts::hdr_options(header.0),
         );
         let tags = header_tags(header.0);
         if restore_persistents(owner, st, &tags, memory.handle(), source) == PF_OK {

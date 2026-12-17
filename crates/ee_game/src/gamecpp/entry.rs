@@ -377,10 +377,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     };
     if opened == ENTRY_OK {
         super::entry_options_write_lock(true);
-        super::options::ee_gamecpp_options_set_defaults(
-            owner,
-            super::records::lobby_options_ptr() as *mut std::ffi::c_void,
-        );
+        super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr());
         crate::gamecpp::records::edit_lobby_options(|r| r.mLoadType = 2);
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;

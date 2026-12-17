@@ -550,13 +550,9 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_N_OPT_COPY => {
-            let dst = (rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)) as *mut c_void;
-            let src = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_OPTIONS) as *const c_void;
-            crate::gamecpp::options::ee_gamecpp_options_assign(
-                owner.unwrap_or_else(|| rec::user_interface().owner),
-                dst,
-                src,
-            );
+            let dst = rec::lobby_options_ptr();
+            let src = addr_of!(gobj::gGamePreferences) as usize + gobj::SET_OPTIONS;
+            crate::gamecpp::options::assign(owner.unwrap_or_else(|| rec::user_interface().owner), dst, src);
             0
         }
         EE_SCREENS_GAH_N_SIERRA_ID => {

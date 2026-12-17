@@ -487,9 +487,9 @@ fn hdr_strings(header: P) -> [*mut UString; 4] {
 /// constructor's body ([`hdr_init`]).
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     let mut record = Box::<HeaderM>::default();
-    super::options::ee_gamecpp_options_init(
+    super::options::init(
         ee_sim::tech::tech_ids::epoch_count_in(crate::sim_world::cell()),
-        core::ptr::from_mut(&mut record.options).cast(),
+        core::ptr::from_mut(&mut record.options).expose_provenance(),
     );
     let header = Box::into_raw(record) as P;
     hdr_init(header);
@@ -676,13 +676,7 @@ fn load_body(header: P, file: Pf) -> i64 {
             let f = hdr_mut(header);
             (f.mMajorVersion, f.mMinorVersion)
         };
-        r = super::options::ee_gamecpp_options_load(
-            crate::sim_world::cell(),
-            hdr_options(header) as *mut c_void,
-            maj,
-            min,
-            file.0,
-        ) as i64;
+        r = super::options::load(crate::sim_world::cell(), hdr_options(header), maj, min, file.0) as i64;
     }
     if r == PF_OK {
         r = file.read_ulong(&mut hdr_mut(header).mNumPlayers);
@@ -761,7 +755,7 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: FileHandle) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    r = super::options::ee_gamecpp_options_save(hdr_options(header) as *mut c_void, file.0) as i64;
+    r = super::options::save(hdr_options(header), file.0) as i64;
     if r != PF_OK {
         return r as i32;
     }

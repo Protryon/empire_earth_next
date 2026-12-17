@@ -6,12 +6,10 @@
 //! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
 use crate::rts::physics::EeRtsPhysicsFields;
-use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
+use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
-use ee_sim::world::heads::{
-    CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
-};
+use ee_sim::world::heads::{CalamityHead, EnvironmentManagerHead, GameStateHead};
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -219,24 +217,9 @@ pub fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
     at_head(st, core::mem::offset_of!(GameStateHead, fields))
 }
 
-/// Game options' plain members (`EeAppOptionsFields`, the first base of `EEGameOptions`).
-pub fn opt_fields(opt: P) -> *mut EeAppOptionsFields {
-    at_head(opt, core::mem::offset_of!(GameOptionsHead, fields))
-}
-
-/// A game options slot's plain members (`EeAppOptionsPlayerFields`, the first base of `EEGameOptionsPlayer`).
-pub fn opt_player_fields(slot: P) -> *mut EeAppOptionsPlayerFields {
-    at_head(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
-}
-
 /// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).
 pub fn world_options_ptr(w: P) -> P {
     w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
-}
-
-/// The world's game options' plain members.
-pub fn world_options_at(w: P) -> *mut EeAppOptionsFields {
-    opt_fields(world_options_ptr(w))
 }
 
 /// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).

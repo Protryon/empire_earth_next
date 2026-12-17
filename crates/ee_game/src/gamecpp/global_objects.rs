@@ -650,6 +650,16 @@ pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
     read_options_record(slot, offset_of!(ee_sim::world::heads::GameOptionsPlayerHead, fields), |r| *r)
 }
 
+/// The options record's own lock (`mLock`, made by its constructor; null before).
+pub fn options_lock(o: usize) -> usize {
+    read_options_record(o, OPT_LOCK, |lock: &*mut c_void| *lock as usize)
+}
+
+/// Store the options record's lock; the one it held comes back for its owner to free.
+pub fn set_options_lock(o: usize, lock: *mut ee_base::ts::ReadWriteLock) -> *mut ee_base::ts::ReadWriteLock {
+    edit_options_record(o, OPT_LOCK, |held: &mut *mut c_void| core::mem::replace(held, lock.cast()).cast())
+}
+
 /// Snapshot the scalar parts before config or string callbacks. The last
 /// game's map type and the other string members are managed separately.
 pub(super) fn config_records() -> crate::app::settings::Records {
@@ -762,9 +772,9 @@ pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorl
     for slot in &mut opts.mPlayers {
         slot.base = crate::app::game_options::player_default();
     }
-    let ptr = (&mut *opts as *mut GameOptionsM).cast::<c_void>();
-    crate::gamecpp::options::ee_gamecpp_options_copy(owner, ptr, other as *const c_void);
-    Box::into_raw(opts) as usize
+    let o = Box::into_raw(opts).expose_provenance();
+    crate::gamecpp::options::copy_construct(owner, o, other);
+    o
 }
 
 /// Destroys and frees an `EEGameOptions` allocated by [`copy_lobby_options`] (was `delete options`).
@@ -801,7 +811,7 @@ fn init_game_options(epochs: i32, o: &mut GameOptionsM) {
     o.mMapType = UWideStringM::new();
     o.mMapName = UWideStringM::new();
     o.mLock = core::ptr::null_mut();
-    crate::gamecpp::options::ee_gamecpp_options_init(epochs, (o as *mut GameOptionsM).cast());
+    crate::gamecpp::options::init(epochs, core::ptr::from_mut(o).expose_provenance());
 }
 
 /// The initial rasterizer name shared by startup and Reset to Defaults.
