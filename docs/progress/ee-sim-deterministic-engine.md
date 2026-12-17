@@ -287,24 +287,24 @@ reader contention and publish only the immutable fields required by each pass
 at a completed tick, using stable IDs. Keep arena pointers and mutable service
 handles out of snapshots. Interpolate and pace frames outside simulation.
 
-### Turret definitions in round 166
+### Installed geometry in rounds 166 and 168
 
-When installing a graphic definition with a decoded shared model, call
-[`TurretLayout::from_model`](../../crates/ee_sim/src/geom/graphic.rs)
-and pass the result to
-[`GraphicTable::push_with_layout`](../../crates/ee_sim/src/geom/graphic_store.rs)
-before creating or restoring units. This freezes mount order, position and
-frame-zero transforms. An explicitly empty layout means a known turretless
-model. The simulation uses these mounts for braking, aiming and sizing the
-angle arrays even if no consumer handles `GraphicMedia`.
+Use [`GraphicGeometry::from_model`](../../crates/ee_sim/src/geom/graphic.rs)
+for a decoded shared model. If animation zero names its own model, supply
+that model's frame-zero radius, or `None` if the model is missing. Pass the
+result to [`GraphicTable::push_with_geometry`](../../crates/ee_sim/src/geom/graphic_store.rs)
+before creating or restoring units. Shared mounts control braking, aiming and
+angle storage. Logic bomb launch and disable heights use the animation radius.
+Neither requires a consumer for `GraphicMedia`.
 
-The [live table loader](../../crates/ee_game/src/preload_media.rs) now
-installs these layouts once per graphic table. The shared model search keeps
-GLB priority and reads external geometry buffers only for models with
-candidate turret nodes. Missing or refused models have zero mounts. Invalid
-media still follows normal verification when loaded. Weapon tags and model
-handles still depend on loaded media. Follow the
-[output audit](ee-sim-output-audit.md) for comparison cases.
+The [live loader](../../crates/ee_game/src/preload_media.rs) caches each model
+once per table. The GLB-first lookup reads declared radii from the root mesh.
+It decodes external geometry for turret positions or when the importer must
+compute a missing or invalid radius. Declared radii can therefore be available
+before external buffers are checked. Invalid media still follows normal
+verification when loaded. Weapon tags and model handles still depend on
+loaded media. Follow the [output audit](ee-sim-output-audit.md) for comparison
+cases.
 
 ## Completion criteria
 
