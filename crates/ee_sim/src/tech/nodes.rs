@@ -714,23 +714,112 @@ pub fn epoch_make_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNode
     h.walk(4, true, Some(e), id, 0, action);
 }
 
+enum EpochPass {
+    Obsolete(Tree),
+    Unlock(Tree),
+    ResearchAll { all_nodes: bool },
+    ResearchKind { kind: i32, epoch_only: bool },
+}
+
+enum MemberAction {
+    Obsolete,
+    MakeAvailable,
+    SetPrerequisite,
+    Research,
+}
+
+impl MemberAction {
+    fn trace(&self) -> i32 {
+        match self {
+            Self::Obsolete | Self::Research => 1,
+            Self::MakeAvailable => EeTechUnlockAction::MakeAvailable as i32,
+            Self::SetPrerequisite => EeTechUnlockAction::SetPrerequisite as i32,
+        }
+    }
+}
+
+impl EpochPass {
+    fn action(
+        &self,
+        s: &store::TechStore,
+        n: TechNodeId,
+        d: &EeTechNodeDataFields,
+        epoch: i32,
+    ) -> Option<MemberAction> {
+        match *self {
+            Self::Obsolete(_) => {
+                let f = s.fields(n);
+                tree::node_is_outdated(f.mIsObsolete, f.mObsoleteEpoch, epoch).then_some(MemberAction::Obsolete)
+            }
+            Self::Unlock(t) => {
+                match tree::unlock_action(&view(s, n), &state(s, t, s.epoch_count()), d.mAvailableWithEpoch) {
+                    EeTechUnlockAction::Nothing => None,
+                    EeTechUnlockAction::MakeAvailable => Some(MemberAction::MakeAvailable),
+                    EeTechUnlockAction::SetPrerequisite => Some(MemberAction::SetPrerequisite),
+                }
+            }
+            Self::ResearchAll { all_nodes } => {
+                tree::research_all_takes(d.mResearchedWithEpoch, all_nodes).then_some(MemberAction::Research)
+            }
+            Self::ResearchKind { kind, epoch_only } => {
+                tree::research_kind_takes(d.mKind, kind, epoch_only, d.mResearchedWithEpoch)
+                    .then_some(MemberAction::Research)
+            }
+        }
+    }
+
+    /// Freeze the member order and the walk's epoch on first entry. Read
+    /// through skipped members in one borrow, stopping at every action that
+    /// can change eligibility or start a nested capture walk.
+    fn run<H: TechHost + ?Sized>(self, h: &mut H, e: TechNodeId) -> i32 {
+        let mut remaining = None;
+        let mut skipped = Vec::new();
+        let mut epoch = 0;
+        loop {
+            let next = h.read_store(|s, _| {
+                let nodes = remaining.get_or_insert_with(|| {
+                    epoch = match self {
+                        Self::Obsolete(t) => s.tree_fields(t.0).mCurrentEpoch,
+                        Self::Unlock(_) => s.node_data(e).expect("loaded epoch").fields.mID,
+                        Self::ResearchAll { .. } | Self::ResearchKind { .. } => 0,
+                    };
+                    s.epoch_nodes(e).into_iter()
+                });
+                for n in nodes {
+                    let d = &s.node_data(n).expect("loaded technology").fields;
+                    if let Some(action) = self.action(s, n, d, epoch) {
+                        return Some((n, d.mID, action));
+                    }
+                    skipped.push(d.mID);
+                }
+                None
+            });
+            for id in skipped.drain(..) {
+                h.walk_step(id, 0);
+            }
+            let Some((n, id, action)) = next else { break };
+            h.walk_step(id, action.trace());
+            match action {
+                MemberAction::Obsolete => node_set_obsolete(h, n, true, false),
+                MemberAction::MakeAvailable => node_make_available(h, n),
+                MemberAction::SetPrerequisite => h.set_prerequisite(n, epoch),
+                MemberAction::Research => {
+                    h.research_node(n, None);
+                }
+            }
+            if remaining.as_ref().is_some_and(|nodes| nodes.as_slice().is_empty()) {
+                break;
+            }
+        }
+        epoch
+    }
+}
+
 /// `EETechTreeEpoch::ObsoleteOutdatedNodes`: the nodes past their obsolete epoch become obsolete.
 pub fn epoch_obsolete_outdated<H: TechHost + ?Sized>(h: &mut H, _t: Tree, e: TechNodeId) {
     let t = h.tree();
-    let (epoch, nodes) = h.read_store(|s, _| (s.tree_fields(t.0).mCurrentEpoch, s.epoch_nodes(e)));
     h.walk_begin();
-    for n in nodes {
-        // Earlier obsolete events may have changed this node.
-        let (node_id, outdated) = h.read_store(|s, _| {
-            let f = s.fields(n);
-            let id = s.node_data(n).expect("loaded technology").fields.mID;
-            (id, tree::node_is_outdated(f.mIsObsolete, f.mObsoleteEpoch, epoch))
-        });
-        h.walk_step(node_id, i32::from(outdated));
-        if outdated {
-            node_set_obsolete(h, n, true, false);
-        }
-    }
+    let epoch = EpochPass::Obsolete(t).run(h, e);
     h.walk(3, true, Some(e), epoch, 0, 0);
 }
 
@@ -744,22 +833,7 @@ pub fn epoch_unlock<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
         f.mIsAvailable = true;
         ((), NodeNotice::Refresh(TechRefresh::Group))
     });
-    let (id, nodes) = h.read_store(|s, _| (s.node_data(e).expect("loaded epoch").fields.mID, s.epoch_nodes(e)));
-    for n in nodes {
-        let (node_id, action) = h.read_store(|s, _| {
-            let node = view(s, n);
-            let available = s.node_data(n).expect("a loaded tech node's data").fields.mAvailableWithEpoch;
-            (node.id, tree::unlock_action(&node, &state(s, t, s.epoch_count()), available))
-        });
-        h.walk_step(node_id, action as i32);
-        match action {
-            EeTechUnlockAction::MakeAvailable => node_make_available(h, n),
-            EeTechUnlockAction::SetPrerequisite => {
-                h.set_prerequisite(n, id);
-            }
-            EeTechUnlockAction::Nothing => {}
-        }
-    }
+    let id = EpochPass::Unlock(t).run(h, e);
     h.walk(0, true, Some(e), id, 0, 0);
 }
 
@@ -772,24 +846,11 @@ pub fn epoch_research_self<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId) {
     h.research_epoch(e, id, None);
 }
 
-fn research_members<H: TechHost + ?Sized>(h: &mut H, epoch: TechNodeId, filter: store::ResearchFilter) {
-    let mut members = store::ResearchMembers::new(epoch, filter);
-    while members.pending() {
-        let next = h.read_store(|store, _| members.next(store));
-        for id in members.skipped.drain(..) {
-            h.walk_step(id, 0);
-        }
-        let Some((node, id)) = next else { break };
-        h.walk_step(id, 1);
-        h.research_node(node, None);
-    }
-}
-
 /// `EETechTreeEpoch::ResearchAll`: the epoch, then its nodes researched with it (every node when asked).
 pub fn epoch_research_all<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, all_nodes: bool) {
     h.walk_begin();
     epoch_research_self(h, e);
-    research_members(h, e, store::ResearchFilter::All { all_nodes });
+    EpochPass::ResearchAll { all_nodes }.run(h, e);
     let epoch_id = h.node_id(e);
     h.walk(1, true, Some(e), epoch_id, i32::from(all_nodes), 0);
 }
@@ -797,7 +858,7 @@ pub fn epoch_research_all<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, all_no
 /// `EETechTreeEpoch::ResearchKind`: the epoch's nodes of one kind (only those researched with it when asked).
 pub fn epoch_research_kind<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, kind: i32, epoch_only: bool) {
     h.walk_begin();
-    research_members(h, e, store::ResearchFilter::Kind { kind, epoch_only });
+    EpochPass::ResearchKind { kind, epoch_only }.run(h, e);
     h.walk(2, true, Some(e), kind, i32::from(epoch_only), 0);
 }
 

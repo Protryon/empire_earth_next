@@ -49,6 +49,8 @@ pub(in crate::tech) struct World {
     delay_on_trigger: Option<(TechNodeId, i32)>,
     clear_media_on_trigger: Option<TechNodeId>,
     grant_on_research: Option<TechNodeId>,
+    obsolete_on_trigger: Option<TechNodeId>,
+    store_reads: std::cell::Cell<usize>,
     reads: usize,
     local: bool,
 }
@@ -74,6 +76,8 @@ impl World {
             delay_on_trigger: None,
             clear_media_on_trigger: None,
             grant_on_research: None,
+            obsolete_on_trigger: None,
+            store_reads: Default::default(),
             reads: 0,
             local: false,
         };
@@ -153,6 +157,7 @@ impl TreeRecords for World {
         self.log.push(format!("verify {line}"))
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
+        self.store_reads.set(self.store_reads.get() + 1);
         store::with(f)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
@@ -225,6 +230,10 @@ impl TechHost for World {
             }
             NodeNotice::Event { event, id, .. } => (event, id),
         };
+        if let Some(next) = self.obsolete_on_trigger.take() {
+            self.with_tree_mut(|t| t.mCurrentEpoch = 0);
+            self.update_node(next, |f| f.mObsoleteEpoch = 0);
+        }
         if let Some(next) = self.grant_on_research.take() {
             self.write_store(|s| s.node_data_mut(next).unwrap().fields.mResearchedWithEpoch = true);
         }
@@ -398,6 +407,28 @@ fn availability_and_obsolescence_by_kind() {
     assert!(store::with(|s, _| obsolete_in(s, t, n, s.epochs.count)));
     w.rec(1000).f.mIsAvailable = true;
     assert!(!store::with(|s, _| available_in(s, t, n, s.epochs.count)));
+}
+
+#[test]
+fn epoch_walk_batches_skips_but_resamples_members_after_an_obsolete_event() {
+    let mut w = World::new(&[(0, 1000, [0; 4]), (0, 1001, [0; 4]), (0, 1002, [0; 4]), (0, 1003, [0; 4])]);
+    let tree = w.t();
+    let epoch = w.epochs[0];
+    w.with_tree_mut(|t| t.mCurrentEpoch = 1);
+    w.store_reads.set(0);
+    epoch_obsolete_outdated(&mut w, tree, epoch);
+    // One read for the four members and one for the fixture's final walk record.
+    assert_eq!(w.store_reads.get(), 2);
+    assert_eq!(w.logged("step"), ["step 1000 0", "step 1001 0", "step 1002 0", "step 1003 0"]);
+    w.log.clear();
+    w.rec(1001).f.mObsoleteEpoch = 0;
+    w.obsolete_on_trigger = Some(w.find(1003));
+    epoch_obsolete_outdated(&mut w, tree, epoch);
+    assert_eq!(w.logged("step"), ["step 1000 0", "step 1001 1", "step 1002 0", "step 1003 1"]);
+    assert_eq!(w.logged("trigger"), ["trigger 1007 1001", "trigger 1009 1003"]);
+    assert_eq!(w.log.last().unwrap(), "walk 3 1 0 0 1 0");
+    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 0);
+    assert!(w.rec(1003).f.mIsObsolete);
 }
 
 #[test]
