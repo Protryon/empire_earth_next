@@ -21,12 +21,16 @@ pub(crate) struct Schedule {
     // Restored VMs resolve permissions once on open. A later seat must
     // see the same manifest, even if the caller replaced its input slice.
     pub(in crate::ai) replay_catalog: Option<Box<[Entry]>>,
+    // Supplied afresh with each admitted round. A script-only turn falls
+    // back to the installed match options, never the preceding round.
+    pub(in crate::ai) round_victory: Option<(bool, u32)>,
 }
 
 impl Schedule {
     pub(crate) const fn new() -> Self {
         Self {
             replay_catalog: None,
+            round_victory: None,
             players: Vec::new(),
             installed: false,
             interval: 1000,
@@ -109,15 +113,10 @@ struct Micro {
     pending: Option<MicroDeadline>,
     returned: Option<(CpHandle, LuaHost)>,
     error: Option<MicroError>,
-    response: Option<crate::ai::llm::LlmResponse>,
 }
 
 impl Micro {
     fn advance_in(&mut self, w: &mut crate::World, time: u32) -> Option<Work> {
-        // Publish the sampled reply once, before the first micro script.
-        if let Some(response) = self.response.take() {
-            w.llm.complete(response);
-        }
         let live = |w: &mut crate::World, cp: CpHandle| {
             let player = w.player_by_handle_mut(cp.0).expect("registered player");
             LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects)
@@ -201,12 +200,13 @@ impl Tick {
 
     /// Validate all retained identities before consuming the recorded reply.
     /// No script runs and no capture is emitted on a rejected turn.
-    pub fn admit_replay(
+    fn admit_replay(
         &self,
         world: &mut crate::World,
         store: &Arc<WorldStore>,
         catalog: &[Entry],
         replies: &mut ReplyReplay,
+        victory: Option<crate::units::game_over::OfflineVictory>,
     ) -> Result<Option<Delivery>, &'static str> {
         if !Arc::ptr_eq(&self.session, world.ai_session()) {
             return Err("AI replay session replaced");
@@ -258,6 +258,7 @@ impl Tick {
         }
         let reply = replies.take(self.input_tick)?;
         world.ai_schedule.replay_catalog.get_or_insert_with(|| catalog.into());
+        world.ai_schedule.round_victory = victory.map(|v| (v.enabled, v.wonders));
         Ok(reply)
     }
 
@@ -266,17 +267,28 @@ impl Tick {
         self.trace.as_deref().map(str::as_bytes)
     }
 
-    pub fn start<'a>(self, delivery: Option<crate::ai::llm::Delivery>, scripts: ScriptInputs<'a>) -> Run<'a> {
+    pub fn start<'a>(self, scripts: ScriptInputs<'a>) -> Run<'a> {
         let installed = matches!(scripts.source, VmSource::Standalone(_)) && scripts.world.view().is_none();
-        let response = delivery.and_then(|input| self.input_tick.consume(input, &self.session.shared.recording));
         Run {
             tick: self,
             pending: None,
             player: CpHandle::default(),
             profiling: false,
-            phase: Phase::Micro(Micro { response, installed, ..Default::default() }),
+            phase: Phase::Micro(Micro { installed, ..Default::default() }),
         }
     }
+}
+
+/// The initial response source is borrowed for admission only. Lua work
+/// never retains access to the remaining replay tape.
+pub(crate) enum TurnInput<'a> {
+    Live(Option<Delivery>),
+    Replay {
+        store: &'a Arc<WorldStore>,
+        catalog: &'a [Entry],
+        replies: &'a mut ReplyReplay,
+        victory: Option<crate::units::game_over::OfflineVictory>,
+    },
 }
 
 /// Only clock sampling and civilization file I/O leave the tick driver.
@@ -315,6 +327,22 @@ pub(crate) struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
+    /// Validate the roster and consume the delivery in the same edit as
+    /// the first scan. The binary AIRE record precedes any seat decisions.
+    pub fn admit_in(&self, world: &mut crate::World, input: TurnInput<'_>) -> Result<(), &'static str> {
+        let reply = match input {
+            TurnInput::Live(reply) => reply,
+            TurnInput::Replay { store, catalog, replies, victory } => {
+                self.tick.admit_replay(world, store, catalog, replies, victory)?
+            }
+        };
+        if let Some(response) = reply.and_then(|r| self.tick.input_tick.consume(r, &self.tick.session.shared.recording))
+        {
+            world.llm.complete(response);
+        }
+        Ok(())
+    }
+
     /// Displaced VMs stay alive until the driver releases its borrow.
     pub fn advance_in(&mut self, world: &mut crate::World) -> Advance {
         assert!(self.pending.is_none(), "undispatched AI work");
@@ -420,8 +448,28 @@ impl<'a> Run<'a> {
     }
 }
 
+/// A standalone strategy checkpoint must reproduce the same ordered turns.
+/// Never promote a micro-only seat to the strategy schedule during restore.
+pub(crate) fn installed_snapshot(world: &crate::World) -> Result<SavedSchedule, &'static str> {
+    let schedule = &world.ai_schedule;
+    if !schedule.installed || schedule.players.is_empty() || WorldView::from_world(world).is_some() {
+        return Err("expected installed AI schedule");
+    }
+    let mut handles = schedule.players.iter();
+    for (id, player) in world.players().filter(|(_, p)| p.computer().is_some()) {
+        check_installed(world, id, player)?;
+        if handles.next().copied() != Some(player.as_handle()) {
+            return Err("AI schedule roster changed");
+        }
+    }
+    if handles.next().is_some() || schedule.cursor.next_player as usize >= schedule.players.len() {
+        return Err("invalid AI schedule");
+    }
+    Ok(schedule.cursor)
+}
+
 /// Save only the cursor. The roster itself is rebuilt at setup.
-pub(crate) fn snapshot(world: &crate::World) -> SavedSchedule {
+pub fn snapshot(world: &crate::World) -> SavedSchedule {
     world.ai_schedule.cursor
 }
 

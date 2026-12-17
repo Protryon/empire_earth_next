@@ -11,9 +11,10 @@ use std::ffi::c_void;
 pub fn new_texture_manager(
     owner: *mut c_void,
     path: Option<&ee_base::fs::path_obj::SharedPath>,
+    pack: crate::renderer::texture_files::TexturePack,
 ) -> *mut crate::ge::texobj::TextureManager {
     use crate::ge::texobj::{GameManagerHost, TextureManager};
-    Box::into_raw(TextureManager::new(&GameManagerHost, owner as usize, path))
+    Box::into_raw(TextureManager::new(&GameManagerHost, owner as usize, path, pack))
 }
 
 #[cfg(not(test))]

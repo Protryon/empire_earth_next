@@ -31,10 +31,6 @@ pub(crate) fn functor_effect(fu: P, i: usize) -> P {
     super::records::contagion_functor(fu).effects[i]
 }
 
-fn target(c: P) -> P {
-    crate::gamecpp::records::calamity_links(c).mTargetUnit
-}
-
 fn caster(c: P) -> P {
     crate::gamecpp::records::calamity_links(c).mCasterUnit
 }
@@ -170,46 +166,6 @@ pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
     s += &format!("{d} Discrete Update Time is {}\n", f6(f.mDiscreteUpdateTime));
     s += &format!("{d} Time Elapsed Since Last Update is {}\n", f6(f.mTimeElapsedSinceLastUpdate));
     puts(file, &s);
-}
-
-/// `PlaySound`: the class's.
-pub fn calamity_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
-    if class_of(c) != 0 {
-        calamity_class_play_sound(owner, class_of(c), c);
-    }
-}
-
-/// `SetCasterUnit` (`target` false) and `SetTargetUnit`: the reference and the unit's id moved to it (-1 when
-/// cleared); a target also sets whether the calamity has one.
-pub fn calamity_set_unit(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P, is_target: bool) {
-    let links = super::records::calamity_links(c);
-    let old = if is_target { links.mTargetUnit } else { links.mCasterUnit };
-    if old != 0 {
-        super::unit_dereference(session, old);
-        if is_target {
-            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mTargetUnitID = !0);
-        } else {
-            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mOriginatingUnitID = !0);
-        }
-    }
-    super::records::edit_calamity(c, |h| {
-        *(if is_target { &mut h.links.mTargetUnit } else { &mut h.links.mCasterUnit }) = u
-    });
-    if u != 0 {
-        super::unit_reference(session, u);
-        let id = session.inspect(|w| w.units().get_by_handle(u as u64).expect("referenced calamity unit").rts.mUnitID);
-        if is_target {
-            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mTargetUnitID = id);
-        } else {
-            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mOriginatingUnitID = id);
-        }
-    }
-    if is_target {
-        {
-            let value = target(c) != 0;
-            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mHasTargetUnit = value)
-        };
-    }
 }
 
 /// `SetSound` (`secondary` false) and `SetSecondarySound`: the current one stopped, the new one kept referenced.
@@ -423,26 +379,6 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
     ee_sim::tech::calamity_record::checksum(&crate::gamecpp::records::calamity_fields(c), [at.x, at.y, at.z], tile)
 }
 
-/// Install every repaired record. Rejected file slots were left empty
-/// before the contagion manager resolved its links.
-pub fn calamity_restore(
-    owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    list: &mut [P],
-) {
-    let index = &env.calamities;
-    calamity_destroy_all(owner, env);
-    for entry in list {
-        let c = std::mem::take(entry);
-        if c == 0 {
-            continue;
-        }
-        let class = index.class(cc::ClassKey::Handle(class_of(c) as u64)).expect("repaired calamity class");
-        // Preserve the box address used by restored contagion links.
-        index.activate_order(super::take_boxed(c), &class);
-    }
-}
-
 /// `DestroyCalamityClasses`: the active calamities destroyed, every class deleted (asserting that all were).
 pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
@@ -501,11 +437,6 @@ pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::Worl
         super::unit_dereference(session, u);
     }
     id
-}
-
-pub(super) fn restore_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P) {
-    cc::ClassSnapshot::read(kl as u64, &crate::gamecpp::records::calamity_class(kl))
-        .restore_assets(owner, player as u64);
 }
 
 fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) {
@@ -666,18 +597,6 @@ fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
     }
 }
 
-/// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
-/// target (ee_tech calamity_class.rs sound_mode); nothing for the others.
-pub fn calamity_class_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, c: P) {
-    let mode = cc::sound_mode(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32);
-    let sound = crate::gamecpp::records::calamity_class(kl).mSound as P;
-    if mode == cc::Playback::Node {
-        play_primary(c, sound, None);
-    } else if mode == cc::Playback::AtTarget {
-        play_at_target(owner, c, sound);
-    }
-}
-
 /// Meteor audio is spatialized at the target and never owns a looping node.
 fn play_at_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, handle: P, sound: P) {
     if sound != 0 {
@@ -833,12 +752,13 @@ mod tests {
             rows.push(Some(GameClass { handle, table: env.graphic_effects().clone() }));
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
-            list.push(record.publish());
+            list.push(Some(record));
         }
         owner.calamity_classes.install(db, rows);
-        let expected = list.clone();
-        calamity_restore(&owner, env, &mut list);
-        assert_eq!(list, [0; 4]);
+        let mut list = ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, list);
+        let expected: Vec<_> = list.handles().into_iter().map(|handle| handle as usize).collect();
+        list.install(&owner, db);
+        assert_eq!(list.handles(), [0; 4]);
         assert_eq!(db.active_handles(), expected);
         calamity_destroy_all(&owner, env);
         assert_eq!(db.active_count(), 0);
@@ -858,12 +778,15 @@ mod tests {
         let make = || {
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
-            record.publish()
+            Some(record)
         };
-        let mut list = [make(), 0, make()];
-        let expected = [list[0], list[2]];
-        calamity_restore(&owner, env, &mut list);
-        assert_eq!(list, [0; 3]);
+        let mut list =
+            ee_sim::tech::calamity_record::RepairedCasts::repair(&owner, &shared, vec![make(), None, make()]);
+        let ids = list.handles();
+        assert_eq!(ids[1], 0);
+        let expected = [ids[0] as usize, ids[2] as usize];
+        list.install(&owner, db);
+        assert_eq!(list.handles(), [0; 3]);
         assert_eq!(db.active_handles(), expected);
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
         tick.advance(&owner);

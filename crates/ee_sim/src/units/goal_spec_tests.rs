@@ -136,6 +136,43 @@ fn missing_required_target_does_not_allocate_a_goal() {
 }
 
 #[test]
+fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_ends() {
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let (key, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mTileX = 4;
+    unit.rts.mTileY = -2;
+    world.unit_ids.register(8, target as usize);
+    let initial = world.units().holders(key).unwrap();
+    for (index, spec) in [
+        EeGoalSpec::AttackUnit { attacker: EE_UNIT_ID_NONE, target: 8, b1c: true, convert: true },
+        EeGoalSpec::Heal { target: 8, b1c: true },
+        EeGoalSpec::Gather { resource: 8, dropoff: EE_UNIT_ID_NONE, b1c: true },
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (id, pending) = Order::Spec(spec).prepare_in(&mut world).unwrap();
+        assert!(pending.is_none());
+        let goal = world.goals().get_raw(id).unwrap();
+        assert!(goal.b1c);
+        match (&goal.state, index) {
+            (GoalKind::AttackUnit(attack), 0) => {
+                assert_eq!((attack.attacker, attack.target, attack.convert), (0, target, 1));
+                assert_eq!(attack.tile, [4, -2]);
+                assert_eq!(attack.location.map(f32::from_bits), [4.5, -1.5, 0.]);
+            }
+            (GoalKind::Heal(heal), 1) => assert_eq!(heal.target, target),
+            (GoalKind::Gather(gather), 2) => assert_eq!(gather.handles(), (target, 0)),
+            _ => panic!("uninitialized goal"),
+        }
+        assert_eq!(world.units().holders(key).unwrap() - initial, (index + 1) as u32);
+    }
+}
+
+#[test]
 fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     let mut world = crate::World::new();
     let mut p = location(true, true, true, [2.5, 3.25, -0.0], 1.5);

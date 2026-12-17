@@ -424,7 +424,7 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     assert_eq!(ready[0].state.path, [[10, 6], [6, 6], [2, 6]]);
     assert_eq!(ready[0].state.tiles, storm.tiles);
     // Consuming the restored request must not release the original one.
-    storm.finish(&source.store, 2, &source.store.shared().random);
+    source.store.update(|world| storm.resolve_route(world));
     assert_eq!(storm.path, ready[0].state.path);
     assert!(receiver.advance(2, 3, &mut schedule)[0].moved);
 }
@@ -474,13 +474,11 @@ mod offline_weather {
         offline::{advance, Inputs, Outcome},
         WeatherManager,
     };
-    use ee_sim::world::effect_store::EffectStore;
     use std::sync::Arc;
 
     struct Replay {
         store: Arc<WorldStore>,
         climate: Climate,
-        handles: EffectStore,
         time_of_day: f32,
         yaw: f32,
     }
@@ -495,8 +493,6 @@ mod offline_weather {
         fn start_at(time: f32, ticks: u32) -> Self {
             let store = Arc::new(WorldStore::new(World::new()));
             let shared = store.shared();
-            let mut handles = EffectStore::new();
-            handles.activate(&shared.effect_handles);
             shared.random.set_seed(27);
             shared.clock.update(|clock| {
                 clock.mGameClock = time;
@@ -504,7 +500,7 @@ mod offline_weather {
                 clock.mTimeOfDayRuns = true;
             });
             let climate = Climate::install(&store, None).unwrap();
-            Self { store, handles, climate, time_of_day: 0.25, yaw: 0.125 }
+            Self { store, climate, time_of_day: 0.25, yaw: 0.125 }
         }
 
         fn tick(&mut self) -> Option<Outcome> {
@@ -533,9 +529,6 @@ mod offline_weather {
             let saved = self.store.shared().clock.saved();
             target.clock.update(|clock| *clock = saved);
             target.random.set_seed(self.store.shared().random.seed());
-            let mut handles = EffectStore::new();
-            handles.set_last_handle(self.handles.last_handle());
-            handles.activate(&target.effect_handles);
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
                 target.clock.set_standalone_rate(3, 1.5);
@@ -543,7 +536,7 @@ mod offline_weather {
             assert_eq!(target.clock.saved(), saved);
             assert_eq!(target.random.seed(), self.store.shared().random.seed());
             assert_eq!(climate.save(&store).unwrap(), bytes);
-            Self { store, climate, handles, time_of_day: self.time_of_day, yaw: self.yaw }
+            Self { store, climate, time_of_day: self.time_of_day, yaw: self.yaw }
         }
 
         fn observation(&self) -> Vec<u32> {
@@ -642,8 +635,348 @@ mod offline_weather {
             }
         }
         assert_eq!(live.store.shared().clock.saved().mNumTicksDone, 100);
-        assert_eq!(live.handles.last_handle(), replay.handles.last_handle());
+        assert_eq!(next_effect(&live.store), 3);
+        assert_eq!(next_effect(&replay.store), 3);
         assert!(live.tick().is_none());
         assert!(replay.tick().is_none());
     }
+}
+
+fn next_effect(store: &WorldStore) -> u32 {
+    StormRoute { start: [2, 6], goal: [10, 6] }.footprint(store, STORM_RAIN.into(), &store.shared().random).handle
+}
+
+#[test]
+fn weather_only_restore_preserves_retired_effects_and_never_rewinds_the_session() {
+    let session = || {
+        let session = Session::new();
+        install_terrain(&session.store);
+        session
+    };
+    let source = session();
+    let env = source.store.shared().environment.clone();
+    env.install_manager(1);
+    let snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    env.add_state(1, next_effect(&source.store) as usize, snow);
+    assert_eq!(next_effect(&source.store), 2); // No longer in the active list.
+    let bytes = StormSchedule::default().checkpoint(&source.store, 1).unwrap();
+    assert!(bytes.starts_with(b"SH01"));
+
+    let restored = session();
+    StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes).unwrap();
+    assert_eq!(next_effect(&restored.store), 3);
+
+    let advanced = session();
+    for id in 1..=3 {
+        assert_eq!(next_effect(&advanced.store), id);
+    }
+    StormSchedule::restore_checkpoint(&advanced.store, 2, 3, &bytes).unwrap();
+    assert_eq!(next_effect(&advanced.store), 4);
+
+    let rejected = session();
+    let mut invalid = bytes.clone();
+    invalid[4..8].copy_from_slice(&1u32.to_le_bytes());
+    assert!(StormSchedule::restore_checkpoint(&rejected.store, 2, 3, &invalid).is_err());
+    rejected.store.shared().environment.install_manager(9);
+    assert!(StormSchedule::restore_checkpoint(&rejected.store, 2, 3, &bytes).is_err());
+    assert_eq!(next_effect(&rejected.store), 1);
+}
+
+#[test]
+fn full_turn_restores_weather_and_projectile_effect_numbers_only_once() {
+    use ee_sim::units::tick_driver::{offline::Server, WeatherManager};
+
+    let live = Session::new();
+    install_terrain(&live.store);
+    live.store.update(World::start_offline_projectiles);
+    let env = live.store.shared().environment.clone();
+    env.install_manager(1);
+    let snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    env.add_state(1, next_effect(&live.store) as usize, snow);
+    assert_eq!(next_effect(&live.store), 2);
+    let _ = live.store.update(World::take_outputs);
+    let server = Server {
+        weather: Some(WeatherManager::Installed { manager: 1, schedule: StormSchedule::default() }),
+        ..Default::default()
+    };
+    let bytes = server.checkpoint_turn(&live.store).unwrap();
+    let target = Session::new();
+    install_terrain(&target.store);
+    let restored = Server::restore_turn(&target.store, &bytes, Some((2, StormSchedule::default().max_storms))).unwrap();
+    assert_eq!(restored.checkpoint_turn(&target.store).unwrap(), bytes);
+    assert_eq!(next_effect(&target.store), 3);
+}
+
+#[test]
+fn portable_checkpoint_preserves_legacy_blocks_and_deferred_routes() {
+    let origin = Session::new();
+    let target = Session::new();
+    install_terrain(&origin.store);
+    install_terrain(&target.store);
+    let env = origin.store.shared().environment.clone();
+    env.install_manager(5);
+    let schedule = StormSchedule { max_storms: 7, next_step: 182, interval: 90, ..Default::default() };
+    let mut state = StormState {
+        fields: new_fields(STORM_RAIN),
+        route: StormRoute { start: [2, 6], goal: [10, 6] },
+        path: vec![[10, 6], [8, 6], [6, 6], [2, 6]],
+        center: [2, 6],
+        tiles: vec![[2, 6]],
+        ..Default::default()
+    };
+    state.fields.mState = 8;
+    state.area.set(StormRect::at(state.center));
+    let mut legacy = MemoryBuffer::new(128, true, 1);
+    let records = [73, 5, 12].map(|effect| {
+        env.add_state(5, effect as usize, state.clone());
+        StormRecord { effect, state: state.clone() }
+    });
+    save_storms(&mut legacy, records.into_iter()).unwrap();
+    let mut fields = EeEnvironmentFields { environment: env, mInterval: schedule.interval, ..Default::default() };
+    schedule.publish(&mut fields);
+    fields.save_weather_fields(&mut legacy).unwrap();
+    for _ in 0..3 {
+        assert_eq!(save_footprint(&mut FileFieldIo(&mut legacy), &state.tiles, state.center), 0);
+    }
+    let bytes = schedule.checkpoint(&origin.store, 5).unwrap();
+    assert_eq!(bytes[0], 1);
+    assert_eq!(&bytes[1..], legacy.contents());
+    assert!(schedule.checkpoint(&origin.store, 6).is_err());
+    let mut loaded = StormSchedule::restore_checkpoint(&target.store, 17, 7, &bytes).unwrap();
+    assert_eq!(loaded, schedule);
+    assert_eq!(loaded.checkpoint(&target.store, 17).unwrap(), bytes);
+    let deferred = target.store.shared().environment.storm_state(17, 73).unwrap();
+    assert_eq!(deferred.request, 0);
+    assert_eq!(deferred.fields.mState, 8);
+    let started = target.advance(17, 182, &mut loaded);
+    assert_eq!(started.len(), 3);
+    assert!(started.iter().all(|entry| entry.state.request != 0 && entry.state.fields.mState == 2));
+}
+
+#[test]
+fn invalid_checkpoint_never_installs_partial_storms() {
+    let origin = Session::new();
+    let target = Session::new();
+    install_terrain(&origin.store);
+    install_terrain(&target.store);
+    let source = origin.store.shared();
+    source.environment.install_manager(7);
+    let state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    source.environment.add_state(7, 11, state.clone());
+    let schedule = StormSchedule::default();
+    let bytes = schedule.checkpoint(&origin.store, 7).unwrap();
+    source.environment.add_state(7, 11, state);
+    assert!(schedule.checkpoint(&origin.store, 7).is_err());
+    let dest = target.store.shared();
+    dest.random.set_seed(37);
+    let mut bad_flag = bytes.clone();
+    bad_flag[0] = 2;
+    let mut path = bytes.clone();
+    path[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut trailing = bytes.clone();
+    trailing.push(1);
+    for data in [&bad_flag[..], &path, &trailing, &bytes[..bytes.len() - 1]] {
+        assert!(StormSchedule::restore_checkpoint(&target.store, 4, 3, data).is_err());
+        assert_eq!(dest.random.seed(), 37);
+        assert!(dest.environment.enabled_manager().is_none());
+        assert!(dest.environment.storm_state(4, 11).is_none());
+    }
+    StormSchedule::restore_checkpoint(&target.store, 4, 3, &bytes).unwrap();
+    assert_eq!(dest.environment.enabled_manager(), Some(4));
+    assert!(StormSchedule::restore_checkpoint(&target.store, 8, 3, &bytes).is_err());
+    assert_eq!(dest.environment.enabled_manager(), Some(4));
+}
+
+#[test]
+fn invalid_route_descriptors_leave_the_session_available_for_installation() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    let session = Session::new();
+    for (grid, neighbors) in [(&[1; 143][..], &[][..]), (&[1; 144][..], &[2][..]), (&[0; 144][..], &[][..])] {
+        let setup = StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 6 }] }],
+            sectors: &[StormSector { center: [2, 6], location: [2, 6], kind: 1, neighbors }],
+            grid,
+        };
+        assert!(session.store.update(|world| setup.install(world)).is_err());
+    }
+    install_terrain(&session.store);
+}
+
+/// A directed chain takes more than one graph budget. The two storm
+/// requests rotate in the queue at a different rate from the weather list.
+fn extended_route(changed: bool) -> Session {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    let session = Session::new();
+    let links: Vec<_> = (2u16..=145).map(|next| [next]).collect();
+    let sectors: Vec<_> = links
+        .iter()
+        .enumerate()
+        .map(|(index, next)| {
+            let point = [(index / 12) as i32, (index % 12) as i32];
+            StormSector {
+                center: point,
+                location: point,
+                kind: if changed && index == 12 { 2 } else { 1 },
+                neighbors: if index == 143 { &[] } else { next },
+            }
+        })
+        .collect();
+    let input = StormTerrain {
+        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 11, y: 11 }] }],
+        sectors: &sectors,
+        grid: &(1..=144).collect::<Vec<_>>(),
+    };
+    session.store.update(|world| input.install(world)).unwrap();
+    session
+}
+
+fn advance_paths(session: &Session) {
+    use ee_sim::astar::pm::{PathPhase, PathUpdate};
+    let mut paths = PathUpdate::begin(&session.store).unwrap();
+    while let Some(phase) = paths.run() {
+        let PathPhase::Read(schedule) = phase else {
+            panic!("an isolated storm cannot repair sectors or strand units")
+        };
+        session.store.inspect(|world| schedule.prepare(world));
+    }
+}
+
+#[test]
+fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
+    let live = extended_route(false);
+    let shared = live.store.shared();
+    shared.environment.install_manager(1);
+    let mut schedule = StormSchedule::default();
+    for (effect, kind) in [(33, STORM_RAIN), (22, STORM_SNOW)] {
+        let mut state = StormState {
+            fields: new_fields(kind),
+            route: StormRoute { start: [0, 0], goal: [11, 11] },
+            ..Default::default()
+        };
+        state.begin(&live.store, vec![[0, 0]]);
+        shared.environment.add_state(1, effect, state);
+    }
+    let first = schedule.checkpoint(&live.store, 1).unwrap();
+    advance_paths(&live);
+    let bytes = schedule.checkpoint(&live.store, 1).unwrap();
+    assert_ne!(bytes, first);
+    let changed = extended_route(true);
+    assert!(StormSchedule::restore_checkpoint(&changed.store, 2, 3, &bytes).is_err());
+    assert!(changed.store.shared().environment.enabled_manager().is_none());
+
+    let restored = extended_route(false);
+    let other = restored.store.shared();
+    other.random.set_seed(shared.random.seed());
+    let mut invalid = bytes.clone();
+    let at = invalid.len() - 4;
+    invalid[at..].copy_from_slice(&499i32.to_le_bytes());
+    assert!(StormSchedule::restore_checkpoint(&restored.store, 2, 3, &invalid).is_err());
+    assert!(other.environment.enabled_manager().is_none());
+    let mut resumed = StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes).unwrap();
+    let mut done = false;
+    for tick in 1..=16 {
+        assert_eq!(schedule.checkpoint(&live.store, 1).unwrap(), resumed.checkpoint(&restored.store, 2).unwrap());
+        advance_paths(&live);
+        advance_paths(&restored);
+        let a = live.advance(1, tick, &mut schedule);
+        let b = restored.advance(2, tick, &mut resumed);
+        assert_eq!(a.len(), b.len());
+        for (original, replay) in a.iter().zip(&b) {
+            assert_eq!(original.handle, replay.handle);
+            assert_eq!(original.state.fields, replay.state.fields);
+            assert_eq!(original.state.path, replay.state.path);
+            assert_eq!(original.state.request == 0, replay.state.request == 0);
+        }
+        assert_eq!(shared.random.seed(), other.random.seed());
+        if a.iter().all(|entry| entry.state.request == 0) {
+            done = true;
+            break;
+        }
+    }
+    assert!(done);
+
+    // When path updates finish before the next weather sweep, the archived
+    // state is still 2 but there is no queue left to resume. The pre-existing
+    // checkpoint format must continue to represent this case.
+    let ready = extended_route(false);
+    StormSchedule::restore_checkpoint(&ready.store, 3, 3, &bytes).unwrap();
+    for _ in 0..16 {
+        advance_paths(&ready);
+    }
+    let completed = StormSchedule::default().checkpoint(&ready.store, 3).unwrap();
+    assert_eq!(&bytes[..completed.len()], completed);
+    assert!(completed.len() < bytes.len());
+    let restored = extended_route(false);
+    let mut schedule = StormSchedule::restore_checkpoint(&restored.store, 4, 3, &completed).unwrap();
+    let results = restored.advance(4, 1, &mut schedule);
+    assert_eq!(results.len(), 2);
+    assert!(results.iter().all(|p| p.state.fields.mState == 3 && p.state.request == 0 && p.state.path.len() > 90));
+}
+
+fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> u64 {
+    use ee_sim::astar::{pm, request::EePathAsgFlags};
+    pm::call(
+        store,
+        pm::PathCall::RequestPath {
+            from: (0, 0),
+            to: goal,
+            player: 1,
+            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+            kind: 1,
+            revs: 500,
+            modifier: None,
+            unlimited: false,
+        },
+    )
+    .request()
+}
+
+#[test]
+fn mixed_graph_checkpoint_preserves_owners_completed_results_and_rotation() {
+    use ee_sim::astar::request::take_completed;
+    let live = extended_route(false);
+    let shared = live.store.shared();
+    shared.environment.install_manager(7);
+    let long = independent_graph(&live.store, (11, 11));
+    let mut rain = StormState {
+        fields: new_fields(STORM_RAIN),
+        route: StormRoute { start: [0, 0], goal: [11, 11] },
+        ..Default::default()
+    };
+    rain.begin(&live.store, vec![[0, 0]]);
+    shared.environment.add_state(7, 11, rain);
+    let short = independent_graph(&live.store, (0, 1));
+    let schedule = StormSchedule::default();
+    advance_paths(&live);
+    assert!(schedule.checkpoint(&live.store, 7).is_err());
+    assert!(schedule.checkpoint_with_requests(&live.store, 7, &[(10, short)]).is_err());
+    assert!(schedule.checkpoint_with_requests(&live.store, 7, &[(10, long), (10, short)]).is_err());
+    assert!(schedule.checkpoint_with_requests(&live.store, 7, &[(10, long), (11, long)]).is_err());
+
+    // Keys are scoped to external owners and can coincide with effect IDs.
+    let owners = [(45, short), (11, long)];
+    let bytes = schedule.checkpoint_with_requests(&live.store, 7, &owners).unwrap();
+    let other = extended_route(false);
+    assert!(StormSchedule::restore_checkpoint(&other.store, 1, 3, &bytes).is_err());
+    let (loaded, handles) = StormSchedule::restore_checkpoint_with_requests(&other.store, 1, 3, &bytes).unwrap();
+    assert_eq!(handles.len(), 2);
+    let restored = [(11, handles[&11]), (45, handles[&45])];
+    assert_eq!(bytes, loaded.checkpoint_with_requests(&other.store, 1, &restored).unwrap());
+    for _ in 0..16 {
+        advance_paths(&live);
+        advance_paths(&other);
+        assert_eq!(
+            schedule.checkpoint_with_requests(&live.store, 7, &owners).unwrap(),
+            loaded.checkpoint_with_requests(&other.store, 1, &restored).unwrap()
+        );
+    }
+    for (key, handle) in owners {
+        let a = live.store.update(|world| take_completed(world, handle)).unwrap();
+        let b = other.store.update(|world| take_completed(world, handles[&key])).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.len() > 90, key == 11);
+    }
+    assert_eq!(schedule.checkpoint(&live.store, 7).unwrap(), loaded.checkpoint(&other.store, 1).unwrap());
 }

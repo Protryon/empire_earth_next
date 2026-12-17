@@ -184,6 +184,7 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
         world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     }
     world.units_mut().get_mut(first).unwrap().rts.mPlayer = Some(slot);
+    assert_eq!(CargoLoss::Passengers { killed: None }.advance(UnitStep::for_tick(&mut world, unit)), None);
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(first));
     let start = CargoLoss::Passengers { killed: None };
     assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(passenger));
@@ -234,6 +235,19 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
         h.log.iter().filter(|e| matches!(e.0, Trace::UnloadCargoAt | Trace::TeleportInEffect)).map(|e| e.0).collect();
     assert_eq!(calls, [Trace::UnloadCargoAt, Trace::TeleportInEffect, Trace::UnloadCargoAt]);
     assert!(h.log.contains(&(Trace::AddEvent, 0, -1, 0)), "still aboard: the event");
+}
+
+#[test]
+fn immediate_unload_selects_the_last_matching_live_slot() {
+    let mut world = crate::World::new();
+    let (carrier, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (cargo, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
+    hold.mCargo = vec![Some(cargo), None, Some(cargo)];
+    let selected = Passenger::aboard(&world, unit, passenger).unwrap();
+    assert_eq!((selected.index, selected.cargo), (2, passenger));
+    world.units_mut().remove(cargo).unwrap();
+    assert!(Passenger::aboard(&world, unit, passenger).is_none());
 }
 
 #[test]

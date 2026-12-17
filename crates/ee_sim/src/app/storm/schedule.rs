@@ -1,7 +1,7 @@
 //! The environment clock advances once per complete storm sweep, even on an empty map.
-use super::{advance_wind, roll_for_rain, state::later, WindChange, WIND_MINIMUM, WIND_STEP_MAXIMUM};
+use super::{advance_wind, roll_for_rain, state::later_in, WindChange, WIND_MINIMUM, WIND_STEP_MAXIMUM};
 use crate::records::EeEnvironmentFields;
-use crate::world::{environment::Environment, game_hooks::GameWorld};
+use crate::world::environment::Environment;
 
 /// Numeric simulation state, independent of the legacy manager's visual and archive data.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,7 +46,7 @@ impl From<&EeEnvironmentFields> for StormSchedule {
 impl StormSchedule {
     /// Use the survivor count after expiration. The rain probe consumes the same
     /// stream as wind and only looks up a graphic, even on success.
-    pub fn advance(&mut self, owner: &dyn GameWorld, env: &Environment, time: u32, remaining: usize) {
+    pub(crate) fn draw(&mut self, env: &Environment, remaining: usize) {
         if roll_for_rain(&env.random, remaining, self.max_storms as u32) {
             env.graphic_effects().get(0x54);
         }
@@ -59,11 +59,24 @@ impl StormSchedule {
                 }
             }
         }
+    }
+
+    /// A full manager with moving wind needs no random observer. Complete that
+    /// sweep during the last storm edit. Otherwise the caller resumes here
+    /// with the wind and rain draws already applied outside the borrow.
+    pub(crate) fn finish_in(&mut self, world: &crate::World, time: u32, undrawn: Option<usize>) -> bool {
+        if let Some(remaining) = undrawn {
+            if remaining < self.max_storms as u32 as usize || self.wind == self.target {
+                return false;
+            }
+            self.wind = super::wind_toward(self.wind, self.target, self.rate);
+        }
         if self.state == 2 {
             self.state = 0;
         }
         // Game speed is sampled after all random draws.
-        self.next_step = later(owner, time, self.interval as f32);
+        self.next_step = later_in(world, time, self.interval as f32);
+        true
     }
 
     /// Mirror the sweep result without replacing manager configuration or visual fields.
@@ -79,11 +92,7 @@ impl StormSchedule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{
-        game_hooks::{GameSession, TestOwner},
-        view_tests::FakeWorld,
-        WorldView,
-    };
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
 
     #[test]
     fn successful_rain_probe_precedes_wind_and_the_rounded_deadline_wraps() {
@@ -91,7 +100,6 @@ mod tests {
         header.rts.mGameSpeed = 1.5;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let owner = TestOwner(std::sync::Mutex::new(world));
         let env = Environment::default();
         env.random.set_seed(17);
         let mut expected = ee_base::random::URandom::new(17);
@@ -99,7 +107,11 @@ mod tests {
         expected.generate();
         let target = expected.generate_range(WIND_MINIMUM, super::super::WIND_MAXIMUM);
         let mut schedule = StormSchedule { state: 2, interval: 3, ..Default::default() };
-        schedule.advance(&owner, &env, u32::MAX - 1, 2);
+        let before = schedule;
+        assert!(!schedule.finish_in(&world, u32::MAX - 1, Some(2)));
+        assert_eq!(schedule, before);
+        schedule.draw(&env, 2);
+        assert!(schedule.finish_in(&world, u32::MAX - 1, None));
         assert_eq!(env.random.seed(), expected.seed);
         assert_eq!(schedule.target, target);
         assert_eq!(schedule.wind, WIND_MINIMUM);
@@ -112,7 +124,6 @@ mod tests {
         header.rts.mGameSpeed = 2.;
         let mut world = crate::World::new();
         let _session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let owner = TestOwner(std::sync::Mutex::new(world));
         let mut fields = EeEnvironmentFields {
             mState: 1,
             mWind: 2.,
@@ -125,7 +136,7 @@ mod tests {
         };
         fields.environment.random.set_seed(17);
         let mut schedule = StormSchedule::from(&fields);
-        schedule.advance(&owner, &fields.environment, 11, 1);
+        assert!(schedule.finish_in(&world, 11, Some(1)));
         schedule.publish(&mut fields);
         assert_eq!(fields.environment.random.seed(), 17);
         assert_eq!((fields.mState, fields.mWind, fields.mNextStep), (1, 1.75, 121));

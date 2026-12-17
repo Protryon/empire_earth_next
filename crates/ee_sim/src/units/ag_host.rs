@@ -447,35 +447,24 @@ impl AgHost for AgGame<'_> {
         goal_call(self.owner, crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
     }
     fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64 {
-        let (first, goal) = GameGroups::for_owner(self.owner).update_world(|world| {
+        GameGroups::for_owner(self.owner).update_world(|world| {
             if let Some(source) = formation {
                 use crate::formations::units::{replace_group_in, FormationSource};
                 replace_group_in(world, group, FormationSource::FromGroup(source));
             }
-            let first = ag::first_unit(world, group);
-            let goal = super::goal_obj::GoalSeed::Bare(GOAL_ATTACK_UNIT)
+            let attacker = ag::first_unit(world, group);
+            super::goal_obj::GoalSeed::Attack { attacker, target, convert: false }
                 .insert_in(world, true)
-                .expect("attack goal needs no targets at allocation");
-            (first, goal)
-        });
-        goal_call(
-            self.owner,
-            crate::units::rust_goal::GoalAction::NewAttack { convert: false },
-            goal,
-            first,
-            target,
-            &mut EeUnitsGoalIo::default(),
-        );
-        goal
+                .expect("attack accepts absent targets")
+        })
     }
 }
 
 use crate::units::group_obj::GroupHost;
 use crate::units::rust_goal::EeUnitsGoalIo;
 
-/// `kGoalUnloadTransport`, `kGoalAttackUnit`
+/// `kGoalUnloadTransport`
 const GOAL_UNLOAD_TRANSPORT: u8 = 8;
-const GOAL_ATTACK_UNIT: u8 = 2;
 
 /// One body of a goal (`EEUnitGoal::Call`).
 fn goal_call(

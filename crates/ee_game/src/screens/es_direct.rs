@@ -822,7 +822,7 @@ pub fn gv_conductor() -> usize {
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
-    ee_render::ge::rastobj::list::rasterizer(index as usize) == get!(gRasterizer)
+    ee_render::ge::rastobj::list::get(index as usize) == crate::gamecpp::rast::current()
 }
 
 /// Fixed-size output names shared between enumeration and selection.
@@ -997,7 +997,7 @@ pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
 
 /// `GERasterizer::GetRasterizer(index)->GetName()`.
 pub fn rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
+    let r = ee_render::ge::rastobj::list::get(index as usize);
     shim_out(o, &crate::gamecpp::rast::rast_of(r, 0).name());
 }
 

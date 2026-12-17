@@ -130,7 +130,7 @@ pub struct ContagionSession<'a, W> {
 // borrows the backing records, and that arithmetic cannot reenter.
 #[cfg(not(test))]
 impl<W: ContagionRuntime> ContagionSession<'_, W> {
-    fn infect(&self, functor: u64, unit: u64, calamity: u64) {
+    pub(super) fn infect(&self, functor: u64, unit: u64, calamity: u64) {
         self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity));
     }
     fn cure(&self, helper: &EeContagionHelper, unit: u64, flags: u32) {
@@ -326,10 +326,30 @@ impl Admission {
     }
 }
 
+/// The cast already holds the target generation during Reset. Admit it
+/// before releasing the world, but leave the helper hidden until infection
+/// callbacks have returned.
+pub(super) fn create_in(
+    world: &mut crate::World,
+    source: InfectionSource,
+    flags: u32,
+    target: u64,
+) -> (i32, Option<ActiveHelper>) {
+    let key = world.units().id_of_handle(target);
+    Admission { origin: Origin::New(source, flags), target }.apply_in(world, key)
+}
+
 /// Reserve an ID before infection and expose the helper after callbacks.
 pub fn create<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, source: InfectionSource, target: u64) -> i32 {
     let flags = w.io.class_flags(source.calamity);
     Admission { origin: Origin::New(source, flags), target }.run(w)
+}
+
+/// Hold a selected unit in the same world that checked its allegiance.
+/// Finish the helper after infection and before selecting any later unit.
+pub(super) fn admit_target(world: &mut crate::World, id: i32, target: u64) -> Option<ActiveHelper> {
+    let key = world.units().id_of_handle(target);
+    Admission { origin: Origin::Existing(id), target }.apply_in(world, key).1
 }
 
 pub fn add_target<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, id: i32, target: u64) {
@@ -870,6 +890,15 @@ impl EeContagionManager {
         for mut helper in std::mem::take(&mut self.helpers) {
             helper.release(w);
         }
+    }
+
+    /// Targetless casts have no initial infection or reference callbacks.
+    /// Publish their helper before sampling the launch geometry.
+    pub(super) fn install_empty(&mut self, source: InfectionSource, flags: u32) -> i32 {
+        let helper = self.new_helper(source, flags);
+        let id = helper.fields.mHelperID;
+        self.helpers.push(helper);
+        id
     }
 
     fn new_helper(&mut self, source: InfectionSource, class_flags: u32) -> EeContagionHelper {

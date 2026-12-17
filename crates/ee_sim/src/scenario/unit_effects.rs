@@ -894,8 +894,12 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     });
     owner.inspect(|world| {
         let obj = world.scenario().element(object).unwrap().as_object().unwrap();
-        assert_eq!(super::world_views::matching_parent_units(world, scene.view, obj, &[0]), [saved, saved]);
-        assert!(super::world_views::matching_parent_units(world, scene.view, obj, &[1]).is_empty());
+        assert_eq!(
+            super::world_views::matching_parent_units(world, scene.view, &obj.mFields, &obj.mUnits.items, &[0]),
+            [saved, saved]
+        );
+        assert!(super::world_views::matching_parent_units(world, scene.view, &obj.mFields, &obj.mUnits.items, &[1])
+            .is_empty());
     });
     use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
     let mut index = 0;

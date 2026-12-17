@@ -33,15 +33,16 @@ impl crate::world::Map {
     }
 }
 
-/// A movement decision uses one published terrain. Emit the selected
+/// A movement decision uses one terrain for both axes. Emit the selected
 /// capture records in pitch, roll order after releasing the terrain.
-pub(crate) fn published_slopes(
+pub(crate) fn sample_slopes(
+    source: crate::units::rec::MapSource,
     owner: &dyn crate::world::game_hooks::GameWorld,
     transform: &GeTransformation,
     pitch: bool,
     roll: bool,
 ) -> (f32, f32) {
-    let (angles, recording) = crate::units::rec::MapSource::Published
+    let (angles, recording) = source
         .read(owner, |world, map| (slopes(&map.terrain, transform, pitch, roll), world.shared.recording.clone()))
         .expect("terrain map");
     if pitch {
@@ -85,7 +86,9 @@ pub(crate) fn record_tilt(
 }
 
 pub(crate) fn project_in(world: &crate::World, map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
-    let map = crate::units::rec::MapSource::terrain(map).select(world).expect("terrain map");
+    use crate::units::rec::MapSource;
+    let source = MapSource::order_terrain(map);
+    let map = source.select(world).expect("terrain map");
     let point = ground_point(&map.terrain, &Ge3DPoint::new(x, y, z));
     [point.x, point.y, point.z]
 }
@@ -161,7 +164,7 @@ fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, res
 
 /// Use the editor's published map, which can differ from the active simulation map.
 pub fn editor_pitch(owner: &dyn crate::world::game_hooks::GameWorld, location: &GeTransformation) -> f32 {
-    published_slopes(owner, location, true, false).0
+    sample_slopes(crate::units::rec::MapSource::Published, owner, location, true, false).0
 }
 
 #[cfg(test)]
@@ -223,6 +226,15 @@ mod tests {
         assert_eq!(slopes(&terrain, &t, true, false), (p, 0.0));
         assert_eq!(slopes(&terrain, &t, false, true), (0.0, r));
         assert_eq!(slopes(&terrain, &t, true, true), (p, r));
+
+        let mut world = crate::World::new();
+        world.shared.clock.set_standalone_rate(2, 1.);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.terrain = terrain;
+        world.install_map(map);
+        assert_eq!(project_in(&world, 0, [8., 8., 99.]), [8., 8., 3.]);
+        let store = crate::world::game_hooks::WorldStore::new(world);
+        assert_eq!(sample_slopes(crate::units::rec::MapSource::Order, &store, &t, true, true), (p, r));
     }
 
     #[test]

@@ -69,7 +69,7 @@ mod stubs {
     pub(crate) fn rasterizer_is_preferred() -> bool {
         false
     }
-    pub(crate) fn rast_activate_screen(_: bool, _: u32) -> i64 {
+    pub(crate) fn rast_activate_screen(_: bool, _: ee_render::gestate::PixelFormatId) -> i64 {
         0
     }
     pub(crate) fn screen_capture() -> i64 {
@@ -161,7 +161,7 @@ mod imp {
         TechApplySaved(P),
         PrefSetRasterizerName,
         RasterizerIsPreferred,
-        RastActivateScreen(bool, u32),
+        RastActivateScreen(bool, ee_render::gestate::PixelFormatId),
         ScreenCapture,
         ScreenReleaseWindow(u32),
         WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
@@ -507,7 +507,7 @@ mod imp {
     pub(crate) fn rasterizer_is_preferred() -> bool {
         exec(AppCmd::RasterizerIsPreferred) != 0
     }
-    pub(crate) fn rast_activate_screen(full: bool, format: u32) -> i64 {
+    pub(crate) fn rast_activate_screen(full: bool, format: ee_render::gestate::PixelFormatId) -> i64 {
         exec(AppCmd::RastActivateScreen(full, format))
     }
     pub(crate) fn screen_capture() -> i64 {
@@ -555,7 +555,7 @@ mod imp {
             owner,
             shared.clone(),
             obj as usize,
-            g::get!(gRasterizer) as usize,
+            crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
             sid,
             g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,

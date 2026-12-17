@@ -53,9 +53,6 @@ const FX_GOAL_UNLOAD_TRANSPORT: i64 = 8;
 const FX_GOAL_LOAD_GARRISON: i64 = 12;
 /// `kTechEpochAtomicWW2`.
 const FX_EPOCH_ATOMIC_WW2: i64 = 10;
-/// `kPixelFormatA8R8G8B8`, `kSurfaceSystemMemory`.
-const FX_PIXEL_FORMAT_A8R8G8B8: u32 = ee_render::gestate::PixelFormatId::A8R8G8B8 as u32;
-const FX_SURFACE_SYSTEM_MEMORY: u32 = ee_render::gestate::SurfaceType::SystemMemory as u32;
 
 // ---- reads
 
@@ -283,11 +280,11 @@ pub fn ee_gamecpp_fx_volcano_build(
         mHeight: 19,
         mIs3DRenderable: false,
         mIsTransparencyEnabled: false,
-        mPixelFormat: FX_PIXEL_FORMAT_A8R8G8B8,
+        mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
         mSurfaceVolatility: 0,
         m14: 0,
         mMipLevelCount: 0,
-        mType: FX_SURFACE_SYSTEM_MEMORY,
+        mType: ee_render::gestate::SurfaceType::SystemMemory,
         mPixelDepth: 32,
         mNoAlpha: false,
     };
@@ -836,23 +833,6 @@ pub fn ee_gamecpp_fx_doppelganger(owner: &dyn GameWorld, x: i64, y: i64, unit: u
         };
         has_doppelganger_of(world, tile.handle(), source, view.current_player_index())
     })
-}
-
-/// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation
-/// when `test_list` finds them, else assumed.
-pub fn ee_gamecpp_fx_weapon_point(owner: &dyn GameWorld, unit: u64, site: i32, test_list: bool) -> (Ge3DPoint, bool) {
-    let u = unit as P;
-    let model = crate::gamecpp::gameops_direct::unit_model_in(owner, u);
-    let cx = complex_of_in(owner, u);
-    let (anim, index) =
-        with_unit_in(owner, cx, |unit| (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize));
-    let (has, point) = crate::preload_media::with_graphic(model, |graphic| {
-        let list = graphic.mTags.as_ref().and_then(|tags| tags.weapon(anim));
-        let point = list.and_then(|list| list.points().get(index)).map(|point| (point.model, point.index));
-        (list.is_some_and(|list| !list.is_empty()), point)
-    })
-    .unwrap_or_default();
-    (super::gfxops_direct::weapon_point(owner, cx, site, model, point, !test_list || has), has)
 }
 
 /// The initialized contents before the effects capture rewinds or frees its file.

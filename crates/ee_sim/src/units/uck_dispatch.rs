@@ -330,7 +330,7 @@ fn creation_at(
     };
     let z = match (&kind, tile) {
         (Creation::Submerged, Some([x, y])) => {
-            MapSource::Published.select(world).map_or(0., |map| map.terrain.z(x as u32, y as u32))
+            MapSource::Order.select(world).map_or(0., |map| map.terrain.z(x as u32, y as u32))
         }
         _ => 0.,
     };
@@ -383,7 +383,7 @@ impl FootprintNote {
 
 enum TileWork<I> {
     Done,
-    Release { unit: u64, remaining: I, fixed_map: Option<u64> },
+    Release { last: super::cu_records::FinalRelease, remaining: I, fixed_map: Option<u64> },
 }
 
 fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
@@ -397,8 +397,8 @@ fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
     // map after teardown. A base unit's mTile uses the active map (0).
     let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
     let step = super::step::UnitStep::for_tick(world, unit);
-    if super::uu_world::link_footprint(step, map, &mut tiles, add) {
-        TileWork::Release { unit, remaining: tiles, fixed_map }
+    if let Some(last) = super::uu_world::link_footprint(step, map, &mut tiles, add) {
+        TileWork::Release { last, remaining: tiles, fixed_map }
     } else {
         TileWork::Done
     }
@@ -465,6 +465,14 @@ pub(super) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> b
     true
 }
 
+/// A final tile release can retire the unit, remove its node or change its
+/// class. Region removal follows the placement after those callbacks.
+fn remaining_region(world: &crate::World, unit: u64) -> Option<u64> {
+    let (row, class) = super::rec::unit_and_class_in(world, unit)?;
+    row.rts.mTileNode?;
+    Some(class.map_or(0, crate::world::UnitClass::as_handle))
+}
+
 /// Adding a tile retains the unit, so the caller can continue placing it
 /// without releasing the world. Only removal can trigger final destruction.
 pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries::UnitQueries) {
@@ -484,6 +492,16 @@ fn centered_placement(at: ee_base::math::types::Ge3DPoint, size: i32) -> ee_base
         ee_base::math::types::Ge3DPoint::new(at.x - half, at.y - half, at.z),
     );
     transform
+}
+
+/// An explicit attack point and creator selected before unit creation can
+/// run callbacks. Preserve the exact point for the projectile launch.
+pub(crate) struct DropSite {
+    pub creator: u64,
+    pub target: u64,
+    pub at: ee_base::math::types::Ge3DPoint,
+    pub class: super::rec::ClassRef,
+    pub player: i32,
 }
 
 enum CreationPlayer {
@@ -513,11 +531,11 @@ pub mod game {
 
     use crate::units::uc_body::UcHost;
 
-    pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
         let mut resume = None;
         let mut capture = None;
         loop {
-            let work = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let result = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
                 let world = step.world;
                 let work = match resume.take() {
                     None => {
@@ -526,19 +544,22 @@ pub mod game {
                     }
                     Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
                 };
-                if matches!(work, TileWork::Done) {
-                    if let Some(note) = &capture {
-                        note.finish(world);
+                match work {
+                    TileWork::Done => {
+                        if let Some(note) = &capture {
+                            note.finish(world);
+                        }
+                        Ok(remaining_region(world, unit))
+                    }
+                    TileWork::Release { last, remaining, fixed_map } => {
+                        resume = Some((last.unit, remaining, fixed_map));
+                        Err(last)
                     }
                 }
-                work
             });
-            match work {
-                TileWork::Done => return,
-                TileWork::Release { unit, remaining, fixed_map } => {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
-                    resume = Some((unit, remaining, fixed_map));
-                }
+            match result {
+                Ok(region) => return region,
+                Err(last) => last.finish(owner),
             }
         }
     }
@@ -687,6 +708,67 @@ pub mod game {
         Ground([f32; 2]),
     }
 
+    struct UnitSpawn {
+        class: crate::units::rec::ClassRef,
+        creator: u64,
+        placement: Placement,
+        player: CreationPlayer,
+        found: i64,
+    }
+
+    enum Spawn<'a> {
+        Unit(UnitSpawn),
+        Death { class: u64, unit: u64 },
+        Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
+    }
+
+    impl Spawn<'_> {
+        fn resolve(self, world: &crate::World) -> Option<(UnitSpawn, Option<DropSite>)> {
+            match self {
+                Self::Unit(spawn) => Some((spawn, None)),
+                Self::Death { class, unit } => {
+                    let source = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world);
+                    let (death, owner, tile) = source.dispatch()?.immediate()?;
+                    let spawn = UnitSpawn {
+                        class: death.into(),
+                        creator: 0,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(owner)),
+                        found: 0,
+                    };
+                    Some((spawn, None))
+                }
+                Self::Drop { links, index } => {
+                    let drop = links.drop_site(world, index)?;
+                    let tile = [drop.at.x, drop.at.y].map(ee_base::math::um::floor);
+                    let spawn = UnitSpawn {
+                        class: drop.class,
+                        creator: drop.creator,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(drop.player)),
+                        found: 0,
+                    };
+                    Some((spawn, Some(drop)))
+                }
+            }
+        }
+    }
+
+    pub(in crate::units) fn create_death_class(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        // Read the dying unit's tile and Gaia slot with the linked class's
+        // placement rules. Creation scripts still run after the borrow.
+        let _ = spawn(owner, Spawn::Death { class, unit });
+    }
+
+    pub(crate) fn create_drop(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        links: &crate::tech::calamity_record::EeCalamityLinks,
+        index: i32,
+    ) -> Option<(Created, DropSite)> {
+        let (created, drop) = spawn(owner, Spawn::Drop { links, index })?;
+        Some((created, drop?))
+    }
+
     /// Resolve the placement and class in one session, then release the lookup before
     /// creation can re-enter the table. A missing slot can be reported to the caller.
     fn create_resolved(
@@ -697,21 +779,31 @@ pub mod game {
         player: CreationPlayer,
         found: i64,
     ) -> Option<Created> {
+        let request = UnitSpawn { class, creator, placement, player, found };
+        spawn(owner, Spawn::Unit(request)).map(|(created, _)| created)
+    }
+
+    fn spawn(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        request: Spawn<'_>,
+    ) -> Option<(Created, Option<DropSite>)> {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         use ee_base::math::types::GeTransformation;
 
         let h = &mut Game::for_owner(owner);
-        let (site, player, (class, kind, z)) = h.map_records(|world| {
+        let (site, player, (class, kind, z), (creator, found, drop)) = h.map_records(|world| {
+            let (UnitSpawn { class, creator, placement, player, found }, drop) = request.resolve(world)?;
+            let pending = (creator, found, drop);
             let site = match placement {
                 Placement::Exact(site) => site,
                 Placement::Centered(at) => {
                     let row = class.resolve(world)?;
                     let (handle, kind) = creation_for_class(row);
                     let site = Site::Matrix(centered_placement(at, row.fields.mTileSize).m);
-                    return Some((site, player.resolve(world, creator)?, (handle, kind, 0.)));
+                    return Some((site, player.resolve(world, creator)?, (handle, kind, 0.), pending));
                 }
                 Placement::Ground([x, y]) => {
-                    let map = crate::units::rec::MapSource::Published.select(world).expect("terrain map");
+                    let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
                     let point = crate::terrain::ground::ground_point(
                         &map.terrain,
                         &ee_base::math::types::Ge3DPoint::new(x, y, 0.),
@@ -724,7 +816,7 @@ pub mod game {
                 Site::Matrix(_) => None,
             };
             let slot = player.resolve(world, creator)?;
-            Some((site, slot, creation_at(world, class, tile)?))
+            Some((site, slot, creation_at(world, class, tile)?, pending))
         })?;
         let foundation = found != 0;
         let unit = match site {
@@ -762,7 +854,7 @@ pub mod game {
                 }
             },
         };
-        Some(Created { class, unit })
+        Some((Created { class, unit }, drop))
     }
 
     /// Resolve size and creation category from the same class row.
@@ -880,7 +972,7 @@ pub mod game {
         if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {
             let f = &c.fields;
             project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, point, |x, y| {
-                crate::units::rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
+                crate::units::rec::MapSource::Order.select(world).expect("terrain map").terrain.mesh_z(x, y)
             });
         }
     }

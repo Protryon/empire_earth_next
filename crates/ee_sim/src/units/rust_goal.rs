@@ -61,6 +61,45 @@ impl Held {
 #[cfg(test)]
 pub(super) const TEST_GOAL_OWNER: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
 
+/// Changes to a goal that share the unit's destination reservation.
+/// All tile selection and nearby-target callbacks have finished by this point.
+pub(super) enum Destination {
+    GroupOnly,
+    Build { goal: u64, state: super::build::Build },
+    Gather(u64),
+    Load(u64),
+    Explore { goal: u64, state: super::explore::Explore, target: u64 },
+}
+
+impl Destination {
+    pub(super) fn reserve(self, host: &mut dyn GoalHost, unit: u64, point: [f32; 3]) {
+        super::step::UnitStep::for_owner(host.world_owner(), unit, |mut step| {
+            let (goal, edit) = match self {
+                Self::GroupOnly => {
+                    step.reserve_destination(point);
+                    return;
+                }
+                Self::Build { goal, state } => (goal, GoalUpdate::Build(state)),
+                Self::Gather(goal) => (goal, GoalUpdate::Gather(super::gather::Edit::Destination(point))),
+                Self::Load(goal) => (goal, GoalUpdate::Manifest(super::load::Edit::Destination(point))),
+                Self::Explore { goal, state, target } => {
+                    // Exploration announces its claim before publishing the finished search.
+                    if target != 0 {
+                        step.notice_foreign(target);
+                    }
+                    let world = step.reserve_destination(point);
+                    GoalUpdate::Explore { state, reset_attempts: true }.apply_in(world.goals_mut(), goal);
+                    return;
+                }
+            };
+            edit.apply_in(step.world.goals_mut(), goal);
+            step.reserve_destination(point);
+        });
+        #[cfg(test)]
+        host.tell_group(unit, point);
+    }
+}
+
 /// The host calls every goal class makes (the FFI adapter; the tests' mocks).
 pub trait GoalHost {
     /// Session that owns all reads, mutations, and callbacks for this goal.
@@ -92,8 +131,9 @@ pub trait GoalHost {
     /// a unit's `GetPosition`; the map's `GetTileLocation(x, y)`
     fn unit_position(&mut self, unit: u64) -> [f32; 3];
     fn tile_location(&mut self, x: i64, y: i64) -> [f32; 3];
-    /// the unit's active group's `TellGroup(unit, point)` when it has one
-    fn tell_group(&mut self, unit: u64, point: [f32; 3]);
+    /// Test recorder for destination announcements.
+    #[cfg(test)]
+    fn tell_group(&mut self, _unit: u64, _point: [f32; 3]) {}
     /// the unit's `SetCurrentPhysicsAction(a)`, `SetAnimation(a, -1, 0)`, `DropPath()`
     fn set_physics_action(&mut self, unit: u64, action: i64);
     fn set_animation(&mut self, unit: u64, animation: i64);
@@ -514,7 +554,7 @@ pub(super) fn work_outer_in<'a>(
     Some(first_part(world, complex.complex_unit_in(world)).unwrap_or(complex))
 }
 
-fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
+pub(super) fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
     let Some(outer) = work_outer_in(world, target) else { return WorkSite::default() };
     let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.mMaxHitPoints as i32);
     let can_work = (outer.hit_points() as i32) < max_hit_points
@@ -686,9 +726,6 @@ impl GoalHost for OpHost<'_> {
             .read(self.owner, |_, map| map.tile_location(x as i32, y as i32))
             .flatten()
             .unwrap_or_default()
-    }
-    fn tell_group(&mut self, unit: u64, point: [f32; 3]) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| step.reserve_destination(point));
     }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
@@ -980,8 +1017,17 @@ impl CalamityHost for OpHost<'_> {
 }
 
 impl ExploreHost for OpHost<'_> {
-    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore) {
-        GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
+    fn finish_search(&mut self, goal: u64, state: crate::units::explore::Explore, claim: Option<u64>) {
+        if let Some(unit) = claim {
+            #[cfg(not(test))]
+            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
+            #[cfg(test)]
+            let target = 0;
+            let (x, y) = state.tile();
+            Destination::Explore { goal, state, target }.reserve(self, unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0]);
+        } else {
+            GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
+        }
     }
     fn rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<super::explore::RingSearch> {
         read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
@@ -1070,19 +1116,6 @@ impl ExploreHost for OpHost<'_> {
     }
     fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
         random.generate_int(low, high)
-    }
-    fn notice_foreign(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
-            if target != 0 {
-                super::step::UnitStep::for_owner(self.owner, unit, |mut step| step.notice_foreign(target));
-            }
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
     }
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
         let (mut search, player) =
@@ -1241,7 +1274,16 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             let fish = crate::world::UnitView::from_world_handle(world, fish).expect("a unit handle");
             (range, fish.resource_type() as i32)
         });
-        crate::units::gather_world::GatherWorldHost::resource_of_kind(self, unit, fish, fish, range, kind, &[], true)
+        #[cfg(not(test))]
+        {
+            ResourceSearch { original: None, unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
+                .around(self.owner, fish, range)
+        }
+        #[cfg(test)]
+        {
+            let _ = (range, kind);
+            0
+        }
     }
     fn naval_start(&mut self, unit: u64) -> (bool, std::sync::Arc<ee_base::random::RandomStream>) {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
@@ -1691,16 +1733,21 @@ impl BuildHost for OpHost<'_> {
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
         goal_obj::read_goal(self.owner, goal, super::build::BuildIdentity::read)
     }
+    #[cfg(test)]
     fn count_builder(&mut self, unit: u64, change: super::build::BuilderChange) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            let Some(row) = step.goal_unit() else {
-                // Joining was a best-effort edit. Leaving reads a live site first.
-                assert!(unit == 0 || matches!(change, super::build::BuilderChange::Join), "a unit handle");
-                return;
-            };
-            let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
-            change.apply(&mut row.complex.mNumBuilders, complex);
+        self.owner.update(|world| change.update(world, unit));
+    }
+    #[cfg(not(test))]
+    fn release_building(&mut self, target: u64, counted: bool) {
+        let pending = super::step::UnitStep::for_owner(self.owner, target, |step| {
+            if counted {
+                super::build::BuilderChange::Leave.update(step.world, target);
+            }
+            super::FinalRelease::take(step.world, target)
         });
+        if let Some(pending) = pending {
+            pending.finish(self.owner);
+        }
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(self.owner, unit, target)
@@ -1820,10 +1867,6 @@ impl BuildHost for OpHost<'_> {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
         // without one, data/ai/lib/verbs.lua)
     }
-    fn halt(&mut self, unit: u64, action: i64) {
-        // `SetCurrentPhysicsAction((long)action)`, `SetVelocity(0.0f)`, `mAngularVelocity = GEOrientation()`
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.halt_goal(action as i32 as u32));
-    }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
         super::uu_cases::read_records_in(self.owner, |records| {
             super::world::site_taken(records, target, player, target_type)
@@ -1919,15 +1962,9 @@ impl BuildHost for OpHost<'_> {
                 .is_some_and(|p| owner.handle() == p.handle() || p.enemy(owner.id() as usize) == 0)
         })
     }
-    fn work_site(&mut self, target: u64) -> WorkSite {
-        if target == 0 {
-            return WorkSite::default();
-        }
-        read_unit_for(self.owner, target, work_site_in)
-    }
-    fn payment(&mut self, work: super::build::WorkPayment) -> (super::build::Build, Option<u64>) {
+    fn begin_work(&mut self, tick: super::build::WorkTick) -> Option<super::build::PreparedWork> {
         use super::goal_obj::GoalMutation;
-        work.commit_for(self.owner)
+        tick.commit_for(self.owner)
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         #[cfg(not(test))]
@@ -1990,35 +2027,8 @@ impl crate::units::location::LocationHost for OpHost<'_> {
     }
 }
 
-/// The search can revisit several centers. Preserve the caller's list and
-/// the citizen's original class across all attempts.
 #[cfg(not(test))]
-struct ResourceSearch<'a> {
-    unit: u64,
-    class: u64,
-    category: u32,
-    resource: u64,
-    kind: u32,
-    taken: &'a [u64],
-    farms: bool,
-}
-#[cfg(not(test))]
-impl ResourceSearch<'_> {
-    fn around(&self, owner: &dyn crate::world::game_hooks::GameWorld, center: u64, range: i32) -> u64 {
-        super::ucn_noted::ee_units_ucn_resource_of_kind(
-            owner,
-            self.class,
-            self.category,
-            self.unit,
-            center,
-            self.resource,
-            range,
-            self.kind,
-            self.taken,
-            self.farms,
-        )
-    }
-}
+use super::ucn_noted::ResourceSearch;
 
 impl GatherHost for OpHost<'_> {
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32) {
@@ -2053,8 +2063,7 @@ impl GatherHost for OpHost<'_> {
             // Complete any continent callbacks before searching either center.
             let reachable = check.is_some_and(|check| check.finish(self.owner));
             let search = ResourceSearch {
-                class: origin.class,
-                category: origin.category,
+                original: Some((origin.class, origin.category)),
                 unit,
                 resource,
                 kind: kind as u32,
@@ -2548,40 +2557,28 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         notes.publish();
         target
     }
-    #[allow(clippy::too_many_arguments)]
-    fn resource_of_kind(
-        &mut self,
-        unit: u64,
-        center: u64,
-        resource: u64,
-        range: i32,
-        kind: i32,
-        taken: &[u64],
-        farms: bool,
-    ) -> u64 {
+    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> u64 {
         #[cfg(not(test))]
         {
-            let (class, category) = super::rec::with_unit_and_class_in(self.owner, unit, |_, _, c| {
-                c.map(|c| (c.as_handle(), c.fields.mCategory))
-            })
-            .flatten()
-            .unwrap_or_default();
-            ResourceSearch { class, category, unit, resource, kind: kind as u32, taken, farms }
-                .around(self.owner, center, range)
+            use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
+            ResourceSearch {
+                original: None,
+                unit: search.worker,
+                resource: 0,
+                kind: NEAR_BUILDING_KIND as u32,
+                taken,
+                farms: false,
+            }
+            .around(self.owner, search.storage, NEAR_BUILDING_RANGE)
         }
         #[cfg(test)]
         {
-            let _ = (unit, center, resource, range, kind, taken, farms);
+            let _ = (search, taken);
             0
         }
     }
-    fn mine_full(&mut self, player: u64, resource: u64) -> bool {
-        super::step::UnitStep::for_owner(self.owner, resource, |step| step.mine_full(player))
-    }
-    fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
-        read_unit_for(self.owner, unit, |world, u| {
-            (u.player_in(world).map_or(0, |p| p.handle()), world.shared.random.clone())
-        })
+    fn mine_goal(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> Option<u64> {
+        super::step::UnitStep::for_owner(self.owner, resource, |step| search.try_resource(step))
     }
     fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
         crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));

@@ -193,7 +193,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             .unwrap_or(0)
         }
         Op::Window => {
-            if gc::globals::get!(gRasterizer).is_null() {
+            if gc::rast::current().is_none() {
                 return Some(0);
             }
             // There is no screen during rasterizer reactivation after settings changes.
@@ -241,12 +241,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let mut tile: *mut c_void = null_mut();
             let mut out = Ge3DPoint { x: c.f[2], y: c.f[3], z: c.f[4] };
-            let ok = gc::utilities::point_unit_or_tile(
-                core::ptr::from_ref(&screen).cast(),
-                &mut tile,
-                core::ptr::from_mut(&mut out).cast(),
-                true,
-            );
+            let ok = gc::utilities::point_unit_or_tile(&screen, &mut tile, &mut out, true);
             c.h2 = tile as usize as u64;
             c.f[2] = out.x;
             c.f[3] = out.y;

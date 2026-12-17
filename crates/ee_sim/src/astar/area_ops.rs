@@ -125,11 +125,12 @@ pub(crate) fn closest_in(world: &crate::World, handle: u64, p: EeHullPoint) -> O
 }
 
 /// The fallback sector walk tests the hull before consulting its sparse tiles.
-pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: TilePoint) -> bool {
+pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: TilePoint, capture: GeometryCapture) -> bool {
     let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), handle) else {
         return false;
     };
-    hull_contains(&world.shared.recording, &area.area, EeHullPoint::new(p.x, p.y)) && area.tiles.set.contains(p)
+    hull_contains_with_capture(&world.shared.recording, &area.area, EeHullPoint::new(p.x, p.y), capture)
+        && area.tiles.set.contains(p)
 }
 
 /// The first containing town ends a nearest-town search. For other

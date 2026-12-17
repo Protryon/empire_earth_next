@@ -9,6 +9,9 @@
 
 use crate::units::save_prim::SaveIo;
 
+#[path = "clock_checkpoint.rs"]
+mod checkpoint;
+
 /// `EEPhysics`' plain members (ee/EEPhysics.h), in the class's order.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -124,6 +127,13 @@ impl SessionClock {
     /// outside the critical section, since those calls can read this clock.
     pub fn update(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
         self.update_state(|state| edit(&mut state.saved));
+    }
+
+    /// Unlike simulation_snapshot, this cannot expose a staged game clock
+    /// before its RTS header has been installed.
+    pub(super) fn standalone_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.standalone_speed.map(|_| state.saved)
     }
 
     pub(crate) fn standalone_speed(&self) -> Option<f32> {

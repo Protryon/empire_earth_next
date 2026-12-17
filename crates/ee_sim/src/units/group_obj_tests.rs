@@ -332,9 +332,14 @@ impl GroupHost for World {
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
-    fn publish_finished(&mut self, group: G) {
-        let player = self.update_world(|world| finish_in(world, group));
-        self.player_groups_push(player, GroupList::Finished, raw_of(group));
+    fn end_order(&mut self, group: u64, end: OrderEnd) {
+        let goal = self.inspect(|world, _| end.goal(world, group));
+        if goal != 0 {
+            self.delete_goal(goal);
+        }
+        if let Some(player) = self.update_world(|world| end.publish(world, group)) {
+            self.player_groups_push(player, GroupList::Finished, group);
+        }
     }
     fn prepare_path(&self, g: G, work: PathWork, batch: Option<&mut ClusterBatch>) -> Option<PathDelivery> {
         self.update_world(|world| {
@@ -804,6 +809,16 @@ fn a_second_cluster_uses_the_tile_after_immediate_delivery() {
     assert!(w.inspect(|world, _| world.path_requests.is_empty()));
     clear(&mut w, g);
     dereference(&mut w, g);
+}
+
+#[test]
+fn missing_request_does_not_install_a_null_path() {
+    let mut w = World::default();
+    let unit = w.unit(0x10, 1, 7, 0);
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, g, unit);
+    assert!(w.prepare_path(g, PathWork::Reply(PathRequest::default()), None).is_none());
+    w.inspect(|world, _| assert!(requests(world, g).is_empty()));
 }
 
 #[test]
@@ -1555,12 +1570,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn plan_patrol(&mut self, group: u64) {
         self.log.push(format!("body plan {:#x} 0 0", group));
     }
-    fn kill_stranded(&mut self, unit: u64) {
-        self.log.push(format!("body kill {:#x} 0 0", unit));
-    }
-    fn kill_unit(&mut self, _player: u64, unit: u64) {
-        self.log.push(format!("body kill_unit {:#x} 0 0", unit));
-    }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         if self.answer("has_camouflage") == 0 {
@@ -1883,7 +1892,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
     set_saved_group_in(&w, active as u64, 2);
-    assert_eq!(repair.repair_groups(&mut w, None), 7);
+    assert_eq!(repair.repair_groups(&mut w), 7);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active as u64)),
@@ -1920,7 +1929,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("events_repair", [9].into());
     set_saved_group_in(&w, active as u64, 2);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
-    assert_eq!(repair.repair_groups(&mut w, Some(0)), 9);
+    assert_eq!(repair.repair_groups(&mut w), 9);
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Done));
     assert_eq!(
         w.inspect(|world, _| saved_group_of(world, active as u64)),
@@ -1930,24 +1939,9 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
 }
 
 #[test]
-fn the_stranded_units_die_and_the_media_unload_last_first() {
+fn the_media_unload_last_first() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_lists.insert(PlayerList::Stranded, vec![0x10, 0, 0x20]);
-    kill_stranded_units(&mut w, PLAYER);
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            "body kill 0x20 0 0".to_owned(),
-            "body kill_unit 0x20 0 0".to_owned(),
-            "body unit_dereference 0x20 0 0".to_owned(),
-            "body kill 0x10 0 0".to_owned(),
-            "body kill_unit 0x10 0 0".to_owned(),
-            "body unit_dereference 0x10 0 0".to_owned(),
-            format!("list clear {:?} false", PlayerList::Stranded),
-        ]
-    );
-    w.log.clear();
     w.body_lists.insert(PlayerList::Media, vec![0xa, 0xb]);
     unload_all_media(&mut w, PLAYER);
     assert_eq!(

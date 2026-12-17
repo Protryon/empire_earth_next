@@ -758,7 +758,7 @@ fn direct_case(
                 cal::ee_gamecpp_calamity_class_default_target(screen.action_owner(), p as *mut c_void) as i64
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_ORDER_AT_CURSOR) => {
-                let pt = [f[0], f[1]];
+                let pt = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
                 let owner = screen.action_owner();
                 let owned_session;
                 let session = match screen.queued_session {
@@ -771,7 +771,7 @@ fn direct_case(
                 sys::order_at_cursor(
                     owner,
                     session,
-                    pt.as_ptr().cast(),
+                    &pt,
                     core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize),
                 );
                 0

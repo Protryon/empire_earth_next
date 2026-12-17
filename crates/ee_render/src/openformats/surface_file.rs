@@ -66,7 +66,7 @@ pub(crate) trait SurfFile {
 #[cfg(not(test))]
 impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
     fn format(&self) -> u32 {
-        self.desc.mPixelFormat
+        self.desc.mPixelFormat as u32
     }
     fn pixel_depth(&self) -> u32 {
         self.desc.mPixelDepth
@@ -83,11 +83,10 @@ impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
     fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult {
         use crate::dx7::gx::{RawGx, RawHost};
         status(self.lock(&mut RawGx, &mut RawHost))?;
-        let len = self.bytes_per_row as usize * self.desc.mHeight as usize;
-        if !self.memory.is_null() && len > 0 {
-            // SAFETY: a locked surface's memory holds `mHeight` rows of `bytes_per_row` bytes until the unlock below,
-            // and nothing else reaches it meanwhile (the surface is borrowed mutably)
-            access(unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), len) }, self.bytes_per_row);
+        let pitch = self.bytes_per_row;
+        let bytes = self.locked_bytes();
+        if !bytes.is_empty() {
+            access(bytes, pitch);
         }
         status(self.unlock(&mut RawGx, &mut RawHost))
     }

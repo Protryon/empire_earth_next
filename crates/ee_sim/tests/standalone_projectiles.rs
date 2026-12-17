@@ -1,0 +1,372 @@
+//! A server turn owns the retained generations and damage draws even if
+//! every presentation record returned to its caller is discarded.
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::random::RandomStream;
+use ee_data::tables::EeDataGraphicEffectFields;
+use ee_sim::{
+    geom::graphic_store::{GraphicAllocation, GraphicTable},
+    ids::{ClassId, SavedUnitId, StatsHandle, UnitId},
+    units::tick_driver::offline::{Server, Turn},
+    world::{
+        effects::{EffectPlace, EffectRequest},
+        game_hooks::WorldStore,
+        graphic_effects::EffectRow,
+        outputs::Output,
+        unit_class_fields::GraphicObjectHandle,
+        Unit, UnitClass, UnitClassUpgrade,
+    },
+    World,
+};
+use std::sync::Arc;
+
+fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
+    let mut world = World::new();
+    world.shared.clock.set_standalone_rate(1, 1.);
+    world.shared.clock.publish();
+    world.shared.random.set_seed(123);
+    if recycle {
+        let old = [0, 1].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
+        for key in old {
+            world.units_mut().remove(key);
+        }
+    }
+    let mut table = GraphicTable::default();
+    let mut model = GraphicAllocation {
+        record: Default::default(),
+        names: Box::new(std::array::from_fn(|_| Box::default())),
+        parts: Default::default(),
+    };
+    model.record.fields.mMediaIndex = 1;
+    model.record.mDefaultPoint = Ge3DPoint::new(1., 0., 2.);
+    let handle = table.push(model, &world.shared.collision);
+    drop(world.shared.graphics.replace(table, |_| {}));
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    stats.fields.mMaxVelocity = 1.;
+    let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+    let class = ClassId::new(1);
+    let mut space = UnitClass::new();
+    space.fields.mDomains = 8;
+    world.unit_classes_mut().insert(class, space);
+    let units = [(1., 1), (11., 2)].map(|(y, raw)| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = raw;
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mHitPoints = 1;
+        unit.unit.mStats = stats;
+        unit.physical_model.location = GeTransformation::IDENTITY;
+        unit.physical_model.location.m[1][3] = y;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().register_saved_id(SavedUnitId::new(raw), key);
+        (key, handle)
+    });
+    let row = |kind, duration| {
+        Some(EffectRow {
+            fields: EeDataGraphicEffectFields {
+                mKind: kind,
+                mDuration: duration,
+                mParam5: 0.75,
+                mParam7: 0.75,
+                ..Default::default()
+            },
+            object: 0,
+            linked: [3, 0, 0],
+        })
+    };
+    let graphics = world.shared.graphic_effects.clone();
+    graphics.replace(vec![
+        None,
+        row(0x21, 625),
+        row(0x40, 1500),
+        Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+    ]);
+    (world, units)
+}
+
+#[test]
+fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
+    let (mut world, [(a, from), (b, to)]) = fixture(false);
+    let graphics = world.shared.graphic_effects.clone();
+    let draws = RandomStream::default();
+    draws.set_seed(123);
+    let request =
+        |i| EffectRequest { graphic_effect: graphics.get(i) as u64, place: EffectPlace::BetweenUnits { from, to } };
+    let shot = world.create_effect(request(1)).handle;
+    let store = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    let step = server.step(&store, None, Turn::default());
+    assert!(step.tick.unwrap().is_none());
+    assert_eq!(step.outputs, [Output::Effect { request: request(1), reserved: Some(shot) }]);
+    let holders = || store.inspect(|world| [a, b].map(|id| world.units().holders(id).unwrap()));
+    assert_eq!(holders(), [1, 2]);
+    let canceled = store.update(|world| {
+        let id = world.create_effect(request(2)).handle;
+        world.destroy_effect(id);
+        id
+    });
+    assert_eq!(holders(), [2, 3]);
+    let step = server.step(&store, None, Turn::default());
+    assert!(step.tick.unwrap().is_none());
+    assert_eq!(
+        step.outputs,
+        [Output::Effect { request: request(2), reserved: Some(canceled) }, Output::DestroyEffect(canceled)]
+    );
+    assert_eq!(holders(), [2, 3]);
+    let beam = store.update(|world| world.create_effect(request(2)).handle);
+    assert_eq!(holders(), [3, 4]);
+    store.shared().clock.update(|s| s.mTicksToProcess = 2);
+    let first = server.step(&store, None, Turn::default());
+    assert!(first.tick.unwrap().is_some());
+    assert!(first.outputs.contains(&Output::Effect { request: request(2), reserved: Some(beam) }));
+    assert_eq!(holders(), [2, 3]);
+    for _ in 0..2 {
+        draws.generate();
+    } // physics tick and wind
+    assert_eq!(store.shared().random.seed(), draws.seed());
+    let second = server.step(&store, None, Turn::default());
+    assert!(second.tick.unwrap().is_some());
+    let impacts: Vec<_> = second
+        .outputs
+        .iter()
+        .filter_map(|event| match event {
+            Output::Effect {
+                request: EffectRequest { graphic_effect, place: EffectPlace::Placed { at } },
+                reserved: None,
+            } if *graphic_effect == graphics.get(3) as u64 => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(impacts, [Ge3DPoint::new(1., 11., 2.), Ge3DPoint::new(1., 7.25, 2.)]);
+    assert_eq!(holders(), [1, 1]);
+    for _ in 0..6 {
+        draws.generate();
+    } // physics, wind and two rolls
+    assert_eq!(store.shared().random.seed(), draws.seed());
+}
+
+#[test]
+fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() {
+    let (mut world, [(a, from), (b, to)]) = fixture(false);
+    world.start_offline_projectiles();
+    let launch = |w: &mut World, index| {
+        w.create_effect(EffectRequest {
+            graphic_effect: w.shared.graphic_effects.get(index) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        })
+        .handle
+    };
+    launch(&mut world, 1);
+    launch(&mut world, 2);
+    let canceled = launch(&mut world, 2);
+    assert!(world.checkpoint_projectiles().is_err()); // outputs still queued
+    world.shared.clock.update(|s| s.mTicksToProcess = 2);
+    let live = Arc::new(WorldStore::new(world));
+    let mut server = Server::default();
+    assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
+    live.update(|w| {
+        w.destroy_effect(canceled);
+        drop(w.take_outputs());
+    });
+    let bytes = live.inspect(World::checkpoint_projectiles).unwrap();
+    let (mut other, [(c, _), (d, _)]) = fixture(true);
+    assert_ne!(a, c);
+    assert_ne!(b, d);
+    let clock = live.shared().clock.saved();
+    other.shared.clock.update(|s| *s = clock);
+    other.shared.random.set_seed(live.shared().random.seed());
+
+    // A late parse failure must not transfer even the first holder.
+    for cut in 0..bytes.len() {
+        assert!(other.restore_projectiles(&bytes[..cut]).is_err());
+    }
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    assert!(other.restore_projectiles(&trailing).is_err());
+    assert_eq!([c, d].map(|key| other.units().holders(key).unwrap()), [1, 1]);
+    other.restore_projectiles(&bytes).unwrap();
+    assert!(other.restore_projectiles(&bytes).is_err());
+    assert_eq!([c, d].map(|key| other.units().holders(key).unwrap()), [3, 4]);
+    assert_eq!(other.checkpoint_projectiles().unwrap(), bytes);
+
+    let restored = Arc::new(WorldStore::new(other));
+    let finish = |store: &Arc<WorldStore>, server: &mut Server, keys: [UnitId; 2]| {
+        let tick = server.step(store, None, Turn::default());
+        assert!(tick.tick.unwrap().is_some());
+        let points: Vec<_> = tick
+            .outputs
+            .into_iter()
+            .filter_map(|output| match output {
+                Output::Effect { request: EffectRequest { place: EffectPlace::Placed { at }, .. }, .. } => Some(at),
+                _ => None,
+            })
+            .collect();
+        store.inspect(|w| {
+            assert_eq!(keys.map(|id| w.units().holders(id).unwrap()), [1, 1]);
+            (
+                points,
+                w.units().get(keys[1]).unwrap().complex.mRoll.to_bits(),
+                w.shared.random.seed(),
+                w.checkpoint_projectiles().unwrap(),
+            )
+        })
+    };
+    let expected = finish(&live, &mut server, [a, b]);
+    assert_eq!(expected.0.len(), 2);
+    assert_eq!(finish(&restored, &mut Server::default(), [c, d]), expected);
+}
+
+#[test]
+fn missing_ambiguous_or_exhausted_unit_cannot_partially_restore() {
+    let (mut src, [(_, from), (_, to)]) = fixture(false);
+    src.start_offline_projectiles();
+    src.create_effect(EffectRequest {
+        graphic_effect: src.shared.graphic_effects.get(2) as u64,
+        place: EffectPlace::BetweenUnits { from, to },
+    });
+    drop(src.take_outputs());
+    let bytes = src.checkpoint_projectiles().unwrap();
+    let (mut dest, [(a, _), (b, _)]) = fixture(true);
+    dest.units_mut().set_holders(b, u32::MAX);
+    assert!(dest.restore_projectiles(&bytes).is_err());
+    assert_eq!(dest.units().holders(a), Some(1));
+    dest.units_mut().set_holders(b, 1);
+    let mut duplicate = Box::new(Unit::new(true));
+    duplicate.rts.mUnitID = 2;
+    let extra = dest.units_mut().insert(duplicate, false).0;
+    assert!(dest.restore_projectiles(&bytes).is_err());
+    dest.units_mut().remove(extra);
+    dest.units_mut().remove(b);
+    assert!(dest.restore_projectiles(&bytes).is_err());
+    assert_eq!(dest.units().holders(a), Some(1));
+}
+
+#[test]
+fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
+    let install = |w: &World, duration| {
+        w.shared.graphic_effects.replace(vec![
+            None,
+            Some(EffectRow {
+                fields: EeDataGraphicEffectFields {
+                    mKind: 0x40,
+                    mDuration: duration,
+                    mParam7: 0.25,
+                    ..Default::default()
+                },
+                object: 0,
+                linked: [2, 0, 0],
+            }),
+            Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+        ]);
+    };
+    let (mut src, [(_, unit), _]) = fixture(false);
+    install(&src, 1500);
+    src.create_effect(EffectRequest {
+        graphic_effect: src.shared.graphic_effects.get(1) as u64,
+        place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(4., 5., 6.), goal_index: 0 },
+    });
+    src.shared.clock.update(|s| s.mTicksToProcess = 2);
+    let store = Arc::new(WorldStore::new(src));
+    let first = Server::default().step(&store, None, Turn::default());
+    assert!(first.tick.unwrap().is_some());
+    assert!(first.outputs.iter().any(|event| matches!(event, Output::Effect { reserved: None, .. })));
+    let bytes = store.inspect(World::checkpoint_projectiles).unwrap();
+    let (mut other, [(id, _), _]) = fixture(true);
+    install(&other, 3000);
+    assert!(other.restore_projectiles(&bytes).is_err());
+    assert_eq!(other.units().holders(id), Some(1));
+    install(&other, 1500);
+    other.shared.clock.update(|s| *s = store.shared().clock.saved());
+    other.shared.random.set_seed(store.shared().random.seed());
+    other.restore_projectiles(&bytes).unwrap();
+    assert_eq!(other.units().holders(id), Some(2));
+    let restored = Arc::new(WorldStore::new(other));
+    let last = Server::default().step(&restored, None, Turn::default());
+    assert!(last.tick.unwrap().is_some());
+    assert!(!last.outputs.iter().any(|event| matches!(event, Output::Effect { .. })));
+    assert_eq!(restored.inspect(|w| w.units().holders(id)), Some(1));
+}
+
+#[test]
+fn startup_replays_completed_swaps_in_launch_order() {
+    use ee_sim::{app::active::flush_world, world::outputs::UnitSwap};
+    for started in [false, true] {
+        let (mut world, [(source, from), (victim, to)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        let table = world.shared.graphic_effects.clone();
+        let launch = |index| EffectRequest {
+            graphic_effect: table.get(index) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        };
+        world.create_effect(launch(1));
+        world.create_effect(launch(2));
+        let swap = UnitSwap { old: victim, new: source };
+        assert!(world.queue_unit_swap(swap));
+        let store = Arc::new(WorldStore::new(world));
+        flush_world(store.as_ref());
+        // This beam is newer than the swap. It keeps its original target.
+        store.update(|w| w.create_effect(launch(2)));
+        let mut server = Server::default();
+        store.shared().clock.update(|s| s.mTicksToProcess = 2);
+        let first = server.step(&store, None, Turn::default());
+        assert!(first.tick.unwrap().is_some());
+        assert!(first.outputs.windows(2).any(|events| events == [Output::SwapCamera(swap), Output::SwapEffects(swap)]));
+        let holders = || store.inspect(|w| [source, victim].map(|id| w.units().holders(id).unwrap()));
+        // Shot attachment, first beam attachment and target, second beam attachment.
+        assert_eq!(holders(), [5, 2]);
+        let last = server.step(&store, None, Turn::default());
+        assert!(last.tick.unwrap().is_some());
+        let hits: Vec<_> = last
+            .outputs
+            .iter()
+            .filter_map(|event| match event {
+                Output::Effect { request: EffectRequest { place: EffectPlace::Placed { at }, .. }, .. } => Some(at.y),
+                _ => None,
+            })
+            .collect();
+        // Both beams use the current target transform. The shot keeps its path.
+        assert_eq!(hits, [11., 1., 7.25]);
+        assert_eq!(holders(), [1, 1]);
+    }
+}
+
+#[test]
+fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
+    use ee_sim::world::outputs::UnitSwap;
+    for started in [false, true] {
+        let (mut world, [(source, from), (victim, to)]) = fixture(false);
+        if started {
+            world.start_offline_projectiles();
+        }
+        world.create_effect(EffectRequest {
+            graphic_effect: world.shared.graphic_effects.get(2) as u64,
+            place: EffectPlace::BetweenUnits { from, to },
+        });
+        let removed = world.units_mut().remove(victim).unwrap();
+        let (other, handle) = world.units_mut().insert(removed.unit, false);
+        assert_eq!(handle, to);
+        assert_ne!(other, victim);
+        world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
+        assert!(!world.queue_unit_swap(UnitSwap { old: source, new: victim }));
+        world.shared.clock.update(|s| s.mTicksToProcess = 2);
+        let store = Arc::new(WorldStore::new(world));
+        let mut server = Server::default();
+        let draws = RandomStream::default();
+        draws.set_seed(123);
+        for pass in 1..=2 {
+            let step = server.step(&store, None, Turn::default());
+            assert!(step.tick.unwrap().is_some());
+            assert!(!step.outputs.iter().any(|event| matches!(event, Output::Effect { reserved: None, .. })));
+            draws.generate();
+            draws.generate();
+            assert_eq!(store.shared().random.seed(), draws.seed());
+            store.inspect(|w| {
+                assert_eq!(w.units().holders(other), Some(1));
+                assert_eq!(w.units().holders(source), Some(if started && pass == 1 { 2 } else { 1 }));
+            });
+        }
+    }
+}

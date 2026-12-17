@@ -84,8 +84,8 @@ impl Effect2DHost for Host {
         self.calls.push(format!("tag {kind} {index}"));
         EeGfx2DPoint { has: self.complex, point: Ge3DPoint { x: index as f32, y: 1.0, z: 2.0 } }
     }
-    fn weapon_point(&mut self, site: i32) -> Ge3DPoint {
-        self.calls.push(format!("weapon {site}"));
+    fn weapon_point(&mut self) -> Ge3DPoint {
+        self.calls.push("weapon".into());
         Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 }
     }
     fn animation_sound(&mut self, l: Ge3DPoint, frame: u32, changed: bool, _part0: bool) {
@@ -239,7 +239,7 @@ fn muzzle_flash_starts_at_the_weapon_point() {
     let mut h = Host { frames: frames(), media: 3, ..Default::default() };
     let mut x = LogRaster::default();
     assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x), 0);
-    assert_eq!(h.calls, ["weapon 3", "media", "move"]);
+    assert_eq!(h.calls, ["weapon", "media", "move"]);
     assert_eq!(r.position, Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 });
     assert_eq!((r.sprite.start, r.sprite.frame), (r.position, 2));
 }

@@ -229,11 +229,9 @@ fn tile_clip_step(
                         }
                     }
                     if result {
-                        if tile_x(c, u) != x && tile_y(c, u) != y {
-                            let (ux, uy) = (tile_x(c, u), tile_y(c, u));
-                            if !c.h.can_stand_on(u.obj, x, uy) && !c.h.can_stand_on(u.obj, ux, y) {
-                                result = false;
-                            }
+                        let (_, ux, uy) = c.h.rts_summary(u.obj);
+                        if ux != x && uy != y && !c.h.can_stand_on(u.obj, x, uy) && !c.h.can_stand_on(u.obj, ux, y) {
+                            result = false;
                         }
                         if result {
                             break;
@@ -349,10 +347,10 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
                 break;
             }
             if matches!(tile, StepTile::Open(_)) {
-                if tile_x(c, u) == x || tile_y(c, u) == y {
+                let (_, ux, uy) = c.h.rts_summary(u.obj);
+                if ux == x || uy == y {
                     break;
                 }
-                let (ux, uy) = (tile_x(c, u), tile_y(c, u));
                 if c.h.can_stand_on(u.obj, x, uy) || c.h.can_stand_on(u.obj, ux, y) {
                     break;
                 }
@@ -511,7 +509,7 @@ fn sink(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, submarine: bool) {
         }
     }
     ypr(&mut t, yaw, pitch, roll);
-    c.h.steer(u.obj, rate, None);
+    write_cx(c, u, |cx| cx.mAngularVelocity = rate);
     let sink = um_abs(pitch);
     let p = Ge3DPoint { x: l.x, y: l.y, z: l.z - (sink * 0.318_309_87) * class.max_velocity * step };
     set_position(&mut t, p);
@@ -608,11 +606,13 @@ pub(crate) fn push_moving_naval(
         let dx = other.max_velocity * other_line.direction.x * other_sign;
         let mut dy = other.max_velocity;
         dy *= other_line.direction.y * other_sign;
-        if other_sign < 0.0 && ot > t {
-            set_velocity(c, o, 0.0);
-            c.set_angular(o, 0.0, 0.0, 0.0);
-        }
-        add_push(c, o, dx, dy);
+        write_cx(c, o, |cx| {
+            if other_sign < 0.0 && ot > t {
+                stop_motion(cx);
+            }
+            cx.mPushVelocityX += dx;
+            cx.mPushVelocityY += dy;
+        });
         return result;
     }
     if own.velocity > 0.0 && near {
@@ -626,32 +626,36 @@ pub(crate) fn push_moving_naval(
             slow = (if v < t { t } else { v }) - 0.5;
         }
     }
-    if rd!(c, u, mVelocity) == 0.0
-        && c.h.angular_velocity(u.obj).yaw == 0.0
-        && rd!(c, o, mVelocity) == 0.0
-        && c.h.angular_velocity(o.obj).yaw == 0.0
-    {
-        wr!(c, u, mPushVelocityX, TURN_EPSILON);
-        wr!(c, u, mPushVelocityY, TURN_EPSILON);
-        wr!(c, u, mPushImmuneUntil, c.t.game_time.wrapping_add(5000) as u32);
+    let stationary = |c: &mut Ctx, unit| read_cx(c, unit, |cx| (cx.mVelocity, cx.mAngularVelocity.yaw)) == (0., 0.);
+    let push = if stationary(c, u) && stationary(c, o) {
+        None
     } else {
         speed = slow + 0.5;
         let max = c.h.motion(u.obj).linear.max;
-        let dx = max * (speed - t) * line.direction.x * sign;
-        let dy = max * (speed - t) * line.direction.y * sign;
-        add_push(c, u, dx, dy);
-        if sign < 0.0 {
-            set_velocity(c, u, 0.0);
-            c.set_angular(u, 0.0, 0.0, 0.0);
+        Some([max * (speed - t) * line.direction.x * sign, max * (speed - t) * line.direction.y * sign])
+    };
+    let immune_until = c.t.game_time.wrapping_add(5000) as u32;
+    let elapsed = c.t.tick_time;
+    write_cx(c, u, |cx| {
+        if let Some([dx, dy]) = push {
+            cx.mPushVelocityX += dx;
+            cx.mPushVelocityY += dy;
+            if sign < 0. {
+                stop_motion(cx);
+            }
+        } else {
+            cx.mPushVelocityX = TURN_EPSILON;
+            cx.mPushVelocityY = TURN_EPSILON;
+            cx.mPushImmuneUntil = immune_until;
         }
-    }
-    if slow > 0.0 {
-        let v = rd!(c, u, mVelocity) * 0.5;
-        set_velocity(c, u, v);
-    } else {
-        set_velocity(c, u, 0.0);
-        wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
-    }
+        if slow > 0. {
+            let v = cx.mVelocity * 0.5;
+            apply_velocity(cx, v);
+        } else {
+            apply_velocity(cx, 0.);
+            cx.mCollisionResolutionCount += elapsed;
+        }
+    });
     result
 }
 
@@ -804,13 +808,12 @@ pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `EEPMSubmergedNaval::Move`: the push applied (capped at the top speed) onto a tile it can stand on, at its dive
 /// depth there; the push cleared.
 pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let max = c.h.motion(u.obj).linear.max;
-    let p = push_step(c, u, max);
+    let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
         let mut ok = c.h.can_stand_on(u.obj, tx, ty);
-        let (ux, uy) = (tile_x(c, u), tile_y(c, u));
+        let (_, ux, uy) = c.h.rts_summary(u.obj);
         if ok
             && (ux as i64 - tx as i64).abs() == 1
             && (uy as i64 - ty as i64).abs() == 1
@@ -821,10 +824,13 @@ pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
         }
         if ok {
             c.h.set_location_xy(u.obj, p.x, p.y);
-            if rd!(c, u, mCurrentPhysicsAction) == 5 && rd!(c, u, mCollisionRadius) >= MINIMUM_SPEED {
-                c.set_angular(u, 0.0, 0.0, 0.0);
-            }
-            wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
+            let elapsed = c.t.tick_time;
+            write_cx(c, u, |cx| {
+                if cx.mCurrentPhysicsAction == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
+                    cx.mAngularVelocity = Default::default();
+                }
+                cx.mCollisionResolutionCount += elapsed;
+            });
             let mut l = position(&c.h.location(u.obj));
             c.h.adjust_dive_depth(u.obj, &mut l);
             c.h.set_location_point(u.obj, l);

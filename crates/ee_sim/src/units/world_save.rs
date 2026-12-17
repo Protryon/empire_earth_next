@@ -943,6 +943,10 @@ pub(crate) struct StepRestore {
 }
 
 impl StepRestore {
+    pub(crate) fn new(lists: [Vec<u32>; 3]) -> Self {
+        Self { lists, index: 0, current: None }
+    }
+
     pub(crate) fn advance(mut self, world: &mut crate::World, mut warnings: String) -> Option<WorldPause> {
         while let Some(&list) = StepList::SAVE_ORDER.get(self.index) {
             let current = self
@@ -968,7 +972,7 @@ impl Pending {
                         "EEPWorldHelper: the loaded units are not the saved ones: their order is the load's\n",
                     );
                 }
-                return StepRestore { lists, index: 0, current: None }.advance(world, warnings);
+                return StepRestore::new(lists).advance(world, warnings);
             }
             Self::Forests(forests) => {
                 let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();

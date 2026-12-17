@@ -245,7 +245,6 @@ pub trait Effect3DHost {
     fn texture(&mut self) -> EeGfxTexture;
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord);
     fn model_at(&mut self, index: u32) -> EeGfxModel;
-    fn shot_hit(&mut self, at: Ge3DPoint);
     fn beam_start(&mut self) -> Ge3DPoint;
     fn beam_unit(&mut self) -> EeGfxBeamUnit;
     fn beam_hidden(&mut self) -> bool;
@@ -362,10 +361,6 @@ pub trait Effect3DHost {
     fn tracer_ends(&mut self, _weapon: u32, _target_point: Ge3DPoint) -> EeGfxTracerEnds {
         EeGfxTracerEnds::default()
     }
-    fn tracer_impact(&mut self, _point: Ge3DPoint) -> i32 {
-        0
-    }
-    fn tracer_hit(&mut self, _hit: ee_sim::world::effect_store::tracer::ProjectileHit) {}
     fn tracer_saved_target(&mut self, _id: u32) {}
     fn tracer_target_id(&mut self) -> u32 {
         0xffff_ffff
@@ -512,9 +507,6 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.ask().model_at(index)
     }
-    fn shot_hit(&mut self, at: Ge3DPoint) {
-        crate::gfx::effect_obj::a_shot_hit(self.unit.token, self.call, at)
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         self.ask().beam_start()
     }
@@ -634,16 +626,6 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     }
     fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
         self.ask().tracer_ends(weapon, target_point)
-    }
-    fn tracer_impact(&mut self, point: Ge3DPoint) -> i32 {
-        crate::gfx::effect_obj::a_tracer_impact(self.unit.token, self.call, point)
-    }
-    fn tracer_hit(&mut self, hit: ee_sim::world::effect_store::tracer::ProjectileHit) {
-        let (attachment, target) = {
-            let head = self.call.head();
-            (head.unit_id, head.target_id)
-        };
-        hit.settle(self.call.owner, attachment, target);
     }
     fn tracer_saved_target(&mut self, id: u32) {
         crate::gfx::effect_obj::a_tracer_saved_target(self.call, id)
@@ -1085,9 +1067,6 @@ mod tests {
         }
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
             EeGfxModel::NULL
-        }
-        fn shot_hit(&mut self, _at: Ge3DPoint) {
-            self.calls.push("hit".into());
         }
         fn beam_start(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()

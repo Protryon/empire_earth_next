@@ -44,7 +44,7 @@ pub(super) enum Feature {
 
 impl<'w> Areas<'w> {
     pub fn in_world(world: &'w crate::World) -> Option<Self> {
-        let cm = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+        let cm = crate::astar::world_view::search_terrain(world)?;
         Some(Self { world, cm })
     }
 
@@ -367,6 +367,47 @@ mod tests {
         assert_eq!(a.connected([0, 0, 1, 1], false), None);
         assert!(!a.cell_open(0, 0, true, 1));
         assert_eq!(a.shore(0, (1, false), [0, 0], [0, 0], 2), None);
+    }
+
+    #[test]
+    fn routes_use_the_path_terrain_of_the_calling_world() {
+        fn installed(land: u16) -> crate::World {
+            let mut world = crate::World::new();
+            let mut map = Box::new(crate::world::Map::new(1.));
+            map.rts.mSize = 8;
+            map.reserve_tiles(2);
+            map.reset_grid(64);
+            for x in [2, 6] {
+                let (tile, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, 2, Some(tile));
+            }
+            world.install_map(map);
+            let (key, area) = world.areas_mut().alloc(Table::PathAreas);
+            let record = &mut world.areas_mut().path_area_mut(key).unwrap().rec;
+            record.id = 1;
+            record.land_mass = land;
+            let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+            let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            record.path_area_id = 1;
+            record.is_stale = false;
+            let mut terrain = EeAStarCmRecord::new();
+            terrain.width = 8;
+            terrain.height = 8;
+            terrain.sub_sector_ids = Some(vec![1; 64].into());
+            let tables = &mut terrain.tables_mut().tables;
+            tables[Table::PathSubSectors as usize] = vec![0, sub];
+            tables[Table::PathAreas as usize] = vec![0, area];
+            crate::astar::pm::install_standalone(&mut world, terrain);
+            world
+        }
+        let first = installed(4);
+        let second = installed(7);
+        for (world, land) in [(&first, 4), (&second, 7), (&first, 4)] {
+            let areas = Areas::in_world(world).unwrap();
+            assert_eq!(areas.connected([2, 2, 6, 2], false), Some(land));
+            assert!(areas.cell_open(1, 0, false, land));
+            assert_eq!(areas.connected([2, 2, 6, 2], true), None);
+        }
     }
 
     #[test]

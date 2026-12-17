@@ -49,8 +49,8 @@ pub trait DxObjects: 'static {
     /// The 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`): its
     /// result and the window (none when the platform refused).
     fn probe_window(&self) -> (i32, Option<Self::Window>);
-    /// A `GEWindow`'s platform window (`GetOSRepresentation()`).
-    fn window_os(&self, window: Self::Window) -> H;
+    /// A `GEWindow`'s platform window (`GetOSRepresentation()`; none: a window without one).
+    fn window_os(&self, window: Self::Window) -> Option<GameWindow>;
     /// `delete window`: the probe window, not used again.
     fn window_delete(&self, window: Self::Window);
     /// `TSThread::DispatchWindowEvents()`.
@@ -114,8 +114,8 @@ impl DxObjects for GameObjects {
         #[cfg(test)]
         unreachable!("no game window under cargo test")
     }
-    fn window_os(&self, window: WindowShell) -> H {
-        window.get().os_window()
+    fn window_os(&self, window: WindowShell) -> Option<GameWindow> {
+        GameWindow::from_raw(window.get().os_window().addr())
     }
     fn window_delete(&self, window: WindowShell) {
         // SAFETY: the probe window, made by `probe_window` and not used again
@@ -291,7 +291,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             // this surface holds a reference to each attached surface (a chain never contains itself), and gives it up
             self.objects.surface_dereference(surface);
         }
-        if self.desc.mType != 7 {
+        if self.desc.mType != SurfaceType::BackBuffer {
             gx.release_surface(self.surface());
         }
     }
@@ -327,7 +327,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
 
     /// Clearing the whole surface needs no logical rectangle or host metrics.
     pub fn clear_full<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, color: [f32; 3], alpha: f32) -> i32 {
-        let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
+        let fill = pixel::pack_float(self.desc.mPixelFormat as u32, color[0], color[1], color[2], alpha) as u32;
         surface::clear(gx, host, self.surface(), None, fill)
     }
 
@@ -349,7 +349,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
         let Some(rect) = rect else {
             return self.clear_full(gx, host, color, alpha);
         };
-        let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
+        let fill = pixel::pack_float(self.desc.mPixelFormat as u32, color[0], color[1], color[2], alpha) as u32;
         let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&self.own_metrics()))));
         surface::clear(gx, host, self.surface(), pixels, fill)
     }
@@ -416,7 +416,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             None => source.lock(gx, host), // locked again, as the original's second `Lock`
         } == K_OK;
         if target_locked {
-            let ops = FormatOps(source.desc.mPixelFormat);
+            let ops = FormatOps(source.desc.mPixelFormat as u32);
             let source_pitch = source.bytes_per_row;
             let target_pitch = target.as_deref().map_or(source_pitch, |t| t.bytes_per_row);
             let from = source.locked_cells();
@@ -439,17 +439,21 @@ impl<D: DxObjects> EeDx7Surface<D> {
         source.unlock(gx, host)
     }
 
-    /// The locked image's bytes, as cells so that a copy within one surface may read and write it at once: the one
-    /// boundary where the lock's pointer becomes a slice. Empty when not locked.
-    fn locked_cells(&mut self) -> &[Cell<u8>] {
+    /// The locked image's bytes (`bytes_per_row` x height): the one boundary where the lock's pointer becomes a
+    /// slice. Empty when not locked.
+    pub fn locked_bytes(&mut self) -> &mut [u8] {
         if !self.locked || self.memory.is_null() {
-            return &[];
+            return &mut [];
         }
         let length = self.bytes_per_row as usize * self.desc.mHeight as usize;
         // SAFETY: a locked surface's `memory` is the start of its GX pixel buffer of `bytes_per_row` x height bytes,
         // which stays allocated and in place until `unlock`; `&mut self` keeps this the only view of it
-        let bytes = unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) };
-        Cell::from_mut(bytes).as_slice_of_cells()
+        unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) }
+    }
+
+    /// The locked image's bytes as cells, so that a copy within one surface may read and write it at once.
+    fn locked_cells(&mut self) -> &[Cell<u8>] {
+        Cell::from_mut(self.locked_bytes()).as_slice_of_cells()
     }
 
     /// `Flip`.
@@ -478,7 +482,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
     /// `SetTransparencyColor`: the source colour key of transparent blits.
     pub fn set_transparency_color<G: Gx>(&mut self, gx: &mut G, color: [f32; 3]) {
         self.transparency = color;
-        let key = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], 1.0) as u32;
+        let key = pixel::pack_float(self.desc.mPixelFormat as u32, color[0], color[1], color[2], 1.0) as u32;
         surface::set_transparency_color(gx, self.surface(), key);
     }
 

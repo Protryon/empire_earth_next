@@ -114,7 +114,15 @@ mod live {
         }
 
         fn path_member(&self, id: u32) -> Option<u64> {
-            let handle = self.member_by_id(id);
+            // A standalone path callback has no published RTS roster. Resolve
+            // against this world's player bucket, still checking membership
+            // and liveness at delivery time.
+            let handle = if crate::units::rec::standalone_orders(self) {
+                let slot = crate::ids::SavedUnitId::new(id).player()?;
+                self.player_unit(self.player(slot)?.as_handle(), id)
+            } else {
+                self.member_by_id(id)
+            };
             let unit = UnitView::from_world_handle(self, handle)?;
             (unit.is_complex()
                 && unit.hit_points() > 0
@@ -184,21 +192,17 @@ mod live {
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            let sub = crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
-                .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(self, point)));
+            let sub = crate::astar::world_view::search_terrain(self).map_or(0, |r| r.sub_sector_at_in(self, point));
             self.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
         }
         fn path_area_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            let area = crate::astar::world_view::RegisteredManager::in_world(self)
-                .record()
+            let area = crate::astar::world_view::search_terrain(self)
                 .map_or(0, |r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
             self.areas().path_area(area).map_or(0, |pa| pa.rec.id)
         }
         fn slot_area_at(&self, x: i64, y: i64) -> Option<u16> {
-            let manager = crate::astar::world_view::RegisteredManager::in_world(self);
-            let map = manager.record()?;
+            let map = crate::astar::world_view::search_terrain(self)?;
             ((x as u32) < map.width as u32 && (y as u32) < map.height as u32).then(|| self.path_area_at(x, y))
         }
         fn player_units(&self, player: u64) -> Vec<u64> {
@@ -300,11 +304,27 @@ mod live {
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
             self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
         }
-        fn publish_finished(&mut self, group: G) {
-            self.update_world(|world| {
-                let player = go::finish_in(world, group);
-                lists_mut(world, player).finished.push(go::raw_of(group));
-            });
+        fn end_order(&mut self, group: u64, end: go::OrderEnd) {
+            use crate::units::goal_obj::{dealloc_in, PendingDelete};
+            // Keep the goal base and the group link visible through a
+            // destructor. Never re-read a replacement goal on resumption.
+            let mut released = None;
+            while let Some(pending) = self.update_world(|world| {
+                if let Some(goal) = released {
+                    dealloc_in(world, goal);
+                } else {
+                    let goal = end.goal(world, group);
+                    if let Some(pending) = PendingDelete::prepare(world, goal) {
+                        return Some(pending);
+                    }
+                }
+                if let Some(player) = end.publish(world, group) {
+                    lists_mut(world, player).finished.push(group);
+                }
+                None
+            }) {
+                released = Some(pending.release(self.world_owner()));
+            }
         }
         fn goal_location(&mut self, target: go::PathTarget) -> [f32; 3] {
             target.0.point_for_owner(self.world_owner(), [0.; 3])
@@ -558,11 +578,6 @@ mod live {
 
         // ---- the entry points (the C++ names' members; `g` the group)
 
-        /// Record a reserved destination only while the unit belongs to an active group.
-        pub fn notify_group(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) {
-            crate::units::step::UnitStep::for_owner(owner, unit, |step| step.reserve_destination(point));
-        }
-
         /// `EESaveActiveGroups(file)` using the active save file.
         pub fn ee_units_groups_save_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
@@ -631,6 +646,63 @@ mod tests {
                 Err(std::sync::TryLockError::WouldBlock) => panic!("no nested group_host world borrow"),
             }
         }
+    }
+
+    #[test]
+    fn empty_slots_release_but_whole_selection_orders_survive() {
+        use super::super::host::Formation;
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (player, selection) = owner.update(|world| {
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.group_lists = Some(Default::default());
+            let player = pl.as_handle();
+            world.set_player(PlayerId::new(1).unwrap(), pl);
+            (player, group_obj::new_in(world, GroupKind::Selected, player, 0))
+        });
+        let mut host = GameGroups::for_owner(owner);
+        let slot = Formation::Slot { slot: 1, by_speed: true };
+        assert_eq!(group_obj::form_group(&mut host, player, selection, slot), None);
+        owner.inspect(|w| assert_eq!(w.groups().len(), 1));
+        let attack = Formation::Attack { slot: 1, queued: true };
+        assert_eq!(group_obj::form_group(&mut host, player, selection, attack), None);
+        let (detached, _) = group_obj::form_group(&mut host, player, selection, Formation::Whole).unwrap();
+        let (pending, _) = group_obj::form_group(&mut host, player, selection, Formation::Pending).unwrap();
+        owner.inspect(|w| {
+            let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            assert_eq!(lists.pending, [pending as u64]);
+            assert_eq!(group_obj::references(w, detached), 1);
+            assert_eq!(group_obj::references(w, pending), 1);
+        });
+    }
+
+    #[test]
+    fn finish_releases_detached_goal_before_publishing_the_group() {
+        use crate::units::gather::{Gather, GOAL_GATHER};
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (player, group, goal) = owner.update(|world| {
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.group_lists = Some(Default::default());
+            let player = pl.as_handle();
+            world.set_player(PlayerId::new(1).unwrap(), pl);
+            let group = group_obj::new_in(world, GroupKind::Active, player, 0);
+            world.goals_mut().enable_fixture_orders();
+            let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0).to_raw();
+            world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
+            world.groups_mut().get_raw_mut(group as u64).unwrap().goal = goal;
+            (player, group, goal)
+        });
+        group_obj::finish(&mut GameGroups::for_owner(owner), group);
+        owner.inspect(|w| {
+            assert!(w.goals().get_raw(goal).is_none());
+            assert_eq!(group_obj::goal_of(w, group as u64), 0);
+            assert_eq!(group_obj::references(w, group), 2);
+            let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            assert_eq!(lists.finished, [group as u64]);
+        });
     }
 
     #[test]

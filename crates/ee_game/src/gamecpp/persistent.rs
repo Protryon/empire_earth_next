@@ -220,11 +220,6 @@ pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::ErrorChecksum {
     super::records::at_head_mut::<ChecksumChunk>(p, 0).rust
 }
 
-/// A checksum chunk as an `ESChecksum*` (for the C++ calls that take one: the address of its set's pointer).
-pub fn checksum_object(p: P) -> P {
-    p + std::mem::offset_of!(ChecksumChunk, rust)
-}
-
 /// The delete op of the object a template chunk of tag `tag` holds.
 fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_world::WorldCell>) {
     match tag {

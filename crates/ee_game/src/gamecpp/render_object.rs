@@ -436,8 +436,10 @@ pub fn restart_frame_clocks(now: u32) {
         e.env.cloud_offset = 0.0;
     });
     super::globals::set!(gU4E9330, 0.0);
-    ee_render::renderer::terrain_state::TerrainRender::restart_water_animation();
-    super::rast::scene(|s| s.restart_water_time());
+    super::rast::scene(|s| {
+        s.restart_terrain_water();
+        s.restart_water_time();
+    });
     // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
     SWAY_CLOCK.store(0, Relaxed);
     SWAY_LAST.store(now, Relaxed);

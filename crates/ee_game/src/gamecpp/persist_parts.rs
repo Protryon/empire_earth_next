@@ -16,6 +16,7 @@ use std::ffi::{c_void, CStr};
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{UString, UWideString};
+use ee_sim::tech::calamity_record::RepairedCasts;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::P;
@@ -869,60 +870,16 @@ pub fn pch_load(
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -> i32 {
+pub fn pch_repair(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    helper: P,
+) -> i32 {
     let Some(staged) = pch(helper).staged.take() else {
         return 0;
     };
-    let mut list = Vec::with_capacity(staged.len());
-    for record in staged {
-        let Some(record) = record else {
-            // Missing and unsupported classes occupy their original file slots.
-            list.push(0);
-            continue;
-        };
-        let class = record.links.mClass;
-        let calamity = record.publish();
-        let mut error = 0;
-        let caster_id = crate::gamecpp::records::calamity_fields(calamity).mOriginatingUnitID;
-        let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
-        super::calamity_objects::calamity_set_unit(owner, calamity, caster, false);
-        if caster == 0 {
-            if caster_id as u32 == u32::MAX {
-                crate::gamecpp::calamity_objects::restore_class_media(
-                    owner,
-                    class,
-                    crate::gamecpp::records::g_player(0),
-                );
-            } else {
-                error = 9;
-            }
-        } else {
-            crate::gamecpp::calamity_objects::restore_class_media(
-                owner,
-                class,
-                crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize,
-            );
-        }
-        if crate::gamecpp::records::calamity_fields(calamity).mHasTargetUnit {
-            let target = crate::gamecpp::gameops_direct::world_unit(
-                0,
-                &[crate::gamecpp::records::calamity_fields(calamity).mTargetUnitID as i64],
-                &[],
-            ) as usize;
-            super::calamity_objects::calamity_set_unit(owner, calamity, target, true);
-            if target == 0 {
-                error = 3;
-            }
-        }
-        if error == 0 {
-            super::calamity_objects::calamity_play_sound(owner, calamity);
-            list.push(calamity);
-        } else {
-            super::calamity_objects::calamity_delete(owner, calamity);
-            list.push(0);
-        }
-    }
-    let ids: Vec<u64> = list.iter().map(|&c| c as u64).collect();
+    let mut list = RepairedCasts::repair(owner, shared, staged);
+    let ids = list.handles();
     pch(helper).calamities = Some(list);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
     pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &ids);
@@ -978,8 +935,8 @@ pub(super) struct PchRecord {
     pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
     // Owned only until repair. Failed or interrupted loads drop these records directly.
     staged: Option<Vec<Option<ee_sim::world::heads::CalamityHead>>>,
-    // Repaired handles are transferred to the live manager by the world.
-    calamities: Option<Vec<P>>,
+    // Repaired boxes move to the live manager at world installation.
+    calamities: Option<RepairedCasts>,
     contagion: Option<Box<ContagionManager>>,
 }
 
@@ -996,7 +953,7 @@ type ContagionManager = ee_sim::tech::contagion_store::EeContagionManager;
 
 impl PchRecord {
     /// The loaded calamities (`*mCalamities`), if any.
-    pub(super) fn calamities(&mut self) -> Option<&mut Vec<P>> {
+    pub(super) fn calamities(&mut self) -> Option<&mut RepairedCasts> {
         self.calamities.as_mut()
     }
     /// The contagion manager (`mContagionManager`).
@@ -1246,11 +1203,11 @@ mod tests {
         let db = &shared.environment.calamities;
         pch(helper).staged =
             Some(vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))]);
-        assert_eq!(pch_repair(&owner, helper), 0);
+        assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
         assert!(pch(helper).staged.is_none());
-        assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
-        assert_eq!(pch_repair(&owner, helper), 0);
-        assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
+        assert_eq!(pch(helper).calamities().unwrap().handles(), [0, 0]);
+        assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
+        assert_eq!(pch(helper).calamities().unwrap().handles(), [0, 0]);
         delete_calamities(helper);
     }
 
@@ -1279,8 +1236,8 @@ mod tests {
         assert_eq!(pch_load(&owner, &db, helper, 0, 29, file), 0);
         assert!(matches!(pch(helper).staged.as_deref(), Some([None])));
         assert!(pch(helper).contagion_manager().helper_mut(5).is_some());
-        assert_eq!(pch_repair(&owner, helper), 0);
-        assert_eq!(pch(helper).calamities.as_deref(), Some(&[0][..]));
+        assert_eq!(pch_repair(&owner, &owner.shared(), helper), 0);
+        assert_eq!(pch(helper).calamities().unwrap().handles(), [0]);
         assert!(pch(helper).contagion_manager().helpers().next().is_none());
         delete_calamities(helper);
     }
