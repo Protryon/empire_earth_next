@@ -3428,6 +3428,7 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
     let resource = store.update(|world| {
         let resource = resource_on_map(world);
         world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mTileSize = 1;
+        world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.mInnerCollisionSphere = 0.5;
         let tile = world.map_mut().unwrap().tile_mut(6, 6).unwrap();
         tile.add_unit_raw(resource);
         tile.set_height(8.);
