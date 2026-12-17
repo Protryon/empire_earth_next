@@ -1065,21 +1065,22 @@ fn load_game_variant(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::GameVariants)
 }
 fn load_world(f: FileHandle) -> i32 {
-    ee_data::tables::ee_data_world_clear();
+    ee_data::tables::world_clear();
     let res = super::db_media::read_records(
         f,
         ee_data::tables::EeDataWorldEntry::SIZE,
         &mut |count| {
-            ee_data::tables::ee_data_world_begin(count as usize);
+            ee_data::tables::world_begin(count as usize);
             true
         },
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_world_load(i as usize, rec),
+        &mut |i, rec| ee_data::tables::world_load(i as usize, rec),
         true,
     );
-    let speed =
-        ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32)
-            .mFloatValue;
+    let speed = ee_data::tables::world_entry_or_default(
+        ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
+    )
+    .mFloatValue;
     super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
     res as i32
 }
@@ -1110,7 +1111,7 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
     );
     if counted {
         let v = percents.into_inner();
-        let dmg_scale = ee_data::tables::ee_data_world_entry(
+        let dmg_scale = ee_data::tables::world_entry_or_default(
             ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32,
         );
         let (rows, _) = v.as_chunks::<COLS>();
@@ -1439,7 +1440,7 @@ fn ee_gamecpp_startup_delete_database(
     EeDataList::UnitBehaviors.clear();
     EeDataList::StartingResources.clear();
     EeDataList::GameVariants.clear();
-    ee_data::tables::ee_data_world_clear();
+    ee_data::tables::world_clear();
     cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool(cell);

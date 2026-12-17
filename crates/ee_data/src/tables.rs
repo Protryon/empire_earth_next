@@ -450,22 +450,20 @@ pub fn player_colors(r: &DbColor) -> EeDataPlayerColors {
 }
 
 /// `EEColorTable`'s colour `which` (0 the main, 1 the second, 2 the dark shade, 3 the fourth) of player colour
-/// `index` into `out[3]`; white (`GEColor()`, the class's `sColor`) past the table or for a row not loaded.
-/// A player colour's RGB triplet (`which`: 0 main, 1 second, 2 dark, 3 fourth; white past the table).
-pub fn ee_data_player_color(index: usize, which: u32, out: &mut [f32; 3]) {
-    let mut t = tables();
-    let rgb = match t[EeDataList::Colors as usize].get_mut(index) {
+/// `index`; white (`GEColor()`, the class's `sColor`) past the table or for a row not loaded.
+pub fn player_color(index: usize, which: u32) -> [f32; 3] {
+    let t = tables();
+    match t[EeDataList::Colors as usize].get(index) {
         Some(Some(e)) => match **e {
             Entry::Color(c) => c.colors[(which as usize).min(3)],
             _ => [1.0; 3],
         },
         _ => [1.0; 3],
-    };
-    *out = rgb;
+    }
 }
 
 /// `EEColorTable::FindIndex`: the first player colour whose main colour equals (red, green, blue), else 0.
-pub fn ee_data_player_color_find(red: f32, green: f32, blue: f32) -> usize {
+pub fn find_player_color(red: f32, green: f32, blue: f32) -> usize {
     let t = tables();
     t[EeDataList::Colors as usize]
         .iter()
@@ -2357,19 +2355,19 @@ const _: () = assert!(core::mem::size_of::<DbAmbientSound>() == 152);
 static WORLD: std::sync::RwLock<Vec<EeDataWorldEntry>> = std::sync::RwLock::new(Vec::new());
 
 /// `EEWorldTable::Clear`: no rows.
-pub fn ee_data_world_clear() {
+pub fn world_clear() {
     WORLD.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// A load's start: `count` zeroed rows.
-pub fn ee_data_world_begin(count: usize) {
+pub fn world_begin(count: usize) {
     let mut w = WORLD.write().unwrap_or_else(|e| e.into_inner());
     w.clear();
     w.resize(count, EeDataWorldEntry::default());
 }
 
 /// Row `index` from its record (`EeDataWorldEntry::SIZE` bytes); past the rows it is dropped.
-pub fn ee_data_world_load(index: usize, bytes: &[u8]) {
+pub fn world_load(index: usize, bytes: &[u8]) {
     let e = EeDataWorldEntry::from_bytes(bytes);
     if let Some(slot) = WORLD.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
         *slot = e;
@@ -2377,7 +2375,7 @@ pub fn ee_data_world_load(index: usize, bytes: &[u8]) {
 }
 
 /// Row `id` (`EEWorldConstant`); zero past the table (where the C++ read past its vector).
-pub fn ee_data_world_entry(id: u32) -> EeDataWorldEntry {
+pub fn world_entry_or_default(id: u32) -> EeDataWorldEntry {
     world_entry(id).unwrap_or_default()
 }
 
@@ -2393,18 +2391,18 @@ mod world_tests {
     #[test]
     fn rows_load_in_place_and_read_zero_past_the_table() {
         // (the only test of the world table)
-        ee_data_world_begin(2);
+        world_begin(2);
         assert_eq!(world_entry(0), Some(EeDataWorldEntry::default()));
         assert_eq!(world_entry(2), None);
         let e = EeDataWorldEntry { mFloatValue: 1.5, mLongValue: -3, mLongValue2: 7, ..Default::default() };
         let bytes = e.to_bytes();
-        ee_data_world_load(1, &bytes);
-        ee_data_world_load(5, &bytes);
-        assert_eq!(ee_data_world_entry(1), e);
-        assert_eq!(ee_data_world_entry(0), EeDataWorldEntry::default());
-        assert_eq!(ee_data_world_entry(5), EeDataWorldEntry::default());
-        ee_data_world_clear();
-        assert_eq!(ee_data_world_entry(1), EeDataWorldEntry::default());
+        world_load(1, &bytes);
+        world_load(5, &bytes);
+        assert_eq!(world_entry_or_default(1), e);
+        assert_eq!(world_entry_or_default(0), EeDataWorldEntry::default());
+        assert_eq!(world_entry_or_default(5), EeDataWorldEntry::default());
+        world_clear();
+        assert_eq!(world_entry_or_default(1), EeDataWorldEntry::default());
         assert_eq!(EeDataWorldEntry::SIZE, 28);
     }
 }
@@ -2744,15 +2742,11 @@ mod list_tests {
         let mut r = DbColor::zeroed();
         (r.mColorRed, r.mColorGreen, r.mColor2Red) = (0.5, 0.25, 1.0);
         EeDataList::Colors.load(1, &r.to_bytes());
-        let mut out = [0.0f32; 3];
-        ee_data_player_color(1, 2, &mut out);
-        assert_eq!(out, [0.6, 0.0, 0.0]);
-        ee_data_player_color(0, 0, &mut out);
-        assert_eq!(out, [1.0; 3], "a row not loaded reads white");
-        ee_data_player_color(5, 0, &mut out);
-        assert_eq!(out, [1.0; 3], "past the table reads white");
-        assert_eq!(ee_data_player_color_find(0.5, 0.25, 0.0), 1);
-        assert_eq!(ee_data_player_color_find(0.5, 0.25, 0.1), 0);
+        assert_eq!(player_color(1, 2), [0.6, 0.0, 0.0]);
+        assert_eq!(player_color(0, 0), [1.0; 3], "a row not loaded reads white");
+        assert_eq!(player_color(5, 0), [1.0; 3], "past the table reads white");
+        assert_eq!(find_player_color(0.5, 0.25, 0.0), 1);
+        assert_eq!(find_player_color(0.5, 0.25, 0.1), 0);
         assert_eq!(EeDataList::Colors.record_size(), 168);
         EeDataList::Colors.clear();
     }

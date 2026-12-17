@@ -177,7 +177,7 @@ pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 /// One of the rules' values (EE_SCREENS_LE_RULE_*): gameoptions.yaml, db tables, generators, default colours, world constants.
 #[cfg(not(test))]
 pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
-    use ee_data::tables::{ee_data_world_entry, game_variant, starting_resources, EeDataList};
+    use ee_data::tables::{game_variant, starting_resources, world_entry_or_default, EeDataList};
     if matches!(which, EE_SCREENS_LE_RULE_EPOCHS | EE_SCREENS_LE_RULE_EPOCH_TITLE) {
         let owner = crate::gamecpp::records::user_interface().owner;
         return if which == EE_SCREENS_LE_RULE_EPOCHS {
@@ -215,7 +215,7 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
             }
         }
         EE_SCREENS_LE_RULE_STARTING_CITIZENS => {
-            ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32)
+            world_entry_or_default(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32)
                 .mLongValue as u32
         }
         _ => 0,

@@ -50,7 +50,7 @@ pub(crate) fn rule_long(n: &ee_data::rules::RuleNumber) -> u32 {
     if n.world_row < 0 {
         return n.long as i32 as u32;
     }
-    let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
+    let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
     match n.world_value {
         0 => e.mFloatValue as i32 as u32,
         1 => e.mFloatValue2 as i32 as u32,
