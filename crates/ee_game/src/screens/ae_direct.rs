@@ -8,21 +8,12 @@
 //! operations (`gamecpp::h`), the units through ee_sim's views.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_base::fs::FileHandle;
-use std::sync::Mutex;
-
 use crate::gamecpp::records::{read_unit_in, UnitKey};
-use crate::sim_world::WorldCell;
-use ee_sim::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaTemplateHandle};
-use ee_sim::tech::area_effect::{
-    EeAreaEffectCount, EeAreaEffectData, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
-    EeAreaEffectTemplateLinks, UnitEffectList,
-};
-use ee_sim::world::heads::AreaEffectTemplateHead;
-
 use crate::screens::area_effect_obj;
-use crate::screens::game_cpp::{AreaFfi, EeScreensShimULongOut};
-use ee_base::fs::ResultCode as _;
+use crate::screens::game_cpp::AreaFfi;
+use crate::sim_world::WorldCell;
+use ee_sim::ids::{AreaEffectHandle, AreaTemplateHandle};
+use ee_sim::tech::area_effect::{EeAreaEffectList, EeAreaEffectManagerFields, UnitEffectList};
 use ee_sim::tech::area_records::AreaRecords;
 
 // ---- the objects
@@ -32,32 +23,9 @@ fn effect_dereference(owner: Option<&WorldCell>, records: &AreaRecords, effect: 
     records.release(owner.expect("area effect release requires world owner"), effect);
 }
 
-/// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
-pub(crate) fn aes_template_new(records: &AreaRecords) -> usize {
-    let t = records.templates.insert(AreaEffectTemplateHead {
-        count: EeAreaEffectCount { mReferenceCount: 1 },
-        fields: EeAreaEffectTemplateFields::default(),
-        links: EeAreaEffectTemplateLinks::default(),
-    });
-    area_effect_obj::template_construct(&mut AreaFfi { owner: None, records }, t);
-    t
-}
-
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(records: &AreaRecords, t: usize) {
     records.release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
-}
-
-pub(crate) fn aet_set_effect(records: &AreaRecords, t: usize, effect: usize) {
-    records.templates.update(t, |template| template.links.mGraphicEffect = AreaGraphicHandle::from_raw(effect));
-}
-
-pub(crate) fn aet_set_effect18(records: &AreaRecords, t: usize, effect: usize) {
-    records.templates.update(t, |template| template.links.mGraphicEffect18 = AreaGraphicHandle::from_raw(effect));
-}
-
-pub(crate) fn aet_set_media(records: &AreaRecords, t: usize, media: usize) {
-    records.templates.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
 }
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
@@ -181,10 +149,6 @@ pub(crate) fn aem_templates_clear(records: &AreaRecords, m: usize) {
     with_manager(records, m, |manager| manager.mTemplates.clear());
 }
 
-pub(crate) fn aes_templates_push(records: &AreaRecords, m: usize, t: usize) {
-    with_manager(records, m, |manager| manager.mTemplates.push(AreaTemplateHandle::from_raw(t)));
-}
-
 // ---- the units through ee_sim's views
 
 /// `t->IsRepairable()`: alive, below its maximum hit points, built.
@@ -208,75 +172,11 @@ pub(crate) fn aeh_continent(owner: Option<&WorldCell>, x: i32, y: i32) -> i32 {
     })
 }
 
-// ---- the graphic effects and media
-
-/// `EEMedia::Get(id)` (NULL past the table).
-pub(crate) fn ae_media_get(id: i32) -> usize {
-    crate::preload_media::media_get(id as u32 as u64)
-}
-
-// ---- the template file (`EEAEManager::Load`) and the running state
-
-static DATA: Mutex<Option<EeAreaEffectData>> = Mutex::new(None);
-
-fn data<R>(f: impl FnOnce(&mut EeAreaEffectData) -> R) -> R {
-    let mut d = DATA.lock().unwrap_or_else(|e| e.into_inner());
-    f(d.get_or_insert_with(EeAreaEffectData::default))
-}
-
-pub(crate) fn aes_file_open(file: FileHandle) {
-    let _ = crate::gamecpp::db_text::file_open_read(file);
-}
-
-pub(crate) fn aes_file_close(file: FileHandle) {
-    let _ = crate::gamecpp::db_text::file_close(file);
-}
-
-pub(crate) fn aes_file_read_count(mut file: FileHandle, count: EeScreensShimULongOut) -> i32 {
-    use ee_base::fs::FsFile;
-    file.read_u32().store_in(count.0)
-}
-
-/// The record zeroed.
-pub(crate) fn aes_data_clear() {
-    data(|d| *d = EeAreaEffectData::default());
-}
-
-/// The next record's bytes from the file -> the read's result.
-pub(crate) fn aes_data_read(file: FileHandle) -> i32 {
-    let mut bytes = [0; core::mem::size_of::<EeAreaEffectData>()];
-    let (result, _) = crate::gamecpp::persistent::Pf(file).read_chars(&mut bytes);
-    data(|d| *d = EeAreaEffectData::from_db_bytes(&bytes));
-    result as i32
-}
-
-pub(crate) fn aes_data_id() -> i64 {
-    data(|d| d.mID as i64)
-}
-
-/// `Init(record)` of the template.
-pub(crate) fn aes_template_init(records: &AreaRecords, t: usize) -> bool {
-    let d = data(|d| *d);
-    area_effect_obj::template_init(&mut AreaFfi { owner: None, records }, t, &d)
-}
-
-fn debug_out(text: &str) {
-    ee_base::error::debug_out_str(text);
-}
-
-pub(crate) fn aes_template_error() {
-    let name = data(|d| {
-        let n = d.mName.iter().position(|&c| c == 0).unwrap_or(d.mName.len());
-        d.mName[..n].iter().map(|&c| c as u8).collect::<Vec<u8>>()
-    });
-    debug_out(&format!(
-        "Error reading area effect template {}...fix me in EEAEManager.cpp!\n",
-        String::from_utf8_lossy(&name)
-    ));
-}
-
 pub(crate) fn aes_debug_lost(count: u64) {
-    debug_out(&format!("EEAEManager: {} saved area effects are not the loaded ones\n", count as u32));
+    ee_base::error::debug_out_str(&format!(
+        "EEAEManager: {} saved area effects are not the loaded ones\n",
+        count as u32
+    ));
 }
 
 // ---- the capture's (TEST ONLY)
