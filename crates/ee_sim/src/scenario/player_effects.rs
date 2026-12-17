@@ -14,7 +14,7 @@ pub trait PlayerEffects {
     fn fade_screen(&mut self, visible: bool);
     fn set_sees_all(&mut self, player: i32, enabled: bool);
     fn award_civ_points(&mut self, player: i32, points: u32);
-    fn change_trigger(&mut self, trigger: u32, change: TriggerChange);
+    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]);
     fn set_time_of_day(&mut self, hour: f32);
     fn set_time_of_day_running(&mut self, enabled: bool);
     fn set_game_speed(&mut self, speed: f32);
@@ -25,13 +25,17 @@ pub(super) fn change_trigger_in(
     store: &mut super::store::ScenarioStore,
     manager: crate::ids::ScenarioManagerId,
     index: u32,
-    change: TriggerChange,
-) {
+    changes: &[TriggerChange],
+) -> bool {
     use super::lists::ScenarioElementKind::Triggers;
     let id = store.manager(manager).and_then(|m| m.lists.list(Triggers).get(index as usize)).copied();
-    if let Some(trigger) = id.and_then(|id| store.element_mut(id)).and_then(|e| e.as_trigger_mut()) {
+    let Some(trigger) = id.and_then(|id| store.element_mut(id)).and_then(|e| e.as_trigger_mut()) else {
+        return false;
+    };
+    for &change in changes {
         apply_trigger(&mut trigger.mFields, change);
     }
+    true
 }
 
 fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
@@ -190,10 +194,10 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds);
     }
 
-    fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
+    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]) {
         self.scene.edit(|edit| {
             let Some((store, manager)) = edit.current() else { return };
-            change_trigger_in(store, manager, trigger, change);
+            change_trigger_in(store, manager, trigger, changes);
         });
     }
 
@@ -256,13 +260,15 @@ impl<T: super::host::Host> PlayerEffects for T {
     fn award_civ_points(&mut self, player: i32, points: u32) {
         self.record(Trace::CivPoints, &[i64::from(player), i64::from(points)]);
     }
-    fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
-        let (field, value) = match change {
-            TriggerChange::ResetTimer => (0, 0),
-            TriggerChange::SetOn(v) => (1, i64::from(v)),
-            TriggerChange::SetFired(v) => (2, i64::from(v)),
-        };
-        self.record(Trace::TriggerSet, &[i64::from(trigger), field, value]);
+    fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange]) {
+        for &change in changes {
+            let (field, value) = match change {
+                TriggerChange::ResetTimer => (0, 0),
+                TriggerChange::SetOn(v) => (1, i64::from(v)),
+                TriggerChange::SetFired(v) => (2, i64::from(v)),
+            };
+            self.record(Trace::TriggerSet, &[i64::from(trigger), field, value]);
+        }
     }
     fn set_time_of_day(&mut self, hour: f32) {
         self.record(Trace::SetTimeOfDay, &[i64::from(hour.to_bits())]);
@@ -371,10 +377,10 @@ mod tests {
         store.remove_element(old);
         let live = store.new_element(Triggers);
         store.manager_mut(second).unwrap().lists.list_mut(Triggers).push(live);
-        change_trigger_in(&mut store, first, 0, TriggerChange::SetFired(true));
-        change_trigger_in(&mut store, second, 1, TriggerChange::SetFired(true));
+        change_trigger_in(&mut store, first, 0, &[TriggerChange::SetFired(true)]);
+        change_trigger_in(&mut store, second, 1, &[TriggerChange::SetFired(true)]);
         assert!(!store.element(live).unwrap().as_trigger().unwrap().mFields.mHasFired);
-        change_trigger_in(&mut store, second, 0, TriggerChange::SetFired(true));
+        change_trigger_in(&mut store, second, 0, &[TriggerChange::SetFired(true)]);
         assert!(store.element(live).unwrap().as_trigger().unwrap().mFields.mHasFired);
     }
 

@@ -748,6 +748,19 @@ impl<'w> EeScenarioRoundHost<'w> {
                 Work::Trigger(selected) if record.is_none() && !world.has_outputs() => {
                     schedule.start_trigger(selected, self.scene);
                 }
+                // Trigger edits have no external calls. A preceding record or
+                // output must be published before choosing the current manager.
+                Work::Timed(
+                    super::manager_compose::ScheduledEffect {
+                        action: super::effect::Action::Trigger { index, changes },
+                        ..
+                    },
+                    _,
+                ) if record.is_none() && !world.has_outputs() && !self.scene.capturing() => {
+                    if let Some(manager) = super::entry::current_manager_in(world) {
+                        super::player_effects::change_trigger_in(world.scenario_mut(), manager, index, changes);
+                    }
+                }
                 _ => return (work, record),
             }
         }
@@ -974,6 +987,49 @@ mod tests {
         for trigger in [first, second] {
             assert!(world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields.mHasFired);
         }
+    }
+
+    #[test]
+    fn uncaptured_timer_rearms_the_published_trigger_before_selecting_another_effect() {
+        use crate::scenario::world_views::ScenarioContext;
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        use ScenarioElementKind::{Effects, Triggers};
+
+        let mut header = FakeWorld::default();
+        let mut world = crate::World::new();
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let trigger = store.new_element(Triggers);
+        let f = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
+        f.mIsOn = false;
+        f.mConditionStartTime = 500;
+        let reset = store.new_element(Effects);
+        let effect = &mut store.element_mut(reset).unwrap().as_effect_mut().unwrap().mFields;
+        effect.mType = 3;
+        effect.mTriggerState = 0;
+        effect.mTrigger = 0;
+        let next = store.new_element(Effects);
+        store.element_mut(next).unwrap().as_effect_mut().unwrap().mFields.mType = 1;
+        let m = store.manager_mut(manager).unwrap();
+        m.lists.list_mut(Triggers).push(trigger);
+        m.lists.list_mut(Effects).extend([reset, next]);
+        m.timed.add(0, 500, false);
+        m.timed.add(1, 500, false);
+        m.fields.mTime = 500.;
+        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        let mut schedule = Schedule::new(1., 0.1);
+        schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
+        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        let view = WorldView::fixture(&header);
+        GameSession::publish(&mut world, view.fixture_records());
+        let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(view));
+        let (work, record) = host.resume(&mut world, &mut schedule);
+        assert!(record.is_none());
+        let Work::Timed(selected, false) = work else { panic!("expected second effect") };
+        assert_eq!(selected.id, next);
+        let f = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields;
+        assert!(f.mIsOn);
+        assert_eq!(f.mConditionStartTime, 0);
     }
 
     #[test]
