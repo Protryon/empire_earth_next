@@ -289,9 +289,20 @@ pub(in crate::scenario) fn apply_timed(
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
         match e.mType {
             #[cfg(not(test))]
-            kind if matches!(kind, 1 | 6) || (kind == 2 && e.mPlayerAction == 3 && e.mDiplomacy <= 2) => {
+            kind if matches!(kind, 1 | 6)
+                || (kind == 2 && (e.mPlayerAction == 5 || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
+                || (kind == 5 && e.mGameAction == 6) =>
+            {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
+                } else if e.mType == 5 {
+                    if !world.shared.environment.has_manager() {
+                        return Err(EffectError::Unsupported { kind, action: e.mGameAction });
+                    }
+                } else if e.mType == 2 && e.mPlayerAction == 5 {
+                    if !crate::scenario::technology_effects::installed_technology(world, &e) {
+                        return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
+                    }
                 } else if e.mType == 2 {
                     // Team reconciliation also recomputes share bonuses. Both
                     // scenario conditions and stance edits need the same rules.
@@ -308,7 +319,8 @@ pub(in crate::scenario) fn apply_timed(
                     let available = match e.mAIAction {
                         4 => e.mAIToggle <= 7,
                         5 => crate::scenario::aivar::supported_variable(&e, options.as_ref()),
-                        6 => true,
+                        // Classic AI scripts and MaintainObject are inert in the live executor.
+                        0..=3 | 6 => true,
                         _ => false,
                     };
                     if !available {
@@ -316,7 +328,7 @@ pub(in crate::scenario) fn apply_timed(
                     }
                 }
                 let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
-                if e.mType == 2 && world.population_rules.is_none() {
+                if e.mType == 2 && e.mPlayerAction == 3 && world.population_rules.is_none() {
                     world.population_rules = inputs.population;
                 }
                 return Ok(Work::Gameplay(Box::new(effect), world.shared.clone()));

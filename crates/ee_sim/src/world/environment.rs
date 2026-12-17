@@ -89,6 +89,12 @@ impl Environment {
         storms.enabled = enabled;
     }
 
+    /// Scenario weather can re-enable an installed but disabled manager.
+    #[cfg(not(test))]
+    pub(crate) fn has_manager(&self) -> bool {
+        self.storms.read().unwrap().current != 0
+    }
+
     pub fn enabled_manager(&self) -> Option<usize> {
         let storms = self.storms.read().unwrap();
         (storms.current != 0 && storms.enabled).then_some(storms.current)
