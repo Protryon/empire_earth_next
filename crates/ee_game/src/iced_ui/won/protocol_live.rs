@@ -69,7 +69,7 @@ pub(in super::super) fn poll() {
     });
     for launch in launches {
         LAUNCHED.fetch_add(1, Ordering::AcqRel);
-        super::internet_launch::begin(launch, staging.as_ref(), me.as_ref(), file.as_ref());
+        super::lobby_launch::begin(launch, staging.as_ref(), me.as_ref(), file.as_ref());
     }
 }
 

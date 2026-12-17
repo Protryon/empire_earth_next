@@ -3,9 +3,8 @@
 //! frame), so the GE states' mapping onto D3D render and texture-stage states and their redundant-state caches went
 //! with its last draw (the effects' screen line, R4).
 
-use core::ffi::c_void;
-
 use crate::dx7::api::{GxDevice, GxDisplay};
+use crate::ge::cppobj::ScreenShell;
 
 /// `GXVIEWPORT`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -20,27 +19,14 @@ pub struct Viewport {
 }
 
 /// `DX7RScreenState`: what the activation, the clears, the target and the presentation still read.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct ScreenState {
     pub viewport: Viewport,
     /// The display's Direct3D interface and the device made on it (once the screen is activated).
     pub direct3d: Option<GxDisplay>,
     pub device: Option<GxDevice>,
-    /// The `GEScreen*` the record is for.
-    pub screen: *mut c_void,
+    /// The `GEScreen` the record is for (none in the tests' records).
+    pub screen: Option<ScreenShell>,
     pub can_modulate_texture_alpha: bool,
     pub dirty_rectangle_support: bool,
-}
-
-impl Default for ScreenState {
-    fn default() -> Self {
-        Self {
-            viewport: Viewport::default(),
-            direct3d: None,
-            device: None,
-            screen: core::ptr::null_mut(),
-            can_modulate_texture_alpha: false,
-            dirty_rectangle_support: false,
-        }
-    }
 }

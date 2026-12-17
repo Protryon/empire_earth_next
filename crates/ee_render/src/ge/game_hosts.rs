@@ -35,32 +35,6 @@ unsafe fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: 
     b.cast()
 }
 
-#[cfg(not(test))]
-unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_void, a: isize, _: isize) -> isize {
-    use crate::dx7::surfobj::EeDx7ObjOp;
-    match op {
-        EeDx7ObjOp::ProbeWindow => crate::dx7::scrobj::ee_dx7sc_create_window(
-            ee_base::plat_core::sim::SIM_MODE.get() != 0,
-            0.0,
-            0.0,
-            16,
-            16,
-            "",
-            2,
-            a as *mut *mut c_void,
-            probe_new_window,
-            dx7_window_error,
-        ) as isize,
-        EeDx7ObjOp::WindowDelete => {
-            if !obj.is_null() {
-                drop(Box::from_raw(*Box::from_raw(obj as *mut *mut crate::ge::smallobj::GameWindow)));
-            }
-            0
-        }
-        _ => 0,
-    }
-}
-
 /// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust
 /// `GEWindow` allocation).
 ///
@@ -111,6 +85,5 @@ pub unsafe fn new_dx7_rasterizer(
     base: *mut crate::ge::rastobj::EeGeRasterizer,
     tnl: bool,
 ) -> *mut crate::dx7::rastobj::EeDx7Rasterizer {
-    crate::dx7::surfobj::set_game_obj_host(dx7_game_obj_host);
     crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, base, tnl)
 }

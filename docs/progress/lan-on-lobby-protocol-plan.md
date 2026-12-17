@@ -73,6 +73,8 @@ set of tests. The staging rules are already in memory and free of the database (
 - **L4** (2026-12-17, done): `LobbyService::lan` (host a pocket lobby, join one by LAN name, `Connection::InLan`)
   and the game's LAN page on it behind `lan.protocol: lobby` (default `won`); the launch is handed to
   `iced_ui::lan_launch::DirectLauncher`, which L5 implements (details and "For L5" under L4 below).
+- **L5** (2026-12-17, done): LAN and Direct Connect games launch on the lobby protocol, `lan.protocol` defaults to
+  `lobby`, and `lan_game.py` drives the new LAN page (details and "For L6" under L5 below).
 
 ## Phases
 
@@ -145,6 +147,65 @@ set of tests. The staging rules are already in memory and free of the database (
   `/v1/files`.
   - `tools/harness/lan_game.py` moves to the new screen keys and fixture lines.
   - The LAN and Internet gates both pass.
+  - Status (2026-12-17): done; `lan.protocol` defaults to `lobby` (`won` still selects the WON LAN lobby).
+    - The launch: `iced_ui/won/internet_launch.rs` became `lobby_launch.rs`, the one launch of both routes: an
+      Internet launch opens the relay first (unchanged); a direct one (`begin_direct`, the installed
+      `DirectLauncher`, `lan_launch::install` when the LAN service starts) keeps `tokio_host`'s LAN sockets: the
+      host's server (`won_glue::internet::session::host_game`, options and players filled before its threads
+      start; `relay_host::admit_peers` is a no-op without a relay) listens on 33334/33335 plus the slot offset, a
+      client connects one second after the launch to the host's address as it reached the pocket lobby
+      (`session::join_game(plan, address)`; "relay-host" over the relay). The same connect wait (90 s), the same
+      `launch_external`, the same return: `returned` leaves the game on the lobby it came from (the LAN page's
+      `lan_protocol_live::leave_game`: a joiner's session ends, a host's leaving dissolves the game and shuts its
+      pocket lobby down). `iced_ui::lobby_connect_status`/`lobby_game_returned` replace the `internet_*` names.
+    - Saved games: the host's Game Type -> Saved Game opens the saved-game list (`won_dialogs`' file dialog over
+      `Data\Saved Games\*.ees`, `LanDialog::SavedGames`); Load uploads the file (`LanSession::share_saved_game` ->
+      `LobbyAction::ShareFile`, mode `saved_game`); every other player's service fetches it before the launch (the
+      pocket lobby refuses the launch until all hold it); `DirectLaunch.file` carries it, `lobby_launch` writes it to
+      `Data\Saved Games\` (not when the bytes are already there) and the plan's load type is 2 with the file as the
+      map type. A cancel keeps the room's game type. Not carried, as on the Internet: a saved game's seats (WON's
+      `EELobbyLoadSavedGame` reserved slots). Tested on loopback (`lan_backend_tests`), not in the harness (the
+      stage has no multiplayer saved game).
+    - A Direct Connect row cannot know whether its game has a password: a join without one that the game refuses
+      for its password now asks for it (`LanSession::password_needed`, `LanDialog::Password`, the WON password
+      prompt's keys) and joins again; a wrong password is still the refusal's message.
+    - The L4 notes: the WON lobby's own LAN discovery is off in lobby mode (`lanview::set_lan_discovery(false)`:
+      `start_discovery` stops at once); leaving the LAN page for another lobby page while in a LAN game (not
+      launching or playing) signs out of it (`lan_protocol_live::watch_page`: a host's leave dissolves); a bad typed
+      address says `WONStatus.InvalidAddress` and the address.
+    - Fixture: `lannet protocol lobby page <0/1> ingame hosting found direct staging ready chat file dialog launched`
+      (tools/harness/README.md, "The LAN game gate"). `lan_game.py` runs on it by default (`--direct-join`: the joiner
+      adds 127.0.0.1 on the Direct Connect tab; `--password-join`, `--chat-smoke`: a staging line each way,
+      `--return-via-summary`); `--won` keeps the WON flow for `iced_compare.py --exercise won` (which now passes it),
+      and `--lobby-only`, `--launch-holds`, `--browser-filters` require it. The main menu's MultiPlayer click (and
+      every `fixture_game.click_widget`) now waits for two identical widget listings before the indexed `iclick`
+      (a listing taken while the menu still laid out its widgets sent the click to Single Player), and
+      `open_lobby` fails at once when another form opens.
+    - Gates (Linux, xvfb): `lan_game.py` PASS (build/lan_game/20261217-040158-s0, -044719-s0), `--return-via-summary
+      --chat-smoke` PASS (-041358-s0), `--return-via-summary` PASS (-044858-s0),
+      `--direct-join --password-join` PASS (-043220-s0); `internet_game.py --with-game` PASS
+      (build/internet_game/20261217-045214-s0). Flaky: two runs (-043443-s0 default, -043956-s0 --return-via-summary) failed with both
+      ends' connect wait timing out (the client never answered over the LAN sockets), then passed again on the
+      next two runs; the found address was 10.197.13.119 in the passing runs (the failing ones did not log it:
+      the launch now says the address and why the connect wait ended). One run (-041037-s0) hit the MultiPlayer
+      click race fixed above.
+  - For L6: what is now unreachable with the default `lan.protocol: lobby` (reachable only with `won`, the
+    `--won` harness and `iced_compare --exercise won`):
+    - `ee_won_lobby`: the WON LAN lobby's channel and room (`lan.rs`, `lanobj.rs`, `lanlogic.rs`, `lanown.rs`,
+      `staging.rs`, `stagingobj.rs`, `eegame.rs`/`eegamefn.rs`' host and join, `eexfer.rs` (8889 files),
+      `lanview_files.rs`, `lanview_connect.rs`, the LAN parts of `lanview_create.rs`), `eeglue`'s
+      `host_game`/`join_game`/`fill_game_options`/`load_saved_game`/`setup_saved_game`/`start_hosted_game` paths
+      from a WON room, the WON connect dialog (`hold_connect_status`, `post_connect_status`'s channel), the fixture's
+      `wonhold`/`wongametype` and the `lobby`/`wonchat`/`wondirect` lines' staging fields; `ee_won_net`'s LAN
+      sockets, PingLogic and peer auth.
+    - What the game still takes from them: `lanview` (the LAN page's tabs, Options with the LAN name, port and
+      adapter dialogs, Help, `is_open`/`on_lan_screen`/`active_tab`/`player_name`/`lobby_options`/`help_state`,
+      `GameKey`, `GameOptions`/`GameOption`, `StagingBrowser`, `WhisperTarget`, `CreateGame`), `lobbyrun`
+      (`driving`, `dispatch`, `exit_with_status` via `eeglue::launch_external`: every lobby launch ends the WON run),
+      `eeglue::EeWonEeGlueOp` (the ops `won_glue::internet::session` runs: `ServerNew`, `JoinConnect`, `HostRequest`,
+      ...) and `gluesplit`, `lobbystrings` (every lobby text, `WONStatus.InvalidAddress`), `gameprv` (the screen
+      type, the return from a game), `ee_won_net::ipaddr::local_addresses`, `ee_won_core::guistring`. The LAN page's
+      service is polled only while the page shows (as the Internet's): a host's room is stale during its game.
 - **L6. Delete WON**:
   - First move out what the rest of the game still takes from `ee_won_lobby`:
     - the lobby strings and resources (`lobbystrings`, `resource`, `eeresource`, `eesound`);

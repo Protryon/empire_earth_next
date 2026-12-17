@@ -209,7 +209,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
 }
 
 impl super::step::UnitStep<'_> {
-    fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
+    pub(crate) fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
         if (Query::Disabled.get(self.world, self.handle) != 0) == away {
             return None;
         }
@@ -244,7 +244,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     finish_disabled(h, (unit, airport), away, reason as i32);
 }
 
-fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
+pub(crate) fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
     if airport != 0 && h.is_air_base(unit) {
         if h.read_record(unit, Query::Disabled) != 0 {
             h.atc_remove_airport(unit, airport);

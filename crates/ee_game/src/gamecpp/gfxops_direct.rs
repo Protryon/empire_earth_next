@@ -227,7 +227,7 @@ mod imp {
     ) -> (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>) {
         rasterizer
             .with_display(|screen| {
-                let name = rast::ustring_bytes(screen.name);
+                let name = screen.name.as_bytes().to_vec();
                 let modes = (0..screen.mode_count()).map(|k| (k, screen.video_mode(k).into())).collect();
                 (name, screen.device32, modes)
             })

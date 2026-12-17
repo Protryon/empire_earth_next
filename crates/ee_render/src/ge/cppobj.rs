@@ -13,8 +13,6 @@
 //! No reference made here is held across a call into C++.
 
 use std::cell::Cell;
-#[cfg(not(test))]
-use std::ffi::c_char;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -188,6 +186,11 @@ impl SurfaceShell {
         Shared::from_handle(handle).map(Self)
     }
 
+    /// The surface's address (`GESurface*`).
+    pub fn handle(self) -> usize {
+        self.0.handle()
+    }
+
     /// The reference-counted header.
     pub fn shared(self) -> Shared {
         self.0
@@ -217,6 +220,12 @@ impl SurfaceShell {
     /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size (no logical size set: the pixel size shifted).
     pub fn logical_size(self, height: bool) -> u32 {
         self.surface().logical_size(0, self.logical_shift(), height)
+    }
+
+    /// `mLogicalWidth`, `mLogicalHeight`, `mLogicalShift`: the logical members alone (the Rust surface is not read).
+    /// Nothing sets a logical width or height: both are 0.
+    pub fn logical_members(self) -> (u32, u32, u32) {
+        (0, 0, self.logical_shift())
     }
 
     /// `GetAllocatedSize()`.
@@ -315,6 +324,11 @@ impl ScreenShell {
     /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
+    }
+
+    /// The screen's address (`GEScreen*`).
+    pub fn handle(self) -> usize {
+        self.0.as_ptr().expose_provenance()
     }
 
     /// The screen, borrowed for the caller's statement.
@@ -540,67 +554,50 @@ pub mod made {
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.
-    ///
-    /// # Safety
-    /// `gx_surface`, `desc`, and `parent` are live.
     #[cfg(not(test))]
-    pub unsafe fn surface_make(
-        host: crate::dx7::surfobj::EeDx7ObjHostFn,
+    pub fn surface_make(
         gx_surface: *mut c_void,
-        desc: *const crate::dx7::api::SurfaceDescription,
+        desc: &crate::dx7::api::SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut c_void {
         let b = CppCounted::new(CountedKind::Surface).into_handle();
         let owner = std::ptr::with_exposed_provenance_mut(b);
-        CppCounted::adopt(b, crate::dx7::surfobj::ee_dx7sf_new(host, owner, gx_surface, desc, parent).cast());
+        let surface = crate::dx7::surfobj::ee_dx7sf_new(owner, gx_surface, desc, parent);
+        // SAFETY: `b` was just made by `into_handle` and its Rust object is not yet set
+        unsafe { CppCounted::adopt(b, surface.cast()) };
         owner
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
-    ///
-    /// # Safety
-    /// `name` is a C string.
     #[cfg(not(test))]
-    pub unsafe fn screen_make(
-        host: crate::dx7::surfobj::EeDx7ObjHostFn,
+    pub fn screen_make(
         dd: crate::dx7::api::GxDisplay,
-        name: *const c_char,
+        name: &str,
         attached: bool,
         shares_primary: bool,
-    ) -> *mut c_void {
+    ) -> ScreenShell {
+        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::scrobj::EeDx7Screen;
+        use crate::dx7::surfobj::GameObjects;
         let s = Box::into_raw(Box::new(GameScreen {
             texture_manager: core::ptr::null_mut(),
             rasterizer_index: 0,
             dx7: None,
         }));
-        let u = CppUString::from_bytes(std::ffi::CStr::from_ptr(name).to_bytes());
-        use crate::dx7::gx::{RawGx, RawHost};
-        use crate::dx7::scrobj::EeDx7Screen;
-        let dx7 = EeDx7Screen::create(
-            host,
-            s.cast(),
-            core::ptr::null_mut(),
-            dd,
-            std::ptr::from_ref(&u).cast_mut().cast(),
-            attached,
-            shares_primary,
-        );
-        let dx7 = (*s).dx7.insert(Box::new(dx7));
-        EeDx7Screen::start(dx7.as_mut(), &mut RawGx, &mut RawHost);
-        drop(u);
-        s.cast()
+        let dx7 = EeDx7Screen::create(&GameObjects, s.cast(), dd, name, attached, shares_primary);
+        // SAFETY: the screen was just made; its record is borrowed for the constructor only
+        let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
+        dx7.start(&mut RawGx, &mut RawHost);
+        ScreenShell(NonNull::new(s).expect("a box"))
     }
 
     /// `delete (GEScreen*)p`.
     ///
     /// # Safety
-    /// `p` is NULL or from [`screen_make`], not used again.
+    /// `screen` is from [`screen_make`], not used again.
     #[cfg(not(test))]
-    pub unsafe fn screen_free(p: *mut c_void) {
-        if p.is_null() {
-            return;
-        }
-        let mut b = Box::from_raw(p.cast::<GameScreen>());
+    pub unsafe fn screen_free(screen: ScreenShell) {
+        let mut b = Box::from_raw(screen.0.as_ptr());
         if let Some(screen) = b.dx7.take() {
             screen.destroy(&mut crate::dx7::gx::RawGx);
         }
