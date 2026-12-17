@@ -10,11 +10,7 @@ use ee_base::math::types::Ge3DPoint;
 
 #[cfg(not(test))]
 use {
-    crate::units::{
-        cu_body, rec,
-        step::{StepUnit, UnitStep},
-        uck_dispatch,
-    },
+    crate::units::{cu_body, rec, step::UnitStep, uck_dispatch},
     crate::world::game_hooks::GameWorld,
 };
 
@@ -81,15 +77,6 @@ pub(super) fn create(step: &mut DisasterStep<'_>) -> bool {
     set_built(step.owner, unit);
     bind_target(step, Some(unit));
     true
-}
-
-#[cfg(not(test))]
-pub(super) fn prepare(step: &DisasterStep<'_>) -> Option<Ge3DPoint> {
-    UnitStep::for_owner(step.owner, StepUnit::ComplexOf(step.links.mTargetUnit as u64), |target| {
-        let storm = target.world.units_mut().get_mut(target.key?)?;
-        storm.complex.mIsDeletable = false;
-        Some(crate::units::pm::position(&storm.physical_model.location))
-    })
 }
 
 pub(super) fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {
