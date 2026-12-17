@@ -33,7 +33,7 @@ impl UnitArchive {
         }
         if world.units().entries().any(|(_, entry)| {
             if self.roster_only && Self::detached(world, entry) {
-                return self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.mUnitID));
+                return entry.pooled || self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.mUnitID));
             }
             let r = &entry.unit.rts;
             self.player.is_none_or(|slot| r.mPlayer == Some(slot) || SavedUnitId::new(r.mUnitID).player() == Some(slot))
@@ -153,6 +153,7 @@ impl UnitArchive {
                 self.cargo.restore(world, &ids, None);
                 self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
+                self.pool.restore(world.units_mut());
             }
         }
         for (key, weight) in flight_controls {

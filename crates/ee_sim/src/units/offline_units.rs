@@ -10,6 +10,7 @@
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
 //! the full match turn. Attached effects remain unsupported.
+//! Full archives retain pooled slot ownership and the free lists used by later creations.
 //! Aircraft without airport links require the matching controller slots on
 //! their destination seat. Their weight is charged once during installation.
 #[path = "offline_units/flight.rs"]
@@ -70,7 +71,7 @@ use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle, UnitId},
     units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     world::{
-        unit::{UnitLife, UnitsById},
+        unit::{pool_checkpoint::PoolCheckpoint, UnitLife, UnitsById},
         WorldView,
     },
     World,
@@ -100,6 +101,8 @@ const CARGO: u32 = u32::from_le_bytes(*b"EEU8");
 const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
 // EEUA extends the selection section with running and pending orders.
 const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
+// EEUB carries the complex-unit allocation mode and contact-location pool.
+const POOL: u32 = u32::from_le_bytes(*b"EEUB");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;
@@ -148,6 +151,7 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    pool: PoolCheckpoint,
     activity: Activity,
     queued: QueuedGoals,
     cargo: Cargo,
@@ -272,7 +276,7 @@ impl UnitArchive {
                 .checked_add(projectiles.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
-                || entry.pooled
+                || (entry.pooled && player.is_some())
                 || entry.holders < holders
                 || u.reference_count != entry.holders
                 || r.mIsQueuedForDelete
@@ -379,7 +383,8 @@ impl UnitArchive {
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
         queued.check_counts(world, ids, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
+        let archive = Self { pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         if roster_only {
             archive.check_counts(world)?;
         }
@@ -389,6 +394,7 @@ impl UnitArchive {
     }
 
     fn validate(&self) -> Result<(), &'static str> {
+        self.pool.validate(|id| self.rows.get(&id).is_some_and(|row| row.idle.is_some()))?;
         self.activity.validate(self)?;
         self.queued.validate(self)?;
         self.cargo.validate(self)?;
@@ -512,6 +518,7 @@ impl UnitArchive {
             self.cargo.restore(world, &ids, Some(&current.cargo));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
+            self.pool.restore(world.units_mut());
         }
         self.publish_units(world);
         if self.activity != current.activity {
@@ -634,6 +641,10 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        let with_pool = self.pool != PoolCheckpoint::default();
+        if with_pool {
+            file.write_u32(POOL).map_err(|_| "cannot write pool header")?;
+        }
         if !self.selections.is_empty() {
             file.write_u32(if self.selections.has_orders() { GROUPS } else { SELECTIONS })
                 .map_err(|_| "cannot write selection header")?;
@@ -699,12 +710,17 @@ impl UnitArchive {
         if !self.selections.is_empty() {
             self.selections.write(&mut file).map_err(|_| "cannot write selections")?;
         }
+        if with_pool {
+            self.pool.write(&mut file).map_err(|_| "cannot write unit pool")?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_pool = first == POOL;
+        let first = if has_pool { file.read_u32().map_err(|_| "missing pool payload")? } else { first };
         let has_orders = first == GROUPS;
         let has_selections = first == SELECTIONS || has_orders;
         let first = if has_selections { file.read_u32().map_err(|_| "missing selection payload")? } else { first };
@@ -774,10 +790,18 @@ impl UnitArchive {
         } else {
             Selections::default()
         };
+        let pool = if has_pool {
+            if player.is_some() {
+                return Err("partial unit pool");
+            }
+            PoolCheckpoint::read(&mut file, rows.len()).map_err(|_| "invalid unit pool")?
+        } else {
+            PoolCheckpoint::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self { pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         archive.validate()?;
         Ok(archive)
     }

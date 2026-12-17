@@ -2062,10 +2062,11 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         (680, kUnitCategoryAirplane, Some(1)),
         (758, kUnitCategoryPlanetSpaceship, Some(3)),
     ] {
+        // Exercise both allocation modes. Installation must carry the
+        // source setting into a world configured for the opposite one.
+        let heap = id == 6;
         let session = Session::new();
-        // Portable worlds use the heap. Pooled worlds need an additional
-        // record of freed contact locations to reproduce the next spawn.
-        session.owner.update(|w| w.units_mut().configure_diagnostics(true, false));
+        session.owner.update(|w| w.units_mut().configure_diagnostics(heap, false));
         let s = create_unit_in(session, id, category);
         let class_id = ClassId::new(id);
         let (bytes, class, stats, expected, pose) = s.owner.update(|w| {
@@ -2091,7 +2092,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         });
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut dest = World::new();
-        dest.units_mut().configure_diagnostics(true, false);
+        dest.units_mut().configure_diagnostics(!heap, false);
         let mut seat = Seat::human(slot);
         seat.next_unit = 7;
         Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
@@ -2120,6 +2121,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         archive.install(&mut dest).unwrap();
         archive.restore(&mut dest).unwrap();
         let unit = player_unit_in(&dest, dest.player_handle(slot), saved).unwrap();
+        assert_eq!(dest.units().pooled_handles().contains(&unit.as_handle()), !heap);
         assert_eq!(unit.complex, expected);
         assert_eq!(unit.physical_model.location, pose);
         assert!(dest.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
@@ -2131,5 +2133,11 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
             dest.atcs_mut().get_mut(key).unwrap().used_cargo = 3;
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        let unit = player_unit_in(&dest, dest.player_handle(slot), saved).unwrap().as_handle();
+        let units = dest.units_mut();
+        units.get_by_handle_mut(unit).unwrap().complex.mInitialContactLocation.x = 45.;
+        units.remove_by_handle(unit).unwrap();
+        let (next, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(next).unwrap().complex.mInitialContactLocation.x, if heap { 0. } else { 45. });
     }
 }
