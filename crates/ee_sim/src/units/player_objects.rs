@@ -305,8 +305,9 @@ mod tests {
         name.assign_bytes(b"ignored");
         assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 0);
-        let mut name = CivilizationFile::allocated();
+        name.ensure_allocated();
         name.assign_bytes(b"a\xff\0ignored");
+        name.ensure_allocated();
         assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 3);
         assert_eq!(file.text, b"a\xff\0");
