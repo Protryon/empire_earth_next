@@ -28,9 +28,7 @@ pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> u64 {
 }
 
 fn view_area_at(world: &crate::World, kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
-    RegisteredManager::in_world(world)
-        .record()
-        .map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
+    search_terrain(world).map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 #[cfg(test)]
@@ -90,9 +88,19 @@ impl RegisteredManager {
     }
 }
 
+/// The standalone tables are owned by this session. Never promote the
+/// borrow to the legacy registration's program lifetime.
+pub(crate) fn search_terrain(world: &crate::World) -> Option<&EeAStarCmRecord> {
+    world
+        .path_manager
+        .as_ref()
+        .and_then(|manager| manager.terrain.as_deref())
+        .or_else(|| RegisteredManager::in_world(world).record())
+}
+
 /// The physics checksum is zero before this world has a continent manager.
 pub fn continent_checksum(world: &crate::World) -> u32 {
-    RegisteredManager::in_world(world).record().map_or(0, |record| record.checksum as u32)
+    search_terrain(world).map_or(0, |record| record.checksum as u32)
 }
 
 /// The dimensions, active terrain limits and draw stream used by map searches.
@@ -104,9 +112,8 @@ pub(crate) struct SearchMap {
 }
 
 pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
-    let manager = RegisteredManager::in_world(world);
     SearchMap {
-        dimensions: manager.record().map(|r| (r.width as u32, r.height as u32)),
+        dimensions: search_terrain(world).map(|r| (r.width, r.height)),
         limits: world.map().map(|map| [map.rts.mL195614, map.rts.mL195610]).unwrap_or_default(),
         random: world.shared.random.clone(),
     }
@@ -293,6 +300,14 @@ pub(crate) fn published_map(world: &crate::World) -> Option<&Map> {
     world.map_by_handle(handle)
 }
 
+/// An empty published slot must not expose a staged editor map.
+pub(crate) fn storm_map(world: &crate::World) -> Option<&Map> {
+    if WorldView::from_world(world).is_none() && world.shared.clock.standalone_speed().is_some() {
+        return Some(world.map().expect("standalone storm movement requires an installed map"));
+    }
+    published_map(world)
+}
+
 struct TileFacts {
     terrain: i32,
     ai: i32,
@@ -319,6 +334,9 @@ impl EeAStarWorldView {
     fn map_in<'w>(&self, world: &'w crate::World) -> Option<&'w Map> {
         if self.map == 0 {
             return None;
+        }
+        if WorldView::from_world(world).is_none() && world.path_manager.as_ref().is_some_and(|m| m.terrain.is_some()) {
+            return world.map_by_handle(self.map);
         }
         published_map(world)
     }

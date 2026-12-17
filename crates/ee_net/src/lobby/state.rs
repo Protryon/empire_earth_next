@@ -88,6 +88,25 @@ pub enum ChatEntry {
     Announcement(String),
 }
 
+/// The fetch of the current game's file: its hash, the bytes received and the size (once the server says it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub file: Sha256,
+    pub received: u64,
+    pub total: Option<u64>,
+}
+
+impl Download {
+    /// How much has arrived, 0 to 100 (0 while the size is unknown).
+    pub fn percent(&self) -> u8 {
+        match self.total {
+            Some(0) => 100,
+            Some(total) => (self.received.min(total) * 100 / total) as u8,
+            None => 0,
+        }
+    }
+}
+
 /// Everything the lobby screens show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LobbyState {
@@ -111,6 +130,8 @@ pub struct LobbyState {
     pub launch: Option<Launch>,
     /// The scenarios and saved games this session holds (shared as the host, or fetched), by their hash.
     pub files: BTreeMap<Sha256, FileData>,
+    /// The current game's file being fetched ([`Self::file_needed`]), until it is held.
+    pub download: Option<Download>,
     /// The game last left: a staging for it that arrives late (an event or a list loaded before the leave) is
     /// dropped, until the player hosts or joins it again.
     left: Option<Id>,
@@ -132,6 +153,7 @@ impl LobbyState {
             staging: None,
             launch: None,
             files: BTreeMap::new(),
+            download: None,
             left: None,
             revision: 0,
         }
@@ -180,6 +202,7 @@ impl LobbyState {
         self.staging = None;
         self.launch = None;
         self.files.clear();
+        self.download = None;
         self.touch();
     }
 

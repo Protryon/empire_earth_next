@@ -1,4 +1,4 @@
-//! Save and restore area effects by owner unit and index in the owner's list.
+//! Save area effects by owner ID and index, and stage decoded records for the simulation.
 //! Database templates are installed at startup, before the running state is loaded.
 
 use ee_sim::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
@@ -21,28 +21,6 @@ fn reference<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectSaved
         }
     }
     r
-}
-
-/// The complex unit of the unit with the id (0 without one).
-fn complex_unit<C: AreaCpp + ?Sized>(c: &mut C, id: u64) -> usize {
-    let unit = c.aes_world_unit(id);
-    if unit != 0 {
-        c.aes_unit_complex(unit)
-    } else {
-        0
-    }
-}
-
-/// The effect a saved reference names (0 when its owner or index is gone).
-fn effect_of<C: AreaCpp + ?Sized>(c: &mut C, r: EeAreaEffectSavedRef) -> usize {
-    if r.mIndex < 0 {
-        return 0;
-    }
-    let owner = complex_unit(c, r.mOwner as u64);
-    if owner == 0 || r.mIndex as usize >= c.aes_own_count(owner) {
-        return 0;
-    }
-    c.aes_own_at(owner, r.mIndex as usize)
 }
 
 /// `EEAESaveRunningState`: the record built from the players' units and the active list, written through `io`.
@@ -161,60 +139,6 @@ pub(crate) fn load<H: CalamityIo>(io: &mut H, register: impl FnOnce(EeAreaEffect
     }
 }
 
-/// The fix-up after a load: each saved unit's own effects' location and morale count (when the unit and its count
-/// of effects are the saved ones), then the effects acting on each unit, then the active list, in their saved
-/// order; the lost references logged.
-pub(crate) fn restore<C: AreaCpp + ?Sized>(c: &mut C, s: &EeAreaEffectRunning) {
-    let mut lost: u64 = 0;
-    for saved_unit in &s.units {
-        let unit = complex_unit(c, saved_unit.id as u64);
-        if unit == 0 || c.aes_own_count(unit) != saved_unit.own.len() {
-            lost += 1;
-            continue;
-        }
-        for (i, saved) in saved_unit.own.iter().enumerate() {
-            let effect = c.aes_own_at(unit, i);
-            c.aes_set_x(effect, saved.mX);
-            c.aes_set_y(effect, saved.mY);
-            c.records().effects.update(effect, |record| {
-                let f = &mut record.fields;
-                if f.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS && saved.mIsMorale {
-                    f.mDirty = saved.mDirty;
-                    f.mCount = saved.mCount;
-                }
-            });
-        }
-    }
-    // the effects acting on each unit (every list is empty after a load), in their saved order
-    for saved_unit in &s.units {
-        let unit = complex_unit(c, saved_unit.id as u64);
-        if unit == 0 {
-            continue;
-        }
-        c.aes_affecting_clear(unit);
-        for &r in &saved_unit.affecting {
-            let effect = effect_of(c, r);
-            if effect != 0 {
-                c.aem_affecting_add(unit, effect);
-            } else {
-                lost += 1;
-            }
-        }
-    }
-    c.aes_clear_effects();
-    for &r in &s.active {
-        let effect = effect_of(c, r);
-        if effect != 0 {
-            c.aes_add_active(effect);
-        } else {
-            lost += 1;
-        }
-    }
-    if lost != 0 {
-        c.aes_debug_lost(lost);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,22 +157,13 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_to_a_gone_owner_or_index_is_none() {
-        let mut fake = Fake::default();
-        assert_eq!(effect_of(&mut fake, EeAreaEffectSavedRef { mOwner: 1, mIndex: -1 }), 0);
-        assert_eq!(fake.calls(), "");
-        fake.answer("aes_world_unit", &[3]).answer("aes_unit_complex", &[4]).answer("aes_own_count", &[1]);
-        assert_eq!(effect_of(&mut fake, EeAreaEffectSavedRef { mOwner: 1, mIndex: 1 }), 0);
-    }
-
-    #[test]
     fn a_truncated_save_does_not_queue_a_partial_fixup() {
         let mut buf = SaveBuffer { bytes: vec![0; 7], at: 0 };
         assert_ne!(load(&mut buf, |_| panic!("partial state registered")), 0);
     }
 
     #[test]
-    fn the_save_and_restore_round_trip_a_units_effects() {
+    fn the_save_queues_morale_and_references_by_owner_and_index() {
         // the save: one player, one unit with one morale effect acting on itself, active too
         let mut fake = Fake::default();
         fake.answer("cbh_num_players", &[2]).answer("civh_first_unit", &[10]);
@@ -276,21 +191,15 @@ mod tests {
         assert_eq!(load(&mut buf, |state| queued = Some(state)), 0);
         assert_eq!(buf.at, buf.bytes.len());
         let state = queued.expect("the saved state");
-        let mut fake = Fake::default();
-        fake.answer("aes_world_unit", &[10; 4]).answer("aes_unit_complex", &[11; 4]).answer("aes_own_count", &[1; 3]);
-        let restored = fixture::effect(
-            &fake.areas,
-            EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
+        let reference = EeAreaEffectSavedRef { mOwner: 77, mIndex: 0 };
+        assert_eq!(state.active, [reference]);
+        assert_eq!(
+            state.units,
+            [SavedUnit {
+                id: 77,
+                own: vec![EeAreaEffectSavedOwn { mX: 2., mY: 3., mIsMorale: true, mDirty: true, mCount: 4 }],
+                affecting: vec![reference],
+            }]
         );
-        let id = restored.id;
-        fake.answer("aes_own_at", &[id as i64; 3]);
-        restore(&mut fake, &state);
-        let calls = fake.calls();
-        assert!(calls.contains(&format!("aes_set_x({id}, 2.0)\naes_set_y({id}, 3.0)")));
-        let loaded = crate::screens::area_effect_obj::fields(&fake.areas, id);
-        assert_eq!((loaded.mDirty, loaded.mCount), (true, 4));
-        assert!(calls.contains("aes_affecting_clear(11)"));
-        assert!(calls.contains(&format!("aem_affecting_add(11, {id})")));
-        assert!(calls.ends_with(&format!("aes_clear_effects()\naes_world_unit(77)\naes_unit_complex(10)\naes_own_count(11)\naes_own_at(11, 0)\naes_add_active({id})")));
     }
 }

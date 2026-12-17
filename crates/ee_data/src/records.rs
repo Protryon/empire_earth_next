@@ -4,7 +4,6 @@
 //! by a change to a function. A record is listed here by a `pub use` of its definition, or defined here.
 
 pub use crate::db_tables::EeDbPtrTable;
-pub use crate::media::EeDataMediaUse;
 pub use crate::tables::{
     EeDataAnimalFields, EeDataButtonFields, EeDataCliffTerrainFields, EeDataGameVariantFields,
     EeDataGraphicEffectFields, EeDataGraphicObjectFields, EeDataMusicFields, EeDataSoundFields,

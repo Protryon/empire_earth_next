@@ -276,9 +276,7 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
-    let session = owner.shared();
-    session.restorables.clear();
-    session.fixups.discard();
+    owner.shared().abandon_load();
     let mut i: u32 = 0;
     while i < player_count(st) {
         super::player_alloc::delete(owner, player_at(st, i));
@@ -553,8 +551,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             }
         }
         super::set_player_color(pl, slot_fields(l.slot.0).mColor as usize);
-        let civ_points = (opts(opt).mLoadType == 0 && !prts(pl).mObserverMode)
-            .then(|| ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32);
+        let civ_points = (opts(opt).mLoadType == 0 && !prts(pl).mObserverMode).then(|| {
+            ee_data::tables::world_entry_or_default(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32
+        });
         let level = opts(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
             citizens: slot_fields(l.slot.0).mStartingCitizens as i32,
@@ -609,7 +608,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         if n.world_row < 0 {
             n.float
         } else {
-            let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
+            let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
             if n.world_value == 0 {
                 e.mFloatValue
             } else {

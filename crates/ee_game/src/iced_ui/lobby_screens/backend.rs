@@ -7,8 +7,8 @@
 //! adapter onto the original screens' models is `protocol.rs`; [`FakeBackend`] stands in for the service in tests.
 
 use ee_lobby_api::{
-    Account, ChatLine, CreateAccount, GameSettings, GameSummary, Id, Identity, Launch, ProblemCode, Room, ServerInfo,
-    SkillLevel, SlotPatch, Staging, UserSummary,
+    Account, ChatLine, CreateAccount, GameMode, GameSettings, GameSummary, Id, Identity, Launch, ProblemCode, Room,
+    ServerInfo, SkillLevel, SlotPatch, Staging, UserSummary,
 };
 use ee_net::lobby::LanMember;
 
@@ -79,6 +79,8 @@ pub struct LobbyState {
     pub identity: Option<Identity>,
     /// The staging room's scenario or saved game once this client holds it (shared or fetched): its name and bytes.
     pub game_file: Option<(String, ee_net::lobby::FileData)>,
+    /// The staging room's file being fetched by this client (its progress), until it is held.
+    pub download: Option<ee_net::lobby::Download>,
     /// A LAN game's session (the LAN lobby, `lan_backend.rs`): this client by its LAN name, with no account.
     pub lan_member: Option<LanMember>,
 }
@@ -172,6 +174,14 @@ pub enum LobbyAction {
         text: String,
         team_only: bool,
     },
+    /// The host plays a scenario or saved game: its bytes are uploaded and named in the settings, then `seats` (a
+    /// saved game's players' seats, by slot index) are applied.
+    ShareFile {
+        mode: GameMode,
+        name: String,
+        bytes: Vec<u8>,
+        seats: Vec<(u8, SlotPatch)>,
+    },
     Launch,
     LeaveGame,
 }
@@ -213,6 +223,13 @@ impl std::fmt::Debug for LobbyAction {
             Self::StagingChat { text, team_only } => {
                 f.debug_struct("StagingChat").field("text", text).field("team_only", team_only).finish()
             }
+            Self::ShareFile { mode, name, bytes, seats } => f
+                .debug_struct("ShareFile")
+                .field("mode", mode)
+                .field("name", name)
+                .field("bytes", &bytes.len())
+                .field("seats", seats)
+                .finish(),
             Self::Launch => f.write_str("Launch"),
             Self::LeaveGame => f.write_str("LeaveGame"),
         }

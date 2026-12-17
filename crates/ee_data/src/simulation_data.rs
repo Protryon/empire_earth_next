@@ -50,8 +50,7 @@ impl SimulationData {
         let rules = crate::ffi::game_rules().clone();
         let world_entries = WORLD.read().unwrap_or_else(|e| e.into_inner()).clone();
         let cp_behaviors = *cp_behaviors();
-        let mut target = [0; 30];
-        let targeting = ee_data_ai_targeting_table(&mut target).then_some(target);
+        let targeting = ai_targeting_table();
         let hit_factors = *WEAPON_TO_HIT_FACTORS.read().unwrap_or_else(|e| e.into_inner());
         let media = crate::db_tables::media().snapshot().into_iter().map(|p| p as usize).collect();
         let buttons = crate::db_tables::buttons().simulation_rows();

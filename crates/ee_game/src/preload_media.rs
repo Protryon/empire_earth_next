@@ -12,11 +12,11 @@ use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::UString;
 use ee_data::db_tables::media;
-use ee_data::media::{EeDataMediaUse, MediaLock};
+use ee_data::media::{MediaLock, MediaUse};
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
-use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
+use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
 
 use ee_base::fs::ResultCode as _;
@@ -42,7 +42,7 @@ use ee_sim::geom::graphic_store::{
 pub(crate) struct EeGameMusicObject {
     media_kind: usize,
     pub(crate) fields: ee_data::tables::EeDataMusicFields,
-    usage: EeDataMediaUse,
+    usage: MediaUse,
     filename: Box<[u8]>,
     score_id: AtomicI32,
 }
@@ -53,7 +53,11 @@ use ee_sim::geom::collision::CollisionStore;
 /// entire operation, including callbacks which replace the active table.
 fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
     if load {
-        ee_data::media::acquire(&row.usage, &RustMediaLock, || graphic_load_step(row, &row.collision), || {}, false)
+        let load = || match graphic_load_step(row, &row.collision) {
+            0 => Ok(()),
+            status => Err(status),
+        };
+        ee_data::media::acquire(&row.usage, &RustMediaLock, load, || {}, false).err().unwrap_or(0)
     } else {
         ee_data::media::release(&row.usage, &RustMediaLock, || graphic_unload_step(row));
         0
@@ -111,13 +115,14 @@ fn graphic_new(names: Box<[Box<[u8]>; GRAPHIC_NAMES]>) -> GraphicAllocation {
 
 impl EeGameMusicObject {
     fn from_record(record: &[u8]) -> Arc<Self> {
-        let mut fields = ee_data::tables::EeDataMusicFields::default();
-        let mut name = ee_data::tables::ee_data_music_from_record(record, &mut fields).0;
+        let record = ee_data::tables::DbMusic::from_bytes(record);
+        let fields = ee_data::tables::music_fields(&record);
+        let mut name = ee_data::tables::music_file_name(&record).0;
         name.extend_from_slice(b".sgt");
         Arc::new(Self {
             media_kind: EE_MEDIA_KIND_MUSIC,
             fields,
-            usage: EeDataMediaUse::default(),
+            usage: MediaUse::default(),
             filename: name.into_boxed_slice(),
             score_id: AtomicI32::new(-1),
         })
@@ -133,25 +138,13 @@ impl EeGameMusicObject {
 
     /// The first use loads the score (`load` answers its id); a failed load leaves the song unused.
     fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
-        let mut failure = None;
-        // the media table's use count reads only the code (0: loaded)
         ee_data::media::acquire(
             &self.usage,
             &RustMediaLock,
-            || match load(&self.filename) {
-                Ok(id) => {
-                    self.score_id.store(id, Ordering::Release);
-                    0
-                }
-                Err(e) => {
-                    failure = Some(e);
-                    e.code()
-                }
-            },
+            || load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)),
             || {},
             true,
-        );
-        failure.map_or(Ok(()), Err)
+        )
     }
 
     pub(crate) fn load(&self) -> Result<(), ConductorError> {
@@ -337,7 +330,7 @@ pub(crate) struct Sound {
     filename: Box<[u8]>,
     record: Arc<SoundRecord>,
     sample: AtomicU32,
-    usage: EeDataMediaUse,
+    usage: MediaUse,
 }
 
 impl Sound {
@@ -346,7 +339,7 @@ impl Sound {
             filename,
             record: Arc::new(SoundRecord::new(fields)),
             sample: AtomicU32::new(0),
-            usage: EeDataMediaUse::default(),
+            usage: MediaUse::default(),
         }
     }
 
@@ -370,13 +363,9 @@ impl Sound {
     }
 
     fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> i32 {
-        ee_data::media::acquire(
-            &self.usage,
-            &RustMediaLock,
-            || if self.load_sample(load).is_some() { 0 } else { 9 },
-            || {},
-            false,
-        )
+        ee_data::media::acquire(&self.usage, &RustMediaLock, || self.load_sample(load).map(drop).ok_or(9), || {}, false)
+            .err()
+            .unwrap_or(0)
     }
 
     fn unload_with(&self, unload: impl FnOnce(u32)) {
@@ -787,7 +776,8 @@ pub fn read_new_music(out: &mut [u8]) -> i32 {
         if result == Ok(()) {
             let (name, reverb) = scan_new_music(&file.0.read_stream());
             let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
+            let record = ee_data::tables::new_music_record(&name[..nlen], reverb).to_bytes();
+            out[..record.len()].copy_from_slice(&record);
             result = file.0.close();
         }
     }
@@ -880,7 +870,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
     let mut started = false;
     let result = read_table(
         file,
-        ee_data::tables::ee_data_sound_record_size(),
+        ee_data::tables::DbSound::SIZE,
         |_| {
             started = true;
             true
@@ -891,8 +881,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
             Box::<[u8]>::from(name.bytes())
         },
         |_, record, name| {
-            let mut fields = EeDataSoundFields::default();
-            ee_data::tables::ee_data_sound_from_record(record, &mut fields);
+            let fields = ee_data::tables::sound_fields(&ee_data::tables::DbSound::from_bytes(record));
             next.push(Sound::new(name, fields));
         },
     );
@@ -923,7 +912,7 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
     let mut started = false;
     let result = read_table(
         file,
-        ee_data::tables::ee_data_graphic_object_record_size(),
+        ee_data::tables::DbGraphicObject::SIZE,
         |_| {
             started = true;
             true
@@ -932,7 +921,8 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
         |_, record, names| {
             let mut owner = graphic_new(names);
             let obj = &mut owner.record;
-            let sounds = ee_data::tables::ee_data_graphic_object_from_record(record, &mut obj.fields);
+            let record = ee_data::tables::DbGraphicObject::from_bytes(record);
+            let sounds = ee_data::tables::graphic_object_fields(&record, &mut obj.fields);
             for k in 0..sounds.sound1.len() {
                 let s1 = sound_get(sounds.sound1[k]);
                 obj.mSounds1[k] = s1;
@@ -956,14 +946,12 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
     let mut rows = Vec::new();
     let result = read_table(
         file,
-        ee_data::tables::ee_data_graphic_effect_record_size(),
+        ee_data::tables::DbGraphicEffect::SIZE,
         |_| true,
         |_, _| {},
         |_, record, ()| {
-            let mut fields = EeDataGraphicEffectFields::default();
-            let mut link = EeDataGraphicEffectLinks::default();
-            let is_effect = ee_data::tables::ee_data_graphic_effect_from_record(record, &mut fields, &mut link);
-            rows.push(is_effect.then(|| ee_sim::world::graphic_effects::EffectRow {
+            let effect = ee_data::tables::graphic_effect_fields(&ee_data::tables::DbGraphicEffect::from_bytes(record));
+            rows.push(effect.map(|(fields, link)| ee_sim::world::graphic_effects::EffectRow {
                 fields,
                 object: media_get(link.media as u64),
                 linked: link.linked,
@@ -977,7 +965,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 /// `EEMusicObject::LoadTable`: the songs by epoch (a "New Music.txt" override plays in every epoch instead of the
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
 pub fn load_music(file: FileHandle) -> i32 {
-    let size = ee_data::tables::ee_data_music_record_size();
+    let size = ee_data::tables::DbMusic::SIZE;
     let mut record = vec![0u8; size];
     let mut next = MusicCatalog::default();
     music_random().seed = ee_base::time::current_time();
@@ -991,8 +979,7 @@ pub fn load_music(file: FileHandle) -> i32 {
             |_, _| {},
             |index, row, ()| {
                 songs.push(EeGameMusicObject::from_record(row));
-                let mut flags = [false; 14];
-                ee_data::tables::ee_data_music_epoch_flags(row, &mut flags);
+                let flags = ee_data::tables::music_epochs(&ee_data::tables::DbMusic::from_bytes(row));
                 ee_data::ffi::game_rules_mut().set_music_from_flags(index as i32, &flags);
             },
         );
@@ -1273,9 +1260,7 @@ mod tests {
     }
 
     fn test_song(name: &[u8]) -> Arc<EeGameMusicObject> {
-        let mut record = vec![0; ee_data::tables::ee_data_music_record_size()];
-        ee_data::tables::ee_data_new_music_record(name, [0.25, 0.5, 0.75, 1.0], &mut record);
-        EeGameMusicObject::from_record(&record)
+        EeGameMusicObject::from_record(&ee_data::tables::new_music_record(name, [0.25, 0.5, 0.75, 1.0]).to_bytes())
     }
 
     #[test]

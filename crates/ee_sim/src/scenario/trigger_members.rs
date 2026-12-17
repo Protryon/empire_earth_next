@@ -218,6 +218,71 @@ impl Outcome {
     }
 }
 
+/// Inputs supplied by the caller for one trigger in a standalone scenario.
+/// The manager's simulation clock supplies elapsed time in milliseconds.
+#[derive(Clone, Copy, Debug)]
+pub struct OfflineTrigger {
+    pub manager: crate::ids::ScenarioManagerId,
+    pub difficulty: i32,
+    pub time_of_day: f32,
+    pub cinematic: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerError {
+    MissingManager,
+    MissingTrigger,
+    UnsupportedCondition { index: u32, kind: u32 },
+}
+
+impl OfflineTrigger {
+    /// Evaluate one trigger in list order and append its timed effects. Returns
+    /// whether this evaluation fired. The caller advances the manager clock
+    /// and runs due effects separately. An unsupported condition stops this
+    /// trigger before committing state or drawing an effect group.
+    pub fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, index: usize) -> Result<bool, TriggerError> {
+        use super::condition::Evaluation as Condition;
+        use super::lists::ScenarioElementKind::Triggers;
+        let (id, input, time, fired, random) = owner.inspect(|world| {
+            let store = world.scenario();
+            let lists = store::ScenarioLists::new(store, Some(self.manager));
+            let time = lists.manager().ok_or(TriggerError::MissingManager)?.fields.mTime;
+            let id = *lists.list(Triggers).get(index).ok_or(TriggerError::MissingTrigger)?;
+            lists.trigger(index).ok_or(TriggerError::MissingTrigger)?;
+            let mut input = Evaluation::read(store, id);
+            let fired = trigger::check(&mut input.state, self.cinematic, &input.conditions, time, |index| {
+                // Missing conditions read as -1 in the game, before negation.
+                let Some((condition, test)) = lists.condition_test(index as usize) else { return Ok(false) };
+                match Condition::prepare(&lists, condition, test, self.time_of_day, self.difficulty) {
+                    Condition::Ready(value) => Ok(value),
+                    Condition::Chat { needle, message } => Ok(super::object_reads::chat_contains(needle, message)),
+                    Condition::Object(_) | Condition::Players(_) => {
+                        Err(TriggerError::UnsupportedCondition { index, kind: test.kind })
+                    }
+                }
+            })?;
+            Ok::<_, TriggerError>((id, input, time, fired, world.shared.random.clone()))
+        })?;
+        let mut outcome = Outcome { state: input.state, timed: Vec::new() };
+        // A random draw may reenter the session. Resolve the same generation
+        // again before committing, never a replacement at the old index.
+        if fired {
+            trigger::schedule(&input.effects, time, &mut outcome.timed, |groups| random.generate_int(0, groups));
+        }
+        owner.update(|world| {
+            let store = world.scenario_mut();
+            let manager = store.manager(self.manager).ok_or(TriggerError::MissingManager)?;
+            if manager.lists.list(Triggers).get(index) != Some(&id)
+                || store.element(id).and_then(|e| e.as_trigger()).is_none()
+            {
+                return Err(TriggerError::MissingTrigger);
+            }
+            outcome.commit(store, id, Some(self.manager));
+            Ok(fired)
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "trigger_members_tests.rs"]
 mod tests;

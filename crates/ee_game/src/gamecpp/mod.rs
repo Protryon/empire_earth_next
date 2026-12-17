@@ -401,8 +401,7 @@ pub(crate) fn is_foundation(u: P) -> bool {
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
 pub(crate) fn set_player_color(pl: P, color_index: usize) {
-    let mut c = [0.0f32; 3];
-    ee_data::tables::ee_data_player_color(color_index, 0, &mut c);
+    let c = ee_data::tables::player_color(color_index, 0);
     let po = pobj(pl);
     ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
 }

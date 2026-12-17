@@ -560,9 +560,7 @@ impl PlayerIdentity {
     }
 
     pub(crate) fn rgb(&self) -> [f32; 3] {
-        let mut rgb = [0.0; 3];
-        ee_data::tables::ee_data_player_color(self.color as usize, 0, &mut rgb);
-        rgb
+        ee_data::tables::player_color(self.color as usize, 0)
     }
 
     pub(crate) fn name_row(id: u32) -> Option<usize> {

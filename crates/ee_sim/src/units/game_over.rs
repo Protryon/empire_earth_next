@@ -34,6 +34,70 @@ impl From<WorldView<'_>> for VictoryInput {
     }
 }
 
+impl VictoryInput {
+    fn local(&self, slot: u32) -> bool {
+        self.local.is_some_and(|id| id.index() == slot as usize)
+    }
+
+    fn departure(&self, slot: u32, state: i32) -> super::player_diplomacy::Departure {
+        super::player_diplomacy::Departure::Finished {
+            won: state == WON,
+            local: self.local(slot),
+            scenario: self.scenario,
+            time: self.time_ms,
+        }
+    }
+}
+
+/// Session settings for a standalone match. The installed roster and clock
+/// are sampled after scenario effects, so a sparse roster retains its slot IDs.
+#[derive(Clone, Copy)]
+pub struct OfflineVictory {
+    pub manager: ScenarioManagerId,
+    pub enabled: bool,
+    pub cinematic: bool,
+    pub scenario: bool,
+    pub local: Option<PlayerId>,
+    pub wonders: u32,
+}
+
+impl OfflineVictory {
+    fn input(self, world: &World) -> VictoryInput {
+        VictoryInput {
+            enabled: self.enabled,
+            cinematic: self.cinematic,
+            scenario: self.scenario,
+            num_players: world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1),
+            local: self.local,
+            wonders: self.wonders,
+            time_ms: world.shared.clock.saved().mGameTime as u32,
+        }
+    }
+
+    pub fn before(self, world: &World) -> BeforeScenario {
+        BeforeScenario::read(world, self.manager, self.cinematic)
+    }
+
+    /// A scripted result commits the announcement before departure, unlike
+    /// the ordinary victory sweep. Return whether the seat left its team.
+    pub fn player_result(self, world: &mut World, id: PlayerId, won: bool) -> bool {
+        let slot = u32::from(id.raw());
+        let Some(p) = player(world, slot).filter(|p| slot != 0 && !p.observer()) else { return false };
+        let handle = p.handle();
+        let input = self.input(world);
+        let state = if won { WON } else { LOST };
+        if let Some(message) = GameResult::prepare_for(world, handle, state, input.local(slot)) {
+            message.store(world);
+        }
+        input.departure(slot, state).record(world, handle, slot)
+    }
+
+    /// Use the post-effect settings here, including any cinematic change.
+    pub fn resolve(self, world: &mut World, before: BeforeScenario) -> i64 {
+        before.after(self.manager, self.input(world)).resolve_offline(world)
+    }
+}
+
 fn player(world: &World, slot: u32) -> Option<PlayerView<'_>> {
     // Published slots may still point at a staged player while loading.
     if let Some(view) = WorldView::from_world(world) {
@@ -222,21 +286,10 @@ impl VictoryCheck {
                     && !can_recover(world, p)))
     }
 
-    fn local(&self, slot: u32) -> bool {
-        self.input.local.is_some_and(|id| id.index() == slot as usize)
-    }
-
     fn depart(&mut self, world: &mut World, slot: u32, state: i32) -> Option<u64> {
         let handle = player(world, slot)?.handle();
         self.pending = Some((slot, state));
-        super::player_diplomacy::Departure::Finished {
-            won: state == WON,
-            local: self.local(slot),
-            scenario: self.input.scenario,
-            time: self.input.time_ms,
-        }
-        .record(world, handle, slot)
-        .then_some(handle)
+        self.input.departure(slot, state).record(world, handle, slot).then_some(handle)
     }
 
     /// Drive the same result transitions without external presentation.
@@ -259,7 +312,7 @@ impl VictoryCheck {
         loop {
             if let Some((slot, state)) = self.pending.take() {
                 if let Some(handle) = player(world, slot).map(|p| p.handle()) {
-                    if let Some(message) = GameResult::prepare_for(world, handle, state, self.local(slot)) {
+                    if let Some(message) = GameResult::prepare_for(world, handle, state, self.input.local(slot)) {
                         return VictoryEvent::Announcement { slot, message: self.announcement.insert(message) };
                     }
                 }

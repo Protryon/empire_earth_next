@@ -10,42 +10,43 @@
 //! - **release**: waits for a load to end, then under the lock the last user's `unload` step runs (it may keep the
 //!   use: a score the conductor cannot unload yet) and the count goes to 0; an earlier user counts down.
 //! - **locked**: waits for a load to end and runs a step under the lock (the setters that swap a loaded medium).
-#![allow(non_snake_case)]
+//!
+//! There is no use guard: a medium is acquired and released by separate calls (`load_media(true)` and
+//! `load_media(false)` from different owners and frames), so nothing holds a scope across the use.
 
-use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-/// A use count and its loading flag (the classes' `mMediaCount` and `mIsLoading`: the classes' base).
-#[repr(C)]
+/// A use count and its loading flag (the classes' `mMediaCount` and `mIsLoading`).
 #[derive(Debug, Default)]
-pub struct EeDataMediaUse {
-    pub mMediaCount: AtomicU32,
-    /// Nonzero while the first user loads (other threads poll it).
-    pub mIsLoading: AtomicU8,
+pub struct MediaUse {
+    count: AtomicU32,
+    /// Set while the first user loads (other threads poll it).
+    loading: AtomicBool,
 }
 
-impl EeDataMediaUse {
-    pub const fn new(count: u32, loading: u8) -> Self {
-        Self { mMediaCount: AtomicU32::new(count), mIsLoading: AtomicU8::new(loading) }
+impl MediaUse {
+    pub const fn new(count: u32, loading: bool) -> Self {
+        Self { count: AtomicU32::new(count), loading: AtomicBool::new(loading) }
     }
 
     pub fn count(&self) -> u32 {
-        self.mMediaCount.load(Ordering::Relaxed)
+        self.count.load(Ordering::Relaxed)
     }
 
     pub fn set_count(&self, count: u32) {
-        self.mMediaCount.store(count, Ordering::Relaxed);
+        self.count.store(count, Ordering::Relaxed);
     }
 
-    pub fn is_loading(&self) -> u8 {
-        self.mIsLoading.load(Ordering::Acquire)
+    pub fn is_loading(&self) -> bool {
+        self.loading.load(Ordering::Acquire)
     }
 
-    pub fn set_loading(&self, loading: u8) {
-        self.mIsLoading.store(loading, Ordering::Release);
+    pub fn set_loading(&self, loading: bool) {
+        self.loading.store(loading, Ordering::Release);
     }
 
     fn wait(&self, lock: &impl MediaLock) {
-        while self.is_loading() != 0 {
+        while self.is_loading() {
             lock.sleep();
         }
     }
@@ -59,29 +60,29 @@ pub trait MediaLock {
     fn sleep(&self);
 }
 
-/// The first use loads: see the module. Returns the load's status (0 for a later user).
-pub fn acquire(
-    usage: &EeDataMediaUse,
+/// The first use loads: see the module. Returns the load's result (`Ok` for a later user).
+pub fn acquire<E>(
+    usage: &MediaUse,
     lock: &impl MediaLock,
-    load: impl FnOnce() -> i32,
+    load: impl FnOnce() -> Result<(), E>,
     after: impl FnOnce(),
     reset_on_failure: bool,
-) -> i32 {
-    let mut result = 0;
+) -> Result<(), E> {
+    let mut result = Ok(());
     lock.enter();
     if usage.count() == 0 {
         usage.set_count(1);
-        usage.set_loading(1);
+        usage.set_loading(true);
         lock.leave();
         result = load();
-        if result != 0 && reset_on_failure {
+        if result.is_err() && reset_on_failure {
             lock.enter();
             usage.set_count(0);
             lock.leave();
         }
         lock.enter();
         after();
-        usage.set_loading(0);
+        usage.set_loading(false);
     } else {
         usage.set_count(usage.count().wrapping_add(1));
         lock.leave();
@@ -93,7 +94,7 @@ pub fn acquire(
 }
 
 /// The last use unloads: see the module.
-pub fn release(usage: &EeDataMediaUse, lock: &impl MediaLock, unload: impl FnOnce() -> bool) {
+pub fn release(usage: &MediaUse, lock: &impl MediaLock, unload: impl FnOnce() -> bool) {
     usage.wait(lock);
     lock.enter();
     match usage.count() {
@@ -109,7 +110,7 @@ pub fn release(usage: &EeDataMediaUse, lock: &impl MediaLock, unload: impl FnOnc
 }
 
 /// Waits for a load to end and runs `step` under the lock.
-pub fn locked(usage: &EeDataMediaUse, lock: &impl MediaLock, step: impl FnOnce()) {
+pub fn locked(usage: &MediaUse, lock: &impl MediaLock, step: impl FnOnce()) {
     usage.wait(lock);
     lock.enter();
     step();
@@ -139,13 +140,13 @@ mod tests {
             LOG.lock().unwrap().push("sleep".into());
         }
     }
-    fn ok() -> i32 {
+    fn ok() -> Result<(), u8> {
         LOG.lock().unwrap().push("load".into());
-        0
+        Ok(())
     }
-    fn fail() -> i32 {
+    fn fail() -> Result<(), u8> {
         LOG.lock().unwrap().push("load".into());
-        9
+        Err(9)
     }
     fn after() {
         LOG.lock().unwrap().push("after".into());
@@ -170,12 +171,12 @@ mod tests {
     fn the_first_use_loads_outside_the_lock_and_the_last_unloads_inside() {
         let _g = GUARD.lock().unwrap();
         take();
-        let u = EeDataMediaUse::default();
+        let u = MediaUse::default();
         let l = lock();
-        assert_eq!(acquire(&u, &l, ok, after, false), 0);
+        assert_eq!(acquire(&u, &l, ok, after, false), Ok(()));
         assert_eq!(take(), "enter leave load enter after leave");
-        assert_eq!((u.count(), u.is_loading()), (1, 0));
-        assert_eq!(acquire(&u, &l, ok, || {}, false), 0);
+        assert_eq!((u.count(), u.is_loading()), (1, false));
+        assert_eq!(acquire(&u, &l, ok, || {}, false), Ok(()));
         assert_eq!(take(), "enter leave enter leave");
         assert_eq!(u.count(), 2);
         release(&u, &l, unload);
@@ -190,12 +191,12 @@ mod tests {
     fn a_failed_load_resets_the_count_when_asked_and_a_kept_unload_keeps_it() {
         let _g = GUARD.lock().unwrap();
         take();
-        let u = EeDataMediaUse::default();
+        let u = MediaUse::default();
         let l = lock();
-        assert_eq!(acquire(&u, &l, fail, || {}, true), 9);
+        assert_eq!(acquire(&u, &l, fail, || {}, true), Err(9));
         assert_eq!(take(), "enter leave load enter leave enter leave");
         assert_eq!(u.count(), 0);
-        assert_eq!(acquire(&u, &l, fail, || {}, false), 9);
+        assert_eq!(acquire(&u, &l, fail, || {}, false), Err(9));
         assert_eq!(u.count(), 1);
         take();
         release(&u, &l, keep);
@@ -206,13 +207,13 @@ mod tests {
     fn a_later_user_waits_while_the_first_loads() {
         let _g = GUARD.lock().unwrap();
         take();
-        let u = Arc::new(EeDataMediaUse::new(1, 1));
+        let u = Arc::new(MediaUse::new(1, true));
         let u2 = Arc::clone(&u);
         let t = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            u2.set_loading(0);
+            u2.set_loading(false);
         });
-        acquire(&u, &lock(), ok, || {}, false);
+        assert_eq!(acquire(&u, &lock(), ok, || {}, false), Ok(()));
         t.join().unwrap();
         let log = take();
         assert!(log.starts_with("enter leave sleep") && log.ends_with("enter leave") && !log.contains("load"), "{log}");

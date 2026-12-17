@@ -11,7 +11,7 @@ use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
-use crate::astar::world_view::RegisteredManager;
+use crate::astar::world_view::search_terrain;
 use crate::units::rec;
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
@@ -28,9 +28,7 @@ const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 use crate::world::game_hooks::GameWorld;
 
 pub(super) fn sub_sectors_in(world: &crate::World) -> &[u64] {
-    RegisteredManager::in_world(world)
-        .record()
-        .map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
+    search_terrain(world).map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
 }
 
 /// `U2DPoint<long>::DistanceTo`: the root of the squared distance, truncated.
@@ -140,8 +138,7 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, b
     let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
     let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
     let (x, y) = u.tile_xy();
-    let continent = RegisteredManager::in_world(w)
-        .record()
+    let continent = search_terrain(w)
         .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
         .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
     Some((continent, !computer || transport))
@@ -214,7 +211,7 @@ fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> 
 
 /// Resolve the grid or sparse sector list against the same world as the manager.
 pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
-    RegisteredManager::in_world(world).record().map_or(0, |r| r.sub_sector_at_in(world, TilePoint { x, y }))
+    search_terrain(world).map_or(0, |r| r.sub_sector_at_in(world, TilePoint { x, y }))
 }
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
@@ -393,7 +390,7 @@ impl TileRequest {
 pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) -> i32 {
     let from = (i64::from(from.0), i64::from(from.1));
     let to = (i64::from(to.0), i64::from(to.1));
-    let same = RegisteredManager::in_world(w).record().is_none_or(|r| {
+    let same = search_terrain(w).is_none_or(|r| {
         let continent = |(x, y): (i64, i64)| r.continent_at_in(w, TilePoint { x: x as i32, y: y as i32 });
         continent(from) == continent(to)
     });
