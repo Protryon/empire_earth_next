@@ -120,6 +120,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
     let mut file = buffer(chunks);
     let mut map = None;
     let mut player_chunk = None;
+    let mut scenario_chunk = None;
     let mut world = None;
     let mut physics = None;
     let mut weather = None;
@@ -132,6 +133,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         match chunk.tag {
             4 => map = chunk.data,
             5 => player_chunk = chunk.data,
+            6 => scenario_chunk = chunk.data,
             7 => world = chunk.data,
             8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
             12 => weather = Some(chunk.payload().unwrap().contents().to_vec()),
@@ -276,6 +278,14 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         };
         assert_eq!(&installed, chain);
         assert_eq!(&active, steps);
+        let setup = setup.stage_scenario(scenario_chunk.as_ref().unwrap().contents()).unwrap();
+        let scenario = setup.scenario_round().unwrap();
+        assert_eq!(scenario.victory.enabled, header.victory_enabled);
+        assert_eq!(scenario.victory.scenario, directory.options.mIsScenarioGame);
+        assert_eq!(scenario.victory.local, Some(seats.local));
+        assert_eq!(scenario.victory.wonders, header.wonders_to_win);
+        assert_eq!(scenario.difficulty, directory.options.mDifficulty as i32);
+        assert_eq!((scenario.time_of_day, scenario.speed), (header.time_of_day, header.speed));
         assert_eq!(setup.map().unwrap().size(), side);
         assert!(setup.map().unwrap().unit_regions_ref().is_some());
         assert_eq!(
@@ -891,6 +901,7 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
     let mut input = &bytes[..];
     let header = NativeStart::read(&mut input).unwrap();
     assert_eq!(input, &[0xaa, 0x11, 0x22]);
+    assert!(header.victory_enabled);
     assert_eq!((header.area_ids.town, header.area_ids.herd), (19, 8));
     assert_eq!(header.teams, [vec![1, 3], vec![2]]);
     assert_eq!(header.wonders_to_win, 3);

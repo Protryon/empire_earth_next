@@ -25,6 +25,8 @@ mod native_cp;
 mod native_images;
 #[path = "native_paths.rs"]
 mod native_paths;
+#[path = "native_scenario.rs"]
+mod native_scenario;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;
@@ -45,6 +47,8 @@ pub struct NativeSetup {
     counters: [u32; 8],
     phase: Phase,
     version: (u32, u32),
+    time_of_day: f32,
+    round: Option<crate::scenario::round::OfflineRound>,
     unit_order: Option<super::Pending>,
     pending_trim: Vec<SavedUnitId>,
     pending_event_sight: Vec<(PlayerId, [i32; 2])>,
@@ -179,7 +183,8 @@ impl NativePlayers {
         // Player installation queues fixups. Load the clock and stream while the
         // candidate is still fresh and before path lookup requires match timing.
         let counters = world.restore_native_clock(physics, start.speed)?;
-        world.standalone_options = Some(header.options);
+        world.standalone_options =
+            Some(crate::app::options_fields::EeAppOptionsFields { mVictory: start.victory_enabled, ..header.options });
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
         let mut seats = Vec::with_capacity(self.seats.count);
@@ -212,6 +217,8 @@ impl NativePlayers {
             terrain: None,
             counters,
             version: header.version,
+            time_of_day: start.time_of_day,
+            round: None,
             unit_order: Some(start.units.clone()),
             pending_trim: Vec::new(),
             pending_event_sight: Vec::new(),
