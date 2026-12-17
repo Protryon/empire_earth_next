@@ -2,13 +2,13 @@
 //! staged area casts bind it at start. The basic area cast waits for impact.
 
 use super::{
-    calamity_disease_fx as fx, calamity_infection as infection,
+    calamity_disease_fx as fx,
     calamity_record::{EeCalamityFields, InfectionStep, OrderMedia},
     calamity_update::kind,
 };
 
 #[cfg(not(test))]
-use super::calamity_spread;
+use super::{calamity_infection as infection, calamity_spread};
 
 pub(super) fn start(step: &mut InfectionStep<'_>) -> bool {
     let handle = step.handle;

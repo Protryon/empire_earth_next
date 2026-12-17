@@ -11,16 +11,9 @@ use crate::world::game_hooks::GameWorld;
 /// Credit a deleted building or disbanded unit before the kill callback.
 /// The receipt must precede the effect and releasing the world delivers it.
 #[cfg(not(test))]
-fn refund(
-    owner: &dyn GameWorld,
-    player: u64,
-    technology: Option<crate::ids::TechNodeId>,
-    kind: i32,
-    fraction: f32,
-    disband: Option<u64>,
-) {
+fn refund(owner: &dyn GameWorld, player: u64, source: super::DisbandSource, fraction: f32, disband: Option<u64>) {
     owner.update(|world| {
-        crate::units::player_econ::game::refund_in(world, player, technology, kind, fraction);
+        crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
         if let Some(unit) = disband {
             const DISBAND_EMITTER: u32 = 0xbc;
             let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
@@ -41,11 +34,11 @@ impl UnitCommand {
         let mut game = Game::for_owner(owner);
         match self {
             Self::Refund(DeleteRefund { player, node, factor }) => {
-                refund(owner, player, Some(node), 0x20, factor, None);
+                refund(owner, player, super::DisbandSource { technology: Some(node), kind: 0x20 }, factor, None);
             }
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
             Self::Disband { player, source, fraction } => {
-                refund(owner, player, source.technology, source.kind, fraction, Some(unit));
+                refund(owner, player, source, fraction, Some(unit));
                 unit_calls::game::kill_for(owner, unit, false, false, false);
             }
             Self::Halt => {

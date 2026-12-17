@@ -181,7 +181,9 @@ mod tests {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let record = world.units_mut().get_mut(key).unwrap();
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.mComplexUnit = Some(key);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, ..Default::default() };
         let smoke = world.shared.graphic_effects.fixture(fields, 0) as u64;
         let effects = [0, smoke, 97, 0];

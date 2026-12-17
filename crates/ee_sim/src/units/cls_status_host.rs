@@ -91,7 +91,7 @@ impl StatusHost for ClsGame<'_> {
                 unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.mUnitType));
             let timer = unit.complex.mCamouflageTimer;
             let second = unit.complex.mU32C;
-            let tick_ms = clock_in(crate::world::WorldView::from_world(world).expect("the world")).tick_ms;
+            let tick_ms = clock_in(world).tick_ms;
             let events = world.with_unit_store_ctx(|s, d| {
                 step::step_camouflage(s, &mut d.unit_notes().reads, id, handle, timer, second, no_vital, tick_ms)
             });
@@ -118,7 +118,7 @@ impl StatusHost for ClsGame<'_> {
                     let power = world
                         .upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats))
                         .map_or(0, |s| s.fields.mPower);
-                    let clock = clock_in(crate::world::WorldView::from_world(world).expect("the world"));
+                    let clock = clock_in(world);
                     let visible = capitol && power > 0 && !crate::units::uu_reads::cloaked_from_viewer(world, record);
                     (status, visible, clock)
                 })
@@ -148,7 +148,11 @@ impl StatusHost for ClsGame<'_> {
     }
 }
 
-fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
+fn clock_in(world: &crate::World) -> Clock {
+    // Standalone setup can update a citizen before publishing a physics clock.
+    let Some(world) = crate::world::WorldView::from_world(world) else {
+        return Clock::default();
+    };
     let Some(p) = world.physics() else {
         return Clock { cinematic: world.in_cinematic(), ..Default::default() };
     };
@@ -169,7 +173,7 @@ pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld
 pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     UnitStep::for_owner(owner, unit, |frame| {
         let interval = i64::from(frame.world.data.rules.combat.power_regeneration_interval);
-        let clock = clock_in(crate::world::WorldView::from_world(frame.world).expect("the world"));
+        let clock = clock_in(frame.world);
         frame.power(class, clock, interval);
     });
 }
