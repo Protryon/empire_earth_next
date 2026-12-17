@@ -48,13 +48,24 @@ fn session_with_micro(
     micro: Option<&str>,
     test_spawn: bool,
 ) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
+    let module = micro.map(|body| {
+        format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
+    });
+    session_with_module(header, module, test_spawn)
+}
+
+fn session_with_module(
+    header: Option<&mut Header>,
+    module: Option<Vec<u8>>,
+    test_spawn: bool,
+) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, test_spawn, ..Default::default() });
     let mut modules = LuaModules::default();
     modules.insert(
         r"ai\probe.lua".into(),
-        Some(if let Some(body) = micro {
-            format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
+        Some(if let Some(source) = module {
+            source
         } else {
             br#"
         return {
@@ -352,6 +363,45 @@ fn record(tick: u64, id: LlmRequestId, answer: &[u8]) -> Vec<u8> {
 
 fn answer(store: &WorldStore, id: LlmRequestId) -> ReplyReplay {
     ReplyReplay::from_capture(&record(store.inspect(World::tick_count), id, b"ready")).unwrap()
+}
+
+#[test]
+fn installed_script_observes_dispatch_time_on_load_and_each_micro_call() {
+    let module = br#"
+        local opened = ai.time()
+        return {
+            step = function() return {} end,
+            micro = function(info, memory)
+                memory.opened = opened
+                memory.now = ai.time()
+                memory.scheduled = info.time
+            end
+        }
+    "#;
+    let (store, player, _) = session_with_module(None, Some(module.to_vec()), false);
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    for now in [777, 1555] {
+        let (end, ai) = turn(&store, 0);
+        // A restored game clock can differ from the already scheduled turn.
+        let scheduled = store.update(|world| {
+            let saved = world.saved_physics();
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: now, ..saved });
+            saved.mGameTime
+        });
+        assert_ne!(now, scheduled);
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(1);
+        let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (key, value) in [("opened", 777), ("now", now), ("scheduled", scheduled)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Int(i64::from(value)))),
+                "{values:?}"
+            );
+        }
+    }
+    retire(&store, player);
 }
 
 #[test]

@@ -148,6 +148,8 @@ struct Host {
     sort_scratch: Vec<i64>,
     #[cfg(not(test))]
     player_teams: Option<std::sync::Arc<crate::app::teams::Teams>>,
+    #[cfg(not(test))]
+    installed_time: Option<i32>,
 }
 
 /// Owning handle to a sandboxed Lua 5.5 state (`EECPLuaState`).
@@ -223,6 +225,13 @@ const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value
 /// into the host). Callers must drop the clone before any Lua operation that can raise.
 pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
     with_host(l, |h| h.config.session.clone())
+}
+
+/// Copied for the current dispatch. Only a headerless installed script
+/// can use this input. A published game still reads its live clock.
+#[cfg(not(test))]
+pub(super) fn installed_time(l: LuaCtx<'_>) -> i32 {
+    with_host(l, |h| h.installed_time.expect("admitted standalone script"))
 }
 
 /// Keep ownership in the VM while a large ai.players() result is pushed.
@@ -1171,6 +1180,11 @@ impl LuaHost {
         self.host().config.session.clone()
     }
 
+    #[cfg(not(test))]
+    pub(super) fn set_installed_time(&mut self, time: Option<i32>) {
+        self.host_mut().installed_time = time;
+    }
+
     /// The player, store and publication must still be the ones that
     /// installed the closures. Never inspect a stale Lua player upvalue.
     #[cfg(not(test))]
@@ -1235,6 +1249,8 @@ impl LuaHost {
             sort_scratch: Vec::new(),
             #[cfg(not(test))]
             player_teams: None,
+            #[cfg(not(test))]
+            installed_time: None,
         });
         let alloc = Rc::new(AllocState {
             world,
