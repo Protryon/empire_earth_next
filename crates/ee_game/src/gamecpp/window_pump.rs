@@ -37,7 +37,7 @@ pub fn pump() -> bool {
     let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
     {
         let _relock = Relock(section, depth);
-        if ee_won_lobby::lobbyrun::driving() {
+        if crate::lobby::shell::driving() {
             crate::fixture::lobby::pump();
             // The lobby handles its inputs and returns unclaimed game-window events.
             let Some(event) = poll_event() else {

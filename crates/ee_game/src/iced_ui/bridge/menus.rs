@@ -347,7 +347,7 @@ fn read_campaign_scenario() -> campaign_scenario::Snapshot {
     snap
 }
 
-/// Reads the live WON Internet snapshot directly from `ee_won_lobby` logic state.
+/// Reads the live WON Internet snapshot from the lobby shell and the Internet page.
 #[cfg(not(test))]
 fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
     won::read_won_internet_snapshot()

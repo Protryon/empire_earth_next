@@ -1,8 +1,8 @@
 //! Expanded game rows and the game options menu shared by all browser lists.
 use super::skin::{WonButton, WonSkinAssets};
+pub use crate::lobby::types::server::{Details, Request, Server};
+use crate::lobby::types::GameOption::{self, *};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-pub use ee_won_lobby::lanview::server::{Details, Request, Server};
-use ee_won_lobby::lanview::GameOption::{self, *};
 use iced_core::{Color, Length};
 use iced_widget::{column, container, mouse_area, row, text};
 

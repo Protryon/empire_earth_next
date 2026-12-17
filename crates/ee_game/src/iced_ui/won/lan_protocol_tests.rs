@@ -3,10 +3,10 @@
 
 use std::time::Instant;
 
+use crate::lobby::types::LanTab;
 use ee_lobby_api::game::GameMode;
 use ee_lobby_api::{GameSummary, Presence, UserSummary};
 use ee_net::lobby::discovery::Announce;
-use ee_won_lobby::lanview::LanTab;
 
 use super::*;
 use crate::iced_ui::won::backend::{FakeBackend, LobbyAction, LobbyNotice, LobbyState};
