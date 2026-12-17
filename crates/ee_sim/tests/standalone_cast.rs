@@ -121,7 +121,8 @@ impl Session {
         }
         if matches!(kind, EARTHQUAKE | HURRICANE | VOLCANO | METEOR_STORM) {
             let mut map = Self::sight_map();
-            map.terrain.create_flat_mesh(12, 12);
+            // The diamond must contain every corner of the volcano footprint.
+            map.terrain.create_flat_mesh(7, 7);
             header.rts.mMap = world.install_map(map) as *mut _;
             spell.mUnitClassIndex = 99; // No disaster unit class in this small roster.
             spell.mLifeTime = 10.;
