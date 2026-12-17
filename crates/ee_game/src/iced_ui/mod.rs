@@ -66,6 +66,14 @@ pub fn lannet_line() -> String {
     won::lan_protocol_live::lannet_line()
 }
 
+/// The fixture's names of the lobby's view and of its dialog on top (its `wonstate` line).
+pub fn lobby_view_names() -> (&'static str, &'static str) {
+    #[cfg(not(test))]
+    return (won::subview_name(), won::dialog_name());
+    #[cfg(test)]
+    ("none", "none")
+}
+
 /// The LAN lobby's launch hand-off: the lobby launch code installs itself here.
 pub use won::lan_launch;
 
@@ -166,9 +174,9 @@ pub const FORM_DEBUG_SOUND: u32 = 22;
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
-/// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
+/// The LAN lobby screen (`EEFormID::kFormMultiplayer`, the lobby shell's LAN page).
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
-/// The WON Internet lobby & account screens (`ee_won_lobby` Internet/Login mode).
+/// The WON Internet lobby & account screens (the lobby shell's Internet page).
 pub const FORM_WON_INTERNET: u32 = won_internet::FORM_WON_INTERNET;
 /// The generic modal dialog (`EEUIFError`, `screens/dialog.rs`).
 pub const FORM_MODAL_DIALOG: u32 = modal_dialog::FORM_MODAL_DIALOG;
@@ -854,7 +862,7 @@ fn pop_screen(activate_below: bool) -> bool {
             if screen == ScreenId::PostGame {
                 crate::screens::post_game_ffi::closed();
                 if entry.resume_lobby {
-                    crate::won_glue::post_return_from_game();
+                    crate::lobby::shell::post_return_from_game();
                 }
             }
             #[cfg(not(test))]

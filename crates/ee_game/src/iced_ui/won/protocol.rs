@@ -8,13 +8,13 @@
 //! the form, then the terms of use ask for acceptance, then the account is created; a refusal shows the lobby's
 //! message box with the [`problem`](super::problem) table's text.
 
+use crate::lobby::types::{
+    ClientId, FriendStatus, GameWhisper, InternetFriend, InternetFriendAction, PlayerCommand, PlayerOptions, RoomId,
+    WhisperTarget,
+};
 use ee_lobby_api::{
     ChatScope, GameMode as ApiMode, GameSettings as ApiSettings, GameStatus as ApiStatus, Id, Presence, ProblemCode,
     SkillLevel, SlotKind as ApiSlotKind, SlotPatch, UserSummary,
-};
-use ee_won_lobby::lanview::{
-    ClientId, FriendStatus, GameWhisper, InternetFriend, InternetFriendAction, PlayerCommand, PlayerOptions, RoomId,
-    WhisperTarget,
 };
 
 use super::super::{won_dialogs, won_internet as wi, won_staging as ws};
@@ -119,6 +119,12 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     /// The service's state the screens are built from.
     pub fn state(&self) -> &LobbyState {
         self.backend.state()
+    }
+
+    /// The Internet screen's view (the login, the account form, the rooms).
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn view(&self) -> wi::WonSubView {
+        self.view
     }
 
     /// The open message box or prompt.
@@ -457,10 +463,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 let prompt = (self.lookup)("LobbyGlobal", "Password").unwrap_or_default();
                 won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(prompt))
             }
-            Dialog::CreateGame => won_dialogs::WonDialog::CreateGame {
-                internet: true,
-                form: ee_won_lobby::lanview::CreateGame::default(),
-            },
+            Dialog::CreateGame => {
+                won_dialogs::WonDialog::CreateGame { internet: true, form: crate::lobby::types::CreateGame::default() }
+            }
             Dialog::AddFriend => won_dialogs::WonDialog::AddFriend(won_dialogs::AddFriendDialog::new()),
         };
         Some(won_dialogs::Snapshot { dialog, texts })
@@ -478,7 +483,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 self.send(LobbyAction::JoinGame { game, password: Some(password) })
             }
             (Dialog::CreateGame, A::CreateGame(form)) => {
-                use ee_won_lobby::lanview::GameAccess;
+                use crate::lobby::types::GameAccess;
                 let password = (form.access == GameAccess::Password).then_some(form.password);
                 self.send(LobbyAction::HostGame(HostGame {
                     name: form.name,

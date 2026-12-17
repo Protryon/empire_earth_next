@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use ee_won_lobby::lanview::Promotion;
+use crate::lobby::types::Promotion;
 use iced_core::image::Handle;
 
 #[derive(Default)]

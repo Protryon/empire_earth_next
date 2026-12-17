@@ -2,7 +2,7 @@
 //! lobby's English resource files, their logic, the widgets and their probe keys, the pixels.
 
 use super::*;
-use ee_won_lobby::lobbystrings::LobbyStrings;
+use crate::lobby::strings::LobbyStrings;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 

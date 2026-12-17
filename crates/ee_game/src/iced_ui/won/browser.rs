@@ -3,8 +3,8 @@ use super::super::theme;
 use super::super::toolkit_text::{Face, FontCache};
 use super::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
 use super::skin::{self, EtchedFrame3D, SunkenFrame3D, WonButton, WonCheck, WonSkinAssets};
+use crate::lobby::types::HelpBrowserState;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::HelpBrowserState;
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{column, container, scrollable, text, text_input, Space};
 

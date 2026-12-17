@@ -5,9 +5,9 @@ use super::super::{
     won_internet::{GameStatus, WonGameRow},
 };
 use super::skin::WonSkinAssets;
+pub use crate::lobby::filters::PresetChange;
+use crate::lobby::filters::{Field, Presets};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-pub use ee_won_lobby::server_filter::PresetChange;
-use ee_won_lobby::server_filter::{Field, Presets};
 use iced_core::{Color, Length};
 use iced_widget::{column, container, image, mouse_area, pick_list, row, text_input, Space, Stack};
 use std::cmp::{Ordering, Reverse};
@@ -81,7 +81,7 @@ impl Labels {
         shown: usize,
         total: &str,
     ) -> (&'a str, String) {
-        use ee_won_lobby::lobbystrings::fill;
+        use crate::lobby::strings::fill;
         if pending == 0 {
             (refresh, fill(summary, &[&shown.to_string(), total]))
         } else {
@@ -275,7 +275,7 @@ impl Filters {
     }
 
     pub fn matches(&self, item: &impl GameRow, labels: &Labels) -> bool {
-        use ee_won_lobby::server_filter::numeric_matches;
+        use crate::lobby::filters::numeric_matches;
         if self.values.is_empty() {
             return true;
         }
@@ -388,7 +388,7 @@ impl<M: Clone + 'static> Header<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_won_lobby::lobbystrings::LobbyStrings;
+    use crate::lobby::strings::LobbyStrings;
 
     fn labels() -> Labels {
         let mut en = LobbyStrings::default();
