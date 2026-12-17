@@ -8,6 +8,42 @@ per `World`. Only a mutable borrow of that world can change them. The game
 supplies ordered inputs and observes committed values. A renderer, capture
 sink or retained world view must have no way to mutate physics.
 
+## Worker gate audit at `b3bc4c772b`
+
+The physics queue has three timer commands. The UI's stop poll waits
+for `0x402`, which does not change the rate. No production sender of
+physics `0x403` was found. Graphics resume and editor messages with
+the same number go to different queues.
+
+| Physics message | Production sources | Worker responsibility |
+|---|---|---|
+| Stop `0x402` | Game `screens/ui_game.rs::stop_physics`, the Return to Editor posts in `screens/game_calls*.rs`, and `gamecpp/startup.rs::stop_physics_timer` | Stop and clear the timer, clear worker counters, then acknowledge |
+| Stop and reset `0x403` | Handler and tests only in the audited tree | Same stop sequence with the default rate delivered before acknowledgement and no timer restart |
+| Start `0x404` | Game `screens/ui_game.rs::start_game` and `gamecpp/server.rs::start_physics` | Restart the saved wall timer, clear worker debt, start the timer and publish running |
+
+The running-to-stopped release store now follows timer shutdown, event
+reset, any required timing update and the worker debt clear. An acquire
+poll that observes this transition can proceed with replacement. An
+already stopped timer gives no guarantee about later queued work.
+Do not use this flag as a fence for a separate init or rate command.
+
+The constructor installs an event target. In base `time/mod.rs`,
+`Timer::stop_elapsed` takes the system timer out of the timer lock.
+`plat_core/time.rs::SystemTimer::stop` signals its own waiter without
+joining the timer thread. `ts/sync.rs::Event::reset` clears the event's
+own bit. None of those operations needs the frame gate.
+
+**Remaining cutover work.** The UI editor and startup stop polls precede
+their explicit world replacement locks. Keep those waits outside the
+gate. The server's start poll also needs an audit of its outer caller
+before moving `restart_timer` under that gate. Preserve the existing
+held-writer regression for delivery of a rate input to a stopped worker.
+Live batch admission commits debt and samples timing averages together.
+The timer can then call back before the worker reads the input count.
+Move the saved rate to World only when the active writer can apply the
+captured rate before that read and before another command, save or
+checksum. An idle session may never tick again.
+
 ## Cutover status at round 216
 
 The saved record still lives in `SessionClock`. There are nine direct
@@ -196,8 +232,8 @@ would change checkpoint continuation.
    observer nor the renderer should acquire World or write saved state.
 4. **Resolve the worker gate before changing writers.** Game
    `rts/physics.rs:564–635` dispatches messages outside the tick's writer
-   scope. StopAndReset can update timing while the UI waits for an
-   acknowledgement. `sim_world.rs::WorldScope::with_current` explicitly
+   scope. StopAndReset is supported even though no live UI caller
+   was found in the worker gate audit above. `sim_world.rs::WorldScope::with_current` explicitly
    permits a records-only view there. Taking a new World lock synchronously
    in that path risks deadlock. Separate host timer acknowledgement from
    the ordered rate input. Apply the captured rate and speed at the next
