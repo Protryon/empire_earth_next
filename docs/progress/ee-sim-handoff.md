@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 236, 2026-12-17. Simulation checkpoint `2d1b682e58`. Fetch `origin/rust`
+Round 238, 2026-12-17. Simulation checkpoint `1913c15af5`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -178,6 +178,7 @@ removed from the count before measuring round 65.
 | 231–232 (`cd4de582b8`) | 0 | 0 | 0 | 0 | 0 |
 | 233–234 (`e60521ebff`) | 0 | 0 | 0 | 0 | 0 |
 | 235–236 (`2d1b682e58`) | 0 | 0 | 0 | 0 | 0 |
+| 237–238 (`1913c15af5`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -654,6 +655,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 231–232 | 19 | 42 | 61 | 1,106 |
 | 233–234 | 19 | 42 | 61 | 1,110 |
 | 235–236 | 18 | 43 | 61 | 1,111 |
+| 237–238 | 17 | 43 | 60 | 1,107 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1736,6 +1738,25 @@ movement and attack orders. Full roster installation remains open. A new
 path regression requires ASRN 4 followed by 1 after resetting a live pool.
 The old publication order fails the assertion with only operation 4.
 
+## Rounds 237–238
+
+Calamity shutdown walks stops and releases in one pass, retaining the
+original release prefix and resampling after observed callbacks. The
+direct inspect count fell by one. Path saves hold their reservation across
+output. A pool reset releases pending walkers up to each destructor.
+
+The standalone server checks debt and applies daylight at the end of load
+repairs. It samples scenario speed after the batch even on an idle turn.
+Installed Lua dispatch samples time before each job. Native player decoding
+validates all seats against supplied object, technology and AI catalogs.
+This stages the records. Installing classes, binding references and starting
+the controllers still require work.
+
+The compiler boundary probe now identifies the five private timer callers,
+eight SessionClock saved reads, one snapshot and one retained daylight
+sample. Concrete WorldStore calls include five inspections and eight edits.
+UnitStep has 188 for_owner callers. These figures overlap across helpers.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1796,6 +1817,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 237–238 evidence.** At `1913c15af5` the Linux Rust gate passed
+9,782 tests with 8 ignored. The simulation suite passed 5,398 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
 
 **Rounds 235–236 evidence.** At `2d1b682e58` the Linux Rust gate passed
 9,763 tests with 8 ignored. The simulation suite passed 5,380 with 1 ignored.
