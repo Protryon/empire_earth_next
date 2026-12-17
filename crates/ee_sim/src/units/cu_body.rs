@@ -1565,7 +1565,7 @@ impl Completion {
                                     super::atc::add_airport_in(step.world, control, super::host_fwd::p(self.part));
                                 }
                             }
-                            crate::cp::player_game::completion_context(step.world, player)
+                            crate::cp::player_game::computer_context(step.world, player)
                         };
                         return PartAction::Notify {
                             player,
