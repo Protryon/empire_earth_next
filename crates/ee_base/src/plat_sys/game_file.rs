@@ -37,6 +37,7 @@ pub mod win32 {
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const NOT_SAME_DEVICE: u32 = 17;
     pub const WRITE_PROTECT: u32 = 19;
+    pub const SHARING_VIOLATION: u32 = 32;
     pub const NOT_SUPPORTED: u32 = 50;
     pub const FILE_EXISTS: u32 = 80;
     pub const INVALID_PARAMETER: u32 = 87;
@@ -227,6 +228,21 @@ pub fn set_read_only(path: &[u8], read_only: bool) -> io::Result<()> {
 /// Deletes a file; a directory or a read-only file is refused (`ERROR_ACCESS_DENIED`), as Win32's `DeleteFile`.
 pub fn delete_file(path: &[u8]) -> io::Result<()> {
     let native = resolve(path)?;
+    // Windows: `DeleteFile` opens the file for deletion first, so a file another handle holds without delete sharing
+    // is `ERROR_SHARING_VIOLATION` even when it is read-only. std's delete ignores the read-only attribute, so the
+    // checks below emulate it, after this open; every other failure is left to them.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE: u32 = 0x0001_0000;
+        const FILE_SHARE_ALL: u32 = 7;
+        let probe = OpenOptions::new().access_mode(DELETE).share_mode(FILE_SHARE_ALL).open(&native);
+        if let Err(e) = probe {
+            if e.raw_os_error() == Some(win32::SHARING_VIOLATION as i32) {
+                return Err(e);
+            }
+        }
+    }
     let meta = std::fs::symlink_metadata(&native).map_err(|e| missing_path(e, &native))?;
     if meta.is_dir() || meta.permissions().readonly() {
         return Err(coded_error(io::ErrorKind::PermissionDenied, win32::ACCESS_DENIED));
