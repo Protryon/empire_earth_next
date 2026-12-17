@@ -69,7 +69,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             commands
                 .push(CollisionCommand { unit: read_word(&mut source)? as i32, mode: read_word(&mut source)? as i32 });
         }
-        let frame = driver.step_round(false, &commands, round.as_mut().map(match_replay::Match::inputs));
+        let frame = driver.step_round(false, &commands, round.as_mut().map(match_replay::Match::inputs), true);
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
         if let Some(r) = &round {
@@ -97,7 +97,7 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
     let mut stream;
     let mut remaining: &[u8] = &[];
     for tick in 1..=ticks {
-        let frame = reference.step_round(false, inputs(tick), round.as_mut().map(match_replay::Match::inputs));
+        let frame = reference.step_round(false, inputs(tick), round.as_mut().map(match_replay::Match::inputs), false);
         if let Some(state) = &round {
             match_replay::check_tick(&reference, tick, state);
         }
