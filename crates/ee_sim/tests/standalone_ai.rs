@@ -336,7 +336,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         let mut p = Box::new(Player::new_computer());
         p.rts.mPlayerID = 3;
         p.rts.mSaveVisMap = true;
-        p.lists = ready.then(Box::default);
+        p.lists = Some(Box::default());
         if wonder_with_rules.is_some() {
             p.fields.mWonderState.powers.push(4);
         }
@@ -354,7 +354,18 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     });
     let cp = CpHandle::from(target);
     next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
-    play(&store, 1, &mut ReplyReplay::default());
+    if ready {
+        play(&store, 1, &mut ReplyReplay::default());
+    } else {
+        // Running players need their lists throughout the unit sweep.
+        // Exercise the incomplete ally input only at the Lua boundary.
+        let (end, ai) = turn(&store, 0);
+        let lists = store.update(|world| world.player_mut(receiver).unwrap().lists.take());
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        store.update(|world| world.player_mut(receiver).unwrap().lists = lists);
+        end.finish(0);
+    }
     let mut bytes = Vec::new();
     assert!(next_game::next_save(store.as_ref(), cp, &mut bytes));
     let events = next_save::decode(&bytes, 0).unwrap().events;
