@@ -642,12 +642,8 @@ pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
     out
 }
 
-/// Detach the messages before publishing them to the lobby.
-pub(crate) fn uim_motd(_ui: usize, game: usize, system: usize) {
-    let copy = |address| if address == 0 { Vec::new() } else { wstr::bytes(address) };
-    let (game, system) = (copy(game), copy(system));
-    ee_won_lobby::gameprv::set_message_of_the_day(&String::from_utf8_lossy(&game), &String::from_utf8_lossy(&system));
-}
+/// The server's message of the day: the lobby service's Internet page shows its own, so nothing reads this one.
+pub(crate) fn uim_motd(_ui: usize, _game: usize, _system: usize) {}
 
 /// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
 fn print_into(out: *mut CppWide, format: *const CppWide, args: &[PrintArg]) {

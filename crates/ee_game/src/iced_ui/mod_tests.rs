@@ -1746,7 +1746,7 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         for &(callee, arg_idx) in CALLS {
             if bytes[i..].starts_with(callee.as_bytes()) {
                 let boundary_before = i == 0 || !is_ident(bytes[i - 1]);
-                let is_string_lookup = callee == "text" && clean[..i].ends_with("lobbystrings::");
+                let is_string_lookup = callee == "text" && clean[..i].ends_with("strings::");
                 let after = i + callee.len();
                 let open_pos = skip_turbofish(after);
                 if boundary_before && !is_string_lookup && open_pos < bytes.len() && bytes[open_pos] == b'(' {

@@ -289,7 +289,7 @@ impl<'a> TechEdit<'a> {
         helper.restore_units(self.0);
     }
 
-    pub(super) fn advance_spread<W: super::contagion_store::ContagionIo>(
+    pub(super) fn advance_spread<W: super::contagion_store::ContagionRuntime>(
         self,
         spread: &mut super::contagion_store::Spread<'_, '_, W>,
     ) -> Option<super::contagion_store::SpreadPause> {

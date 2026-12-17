@@ -11,8 +11,7 @@
 //! - Leaving, a kick, the host's dissolve or the stream's end close the LAN session (the host's pocket lobby shuts
 //!   down) and the service waits for the next game ([`super::Connection::SignedOut`]).
 //!
-//! The `lan:` block of `config.yaml` ([`LanProtocol`], the saved Direct Connect list [`DirectEntry`]) is read here
-//! too.
+//! The `lan:` block of `config.yaml` (the saved Direct Connect list [`DirectEntry`]) is read here too.
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -148,58 +147,14 @@ pub fn announce(game: GameSummary, staging: Option<&Staging>, lobby_port: u16) -
 
 /// The block's name in `config.yaml`.
 pub const BLOCK: &str = "lan";
-/// Which LAN stack the game uses ([`LanProtocol`]).
-pub const PROTOCOL: &str = "protocol";
 /// The saved Direct Connect list ([`DirectEntry`]).
 pub const DIRECT: &str = "direct";
-
-/// Which LAN stack the game's LAN and Direct Connect screens use (`lan.protocol`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum LanProtocol {
-    /// The ported WON LAN lobby (until L6 deletes it).
-    Won,
-    /// The lobby protocol: the pocket lobby, discovery and the lobby service (the default since L5).
-    #[default]
-    Lobby,
-}
-
-impl LanProtocol {
-    /// `won` or `lobby` (empty: the default).
-    pub fn parse(text: &str) -> Result<Self, String> {
-        match text.trim() {
-            "" => Ok(Self::default()),
-            "won" | "WON" => Ok(Self::Won),
-            "lobby" => Ok(Self::Lobby),
-            other => Err(format!("{BLOCK}.{PROTOCOL} must be won or lobby, not {other:?}")),
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Won => "won",
-            Self::Lobby => "lobby",
-        }
-    }
-}
 
 /// A key's text in `config.yaml` (up to a NUL).
 fn stored(key: &str) -> Option<String> {
     config::get_string(BLOCK.as_bytes(), key.as_bytes(), usize::MAX).map(|value| {
         let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
         String::from_utf8_lossy(&value[..end]).into_owned()
-    })
-}
-
-/// `lan.protocol` from `config.yaml` (written with its default when missing; a bad value is said on stderr and
-/// gives the default).
-pub fn read_protocol() -> LanProtocol {
-    let Some(text) = stored(PROTOCOL) else {
-        config::set_string(BLOCK.as_bytes(), PROTOCOL.as_bytes(), LanProtocol::default().as_str().as_bytes());
-        return LanProtocol::default();
-    };
-    LanProtocol::parse(&text).unwrap_or_else(|error| {
-        eprintln!("config.yaml: {error}: the LAN lobby on the lobby protocol is used");
-        LanProtocol::default()
     })
 }
 
@@ -270,15 +225,6 @@ mod tests {
         }
         let found = found_lobby_url("10.0.0.5:8888".parse().unwrap());
         assert_eq!(found.as_str(), "http://10.0.0.5:8888/");
-    }
-
-    #[test]
-    fn the_protocol_switch() {
-        assert_eq!(LanProtocol::parse(""), Ok(LanProtocol::Lobby));
-        assert_eq!(LanProtocol::parse("won"), Ok(LanProtocol::Won));
-        assert_eq!(LanProtocol::parse(" lobby "), Ok(LanProtocol::Lobby));
-        assert!(LanProtocol::parse("pocket").unwrap_err().starts_with("lan.protocol"));
-        assert_eq!(LanProtocol::default().as_str(), "lobby");
     }
 
     #[test]

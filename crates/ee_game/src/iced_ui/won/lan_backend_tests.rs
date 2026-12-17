@@ -210,7 +210,7 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     });
     let settings = &host.state().staging.as_ref().unwrap().settings;
     assert_eq!(settings.mode, Some(ee_lobby_api::GameMode::SavedGame));
-    let plan = crate::won_glue::internet::options(settings);
+    let plan = crate::lobby::launch::options(settings);
     assert_eq!((plan.load_type, plan.file_name.as_deref()), (2, Some("Friday.ees")), "a saved game's launch");
 
     // a wrong password is still a message

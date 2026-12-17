@@ -17,7 +17,6 @@ impl SharedWorld {
 
 /// Resolve graphics, sound samples and graphic effects in the owning
 /// catalogs. Release each library lock before I/O.
-#[cfg(not(test))]
 pub(crate) fn load_object(
     owner: &dyn GameWorld,
     graphics: &crate::geom::graphic_store::GraphicLibrary,

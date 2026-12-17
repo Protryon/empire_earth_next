@@ -1,0 +1,239 @@
+//! Earthquake source travel, radial cracks and camera timing. The camera
+//! projection affects presentation only and never controls a random draw.
+
+use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
+use crate::{
+    units::rec,
+    world::{
+        effects::{EffectPlace, EffectRequest},
+        outputs::MediaRequest,
+    },
+};
+use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
+use std::f32::consts::{PI, TAU};
+
+fn set_area(step: &mut DisasterStep<'_>) {
+    let at = step.links.mTargetLocation;
+    let radius = step.class.radius;
+    step.links.mRectangle =
+        GeRectangle { bottom: at.y + radius, left: at.x - radius, right: at.x + radius, top: at.y - radius };
+    step.commit();
+}
+
+/// A point-pair effect always admits a zero result, including detail
+/// rejection. A missing renderer or a media load error must not change the
+/// source travel time or the number of cracks.
+pub(super) fn source(step: &mut DisasterStep<'_>) {
+    let caster = step.links.mCasterUnit as u64;
+    if caster == 0 {
+        step.fields.mFloatPlaceHolder2 = 0.;
+        return;
+    }
+    set_area(step);
+    let Some(from) = rec::with_world_unit_in(step.owner, rec::UnitKey::ComplexOf(caster), |_, _, unit| {
+        let t = &unit.physical_model.location;
+        Ge3DPoint::new(t.x(), t.y(), t.z())
+    }) else {
+        return;
+    };
+    let to = step.links.mTargetLocation;
+    let graphic_effect = step.class.effects[1];
+    if graphic_effect != 0 {
+        MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } })
+            .submit(step.owner);
+    }
+    step.fields.mFloatPlaceHolder2 = from.distance_to(to) / step.class.quake_source_speed;
+}
+
+pub(super) fn cracks(step: &mut DisasterStep<'_>) {
+    if step.capture {
+        OrderObservation::Cracks.emit(step.owner);
+    }
+    set_area(step);
+    let from = step.links.mTargetLocation;
+    let count = step.class.crack_count;
+    let spacing = TAU / count as f32;
+    let graphic_effect = step.class.effects[0];
+    let mut transform = GeTransformation::IDENTITY;
+    // Each angle rotates the previous transform. Keep the radial draw
+    // before the angular one, and deliver the crack before the next pair.
+    for _ in 0..count {
+        let random = &step.random;
+        let radius = random.generate() - 0.5 + step.class.radius;
+        let yaw = (random.generate() * 0.5 - 0.25) * spacing + spacing;
+        transform.rotate(yaw, 0., 0.);
+        let offset = transform.apply_vector(GeVector::new(0., radius, 0.));
+        let to = Ge3DPoint::new(from.x + offset.x, offset.y + from.y, 0.);
+        if graphic_effect != 0 {
+            MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } })
+                .submit(step.owner);
+        }
+    }
+}
+
+pub(super) fn camera(step: &mut DisasterStep<'_>, seconds: f32) {
+    let class = step.class;
+    let (volume, minimum) = if step.fields.mBoolPlaceHolder1 {
+        (class.quake_quake_volume, class.quake_quake_minimum_factor)
+    } else {
+        (class.quake_volume, class.quake_minimum_factor)
+    };
+    // Cross at most one interval per update. The draw precedes both
+    // visibility and the local player's once-per-update shake guard.
+    let mut timer = step.fields.mFloatPlaceHolder1 + seconds;
+    let shake = if timer > class.quake_shake_interval {
+        timer -= class.quake_shake_interval;
+        let value = step.random.generate();
+        if step.capture {
+            OrderObservation::RandomGenerate(value).emit(step.owner);
+        }
+        Some([value * TAU - PI, class.quake_shake as f32 * seconds])
+    } else {
+        None
+    };
+    OrderMedia::QuakeCamera { handle: step.handle, volume, minimum, falloff: class.quake_falloff, shake }
+        .emit(step.owner);
+    step.fields.mFloatPlaceHolder1 = timer;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        tech::calamity_class::ClassSnapshot,
+        world::{
+            game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+            heads::CalamityHead,
+            outputs::Output,
+            Unit,
+        },
+        World,
+    };
+    use std::sync::Mutex;
+
+    struct Scene {
+        store: WorldStore,
+        outputs: Mutex<Vec<Output>>,
+    }
+
+    impl GameWorld for Scene {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+
+    impl OutputSink for Scene {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            self.outputs.lock().unwrap().extend(batch.into_records());
+        }
+    }
+
+    fn beam(graphic_effect: u64, from: Ge3DPoint, to: Ge3DPoint) -> Output {
+        Output::Effect {
+            request: EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } },
+            reserved: None,
+        }
+    }
+
+    #[test]
+    fn standalone_source_uses_complex_part_and_three_dimensional_distance() {
+        let mut world = World::new();
+        let mut head = Box::new(Unit::new(true));
+        head.physical_model.location.m[0][3] = 4.;
+        head.physical_model.location.m[1][3] = 5.;
+        head.physical_model.location.m[2][3] = 6.;
+        let (id, _) = world.units_mut().insert(head, false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(id);
+        let (_, caster) = world.units_mut().insert(part, false);
+        let store = WorldStore::new(world);
+        let class = ClassSnapshot { effects: [11, 12, 0, 0], radius: 3., quake_source_speed: 2., ..Default::default() };
+        let mut links = CalamityHead::empty().links;
+        links.mCasterUnit = caster as usize;
+        let to = Ge3DPoint::new(7., 5., 2.);
+        links.mTargetLocation = to;
+        let mut step = DisasterStep::fixture(&store, &class, links);
+        source(&mut step);
+        assert_eq!(step.fields.mFloatPlaceHolder2, 2.5);
+        assert_eq!(step.links.mRectangle, GeRectangle { left: 4., right: 10., top: 2., bottom: 8. });
+        assert_eq!(store.update(World::take_outputs).unwrap(), [beam(12, Ge3DPoint::new(4., 5., 6.), to)]);
+        step.links.mCasterUnit = 0;
+        source(&mut step);
+        assert_eq!(step.fields.mFloatPlaceHolder2, 0.);
+        assert!(store.update(World::take_outputs).is_none());
+    }
+
+    #[test]
+    fn absent_graphics_and_camera_do_not_suppress_draws() {
+        let store = WorldStore::new(World::new());
+        let class = ClassSnapshot { crack_count: 3, quake_shake_interval: 0.5, ..Default::default() };
+        let mut step = DisasterStep::fixture(&store, &class, CalamityHead::empty().links);
+        let random = ee_base::random::RandomStream::default();
+        random.set_seed(17);
+        step.random.set_seed(17);
+        cracks(&mut step);
+        camera(&mut step, 1.);
+        for _ in 0..7 {
+            random.generate();
+        }
+        assert_eq!(step.random.seed(), random.seed());
+        assert!(store.update(World::take_outputs).is_none());
+    }
+
+    #[test]
+    fn cracks_consume_two_draws_each_then_shake_crosses_only_one_interval() {
+        let scene = Scene { store: WorldStore::new(World::new()), outputs: Default::default() };
+        let class = ClassSnapshot {
+            effects: [15, 0, 0, 0],
+            radius: 4.,
+            crack_count: 2,
+            quake_shake_interval: 0.5,
+            quake_shake: 3,
+            quake_volume: 0.25,
+            quake_minimum_factor: 0.1,
+            quake_quake_volume: 2.,
+            quake_quake_minimum_factor: 0.2,
+            quake_falloff: 0.5,
+            ..Default::default()
+        };
+        let from = Ge3DPoint::new(8., 6., 1.);
+        let mut links = CalamityHead::empty().links;
+        links.mTargetLocation = from;
+        let mut step = DisasterStep::fixture(&scene, &class, links);
+        step.capture = true;
+        step.random.set_seed(361);
+        let random = ee_base::random::RandomStream::default();
+        random.set_seed(361);
+        camera(&mut step, 0.5);
+        assert_eq!(step.random.seed(), 361);
+        cracks(&mut step);
+        step.fields.mBoolPlaceHolder1 = true;
+        camera(&mut step, 1.);
+        assert_eq!(step.fields.mFloatPlaceHolder1, 1.);
+        let mut rotation = GeTransformation::IDENTITY;
+        let mut crack = || {
+            let radius = random.generate() - 0.5 + 4.;
+            rotation.rotate((random.generate() * 0.5 - 0.25) * PI + PI, 0., 0.);
+            let d = rotation.apply_vector(GeVector::new(0., radius, 0.));
+            beam(15, from, Ge3DPoint::new(from.x + d.x, from.y + d.y, 0.))
+        };
+        let first = crack();
+        let second = crack();
+        let value = random.generate();
+        assert_eq!(step.random.seed(), random.seed());
+        let camera_output = |volume, minimum, shake| {
+            Output::OrderMedia(OrderMedia::QuakeCamera { handle: step.handle, volume, minimum, falloff: 0.5, shake })
+        };
+        assert_eq!(
+            *scene.outputs.lock().unwrap(),
+            [
+                camera_output(0.25, 0.1, None),
+                Output::ObserveOrder(OrderObservation::Cracks),
+                first,
+                second,
+                Output::ObserveOrder(OrderObservation::RandomGenerate(value)),
+                camera_output(2., 0.2, Some([value * TAU - PI, 3.])),
+            ]
+        );
+    }
+}

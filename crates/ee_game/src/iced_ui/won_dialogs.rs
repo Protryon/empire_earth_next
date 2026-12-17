@@ -1,7 +1,7 @@
 //! WON Multiplayer Modals, Direct Connect, Launch Wait & Saved-Game File Dialogs
 //! (Phase 2.4c, `docs/progress/iced-migration-plan.md`) in iced.
 //!
-//! Replaces the legacy `ee_won_gui` / `ee_won_lobby` dialog suite with safe Rust iced views.
+//! Replaces the WON lobby's dialog suite with safe Rust iced views.
 //! 1. [`DirectConnectDialog`]: IP/Hostname + Port inputs, Recent/Saved IP history with Add/Remove/Select, Connect & Cancel.
 //! 2. [`LanNameDialog`] and [`LanPortDialog`] collect the player name and validate the broadcast port.
 //! 3. [`PasswordDialog`] & [`AddFriendDialog`]: Masked password prompt & add-friend username prompt.
@@ -10,11 +10,11 @@
 //! 6. [`LobbyFileDialog`] (`EELobbyFileDialog`): Multiplayer saved-game list, Load, Delete (with nested Yes/No confirmation), Cancel.
 //! 7. [`StatusDialog`], [`ConfirmDialog`] (OK/Cancel & Yes/No), and [`ErrorScreen`] (`errscreen.rs`).
 //!
-//! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `ee_won_lobby::lobbystrings`); a dialog's own
+//! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `crate::lobby::strings`); a dialog's own
 //! title and details (a status wait's, a message box's) come with it from the lobby.
 
+use crate::lobby::types::{CreateGame, GameAccess};
 use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, UiRenderer};
-use ee_won_lobby::lanview::{CreateGame, GameAccess};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, text, text_input, Space, Stack};
 
@@ -31,7 +31,7 @@ pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
 
 /// Default Empire Earth game port (used as default Direct Connect port and LAN port clash check).
 pub const DEFAULT_GAME_PORT: u16 = 33334;
-/// Default WON LAN broadcast port (`ee_won_lobby::prefsobj::EeWonLobbyPrefs::new`: `8585`).
+/// Default WON LAN broadcast port (`crate::lobby::prefs::lan_port`: `8585`).
 pub const DEFAULT_LAN_PORT: u16 = 8585;
 /// Minimum allowed LAN broadcast port.
 pub const MIN_LAN_PORT: u16 = 5000;
@@ -90,7 +90,7 @@ const FILE_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
     "won_file_row_15",
 ];
 
-/// The lobby's texts the dialogs show, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// The lobby's texts the dialogs show, from its resource files (`crate::lobby::strings`, the old GUI's ids:
 /// `resource.name`). A dialog's own title and details (a status wait's, a message box's) come with the dialog,
 /// already resolved by the lobby.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -596,7 +596,7 @@ impl ChooseNetworkAdapterDialog {
         ChooseNetworkAdapterDialog { adapters: detected, selected, local_host }
     }
 
-    /// The lobby's dialog as it lists its rows (`ee_won_lobby::lanview::adapter_dialog`): its order and selection.
+    /// The lobby's dialog as it lists its rows (`lobby::shell::ask_adapter`): its order and selection.
     pub fn from_lobby(adapters: Vec<NetworkAdapterEntry>, selected: Option<usize>) -> Self {
         let selected = selected.filter(|&i| i < adapters.len());
         ChooseNetworkAdapterDialog { adapters, selected, local_host: 0 }
@@ -719,7 +719,7 @@ impl LobbyFileDialog {
         LobbyFileDialog { files, selected: None }
     }
 
-    /// The lobby's dialog as it lists its entries (`ee_won_lobby::lanview::file_dialog`).
+    /// The lobby's dialog as it lists its entries.
     pub fn from_lobby(files: Vec<String>, selected: Option<usize>) -> Self {
         let selected = selected.filter(|&i| i < files.len());
         LobbyFileDialog { files, selected }

@@ -129,8 +129,6 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     fn fake(self, _name: &'static str, _fake: &mut Fake) {}
 }
 
-use super::area_effect_lists::EffectList;
-impl ShimArg for EffectList {}
 impl ShimArg for ee_sim::formations::units::Formation {}
 
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
@@ -875,7 +873,7 @@ shims! {
     fn mouse_update() = input_direct::mouse_update;
     fn mouse_input_lock_leave() = tk_direct::mouse_input_lock_leave;
     fn manager_update_ui() = input_direct::manager_update_ui;
-    fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
+    fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics(ui: usize) = ui14a_direct::ui_resume_graphics;
     fn player_register_herds(player: u32) = ui14a_direct::player_register_herds;
     fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
@@ -917,7 +915,7 @@ shims! {
     fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
     fn chat_log_dialog(dialog: usize) = crate::screens::chat_log_ffi::log_dialog;
-    fn set_quit_flag() = crate::won_glue::entry::set_quit_flag;
+    fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
     fn boot_client_host_gone_new() -> usize = ui15a_direct::boot_client_host_gone_new;
     fn client_disconnect() = ui14a_direct::client_disconnect;
     fn conductor() -> usize = uit_globals::conductor;
@@ -929,8 +927,8 @@ shims! {
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
     fn ui_has_window() -> bool = obj_direct::ui_has_window;
-    fn ui_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
-    fn ui_lobby_shutdown() = crate::won_glue::entry::lobby_shutdown;
+    fn ui_lobby_open() -> bool = crate::lobby::entry::lobby_open;
+    fn ui_lobby_shutdown() = crate::lobby::entry::lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ui15a_direct::ui_set_music_volume;
     fn ui_set_master_volume(volume: f32) = uit_sound::ui_set_master_volume;
     fn ui_mute(muted: bool) = tk_direct::ui_mute;
@@ -1602,7 +1600,7 @@ shims! {
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
-    fn rc_external_lobby() = crate::won_glue::entry::start_external_lobby;
+    fn rc_external_lobby() = crate::lobby::entry::start_external_lobby;
     fn rc_delete_editor(manager: usize) = crate::screens::ui_manager_calls::ffi::ee_screens_um_delete_editor;
     fn rc_create_editor(manager: usize) = crate::screens::ui_manager_calls::ffi::ee_screens_um_create_editor;
     fn rc_start_editor(manager: usize) = crate::screens::ui_manager_ffi::start_editor;
@@ -2003,7 +2001,7 @@ shims! {
     fn ug_is_client() -> bool = uit_globals::ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ui14a_direct::ug_server_lost_after_loading;
     fn ug_unload_media() = crate::gamecpp::startup::ee_gamecpp_startup_unload_media;
-    fn ug_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
+    fn ug_lobby_open() -> bool = crate::lobby::entry::lobby_open;
     fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ui15a_direct::ug_load_scendefault;
     fn ug_stop_one_shots() = uit_sound::ug_stop_one_shots;
@@ -2105,14 +2103,10 @@ shims! {
     fn aeh_unit_type(t: usize) -> u64 = civ_direct::aeh_unit_type;
     fn aeh_planet(carrier: usize) -> i32 = civ_direct::aeh_planet;
     fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
-    fn aeh_max_hit_points(t: usize) -> i32 = civ_direct::aeh_max_hit_points;
-    fn aeh_in_cinematic() -> bool = civ_direct::aeh_in_cinematic;
-    fn aeh_set_hit_points(t: usize, v: i32) = [owner] ae_direct::aeh_set_hit_points;
     fn aeh_owner(effect: usize) -> usize = [records] civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
-    fn aem_effect_kind(effect: usize) -> i64 = [records] civ_direct::aem_effect_kind;
     fn aem_affecting_add(unit: usize, effect: usize) = [owner, records] ae_direct::aem_affecting_add;
     fn aem_effects_count(manager: usize) -> usize = [records] ae_direct::aem_effects_count;
     fn aem_effects_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_effects_at;
@@ -2131,40 +2125,14 @@ shims! {
     fn aes_clear_effects() = [owner, records] civ_direct::aes_clear_effects;
     fn aes_add_active(effect: usize) = [records] civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ae_direct::aes_debug_lost;
-    fn aes_file_open(file: FileHandle) = ae_direct::aes_file_open;
-    fn aes_file_read_count(file: FileHandle, count: EeScreensShimULongOut) -> i32 = ae_direct::aes_file_read_count;
-    fn aes_data_clear() = ae_direct::aes_data_clear;
-    fn aes_data_read(file: FileHandle) -> i32 = ae_direct::aes_data_read;
-    fn aes_data_id() -> i64 = ae_direct::aes_data_id;
-    fn aes_template_new() -> usize = [records] ae_direct::aes_template_new;
-    fn aes_template_init(t: usize) -> bool = [records] ae_direct::aes_template_init;
-    fn aes_template_error() = ae_direct::aes_template_error;
-    fn aes_templates_push(manager: usize, t: usize) = [records] ae_direct::aes_templates_push;
-    fn aes_file_close(file: FileHandle) = ae_direct::aes_file_close;
     fn aem_manager() -> usize = [records] ae_direct::aem_manager;
-    fn ael_count(list: EffectList) -> usize = [owner] ae_direct::ael_count;
-    fn ael_at(list: EffectList, index: usize) -> usize = [owner] ae_direct::ael_at;
-    fn ael_remove(list: EffectList, effect: usize) = [owner, records] ae_direct::ael_remove;
-    fn ael_set_location(effect: usize, x: f32, y: f32) = [records] civ_direct::ael_set_location;
-    fn ael_recount(effect: usize, value: f32) = [owner, records] crate::screens::area_effect_ffi::ee_screens_ae_recount;
-    fn ael_tick(effect: usize, unit: usize, elapsed: f32) = [owner, records] crate::screens::area_effect_ffi::ee_screens_ae_tick;
     fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
-    fn aet_set_effect(t: usize, effect: usize) = [records] ae_direct::aet_set_effect;
-    fn aet_set_effect18(t: usize, effect: usize) = [records] ae_direct::aet_set_effect18;
-    fn aet_set_media(t: usize, media: usize) = [records] ae_direct::aet_set_media;
-    fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
-    fn aem_for_each(pass: u32, arg: usize, elapsed: f32) = [owner, records] ae_direct::aem_for_each;
-    fn aem_apply_area_effects(unit: usize) = [owner] ae_direct::aem_apply_area_effects;
-    fn aem_remove_affecting(unit: usize) = [owner] ae_direct::aem_remove_affecting;
-    fn aem_update_area_effects(unit: usize, elapsed: f32) = [owner, records] ae_direct::aem_update_area_effects;
     fn aem_effects_release(manager: usize) = [owner, records] ae_direct::aem_effects_release;
     fn aem_effects_erase(manager: usize) = [records] ae_direct::aem_effects_erase;
-    fn aem_effects_add(manager: usize, effect: usize) = [records] ae_direct::aem_effects_add;
     fn aem_templates_count(manager: usize) -> usize = [records] ae_direct::aem_templates_count;
     fn aem_template_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = [records] ae_direct::aem_templates_clear;
-    fn ael_keep_strongest(unit: usize) = [owner, records] ae_direct::ael_keep_strongest;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;

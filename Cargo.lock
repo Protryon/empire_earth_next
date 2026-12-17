@@ -625,16 +625,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blowfish"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e412e2cd0f2b2d93e02543ceae7917b3c70331573df19ee046bcbc35e45e87d7"
-dependencies = [
- "byteorder",
- "cipher",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1289,8 +1279,6 @@ dependencies = [
  "ee_net_tcp",
  "ee_render",
  "ee_sim",
- "ee_won_lobby",
- "ee_won_net",
  "iced_core",
  "iced_test",
  "iced_tiny_skia",
@@ -1480,37 +1468,6 @@ dependencies = [
  "mlua-sys",
  "parking_lot",
  "serde",
-]
-
-[[package]]
-name = "ee_won_core"
-version = "0.1.0"
-dependencies = [
- "ee_won_net",
-]
-
-[[package]]
-name = "ee_won_lobby"
-version = "0.1.0"
-dependencies = [
- "ee_base",
- "ee_won_core",
- "ee_won_net",
-]
-
-[[package]]
-name = "ee_won_net"
-version = "0.1.0"
-dependencies = [
- "blowfish",
- "crc",
- "ee_base",
- "httpdate",
- "md-5",
- "num-bigint",
- "parking_lot",
- "socket2",
- "tokio",
 ]
 
 [[package]]

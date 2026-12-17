@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use ee_won_lobby::lobbystrings;
+use crate::lobby::strings;
 
 use super::backend::{LobbyBackend, NoService};
 use super::protocol::ProtocolLobby;
@@ -19,7 +19,7 @@ fn session() -> MutexGuard<'static, Option<Session>> {
 
 /// The lobby service the screens talk to; without one the screens show no server.
 pub fn install_backend(backend: Box<dyn LobbyBackend + Send>) {
-    let lookup = |r: &str, n: &str| lobbystrings::strings().get(r, n).map(str::to_owned);
+    let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
     *session() = Some(ProtocolLobby::new(backend, super::fonts::installed_language(), lookup));
 }
 
@@ -44,14 +44,14 @@ pub fn start_service(handle: &ee_net::runtime::NetHandle) {
 
 /// The lobby shows its Internet page (the login or the rooms): the service's screens stand in for it.
 pub(in super::super) fn active() -> bool {
-    ee_won_lobby::lanview::on_login_screen() || ee_won_lobby::lanview::on_internet_screen()
+    crate::lobby::shell::on_internet_page()
 }
 
 /// Runs `f` on the session (made on first use, with no service when none was installed).
 pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     let mut guard = session();
     let lobby = guard.get_or_insert_with(|| {
-        let lookup = |r: &str, n: &str| lobbystrings::strings().get(r, n).map(str::to_owned);
+        let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
         ProtocolLobby::new(Box::new(NoService::default()), super::fonts::installed_language(), lookup)
     });
     f(lobby)
@@ -106,9 +106,9 @@ fn in_game(presence: ee_lobby_api::Presence) -> bool {
 
 /// The lobby's texts for the Internet screen.
 pub(in super::super) fn internet_texts() -> super::super::won_internet::Texts {
-    super::super::won_internet::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
+    super::super::won_internet::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
 }
 
 pub(in super::super) fn dialogs_texts() -> super::super::won_dialogs::Texts {
-    super::super::won_dialogs::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
+    super::super::won_dialogs::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
 }
