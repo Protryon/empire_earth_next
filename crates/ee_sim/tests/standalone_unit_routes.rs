@@ -598,6 +598,42 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
 }
 
 #[test]
+fn last_attacker_has_a_separate_hold_and_repeated_restore_never_adds_another() {
+    let source = attack_order(|_| {});
+    let (before, bytes) = source.update(|w| {
+        let before = UnitArchive::capture(w).unwrap();
+        let actor = w.units().id_by_saved(saved()).unwrap();
+        let victim = w.units().id_by_saved(victim_id()).unwrap();
+        w.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(actor);
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "missing last attacker reference");
+        w.units_mut().add_holder(actor).unwrap();
+        let saved = UnitArchive::capture(w).unwrap();
+        assert!(UnitArchive::capture_player(w, victim_id().player().unwrap()).is_err());
+        (before, saved.encode().unwrap())
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    for in_place in [false, true] {
+        let mut dest = prepared();
+        add_enemy_seat(&mut dest);
+        if in_place {
+            before.install(&mut dest).unwrap();
+            archive.restore(&mut dest).unwrap();
+        } else {
+            archive.install(&mut dest).unwrap();
+        }
+        let actor = dest.units().id_by_saved(saved()).unwrap();
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            assert_eq!(dest.units().get_by_saved(victim_id()).unwrap().complex.mLastAttacker, Some(actor));
+            assert_eq!(dest.units().holders(actor), Some(2));
+        }
+        // Replacing a live retained link would require a retirement callback.
+        assert!(before.restore(&mut dest).is_err());
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn missing_or_unaccounted_attack_links_fail_before_installation() {
     let source = attack_order(|_| {});
     let mut bytes = source.update(|w| {
