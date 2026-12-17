@@ -329,11 +329,12 @@ impl OfflineTrigger {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         index: usize,
-        inputs: super::round::OfflineInputs<'_>,
+        mut inputs: super::round::OfflineInputs<'_>,
     ) -> Result<bool, TriggerError> {
         let mut check: Option<OfflineCheck> = None;
         loop {
             let work = owner.update(|world| {
+                inputs.population = inputs.population.or(world.population_rules);
                 let active = match &mut check {
                     Some(check) => check,
                     None => check.insert(self.start(world, index)?),

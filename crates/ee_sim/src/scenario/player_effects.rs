@@ -164,6 +164,12 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
         let ids = [player as u32, other as u32];
+        if self.scene.offline.is_some() {
+            if let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance)) {
+                order.apply_with_redraw(self.scene.owner(), G::redraw_minimap);
+            }
+            return;
+        }
         let (players, map) = self
             .scene
             .view
