@@ -1693,23 +1693,22 @@ impl crate::astar::pm_host::PathUnits for Fake {
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {
-    fn new_tile(&mut self, spec: TileSpec) -> u64 {
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec) -> u64 {
         self.calls += 1;
-        let h = self.machine(false);
+        let h = match spare {
+            Some(h) if spec.map == 0x77 => h,
+            Some(h) => {
+                self.delete_tile(h);
+                self.machine(false)
+            }
+            None => self.machine(false),
+        };
         self.machines.get_mut(&h).unwrap().kind = spec.kind;
         h
     }
     fn delete_tile(&mut self, h: u64) {
         self.calls += 1;
         self.machines.get_mut(&h).unwrap().deleted = true;
-    }
-    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool {
-        self.calls += 1;
-        if spec.map != 0x77 {
-            return false;
-        }
-        self.machines.get_mut(&h).unwrap().kind = spec.kind;
-        true
     }
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64) {
         self.calls += 1;
@@ -1753,24 +1752,24 @@ impl crate::astar::path_search::TileMachines for Fake {
     }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
-    fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
+    fn claim_graph(&mut self, spares: &mut VecDeque<u64>, spec: GraphSpec) -> u64 {
         self.calls += 1;
-        let h = self.machine(true);
-        self.machines.get_mut(&h).unwrap().graph_size = count;
-        self.machines.get_mut(&h).unwrap().kind = kind.into();
+        let h = loop {
+            let Some(h) = spares.pop_back() else {
+                break self.machine(true);
+            };
+            if self.machines[&h].graph_size == spec.count {
+                break h;
+            }
+            self.delete_graph(h);
+        };
+        self.machines.get_mut(&h).unwrap().graph_size = spec.count;
+        self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
         h
     }
     fn delete_graph(&mut self, h: u64) {
         self.calls += 1;
         self.machines.get_mut(&h).unwrap().deleted = true;
-    }
-    fn reuse_graph(&mut self, h: u64, spec: GraphSpec) -> bool {
-        self.calls += 1;
-        if spec.count != self.machines[&h].graph_size {
-            return false;
-        }
-        self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
-        true
     }
     fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64) {
         self.calls += 1;

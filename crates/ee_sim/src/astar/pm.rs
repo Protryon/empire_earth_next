@@ -481,29 +481,15 @@ impl PathManager {
 
     // ---- the machines' pools
 
-    /// `NewGraphMachine`
+    /// Reuse the newest compatible graph storage. The graph pool discards
+    /// stale counts while it owns the same borrow as allocation.
     fn new_graph_machine(&mut self, host: &mut dyn PathHost, spec: GraphSpec) -> u64 {
-        while let Some(&back) = self.spare_graphs.back() {
-            if host.reuse_graph(back, spec) {
-                self.spare_graphs.pop_back();
-                return back;
-            }
-            self.during_callback(host, |host| host.delete_graph(back));
-            self.spare_graphs.pop_back();
-        }
-        host.new_graph(spec.kind, spec.count)
+        host.claim_graph(&mut self.spare_graphs, spec)
     }
 
-    /// `NewPathMachine`: a spare one built for the map, else a new one; the modifier and type of `kind`.
+    /// Only the newest tile machine is considered, even when its map changed.
     fn new_path_machine(&mut self, host: &mut dyn PathHost, kind: i64, map: u64) -> u64 {
-        let spec = TileSpec { map, kind };
-        if let Some(h) = self.spare_paths.pop_back() {
-            if host.reuse_tile(h, spec) {
-                return h;
-            }
-            self.during_callback(host, |host| host.delete_tile(h));
-        }
-        host.new_tile(spec)
+        host.claim_tile(self.spare_paths.pop_back(), TileSpec { map, kind })
     }
 
     /// `ReleaseGraphMachine`

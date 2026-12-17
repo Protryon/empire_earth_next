@@ -907,9 +907,12 @@ impl TileSpec {
 }
 
 pub trait TileMachines {
-    fn new_tile(&mut self, spec: TileSpec) -> u64;
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec) -> u64;
+    #[cfg(test)]
+    fn new_tile(&mut self, spec: TileSpec) -> u64 {
+        self.claim_tile(None, spec)
+    }
     fn delete_tile(&mut self, h: u64);
-    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool;
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64);
     fn grow_tile_limit(&mut self, h: u64);
     fn reset_tile(&mut self, h: u64);
@@ -920,22 +923,37 @@ pub trait TileMachines {
     fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool;
 }
 impl<T: TileWorld> TileMachines for T {
-    fn new_tile(&mut self, spec: TileSpec) -> u64 {
-        PathSearch::new(false, 1, spec.map).publish(self.session(), None, |w, s| spec.apply(w, s)).0
+    fn claim_tile(&mut self, spare: Option<u64>, spec: TileSpec) -> u64 {
+        let mut stale_view = None;
+        let h = PathSearch::phase(
+            self.session(),
+            |world| {
+                if let Some((h, mut machine)) = spare.and_then(|h| world.tile_searches.take(Some(h))) {
+                    // release_tile cleared the walker and the modifiers before caching.
+                    debug_assert_eq!(machine.goal().unit, 0);
+                    if machine.goal_map == spec.map {
+                        return Some((h, machine));
+                    }
+                    stale_view = machine.search_view.take();
+                }
+                let mut machine = PathSearch::new(false, 1, spec.map);
+                Some((machine.reserve_handle(world), machine))
+            },
+            |world, h, mut machine| {
+                spec.apply(world, &mut machine);
+                (Some(machine), h)
+            },
+        )
+        .expect("fresh or pooled tile search");
+        if let Some(view) = stale_view {
+            self.release_view(view);
+        }
+        h
     }
     fn delete_tile(&mut self, h: u64) {
         if let Some((_, s)) = take_search(self.session(), Some(h)) {
             s.destroy(self);
         }
-    }
-    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool {
-        configure(self.session(), Some(h), |world, s| {
-            if s.goal_map != spec.map {
-                return false;
-            }
-            spec.apply(world, s);
-            true
-        })
     }
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64) {
         let run = run_search(
@@ -1512,24 +1530,31 @@ mod tests {
     }
 
     #[test]
-    fn tile_reuse_checks_the_attached_map_before_changing_kind_and_grows_only_bounded_limits() {
+    fn tile_reuse_retires_other_maps_and_grows_only_bounded_limits() {
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let spec = TileSpec { map: 0x5000, kind: 1 };
         let h = fake.new_tile(spec);
         fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
         fake.grow_tile_limit(h);
-        assert!(!fake.reuse_tile(h, TileSpec { map: 0x6000, kind: 9 }));
+        fake.release_tile(h, true);
+        assert_eq!(fake.claim_tile(Some(h), TileSpec { kind: 9, ..spec }), h);
         configure(fake.session(), Some(h), |_, s| {
-            assert_eq!((s.machine_type, s.goal().rev_limit), (1, -1));
+            assert_eq!((s.machine_type, s.goal().rev_limit), (9, -1));
             s.goal_mut().rev_limit = STEP_BUDGET as i32 - 1;
         });
-        assert!(fake.reuse_tile(h, TileSpec { kind: 9, ..spec }));
         fake.grow_tile_limit(h);
         fake.grow_tile_limit(h);
         configure(fake.session(), Some(h), |_, s| {
             assert_eq!((s.machine_type, s.goal().rev_limit), (9, STEP_BUDGET as i32));
         });
-        fake.delete_tile(h);
+        fake.release_tile(h, true);
+        let fresh = fake.claim_tile(Some(h), TileSpec { map: 0x6000, kind: 7 });
+        assert_ne!(h, fresh);
+        fake.session().inspect(|world| {
+            assert!(world.tile_searches.machines.get(h).is_none());
+            assert_eq!(world.tile_searches.machines.get(fresh).unwrap().machine_type, 7);
+        });
+        fake.delete_tile(fresh);
     }
 
     #[test]
