@@ -24,8 +24,6 @@ static STATICS: Mutex<()> = Mutex::new(());
 /// A call the rasterizer made on its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    LockCreate,
-    LockDestroy,
     Activate,
     SurfaceRelease,
     TextureDereference,
@@ -47,13 +45,6 @@ fn log(call: Call) {
 }
 
 impl RasterizerHost for Log {
-    fn lock_create(&self) -> usize {
-        log(Call::LockCreate);
-        0x400
-    }
-    fn lock_destroy(&self, _lock: usize) {
-        log(Call::LockDestroy);
-    }
     fn activate(&self, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         log(Call::Activate);
         (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(fake_screen(0x50))])
@@ -75,15 +66,14 @@ fn rasterizer(owner: usize) -> Box<EeGeRasterizer> {
 }
 
 #[test]
-fn rasterizer_makes_and_releases_its_drawing_lock() {
+fn a_rasterizer_starts_inactive_with_its_name() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     calls();
     let r = rasterizer(0x10);
-    assert_eq!(calls(), [Call::LockCreate]);
     assert_eq!((r.culling(), r.screen_id(), r.is_activated()), (2, 1, false));
-    assert_eq!((r.name().text_bytes(), r.drawing_access()), (&b"name"[..], 0x400));
+    assert_eq!(r.name().text_bytes(), b"name");
     drop(r);
-    assert_eq!(calls(), [Call::LockDestroy]);
+    assert_eq!(calls(), []);
 }
 
 #[test]

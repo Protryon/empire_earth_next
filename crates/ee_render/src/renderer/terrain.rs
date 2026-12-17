@@ -699,7 +699,7 @@ pub fn highlight_corners(
     visible: impl Fn(u32, u32) -> bool,
     valid: impl Fn(u32, u32) -> bool,
 ) -> Vec<TerrainCorner> {
-    let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0) as u8;
+    let byte = |v: f32| crate::geval::vertarr::unit_to_byte(v) as u8;
     let constant = CornerColor::Constant(color.map(byte));
     let alpha = f32::from(byte(opacity)) / 255.0;
     let (start_x, start_y, end_x, end_y) = window;

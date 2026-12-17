@@ -47,12 +47,12 @@ impl StormVisual {
 
     fn attach(&mut self, effect: Option<EffectId>, sustained: Option<bool>) {
         let Some(id) = effect else { return };
-        effect_obj::ee_gfx_effect_reference(id);
+        id.reference();
         if let Some(value) = sustained {
             with_visual(id, |record| record.storm.sustained = value);
         }
         if let Some(previous) = self.effect.replace(id) {
-            effect_obj::ee_gfx_effect_release(previous);
+            previous.release();
         }
     }
 
@@ -63,7 +63,7 @@ impl StormVisual {
                 record.storm.sustained = false;
                 record.storm.elapsed = record.storm.duration as f32;
             });
-            effect_obj::ee_gfx_effect_release(id);
+            id.release();
         }
     }
 }
@@ -87,7 +87,7 @@ pub(super) fn restore_geometry(manager: P, effects: P) {
                     return false;
                 }
                 let center = [record.storm.center_x, record.storm.center_y];
-                env.restore_storm(manager, s, center, ee_render::gfx::effect_common::storm_tiles(record));
+                env.restore_storm(manager, s, center, record.storm_tiles());
                 true
             })
         });
@@ -136,7 +136,7 @@ fn publish_move(id: EffectId, state: &StormState) {
     let bounds = state.area.bounds();
     let [x, y] = state.center;
     with_visual(id, |record| {
-        ee_render::gfx::effect_common::ee_gfx_storm_new(record, &state.tiles);
+        record.init_storm(&state.tiles);
         record.storm.center_x = x;
         record.storm.center_y = y;
         record.bounding_radius = radius(bounds);
@@ -145,7 +145,7 @@ fn publish_move(id: EffectId, state: &StormState) {
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
     t.m[2][3] = super::map::world_terrain().z(x as u32, y as u32);
-    effect_obj::ee_gfx_effect_set_transformation(id, t);
+    id.set_transformation(t);
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).

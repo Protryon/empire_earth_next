@@ -23,7 +23,7 @@ use std::ffi::c_void;
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
-use super::{cptr, pa, ptr, P};
+use super::{ptr, P};
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -103,11 +103,6 @@ fn group_member(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: usize
 
 pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: i32) -> P {
     group_member(owner, g, i as usize).unwrap_or(0)
-}
-
-/// `EEEffect::SetLocalTo(player)` on effect `e` (`EffGet`'s).
-fn set_local(e: P, player: i32) {
-    super::fx_world::ee_gamecpp_fw_set_local(e, player);
 }
 
 // ---- the records
@@ -863,7 +858,7 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
 /// The command captured the queue and destination. Only effect attachments
 /// need a live generation, never the current group or its replacement goals.
 pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::units::ag::GroupMarker) {
-    use crate::gamecpp::gameops_direct::{eff_at, eff_get, eff_unit};
+    use crate::gamecpp::fx_world::{self, EffectSite};
     use ee_sim::units::ag::MarkerPlacement;
     if super::net::global().get(EeNetCommsField::IsGamePaused) != 0 {
         return;
@@ -885,18 +880,13 @@ pub(crate) fn group_marker(owner: &crate::sim_world::WorldCell, marker: ee_sim::
     if effect == 0 {
         return;
     }
-    let mut handle = 0u32;
-    let queue = i64::from(marker.queue);
-    if let Some([x, y, z]) = point {
-        let ground = Ge3DPoint { x, y, z };
-        eff_at(unit as P, &[cptr(&ground), pa(effect), ptr(&mut handle), queue], &[]);
+    let queue = marker.queue;
+    let made = if let Some([x, y, z]) = point {
+        fx_world::create(effect, EffectSite::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: queue })
     } else {
-        eff_unit(unit as P, &[pa(effect), ptr(&mut handle), 0, 0, queue], &[]);
-    }
-    let effect = eff_get(0, &[i64::from(handle)], &[]) as P;
-    if effect != 0 {
-        set_local(effect, marker.player_id as i32);
-    }
+        fx_world::create(effect, EffectSite::Unit { unit, keeps_unit: false, goal_index: queue })
+    };
+    fx_world::set_local(made.handle.and_then(fx_world::find), marker.player_id as i32);
 }
 
 #[cfg(test)]

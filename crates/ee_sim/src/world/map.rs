@@ -5,6 +5,10 @@
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
 use crate::ids::TilePos;
+
+/// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectRegionsId(pub std::num::NonZeroU32);
 use crate::world::map_fields::{EeMapColoredRectangle, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 
 /// Visibility words per tile for `players` (two players per 32-bit word).
@@ -231,8 +235,8 @@ pub struct Map {
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
     /// Derived from placed units on first use after standalone setup or restore.
     pub(crate) standalone_influence: Option<Box<crate::cp::influence::EeCpInfluence>>,
-    /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
-    effect_regions: usize,
+    /// The effects' spatial regions (`EEMap::mEffectRegions`).
+    effect_regions: Option<EffectRegionsId>,
     /// The terrain height field, tiles and colours used by the simulation.
     pub terrain: crate::terrain::TerrainField,
     /// Shared by terrain updates and the graphics snapshot.
@@ -267,7 +271,7 @@ impl Map {
             words_per_tile: 0,
             unit_regions: None,
             standalone_influence: None,
-            effect_regions: 0,
+            effect_regions: None,
             terrain: crate::terrain::TerrainField::default(),
             colored_rectangles: std::sync::Mutex::default(),
             tile_runs: Vec::new(),
@@ -478,14 +482,15 @@ impl Map {
         self.unit_regions.as_deref().map_or(0, |r| std::ptr::from_ref(r) as usize)
     }
 
+    /// The renderer's effect region table for this map (none before the map's regions are made).
     #[inline]
-    pub fn effect_regions_handle(&self) -> usize {
+    pub fn effect_regions(&self) -> Option<EffectRegionsId> {
         self.effect_regions
     }
 
     #[inline]
-    pub fn set_effect_regions_handle(&mut self, handle: usize) {
-        self.effect_regions = handle;
+    pub fn set_effect_regions(&mut self, regions: Option<EffectRegionsId>) {
+        self.effect_regions = regions;
     }
 
     /// Remove expired highlights and copy the live ones in drawing order.

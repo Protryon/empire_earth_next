@@ -14,7 +14,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
-use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
+use ee_render::gfx::effect_obj::EffectRegions;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
@@ -211,9 +211,9 @@ pub(crate) fn world_ground_point(at: &Ge3DPoint) -> Ge3DPoint {
     ground_point(super::map::world_map(), at)
 }
 
-/// The map's effect regions freed (`ee_gfx_effect_regions_free(mEffectRegions)`; the pointer is set again after).
+/// The map's effect regions freed (`delete mEffectRegions`; the map's id is set again after).
 fn free_effect_regions(m: P) {
-    ee_gfx_effect_regions_free(map_mut(m).effect_regions_handle());
+    EffectRegions::free(map_mut(m).effect_regions());
 }
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
@@ -223,7 +223,7 @@ fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
 fn terrain_mesh(render: &mut TerrainRender, id: i64, load: bool) {
-    super::db_media::ee_gamecpp_db_terrain_mesh(db_media::terrain_get(id as i32) as *mut c_void, render, load);
+    super::db_media::terrain_mesh(db_media::terrain_get(id as i32) as *mut c_void, render, load);
 }
 
 /// The unit and effect region tables made again for the map's size.
@@ -231,10 +231,10 @@ fn make_regions(m: P) {
     let size = rts(m).mSize;
     free_unit_regions(m);
     free_effect_regions(m);
-    let effect_reg = ee_gfx_effect_regions_new(ceil_unsigned(size as f32 / 10.0) as u32, 10);
+    let effect_reg = EffectRegions::create(ceil_unsigned(size as f32 / 10.0) as u32, 10);
     let map = map_mut(m);
     map.init_unit_regions(ceil_unsigned(size as f32 / 3.0) as u32, 3);
-    map.set_effect_regions_handle(effect_reg);
+    map.set_effect_regions(Some(effect_reg));
 }
 
 /// The map's dimensions for ee_app map.rs.
@@ -368,13 +368,13 @@ pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainR
     // The original seeded the map's unused random generator with TMGetTime().
     let _ = ee_base::time::current_time();
     map.clear_unit_regions();
-    map.set_effect_regions_handle(0);
+    map.set_effect_regions(None);
     map.clear_tiles();
     map.fields.mChecksumCursor = 0;
     map_register_terrain_sets(map, render);
     map.fields.mMapCharacteristics = 0;
     let water = render.global_water_set().0;
-    db_media::ee_gamecpp_db_terrain_mesh(db_media::terrain_get(water as i32) as *mut c_void, render, true);
+    db_media::terrain_mesh(db_media::terrain_get(water as i32) as *mut c_void, render, true);
 }
 
 /// EEMap::SetTileTerrain: a tile's texture set, the new terrain's textures loaded (the old one's unloaded first).
@@ -457,7 +457,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
             if crate::gamecpp::records::terrain(terrain).mIsWater {
                 water_set = id;
             }
-            db_media::ee_gamecpp_db_terrain_attach(terrain as *mut c_void, set);
+            db_media::terrain_attach(terrain as *mut c_void, set);
             db_media::terrain_set_texture_set_id(terrain, id.0 as i32);
         }
     }

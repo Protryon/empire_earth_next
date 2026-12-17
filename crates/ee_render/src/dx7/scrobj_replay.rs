@@ -12,9 +12,13 @@ use std::collections::BTreeMap;
 
 use crate::dx7::api::*;
 use crate::dx7::screen::{self, VideoMode};
-use crate::dx7::scrobj::{self, EeDx7Screen};
+use crate::dx7::scrobj;
 use crate::dx7::surface::LogicalMetrics;
-use crate::dx7::surfobj::{DxObjects, EeDx7Surface};
+use crate::dx7::surfobj::DxObjects;
+
+/// The objects over this file's shells.
+type EeDx7Surface = crate::dx7::surfobj::EeDx7Surface<ReplayObjects>;
+type EeDx7Screen = scrobj::EeDx7Screen<ReplayObjects>;
 
 const GXERR_GENERIC: i32 = 0x8000_4005_u32 as i32;
 const GXERR_OUTOFMEMORY: i32 = 0x8007_000e_u32 as i32;
@@ -602,7 +606,11 @@ fn delete_window(window: H) {
 struct ReplayObjects;
 
 impl DxObjects for ReplayObjects {
-    unsafe fn surface_new(&self, gx: H, desc: &SurfaceDescription, parent: H) -> H {
+    type Surface = H;
+    type Screen = H;
+    type Window = H;
+    fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: H) -> H {
+        let gx = surface_h(gx);
         let serial = w(|w| {
             w.next_surface += 1;
             w.next_surface
@@ -611,39 +619,42 @@ impl DxObjects for ReplayObjects {
         w(|w| w.surfaces.insert(serial, Surface { object: Some(object), refs: 1, logical: (0, 0, 0) }));
         handle(serial)
     }
-    unsafe fn surface_reference(&self, surface: H) {
+    fn surface_reference(&self, surface: H) {
         reference(surface);
     }
-    unsafe fn surface_dereference(&self, surface: H) {
+    fn surface_dereference(&self, surface: H) {
         dereference(surface);
     }
-    unsafe fn surface_gx(&self, surface: H) -> Option<GxSurface> {
+    fn surface_gx(&self, surface: H) -> Option<GxSurface> {
         with_object(surface, |o| GxSurface::of(o.gx))
     }
-    unsafe fn surface_allocated_size(&self, surface: H) -> u32 {
+    fn surface_allocated_size(&self, surface: H) -> u32 {
         with_object(surface, |o| o.size_in_bytes())
     }
-    unsafe fn surface_logical(&self, surface: H) -> LogicalMetrics {
+    fn surface_logical(&self, surface: H) -> LogicalMetrics {
         let l = w(|w| w.surfaces[&number(surface)].logical);
         LogicalMetrics { logical_width: l.0, logical_height: l.1, pixel_width: 0, pixel_height: 0, logical_shift: l.2 }
     }
-    unsafe fn push_attached(&self, parent: H, child: H) {
+    fn push_attached(&self, parent: H, child: H) {
         with_object(parent, |o| o.attached.push(child));
     }
-    fn probe_window(&self) -> (i32, H) {
+    fn probe_window(&self) -> (i32, Option<H>) {
         let (res, window) = create_window(0.0, 0.0, 16, 16, "", 2);
         trace("UString dtor ".into());
         trace("UString dtor TestWindowClass".into());
-        (res, window)
+        (res, (!window.is_null()).then_some(window))
     }
-    unsafe fn window_os(&self, window: H) -> H {
+    fn window_os(&self, window: H) -> H {
         handle(w(|w| w.windows[&number(window)]))
     }
-    unsafe fn window_delete(&self, window: H) {
+    fn window_delete(&self, window: H) {
         delete_window(window);
     }
     fn dispatch_events(&self) {
         trace("dispatch events".into());
+    }
+    fn list_screen(&self, screen: H, listed: bool) {
+        scrobj::list_screen(screen.addr(), listed);
     }
 }
 
@@ -858,8 +869,9 @@ fn create_surface(p: &EeDx7Screen, owner: H) {
         mIsTransparencyEnabled: transparent,
         mNoAlpha: no_alpha,
     };
-    let mut out = NULL;
+    let mut out = None;
     let res = p.create_surface(&mut ReplayGx, &mut ReplayHost, &mut d, &mut out);
+    let out = out.unwrap_or(NULL);
     trace(format!(
         "create surface on {} -> {res} {} desc {} {} {} {} {} {} {} {}",
         screen_serial(owner),
@@ -1030,13 +1042,13 @@ fn sequence(seed: u64) -> u64 {
                     let window = windows[(r() % 2) as usize];
                     let exclusive = r() % 2 != 0;
                     // SAFETY: one of the world's two windows
-                    let res = unsafe { p.capture(&mut ReplayGx, &mut ReplayHost, window, exclusive) };
+                    let res = p.capture(&mut ReplayGx, &mut ReplayHost, window, exclusive);
                     trace(format!("capture {} -> {res}", screen_serial(owner)));
                 }
                 2 => {
                     let window = windows[(r() % 2) as usize];
                     // SAFETY: one of the world's two windows
-                    let res = unsafe { p.release(&mut ReplayGx, &mut ReplayHost, window) };
+                    let res = p.release(&mut ReplayGx, &mut ReplayHost, window);
                     trace(format!("release {} -> {res}", screen_serial(owner)));
                 }
                 0 | 3..=5 => create_surface(p, owner),

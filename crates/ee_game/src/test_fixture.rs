@@ -241,7 +241,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let mut tile: *mut c_void = null_mut();
             let mut out = Ge3DPoint { x: c.f[2], y: c.f[3], z: c.f[4] };
-            let ok = gc::utilities::ee_gamecpp_point_unit_or_tile(
+            let ok = gc::utilities::point_unit_or_tile(
                 core::ptr::from_ref(&screen).cast(),
                 &mut tile,
                 core::ptr::from_mut(&mut out).cast(),

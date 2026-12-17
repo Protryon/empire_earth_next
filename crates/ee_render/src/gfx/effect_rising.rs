@@ -8,8 +8,6 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the transformation, the radius)
 //! during the host calls, so no Rust reference to it lives across one.
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 use crate::gfx::draw_list::DrawList;
@@ -167,7 +165,6 @@ pub struct EeGfxGraphicFacts {
 /// The C++'s answers for an `EEE3DRust`.
 pub struct EeGfxEffect3DHost<'a> {
     pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
-    pub context: *mut c_void,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
@@ -176,15 +173,10 @@ pub struct EeGfxEffect3DHost<'a> {
     /// the animation's sound at `frame` (`changed`: a new frame) at the unit's location (`PlayAnimationSound`), kept
     /// as the effect's sound (`SetSound`, then its reference dropped, as the original)
     pub animation_sound: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, frame: u32, changed: bool),
-    /// the terrain mesh's height at a point (`GetMeshZ`)
-    pub terrain_z: fn(context: *mut c_void, x: f32, y: f32) -> f32,
-    /// the terrain mesh's tile is a space tile (`GetIsSpaceTile`)
-    pub space_tile: fn(context: *mut c_void, x: u32, y: u32) -> bool,
     /// the unit's complex unit is a gate: its two end parts' positions
-    pub wall_gate_posts:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool,
-    /// the height of the last living, finished wall piece or gate side part of the owner on the tile into `z`
-    pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool,
+    pub wall_gate_posts: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)>,
+    /// the height of the last living, finished wall piece or gate side part of the owner on the tile
+    pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32) -> Option<f32>,
     /// the volcano's `BuildModel` (0xfe79d) over the record's mesh lists (`count` points and heights): the image's
     /// colours and cone heights and the mesh (`volcano.rs`), the model made and referenced, the centre's height, the
     /// placement, the radius and the texture; its result
@@ -197,8 +189,8 @@ pub struct EeGfxEffect3DHost<'a> {
     ) -> i32,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
-    /// the tile of the farm's first drop site (`EEGetFarmDropSites`); false when it has none
-    pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool,
+    /// the tile of the farm's first drop site (`EEGetFarmDropSites`; none without one)
+    pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> Option<(i32, i32)>,
     /// the farm unit's crop variant stored (`mCloaked`)
     pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32),
     /// any player holds a doppelganger of the farm on its tile (`HasDoppelganger(tile, unit)`)
@@ -213,19 +205,17 @@ pub struct EeGfxEffect3DHost<'a> {
         opacity: f32,
     ) -> f32,
     /// the point on the ground under `point` (`gWorld.mMap->GetGroundPoint`; the earthquake's)
-    pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
+    pub ground_point: fn(point: &Ge3DPoint) -> Ge3DPoint,
     /// the weather storms' map (`effect_weather.rs`; its own context)
     pub storm: EeGfxStormHost,
     /// the rain's sounds: the loop started (`start`), the thunder `rumble` (1 or 2: the record's `storm.sounds[rumble]`)
     /// played, then both levels from the camera's distance (`EEE3DRain::StartSounds` after its timer, 0xf8195)
     pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, r: &EeGfxEffectRecord, start: bool, rumble: i32),
-    /// the terrain the particles bounce off (`EEParticleGround`)
-    pub particle_ground: fn(context: *mut c_void) -> EeGfxParticleGround,
     /// the emitter's animation sound at `location` (`first`: its first step)
     pub emitter_sound: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        location: *const Ge3DPoint,
+        location: &Ge3DPoint,
         first: bool,
     ),
 }
@@ -393,8 +383,8 @@ pub trait Effect3DHost {
     fn farm_terrain(&mut self) -> &'static dyn crate::gfx::farm::FarmTerrain {
         &crate::gfx::effect_farm::FlatTerrain
     }
-    fn farm_drop_site(&mut self, _x: &mut i32, _y: &mut i32) -> bool {
-        false
+    fn farm_drop_site(&mut self) -> Option<(i32, i32)> {
+        None
     }
     fn farm_set_variant(&mut self, _variant: i32) {}
     fn farm_loops(&mut self, _index: u32) -> bool {
@@ -578,24 +568,22 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         self.unit.with_views(|v| effect_views::unit_tile(v.world, v.source()))
     }
     fn terrain_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.terrain_z)(self.context, x, y)
+        crate::gfx::effect_obj::a_terrain_z(x, y)
     }
     fn unit_hidden(&mut self) -> bool {
         self.unit.with_views(|v| effect_views::unit_hidden(v.world, v.source(), v.player()))
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.space_tile)(self.context, x, y)
+        crate::gfx::effect_obj::a_space_tile(x, y)
     }
     fn create_linked(&mut self, index: u32) -> i32 {
         crate::gfx::effect_obj::a_create_linked(self.unit.token, self.call, index)
     }
     fn wall_gate_posts(&mut self) -> Option<(Ge3DPoint, Ge3DPoint)> {
-        let (mut first, mut second) = (Ge3DPoint::default(), Ge3DPoint::default());
-        (self.wall_gate_posts)(self.call, &mut first, &mut second).then_some((first, second))
+        (self.wall_gate_posts)(self.call)
     }
     fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32> {
-        let mut z = 0.0;
-        (self.wall_piece)(self.call, x, y, &mut z).then_some(z)
+        (self.wall_piece)(self.call, x, y)
     }
     fn gate_open(&mut self) -> Option<f32> {
         self.ask().gate_open()
@@ -662,8 +650,8 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn farm_terrain(&mut self) -> &'static dyn crate::gfx::farm::FarmTerrain {
         self.farm_terrain
     }
-    fn farm_drop_site(&mut self, x: &mut i32, y: &mut i32) -> bool {
-        (self.farm_drop_site)(self.call, x, y)
+    fn farm_drop_site(&mut self) -> Option<(i32, i32)> {
+        (self.farm_drop_site)(self.call)
     }
     fn farm_set_variant(&mut self, variant: i32) {
         (self.farm_set_variant)(self.call, variant)
@@ -690,7 +678,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         ee_sim::geom::farm::install(self.call.owner, self.unit.handle, volumes);
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
-        (self.ground_point)(self.context, point)
+        (self.ground_point)(point)
     }
     fn smoke_unit(&mut self, kind: i32) -> EeGfxSmokeUnit {
         self.ask().smoke_unit(kind)
@@ -722,7 +710,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, *position)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
-        (self.particle_ground)(self.context)
+        EeGfxParticleGround::terrain()
     }
     fn effect_duration(&mut self) -> u32 {
         self.ask().effect_duration()

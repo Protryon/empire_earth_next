@@ -492,7 +492,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     );
     assert!(projectile.is_some());
     let tracer = effect_obj::with_record(beam, |r| r.tracer).unwrap();
-    effect_obj::ee_gfx_effect_release(beam);
+    beam.release();
 
     assert_eq!(tracer.weapon_tag_point, 7);
     assert_eq!(tracer.target_point, Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });

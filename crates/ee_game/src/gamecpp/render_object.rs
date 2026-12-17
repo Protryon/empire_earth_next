@@ -302,12 +302,12 @@ enum RoCmd<'a> {
 fn exec_ro(cmd: RoCmd<'_>) -> usize {
     match cmd {
         RoCmd::EffectQueuesClear(all) => {
-            ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all);
+            ee_render::gfx::effect_obj::queues_clear(all);
             0
         }
         RoCmd::EffectQueuesFill(session, rows) => {
             crate::sim_world::WorldScope::with_current(|scope| {
-                ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(
+                ee_render::gfx::effect_obj::queues_fill(
                     ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session },
                     rows,
                 )
@@ -1561,7 +1561,7 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
     }
     let texture = super::ro_views::area_effect_texture();
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
-    let ground = ee_render::gfx::effect_obj::ee_gfx_particle_ground();
+    let ground = ee_render::gfx::effect_common::EeGfxParticleGround::terrain();
     let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
     with_pools(|p| {
         p.lines.push(EeGfxListLine {
