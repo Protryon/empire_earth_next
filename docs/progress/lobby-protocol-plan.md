@@ -67,7 +67,7 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
   - `lan_game.py --internet-smoke` (WON's simulated Internet lobby) is removed; `internet_game.py` is the Internet
     lobby's harness.
 - **P4/P5 gaps closed (2026-12-17, branch `lobby-q`).**
-  - **Back to the lobby after a game.** `internet_launch::returned` (on `EELobbyReturnFromGame`): the game's network
+  - **Back to the lobby after a game.** `internet_launch::returned` (now `lobby_launch::returned`, on `EELobbyReturnFromGame`): the game's network
     objects deleted, `tokio_host::end_chosen_host` (the relay plug-in gives way to a `TokioHost`, the relay closes),
     and the player leaves the launched game on the service (the host's leaving ends it for everyone). Found on the
     way: the host's server forgets every client's seat when the host's own connection request arrives, and over the
