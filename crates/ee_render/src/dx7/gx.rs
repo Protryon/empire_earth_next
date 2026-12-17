@@ -41,7 +41,7 @@ fn gx_device_of(d: DeviceId) -> GxDevice {
 
 /// A locked surface's bytes, read while the lock lasts.
 pub fn with_surface_bytes<R>(s: GxSurface, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
-    gxffi::with_surface_bytes(id(s), read)
+    gxffi::with(|system| read(system.display.surface_bytes(id(s))?))
 }
 
 /// `PlatSleep(0)`.
@@ -125,13 +125,13 @@ fn surface_desc(desc: &GxSurfaceDesc) -> SurfaceDesc {
 impl Gx for RawGx {
     // ---- the displays and devices, by typed id
     fn create_display(&mut self) -> Result<GxDisplay, GxError> {
-        gxffi::dd_create().map(gx_display).map_err(GxError)
+        gxffi::with(|g| g.display.dd_create()).map(gx_display).map_err(GxError)
     }
     fn release_display(&mut self, dd: GxDisplay) {
-        gxffi::dd_release(direct_draw(dd));
+        gxffi::with(|g| g.display.dd_release(direct_draw(dd)));
     }
     fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
-        gxffi::dd_query_interface(direct_draw(dd), IID_DIRECT3D7).map(gx_display).map_err(GxError)
+        gxffi::with(|g| g.display.dd_query_interface(direct_draw(dd), IID_DIRECT3D7)).map(gx_display).map_err(GxError)
     }
     fn display_caps(&mut self, _dd: GxDisplay) -> Result<Caps, GxError> {
         let caps = gxffi::dd_get_caps();
@@ -141,7 +141,7 @@ impl Gx for RawGx {
         Ok(gxffi::dd_get_available_vid_mem())
     }
     fn device_identifier(&mut self, _dd: GxDisplay) -> Result<Identifier, GxError> {
-        let (text, vendor, device) = gxffi::dd_get_device_identifier();
+        let (text, vendor, device) = gxffi::with(|g| g.display.dd_get_device_identifier());
         Ok(Identifier { description: text.into_bytes().into_iter().take(511).collect(), vendor, device })
     }
     fn devices(&mut self, _direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
@@ -149,19 +149,19 @@ impl Gx for RawGx {
         Ok(())
     }
     fn create_device(&mut self, _direct3d: GxDisplay, _iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
-        Ok(gx_device_of(gxffi::dd_create_device(id(target))))
+        Ok(gx_device_of(gxffi::with(|g| g.display.dd_create_device(id(target)))))
     }
     fn release_device(&mut self, d: GxDevice) {
-        gxffi::device_release(device(d));
+        gxffi::with(|g| g.display.device_release(device(d)));
     }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
-        GxError::check(gxffi::device_begin_scene())
+        GxError::check(gxffi::with(|g| g.device_begin_scene()))
     }
     fn end_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         Ok(())
     }
     fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError> {
-        GxError::check(gxffi::device_set_render_target(device(d), id(target)))
+        GxError::check(gxffi::with(|g| g.display.device_set_render_target(device(d), id(target))))
     }
     fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError> {
         let viewport = GxViewport {
@@ -172,26 +172,26 @@ impl Gx for RawGx {
             dvMinZ: v.dvMinZ,
             dvMaxZ: v.dvMaxZ,
         };
-        gxffi::device_set_viewport(device(d), viewport);
+        gxffi::with(|g| g.display.device_set_viewport(device(d), viewport));
         Ok(())
     }
     fn clear_device(&mut self, d: GxDevice, rect: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError> {
-        GxError::check(gxffi::device_clear(device(d), Some(&[rect_c(rect)]), flags, color, z))
+        GxError::check(gxffi::with(|g| g.display.device_clear(device(d), Some(&[rect_c(rect)]), flags, color, z)))
     }
     fn display_modes(&mut self, _dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError> {
         gxffi::dd_enum_display_modes(|desc| f(&surface_desc(desc)));
         Ok(())
     }
     fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError> {
-        Ok(surface_desc(&gxffi::dd_get_display_mode(direct_draw(dd))))
+        Ok(surface_desc(&gxffi::with(|g| g.display.dd_get_display_mode(direct_draw(dd)))))
     }
     fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
         let mode = crate::gx::directdraw::DisplayMode { width: mode.width, height: mode.height, bits: mode.bits };
-        gxffi::dd_set_display_mode(direct_draw(dd), mode);
+        gxffi::with(|g| g.display.dd_set_display_mode(direct_draw(dd), mode));
         Ok(())
     }
     fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {
-        gxffi::dd_set_cooperative_level(direct_draw(dd), window, flags);
+        gxffi::with(|g| g.display.dd_set_cooperative_level(direct_draw(dd), window, flags));
         Ok(())
     }
     fn test_cooperative_level(&mut self, _dd: GxDisplay) -> Result<(), GxError> {
@@ -208,19 +208,19 @@ impl Gx for RawGx {
         Ok(())
     }
     fn release_surface(&mut self, s: GxSurface) {
-        gxffi::surface_release(id(s));
+        gxffi::with(|g| g.surface_release(id(s)));
     }
     fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
-        GxError::check(gxffi::surface_add_attached(id(s), id(o)))
+        GxError::check(gxffi::with(|g| g.display.surface_add_attached(id(s), id(o))))
     }
     fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
-        GxError::check(gxffi::surface_delete_attached(id(s), id(o)))
+        GxError::check(gxffi::with(|g| g.display.surface_delete_attached(id(s), id(o))))
     }
     fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
-        gxffi::surface_get_attached(id(s), caps).map(gx_surface)
+        gxffi::with(|g| g.display.surface_get_attached(id(s), caps)).map(gx_surface)
     }
     fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
-        GxError::check(gxffi::surface_blt(id(s), rect.map(win_rect), None, None, GXBLT_COLORFILL, color))
+        GxError::check(gxffi::with(|g| g.surface_blt(id(s), rect.map(win_rect), None, None, GXBLT_COLORFILL, color)))
     }
     fn copy_surface(
         &mut self,
@@ -231,33 +231,35 @@ impl Gx for RawGx {
         flags: u32,
     ) -> Result<(), GxError> {
         let (destination, source_rect) = (Some(win_rect(destination)), Some(win_rect(source_rect)));
-        GxError::check(gxffi::surface_blt(id(target), destination, Some(id(source)), source_rect, flags, 0))
+        GxError::check(gxffi::with(|g| g.surface_blt(id(target), destination, Some(id(source)), source_rect, flags, 0)))
     }
     fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
-        GxError::check(gxffi::surface_flip(id(s), flags))
+        GxError::check(gxffi::with(|g| g.surface_flip(id(s), flags)))
     }
     fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
-        gxffi::surface_lock(id(s), None, 0)
+        gxffi::with(|g| g.display.surface_lock(id(s), None, 0))
             .map(|locked| SurfaceLock { memory: locked.memory.cast(), pitch: locked.pitch })
             .map_err(GxError)
     }
     fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
-        GxError::check(gxffi::surface_unlock(id(s)))
+        GxError::check(gxffi::with(|g| g.display.surface_unlock(id(s))))
     }
     fn set_surface_key(&mut self, s: GxSurface, color: u32) {
-        gxffi::surface_set_color_key(id(s), Some(color));
+        gxffi::with(|g| g.display.surface_set_color_key(id(s), Some(color)));
     }
     fn restore_surface(&mut self, _s: GxSurface) -> Result<(), GxError> {
         Ok(())
     }
     fn create_surface(&mut self, dd: GxDisplay, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
-        gxffi::dd_create_surface(direct_draw(dd), &surface_desc_c(desc)).map(|s| Some(gx_surface(s))).map_err(GxError)
+        gxffi::with(|g| g.display.dd_create_surface(direct_draw(dd), &surface_desc_c(desc)))
+            .map(|s| Some(gx_surface(s)))
+            .map_err(GxError)
     }
     fn capture_state(&mut self) -> CaptureState {
-        gxffi::capture_state()
+        gxffi::with(|g| g.display.capture_state())
     }
     fn set_capture_state(&mut self, state: CaptureState) {
-        gxffi::set_capture_state(state);
+        gxffi::with(|g| g.display.set_capture_state(state));
     }
 }
 
