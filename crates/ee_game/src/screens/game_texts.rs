@@ -7,7 +7,7 @@ use crate::screens::chat::EE_SCREENS_TEXT_CH_CHEAT;
 use crate::screens::civ_choice::EE_SCREENS_TEXT_PDCS_LOAD;
 use crate::screens::game_calls::{new_local_server, string, with_lobby_options};
 use crate::screens::game_cpp::{
-    Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
+    Cpp, EeScreensShimFileOut as OutFile, EeScreensShimLongOut as OutL, EeScreensShimOut as Out,
     EeScreensShimText as Text,
 };
 use crate::screens::lobby_calls::{lobby_load, options_of, LobbyLoad};
@@ -29,6 +29,7 @@ use crate::screens::scenario_screens::{
 use crate::screens::settings_form::{
     EE_SCREENS_TEXT_DISPLAY_RASTERIZER, EE_SCREENS_TEXT_DISPLAY_SCREEN, EE_SCREENS_TEXT_RASTERIZER_NAME,
 };
+use ee_base::fs::FileHandle;
 
 /// A put's texts joined by 0 bytes (`Parts`: at least three, the missing ones empty).
 pub(crate) fn parts(text: &[u8]) -> Vec<&[u8]> {
@@ -85,15 +86,15 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             // the campaign's file on the data path; a valid one's archive added to it
             let p = parts(text);
             let archive = c.archive_new();
-            let mut file = 0usize;
-            let found = c.data_find_file(Text::of(p[0]), OutPtr::of(&mut file));
-            let added = found == 0 && arg != 0;
+            let mut file = FileHandle::NULL;
+            let found = c.data_find_file(Text::of(p[0]), OutFile::of(&mut file));
+            let added = found.is_ok() && arg != 0;
             if added {
                 c.archive_set(archive, file);
                 c.data_add_archive(archive);
                 c.set_data_paths();
             }
-            if file != 0 {
+            if !file.is_null() {
                 c.spec_delete(file);
             }
             c.archive_delete(archive);
@@ -106,9 +107,9 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             let prefix = out_text(|o| c.scenario_prefix(o));
             let extension = out_text(|o| c.scenario_extension(o));
             let name = [&b"Scenarios\\"[..], &prefix, cut(text), &extension].concat();
-            let mut file = 0usize;
-            let r = if c.data_find_file(Text::of(&name), OutPtr::of(&mut file)) != 0 {
-                if file != 0 {
+            let mut file = FileHandle::NULL;
+            let r = if c.data_find_file(Text::of(&name), OutFile::of(&mut file)).is_err() {
+                if !file.is_null() {
                     c.spec_delete(file);
                 }
                 0
@@ -141,13 +142,13 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             // the last quick save's (the auto save's when arg) load; the text shown when its file is not found
             let name = if arg != 0 { out_text(|o| c.last_auto_save(o)) } else { out_text(|o| c.last_quick_save(o)) };
             let mut file = c.spec_new();
-            if c.open_save_game_file(Text::of(&name), Text::of(b"Saved Games\\"), OutPtr::of(&mut file)) == 0 {
+            if c.open_save_game_file(Text::of(&name), Text::of(b"Saved Games\\"), OutFile::of(&mut file)).is_ok() {
                 c.spec_set_file(file, Text::of(&name));
                 c.post_load_saved_game(file);
             } else {
                 c.display_message(t, true);
             }
-            if file != 0 {
+            if !file.is_null() {
                 c.spec_delete(file);
             }
             0
@@ -166,12 +167,12 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
         }
         EE_SCREENS_TEXT_LOAD_POST => {
             let p = parts(text);
-            let mut file = 0usize;
-            if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutPtr::of(&mut file)) != 0 {
+            let mut file = FileHandle::NULL;
+            if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutFile::of(&mut file)).is_err() {
                 return Some(0);
             }
             c.post_load_saved_game(file);
-            if file != 0 {
+            if !file.is_null() {
                 c.spec_delete(file);
             }
             1
@@ -181,7 +182,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             let spec = c.spec_new();
             c.spec_set_file(spec, Text::of(p[0]));
             c.spec_set_directory_startup(spec, Text::of(p[1]));
-            let r = if c.spec_open_read(spec) != 0 {
+            let r = if c.spec_open_read(spec).is_err() {
                 0
             } else {
                 c.spec_close(spec);
@@ -196,14 +197,14 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u32
             // the last loaded one; 1: the file is not a scenario, 0: not found
             let p = parts(text);
             let header = c.header_new();
-            let mut file = 0usize;
-            let r = if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutPtr::of(&mut file)) != 0 {
+            let mut file = FileHandle::NULL;
+            let r = if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutFile::of(&mut file)).is_err() {
                 0
             } else {
                 c.header_set_major(header);
                 c.header_set_minor(header);
                 if c.header_load(header, file) != 0 {
-                    if file != 0 {
+                    if !file.is_null() {
                         c.spec_delete(file);
                     }
                     1
@@ -255,8 +256,9 @@ fn cut(text: &[u8]) -> &[u8] {
 /// The single player load: the saved game validated, the lobby options and a new local server set up for it, its
 /// loading started; an invalid file shows the reason (the file is freed on every path).
 fn load_saved_game<C: Cpp + ?Sized>(c: &mut C, p: &[&[u8]]) -> u32 {
-    let mut file = 0usize;
-    if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutPtr::of(&mut file)) == 0 && c.spec_open_read(file) == 0
+    let mut file = FileHandle::NULL;
+    if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutFile::of(&mut file)).is_ok()
+        && c.spec_open_read(file).is_ok()
     {
         c.shim_message_reset();
         if !c.validate_save_game(file) {
@@ -279,7 +281,7 @@ fn load_saved_game<C: Cpp + ?Sized>(c: &mut C, p: &[&[u8]]) -> u32 {
         c.send_scenario_start_loading();
         return 1;
     }
-    if file != 0 {
+    if !file.is_null() {
         c.spec_delete(file);
     }
     0

@@ -68,16 +68,38 @@ impl SeaxHost for Rec {
         self.tool
     }
 
-    fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize {
-        let data = &mut self.input[spec - 1];
+    // The spec ops are recorded as statements on the spec's number (the answer to `_SPEC_NEW` numbers it).
+    fn new_spec(&mut self) -> FileHandle {
+        FileHandle::from_raw(self.x(EE_SCREENS_SEAX_SPEC_NEW, &mut SeaxArgs::new(0, 0, &[], &[])) as usize)
+    }
+
+    fn spec_directory(&mut self, spec: FileHandle) {
+        self.x(EE_SCREENS_SEAX_SPEC_DIRECTORY, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+    }
+
+    fn open_spec(&mut self, spec: FileHandle) -> ee_base::fs::Result<()> {
+        let r = self.x(EE_SCREENS_SEAX_SPEC_OPEN, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+        ee_base::fs::Error::check(r as i32)
+    }
+
+    fn close_spec(&mut self, spec: FileHandle) {
+        self.x(EE_SCREENS_SEAX_SPEC_CLOSE, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+    }
+
+    fn delete_spec(&mut self, spec: FileHandle) {
+        self.x(EE_SCREENS_SEAX_SPEC_DELETE, &mut SeaxArgs::new(spec.raw(), 0, &[], &[]));
+    }
+
+    fn read_file(&mut self, spec: FileHandle, buf: &mut [u8]) -> usize {
+        let data = &mut self.input[spec.raw() - 1];
         let n = buf.len().min(data.len());
         buf[..n].copy_from_slice(&data[..n]);
         data.drain(..n);
         n
     }
 
-    fn set_file(&mut self, spec: usize, file: &[u8]) {
-        self.files.push((spec, file.to_vec()));
+    fn set_file(&mut self, spec: FileHandle, file: &[u8]) {
+        self.files.push((spec.raw(), file.to_vec()));
     }
 
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
@@ -703,14 +725,14 @@ fn record_statements_read_and_store_the_objects_records() {
 #[test]
 fn elevation_rejects_truncated_and_overflowing_sizes_and_decodes_across_reads() {
     let mut host = Rec::new(|_, _| 0);
-    assert!(read_heights(&mut host, 1, u32::MAX, 2).is_none());
-    assert!(read_heights(&mut host, 1, 0, 42).is_none());
+    assert!(read_heights(&mut host, FileHandle::from_raw(1), u32::MAX, 2).is_none());
+    assert!(read_heights(&mut host, FileHandle::from_raw(1), 0, 42).is_none());
     host.input = vec![vec![1, 2, 3]];
-    assert!(read_heights(&mut host, 1, 2, 1).is_none());
+    assert!(read_heights(&mut host, FileHandle::from_raw(1), 2, 1).is_none());
     let mut data = vec![0; 8192];
     data.extend_from_slice(&(-234i16).to_le_bytes());
     host.input = vec![data];
-    let heights = read_heights(&mut host, 1, 4097, 1).unwrap();
+    let heights = read_heights(&mut host, FileHandle::from_raw(1), 4097, 1).unwrap();
     assert_eq!(heights.len(), 4097);
     assert_eq!(heights.last(), Some(&-234));
 }

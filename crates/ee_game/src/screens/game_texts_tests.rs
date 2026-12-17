@@ -43,8 +43,8 @@ fn the_campaign_archive_and_header() {
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_ARCHIVE, 1, b"c.eec\0x"), Some(1));
     assert_eq!(
         f.calls(),
-        "archive_new()\ndata_find_file(\"c.eec\", out)\narchive_set(9, 30)\ndata_add_archive(9)\nset_data_paths()\n\
-         spec_delete(30)\narchive_delete(9)"
+        "archive_new()\ndata_find_file(\"c.eec\", out)\narchive_set(9, FileHandle(30))\ndata_add_archive(9)\nset_data_paths()\n\
+         spec_delete(FileHandle(30))\narchive_delete(9)"
     );
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();
@@ -54,20 +54,20 @@ fn the_campaign_archive_and_header() {
     assert_eq!(
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
-         header_load(5, 31)\ncampaign_update_checksum()\nintro_media_from_header(5)\nintro_prefix_media()\n\
-         intro_set_file(31)\nintro_set_flag(2, true)\nheader_delete(5)"
+         header_load(5, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(5)\nintro_prefix_media()\n\
+         intro_set_file(FileHandle(31))\nintro_set_flag(2, true)\nheader_delete(5)"
     );
     // a header that does not load: 1 for Start, 0 for the header's question
     for (which, r) in [(EE_SCREENS_TEXT_CS_START, 1), (EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0)] {
         let mut f = Fake::default();
         f.out("data_find_file", 31).answer("header_load", &[3]);
         assert_eq!(put(&mut f, FORM, which, 0, b"one"), Some(r));
-        assert!(f.calls().ends_with("header_load(0, 31)\nspec_delete(31)\nheader_delete(0)"));
+        assert!(f.calls().ends_with("header_load(0, FileHandle(31))\nspec_delete(FileHandle(31))\nheader_delete(0)"));
     }
     let mut f = Fake::default();
     f.out("data_find_file", 31);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_CS_SCENARIO_HEADER, 0, b"one"), Some(1));
-    assert!(f.calls().ends_with("spec_delete(31)\nheader_delete(0)"));
+    assert!(f.calls().ends_with("spec_delete(FileHandle(31))\nheader_delete(0)"));
 }
 
 #[test]
@@ -95,23 +95,26 @@ fn the_loads() {
     assert_eq!(
         f.calls(),
         "last_quick_save(out)\nspec_new()\nopen_save_game_file(\"QuickSave 1\", \"Saved Games\\\\\", out)\n\
-         display_message(\"none\", true)\nspec_delete(8)"
+         display_message(\"none\", true)\nspec_delete(FileHandle(8))"
     );
     // found: its file posted
     let mut f = Fake::default();
     f.text("last_auto_save", b"Auto").out("open_save_game_file", 9);
     put(&mut f, FORM, EE_SCREENS_TEXT_MG_QUICK_LOAD, 1, b"none");
-    assert_eq!(f.log[3..], ["spec_set_file(9, \"Auto\")", "post_load_saved_game(9)", "spec_delete(9)"]);
+    assert_eq!(
+        f.log[3..],
+        ["spec_set_file(FileHandle(9), \"Auto\")", "post_load_saved_game(FileHandle(9))", "spec_delete(FileHandle(9))"]
+    );
     // the single player load
     let mut f = Fake::default();
     f.out("open_save_game_file", 9).answer("validate_save_game", &[1]);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0Saved Games\\"), Some(1));
     assert_eq!(
         f.calls(),
-        "open_save_game_file(\"g.sav\", \"Saved Games\\\\\", out)\nspec_open_read(9)\nshim_message_reset()\n\
-         validate_save_game(9)\nlobby_options_write_lock()\nlobby_options_set_defaults()\n\
-         lobby_options_set_load_type(2)\nlobby_options_map_type_from_spec(9)\nlobby_options_write_unlock()\n\
-         load_saved_game_name_from_spec(9)\nspec_delete(9)\ngame_state_single()\ndelete_communications()\n\
+        "open_save_game_file(\"g.sav\", \"Saved Games\\\\\", out)\nspec_open_read(FileHandle(9))\nshim_message_reset()\n\
+         validate_save_game(FileHandle(9))\nlobby_options_write_lock()\nlobby_options_set_defaults()\n\
+         lobby_options_set_load_type(2)\nlobby_options_map_type_from_spec(FileHandle(9))\nlobby_options_write_unlock()\n\
+         load_saved_game_name_from_spec(FileHandle(9))\nspec_delete(FileHandle(9))\ngame_state_single()\ndelete_communications()\n\
          new_local_server()\nserver_start_threads()\nserver_set_load_responses(false)\nset_game_state_load_type(2)\n\
          server_stop_ping()\nserver_set_load_state(true)\nsend_scenario_start_loading()"
     );
@@ -119,12 +122,15 @@ fn the_loads() {
     let mut f = Fake::default();
     f.out("open_save_game_file", 9);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d"), Some(0));
-    assert_eq!(f.log[3..], ["validate_save_game(9)", "display_shim_message()", "spec_delete(9)"]);
+    assert_eq!(
+        f.log[3..],
+        ["validate_save_game(FileHandle(9))", "display_shim_message()", "spec_delete(FileHandle(9))"]
+    );
     // not opened
     let mut f = Fake::default();
     f.out("open_save_game_file", 9).answer("spec_open_read", &[1]);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_LOAD_SAVED_GAME, 0, b"g.sav\0d"), Some(0));
-    assert_eq!(f.log[2], "spec_delete(9)");
+    assert_eq!(f.log[2], "spec_delete(FileHandle(9))");
 }
 
 #[test]
@@ -135,8 +141,8 @@ fn the_scenario_intro() {
     assert_eq!(
         f.calls(),
         "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_major(5)\nheader_set_minor(5)\n\
-         header_load(5, 9)\nintro_media_from_header(5)\nintro_set_file(9)\nintro_set_flag(2, false)\n\
-         load_scenario_name_from_spec(9)\nheader_delete(5)"
+         header_load(5, FileHandle(9))\nintro_media_from_header(5)\nintro_set_file(FileHandle(9))\nintro_set_flag(2, false)\n\
+         load_scenario_name_from_spec(FileHandle(9))\nheader_delete(5)"
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
@@ -150,8 +156,8 @@ fn the_file_checks() {
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_FILE_EXISTS, 0, b"a\0b"), Some(1));
     assert_eq!(
         f.calls(),
-        "spec_new()\nspec_set_file(61, \"a\")\nspec_set_directory_startup(61, \"b\")\nspec_open_read(61)\n\
-         spec_close(61)\nspec_delete(61)"
+        "spec_new()\nspec_set_file(FileHandle(61), \"a\")\nspec_set_directory_startup(FileHandle(61), \"b\")\nspec_open_read(FileHandle(61))\n\
+         spec_close(FileHandle(61))\nspec_delete(FileHandle(61))"
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);

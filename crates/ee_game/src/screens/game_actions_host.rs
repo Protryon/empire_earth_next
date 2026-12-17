@@ -7,6 +7,7 @@
 //! memory file, a message, the chat box) handed back and forth as pointers or kept in the host's file statics.
 
 use crate::screens::game_actions::*;
+use ee_base::fs::FileHandle;
 
 /// The four outputs of one migration-player read. Empty handles compare equal.
 pub(super) fn migration_fields(player: Option<ee_sim::world::PlayerView<'_>>, current: Option<u64>) -> [i64; 4] {
@@ -208,6 +209,10 @@ pub const EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST: i64 = 30611;
 /// The C++ cases (`ee_screenscpp_ga`): one statement each.
 pub trait GaCpp {
     fn cpp(&mut self, key: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
+    /// A file case (`EE_SCREENS_GAH_E_*` on a file): `other` is the second file (`_SAVE_INTO`'s destination).
+    fn file(&mut self, key: u32, r: &mut EeScreensGaFields, file: FileHandle, other: FileHandle) -> i64;
+    /// A case that makes a file (`EE_SCREENS_GAH_E_NEW_SPEC`, `_NEW_MEMORY`).
+    fn new_file(&mut self, key: u32) -> FileHandle;
 }
 
 struct Run<'a, C: GaCpp> {
@@ -253,12 +258,16 @@ impl<C: GaCpp> Run<'_, C> {
         self.net(EE_SCREENS_GAH_N_CLEAR);
     }
     /// A new file spec in data\Scenarios named `EEQuickSave<mName>` (`quick`) or `mFileName`.
-    fn spec(&mut self, quick: bool) -> usize {
-        let s = self.net(EE_SCREENS_GAH_E_NEW_SPEC) as usize;
-        self.k(EE_SCREENS_GAH_E_SPEC_VOLUME, s, 0);
-        self.k(EE_SCREENS_GAH_E_SPEC_DIRECTORY, s, 0);
-        self.k(if quick { EE_SCREENS_GAH_E_SPEC_QUICK } else { EE_SCREENS_GAH_E_SPEC_FILE_NAME }, s, 0);
+    fn spec(&mut self, quick: bool) -> FileHandle {
+        let s = self.c.new_file(EE_SCREENS_GAH_E_NEW_SPEC);
+        self.on_file(EE_SCREENS_GAH_E_SPEC_VOLUME, s);
+        self.on_file(EE_SCREENS_GAH_E_SPEC_DIRECTORY, s);
+        self.on_file(if quick { EE_SCREENS_GAH_E_SPEC_QUICK } else { EE_SCREENS_GAH_E_SPEC_FILE_NAME }, s);
         s
+    }
+    /// A file case on `file`: its answer.
+    fn on_file(&mut self, key: u32, file: FileHandle) -> i64 {
+        self.c.file(key, self.r, file, FileHandle::NULL)
     }
 }
 
@@ -563,26 +572,28 @@ fn editor<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, p: usize, i: &mut 
         }
         EE_SCREENS_GA_E_QUICK_LOAD => {
             let spec = h.spec(true);
-            if h.net_on(EE_SCREENS_GAH_E_LOAD, spec) != 0 {
+            if h.on_file(EE_SCREENS_GAH_E_LOAD, spec) != 0 {
                 h.net(EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_SAVE_ERROR as u32);
             }
-            h.net_on(EE_SCREENS_GAH_E_DELETE_SPEC, spec);
+            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec);
             0
         }
         EE_SCREENS_GA_E_QUICK_SAVE => {
-            let file = h.net(EE_SCREENS_GAH_E_NEW_MEMORY);
+            let file = h.c.new_file(EE_SCREENS_GAH_E_NEW_MEMORY);
             h.net(EE_SCREENS_GAH_E_TEXT_NAME);
-            h.net_on(EE_SCREENS_GAH_E_WRITE, file as usize);
-            file
+            h.on_file(EE_SCREENS_GAH_E_WRITE, file);
+            h.r.mFile = (!file.is_null()).then_some(file);
+            0
         }
         EE_SCREENS_GA_E_QUICK_WRITE => {
+            let Some(file) = h.r.mFile else { return 0 };
             let spec = h.spec(false);
-            h.net_on(EE_SCREENS_GAH_E_CREATE, spec);
-            if h.net_on(EE_SCREENS_GAH_E_OPEN, spec) != 0 {
-                h.k(EE_SCREENS_GAH_E_SAVE_INTO, p, spec as i64);
-                h.net_on(EE_SCREENS_GAH_E_CLOSE, spec);
+            h.on_file(EE_SCREENS_GAH_E_CREATE, spec);
+            if h.on_file(EE_SCREENS_GAH_E_OPEN, spec) != 0 {
+                h.c.file(EE_SCREENS_GAH_E_SAVE_INTO, h.r, file, spec);
+                h.on_file(EE_SCREENS_GAH_E_CLOSE, spec);
             }
-            h.net_on(EE_SCREENS_GAH_E_DELETE_SPEC, spec);
+            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec);
             0
         }
         _ => h.c.cpp(key, h.r, p, i, f),
@@ -608,6 +619,14 @@ mod tests {
                 *f = *v;
             }
             self.answers.iter().find(|(k, _)| *k == key).map_or(0, |(_, v)| *v)
+        }
+        fn file(&mut self, key: u32, r: &mut EeScreensGaFields, file: FileHandle, other: FileHandle) -> i64 {
+            let mut i = [0, other.raw() as i64, 0, 0, 0, 0, 0, 0];
+            self.cpp(key, r, file.raw(), &mut i, &mut [0.0; 8])
+        }
+        fn new_file(&mut self, key: u32) -> FileHandle {
+            let r = self.cpp(key, &mut EeScreensGaFields::zeroed(0), 0, &mut [0; 8], &mut [0.0; 8]);
+            FileHandle::from_raw(r as usize)
         }
     }
 
@@ -641,6 +660,12 @@ mod tests {
                 i[1] = i64::from(i32::MIN);
                 i[2] = 42;
                 1
+            }
+            fn file(&mut self, _: u32, _: &mut EeScreensGaFields, _: FileHandle, _: FileHandle) -> i64 {
+                unreachable!()
+            }
+            fn new_file(&mut self, _: u32) -> FileHandle {
+                unreachable!()
             }
         }
         let mut fields = EeScreensGaFields::zeroed(0);
@@ -773,13 +798,19 @@ mod tests {
 
     #[test]
     fn quick_write_saves_only_when_open() {
+        let write = |fake: &mut Fake| {
+            let mut fields = EeScreensGaFields::zeroed(0);
+            fields.mFile = Some(FileHandle::from_raw(70));
+            let mut i = [EE_SCREENS_GA_E_QUICK_WRITE, 0, 0, 0, 0, 0, 0, 0];
+            ee_screens_gah_run(fake, EE_SCREENS_GA_OP_EDITOR, &mut fields, 0, &mut i, &mut [0.0; 8]);
+        };
         let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_E_NEW_SPEC, 60)], ..Fake::default() };
-        run(&mut fake, EE_SCREENS_GA_OP_EDITOR, 70, &[EE_SCREENS_GA_E_QUICK_WRITE], &[]);
+        write(&mut fake);
         assert!(!keys(&fake).contains(&EE_SCREENS_GAH_E_SAVE_INTO));
         assert_eq!(fake.log.last(), Some(&(EE_SCREENS_GAH_E_DELETE_SPEC, 60, 0, 0)));
         let mut fake =
             Fake { answers: vec![(EE_SCREENS_GAH_E_NEW_SPEC, 60), (EE_SCREENS_GAH_E_OPEN, 1)], ..Fake::default() };
-        run(&mut fake, EE_SCREENS_GA_OP_EDITOR, 70, &[EE_SCREENS_GA_E_QUICK_WRITE], &[]);
+        write(&mut fake);
         assert!(fake.log.contains(&(EE_SCREENS_GAH_E_SAVE_INTO, 70, 60, 0)));
         assert!(fake.log.contains(&(EE_SCREENS_GAH_E_SPEC_FILE_NAME, 60, 0, 0)));
     }

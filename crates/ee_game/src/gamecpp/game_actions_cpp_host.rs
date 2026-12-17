@@ -260,6 +260,58 @@ const fn ga_k(op: u32, field: i64) -> u32 {
     (op << 8) | (field as u32)
 }
 
+/// The editor's file cases (`EE_SCREENS_GAH_E_SPEC_QUICK`, `_SPEC_FILE_NAME`, `_WRITE`, `_SAVE_INTO`) on `file`;
+/// `other` is `_SAVE_INTO`'s destination.
+pub(crate) fn ga_file(
+    key: u32,
+    r: &mut EeScreensGaFields,
+    file: ee_base::fs::FileHandle,
+    other: ee_base::fs::FileHandle,
+) -> i64 {
+    use crate::screens::game_actions_host::*;
+    match key {
+        EE_SCREENS_GAH_E_SPEC_QUICK | EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
+            // The editor allocated this spec for the current save/load request.
+            if file.is_null() {
+                return 0;
+            }
+            let name = if key == EE_SCREENS_GAH_E_SPEC_QUICK {
+                crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice())
+            } else {
+                r.data.file_name.clone()
+            };
+            file.with(|file| {
+                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
+                    spec.file.assign_bytes(&name);
+                }
+            });
+            0
+        }
+        EE_SCREENS_GAH_E_WRITE => {
+            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
+                &r.data.file_name,
+                current_time() as u32,
+                file,
+                file,
+            );
+            0
+        }
+        EE_SCREENS_GAH_E_SAVE_INTO => {
+            #[cfg(not(test))]
+            file.with(|source| {
+                if let Some(memory) = source.as_memory_mut() {
+                    let mut dest = other;
+                    let _ = memory.state_mut().save_prefixed(&mut dest);
+                }
+            });
+            #[cfg(test)]
+            let _ = other;
+            0
+        }
+        _ => 0,
+    }
+}
+
 /// `ee_screenscpp_ga` (was `EEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
@@ -569,49 +621,6 @@ pub(crate) fn ga(
                 r.mFlag,
                 &r.data.description,
             ) as i64
-        }
-        EE_SCREENS_GAH_E_SPEC_QUICK | EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
-            // The editor allocated this spec for the current save/load request.
-            if p == 0 {
-                return 0;
-            }
-            let name = if op == EE_SCREENS_GAH_E_SPEC_QUICK {
-                crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice())
-            } else {
-                r.data.file_name.clone()
-            };
-            ee_base::fs::FileHandle::from_raw(p as usize).with(|file| {
-                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-                    spec.file.assign_bytes(&name);
-                }
-            });
-            0
-        }
-        EE_SCREENS_GAH_E_TEXT_NAME => {
-            let file = crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice());
-            r.data.file_name = file;
-            0
-        }
-        EE_SCREENS_GAH_E_WRITE => {
-            let file = ee_base::fs::FileHandle::from_raw(p as usize);
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
-                &r.data.file_name,
-                current_time() as u32,
-                file,
-                file,
-            );
-            0
-        }
-        EE_SCREENS_GAH_E_SAVE_INTO => {
-            #[cfg(not(test))]
-            {
-                ee_base::fs::FileHandle::from_raw(p as usize).with(|source| {
-                    if let Some(memory) = source.as_memory_mut() {
-                        let _ = memory.state_mut().save_prefixed(&mut ee_base::fs::FileHandle::from_raw(i[1] as usize));
-                    }
-                });
-            }
-            0
         }
         EE_SCREENS_GAH_N_STRING => {
             let mut s = crate::screens::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
