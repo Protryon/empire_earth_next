@@ -168,10 +168,6 @@ impl Gobj {
             last: f.mLastFrames[i] as u32,
         }
     }
-    /// `PickPoint()`'s attack point at game time `time` (None: the default point then)
-    pub fn pick(self, time: i32) -> Option<Ge3DPoint> {
-        self.tags().and_then(|s| s.pick(time).copied())
-    }
     /// `mTagPoints[part]` (the weapon mounts)
     pub fn weapon_tags(self, part: usize) -> Option<&'static EeGfxTagList> {
         self.tags().and_then(|s| s.weapon(part))

@@ -80,10 +80,81 @@ fn attribute(
     None
 }
 
+/// Check every possible upgrade before picking a random owner or class.
+/// A map selection uses each living member's actual owner and class. A
+/// name edit on members instead changes the unit's own stats record.
+#[cfg(not(test))]
+fn installed_classes(
+    world: &crate::World,
+    object: &crate::scenario::elements::EESMObject,
+    e: &EeScenarioEffectFields,
+) -> bool {
+    use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::Catalog};
+    let fields = &object.mFields;
+    let rename = e.mObjectAction == 10;
+    let selected = super::selects(fields);
+    if selected && !fields.mIsSelectOnMap && (fields.mIsDynamic || object.mUnits.items.is_empty()) {
+        // Rebuilding these predicates can discover new targets while executing.
+        return false;
+    }
+    if selected || (rename && !object.mUnits.items.is_empty()) {
+        for &id in &object.mUnits.items {
+            let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
+            let Some(unit) = world.units().get_by_handle(saved.handle).filter(|u| u.unit.mHitPoints > 0) else {
+                continue;
+            };
+            if rename {
+                if world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)).is_none() {
+                    return false;
+                }
+            } else {
+                let Some(class) = unit.unit.mUnitClass.and_then(|c| world.class(c)) else { return false };
+                let Some(player) = unit.rts.mPlayer.and_then(|id| world.player(id)) else { return false };
+                let Some(recipient) =
+                    PlayerId::from_index(player.rts.mPlayerID as usize).and_then(|slot| world.player(slot))
+                else {
+                    return false;
+                };
+                if !installed_upgrade(world, recipient, class.fields.mUnitType, e.mAttribute) {
+                    return false;
+                }
+            }
+        }
+        if !rename || !object.mUnits.items.is_empty() {
+            return true;
+        }
+    }
+    // An empty map selection also takes the class-name fallback.
+    if fields.mParent != 0 {
+        return false;
+    }
+    let classes = match ClassPick::filtered(&mut Catalog(world), fields.into()) {
+        ClassPick::Fixed(id) if id >= 0 => vec![id],
+        ClassPick::Fixed(_) => return false,
+        ClassPick::Draw(ids) => ids,
+    };
+    PlayerChoice::installed_players(world, (fields.mOwner as i32).into()).all(|player| {
+        classes.iter().all(|&ty| {
+            if rename {
+                let Some(class) = u16::try_from(ty).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)))
+                else {
+                    return false;
+                };
+                player
+                    .objects
+                    .upgrades
+                    .get(class.fields.mUnitType as usize)
+                    .is_some_and(|&h| world.upgrade(h).is_some())
+            } else {
+                installed_upgrade(world, player, ty as u32, e.mAttribute)
+            }
+        })
+    })
+}
+
 /// Validate the complete selection before the first edit or random draw.
 /// Explicit unit attributes bypass object evaluation, exactly as in the
-/// live effect executor. Class edits, new orders and creation need more
-/// simulation data than the installed roster alone provides.
+/// live effect executor. Queued class changes carry their own type and seat.
 #[cfg(not(test))]
 fn check_object(
     world: &crate::World,
@@ -94,12 +165,28 @@ fn check_object(
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
-        1..=4 => {}
+        1..=4 | 10 => {}
         7 => match e.mStance {
             2 | 3 => {}
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
             _ => return Err(unsupported),
         },
+        8 | 12 if (super::ATTRIBUTE_CLASS_FIRST..=41).contains(&e.mAttribute) => {
+            if e.mAttributeUnitType != 0 || e.mAttributeUnit != super::NONE {
+                let player = usize::try_from(e.mAttributePlayer)
+                    .ok()
+                    .and_then(PlayerId::from_index)
+                    .and_then(|id| world.player(id));
+                return if e.mAttributeUnitType != 0
+                    && player.is_some_and(|p| {
+                        crate::scenario::class_effects::installed_upgrade(world, p, e.mAttributeUnitType, e.mAttribute)
+                    }) {
+                    Ok(())
+                } else {
+                    Err(unsupported)
+                };
+            }
+        }
         8 | 12 => {
             if !matches!(e.mAttribute, 0..=7 | 10 | 12..=15 | 17..=19) {
                 return Err(EffectError::UnsupportedAttribute(e.mAttribute));
@@ -124,6 +211,11 @@ fn check_object(
     }
     let mut geography = Geography::new(world, None);
     geography.continents = inputs.continents;
+    if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
+        && !installed_classes(world, object, e)
+    {
+        return Err(unsupported);
+    }
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
     }
@@ -221,7 +313,7 @@ pub(in crate::scenario) fn apply_timed(
             2 => {
                 let action = PlayerAction::read(&e, inputs.population.or(world.population_rules))?;
                 let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
-                let choice = PlayerChoice::read(e.mPlayer as i32, count, |slot, human| {
+                let choice = PlayerChoice::read((e.mPlayer as i32).into(), count, |slot, human| {
                     PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
                         if human {
                             p.is_human()

@@ -503,8 +503,13 @@ pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::Worl
     id
 }
 
-pub(super) fn restore_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P) {
-    cc::ClassSnapshot::read(kl as u64, klass(kl)).restore_assets(owner, player as u64);
+pub(super) fn restore_class_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    kl: P,
+    player: P,
+) {
+    cc::ClassSnapshot::read(kl as u64, klass(kl)).restore_assets(owner, shared, player as u64);
 }
 
 fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) {

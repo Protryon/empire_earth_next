@@ -1440,7 +1440,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         ..Default::default()
     };
     let phase = session.store.defer_outputs().unwrap();
-    class.restore_assets(&session, first);
+    class.restore_assets(&session, &shared, first);
     session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
     class.unload_assets(&session, caster);
     assert!(phase.take_pending().is_none());

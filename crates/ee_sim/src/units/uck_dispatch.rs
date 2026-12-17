@@ -330,7 +330,7 @@ fn creation_at(
     };
     let z = match (&kind, tile) {
         (Creation::Submerged, Some([x, y])) => {
-            MapSource::Published.select(world).map_or(0., |map| map.terrain.z(x as u32, y as u32))
+            MapSource::Order.select(world).map_or(0., |map| map.terrain.z(x as u32, y as u32))
         }
         _ => 0.,
     };
@@ -711,7 +711,7 @@ pub mod game {
                     return Some((site, player.resolve(world, creator)?, (handle, kind, 0.)));
                 }
                 Placement::Ground([x, y]) => {
-                    let map = crate::units::rec::MapSource::Published.select(world).expect("terrain map");
+                    let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
                     let point = crate::terrain::ground::ground_point(
                         &map.terrain,
                         &ee_base::math::types::Ge3DPoint::new(x, y, 0.),
@@ -880,7 +880,7 @@ pub mod game {
         if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {
             let f = &c.fields;
             project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, point, |x, y| {
-                crate::units::rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
+                crate::units::rec::MapSource::Order.select(world).expect("terrain map").terrain.mesh_z(x, y)
             });
         }
     }

@@ -138,3 +138,35 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
         assert_eq!(world.units().get(key).unwrap().complex.mCalamityFlags, 0);
     }
 }
+
+#[test]
+fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
+    let class = ClassSnapshot { handle: 101, kind: kind::EARTHQUAKE, ..Default::default() };
+    let session = |factor, at| {
+        let world = World::new();
+        let db = &world.shared.environment.calamities;
+        db.replace_classes(vec![Some(class)]);
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = 101;
+        head.fields.mEpicenterFactor = factor;
+        head.links.mShakeLocation = at;
+        head.links.mTargetLocation = Ge3DPoint::new(2., 3., 0.);
+        db.activate_order(head, &class);
+        world
+    };
+    let camera = Ge3DPoint::new(100., -14., 3.);
+    let live = session(0.2, camera);
+    let offline = session(1., Ge3DPoint::default());
+    let saved = CalamityCheckpoint::capture(&live).unwrap();
+    assert_eq!(saved, CalamityCheckpoint::capture(&offline).unwrap());
+    let (_, _, fields, links) = live.shared.environment.calamities.order(0).unwrap();
+    assert_eq!(fields.mEpicenterFactor, 0.2);
+    assert_eq!(links.mShakeLocation, camera);
+    let mut restored = World::new();
+    restored.shared.environment.calamities.replace_classes(vec![Some(class)]);
+    saved.restore(&mut restored).unwrap();
+    let (_, _, fields, links) = restored.shared.environment.calamities.order(0).unwrap();
+    assert_eq!(fields.mEpicenterFactor, 1.);
+    assert_eq!(links.mShakeLocation, Ge3DPoint::default());
+    assert_eq!(links.mTargetLocation, Ge3DPoint::new(2., 3., 0.));
+}

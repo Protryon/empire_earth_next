@@ -241,15 +241,6 @@ pub struct EeGfxEffectWorld {
     pub tick: fn() -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
-    /// a shooter's weapon point (`EECombatEffectWeaponPoint` at `site`, with its CBEW capture: with the tag points
-    /// at its animation when `test_list` finds them, else assumed) and whether its model has such points
-    pub weapon_point: fn(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        unit: u64,
-        site: i32,
-        test_list: bool,
-        tagged: *mut bool,
-    ) -> Ge3DPoint,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
     pub height: fn(point: *const Ge3DPoint) -> f32,
     /// the map's terrain (`gWorld.mMap->mTerrainMesh`'s data)
@@ -1559,25 +1550,6 @@ pub(super) fn a_create_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, inde
     }
     create_current(token, &args)
 }
-/// the tracer beam's impact: the linked effect 1 placed at the target point on the target unit (or at the fixed
-/// point)
-pub(super) fn a_tracer_impact(token: EffectScope<'_>, ask: &EeGfxEffectAsk, point: Ge3DPoint) -> i32 {
-    let (handle, id) = {
-        let h = ask.head();
-        (h.target, h.target_id)
-    };
-    let target = EffectUnit { token, handle, id };
-    let at = if target.handle != 0 {
-        target.read(|w, u| {
-            let c = u.complex_unit_in(w).expect("a complex target");
-            effect_reads::physical(&c).location.apply_point(point)
-        })
-    } else {
-        point
-    };
-    place(token, linked(token, ask, 0), at)
-}
-
 pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement::EeGfxDecalHost<'_> {
     crate::gfx::effect_placement::EeGfxDecalHost { token }
 }
@@ -1606,13 +1578,6 @@ fn a_space_tile(_: *mut c_void, x: u32, y: u32) -> bool {
     (world().terrain)().is_space_tile(x as _, y as _)
 }
 
-/// Place the linked effect before the simulation settles the hit (`EEE3DTracers::Step`)
-pub(super) fn a_shot_hit(token: EffectScope<'_>, ask: &EeGfxEffectAsk, at: Ge3DPoint) {
-    let g = linked(token, ask, 0);
-    if g != 0 {
-        place(token, g, at);
-    }
-}
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
 pub(super) fn a_rain_media(sounds: [u32; 3]) {
     for id in sounds {
@@ -1758,13 +1723,6 @@ fn host2d<'a>(ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_confirm: bool) -
         glow_rows: c.glow_rows,
         particle_ground: a_particle_ground,
     }
-}
-
-/// the unit's weapon tag point (site 3: the list assumed; sites 1 and 2, the 2D projectile's, test it)
-pub(super) fn a_weapon_point(ask: &EeGfxEffectAsk, site: i32) -> Ge3DPoint {
-    let mut tagged = false;
-    let unit = ask.head().unit;
-    (world().weapon_point)(ask.owner, unit, site, site <= 2, &mut tagged)
 }
 
 fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<'a> {
@@ -2210,9 +2168,6 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
     }
     fn volcano_model(&mut self) -> EeGfxModel {
         self.queued.volcano_model
-    }
-    fn shot_hit(&mut self, _: Ge3DPoint) {
-        debug_assert!(false, "DrawPass2..6 invoked 3D shot_hit");
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         debug_assert!(false, "DrawPass2..6 invoked 3D beam_start");

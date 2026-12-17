@@ -24,7 +24,6 @@ pub struct SavedCalamity {
     pub caster: Option<SavedUnitId>,
     pub location: Ge3DPoint,
     pub rectangle: GeRectangle,
-    pub shake_location: Ge3DPoint,
     pub tile: EeCalamityTile,
     pub generations: Vec<i32>,
 }
@@ -116,15 +115,20 @@ impl CalamityCheckpoint {
                 })
                 .ok_or(Error::MissingClass)?;
             slots.insert(record.handle as u64, checkpoint.orders.len() as u32);
+            // Legacy saves include camera position and attenuation. Neither
+            // should carry one viewer's projection into another simulation.
+            let mut fields = head.fields;
+            if record.kind == crate::tech::calamity_update::kind::EARTHQUAKE {
+                fields.mEpicenterFactor = 1.0;
+            }
             checkpoint.orders.push(SavedCalamity {
                 class_index: index as u32,
                 kind: record.kind,
-                fields: head.fields,
+                fields,
                 target: link(links.mTargetUnit)?,
                 caster: link(links.mCasterUnit)?,
                 location: links.mTargetLocation,
                 rectangle: links.mRectangle,
-                shake_location: links.mShakeLocation,
                 tile: head.tail.mTilePlaceHolder1,
                 generations: head.tail.mEffectGeneration.clone(),
             });
@@ -211,7 +215,6 @@ impl CalamityCheckpoint {
             head.links.mCasterUnit = order.caster.map(&mut link).transpose()?.unwrap_or(0) as usize;
             head.links.mRectangle = order.rectangle;
             head.links.mTargetLocation = order.location;
-            head.links.mShakeLocation = order.shake_location;
             head.tail.mTilePlaceHolder1 = order.tile;
             head.tail.mEffectGeneration.clone_from(&order.generations);
             pending.push(ActiveRecord::new(head, class, false));

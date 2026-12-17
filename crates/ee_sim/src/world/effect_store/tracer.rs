@@ -284,23 +284,78 @@ pub enum ProjectileFrame {
     Beam(BeamFrame),
 }
 
+/// A scheduled activation for linked graphic 1. A shot uses its last
+/// in-flight position; a beam uses the target's current transform.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinkedImpact {
+    pub graphic: u64,
+    point: Ge3DPoint,
+    target: Option<crate::ids::UnitId>,
+}
+
+impl LinkedImpact {
+    pub fn position(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Ge3DPoint> {
+        let Some(id) = self.target else { return Some(self.point) };
+        owner.inspect(|world| {
+            let target = crate::world::UnitView::from_world_id(world, id)?.complex_unit_in(world)?;
+            Some(GeTransformation { m: target.transform() }.apply_point(self.point))
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ImpactPath {
+    graphic: u64,
+    point: Ge3DPoint,
+    path: Ge3DLine,
+}
+
 /// The manager owns the unit references. The simulation keeps the exact
 /// victim generation alongside the clock through load repair and swaps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Projectile {
     clock: ProjectileClock,
     victim: Option<crate::ids::UnitId>,
+    impact: Option<ImpactPath>,
 }
 
 impl Projectile {
+    /// Seed from the loaded transform as well as the path. A shot can
+    /// cross its endpoint on its first tick after load.
+    pub fn with_impact(mut self, graphic: u64, path: Ge3DLine, position: Ge3DPoint, target: Ge3DPoint) -> Self {
+        let point = match self.clock {
+            ProjectileClock::Shot(_) => position,
+            ProjectileClock::Beam(_) => target,
+        };
+        self.impact = (graphic != 0).then_some(ImpactPath { graphic, point, path });
+        self
+    }
+
+    fn linked_impact(&mut self, frame: ProjectileFrame) -> Option<LinkedImpact> {
+        let impact = self.impact.as_mut()?;
+        let target = match frame {
+            ProjectileFrame::Shot(shot) if shot.phase == ShotPhase::Travel => {
+                impact.point = impact.path.point_at(shot.position);
+                return None;
+            }
+            ProjectileFrame::Shot(shot) if shot.phase == ShotPhase::Hit => None,
+            ProjectileFrame::Beam(beam) if beam.events.impact => self.victim,
+            _ => return None,
+        };
+        Some(LinkedImpact { graphic: impact.graphic, point: impact.point, target })
+    }
+
     pub(super) fn rebind(&mut self, attachment: Option<crate::ids::UnitId>, beam_target: Option<crate::ids::UnitId>) {
         self.victim = self.clock.bind(attachment, beam_target).victim;
     }
 
-    pub(super) fn advance(&mut self, elapsed: f32) -> (ProjectileFrame, Option<crate::ids::UnitId>) {
+    pub(super) fn advance(
+        &mut self,
+        elapsed: f32,
+    ) -> (ProjectileFrame, Option<crate::ids::UnitId>, Option<LinkedImpact>) {
         let frame = self.clock.advance(elapsed);
         let hit = self.victim.filter(|_| frame.hit(true).is_some());
-        (frame, hit)
+        (frame, hit, self.linked_impact(frame))
     }
 }
 
@@ -310,7 +365,7 @@ impl ProjectileClock {
             Self::Shot(_) => attachment,
             Self::Beam(_) => beam_target,
         };
-        Projectile { clock: self, victim }
+        Projectile { clock: self, victim, impact: None }
     }
     /// Admission follows setup (or file load), even if setup reported a
     /// media error. Use the record's kind, since a borrowed table row can

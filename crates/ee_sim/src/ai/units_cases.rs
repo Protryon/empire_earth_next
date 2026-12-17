@@ -17,7 +17,7 @@ use std::ops::ControlFlow::{self, Break, Continue};
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
-pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
+pub(super) fn improve_cost(g: &Seat<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
     if !(0..16).contains(&imp) {
         return false;
     }

@@ -176,7 +176,16 @@ impl ManagerHost for Objects<'_> {
                 &self.token.session.graphic_effects,
                 fx.head.graphic_effect as usize,
             );
-            (r.handle, clock.map(|clock| clock.bind(fx.head.unit_id, fx.head.target_id)))
+            let projectile = clock.map(|clock| {
+                let t = r.transformation;
+                clock.bind(fx.head.unit_id, fx.head.target_id).with_impact(
+                    self.token.graphic(fx.head.graphic_effect as usize).linked(0),
+                    r.shot.path,
+                    Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
+                    r.tracer.target_point,
+                )
+            });
+            (r.handle, projectile)
         })
     }
     fn set_handle(&mut self, e: effect_store::EffectKey, handle: u32) {
@@ -280,7 +289,18 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
         (fx.record.kind, obj::units_of(fx), fx.head.unit, fx.head.graphic_effect, fx.record.damaged.finished)
     });
     if kind != obj::kind::DAMAGED {
-        return obj::step_at(token, e, tick);
+        let result = obj::step_at(token, e, tick);
+        if let Some(impact) = tick.linked_impact {
+            if let Some(at) = impact.position(units) {
+                let placed = obj::place(token, impact.graphic, at);
+                // A retiring projectile always reports REMOVE, including
+                // when the linked effect fails to load.
+                if result == 0 {
+                    return placed;
+                }
+            }
+        }
+        return result;
     }
     let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit, finished);
     let mut host = DamageChildren { token, unit, graphic_effect };

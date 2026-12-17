@@ -138,14 +138,11 @@ pub fn tracer<H: Effect3DHost>(
             } else {
                 r.tracer.step(&tick)
             };
-            let mut result = 0;
-            if events.impact {
-                result = h.tracer_impact(r.tracer.target_point);
-            }
             if events.finished {
-                result = 7;
+                7
+            } else {
+                0
             }
-            result
         }
         _ => 0,
     }

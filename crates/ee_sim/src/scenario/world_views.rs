@@ -1034,7 +1034,7 @@ impl ScenarioEdit<'_, '_> {
         record: Option<&mut super::class_effects::ClassRecord>,
     ) -> Option<super::class_effects::SightAction> {
         let player = self.recipient(slot).map(|p| (p.handle(), p.id() as i32));
-        let manager = super::entry::current_manager_in(self.world);
+        let manager = self.effect_manager();
         phase.advance(self.world, player, manager, ty, change, record)
     }
 
@@ -1106,7 +1106,12 @@ impl ScenarioEdit<'_, '_> {
                     return Complete;
                 };
                 for id in ids {
-                    let Some((_, unit)) = crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world) else {
+                    let key = if self.offline.is_some() {
+                        crate::units::rec::UnitKey::Handle(ScenarioUnit::PlayerBucket(id).handle(self.world))
+                    } else {
+                        crate::units::rec::UnitKey::PlayerBucket(id)
+                    };
+                    let Some((_, unit)) = key.resolve(self.world) else {
                         continue;
                     };
                     if unit.unit.mHitPoints > 0 {

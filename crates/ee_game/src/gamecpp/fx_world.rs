@@ -33,7 +33,7 @@ use super::effect_host::{
     ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds, ee_gamecpp_fx_set_area_effects,
     ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release,
     ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build, ee_gamecpp_fx_wall_gate_posts,
-    ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
+    ee_gamecpp_fx_wall_piece,
 };
 use super::persistent::Pf;
 use super::P;
@@ -82,6 +82,7 @@ pub(crate) fn tick() -> EeGfxEffectTick {
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         projectile: None,
+        linked_impact: None,
         tick_seconds: clock.mTickSeconds,
         tick_time: clock.mTickTime,
         game_time_bits: game_time_bits(game_time),
@@ -175,7 +176,6 @@ fn world() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        weapon_point: ee_gamecpp_fx_weapon_point,
         height,
         terrain,
         raster: super::ro_raster::raster_table(),

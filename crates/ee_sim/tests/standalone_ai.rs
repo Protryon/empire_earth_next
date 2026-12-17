@@ -39,6 +39,16 @@ fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value).expose_provenance()
 }
 
+fn install_groups(world: &mut World, seat: &mut Player) {
+    let player = seat.as_handle();
+    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+    seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+    seat.group_lists = Some(Default::default());
+    seat.lists = Some(Box::default());
+}
+
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
@@ -73,6 +83,19 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 end
                 local ids = ai.units({})
                 memory.units = #ids
+                if #ids == 1 then
+                    local class = ai.class(1)
+                    if class and class.tech == 120 then
+                        local epoch = ai.epoch(0)
+                        local tech = ai.techs({id=class.tech})[1]
+                        local upgrade = ai.improve_cost(1, "hit_points")
+                        if epoch.required_sol == 4 and tech.available and tech.affordable
+                            and tech.cost.wood == class.cost.wood and upgrade.wood == tech.data_cost.wood
+                            and upgrade.level == 1 and upgrade.max == 3 then
+                            ai.improve(ids[1], 9)
+                        end
+                    end
+                end
                 if #ids == 2 then
                     if info.time == 500 then
                         memory.handled = ai.take({ids[1], ids[1], 1234})
@@ -85,6 +108,17 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 1 then
+                    local resources = ai.resources({has_room=true})
+                    local patch = ai.unit(7)
+                    local columns = ai.get({7,8}, {"amount"})
+                    memory.blocked = ai.site_blocked(7)
+                    memory.unsafe = ai.build_unsafe(0,0)
+                    memory.patches = #resources
+                    memory.stock = patch and patch.amount or 0
+                    memory.column = columns.amount[1] or 0
+                    memory.power = ai.strength({7,8})
+                end
                 if memory.seq then
                     local answer, seq = ai.llm(memory.seq)
                     if seq <= memory.seq then
@@ -106,12 +140,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
     let mut seat = Box::new(Player::new_computer());
     let player = seat.as_handle();
     seat.computer_mut().unwrap().fields.mActive = true;
-    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
-    seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
-    seat.group_lists = Some(Default::default());
-    seat.lists = Some(Box::default());
+    install_groups(&mut world, &mut seat);
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
@@ -595,6 +624,157 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
         assert!(values.contains(&(OwnedKey::Str(b"tuning_epoch".to_vec()), Value::Int(1))));
         assert!(values.contains(&(OwnedKey::Str(b"observed".to_vec()), Value::Int(if tick == 3 { 1500 } else { 500 }))));
     }
+    retire(&live, player);
+    retire(&restored, other);
+}
+
+#[test]
+fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        units::{kinds::EE_OBJECT_UNIT, player_objects::UnitPtrHandle},
+        world::{Map, Unit, UnitClass},
+    };
+    let (store, player, _) = session(None);
+    store.update(|world| {
+        let me = world.player_mut(PlayerId::new(1).unwrap()).unwrap().computer_mut().unwrap();
+        me.fields.mLists = Some(Box::default());
+        me.fields.lists_mut().zones.push(Default::default());
+        let gaia = PlayerId::new(0).unwrap();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (tile, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, 0, Some(tile));
+        world.install_map(map);
+        let class = ClassId::new(3);
+        let mut row = UnitClass::new();
+        row.fields.mUnitType = 3;
+        world.unit_classes_mut().insert(class, row);
+        let mut resource = Box::new(Unit::new(false));
+        resource.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        resource.rts.mUnitID = 7;
+        resource.rts.mPlayer = Some(gaia);
+        resource.rts.mIsValid = true;
+        resource.rts.mTile = Some(TilePos::new(0, 0));
+        resource.rts.mTileX = 0;
+        resource.rts.mTileY = 0;
+        resource.unit.mUnitClass = Some(class);
+        resource.unit.mHitPoints = 1;
+        resource.unit.mResourceType = 3;
+        resource.unit.mResourceAmount = 275;
+        let (_, handle) = world.units_mut().insert(resource, false);
+        let mut neutral = Box::new(Player::new());
+        install_groups(world, &mut neutral);
+        neutral.buckets[7].first = handle as usize;
+        neutral.buckets[7].count = 1;
+        neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
+        world.set_player(gaia, neutral);
+    });
+    for tick in 1..=2 {
+        store.update(|w| w.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSeesAll = tick == 2);
+        play(&store, tick, &mut ReplyReplay::default());
+        let saved = script_save(&store, player);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let stock = if tick == 1 { 0 } else { 275 };
+        let blocked = if tick == 1 { "unexplored" } else { "danger" };
+        for (name, reason) in [("blocked", blocked), ("unsafe", "danger")] {
+            assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Str(reason.as_bytes().to_vec()))));
+        }
+        for (name, value) in [("patches", i64::from(tick == 2)), ("stock", stock), ("column", stock), ("power", 0)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Int(value))),
+                "{name} tick {tick}"
+            );
+        }
+    }
+    retire(&store, player);
+}
+
+#[test]
+fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
+    use ee_data::tables::{upgrade_default, EeDataGameVariantFields, SimulationData};
+    use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+    use ee_sim::{
+        ids::ClassId,
+        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        world::{unit_class_fields::UpgradeDataHandle, Unit, UnitClass, UnitClassUpgrade},
+    };
+    let mut header = Box::<Header>::default();
+    let (live, player, _) = session(Some(&mut header));
+    let (restored, other, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    for store in [&live, &restored] {
+        store.update(|world| {
+            let mut data = SimulationData::default();
+            data.variants.push(EeDataGameVariantFields { mFirstEpochCostFactor: 1., ..Default::default() });
+            let limit = kWorldUnitImprovementPointsMax as usize;
+            data.world_entries.resize(limit + 1, Default::default());
+            data.world_entries[limit].mLongValue = 10;
+            let mut row = upgrade_default();
+            row.mMaxLevel = 3;
+            row.mFactors[9].mOffset = 0.1;
+            data.upgrades.push(Some((1, row)));
+            world.install_data(data.into());
+
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            let epoch = tech.prepare_epoch(tree, 0);
+            tech.fields_mut(epoch).mRequiredSOL = 4;
+            tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+            let node = tech.prepare_node(epoch);
+            let fields = &mut tech.node_data_mut(node).unwrap().fields;
+            fields.mID = 120;
+            fields.mCosts[3] = 7;
+            tech.node_data_mut(node).unwrap().classes.classes.push(1);
+            tech.fields_mut(node).mIsAvailable = true;
+            tech.index_database_node(epoch, 0, node);
+            tech.finish_database(tree, 1);
+
+            let class = ClassId::new(1);
+            let mut kind = UnitClass::new();
+            kind.fields.mUnitType = 1;
+            kind.fields.mCategory = 5;
+            kind.fields.mTechnology = 120;
+            kind.fields.mHitPoints = 50;
+            kind.links.mImprovements = UpgradeDataHandle::from_raw(1);
+            world.unit_classes_mut().insert(class, kind);
+            let mut stats = UnitClassUpgrade::new(Some(class));
+            stats.fields.mCostScale = 1.;
+            let upgrade = world.register_upgrade(stats);
+
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(slot);
+            unit.rts.mUnitID = 0x0100_0001;
+            unit.rts.mIsValid = true;
+            unit.unit.mHitPoints = 50;
+            unit.unit.mUnitClass = Some(class);
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            let p = world.player_mut(slot).unwrap();
+            p.rts.mSlot = 8;
+            p.buckets[1].first = handle as usize;
+            p.buckets[1].count = 1;
+            p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            p.objects.mLastUnit = p.objects.mFirstUnit;
+            p.objects.mTechnologies = Some(tree);
+            p.objects.upgrades = vec![0, upgrade];
+            p.saved.mResourceCaps[3] = 40;
+        });
+        play(store, 1, &mut ReplyReplay::default());
+        store.inspect(|world| {
+            let buyer = world.player(slot).unwrap();
+            assert_eq!(buyer.rts.mSlot, 8);
+            assert_eq!(buyer.saved.mResourceCaps[3], 33);
+            assert_eq!(buyer.fields.mQueued.map[&1].1, [9]);
+        });
+    }
+    assert_eq!(script_save(&restored, other), script_save(&live, player));
     retire(&live, player);
     retire(&restored, other);
 }
