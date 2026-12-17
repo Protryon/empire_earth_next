@@ -253,10 +253,6 @@ impl<'t> BindingWorld<'t> {
     pub(super) fn seat(self) -> Option<Seat<'t>> {
         Some(Seat { owner: self.owner, t: self.token, me: self.player_view()?, me_ptr: self.player })
     }
-
-    pub(super) fn game(self) -> Option<Game<'t>> {
-        Some(Game { world: self.world?, seat: self.seat()? })
-    }
 }
 
 /// A live computer player and its validated read context. Borrow the arena
@@ -280,18 +276,6 @@ impl<'t> Seat<'t> {
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
     pub(super) fn is_ally(&self, other: &PlayerView<'_>) -> bool {
         allied(&self.me, other)
-    }
-}
-
-pub(super) struct Game<'t> {
-    seat: Seat<'t>,
-    pub(super) world: WorldView<'t>,
-}
-
-impl<'t> std::ops::Deref for Game<'t> {
-    type Target = Seat<'t>;
-    fn deref(&self) -> &Self::Target {
-        &self.seat
     }
 }
 
@@ -1970,10 +1954,6 @@ fn begin<'a>(l: LuaCtx<'a>, g: &Seat<'_>, inside: bool, test: Test, verb: &str) 
         return Err(result(l, reason, 0, 0));
     }
     Ok(s)
-}
-
-fn tile_ok(g: &Game<'_>, x: i32, y: i32) -> bool {
-    x >= 0 && y >= 0 && g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some())
 }
 
 // Terrain orders sample the mesh. The installed rectangular grid can

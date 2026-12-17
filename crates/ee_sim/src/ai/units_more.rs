@@ -1285,26 +1285,34 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     let unit_type = class_arg(l, s, 1);
-    let Some(g) = input.game() else {
+    let Some(g) = input.command_seat(l) else {
         l.push_boolean(false);
         return 1;
     };
-    if !g.me.player().ai_session().inputs().test_spawn
-        || unit_type < 0
-        || s.read(|world, _| unit_type as usize >= world.unit_classes().len())
-        || !is_int(l, 2)
-        || !is_int(l, 3)
-        || !tile_ok(&g, int_at(l, 2), int_at(l, 3))
+    if !g.me.player().ai_session().inputs().test_spawn || unit_type < 0 {
+        l.push_boolean(false);
+        return 1;
+    }
+    let Some((x, y)) = order_point(l, &g, s) else {
+        l.push_boolean(false);
+        return 1;
+    };
+    let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.id() as i32 };
+    if player < 0
+        || !s.read(|world, _| {
+            if let Some(view) = input.world {
+                return (player as u64) < view.num_players() && (unit_type as usize) < world.unit_classes().len();
+            }
+            let Some(seat) = crate::ids::PlayerId::from_index(player as usize) else { return false };
+            let Some(owner) = world.player(seat) else { return false };
+            let Some(class) = world.unit_classes().at(unit_type as usize) else { return false };
+            installed_land_class(world, owner, class)
+                && crate::scenario::create::installed_roster(world, seat, owner, 1)
+        })
     {
         l.push_boolean(false);
         return 1;
     }
-    let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.id() as i32 };
-    if player < 0 || player as u64 >= g.world.num_players() {
-        l.push_boolean(false);
-        return 1;
-    }
-    let (x, y) = (int_at(l, 2), int_at(l, 3));
     exec(
         &g,
         s,

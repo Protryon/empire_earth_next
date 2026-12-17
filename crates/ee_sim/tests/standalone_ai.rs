@@ -39,15 +39,16 @@ fn address<T>(value: &T) -> usize {
 }
 
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
-    session_with_micro(header, None)
+    session_with_micro(header, None, false)
 }
 
 fn session_with_micro(
     header: Option<&mut Header>,
     micro: Option<&str>,
+    test_spawn: bool,
 ) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
-    world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
+    world.ai_session().configure(Inputs { llm_available: true, test_spawn, ..Default::default() });
     let mut modules = LuaModules::default();
     modules.insert(
         r"ai\probe.lua".into(),
@@ -1181,6 +1182,10 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
 }
 
 fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Arc<WorldStore>, u64, u64) {
+    citizen_fixture(width, funded, micro, false)
+}
+
+fn citizen_fixture(width: usize, funded: bool, micro: Option<&str>, test_spawn: bool) -> (Arc<WorldStore>, u64, u64) {
     use ee_sim::{
         ids::{ClassId, StatsHandle},
         units::{
@@ -1189,7 +1194,7 @@ fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Arc<W
         },
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
-    let (store, player, _) = session_with_micro(None, micro);
+    let (store, player, _) = session_with_micro(None, micro, test_spawn);
     let me = PlayerId::new(1).unwrap();
     let worker = store.update(|world| {
         let mut map = Box::new(Map::new(1.));
@@ -3178,6 +3183,36 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
                 assert_eq!(replacement.unit.mUnitClass, Some(packed));
                 assert_eq!(replacement.unit.mHitPoints, 50);
                 assert_eq!(replacement.complex.mIsPacked, pack);
+            }
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
+    for enabled in [false, true] {
+        let (store, player, _) = citizen_fixture(
+            12,
+            false,
+            Some(
+                r#"
+            memory.invalid = not ai.test_spawn(17,6,6,250) and not ai.test_spawn(17,1,1) and not ai.test_spawn(99,6,6)
+            memory.order = ai.test_spawn(17,6,6)
+        "#,
+            ),
+            enabled,
+        );
+        store.update(install_order_routes);
+        run_order_probe(&store, player, enabled);
+        store.inspect(|world| {
+            let seat = PlayerId::new(1).unwrap();
+            let next = world.player(seat).unwrap().rts.mNextUniqueID;
+            assert_eq!(next, if enabled { 3 } else { 2 });
+            if enabled {
+                let created = world.units().get_by_saved(ee_sim::ids::SavedUnitId::from_parts(seat, 2)).unwrap();
+                assert_eq!(created.unit.mUnitClass, Some(ee_sim::ids::ClassId::new(17)));
+                assert_eq!(created.rts.mPlayer, Some(seat));
             }
         });
         retire(&store, player);
