@@ -246,9 +246,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }
-    fn reset_complex(&mut self, unit: u64) {
-        crate::units::cu_life::reset(self, unit, 1, false);
-    }
     fn action_changed(&mut self, unit: u64) {
         crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false);
     }

@@ -1159,3 +1159,62 @@ fn empty_reset_reaches_model_cleanup_in_one_borrow_without_drawing() {
     assert_eq!(world.shared.random.seed(), before);
     assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mF220, TWO_PI);
 }
+
+#[test]
+fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
+    use super::super::{cu_small::ModelPlacement, eu_more::publish_complex};
+    for mut operation in [UnitReset::Construct, UnitReset::Create] {
+        let pool = matches!(operation, UnitReset::Create);
+        let mut world = crate::World::new();
+        let seed = world.shared.random.seed();
+        let unit = publish_complex(&mut world);
+        let key = world.units().id_of_handle(unit).unwrap();
+        let Some(ResetBoundary::Model(reset)) =
+            operation.advance(&mut world, unit, ResetStage::Start { identity: None })
+        else {
+            panic!("new allocation must reach the first model boundary");
+        };
+        // Simulate holder and record changes while the model is being released.
+        world.units_mut().set_holders(key, 1);
+        world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 15;
+        let next = operation.advance(&mut world, unit, ResetStage::Appearance(reset, ModelPlacement::cleared()));
+        assert_eq!(world.units().holders(key), Some(0));
+        if pool {
+            let Some(ResetBoundary::Cleanup(_, QueueCleanup::Removed(queues))) = next else {
+                panic!("pool reset must release the constructor's queue");
+            };
+            assert_eq!(queues.len(), 1);
+            assert!(queues[0].is_empty());
+            assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 0);
+            let Some(ResetBoundary::Model(second)) =
+                operation.advance(&mut world, unit, ResetStage::Effects { released: None })
+            else {
+                panic!("pool reset still releases the model a second time");
+            };
+            assert!(operation
+                .advance(&mut world, unit, ResetStage::Appearance(second, ModelPlacement::cleared()))
+                .is_none());
+        } else {
+            assert!(next.is_none());
+            assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 15);
+        }
+        assert_eq!(world.units().get(key).unwrap().goal_queues().len(), 1);
+        assert_eq!(world.shared.random.seed(), seed);
+    }
+}
+
+#[test]
+fn only_clear_resets_the_base_after_held_unit_cleanup() {
+    for mut operation in [UnitReset::Init(2), UnitReset::Clear] {
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.rts.mIsValid = true;
+        unit.unit.mHitPoints = 42;
+        assert!(operation.advance(&mut world, handle, ResetStage::Complete).is_none());
+        let unit = world.units().get(key).unwrap();
+        let clear = matches!(operation, UnitReset::Clear);
+        assert_eq!(unit.rts.mIsValid, !clear);
+        assert_eq!(unit.unit.mHitPoints, if clear { 0 } else { 42 });
+    }
+}

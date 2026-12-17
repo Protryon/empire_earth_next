@@ -318,6 +318,7 @@ pub trait UnitServices {
     fn reference_other(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn clear_references(&mut self, unit: u64);
+    #[cfg(test)]
     fn reset_complex(&mut self, unit: u64);
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);

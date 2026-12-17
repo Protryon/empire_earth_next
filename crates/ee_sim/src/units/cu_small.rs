@@ -20,17 +20,15 @@ use crate::units::rec;
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.reset_complex(unit);
     #[cfg(test)]
     {
+        h.reset_complex(unit);
         h.reset_unit(unit);
         h.reset_rts(unit);
         h.write_record(unit, Change::Field(Field::Invalidate));
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-        super::eu_more::clear(super::rec::unit_mut_in(step.world, unit).expect("live unit"));
-    });
+    super::cu_life::UnitReset::clear(h.world_owner(), unit);
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
