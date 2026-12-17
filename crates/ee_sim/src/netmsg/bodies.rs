@@ -2448,7 +2448,8 @@ mod tests {
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             handle
         });
-        let mut h = h.on(Question::ByIndex, to as i64).on(Question::Current, to as i64);
+        let mut h =
+            h.on(Question::Sender, from as i64).on(Question::ByIndex, to as i64).on(Question::Current, to as i64);
         let mut r = record(
             t::PAY_TRIBUTE,
             &[
