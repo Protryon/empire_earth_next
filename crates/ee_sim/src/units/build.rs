@@ -410,6 +410,7 @@ pub trait BuildHost: GoalHost {
     fn clear_site(&mut self, target: u64);
     /// the unit's player is the player or not its enemy
     fn friendly(&mut self, player: u64, unit: u64) -> bool;
+    #[cfg(test)]
     /// a foundation become a building site: the technology determines the wonder notice and sound, the media, the parts at 2
     /// hit points and finished, the building's part finished
     fn foundation_started(&mut self, site: (u64, u64), node: u64);
@@ -727,6 +728,12 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// Reads and writes within one construction phase. Production uses the
 /// borrowed World. The test fixture logs the same timer writes in order.
 trait Construction {
+    #[cfg(not(test))]
+    fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect;
+    #[cfg(test)]
+    fn prepare_part(&mut self, Foundation::Start(target): Foundation, _receipt: &WorkReceipt) -> WorkEffect {
+        WorkEffect::Foundation(target)
+    }
     fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork>;
     fn can_afford_repair(&mut self, site: (u64, u64), amount: i32) -> bool;
     fn pay(&mut self, player: u64, node: u64, fraction: f32);
@@ -740,6 +747,10 @@ trait Construction {
 }
 
 impl Construction for crate::World {
+    #[cfg(not(test))]
+    fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect {
+        WorkEffect::Foundation(part.prepare(self, receipt.outer, receipt.node))
+    }
     fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork> {
         tick.prepare_in(self)
     }
@@ -1178,6 +1189,7 @@ type SelectionNotice = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
 pub enum WorkPhase {
     Begin(WorkTick),
     Finish(WorkReceipt),
+    Foundation(WorkReceipt, Foundation),
     Schedule { worker: u64, schedule: BuildSchedule },
 }
 
@@ -1188,10 +1200,53 @@ pub struct WorkReceipt {
     repair: Option<(i32, i32)>,
 }
 
+pub enum Foundation {
+    Start(u64),
+    #[cfg(not(test))]
+    Next(u64),
+    #[cfg(not(test))]
+    AfterWonder(u64),
+    #[cfg(not(test))]
+    AfterSelection(u64),
+}
+
 pub struct WorkPause {
     receipt: WorkReceipt,
-    notice: Option<SelectionNotice>,
-    foundation: Option<u64>,
+    effect: WorkEffect,
+}
+
+enum WorkEffect {
+    Selection(SelectionNotice, Option<Foundation>),
+    #[cfg(not(test))]
+    Foundation(super::goal_view::FoundationEffect),
+    #[cfg(test)]
+    Foundation(u64),
+}
+
+impl WorkPause {
+    fn resume(self, host: &mut dyn BuildHost) -> WorkPhase {
+        let receipt = self.receipt;
+        let next = match self.effect {
+            WorkEffect::Selection(ui, next) => {
+                #[cfg(not(test))]
+                super::host_fwd::post_424(&ui);
+                #[cfg(test)]
+                let _ = ui;
+                next
+            }
+            #[cfg(not(test))]
+            WorkEffect::Foundation(effect) => effect.run(host.world_owner(), receipt.outer),
+            #[cfg(test)]
+            WorkEffect::Foundation(target) => {
+                host.foundation_started((receipt.outer, target), receipt.node);
+                None
+            }
+        };
+        match next {
+            Some(part) => WorkPhase::Foundation(receipt, part),
+            None => WorkPhase::Finish(receipt),
+        }
+    }
 }
 
 impl WorkReceipt {
@@ -1216,6 +1271,10 @@ impl WorkPhase {
     fn advance(self, records: &mut impl Construction) -> Option<WorkPause> {
         let tick = match self {
             Self::Begin(tick) => tick,
+            Self::Foundation(receipt, part) => {
+                let effect = records.prepare_part(part, &receipt);
+                return Some(WorkPause { receipt, effect });
+            }
             Self::Finish(receipt) => {
                 receipt.finish(records);
                 return None;
@@ -1240,10 +1299,14 @@ impl WorkPhase {
         let building = records.fields(outer);
         let points = building.hit_points.wrapping_add(amount).min(max);
         let notice = records.set_hit_points(outer, points);
-        let foundation = (building.foundation && points > 1).then_some(target);
+        let foundation = (building.foundation && points > 1).then_some(Foundation::Start(target));
         let receipt = WorkReceipt { worker, outer, node, repair: repair.then_some((amount, max)) };
-        if notice.is_some() || foundation.is_some() {
-            return Some(WorkPause { receipt, notice, foundation });
+        if let Some(ui) = notice {
+            return Some(WorkPause { receipt, effect: WorkEffect::Selection(ui, foundation) });
+        }
+        if let Some(part) = foundation {
+            let effect = records.prepare_part(part, &receipt);
+            return Some(WorkPause { receipt, effect });
         }
         receipt.finish(records);
         None
@@ -1253,21 +1316,10 @@ impl WorkPhase {
 /// Commit the work and both timers together unless a notification or a
 /// foundation transition must run before repair payment and scheduling.
 pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let Some(WorkPause { receipt, notice, foundation }) =
-        host.advance_work(WorkPhase::Begin(WorkTick { goal, worker: unit }))
-    else {
-        return;
-    };
-    #[cfg(not(test))]
-    if let Some(ui) = notice {
-        super::host_fwd::post_424(&ui);
+    let mut phase = WorkPhase::Begin(WorkTick { goal, worker: unit });
+    while let Some(pause) = host.advance_work(phase) {
+        phase = pause.resume(host);
     }
-    #[cfg(test)]
-    let _ = notice;
-    if let Some(target) = foundation {
-        host.foundation_started((receipt.outer, target), receipt.node);
-    }
-    let _ = host.advance_work(WorkPhase::Finish(receipt));
 }
 
 /// `Abandon`: the computer player's build manager told of its unbuilt building.
@@ -2414,18 +2466,18 @@ pub(crate) mod tests {
         let g = goal(&mut w);
         w.log.clear();
         let pause = w.advance_work(WorkPhase::Begin(WorkTick { goal: g, worker: W })).unwrap();
-        assert_eq!(pause.foundation, Some(B));
+        assert!(matches!(&pause.effect, WorkEffect::Foundation(target) if *target == B));
         assert_eq!(w.unit(B).hit_points, 108);
         assert!(!w
             .log
             .iter()
             .any(|line| line.starts_with("pay ") || line.starts_with("timer ") || line.starts_with("production ")));
-        w.foundation_started((B, B), pause.receipt.node);
+        let resume = pause.resume(&mut w);
         w.unit(B).player = 0x91;
         w.unit(B).built = false;
         w.unit(W).work_rate = 713;
         let start = w.log.len();
-        assert!(w.advance_work(WorkPhase::Finish(pause.receipt)).is_none());
+        assert!(w.advance_work(resume).is_none());
         assert_eq!(w.log[start], format!("pay 91 60 {}", 8.0f32 / 400.0));
         assert!(w.log[start + 1].starts_with("production 200 "));
         assert_eq!(w.log[start + 2], "timer 200 713");
