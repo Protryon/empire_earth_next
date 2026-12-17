@@ -489,10 +489,10 @@ impl PmHost for Game<'_> {
     fn push_motion(
         &mut self,
         unit: u64,
-        speed: f32,
+        limit: crate::units::pm::PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(speed, tick))
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(limit, tick))
     }
     fn after_motion(&mut self, unit: u64, roll_elapsed: Option<f32>) -> super::pm::AfterMotion {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.after_motion(roll_elapsed))

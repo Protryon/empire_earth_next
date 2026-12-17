@@ -322,14 +322,17 @@ impl PmHost for World {
     fn push_motion(
         &mut self,
         obj: u64,
-        speed: f32,
+        limit: crate::units::pm::PushLimit,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
         let unit = self.u(obj);
         let id = unit.rts.mUnitID;
         let input = crate::units::motion::EeUnitsPushIn {
             period: tick.collision_period,
-            max_velocity: speed,
+            max_velocity: match limit {
+                PushLimit::Current => unit.cx.mVelocity,
+                PushLimit::Maximum => unit.stats.max_velocity,
+            },
             tick_seconds: tick.tick_seconds,
             loc_x: unit.location.x(),
             loc_y: unit.location.y(),
@@ -491,18 +494,24 @@ fn live_motion_reads_the_owner_and_records_unmirrored_members() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mUnitID = 13;
     unit.physical_model.location = at(9., 7., 1., 0.);
+    unit.complex.mVelocity = 2.;
     unit.complex.mPushVelocityX = 3.;
     unit.complex.mPushVelocityY = -1.;
     unit.complex.mRoll = 0.25;
     let (id, handle) = world.units_mut().insert(unit, true);
     let tick = EeUnitsPmTick { tick_seconds: 0.025, collision_period: 2, ..Default::default() };
-    let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(2., &tick);
+    let (input, push) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Current, &tick);
+    assert_eq!(input.max_velocity, 2.);
     assert_eq!([input.push_x, input.push_y, input.loc_x, input.loc_y], [3., -1., 9., 7.]);
     assert_eq!(push, crate::units::motion::push(3., -1., 2, 2., 0.025, 9., 7.));
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
     assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 2);
+    let seed = world.shared.random.seed();
+    let (input, _) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Maximum, &tick);
+    assert_eq!(input.max_velocity, 0.);
+    assert_eq!(world.shared.random.seed(), seed);
 }
 
 #[test]

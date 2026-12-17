@@ -87,6 +87,14 @@ pub struct TileRequest {
     pub history: Option<(u32, u32)>,
 }
 
+/// Saved requests name the walker in the player bucket. A live route can
+/// retain a different generation with the same unit number.
+#[derive(Clone, Copy)]
+pub enum PathWalker {
+    Handle(u64),
+    Saved(u32),
+}
+
 /// Pending requests recover their origin and graph policy after dropping the old path.
 #[derive(Clone, Copy, Debug)]
 pub enum PathOrigin {
@@ -114,6 +122,7 @@ struct PathOptions {
 }
 
 pub struct UnitStart {
+    pub unit: u64,
     pub from: (i32, i32),
     pub raw_to: (i32, i32),
     pub endpoints: Endpoints,
@@ -609,13 +618,16 @@ impl PathManager {
         if from.0 == -10000 || from.1 == -10000 {
             return;
         }
-        let Some(input) = host.begin_unit_path(unit, PathOrigin::Explicit { from, to, graph: use_graph }) else {
+        let Some(input) =
+            host.begin_unit_path(PathWalker::Handle(unit), PathOrigin::Explicit { from, to, graph: use_graph })
+        else {
             return;
         };
-        self.start_unit_path(host, unit, input, PathOptions { unlimited, revs, modifier, arg8 });
+        self.start_unit_path(host, input, PathOptions { unlimited, revs, modifier, arg8 });
     }
 
-    fn start_unit_path(&mut self, host: &mut dyn PathHost, unit: u64, input: UnitStart, options: PathOptions) {
+    fn start_unit_path(&mut self, host: &mut dyn PathHost, input: UnitStart, options: PathOptions) {
+        let unit = input.unit;
         let PathOptions { unlimited, revs, modifier, arg8 } = options;
         let Endpoints { map, tiles: [mut from, to] } = input.endpoints;
         let (request, graph) = match input.search {
@@ -633,7 +645,8 @@ impl PathManager {
                 let attempt = if started { GraphAttempt::Started } else { GraphAttempt::Failed };
                 // Graph callbacks can replace both the unit's goal and its path.
                 let origin = PathOrigin::AfterGraph { endpoints: input.endpoints, attempt };
-                let Some(UnitStart { search: UnitSearch::Tile(request), .. }) = host.begin_unit_path(unit, origin)
+                let Some(UnitStart { search: UnitSearch::Tile(request), .. }) =
+                    host.begin_unit_path(PathWalker::Handle(unit), origin)
                 else {
                     return;
                 };
@@ -692,34 +705,26 @@ impl PathManager {
         let result =
             self.during_callback(|| host.apply_graph(node.graph_machine, GraphTarget { unit, request: node.request }));
         if unit != 0 && self.auto_paths.contains(&n) {
-            self.resume_unit_path(host, unit, PathOrigin::AutoWaypoint);
+            self.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::AutoWaypoint);
         }
         result
     }
 
     /// `RequestPendingPath`: one unit's path asked again.
     pub fn request_pending_path(&mut self, host: &mut dyn PathHost, unit: u64, tile: (i32, i32)) {
-        self.resume_unit_path(host, unit, PathOrigin::Pending { to: tile });
+        self.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::Pending { to: tile });
     }
 
-    fn resume_unit_path(&mut self, host: &mut dyn PathHost, unit: u64, origin: PathOrigin) {
-        let Some(input) = host.begin_unit_path(unit, origin) else { return };
-        self.start_unit_path(
-            host,
-            unit,
-            input,
-            PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false },
-        );
+    fn resume_unit_path(&mut self, host: &mut dyn PathHost, walker: PathWalker, origin: PathOrigin) {
+        let Some(input) = host.begin_unit_path(walker, origin) else { return };
+        self.start_unit_path(host, input, PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false });
     }
 
     /// `RequestPendingPaths`: last first, then none is pending.
     pub fn request_pending_paths(&mut self, host: &mut dyn PathHost) {
         for i in (0..self.pending.len()).rev() {
             let p = self.pending[i];
-            let unit = host.saved_path(Some(p.unit), None).unit;
-            if unit != 0 {
-                self.request_pending_path(host, unit, (p.x, p.y));
-            }
+            self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: (p.x, p.y) });
         }
         self.pending.clear();
     }

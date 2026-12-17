@@ -229,11 +229,9 @@ fn tile_clip_step(
                         }
                     }
                     if result {
-                        if tile_x(c, u) != x && tile_y(c, u) != y {
-                            let (ux, uy) = (tile_x(c, u), tile_y(c, u));
-                            if !c.h.can_stand_on(u.obj, x, uy) && !c.h.can_stand_on(u.obj, ux, y) {
-                                result = false;
-                            }
+                        let (_, ux, uy) = c.h.rts_summary(u.obj);
+                        if ux != x && uy != y && !c.h.can_stand_on(u.obj, x, uy) && !c.h.can_stand_on(u.obj, ux, y) {
+                            result = false;
                         }
                         if result {
                             break;
@@ -349,10 +347,10 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
                 break;
             }
             if matches!(tile, StepTile::Open(_)) {
-                if tile_x(c, u) == x || tile_y(c, u) == y {
+                let (_, ux, uy) = c.h.rts_summary(u.obj);
+                if ux == x || uy == y {
                     break;
                 }
-                let (ux, uy) = (tile_x(c, u), tile_y(c, u));
                 if c.h.can_stand_on(u.obj, x, uy) || c.h.can_stand_on(u.obj, ux, y) {
                     break;
                 }
@@ -810,13 +808,12 @@ pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `EEPMSubmergedNaval::Move`: the push applied (capped at the top speed) onto a tile it can stand on, at its dive
 /// depth there; the push cleared.
 pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let max = c.h.motion(u.obj).linear.max;
-    let p = push_step(c, u, max);
+    let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
         let tx = floor(p.x);
         let mut ok = c.h.can_stand_on(u.obj, tx, ty);
-        let (ux, uy) = (tile_x(c, u), tile_y(c, u));
+        let (_, ux, uy) = c.h.rts_summary(u.obj);
         if ok
             && (ux as i64 - tx as i64).abs() == 1
             && (uy as i64 - ty as i64).abs() == 1
@@ -827,10 +824,13 @@ pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
         }
         if ok {
             c.h.set_location_xy(u.obj, p.x, p.y);
-            if rd!(c, u, mCurrentPhysicsAction) == 5 && rd!(c, u, mCollisionRadius) >= MINIMUM_SPEED {
-                c.set_angular(u, 0.0, 0.0, 0.0);
-            }
-            wr!(c, u, mCollisionResolutionCount, rd!(c, u, mCollisionResolutionCount) + c.t.tick_time);
+            let elapsed = c.t.tick_time;
+            write_cx(c, u, |cx| {
+                if cx.mCurrentPhysicsAction == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
+                    cx.mAngularVelocity = Default::default();
+                }
+                cx.mCollisionResolutionCount += elapsed;
+            });
             let mut l = position(&c.h.location(u.obj));
             c.h.adjust_dive_depth(u.obj, &mut l);
             c.h.set_location_point(u.obj, l);
