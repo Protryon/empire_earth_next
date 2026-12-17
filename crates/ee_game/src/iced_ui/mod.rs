@@ -66,7 +66,7 @@ pub fn lannet_line() -> String {
     lobby_screens::lan_protocol_live::lannet_line()
 }
 
-/// The fixture's names of the lobby's view and of its dialog on top (its `wonstate` line).
+/// The fixture's names of the lobby's view and of its dialog on top (its `lobbyview` line).
 pub fn lobby_view_names() -> (&'static str, &'static str) {
     #[cfg(not(test))]
     return (lobby_screens::subview_name(), lobby_screens::dialog_name());

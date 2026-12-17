@@ -490,7 +490,7 @@ fn game_menu_requests_details_for_the_same_room_after_sorting() {
         let mut s = LobbyRootScreen::new(Assets::synthetic(), sample_lobby_snapshot());
         s.update(Message::ServerList(server_list::Edit::Sort(Column::Name)));
         s.update(Message::GameInfo(Event(target.clone(), Choice::Menu)));
-        let messages = click_key(&s, size, "won_game_menu_query");
+        let messages = click_key(&s, size, "lobby_game_menu_query");
         assert_eq!(messages, [Message::GameInfo(Event(target.clone(), Choice::Request(Request::Query)))]);
         assert_eq!(s.update(messages[0].clone()), [Action::Inspect(target.clone(), Request::Query)]);
         assert!(s.update(messages[0].clone()).is_empty());
@@ -503,7 +503,7 @@ fn game_menu_requests_details_for_the_same_room_after_sorting() {
         ui.find("Querying").expect("outstanding details request");
         drop(ui);
         assert_eq!(
-            click_key(&s, size, "won_game_info"),
+            click_key(&s, size, "lobby_game_info"),
             [Message::GameInfo(Event(target.clone(), Choice::Request(Request::Hide)))]
         );
     }
@@ -545,7 +545,7 @@ fn server_columns_keep_network_ids_and_use_ping_quality_and_localized_filters() 
         s.snapshot().filtered_games().into_iter().map(|(i, game)| (i, game.id)).collect::<Vec<_>>()
     };
     for size in [SIZE_1024, SIZE_800] {
-        assert_eq!(click_key(&s, size, "won_sort_ping"), [Message::ServerList(Sort(Ping))]);
+        assert_eq!(click_key(&s, size, "lobby_sort_ping"), [Message::ServerList(Sort(Ping))]);
     }
     s.update(Message::ServerList(Sort(Ping)));
     assert_eq!(ids(&s), [(0, 201), (1, 202), (2, 203)]);
@@ -912,24 +912,24 @@ fn root_and_login_interaction_and_probes() {
     );
     // "Login" (the panel's title and its button) repeats: by probe key
     // Login button is disabled until both username and password are entered (matching LoginCtrl.cfg)
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_submit"), vec![]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_login_submit"), vec![]);
     s.update(Message::LoginPasswordChanged("secret".into()));
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_submit"), vec![Message::SubmitLogin]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), vec![Message::OpenRootOverview]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_bottom_back"), vec![Message::BackToMainMenu]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_login_submit"), vec![Message::SubmitLogin]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_login_overview"), vec![Message::OpenRootOverview]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_bottom_back"), vec![Message::BackToMainMenu]);
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let keys: Vec<&str> =
         ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer).into_iter().map(|p| p.key).collect();
     for expected in [
-        "won_login_username",
-        "won_login_password",
-        "won_login_remember",
-        "won_login_submit",
-        "won_login_create",
-        "won_login_overview",
-        "won_tab_lan",
-        "won_bottom_back",
+        "lobby_login_username",
+        "lobby_login_password",
+        "lobby_login_remember",
+        "lobby_login_submit",
+        "lobby_login_create",
+        "lobby_login_overview",
+        "lobby_tab_lan",
+        "lobby_bottom_back",
     ] {
         assert!(keys.contains(&expected), "missing probe key {expected} in {keys:?}");
     }
@@ -941,7 +941,7 @@ fn root_and_login_interaction_and_probes() {
     let mut ui = simulator_at(&init_failed, SIZE_1024);
     ui.find(t.init_failed_title.as_str()).expect("Init Failed title");
     ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
-    assert_eq!(click_key(&init_failed, SIZE_1024, "won_login_retry"), vec![Message::RetryInit]);
+    assert_eq!(click_key(&init_failed, SIZE_1024, "lobby_login_retry"), vec![Message::RetryInit]);
 }
 
 #[test]
@@ -985,7 +985,7 @@ fn init_failed_state_and_retry_init_dispatch() {
     }
     ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
     drop(ui);
-    assert_eq!(click_key(&s, SIZE_1024, "won_login_retry"), vec![Message::RetryInit]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_login_retry"), vec![Message::RetryInit]);
 
     // Clicking Retry transitions to Connecting and dispatches RetryInit to re-init the lobby.
     assert_eq!(s.update(Message::RetryInit), vec![LobbyInternetAction::RetryInit]);
@@ -1015,7 +1015,7 @@ fn create_account_and_tou_interaction() {
     // Create button is disabled while form fields are empty/invalid (matching CreateAccountCtrl::UpdateCreateButton)
     ui.click(t.create.as_str()).expect("Create button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_create_newsletter"), vec![Message::ToggleNewsletter]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_create_newsletter"), vec![Message::ToggleNewsletter]);
     // Fill valid fields and verify Create button becomes clickable
     s.update(Message::CreateUsernameChanged("Augustus".into()));
     s.update(Message::CreatePasswordChanged("pass1234".into()));
@@ -1024,7 +1024,7 @@ fn create_account_and_tou_interaction() {
     s.update(Message::CreateBirthMonthChanged("09".into()));
     s.update(Message::CreateBirthDayChanged("23".into()));
     s.update(Message::CreateBirthYearChanged("1980".into()));
-    assert_eq!(click_key(&s, SIZE_1024, "won_create_submit"), vec![Message::SubmitCreateAccount]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_create_submit"), vec![Message::SubmitCreateAccount]);
 
     // a form error shows in the lobby's words
     s.update(Message::CreateUsernameChanged(String::new()));
@@ -1043,7 +1043,7 @@ fn create_account_and_tou_interaction() {
         ui.into_messages().collect::<Vec<_>>(),
         vec![Message::ToggleTouAgreeCheck, Message::AcceptTou, Message::DeclineTou]
     );
-    assert_eq!(click_key(&s, SIZE_1024, "won_tou_close"), vec![Message::DeclineTou]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_tou_close"), vec![Message::DeclineTou]);
 
     // without terms from the lobby: its request to agree to them
     let mut bare = LobbyRootScreen::new(
@@ -1061,9 +1061,9 @@ fn create_account_and_tou_interaction() {
     ui.find(format!("{}: {}", t.status, t.connected).as_str()).expect("the connection line");
     ui.click(t.login.as_str()).expect("Login button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::EnterInternetMode]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_tab_direct"), vec![Message::SelectRootTab(RootTab::DirectConnect)]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_nav_options"), vec![Message::OpenOptions]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_bottom_back"), vec![Message::BackToMainMenu]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_tab_direct"), vec![Message::SelectRootTab(RootTab::DirectConnect)]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_nav_options"), vec![Message::OpenOptions]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_bottom_back"), vec![Message::BackToMainMenu]);
 }
 
 #[test]
@@ -1106,10 +1106,10 @@ fn internet_lobby_and_modals_interaction_and_probes() {
     );
     // labels that repeat (the status "Open" and its filter, "Whisper" and its chat filter): by key
     for (key, message) in [
-        ("won_filter_open", Message::SetGameFilter(GameFilter::OpenOnly)),
-        ("won_player_whisper", Message::PrepareWhisperSelected),
-        ("won_chat_whisper", Message::SetChatFilter(Some(ChatChannel::Whisper))),
-        ("won_lobby_logout", Message::Logout),
+        ("lobby_filter_open", Message::SetGameFilter(GameFilter::OpenOnly)),
+        ("lobby_player_whisper", Message::PrepareWhisperSelected),
+        ("lobby_chat_whisper", Message::SetChatFilter(Some(ChatChannel::Whisper))),
+        ("lobby_logout", Message::Logout),
     ] {
         assert_eq!(click_key(&s, SIZE_1024, key), vec![message], "{key}");
     }
@@ -1376,15 +1376,18 @@ fn friends_controls_and_context_menu_in_both_lobby_layouts() {
             assert_eq!(messages, [Message::Friends(edit)], "{main} {key}");
             s.update(messages[0].clone())
         };
-        click(&mut s, "won_friends_tab", Show(true));
-        assert!(click_key(&s, size, "won_friend_remove").is_empty());
-        assert_eq!(click(&mut s, "won_friend_add", Run(Act::Add)), [Action::Friend(Act::Add)]);
+        click(&mut s, "lobby_friends_tab", Show(true));
+        assert!(click_key(&s, size, "lobby_friend_remove").is_empty());
+        assert_eq!(click(&mut s, "lobby_friend_add", Run(Act::Add)), [Action::Friend(Act::Add)]);
         let mut ui = simulator_at(&s, size);
         ui.click("Dido").unwrap();
         let msg: Vec<_> = ui.into_messages().collect();
         assert_eq!(msg, [Message::Friends(Select(70_001))]);
         s.update(msg[0].clone());
-        assert_eq!(click(&mut s, "won_friend_locate", Run(Act::Locate(70_001))), [Action::Friend(Act::Locate(70_001))]);
+        assert_eq!(
+            click(&mut s, "lobby_friend_locate", Run(Act::Locate(70_001))),
+            [Action::Friend(Act::Locate(70_001))]
+        );
         let mut ui = simulator_at(&s, size);
         ui.click("Dido").unwrap();
         ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
@@ -1397,11 +1400,11 @@ fn friends_controls_and_context_menu_in_both_lobby_layouts() {
         ui.find("Refresh List").expect("localized menu");
         drop(ui);
         assert_eq!(
-            click(&mut s, "won_friend_join", Run(Act::JoinRoom(70_001))),
+            click(&mut s, "lobby_friend_join", Run(Act::JoinRoom(70_001))),
             [Action::Friend(Act::JoinRoom(70_001))]
         );
-        click(&mut s, "won_users_tab", Show(false));
-        assert_eq!(click_key(&s, size, "won_player_whisper"), [Message::PrepareWhisperSelected]);
+        click(&mut s, "lobby_users_tab", Show(false));
+        assert_eq!(click_key(&s, size, "lobby_player_whisper"), [Message::PrepareWhisperSelected]);
     }
 }
 
@@ -1500,11 +1503,11 @@ fn user_context_menu_clicks_route_to_the_right_account_in_both_layouts() {
             s.update(messages[0].clone())
         };
         assert_eq!(
-            click(&mut s, "won_user_friend", Run(Cmd::Friend(false))),
+            click(&mut s, "lobby_user_friend", Run(Cmd::Friend(false))),
             [Action::PlayerMenu { target: target.clone(), command: Cmd::Friend(false) }]
         );
         s.update(open.clone());
-        click(&mut s, "won_user_whisper", Whisper);
+        click(&mut s, "lobby_user_whisper", Whisper);
         assert!(s.chat_input().ends_with("Hannibal "));
     }
 }
@@ -1522,8 +1525,8 @@ fn optional_init_warning_offers_ignore_and_rejects_stale_clicks() {
         login.init_warning = Some(warning);
         screen.refresh_snapshot(login);
         assert_eq!(screen.snapshot.texts.ignore_warning, "Ignore");
-        assert_eq!(click_key(&screen, size, "won_login_retry"), [Message::RetryInit]);
-        assert_eq!(click_key(&screen, size, "won_login_ignore"), [Message::IgnoreInit(warning)]);
+        assert_eq!(click_key(&screen, size, "lobby_login_retry"), [Message::RetryInit]);
+        assert_eq!(click_key(&screen, size, "lobby_login_ignore"), [Message::IgnoreInit(warning)]);
         assert!(screen.update(Message::IgnoreInit(InitWarning::NoConnection)).is_empty());
         assert_eq!(screen.update(Message::IgnoreInit(warning)), [Action::IgnoreInit(warning)]);
         assert_eq!(screen.snapshot.connection_status, ConnectionStatus::Connecting);
@@ -1538,7 +1541,7 @@ fn room_picker_waits_for_confirmed_membership_and_rechecks_reordered_rows() {
     assert_eq!(s.current_room_label(), "Main Lobby");
     assert_eq!(click_key(&s, SIZE_1024, "lobby_change_room"), [Message::ChangeRoom]);
     assert_eq!(s.update(Message::ChangeRoom), [Action::RefreshRooms]);
-    assert!(click_key(&s, SIZE_1024, "won_picker_join").is_empty());
+    assert!(click_key(&s, SIZE_1024, "lobby_picker_join").is_empty());
     let room = s.snapshot.rooms[1].clone();
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.click("14/64").unwrap();
@@ -1549,7 +1552,7 @@ fn room_picker_waits_for_confirmed_membership_and_rechecks_reordered_rows() {
     next.rooms.swap(0, 1);
     s.refresh_snapshot(next.clone());
     assert_eq!(s.current_room_label(), "Main Lobby");
-    assert_eq!(click_key(&s, SIZE_1024, "won_picker_join"), [Message::JoinPickedRoom]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_picker_join"), [Message::JoinPickedRoom]);
     assert_eq!(s.update(Message::JoinPickedRoom), [Action::JoinRoom { room_id: room.id, room_name: room.name }]);
     assert_eq!(s.lobby_modal(), &LobbyModal::None);
     assert_eq!(s.current_room_label(), "Main Lobby");
@@ -1594,10 +1597,10 @@ fn compact_change_room_opens_the_picker_and_dismisses_without_reopening() {
     assert_eq!(click_key(&s, SIZE_800, "lobby_change_room"), [Message::ChangeRoom]);
     assert_eq!(s.update(Message::ChangeRoom), [Action::RefreshRooms]);
     assert_eq!(s.lobby_modal(), &LobbyModal::ChooseRoom);
-    assert_eq!(click_key(&s, SIZE_800, "won_picker_refresh"), [Message::RefreshRooms]);
-    assert!(click_key(&s, SIZE_800, "won_picker_join").is_empty());
-    assert_eq!(click_key(&s, SIZE_800, "won_picker_create"), [Message::OpenCreateRoomModal]);
-    assert_eq!(click_key(&s, SIZE_800, "won_picker_cancel"), [Message::CancelLobbyModal]);
+    assert_eq!(click_key(&s, SIZE_800, "lobby_picker_refresh"), [Message::RefreshRooms]);
+    assert!(click_key(&s, SIZE_800, "lobby_picker_join").is_empty());
+    assert_eq!(click_key(&s, SIZE_800, "lobby_picker_create"), [Message::OpenCreateRoomModal]);
+    assert_eq!(click_key(&s, SIZE_800, "lobby_picker_cancel"), [Message::CancelLobbyModal]);
     s.update(Message::CancelLobbyModal);
     empty.routing_prompt = Some((4, crate::lobby::types::InternetPrompt::ChooseRoom));
     s.refresh_snapshot(empty.clone());
@@ -1640,22 +1643,22 @@ fn splitter_buttons_expand_and_restore_the_active_browser_panes() {
         let check = |s: &LobbyRootScreen, chat: bool, games: bool| {
             let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
             let widgets = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
-            assert_eq!(widgets.iter().any(|p| p.key == "won_chat_input"), chat);
-            assert_eq!(widgets.iter().any(|p| p.key == "won_game_host"), games);
+            assert_eq!(widgets.iter().any(|p| p.key == "lobby_chat_input"), chat);
+            assert_eq!(widgets.iter().any(|p| p.key == "lobby_game_host"), games);
             assert_eq!(click_key(s, size, "lobby_change_room"), [Message::ChangeRoom]);
-            widgets.iter().find(|p| p.key == "won_split_up").unwrap().bounds.y
+            widgets.iter().find(|p| p.key == "lobby_split_up").unwrap().bounds.y
         };
         let press = |s: &mut LobbyRootScreen, key: &str, pane| {
             assert_eq!(click_key(s, size, key), [Message::TogglePane(pane)]);
             assert!(s.update(Message::TogglePane(pane)).is_empty());
         };
         let middle = check(&s, true, true);
-        press(&mut s, "won_split_up", LobbyPane::Chat);
+        press(&mut s, "lobby_split_up", LobbyPane::Chat);
         assert!(check(&s, true, false) < middle);
-        press(&mut s, "won_split_down", LobbyPane::Games);
+        press(&mut s, "lobby_split_down", LobbyPane::Games);
         assert!(check(&s, false, true) > middle);
-        assert_eq!(click_key(&s, size, "won_game_host"), [Message::HostGame]);
-        press(&mut s, "won_split_down", LobbyPane::Games);
+        assert_eq!(click_key(&s, size, "lobby_game_host"), [Message::HostGame]);
+        press(&mut s, "lobby_split_down", LobbyPane::Games);
         assert_eq!(check(&s, true, true), middle);
         assert_eq!(s.chat_input(), "unfinished");
     }
@@ -1665,20 +1668,20 @@ fn splitter_buttons_expand_and_restore_the_active_browser_panes() {
 fn lobby_modals_capture_background_clicks_and_cancel_on_escape() {
     theme::load_test_fonts();
     let mut s = LobbyRootScreen::new(Assets::synthetic(), sample_lobby_snapshot());
-    assert_eq!(click_key(&s, SIZE_800, "won_lobby_logout"), [Message::Logout]);
+    assert_eq!(click_key(&s, SIZE_800, "lobby_logout"), [Message::Logout]);
     s.update(Message::SelectPlayer((&s.snapshot.players[1]).into()));
     for open in [Message::ChangeRoom, Message::OpenCreateRoomModal] {
         s.update(open);
         assert_ne!(s.lobby_modal(), &LobbyModal::None);
-        assert!(click_key(&s, SIZE_800, "won_lobby_logout").is_empty());
-        assert!(click_key(&s, SIZE_800, "won_tab_internet").is_empty());
+        assert!(click_key(&s, SIZE_800, "lobby_logout").is_empty());
+        assert!(click_key(&s, SIZE_800, "lobby_tab_internet").is_empty());
         let mut ui = simulator_at(&s, SIZE_800);
         ui.tap_key(iced_core::keyboard::key::Named::Escape);
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::CancelLobbyModal]);
         s.update(Message::CancelLobbyModal);
         assert_eq!(s.lobby_modal(), &LobbyModal::None);
     }
-    assert_eq!(click_key(&s, SIZE_800, "won_tab_internet"), [Message::SelectRootTab(RootTab::Internet)]);
+    assert_eq!(click_key(&s, SIZE_800, "lobby_tab_internet"), [Message::SelectRootTab(RootTab::Internet)]);
 }
 
 #[test]
@@ -1732,12 +1735,12 @@ fn splitter_drags_reflow_the_game_rows_chat_and_player_list_and_stop_on_release(
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let widgets = ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
     let bounds = |key: &str| widgets.iter().find(|p| p.key == key).unwrap().bounds;
-    assert_eq!(bounds("won_users_tab").x, 568.0);
-    assert_eq!(bounds("won_friends_tab").x, 648.0);
-    assert_eq!(bounds("won_chat_send").x, 496.0);
-    assert_eq!(bounds("won_split_up").y, 337.0);
-    assert_eq!(click_key(&s, SIZE_1024, "won_game_host"), [Message::HostGame]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_player_whisper"), [Message::PrepareWhisperSelected]);
+    assert_eq!(bounds("lobby_users_tab").x, 568.0);
+    assert_eq!(bounds("lobby_friends_tab").x, 648.0);
+    assert_eq!(bounds("lobby_chat_send").x, 496.0);
+    assert_eq!(bounds("lobby_split_up").y, 337.0);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_game_host"), [Message::HostGame]);
+    assert_eq!(click_key(&s, SIZE_1024, "lobby_player_whisper"), [Message::PrepareWhisperSelected]);
     s.update(Message::TogglePane(LobbyPane::Chat));
     s.update(Message::TogglePane(LobbyPane::Chat));
     assert_eq!((s.split.x, s.split.y), (-200, -50));
@@ -1797,11 +1800,11 @@ fn both_internet_layouts_stop_pending_pings_instead_of_restarting_refresh() {
         data.pending_pings = 5;
         let mut screen = LobbyRootScreen::new(Assets::synthetic(), data.clone());
         simulator_at(&screen, SIZE_1024).find("Pinging: 5 left").expect("pending ping count");
-        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::StopRefresh]);
+        assert_eq!(click_key(&screen, SIZE_1024, "lobby_game_refresh"), [Message::StopRefresh]);
         data.pending_pings = 0;
         screen.refresh_snapshot(data);
         assert_eq!(screen.update(Message::StopRefresh), [LobbyInternetAction::StopRefresh]);
-        assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::RefreshGames]);
+        assert_eq!(click_key(&screen, SIZE_1024, "lobby_game_refresh"), [Message::RefreshGames]);
     }
 }
 
@@ -1842,12 +1845,12 @@ fn internet_staging_browser_opens_the_lobby_and_returns_without_rejoining() {
         assert!(s.update(Message::JoinSelectedGame).is_empty());
         assert!(s.update(Message::HostGame).is_empty());
         for size in [SIZE_800, SIZE_1024] {
-            assert_eq!(click_key(&s, size, "won_tab_game"), [Message::ReturnToGame]);
+            assert_eq!(click_key(&s, size, "lobby_tab_game"), [Message::ReturnToGame]);
         }
         assert_eq!(s.update(Message::ReturnToGame), [Action::ReturnToGame]);
         s.refresh_snapshot(sample_lobby_snapshot());
         assert!(s.update(Message::ReturnToGame).is_empty());
-        assert!(click_key(&s, SIZE_1024, "won_tab_game").is_empty());
+        assert!(click_key(&s, SIZE_1024, "lobby_tab_game").is_empty());
     }
 }
 
@@ -1863,7 +1866,7 @@ fn chat_history_keeps_whisper_commands_intact_and_resets_between_rooms() {
         let mut s = LobbyRootScreen::new(Assets::synthetic(), snap.clone());
         let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
         let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
-        let center = probes.iter().find(|p| p.key == "won_chat_input").unwrap().bounds.center();
+        let center = probes.iter().find(|p| p.key == "lobby_chat_input").unwrap().bounds.center();
         let mut ui = simulator_at(&s, SIZE_1024);
         ui.tap_key(Named::ArrowUp);
         ui.point_at(center);

@@ -424,7 +424,7 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
     *last = cmd.seq;
     let (seq, op, a, b, c, d) = (cmd.seq, cmd.op.as_str(), cmd.a, cmd.b, cmd.c, cmd.d);
     let five = cmd.fields >= 5;
-    if op.starts_with("won") {
+    if op.starts_with("lobby") {
         // a lobby command, run on the lobby's message loop (the verdict comes from there)
         let posted = Call::new(Op::LobbyPost).i(&[seq as i64]).s(&format!("{op} {a} {b}")).go() != 0;
         verdict(if posted { "lobby-posted" } else { "rejected" }, op, a, b, 0, seq, form_id);

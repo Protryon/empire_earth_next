@@ -42,52 +42,52 @@ const MAX_LIST_PROBES: usize = 16;
 const MAX_CONNECT_PROBES: usize = 8;
 
 const ADAPTER_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
-    "won_adapter_row_0",
-    "won_adapter_row_1",
-    "won_adapter_row_2",
-    "won_adapter_row_3",
-    "won_adapter_row_4",
-    "won_adapter_row_5",
-    "won_adapter_row_6",
-    "won_adapter_row_7",
-    "won_adapter_row_8",
-    "won_adapter_row_9",
-    "won_adapter_row_10",
-    "won_adapter_row_11",
-    "won_adapter_row_12",
-    "won_adapter_row_13",
-    "won_adapter_row_14",
-    "won_adapter_row_15",
+    "lobby_adapter_row_0",
+    "lobby_adapter_row_1",
+    "lobby_adapter_row_2",
+    "lobby_adapter_row_3",
+    "lobby_adapter_row_4",
+    "lobby_adapter_row_5",
+    "lobby_adapter_row_6",
+    "lobby_adapter_row_7",
+    "lobby_adapter_row_8",
+    "lobby_adapter_row_9",
+    "lobby_adapter_row_10",
+    "lobby_adapter_row_11",
+    "lobby_adapter_row_12",
+    "lobby_adapter_row_13",
+    "lobby_adapter_row_14",
+    "lobby_adapter_row_15",
 ];
 
 const CONNECT_ROW_KEYS: [&str; MAX_CONNECT_PROBES] = [
-    "won_connect_row_0",
-    "won_connect_row_1",
-    "won_connect_row_2",
-    "won_connect_row_3",
-    "won_connect_row_4",
-    "won_connect_row_5",
-    "won_connect_row_6",
-    "won_connect_row_7",
+    "lobby_connect_row_0",
+    "lobby_connect_row_1",
+    "lobby_connect_row_2",
+    "lobby_connect_row_3",
+    "lobby_connect_row_4",
+    "lobby_connect_row_5",
+    "lobby_connect_row_6",
+    "lobby_connect_row_7",
 ];
 
 const FILE_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
-    "won_file_row_0",
-    "won_file_row_1",
-    "won_file_row_2",
-    "won_file_row_3",
-    "won_file_row_4",
-    "won_file_row_5",
-    "won_file_row_6",
-    "won_file_row_7",
-    "won_file_row_8",
-    "won_file_row_9",
-    "won_file_row_10",
-    "won_file_row_11",
-    "won_file_row_12",
-    "won_file_row_13",
-    "won_file_row_14",
-    "won_file_row_15",
+    "lobby_file_row_0",
+    "lobby_file_row_1",
+    "lobby_file_row_2",
+    "lobby_file_row_3",
+    "lobby_file_row_4",
+    "lobby_file_row_5",
+    "lobby_file_row_6",
+    "lobby_file_row_7",
+    "lobby_file_row_8",
+    "lobby_file_row_9",
+    "lobby_file_row_10",
+    "lobby_file_row_11",
+    "lobby_file_row_12",
+    "lobby_file_row_13",
+    "lobby_file_row_14",
+    "lobby_file_row_15",
 ];
 
 /// The lobby's texts the dialogs show, from its resource files (`crate::lobby::strings`, the old GUI's ids:
@@ -826,7 +826,7 @@ pub struct StartupError {
 impl StartupError {
     pub(super) fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let ok = ProbeWrap::new(
-            "won_error_back",
+            "lobby_error_back",
             self.ok.clone(),
             button(text(&self.ok).center().width(Length::Fill)).width(112).on_press(Message::ErrorBack),
         );
@@ -1327,7 +1327,7 @@ impl LobbyDialogsScreen {
         self.push_lobby_label(layers, &t.game_name, [352., 294., 444., 316.], size, sy);
         Self::push_lobby_input(
             layers,
-            "won_create_name",
+            "lobby_create_name",
             &form.name,
             Message::GameNameChanged,
             Message::ConfirmGame,
@@ -1345,13 +1345,13 @@ impl LobbyDialogsScreen {
         layers.push(place_design(
             [448., 326., 672., 348.],
             size,
-            ProbeWrap::new("won_create_skill", skill.clone(), combo),
+            ProbeWrap::new("lobby_create_skill", skill.clone(), combo),
         ));
         for (key, mode, label, x, y) in [
-            ("won_create_public", GameAccess::Public, &t.open_to_public, 352., 358.),
-            ("won_create_password_mode", GameAccess::Password, &t.password_protect, 352., 385.),
-            ("won_create_invite", GameAccess::InviteOnly, &t.invite_only, 520., 358.),
-            ("won_create_ask", GameAccess::AskToJoin, &t.ask_to_join, 520., 385.),
+            ("lobby_create_public", GameAccess::Public, &t.open_to_public, 352., 358.),
+            ("lobby_create_password_mode", GameAccess::Password, &t.password_protect, 352., 385.),
+            ("lobby_create_invite", GameAccess::InviteOnly, &t.invite_only, 520., 358.),
+            ("lobby_create_ask", GameAccess::AskToJoin, &t.ask_to_join, 520., 385.),
         ] {
             if !internet && matches!(mode, GameAccess::InviteOnly | GameAccess::AskToJoin) {
                 continue;
@@ -1377,12 +1377,12 @@ impl LobbyDialogsScreen {
             layers.push(place_design(
                 rect,
                 size,
-                ProbeWrap::new("won_create_password", "*".repeat(form.password.chars().count()), input),
+                ProbeWrap::new("lobby_create_password", "*".repeat(form.password.chars().count()), input),
             ));
         }
         self.push_lobby_button(
             layers,
-            "won_create_ok",
+            "lobby_create_ok",
             &t.create_game,
             form.valid(internet).then_some(Message::ConfirmGame),
             [374., 459., 506., 493.],
@@ -1392,7 +1392,7 @@ impl LobbyDialogsScreen {
         );
         self.push_lobby_button(
             layers,
-            "won_create_cancel",
+            "lobby_create_cancel",
             &t.cancel,
             Some(Message::CancelGame),
             [518., 459., 650., 493.],
@@ -1407,11 +1407,11 @@ impl LobbyDialogsScreen {
                 SunkenFrame3D { thickness: 2., fill: Some(Color::BLACK) },
             ));
             let keys = [
-                "won_skill_open",
-                "won_skill_novice",
-                "won_skill_intermediate",
-                "won_skill_advanced",
-                "won_skill_expert",
+                "lobby_skill_open",
+                "lobby_skill_novice",
+                "lobby_skill_intermediate",
+                "lobby_skill_advanced",
+                "lobby_skill_expert",
             ];
             for (i, (key, name)) in keys.into_iter().zip(&t.skills).enumerate() {
                 let top = 350. + i as f32 * 18.;
@@ -1445,7 +1445,7 @@ impl LobbyDialogsScreen {
         self.push_lobby_label(layers, &t.direct_connect_name, lay.name_label, size, sy);
         Self::push_lobby_input(
             layers,
-            "won_dc_name",
+            "lobby_dc_name",
             &d.name_input,
             Message::DirectConnectNameChanged,
             Message::DirectConnectAdd,
@@ -1457,7 +1457,7 @@ impl LobbyDialogsScreen {
         self.push_lobby_label(layers, &t.direct_connect_address, lay.address_label, size, sy);
         Self::push_lobby_input(
             layers,
-            "won_dc_address",
+            "lobby_dc_address",
             &d.address_input,
             Message::DirectConnectAddressChanged,
             Message::DirectConnectAdd,
@@ -1466,10 +1466,10 @@ impl LobbyDialogsScreen {
             sx,
             sy,
         );
-        self.push_lobby_button(layers, "won_dc_add", &t.add, Some(Message::DirectConnectAdd), lay.add, size, sx, sy);
+        self.push_lobby_button(layers, "lobby_dc_add", &t.add, Some(Message::DirectConnectAdd), lay.add, size, sx, sy);
         self.push_lobby_button(
             layers,
-            "won_dc_cancel",
+            "lobby_dc_cancel",
             &t.cancel,
             Some(Message::DirectConnectCancel),
             lay.cancel,
@@ -1635,7 +1635,7 @@ impl LobbyDialogsScreen {
         self.push_lobby_frame(layers, LOBBY_PROMPT_FRAME, &t.lan_name_title, Message::LanNameCancel, size, sx, sy);
         Self::push_lobby_input(
             layers,
-            "won_lan_name_input",
+            "lobby_lan_name_input",
             &d.name_input,
             Message::LanNameChanged,
             Message::LanNameOk,
@@ -1645,10 +1645,10 @@ impl LobbyDialogsScreen {
             sy,
         );
         let ok = d.is_valid().then_some(Message::LanNameOk);
-        self.push_lobby_button(layers, "won_lan_name_ok", &t.ok, ok, [407.0, 394.0, 507.0, 423.0], size, sx, sy);
+        self.push_lobby_button(layers, "lobby_lan_name_ok", &t.ok, ok, [407.0, 394.0, 507.0, 423.0], size, sx, sy);
         self.push_lobby_button(
             layers,
-            "won_lan_name_cancel",
+            "lobby_lan_name_cancel",
             &t.cancel,
             Some(Message::LanNameCancel),
             [517.0, 394.0, 617.0, 423.0],
@@ -1681,7 +1681,7 @@ impl LobbyDialogsScreen {
         ));
         Self::push_lobby_input(
             layers,
-            "won_lan_port_input",
+            "lobby_lan_port_input",
             &d.port_input,
             Message::LanPortChanged,
             Message::LanPortOk,
@@ -1700,7 +1700,7 @@ impl LobbyDialogsScreen {
         let ok = d.is_valid().then_some(Message::LanPortOk);
         self.push_lobby_button(
             layers,
-            "won_lan_port_ok",
+            "lobby_lan_port_ok",
             &t.ok,
             ok,
             [left + 43.0, top + 122.0, left + 143.0, top + 151.0],
@@ -1710,7 +1710,7 @@ impl LobbyDialogsScreen {
         );
         self.push_lobby_button(
             layers,
-            "won_lan_port_cancel",
+            "lobby_lan_port_cancel",
             &t.cancel,
             Some(Message::LanPortCancel),
             [left + 159.0, top + 122.0, left + 259.0, top + 151.0],
@@ -1735,7 +1735,7 @@ impl LobbyDialogsScreen {
 
         let t = &self.texts;
         let input = ProbeWrap::new(
-            "won_password_input",
+            "lobby_password_input",
             "*".repeat(d.password_input.chars().count()),
             text_input("", &d.password_input)
                 .secure(true)
@@ -1748,12 +1748,12 @@ impl LobbyDialogsScreen {
         );
 
         let flat_skin = theme::flat_button_skin(0.70, (14.0 * sy).max(10.0));
-        let mut ok_btn = FlatButton::new(flat_skin.clone(), "won_password_ok", t.ok.clone());
+        let mut ok_btn = FlatButton::new(flat_skin.clone(), "lobby_password_ok", t.ok.clone());
         if d.is_valid() {
             ok_btn = ok_btn.on_press(Message::PasswordOk);
         }
         let cancel_btn =
-            FlatButton::new(flat_skin, "won_password_cancel", t.cancel.clone()).on_press(Message::PasswordCancel);
+            FlatButton::new(flat_skin, "lobby_password_cancel", t.cancel.clone()).on_press(Message::PasswordCancel);
 
         // the lobby's prompt (the game's name) when it gives one, then the password's label
         let body = column![
@@ -1802,7 +1802,7 @@ impl LobbyDialogsScreen {
         );
         Self::push_lobby_input(
             layers,
-            "won_add_friend_input",
+            "lobby_add_friend_input",
             &d.username_input,
             Message::AddFriendChanged,
             Message::AddFriendOk,
@@ -1812,10 +1812,10 @@ impl LobbyDialogsScreen {
             sy,
         );
         let ok = d.is_valid().then_some(Message::AddFriendOk);
-        self.push_lobby_button(layers, "won_add_friend_ok", &t.ok, ok, [407.0, 394.0, 507.0, 423.0], size, sx, sy);
+        self.push_lobby_button(layers, "lobby_add_friend_ok", &t.ok, ok, [407.0, 394.0, 507.0, 423.0], size, sx, sy);
         self.push_lobby_button(
             layers,
-            "won_add_friend_cancel",
+            "lobby_add_friend_cancel",
             &t.cancel,
             Some(Message::AddFriendCancel),
             [517.0, 394.0, 617.0, 423.0],
@@ -1895,7 +1895,7 @@ impl LobbyDialogsScreen {
         let [activate, cancel] = LOBBY_ADAPTER_BUTTONS;
         self.push_lobby_button(
             layers,
-            "won_adapter_ok",
+            "lobby_adapter_ok",
             &t.adapter_activate,
             Some(Message::AdapterConfirm),
             activate,
@@ -1905,7 +1905,7 @@ impl LobbyDialogsScreen {
         );
         self.push_lobby_button(
             layers,
-            "won_adapter_cancel",
+            "lobby_adapter_cancel",
             &t.cancel,
             Some(Message::AdapterCancel),
             cancel,
@@ -1967,9 +1967,9 @@ impl LobbyDialogsScreen {
             ));
         }
         let (key, label, message) = if d.is_host {
-            ("won_connect_abort", &t.abort_launch, Message::ConnectAbortLaunch)
+            ("lobby_connect_abort", &t.abort_launch, Message::ConnectAbortLaunch)
         } else {
-            ("won_connect_leave", &t.leave_game, Message::ConnectLeaveGame)
+            ("lobby_connect_leave", &t.leave_game, Message::ConnectLeaveGame)
         };
         // its button has no type: the lobby's PushButton (MenuButtons.png, opaque), drawn in its Default state (the
         // dialog's default button), its text on one line
@@ -2019,7 +2019,7 @@ impl LobbyDialogsScreen {
         let [delete, load, cancel] = LOBBY_FILE_BUTTONS;
         self.push_lobby_button(
             layers,
-            "won_file_delete",
+            "lobby_file_delete",
             &t.delete,
             Some(Message::FileRequestDelete),
             delete,
@@ -2027,8 +2027,8 @@ impl LobbyDialogsScreen {
             sx,
             sy,
         );
-        self.push_lobby_button(layers, "won_file_load", &t.load, Some(Message::FileLoad), load, size, sx, sy);
-        self.push_lobby_button(layers, "won_file_cancel", &t.cancel, Some(Message::FileCancel), cancel, size, sx, sy);
+        self.push_lobby_button(layers, "lobby_file_load", &t.load, Some(Message::FileLoad), load, size, sx, sy);
+        self.push_lobby_button(layers, "lobby_file_cancel", &t.cancel, Some(Message::FileCancel), cancel, size, sx, sy);
     }
 
     fn push_status<'a, R: UiRenderer + 'static>(
@@ -2058,7 +2058,7 @@ impl LobbyDialogsScreen {
 
         if d.cancellable {
             let flat_skin = theme::flat_button_skin(0.72, (14.0 * sy).max(10.0));
-            let cancel_btn = FlatButton::new(flat_skin, "won_status_cancel", self.texts.cancel.clone())
+            let cancel_btn = FlatButton::new(flat_skin, "lobby_status_cancel", self.texts.cancel.clone())
                 .on_press(Message::StatusCancel);
             col = col.push(row![
                 Space::new().width(Length::Fill),
@@ -2127,13 +2127,13 @@ impl LobbyDialogsScreen {
     ) {
         let buttons = vec![
             BoxButton {
-                key: "won_confirm_ok",
+                key: "lobby_confirm_ok",
                 label: d.style.confirm_label(&self.texts).to_owned(),
                 on_press: Message::ConfirmAccept,
                 rect: LOBBY_QUESTION_BUTTONS[0],
             },
             BoxButton {
-                key: "won_confirm_cancel",
+                key: "lobby_confirm_cancel",
                 label: d.style.cancel_label(&self.texts).to_owned(),
                 on_press: Message::ConfirmCancel,
                 rect: LOBBY_QUESTION_BUTTONS[1],
@@ -2164,7 +2164,7 @@ impl LobbyDialogsScreen {
         if !d.can_retry && !d.title.is_empty() {
             // the lobby's OK message (lobbyops MessageBox): its one button the lobby's OK
             let ok = BoxButton {
-                key: "won_error_back",
+                key: "lobby_error_back",
                 label: t.ok.clone(),
                 on_press: Message::ErrorBack,
                 rect: LOBBY_MESSAGE_BUTTON,
@@ -2190,11 +2190,13 @@ impl LobbyDialogsScreen {
         let details = if d.details.is_empty() { &t.init_failed_details } else { &d.details };
         let btn_skin = scaled_button_skin(&self.assets.button, sy);
         let back_btn: Element<'_, Message, R> =
-            SkinnedButton::new(btn_skin.clone(), "won_error_back", t.back.clone()).on_press(Message::ErrorBack).into();
+            SkinnedButton::new(btn_skin.clone(), "lobby_error_back", t.back.clone())
+                .on_press(Message::ErrorBack)
+                .into();
 
         let buttons_row: Element<'_, Message, R> = if d.can_retry {
             let retry_btn: Element<'_, Message, R> =
-                SkinnedButton::new(btn_skin, "won_error_retry", t.retry.clone()).on_press(Message::ErrorRetry).into();
+                SkinnedButton::new(btn_skin, "lobby_error_retry", t.retry.clone()).on_press(Message::ErrorRetry).into();
             row![
                 Space::new().width(Length::Fill),
                 container(retry_btn).width(Length::Fixed(148.0 * sx)).height(Length::Fixed(38.0 * sy)),

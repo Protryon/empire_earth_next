@@ -44,15 +44,15 @@ impl Column {
 
     fn keys(self) -> (&'static str, &'static str) {
         match self {
-            Icon => ("won_sort_icon", ""),
-            Skill => ("won_sort_skill", "won_filter_skill"),
-            Name => ("won_sort_name", "won_filter_name"),
-            Address => ("won_sort_address", "won_filter_address"),
-            Epoch => ("won_sort_epoch", "won_filter_epoch"),
-            MapType => ("won_sort_map", "won_filter_map"),
-            Players => ("won_sort_players", "won_filter_players"),
-            Ping => ("won_sort_ping", "won_filter_ping"),
-            Status => ("won_sort_status", ""),
+            Icon => ("lobby_sort_icon", ""),
+            Skill => ("lobby_sort_skill", "lobby_filter_skill"),
+            Name => ("lobby_sort_name", "lobby_filter_name"),
+            Address => ("lobby_sort_address", "lobby_filter_address"),
+            Epoch => ("lobby_sort_epoch", "lobby_filter_epoch"),
+            MapType => ("lobby_sort_map", "lobby_filter_map"),
+            Players => ("lobby_sort_players", "lobby_filter_players"),
+            Ping => ("lobby_sort_ping", "lobby_filter_ping"),
+            Status => ("lobby_sort_status", ""),
         }
     }
 }

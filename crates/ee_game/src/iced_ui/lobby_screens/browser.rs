@@ -174,34 +174,40 @@ impl<'a> View<'a> {
         // Bottom navigation toolbar: Back, Forward, Stop, Refresh, Home
         let nav_buttons: [(&'static str, [f32; 4], &str, bool, Event); 5] = [
             (
-                if self.internet { "won_browser_back" } else { "lan_help_back" },
+                if self.internet { "lobby_browser_back" } else { "lan_help_back" },
                 hl.btn_back,
                 &t.back,
                 h.can_back,
                 Event::Back,
             ),
             (
-                if self.internet { "won_browser_forward" } else { "lan_help_forward" },
+                if self.internet { "lobby_browser_forward" } else { "lan_help_forward" },
                 hl.btn_forward,
                 &t.forward,
                 h.can_forward,
                 Event::Forward,
             ),
             (
-                if self.internet { "won_browser_stop" } else { "lan_help_stop" },
+                if self.internet { "lobby_browser_stop" } else { "lan_help_stop" },
                 hl.btn_stop,
                 &t.stop,
                 h.can_stop,
                 Event::Stop,
             ),
             (
-                if self.internet { "won_browser_refresh" } else { "lan_help_refresh" },
+                if self.internet { "lobby_browser_refresh" } else { "lan_help_refresh" },
                 hl.btn_refresh,
                 &t.refresh,
                 true,
                 Event::Refresh,
             ),
-            (if self.internet { "won_browser_home" } else { "lan_help_home" }, hl.btn_home, &t.home, true, Event::Home),
+            (
+                if self.internet { "lobby_browser_home" } else { "lan_help_home" },
+                hl.btn_home,
+                &t.home,
+                true,
+                Event::Home,
+            ),
         ];
         for (key, rect, label, enabled, msg) in nav_buttons {
             let btn: Element<'_, Event, R> = option_button(label.to_owned())
@@ -257,7 +263,7 @@ impl<'a> View<'a> {
             [hl.find_input[0] + 2.0, hl.find_input[1] + 2.0, hl.find_input[2] - 2.0, hl.find_input[3] - 2.0],
             size,
             ProbeWrap::new(
-                if self.internet { "won_browser_find_input" } else { "lan_help_find_input" },
+                if self.internet { "lobby_browser_find_input" } else { "lan_help_find_input" },
                 self.query.to_owned(),
                 find_input,
             ),
@@ -277,7 +283,7 @@ impl<'a> View<'a> {
             hl.find_case,
             size,
             ProbeWrap::new(
-                if self.internet { "won_browser_case" } else { "lan_help_case" },
+                if self.internet { "lobby_browser_case" } else { "lan_help_case" },
                 t.case_sensitive.clone(),
                 case_chk,
             ),
@@ -289,7 +295,7 @@ impl<'a> View<'a> {
             hl.btn_find_next,
             size,
             ProbeWrap::new(
-                if self.internet { "won_browser_find_next" } else { "lan_help_find_next" },
+                if self.internet { "lobby_browser_find_next" } else { "lan_help_find_next" },
                 t.find_next.clone(),
                 next_btn,
             ),
@@ -301,7 +307,7 @@ impl<'a> View<'a> {
             hl.btn_find_prev,
             size,
             ProbeWrap::new(
-                if self.internet { "won_browser_find_prev" } else { "lan_help_find_prev" },
+                if self.internet { "lobby_browser_find_prev" } else { "lan_help_find_prev" },
                 t.find_prev.clone(),
                 prev_btn,
             ),

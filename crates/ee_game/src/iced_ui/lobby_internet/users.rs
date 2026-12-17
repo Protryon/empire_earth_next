@@ -149,34 +149,34 @@ impl<'a> InternetLobbyView<'a> {
         if p.is_local {
             let away = p.options.away;
             actions = actions.push(control(
-                "won_user_away",
+                "lobby_user_away",
                 if away { &labels.back } else { &labels.away },
                 Edit::Run(Command::Away(!away)),
             ));
         } else {
-            actions = actions.push(control("won_user_whisper", &t.whisper, Edit::Whisper));
+            actions = actions.push(control("lobby_user_whisper", &t.whisper, Edit::Whisper));
             if let Some(invited) = p.options.invited {
                 actions = actions.push(control(
-                    "won_user_invite",
+                    "lobby_user_invite",
                     if invited { &labels.uninvite } else { &labels.invite },
                     Edit::Run(Command::Invite(!invited)),
                 ));
             }
             if p.options.user_id != 0 {
                 actions = actions.push(control(
-                    "won_user_friend",
+                    "lobby_user_friend",
                     if p.is_friend { &labels.remove } else { &t.add_friend },
                     Edit::Run(Command::Friend(!p.is_friend)),
                 ));
             }
             actions = actions.push(control(
-                "won_user_ignore",
+                "lobby_user_ignore",
                 if p.is_ignored { &t.unignore } else { &t.ignore },
                 Edit::Run(Command::Ignore(!p.is_ignored)),
             ));
             if let Some(blocked) = p.options.blocked {
                 actions = actions.push(control(
-                    "won_user_block",
+                    "lobby_user_block",
                     if blocked { &labels.unblock } else { &labels.block },
                     Edit::Run(Command::Block(!blocked)),
                 ));
@@ -185,7 +185,7 @@ impl<'a> InternetLobbyView<'a> {
         Some(
             column![
                 scrollable(actions).width(Length::Fill).height(Length::Fill),
-                control("won_user_cancel", &t.cancel, Edit::Close)
+                control("lobby_user_cancel", &t.cancel, Edit::Close)
             ]
             .width(Length::Fill)
             .height(Length::Fill)

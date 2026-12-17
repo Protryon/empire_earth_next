@@ -406,56 +406,56 @@ pub enum FormError {
 }
 
 const ROOM_ROW_KEYS: [&str; MAX_PROBED_ROOMS] = [
-    "won_room_0",
-    "won_room_1",
-    "won_room_2",
-    "won_room_3",
-    "won_room_4",
-    "won_room_5",
-    "won_room_6",
-    "won_room_7",
-    "won_room_8",
-    "won_room_9",
-    "won_room_10",
-    "won_room_11",
+    "lobby_room_0",
+    "lobby_room_1",
+    "lobby_room_2",
+    "lobby_room_3",
+    "lobby_room_4",
+    "lobby_room_5",
+    "lobby_room_6",
+    "lobby_room_7",
+    "lobby_room_8",
+    "lobby_room_9",
+    "lobby_room_10",
+    "lobby_room_11",
 ];
 
 const GAME_ROW_KEYS: [&str; MAX_PROBED_GAMES] = [
-    "won_game_0",
-    "won_game_1",
-    "won_game_2",
-    "won_game_3",
-    "won_game_4",
-    "won_game_5",
-    "won_game_6",
-    "won_game_7",
-    "won_game_8",
-    "won_game_9",
-    "won_game_10",
-    "won_game_11",
-    "won_game_12",
-    "won_game_13",
-    "won_game_14",
-    "won_game_15",
+    "lobby_game_0",
+    "lobby_game_1",
+    "lobby_game_2",
+    "lobby_game_3",
+    "lobby_game_4",
+    "lobby_game_5",
+    "lobby_game_6",
+    "lobby_game_7",
+    "lobby_game_8",
+    "lobby_game_9",
+    "lobby_game_10",
+    "lobby_game_11",
+    "lobby_game_12",
+    "lobby_game_13",
+    "lobby_game_14",
+    "lobby_game_15",
 ];
 
 const PLAYER_ROW_KEYS: [&str; MAX_PROBED_PLAYERS] = [
-    "won_player_0",
-    "won_player_1",
-    "won_player_2",
-    "won_player_3",
-    "won_player_4",
-    "won_player_5",
-    "won_player_6",
-    "won_player_7",
-    "won_player_8",
-    "won_player_9",
-    "won_player_10",
-    "won_player_11",
-    "won_player_12",
-    "won_player_13",
-    "won_player_14",
-    "won_player_15",
+    "lobby_player_0",
+    "lobby_player_1",
+    "lobby_player_2",
+    "lobby_player_3",
+    "lobby_player_4",
+    "lobby_player_5",
+    "lobby_player_6",
+    "lobby_player_7",
+    "lobby_player_8",
+    "lobby_player_9",
+    "lobby_player_10",
+    "lobby_player_11",
+    "lobby_player_12",
+    "lobby_player_13",
+    "lobby_player_14",
+    "lobby_player_15",
 ];
 
 /// Palette constants matching Empire Earth's lobby visual language.
@@ -1962,7 +1962,7 @@ impl LobbyRootScreen {
                 skin,
                 size,
                 &[&t.lobby, &t.game],
-                &[Some("won_tab_internet"), Some("won_tab_game")],
+                &[Some("lobby_tab_internet"), Some("lobby_tab_game")],
                 &[
                     Some(Message::SelectRootTab(RootTab::Internet)),
                     self.snapshot.staging_tab.map(|_| Message::ReturnToGame),
@@ -1970,7 +1970,7 @@ impl LobbyRootScreen {
                 0,
                 self.snapshot.staging_tab.is_none().then_some(1),
                 t.logout.as_str(),
-                "won_lobby_logout",
+                "lobby_logout",
                 Some(Message::Logout),
                 content_layers,
             );
@@ -1983,19 +1983,19 @@ impl LobbyRootScreen {
                     RootTab::Lan => 1,
                     RootTab::DirectConnect => 2,
                 };
-                (tab_idx, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu))
+                (tab_idx, t.back.as_str(), "lobby_bottom_back", Some(Message::BackToMainMenu))
             }
             LobbySubView::InternetLobby
             | LobbySubView::Login
             | LobbySubView::CreateAccount
-            | LobbySubView::TermsOfUse => (0, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu)),
+            | LobbySubView::TermsOfUse => (0, t.back.as_str(), "lobby_bottom_back", Some(Message::BackToMainMenu)),
         };
 
         skin::lobby_root_chrome_tabs(
             skin,
             size,
             &[&t.lobby, &t.lan, &t.direct_connect, &t.options],
-            &[Some("won_tab_internet"), Some("won_tab_lan"), Some("won_tab_direct"), Some("won_nav_options")],
+            &[Some("lobby_tab_internet"), Some("lobby_tab_lan"), Some("lobby_tab_direct"), Some("lobby_nav_options")],
             &[
                 Some(Message::SelectRootTab(RootTab::Internet)),
                 Some(Message::SelectRootTab(RootTab::Lan)),
@@ -2052,7 +2052,7 @@ impl LobbyRootScreen {
             ly.root_enter_btn,
             tab_bg,
             size,
-            ProbeWrap::new("won_root_enter_internet", t.login.clone(), enter_btn),
+            ProbeWrap::new("lobby_root_enter_internet", t.login.clone(), enter_btn),
         ));
 
         // Right translucent lobby panel: MOTDCtrl-style Announcements & News
@@ -2227,10 +2227,10 @@ impl<'a> LobbyLoginView<'a> {
                 layers.push(place_design(
                     [left + offset, top, right + offset, bottom],
                     size,
-                    maybe_probe("won_login_ignore", t.ignore_warning.clone(), ignore.into()),
+                    maybe_probe("lobby_login_ignore", t.ignore_warning.clone(), ignore.into()),
                 ));
             }
-            layers.push(place_design(retry, size, maybe_probe("won_login_retry", t.retry.clone(), retry_btn)));
+            layers.push(place_design(retry, size, maybe_probe("lobby_login_retry", t.retry.clone(), retry_btn)));
         } else {
             let user_input = text_input("", &s.login_form.username)
                 .on_input(Message::LoginUsernameChanged)
@@ -2240,7 +2240,7 @@ impl<'a> LobbyLoginView<'a> {
                 .padding([3.0 * sy, 6.0 * sx])
                 .style(transparent_input_style);
             let user_probed: Element<'a, Message, R> =
-                maybe_probe("won_login_username", s.login_form.username.clone(), user_input.into());
+                maybe_probe("lobby_login_username", s.login_form.username.clone(), user_input.into());
 
             let pass_input = text_input("", &s.login_form.password)
                 .secure(true)
@@ -2251,10 +2251,10 @@ impl<'a> LobbyLoginView<'a> {
                 .padding([3.0 * sy, 6.0 * sx])
                 .style(transparent_input_style);
             let pass_probed: Element<'a, Message, R> =
-                maybe_probe("won_login_password", "*".repeat(s.login_form.password.len()), pass_input.into());
+                maybe_probe("lobby_login_password", "*".repeat(s.login_form.password.len()), pass_input.into());
 
             let remember_toggle: Element<'a, Message, R> = maybe_probe(
-                "won_login_remember",
+                "lobby_login_remember",
                 t.remember_password.clone(),
                 LobbyCheck::new(
                     skin.checkbox.clone(),
@@ -2270,7 +2270,7 @@ impl<'a> LobbyLoginView<'a> {
             );
 
             let create_btn: Element<'a, Message, R> = maybe_probe(
-                "won_login_create",
+                "lobby_login_create",
                 t.create_new_user.clone(),
                 self.screen
                     .option_button(t.create_new_user.as_str(), sx, sy)
@@ -2282,7 +2282,7 @@ impl<'a> LobbyLoginView<'a> {
                 && !s.login_form.username.trim().is_empty()
                 && !s.login_form.password.is_empty();
             let login_btn: Element<'a, Message, R> = maybe_probe(
-                "won_login_submit",
+                "lobby_login_submit",
                 t.login.clone(),
                 self.screen
                     .option_button(t.login.as_str(), sx, sy)
@@ -2374,7 +2374,7 @@ impl<'a> LobbyLoginView<'a> {
         layers.push(place_design(
             ly.btn_announcements,
             size,
-            maybe_probe("won_login_overview", t.announcements.clone(), motd_btn),
+            maybe_probe("lobby_login_overview", t.announcements.clone(), motd_btn),
         ));
     }
 
@@ -2419,7 +2419,7 @@ impl<'a> LobbyLoginView<'a> {
             .on_press(Message::SelectRootTab(RootTab::Lan))
             .into();
         let lan_el: Element<'a, Message, R> =
-            if probed { ProbeWrap::new("won_tab_lan", t.other_multiplayer.clone(), lan_btn).into() } else { lan_btn };
+            if probed { ProbeWrap::new("lobby_tab_lan", t.other_multiplayer.clone(), lan_btn).into() } else { lan_btn };
         layers.push(place_design(ly.btn_other_multiplayer, size, lan_el));
 
         let back_btn: Element<'a, Message, R> = self
@@ -2429,7 +2429,7 @@ impl<'a> LobbyLoginView<'a> {
             .on_press(Message::BackToMainMenu)
             .into();
         let back_el: Element<'a, Message, R> =
-            if probed { ProbeWrap::new("won_bottom_back", t.back.clone(), back_btn).into() } else { back_btn };
+            if probed { ProbeWrap::new("lobby_bottom_back", t.back.clone(), back_btn).into() } else { back_btn };
         layers.push(place_design(ly.btn_back, size, back_el));
     }
 
@@ -2482,7 +2482,7 @@ impl<'a> LobbyLoginView<'a> {
             };
 
         let newsletter_check: Element<'a, Message, R> = ProbeWrap::new(
-            "won_create_newsletter",
+            "lobby_create_newsletter",
             t.newsletter.clone(),
             LobbyCheck::new(skin.checkbox.clone(), f.newsletter, t.newsletter.as_str(), body_px, sx, sy)
                 .lobby_font(&self.screen.fonts, self.screen.assets.fonts.get(LobbyFontId::Default), sy)
@@ -2492,7 +2492,7 @@ impl<'a> LobbyLoginView<'a> {
 
         let can_create = validate_create_account(f).is_ok();
         let submit_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_create_submit",
+            "lobby_create_submit",
             t.create.clone(),
             self.screen
                 .option_button(t.create.as_str(), sx, sy)
@@ -2523,7 +2523,7 @@ impl<'a> LobbyLoginView<'a> {
         layers.push(place_design(
             [671.0, 226.0, 847.0, 248.0],
             size,
-            mk_input(&f.username, false, "won_create_user", Message::CreateUsernameChanged),
+            mk_input(&f.username, false, "lobby_create_user", Message::CreateUsernameChanged),
         ));
         if let Some(error) = f.username_error() {
             layers.push(place_design([537.0, 252.0, 847.0, 270.0], size, desc(t.error(error))));
@@ -2534,7 +2534,7 @@ impl<'a> LobbyLoginView<'a> {
         layers.push(place_design(
             [671.0, 278.0, 847.0, 300.0],
             size,
-            mk_input(&f.password, true, "won_create_pass", Message::CreatePasswordChanged),
+            mk_input(&f.password, true, "lobby_create_pass", Message::CreatePasswordChanged),
         ));
         if !f.valid_password_length() {
             layers.push(place_design([537.0, 304.0, 847.0, 322.0], size, desc(t.password_desc.as_str())));
@@ -2545,7 +2545,7 @@ impl<'a> LobbyLoginView<'a> {
         layers.push(place_design(
             [671.0, 330.0, 847.0, 352.0],
             size,
-            mk_input(&f.confirm_password, true, "won_create_confirm", Message::CreateConfirmPasswordChanged),
+            mk_input(&f.confirm_password, true, "lobby_create_confirm", Message::CreateConfirmPasswordChanged),
         ));
         if f.password != f.confirm_password {
             layers.push(place_design([537.0, 356.0, 847.0, 374.0], size, desc(t.confirm_password_desc.as_str())));
@@ -2556,7 +2556,7 @@ impl<'a> LobbyLoginView<'a> {
         layers.push(place_design(
             [671.0, 382.0, 847.0, 404.0],
             size,
-            mk_input(&f.email, false, "won_create_email", Message::CreateEmailChanged),
+            mk_input(&f.email, false, "lobby_create_email", Message::CreateEmailChanged),
         ));
         if !f.valid_email() {
             layers.push(place_design([537.0, 408.0, 847.0, 426.0], size, desc(t.email_desc.as_str())));
@@ -2569,19 +2569,19 @@ impl<'a> LobbyLoginView<'a> {
             layers.push(place_design(
                 [671.0, 434.0, 704.0, 456.0],
                 size,
-                mk_input(&f.birth_month, false, "won_create_month", Message::CreateBirthMonthChanged),
+                mk_input(&f.birth_month, false, "lobby_create_month", Message::CreateBirthMonthChanged),
             ));
             layers.push(place_design([707.0, 434.0, 715.0, 456.0], size, lbl("/")));
             layers.push(place_design(
                 [718.0, 434.0, 750.0, 456.0],
                 size,
-                mk_input(&f.birth_day, false, "won_create_day", Message::CreateBirthDayChanged),
+                mk_input(&f.birth_day, false, "lobby_create_day", Message::CreateBirthDayChanged),
             ));
             layers.push(place_design([753.0, 434.0, 761.0, 456.0], size, lbl("/")));
             layers.push(place_design(
                 [764.0, 434.0, 811.0, 456.0],
                 size,
-                mk_input(&f.birth_year, false, "won_create_year", Message::CreateBirthYearChanged),
+                mk_input(&f.birth_year, false, "lobby_create_year", Message::CreateBirthYearChanged),
             ));
             layers.push(place_design(
                 [672.0, 458.0, 704.0, 474.0],
@@ -2637,7 +2637,7 @@ impl<'a> LobbyLoginView<'a> {
         layers.push(place_design(dlg_rect, size, NineSlicePanel::new(skin.dialog_back.clone(), sx, sy)));
 
         let close_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_tou_close",
+            "lobby_tou_close",
             t.close.clone(),
             LobbySpriteButton::new(skin.close_button.clone(), Some(Message::DeclineTou)),
         )
@@ -2661,7 +2661,7 @@ impl<'a> LobbyLoginView<'a> {
         .into();
 
         let agree_check: Element<'a, Message, R> = ProbeWrap::new(
-            "won_tou_agree_check",
+            "lobby_tou_agree_check",
             t.tou_check.clone(),
             LobbyCheck::new(
                 skin.checkbox.clone(),
@@ -2677,7 +2677,7 @@ impl<'a> LobbyLoginView<'a> {
         .into();
 
         let accept_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_tou_accept",
+            "lobby_tou_accept",
             t.accept.clone(),
             self.screen
                 .option_button(t.accept.as_str(), sx, sy)
@@ -2687,7 +2687,7 @@ impl<'a> LobbyLoginView<'a> {
         )
         .into();
         let decline_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_tou_decline",
+            "lobby_tou_decline",
             t.reject.clone(),
             self.screen.option_button(t.reject.as_str(), sx, sy).translucent(true).on_press(Message::DeclineTou),
         )
@@ -2902,13 +2902,13 @@ impl<'a> InternetLobbyView<'a> {
             [979.0, 387.0 + dy, 996.0, 403.0 + dy],
             tab_bg,
             size,
-            arrow_box("won_split_up", "^", LobbyPane::Chat),
+            arrow_box("lobby_split_up", "^", LobbyPane::Chat),
         ));
         layers.push(place_in_tab_bg(
             [996.0, 387.0 + dy, 1013.0, 403.0 + dy],
             tab_bg,
             size,
-            arrow_box("won_split_down", "v", LobbyPane::Games),
+            arrow_box("lobby_split_down", "v", LobbyPane::Games),
         ));
 
         if s.split.maximized != Some(LobbyPane::Games) {
@@ -3057,7 +3057,7 @@ impl<'a> InternetLobbyView<'a> {
         let can_join = s.snapshot.staging_tab.is_none()
             && s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(LobbyGameRow::is_joinable);
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_game_join",
+            "lobby_game_join",
             t.join_game.clone(),
             self.screen
                 .option_button(t.join_game.as_str(), sx, sy)
@@ -3067,7 +3067,7 @@ impl<'a> InternetLobbyView<'a> {
         )
         .into();
         let host_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_game_host",
+            "lobby_game_host",
             t.host_game.clone(),
             self.screen
                 .option_button(t.host_game.as_str(), sx, sy)
@@ -3077,7 +3077,7 @@ impl<'a> InternetLobbyView<'a> {
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_game_refresh",
+            "lobby_game_refresh",
             refresh,
             self.screen.option_button(refresh, sx, sy).translucent(true).on_press(if pending == 0 {
                 Message::RefreshGames
@@ -3179,10 +3179,14 @@ impl<'a> InternetLobbyView<'a> {
             [11.0, 664.0, 695.0 + dx, 685.0],
             tab_bg,
             size,
-            ProbeWrap::new("won_chat_input", s.chat_input.value.clone(), with_history(chat_edit, Message::RecallChat)),
+            ProbeWrap::new(
+                "lobby_chat_input",
+                s.chat_input.value.clone(),
+                with_history(chat_edit, Message::RecallChat),
+            ),
         ));
         let send_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_chat_send",
+            "lobby_chat_send",
             t.send.clone(),
             self.screen
                 .option_button(t.send.as_str(), sx, sy)
@@ -3254,7 +3258,7 @@ impl<'a> InternetLobbyView<'a> {
         let has_remote_target = s.selected_player().is_some_and(|p| !p.is_local);
         let ignore_label = if s.selected_player().is_some_and(|p| p.is_ignored) { &t.unignore } else { &t.ignore };
         let whisper_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_player_whisper",
+            "lobby_player_whisper",
             t.whisper.clone(),
             self.screen
                 .option_button(t.whisper.as_str(), sx, sy)
@@ -3264,7 +3268,7 @@ impl<'a> InternetLobbyView<'a> {
         )
         .into();
         let ignore_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_player_ignore",
+            "lobby_player_ignore",
             ignore_label.clone(),
             self.screen
                 .option_button(ignore_label.as_str(), sx, sy)
@@ -3366,7 +3370,7 @@ impl<'a> InternetLobbyView<'a> {
         }
 
         let create_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_room_create",
+            "lobby_room_create",
             s.snapshot.texts.create_room.clone(),
             self.screen
                 .option_button(s.snapshot.texts.create_room.as_str(), sx, sy)
@@ -3420,11 +3424,11 @@ impl<'a> InternetLobbyView<'a> {
         let title_bar = row![
             self.screen.label(&summary, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR),
             Space::new().width(Length::Fill),
-            container(filter_btn(GameFilter::All, "won_filter_all", &t.no_filter))
+            container(filter_btn(GameFilter::All, "lobby_filter_all", &t.no_filter))
                 .width(Length::Fixed(84.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
             Space::new().width(6.0 * sx),
-            container(filter_btn(GameFilter::OpenOnly, "won_filter_open", &t.open_filter))
+            container(filter_btn(GameFilter::OpenOnly, "lobby_filter_open", &t.open_filter))
                 .width(Length::Fixed(68.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
         ]
@@ -3515,7 +3519,7 @@ impl<'a> InternetLobbyView<'a> {
         let can_join = s.snapshot.staging_tab.is_none()
             && s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(LobbyGameRow::is_joinable);
         let join_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_game_join",
+            "lobby_game_join",
             t.join_game.clone(),
             self.screen
                 .option_button(t.join_game.as_str(), sx, sy)
@@ -3525,7 +3529,7 @@ impl<'a> InternetLobbyView<'a> {
         )
         .into();
         let host_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_game_host",
+            "lobby_game_host",
             t.host_game.clone(),
             self.screen
                 .option_button(t.host_game.as_str(), sx, sy)
@@ -3535,7 +3539,7 @@ impl<'a> InternetLobbyView<'a> {
         )
         .into();
         let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_game_refresh",
+            "lobby_game_refresh",
             refresh,
             self.screen.option_button(refresh, sx, sy).translucent(true).on_press(if pending == 0 {
                 Message::RefreshGames
@@ -3624,17 +3628,17 @@ impl<'a> InternetLobbyView<'a> {
         };
 
         let whisper_btn = opt_btn(
-            "won_player_whisper",
+            "lobby_player_whisper",
             t.whisper.as_str(),
             has_remote_target.then_some(Message::PrepareWhisperSelected),
         );
         let friend_btn = opt_btn(
-            "won_player_friend",
+            "lobby_player_friend",
             t.add_friend.as_str(),
             has_remote_target.then_some(Message::AddSelectedFriend),
         );
         let ignore_btn = opt_btn(
-            "won_player_ignore",
+            "lobby_player_ignore",
             ignore_label.as_str(),
             has_remote_target.then_some(Message::ToggleIgnoreSelected),
         );
@@ -3684,17 +3688,19 @@ impl<'a> InternetLobbyView<'a> {
         };
 
         let header = row![
-            container(chan_btn(None, "won_chat_all")).width(Length::Fixed(96.0 * sx)).height(Length::Fixed(22.0 * sy)),
+            container(chan_btn(None, "lobby_chat_all"))
+                .width(Length::Fixed(96.0 * sx))
+                .height(Length::Fixed(22.0 * sy)),
             Space::new().width(4.0 * sx),
-            container(chan_btn(Some(ChatChannel::Room), "won_chat_room"))
+            container(chan_btn(Some(ChatChannel::Room), "lobby_chat_room"))
                 .width(Length::Fixed(62.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
             Space::new().width(4.0 * sx),
-            container(chan_btn(Some(ChatChannel::Whisper), "won_chat_whisper"))
+            container(chan_btn(Some(ChatChannel::Whisper), "lobby_chat_whisper"))
                 .width(Length::Fixed(78.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
             Space::new().width(4.0 * sx),
-            container(chan_btn(Some(ChatChannel::System), "won_chat_system"))
+            container(chan_btn(Some(ChatChannel::System), "lobby_chat_system"))
                 .width(Length::Fixed(68.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
         ]
@@ -3722,11 +3728,14 @@ impl<'a> InternetLobbyView<'a> {
             .font(font_norm)
             .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
-        let chat_edit_probed: Element<'a, Message, R> =
-            ProbeWrap::new("won_chat_input", s.chat_input.value.clone(), with_history(chat_edit, Message::RecallChat))
-                .into();
+        let chat_edit_probed: Element<'a, Message, R> = ProbeWrap::new(
+            "lobby_chat_input",
+            s.chat_input.value.clone(),
+            with_history(chat_edit, Message::RecallChat),
+        )
+        .into();
         let send_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_chat_send",
+            "lobby_chat_send",
             t.send.clone(),
             self.screen.option_button(t.send.as_str(), sx, sy).translucent(true).on_press(Message::SendChat),
         )
@@ -3776,10 +3785,10 @@ impl<'a> InternetLobbyView<'a> {
             .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let name_probed: Element<'a, Message, R> =
-            ProbeWrap::new("won_create_room_name", f.name.clone(), name_in).into();
+            ProbeWrap::new("lobby_create_room_name", f.name.clone(), name_in).into();
 
         let pw_toggle: Element<'a, Message, R> = ProbeWrap::new(
-            "won_create_room_pw_toggle",
+            "lobby_create_room_pw_toggle",
             t.password_protect.clone(),
             LobbyCheck::new(
                 skin.checkbox.clone(),
@@ -3803,7 +3812,7 @@ impl<'a> InternetLobbyView<'a> {
             .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let pw_probed: Element<'a, Message, R> =
-            ProbeWrap::new("won_create_room_pw", "*".repeat(f.password.len()), pw_in).into();
+            ProbeWrap::new("lobby_create_room_pw", "*".repeat(f.password.len()), pw_in).into();
 
         let error_line: Element<'a, Message, R> = match f.error {
             Some(e) => self.screen.label(t.error(e), LobbyFontId::Bold, sy, ERROR_RED),
@@ -3811,13 +3820,13 @@ impl<'a> InternetLobbyView<'a> {
         };
 
         let confirm_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_create_room_confirm",
+            "lobby_create_room_confirm",
             t.create.clone(),
             self.screen.option_button(t.create.as_str(), sx, sy).translucent(true).on_press(Message::ConfirmCreateRoom),
         )
         .into();
         let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
-            "won_create_room_cancel",
+            "lobby_create_room_cancel",
             t.cancel.clone(),
             self.screen.option_button(t.cancel.as_str(), sx, sy).translucent(true).on_press(Message::CancelLobbyModal),
         )

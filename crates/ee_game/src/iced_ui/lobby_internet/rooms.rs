@@ -135,10 +135,10 @@ impl<'a> InternetLobbyView<'a> {
             container(Element::from(EtchedSeparator)).width(Length::Fill).height(2.0),
             list_box,
             row![
-                control("won_picker_refresh", &t.refresh, Some(Message::RefreshRooms)),
-                control("won_picker_create", &t.create_room, Some(Message::OpenCreateRoomModal)),
-                control("won_picker_join", &t.join_room, s.room_to_join().map(|_| Message::JoinPickedRoom)),
-                control("won_picker_cancel", &t.cancel, Some(Message::CancelLobbyModal)),
+                control("lobby_picker_refresh", &t.refresh, Some(Message::RefreshRooms)),
+                control("lobby_picker_create", &t.create_room, Some(Message::OpenCreateRoomModal)),
+                control("lobby_picker_join", &t.join_room, s.room_to_join().map(|_| Message::JoinPickedRoom)),
+                control("lobby_picker_cancel", &t.cancel, Some(Message::CancelLobbyModal)),
             ]
             .spacing(4.0 * sx)
             .width(Length::Fill)

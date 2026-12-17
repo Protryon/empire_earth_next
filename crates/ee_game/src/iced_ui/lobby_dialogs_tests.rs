@@ -367,11 +367,11 @@ fn simulator_direct_connect_and_probes() {
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert_eq!(msgs, vec![Message::DirectConnectAdd, Message::DirectConnectCancel]);
     let keys = probe_keys(&s);
-    for expected in ["won_dc_name", "won_dc_address", "won_dc_add", "won_dc_cancel"] {
+    for expected in ["lobby_dc_name", "lobby_dc_address", "lobby_dc_add", "lobby_dc_cancel"] {
         assert!(keys.contains(&expected), "missing {expected} in {keys:?}");
     }
     // nothing the lobby's dialog does not have: no saved hosts' list, no port input, no Connect
-    for gone in ["won_dc_history_0", "won_dc_port", "won_dc_connect", "won_dc_remove"] {
+    for gone in ["lobby_dc_history_0", "lobby_dc_port", "lobby_dc_connect", "lobby_dc_remove"] {
         assert!(!keys.contains(&gone), "{gone} is not the lobby's");
     }
 }
@@ -387,7 +387,7 @@ fn simulator_lan_name_and_lan_port_and_probes() {
     ui.click("OK").expect("OK button");
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::LanNameOk, Message::LanNameCancel]);
-    assert!(probe_keys(&lan_name).contains(&"won_lan_name_input"));
+    assert!(probe_keys(&lan_name).contains(&"lobby_lan_name_input"));
 
     // LAN Port (valid)
     let lan_port = screen(LobbyDialog::LanPort(LanPortDialog::new(8585, 33334)));
@@ -422,7 +422,7 @@ fn simulator_password_and_add_friend_and_probes() {
     ui.click("OK").expect("OK button");
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::PasswordOk, Message::PasswordCancel]);
-    assert!(probe_keys(&pw).contains(&"won_password_input"));
+    assert!(probe_keys(&pw).contains(&"lobby_password_input"));
 
     let mut af_dlg = AddFriendDialog::new();
     af_dlg.username_input = "Augustus".into();
@@ -432,7 +432,7 @@ fn simulator_password_and_add_friend_and_probes() {
     ui.click("OK").expect("OK button");
     ui.click("Cancel").expect("Cancel button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::AddFriendOk, Message::AddFriendCancel]);
-    assert!(probe_keys(&af).contains(&"won_add_friend_input"));
+    assert!(probe_keys(&af).contains(&"lobby_add_friend_input"));
 }
 
 #[test]
@@ -448,9 +448,9 @@ fn adapter_scroll_reaches_the_last_interface_without_reordering() {
     adapters[0].name = long_name.clone();
     let mut s = screen(LobbyDialog::ChooseNetworkAdapter(ChooseNetworkAdapterDialog::from_lobby(adapters, Some(0))));
     let keys = probe_keys(&s);
-    assert!(keys.contains(&"won_adapter_row_0"));
-    assert!(!keys.contains(&"won_adapter_row_13"), "offscreen rows cannot be clicked");
-    assert!(keys.contains(&"won_adapter_ok"));
+    assert!(keys.contains(&"lobby_adapter_row_0"));
+    assert!(!keys.contains(&"lobby_adapter_row_13"), "offscreen rows cannot be clicked");
+    assert!(keys.contains(&"lobby_adapter_ok"));
     let mut ui = Simulator::<_, Theme, Cpu>::with_size(Settings::default(), DESIGN, s.view::<Cpu>(DESIGN));
     let name = ui.find(long_name.as_str()).expect("long first name").bounds();
     let ip = ui.find("10.0.0.14").expect("first IP").bounds();
@@ -491,8 +491,8 @@ fn simulator_choose_network_adapter_and_probes() {
         vec![Message::AdapterSelect(1), Message::AdapterConfirm, Message::AdapterCancel]
     );
     let keys = probe_keys(&s);
-    assert!(keys.contains(&"won_adapter_row_0"));
-    assert!(keys.contains(&"won_adapter_ok"));
+    assert!(keys.contains(&"lobby_adapter_row_0"));
+    assert!(keys.contains(&"lobby_adapter_ok"));
 }
 
 #[test]
@@ -507,16 +507,16 @@ fn simulator_connect_wait_host_and_client_and_probes() {
     ui.click("Abort Launch").expect("Abort Launch button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectAbortLaunch]);
     let host_keys = probe_keys(&host);
-    assert!(host_keys.contains(&"won_connect_abort"));
-    assert!(!host_keys.contains(&"won_connect_leave"));
-    assert!(host_keys.contains(&"won_connect_row_0"));
-    assert!(host_keys.contains(&"won_connect_row_3"));
+    assert!(host_keys.contains(&"lobby_connect_abort"));
+    assert!(!host_keys.contains(&"lobby_connect_leave"));
+    assert!(host_keys.contains(&"lobby_connect_row_0"));
+    assert!(host_keys.contains(&"lobby_connect_row_3"));
 
     let client = screen(LobbyDialog::ConnectWait(sample_connect_wait(false)));
     let mut ui = sim(&client);
     ui.click("Leave Game").expect("Leave Game button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ConnectLeaveGame]);
-    assert!(!probe_keys(&client).contains(&"won_connect_abort"));
+    assert!(!probe_keys(&client).contains(&"lobby_connect_abort"));
 }
 
 #[test]
@@ -537,7 +537,7 @@ fn simulator_lobby_file_and_probes() {
         vec![Message::FileSelect(1), Message::FileLoad, Message::FileRequestDelete, Message::FileCancel]
     );
     let keys = probe_keys(&s);
-    for key in ["won_file_row_0", "won_file_row_1", "won_file_load", "won_file_delete", "won_file_cancel"] {
+    for key in ["lobby_file_row_0", "lobby_file_row_1", "lobby_file_load", "lobby_file_delete", "lobby_file_cancel"] {
         assert!(keys.contains(&key), "{key}");
     }
 }
@@ -707,11 +707,11 @@ fn the_port_prompt_stands_where_the_lobby_lays_it_out() {
     // measured from the lobby's LANPortDialog at 1024 x 768: the input 135 in and 39 down from the frame (2-pixel
     // bevel), OK and Cancel 122 down, 100 x 29
     let [left, top, _, _] = LOBBY_PORT_FRAME;
-    let input = at("won_lan_port_input");
+    let input = at("lobby_lan_port_input");
     assert_eq!((input.x, input.y, input.width, input.height.round()), (left + 135.0, top + 39.0, 132.0, 21.0));
-    let ok = at("won_lan_port_ok");
+    let ok = at("lobby_lan_port_ok");
     assert_eq!((ok.x, ok.y, ok.width, ok.height.round()), (left + 43.0, top + 122.0, 100.0, 29.0));
-    let cancel = at("won_lan_port_cancel");
+    let cancel = at("lobby_lan_port_cancel");
     assert_eq!((cancel.x, cancel.y), (left + 159.0, top + 122.0));
 }
 
@@ -720,21 +720,23 @@ fn host_form_tracks_access_skill_password_and_input_limits() {
     theme::load_test_fonts();
     let mut s = screen(LobbyDialog::CreateGame { internet: true, form: CreateGame::default() });
     let keys = probe_keys(&s);
-    for key in ["won_create_name", "won_create_skill", "won_create_invite", "won_create_ask", "won_create_cancel"] {
+    for key in
+        ["lobby_create_name", "lobby_create_skill", "lobby_create_invite", "lobby_create_ask", "lobby_create_cancel"]
+    {
         assert!(keys.contains(&key), "{key}");
     }
-    assert!(!keys.contains(&"won_create_password"));
+    assert!(!keys.contains(&"lobby_create_password"));
     assert!(s.update(Message::ConfirmGame).is_empty());
     s.update(Message::GameNameChanged("名".repeat(81)));
     s.update(Message::ToggleGameSkills);
-    assert!(probe_keys(&s).contains(&"won_skill_expert"));
+    assert!(probe_keys(&s).contains(&"lobby_skill_expert"));
     let mut ui = sim(&s);
     ui.click("Expert").expect("skill menu");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SelectGameSkill(4)]);
     s.update(Message::SelectGameSkill(4));
-    assert!(!probe_keys(&s).contains(&"won_skill_expert"));
+    assert!(!probe_keys(&s).contains(&"lobby_skill_expert"));
     s.update(Message::GameAccessChanged(GameAccess::Password));
-    assert!(probe_keys(&s).contains(&"won_create_password"));
+    assert!(probe_keys(&s).contains(&"lobby_create_password"));
     assert!(s.update(Message::ConfirmGame).is_empty());
     s.update(Message::GamePasswordChanged("p".repeat(33)));
     assert_eq!(
@@ -748,7 +750,7 @@ fn host_form_tracks_access_skill_password_and_input_limits() {
     );
     s.update(Message::SelectGameSkill(0));
     s.update(Message::GameAccessChanged(GameAccess::AskToJoin));
-    assert!(!probe_keys(&s).contains(&"won_create_password"));
+    assert!(!probe_keys(&s).contains(&"lobby_create_password"));
     assert_eq!(
         s.update(Message::ConfirmGame),
         vec![Action::CreateGame(CreateGame {
@@ -767,7 +769,7 @@ fn host_dialog_simulator_submits_and_restricts_internet_choices() {
     let form = CreateGame { name: "Game".into(), ..Default::default() };
     let mut s = screen(LobbyDialog::CreateGame { internet: false, form: form.clone() });
     let keys = probe_keys(&s);
-    assert!(!keys.contains(&"won_create_invite") && !keys.contains(&"won_create_ask"));
+    assert!(!keys.contains(&"lobby_create_invite") && !keys.contains(&"lobby_create_ask"));
     s.update(Message::GameAccessChanged(GameAccess::InviteOnly));
     let mut ui = sim(&s);
     ui.find("Host Game...").expect("host title");
