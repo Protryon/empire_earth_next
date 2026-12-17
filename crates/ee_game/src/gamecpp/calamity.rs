@@ -165,11 +165,11 @@ fn unit_class(u: P) -> P {
 }
 
 fn target(c: P) -> P {
-    super::records::cal_links(c).mTargetUnit as P
+    super::records::cal_links(c).mTargetUnit
 }
 
 fn caster(c: P) -> P {
-    super::records::cal_links(c).mCasterUnit as P
+    super::records::cal_links(c).mCasterUnit
 }
 
 fn target_location(c: P) -> Ge3DPoint {
@@ -258,13 +258,13 @@ fn volume(sound: P) -> f32 {
 fn keep_sound(c: P, node: P, secondary: bool) {
     if secondary {
         super::calamity_objects::calamity_set_sound(c, node, true);
-        let n = super::records::cal_links(c).mSecondarySound as P;
+        let n = super::records::cal_links(c).mSecondarySound;
         if n != 0 {
             crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
     } else {
         super::calamity_objects::calamity_set_sound(c, node, false);
-        let n = super::records::cal_links(c).mSound as P;
+        let n = super::records::cal_links(c).mSound;
         if n != 0 {
             crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
@@ -893,7 +893,7 @@ fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     {
         return;
     }
-    let cost = klass(super::records::cal_links(c).mClass as P).mCost;
+    let cost = klass(super::records::cal_links(c).mClass).mCost;
     if cf(cx).mPower < cost && cf(cx).mPower != cost {
         cf(cx).mPower = cost;
     }

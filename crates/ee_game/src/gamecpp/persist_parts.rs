@@ -894,7 +894,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
     };
     let mut list = Vec::with_capacity(staged.len());
     for record in staged {
-        let class = record.links.mClass as P;
+        let class = record.links.mClass;
         if class == 0 {
             // Contagion references are by slot. Preserve the hole and drop
             // the record before any media lookup or live-unit reference.
@@ -966,7 +966,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
             349,
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
-        let target = super::records::cal_links(calamity).mTargetUnit as P;
+        let target = super::records::cal_links(calamity).mTargetUnit;
         let id = if target != 0 {
             // SAFETY: the target's record
             crate::gamecpp::records::un_rts_mut(target).mUnitID
