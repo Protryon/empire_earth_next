@@ -236,10 +236,10 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 
 /// `Load`: the sound records from the file into their slots (a negative slot is unused) and the random generator
 /// seeded with the time -> the last read's status.
-fn load_sounds(m: P, file: P) -> i32 {
+fn load_sounds(m: P, file: FileHandle) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
-    let mut cf = FileHandle::from_raw(file as usize);
+    let mut cf = file;
     cf.open(1);
     // mRandom.SetSeed(TMGetTime())
     head(m).mRandom.seed = ee_base::time::current_time();
@@ -428,7 +428,7 @@ pub fn game_restart() {
 }
 
 /// `gAmbientSoundManager.Load(file)`.
-pub fn game_load(file: P) -> i32 {
+pub fn game_load(file: FileHandle) -> i32 {
     load_sounds(game_ptr(), file)
 }
 

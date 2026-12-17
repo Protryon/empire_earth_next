@@ -1320,35 +1320,34 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
 
 /// `file.Read(*value)` (an `unsigned long`).
-pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+pub fn cl_read_ulong(mut file: FileHandle, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    FileHandle::from_raw(file as usize).read_u32(value.0)
+    file.read_u32(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
-pub fn cl_read_string(file: usize) -> i32 {
-    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString))
-        .load(&mut FileHandle::from_raw(file as usize))
+pub fn cl_read_string(mut file: FileHandle) -> i32 {
+    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString)).load(&mut file)
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
-pub fn cl_read_colour(file: usize) -> i32 {
-    ee_data::value_codecs::color_load(&mut colour(), &mut FileHandle::from_raw(file as usize))
+pub fn cl_read_colour(mut file: FileHandle) -> i32 {
+    ee_data::value_codecs::color_load(&mut colour(), &mut file)
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
-pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
-    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().write_value(&value.to_ne_bytes()))
+pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
+    file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes()))
 }
 
 /// `EEShimText(text).Save(file)`.
-pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
-    UWideString::from_bytes(text.bytes()).save(&mut FileHandle::from_raw(file as usize))
+pub fn cl_write_string(mut file: FileHandle, text: EeScreensShimText) -> i32 {
+    UWideString::from_bytes(text.bytes()).save(&mut file)
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
-pub fn cl_write_colour(file: usize) -> i32 {
-    ee_data::value_codecs::color_save(&colour(), &mut FileHandle::from_raw(file as usize))
+pub fn cl_write_colour(mut file: FileHandle) -> i32 {
+    ee_data::value_codecs::color_save(&colour(), &mut file)
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
@@ -1600,13 +1599,21 @@ pub fn server_refuse_boot(server: usize, player: &super::lobby_form::LobbyPlayer
 /// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
 pub fn validate_save_game(spec: usize) -> bool {
     let message = str_direct::scratch_handle(S::kScratchShimMessage);
-    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec as *mut c_void, message as *mut c_void)
+    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(
+        ee_base::fs::FileHandle::from_raw(spec),
+        message as *mut c_void,
+    )
 }
 
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
 pub fn world_dump_media(spec: usize, leaks: bool) {
     let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec as *mut c_void, leaks);
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(
+        crate::sim_world::cell(),
+        world,
+        ee_base::fs::FileHandle::from_raw(spec),
+        leaks,
+    );
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)

@@ -943,8 +943,10 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
         let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
-        let loaded =
-            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
+        let loaded = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(
+            header as *mut c_void,
+            ee_base::fs::FileHandle::from_raw(spec),
+        );
         if loaded == ERROR_OK {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = crate::gamecpp::persist_parts::hdr_media(header, |src| {

@@ -389,13 +389,13 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             0
         }
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => {
-            crate::gamecpp::persistent::MemFile::free_handle(p);
+            ee_base::fs::FileHandle::from_raw(p as usize).free();
             0
         }
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::FxFileSpecDelete, p, &[]),
         _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => {
-            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_raw() as i64
+            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle().raw() as i64
         }
         _ if key == EE_SCREENS_GAH_E_SPEC_VOLUME => h(O::FileSpecSetVolumeStartup, p, &[]),
         _ if key == EE_SCREENS_GAH_E_CREATE => {
@@ -699,7 +699,8 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_E_LOAD => {
-            (sys::ee_gamecpp_ps_load_saved_game_file(p as *mut c_void, true, true, true) != 0) as i64
+            (sys::ee_gamecpp_ps_load_saved_game_file(ee_base::fs::FileHandle::from_raw(p as usize), true, true, true)
+                != 0) as i64
         }
         EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == 0) as i64,
         EE_SCREENS_GAH_E_CLOSE => {

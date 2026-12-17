@@ -367,16 +367,14 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     let name_c = cstr(name);
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
-    let (opened, file_bytes, file) = {
+    // the found file's name (the file itself is not kept)
+    let (opened, file_bytes) = {
         let fs_name = ee_base::ustring::UString::from_bytes(&full);
         let mut dir = TempSpec::startup();
         match super::startup::with_data_path(|path| path.find_file(&fs_name, &mut dir.0)) {
-            Some(Ok(mut found)) => {
-                let bytes = found.spec_mut().file.bytes().to_vec();
-                (ENTRY_OK, bytes, found.into_handle().raw())
-            }
-            Some(Err(status)) => (status as i64, Vec::new(), 0),
-            None => (ee_base::fs::status::NOT_FOUND as i64, Vec::new(), 0),
+            Some(Ok(mut found)) => (ENTRY_OK, found.spec_mut().file.bytes().to_vec()),
+            Some(Err(status)) => (status as i64, Vec::new()),
+            None => (ee_base::fs::status::NOT_FOUND as i64, Vec::new()),
         }
     };
     if opened == ENTRY_OK {
@@ -390,7 +388,6 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
         super::entry_options_write_lock(false);
-        super::file_spec_delete(file);
         super::records::g_state_options().mIsMultiplayer = false;
         super::entry_new_server();
         if let Some(s) = super::net::global().server {

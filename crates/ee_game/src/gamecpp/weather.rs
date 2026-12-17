@@ -742,14 +742,14 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
-        r = ee_data::value_codecs::color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize)) as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut { f.0 }) as _;
         ef(m).mC24.red = c[0];
         ef(m).mC24.green = c[1];
         ef(m).mC24.blue = c[2];
         r == 0
     } && {
         let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
-        r = ee_data::value_codecs::color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize)) as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut { f.0 }) as _;
         ef(m).mC18.red = c[0];
         ef(m).mC18.green = c[1];
         ef(m).mC18.blue = c[2];
@@ -809,17 +809,11 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let c = ef(m).mC24;
-        r = ee_data::value_codecs::color_save(
-            &[c.red, c.green, c.blue],
-            &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
-        ) as _;
+        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut { f.0 }) as _;
         r == 0
     } && {
         let c = ef(m).mC18;
-        r = ee_data::value_codecs::color_save(
-            &[c.red, c.green, c.blue],
-            &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
-        ) as _;
+        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut { f.0 }) as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);
@@ -863,14 +857,14 @@ mod tests {
         let env = Arc::new(Environment::default());
         let manager = new_manager(env.clone());
         let file = super::super::persistent::MemFile::new(128, 1);
-        let data = Pf(file.0);
+        let data = Pf(file.handle());
         assert_eq!(data.write_ulong(1), 0);
         // Empty route, two rectangles and the start/goal tile coordinates.
         for _ in 0..13 {
             assert_eq!(data.write_ulong(0), 0);
         }
         assert_eq!(data.write_ulong(0x1234), 0);
-        super::super::cpp_file_rewind(file.0);
+        super::super::cpp_file_rewind(file.handle());
         assert_ne!(load(manager, data), 0);
         let staged = env.storm_handles(manager);
         assert_eq!(staged.len(), 1);

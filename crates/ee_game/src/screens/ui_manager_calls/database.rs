@@ -5,6 +5,7 @@ use std::ffi::CStr;
 use std::mem::offset_of;
 
 use crate::screens::world_form::FormSpec;
+use ee_base::fs::FileHandle;
 use ee_base::{plat_core::utf8, plat_ui::layout::Layout};
 use ee_data::generated::specs_gen::records::UIDbDataForms as Row;
 
@@ -15,18 +16,18 @@ pub(crate) enum Table {
 }
 
 pub(crate) fn load(
-    mut find: impl FnMut(&CStr, &mut usize) -> i64,
-    mut install: impl FnMut(Table, usize) -> i32,
-    mut release: impl FnMut(usize),
+    mut find: impl FnMut(&CStr, &mut FileHandle) -> i64,
+    mut install: impl FnMut(Table, FileHandle) -> i32,
+    mut release: impl FnMut(FileHandle),
     mut verify: impl FnMut(u32, &[u8]),
 ) {
     for (table, name, line) in [(Table::Hud, c"DB\\dbuiforms.dat", 1089), (Table::Hotkeys, c"DB\\dbuihotkey.dat", 1127)]
     {
-        let mut file = 0;
+        let mut file = FileHandle::NULL;
         if find(name, &mut file) != 0 {
             verify(line, b"theResult == keseOK");
         }
-        if file == 0 {
+        if file.is_null() {
             verify(line + 1, b"theDbFile != NULL");
             continue;
         }
@@ -124,14 +125,14 @@ mod tests {
         load(
             |name, file| {
                 names.push(name.to_owned());
-                *file = names.len();
+                *file = FileHandle::from_raw(names.len());
                 0
             },
             |table, file| {
-                installed.push((table, file));
+                installed.push((table, file.raw()));
                 0
             },
-            |file| released.push(file),
+            |file| released.push(file.raw()),
             |_, _| panic!("unexpected verification"),
         );
         assert_eq!(
@@ -155,11 +156,11 @@ mod tests {
         let mut released = Vec::new();
         load(
             |_, file| {
-                *file = 96;
+                *file = FileHandle::from_raw(96);
                 0
             },
             |table, _| i32::from(table == Table::Hud),
-            |file| released.push(file),
+            |file| released.push(file.raw()),
             |line, _| lines.push(line),
         );
         assert_eq!(lines, [1092]);

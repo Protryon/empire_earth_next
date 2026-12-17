@@ -1076,9 +1076,9 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
 }
 
 /// A memory file's position.
-pub fn mem_position(file: usize) -> i32 {
+pub fn mem_position(file: ee_base::fs::FileHandle) -> i32 {
     let mut n: i32 = 0;
-    ee_base::fs::FileHandle::from_raw(file).position(&mut n);
+    file.position(&mut n);
     n
 }
 

@@ -12,8 +12,9 @@ pub(crate) use stubs::*;
 mod stubs {
 
     use super::super::P;
+    use ee_base::fs::FileHandle;
 
-    pub(crate) fn data_path_find_file(_: P, _: &mut P) -> i32 {
+    pub(crate) fn data_path_find_file(_: P, _: &mut FileHandle) -> i32 {
         0
     }
     pub(crate) fn st_player_is_local_name(_: P) -> bool {
@@ -99,6 +100,7 @@ mod imp {
     use core::ptr::addr_of;
 
     use ee_base::fs::spec::{EeFsString, TempSpec};
+    use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::{RawGx, RawHost};
 
@@ -141,7 +143,7 @@ mod imp {
     }
 
     enum AppCmd<'a> {
-        DataPathFindFile(P, &'a mut P),
+        DataPathFindFile(P, &'a mut FileHandle),
         StPlayerIsLocalName(P),
         MessageShowError(P, P),
         WindowResize(u32, u32),
@@ -179,10 +181,10 @@ mod imp {
                     let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut dir.0))
                         .unwrap_or(Err(ee_base::fs::status::NOT_FOUND));
                     let (spec, r) = match found {
-                        Ok(found) => (found.into_handle().raw(), ee_base::fs::status::OK),
-                        Err(status) => (0, status),
+                        Ok(found) => (found.into_handle(), ee_base::fs::status::OK),
+                        Err(status) => (FileHandle::NULL, status),
                     };
-                    *out = spec as P;
+                    *out = spec;
                     r as i64
                 }
                 AppCmd::StPlayerIsLocalName(pl) => {
@@ -403,7 +405,7 @@ mod imp {
         }
     }
 
-    pub(crate) fn data_path_find_file(name: P, out: &mut P) -> i32 {
+    pub(crate) fn data_path_find_file(name: P, out: &mut FileHandle) -> i32 {
         exec(AppCmd::DataPathFindFile(name, out)) as i32
     }
     pub(crate) fn st_player_is_local_name(pl: P) -> bool {
