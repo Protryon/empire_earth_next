@@ -377,7 +377,9 @@ impl ScreenShell {
     /// The screen at `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
+    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used. (The tests' fakes
+    /// only: the game holds its screens as shells.)
+    #[cfg(test)]
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
     }
