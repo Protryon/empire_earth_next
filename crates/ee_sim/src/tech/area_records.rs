@@ -12,22 +12,20 @@ use crate::tech::area_effect::{
 };
 use crate::units::rec;
 
-/// Bind the variant index to the data installed when the template was selected.
-/// Only building morale effects need a variant row, so other effects can be
-/// constructed before a variant table exists.
+/// Preserve the selected morale bonus across template callbacks. Other
+/// effects can still be constructed before the variant table is installed.
 #[cfg_attr(test, derive(Default))]
 pub struct AreaVariant {
-    data: std::sync::Arc<ee_data::tables::SimulationData>,
-    index: usize,
+    morale: Option<i32>,
 }
 
 impl AreaVariant {
-    pub fn capture(world: &crate::World, index: usize) -> Self {
-        Self { data: world.data.clone(), index }
+    pub fn capture(world: &crate::World) -> Self {
+        Self { morale: crate::world::view::game_variant(world).map(|variant| variant.mMoraleBonus) }
     }
 
     pub(crate) fn morale_bonus(&self) -> i32 {
-        self.data.game_variant(self.index).expect("active world game variant").mMoraleBonus
+        self.morale.expect("active world game variant")
     }
 }
 

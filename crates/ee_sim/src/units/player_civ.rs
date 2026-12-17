@@ -36,8 +36,10 @@ pub(super) fn grant_for_test(world: &mut crate::World, player: u64, power: i32) 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
 /// type, else 0.
 pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
-    let view = crate::world::WorldView::from_world(world).expect("active game world");
-    let v = world.data.game_variant(view.game_options().get().mVariant as usize).expect("active world game variant");
+    let Some(v) = crate::world::view::game_variant(world) else {
+        assert!(crate::world::WorldView::from_world(world).is_none(), "active world game variant");
+        return 0.0;
+    };
     crate::app::unit_sets::variant_factor(world.unit_classes(), unit_type, &v.mSets, &v.mFactors)
 }
 
