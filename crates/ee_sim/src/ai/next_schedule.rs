@@ -6,7 +6,7 @@
 use super::*;
 use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
 use crate::ai::manifest::Entry;
-use crate::cp::player_game::ScheduledPlayer;
+use crate::cp::player_game::{ScheduledPlayer, TurnPause};
 use crate::cp::player_ops::{finish_turn, TurnAction};
 use crate::units::world_save::SavedSchedule;
 use crate::world::{game_hooks::WorldStore, view::WorldPublication};
@@ -101,6 +101,7 @@ enum Work {
     Error(MicroError),
     Strategy(CpHandle, ScheduledPlayer),
     Player(TurnAction),
+    Activity(Box<trace::Activity>),
     Finish,
 }
 
@@ -301,7 +302,12 @@ pub enum Request {
 enum Phase<'a> {
     Micro(Micro),
     Prepare(Option<ScheduledPlayer>),
-    Active { turn: Box<crate::cp::player_game::Update<'a>>, scripts: ScriptInputs<'a>, bonus: Option<bool> },
+    Active {
+        turn: Box<crate::cp::player_game::Update<'a>>,
+        scripts: ScriptInputs<'a>,
+        bonus: Option<bool>,
+        activity_scope: Option<&'static str>,
+    },
     Report,
     Commit,
     Done,
@@ -364,7 +370,22 @@ impl<'a> Run<'a> {
         let time = self.tick.time;
         match &mut self.phase {
             Phase::Micro(micro) => micro.advance_in(world, time),
-            Phase::Active { turn, scripts, bonus } => {
+            Phase::Active { turn, scripts, bonus, activity_scope } => {
+                // Lua can replace the roster. Resolve the seat again before
+                // reading its kill queue, and only yield if a report is due.
+                if let Some(saved) = *activity_scope {
+                    let session = &self.tick.session;
+                    let activity = self
+                        .player
+                        .read_in(world, |world, (player, _)| trace::Activity::sample(world, player, session, time))
+                        .flatten();
+                    if let Some(activity) = activity {
+                        return Some(Work::Activity(Box::new(activity)));
+                    }
+                    *activity_scope = None;
+                    scope(session, saved);
+                    turn.finish_engine();
+                }
                 let s = &world.ai_schedule;
                 let (cursor, seats, interval) = (s.cursor, s.players.len(), s.interval);
                 if let Some(action) = turn.advance_in(world, time, bonus.take(), *scripts) {
@@ -416,10 +437,25 @@ impl<'a> Run<'a> {
                     }
                 }
                 Work::Player(action) => {
-                    let Phase::Active { turn, scripts, .. } = &mut self.phase else { unreachable!() };
-                    if let Some(path) = turn.dispatch(action, time, *scripts) {
-                        return Break(Some(Request::Civilization { player: self.player.0, path }));
+                    let Phase::Active { turn, scripts, activity_scope, .. } = &mut self.phase else { unreachable!() };
+                    match turn.dispatch(action, *scripts) {
+                        Some(TurnPause::Civilization(path)) => {
+                            return Break(Some(Request::Civilization { player: self.player.0, path }))
+                        }
+                        Some(TurnPause::Activity { saved }) => *activity_scope = Some(saved),
+                        None => {}
                     }
+                }
+                Work::Activity(report) => {
+                    let Phase::Active { turn, scripts, activity_scope, .. } = &mut self.phase else { unreachable!() };
+                    let previous = scope(session, "cp");
+                    report.write_losses(session, self.player);
+                    let population =
+                        crate::cp::player_world::total_population(scripts.owner, self.player.0, true, true);
+                    report.write(session, self.player, population);
+                    scope(session, previous);
+                    scope(session, activity_scope.take().expect("pending activity"));
+                    turn.finish_engine();
                 }
                 Work::Finish => {
                     let Phase::Active { turn, .. } = std::mem::replace(&mut self.phase, Phase::Done) else {
@@ -436,7 +472,7 @@ impl<'a> Run<'a> {
         }
         if let Phase::Prepare(seat) = &mut self.phase {
             let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
-            self.phase = Phase::Active { turn: Box::new(turn), scripts, bonus: None };
+            self.phase = Phase::Active { turn: Box::new(turn), scripts, bonus: None, activity_scope: None };
         }
         match &mut self.phase {
             Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),
