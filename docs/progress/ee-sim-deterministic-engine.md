@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 157
+## Current implementation through round 158
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -36,8 +36,9 @@ piece is the ability to complete the same work from saved state and inputs.
 * **Spells and area effects.** The shared driver now runs all six
   [area manager passes](../../crates/ee_sim/src/tech/area_manager.rs).
   Templates load from explicit records. The game resolves optional media
-  and records the result. Cover successful disaster unit creation and
-  compare restored orders with uninterrupted play without a media consumer.
+  and records the result. The hurricane test covers successful creation and reuse. Compare the
+  full placement and retirement sequence after restore with uninterrupted
+  play, including with no media consumer.
 * **Weather.** The shared driver samples the deadline with daylight and
   yaw. After the caller publishes those values, the driver advances due
   storms and wind before pathfinding. Callers carry the returned schedule
@@ -65,9 +66,14 @@ piece is the ability to complete the same work from saved state and inputs.
   carry clock inputs and order selection, logging and execution. Eight
   command kinds share a typed execution path. [Selection edits](../../crates/ee_sim/src/netmsg/membership.rs)
   include saved-group recall. The same replay sequence handles stale IDs
-  and group changes during callbacks. The game still drives other message
-  bodies, including diplomacy, direct cargo unload and improvements. Keep
-  checksum negotiation and packet storage in the network layer.
+  and group changes during callbacks. The simulation also resolves
+  [diplomatic stance](../../crates/ee_sim/src/netmsg/stance.rs),
+  [direct unload](../../crates/ee_sim/src/netmsg/unload.rs) and
+  [improvements](../../crates/ee_sim/src/netmsg/improvement.rs) when the
+  record executes. Unit commands now execute inside the simulation. AI and
+  network deletions share refund order. The host still supplies admission,
+  group dispatch, placement and some player edits. Keep checksum negotiation
+  and packet storage in the network layer.
 * **Restoration.** Move first-tick repairs and pending work behind a
   portable save interface. Compare an entire restored match with
   uninterrupted play at each tick. Include commands, selection IDs,
