@@ -26,27 +26,12 @@ use ee_won_net::wire::{PastEnd, Reader, Writer};
 pub(crate) const TAG: &[u8; 6] = b"WONPER";
 pub(crate) const GLOBAL_VERSION: i32 = 2;
 pub(crate) const USER_VERSION: i32 = 4;
-/// At most this many saved users and LAN names are kept.
-pub(crate) const MAX_USERS: usize = 50;
+/// At most this many saved LAN names are kept.
 pub(crate) const MAX_LAN_NAMES: usize = 50;
 
 /// `GetUserFileName`.
 pub(crate) fn user_file_name(id: i32) -> String {
     format!("_wonuser{id}.dat")
-}
-
-/// `FindUnusedUserId` over the ids in ascending order (a `std::set`): the first id after the run of consecutive
-/// ids from the smallest; 1 when there are none.
-pub(crate) fn find_unused_user_id(sorted_ids: &[i32]) -> i32 {
-    let Some(&first) = sorted_ids.first() else { return 1 };
-    let mut id = first;
-    for &have in sorted_ids {
-        if have != id {
-            break;
-        }
-        id = id.wrapping_add(1);
-    }
-    id
 }
 
 /// `WriteFileHeader`.
@@ -66,35 +51,6 @@ pub(crate) fn read_header(r: &mut Reader) -> i32 {
         r.read_long()
     };
     read().unwrap_or(0)
-}
-
-/// `PruneUsers` over the saved users in the map's order (`(id, last use time)`): nothing while there are at most
-/// 50; else every user without an id goes, then the least recently used (equal times in map order) until 50 are
-/// left. Each answer is a user's index and whether its file is deleted (the aged ones).
-pub(crate) fn prune_users(users: &[(i32, i64)]) -> Vec<(usize, bool)> {
-    if users.len() <= MAX_USERS {
-        return Vec::new();
-    }
-    let mut out: Vec<(usize, bool)> = Vec::new();
-    let mut aged: Vec<(i64, usize)> = Vec::new();
-    for (i, &(id, time)) in users.iter().enumerate() {
-        if id == 0 {
-            out.push((i, false));
-        } else {
-            aged.push((time, i));
-        }
-    }
-    // a multimap keyed by time: equal keys keep their insertion (map) order, which a stable sort keeps too
-    aged.sort_by_key(|&(time, _)| time);
-    let mut left = users.len() - out.len();
-    for (_, i) in aged {
-        if left <= MAX_USERS {
-            break;
-        }
-        out.push((i, true));
-        left -= 1;
-    }
-    out
 }
 
 /// `PruneLanNames` over the LAN names' times in the map's order: the indexes dropped (the least recently used,
@@ -463,10 +419,6 @@ mod tests {
     fn names_ids_and_header() {
         assert_eq!(user_file_name(0), "_wonuser0.dat");
         assert_eq!(user_file_name(-3), "_wonuser-3.dat");
-        assert_eq!(find_unused_user_id(&[]), 1);
-        assert_eq!(find_unused_user_id(&[1, 2, 3]), 4);
-        assert_eq!(find_unused_user_id(&[1, 2, 4]), 3);
-        assert_eq!(find_unused_user_id(&[5, 6]), 7);
         assert_eq!(header(4), b"WONPER\x04\0\0\0");
         let mut r = Reader::new(b"WONPEX\x04\0\0\0");
         assert_eq!(read_header(&mut r), 0);
@@ -476,18 +428,6 @@ mod tests {
 
     #[test]
     fn pruning_and_the_recent_name() {
-        let mut users: Vec<(i32, i64)> = (0..52).map(|i| (i + 1, 1000 - i64::from(i))).collect();
-        assert!(prune_users(&users[..50]).is_empty());
-        // the two oldest go with their files
-        assert_eq!(prune_users(&users), vec![(51, true), (50, true)]);
-        // users without an id go first (all of them), then age only as far as needed
-        users[3].0 = 0;
-        users[10].0 = 0;
-        users[11].0 = 0;
-        assert_eq!(prune_users(&users), vec![(3, false), (10, false), (11, false)]);
-        // equal times: map order
-        let same: Vec<(i32, i64)> = (0..51).map(|i| (i + 1, 5)).collect();
-        assert_eq!(prune_users(&same), vec![(0, true)]);
         let times: Vec<i64> = (0..53).map(|i| 100 - i).collect();
         assert_eq!(prune_lan_names(&times), vec![52, 51, 50]);
         assert!(prune_lan_names(&times[..50]).is_empty());

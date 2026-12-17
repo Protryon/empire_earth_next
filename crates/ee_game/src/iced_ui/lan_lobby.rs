@@ -813,15 +813,15 @@ impl LanLobbyScreen {
         skin::won_root_chrome_tabs(
             &self.assets.won,
             size,
-            [&t.title, &t.direct_connect, &t.game_tab, &t.options_tab, &t.help_tab],
-            [
+            &[&t.title, &t.direct_connect, &t.game_tab, &t.options_tab, &t.help_tab],
+            &[
                 Some("lan_tab_lan"),
                 Some("lan_tab_direct"),
                 Some("lan_tab_game"),
                 Some("lan_tab_options"),
                 Some("lan_tab_help"),
             ],
-            [
+            &[
                 Some(Message::SelectTab(LanTab::Lan)),
                 Some(Message::SelectTab(LanTab::DirectConnect)),
                 self.snapshot.in_staging.then_some(Message::SelectTab(LanTab::Game)),

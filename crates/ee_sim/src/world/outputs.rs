@@ -55,8 +55,11 @@ pub enum Output {
     FinishFire(EffectHandle),
     Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
-    Replant {
-        unit_id: u32,
+    ObserveCalamity(crate::tech::calamity_record::CastObservation),
+    /// A transport proposal only. Applying it locally would bypass server
+    /// validation and duplicate the order when its accepted frame arrives.
+    ProposeReplant {
+        unit_id: crate::ids::SavedUnitId,
     },
     SwapCamera(UnitSwap),
     SwapEffects(UnitSwap),
@@ -203,6 +206,10 @@ impl crate::World {
         }
     }
 
+    pub(crate) fn observe_calamity(&mut self, cast: crate::tech::calamity_record::CastObservation) {
+        self.outputs.push(Output::ObserveCalamity(cast));
+    }
+
     pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
         self.outputs.push(Output::StartCalamity(start));
     }
@@ -242,7 +249,7 @@ impl crate::World {
     }
 
     pub fn request_replant(&mut self, unit_id: u32) {
-        self.outputs.push(Output::Replant { unit_id });
+        self.outputs.push(Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(unit_id) });
     }
 
     pub(crate) fn refresh_group(&mut self) {
@@ -382,7 +389,11 @@ mod tests {
     fn outputs_are_ordered_and_isolated_and_do_not_cross_reset() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
-        let marker = GroupMarker { group: 3, target: 4, player_id: 1, command: 5, queue: 0 };
+        let marker = GroupMarker {
+            player_id: 1,
+            queue: 0,
+            placement: crate::units::ag::MarkerPlacement::AttackGround([3., 4., 0.]),
+        };
         first.request_replant(17);
         second.refresh_group();
         first.show_group_marker(marker);
@@ -392,10 +403,10 @@ mod tests {
         assert_eq!(
             first.take_outputs().unwrap(),
             [
-                Output::Replant { unit_id: 17 },
+                Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(17) },
                 Output::GroupMarker(marker),
                 Output::RefreshGroup,
-                Output::Replant { unit_id: 0x8000_0001 },
+                Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(0x8000_0001) },
                 Output::ImprovementRejected(vec![123]),
             ]
         );

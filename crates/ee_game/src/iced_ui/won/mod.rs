@@ -11,6 +11,10 @@ mod banner;
 pub(crate) mod browser;
 pub(super) mod chat;
 pub(crate) mod fonts;
+// the LAN lobby on the lobby protocol (`lan.protocol: lobby`): its backend, browser and launch hand-off
+pub(crate) mod lan_backend;
+pub mod lan_launch;
+pub(crate) mod lan_protocol;
 pub(super) mod layout;
 pub(crate) mod problem;
 pub(crate) mod protocol;
@@ -23,6 +27,8 @@ pub(super) mod skin;
 pub(super) mod internet_launch;
 #[cfg(not(test))]
 mod lan;
+#[cfg(not(test))]
+pub(super) mod lan_protocol_live;
 #[cfg(not(test))]
 mod live;
 #[cfg(not(test))]
@@ -173,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn open_create_account_tou_credits_emit_live_actions_and_survive_refresh() {
+    fn open_create_account_and_tou_emit_live_actions_and_survive_refresh() {
         use super::super::won_internet;
 
         let snap = |sv| won_internet::WonInternetSnapshot {
@@ -195,9 +201,5 @@ mod tests {
         // AccountLogic opens the terms dialog after a valid form is submitted.
         screen.refresh_snapshot(snap(won_internet::WonSubView::TermsOfUse));
         assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::TermsOfUse);
-
-        assert_eq!(screen.update(won_internet::Message::OpenCredits), vec![won_internet::Action::OpenCredits]);
-        screen.refresh_snapshot(snap(won_internet::WonSubView::Credits));
-        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::Credits);
     }
 }

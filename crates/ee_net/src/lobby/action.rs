@@ -2,11 +2,16 @@
 //! ([`LobbyNotice`]: refusals, removal from a game, the end of the session).
 
 use std::fmt;
+use std::sync::Arc;
 
 use ee_lobby_api::event::{RemovalReason, SessionEndReason};
 use ee_lobby_api::game::GameListQuery;
-use ee_lobby_api::{CreateAccount, CreateGame, CreateRoom, GameSettings, Id, JoinGame, ProblemCode, Report, SlotPatch};
+use ee_lobby_api::{
+    CreateAccount, CreateGame, CreateRoom, GameMode, GameSettings, Id, JoinGame, ProblemCode, Report, SlotPatch,
+};
 use ee_lobby_client::client::ClientError;
+
+use super::lan::{LanHost, LanJoinRequest};
 
 /// A password, never printed (`Debug` shows `***`).
 #[derive(Clone, PartialEq, Eq)]
@@ -38,6 +43,26 @@ impl From<&str> for Secret {
 impl From<String> for Secret {
     fn from(text: String) -> Self {
         Self(text)
+    }
+}
+
+/// A scenario's or saved game's bytes (`Debug` shows only the length).
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileData(pub Arc<[u8]>);
+
+impl FileData {
+    pub fn new(bytes: impl Into<Arc<[u8]>>) -> Self {
+        Self(bytes.into())
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for FileData {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "FileData({} bytes)", self.0.len())
     }
 }
 
@@ -111,6 +136,13 @@ pub enum LobbyAction {
     },
     /// The host changes the settings (see `LobbyClient::update_settings`).
     UpdateSettings(GameSettings),
+    /// The host plays a scenario or a saved game: the file is uploaded, then named in the settings with `mode`
+    /// (every other player fetches it by itself: [`LobbyState::file_needed`](super::LobbyState::file_needed)).
+    ShareFile {
+        mode: GameMode,
+        name: String,
+        data: FileData,
+    },
     /// Says a line in the staging room, to all or to the team.
     GameChat {
         text: String,
@@ -118,6 +150,10 @@ pub enum LobbyAction {
     },
     /// The host starts the game; the launch arrives as `LobbyState::launch`.
     Launch,
+    /// LAN mode: hosts a LAN game (starts the pocket lobby, signs in to it, announces it on discovery).
+    HostLan(LanHost),
+    /// LAN mode: joins a found or typed LAN game by LAN name.
+    JoinLan(LanJoinRequest),
 }
 
 /// Which action (or which of the service's own calls) a result belongs to.
@@ -151,8 +187,13 @@ pub enum ActionKind {
     SetReady,
     UpdateSlot,
     UpdateSettings,
+    ShareFile,
+    /// The fetch of the file the current game names (the service's own, see `LobbyState::file_needed`).
+    FetchFile,
     GameChat,
     Launch,
+    HostLan,
+    JoinLan,
 }
 
 impl LobbyAction {
@@ -183,8 +224,11 @@ impl LobbyAction {
             Self::SetReady(_) => ActionKind::SetReady,
             Self::UpdateSlot { .. } => ActionKind::UpdateSlot,
             Self::UpdateSettings(_) => ActionKind::UpdateSettings,
+            Self::ShareFile { .. } => ActionKind::ShareFile,
             Self::GameChat { .. } => ActionKind::GameChat,
             Self::Launch => ActionKind::Launch,
+            Self::HostLan(_) => ActionKind::HostLan,
+            Self::JoinLan(_) => ActionKind::JoinLan,
         }
     }
 }
@@ -202,7 +246,8 @@ pub enum LobbyProblem {
     Server(String),
     /// The action needs a session.
     NotSignedIn,
-    /// No lobby server is configured (LAN only).
+    /// No lobby server is configured (LAN only), or the action is not one of the service's mode (an account's in
+    /// LAN mode, a LAN game's outside it).
     NotConfigured,
     /// The `lobby` settings are refused (or the extra CA cannot be read).
     Config(String),

@@ -994,6 +994,30 @@ pub fn begin_session() {
     *slot = Some(instance);
 }
 
+/// Ends the use of a host [`select_next_host`] chose, once its session is over (the game's network objects
+/// deleted): the plug-in goes back to a `TokioHost`, and the chosen host is dropped (a relay closes). A host chosen
+/// but not yet used is dropped too. Nothing happens on LAN sessions.
+pub fn end_chosen_host() {
+    let pending = NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if !CHOSEN_HOST_ACTIVE.swap(false, Ordering::AcqRel) {
+        drop(pending);
+        return;
+    }
+    let Some(handle) = REGISTERED_HANDLE.get().cloned() else { return };
+    let instance = Arc::new(Tcp::new(Box::new(TokioHost::new(handle)) as Box<dyn Host>));
+    let old = {
+        let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
+        instance.activate();
+        slot.replace(instance)
+    };
+    if let Some(old) = old {
+        if old.is_valid() {
+            old.deactivate();
+        }
+    }
+    drop(pending);
+}
+
 /// The plug-in over the chosen host, else over a `TokioHost` on `handle`.
 fn new_tcp(handle: NetHandle) -> Arc<Plugin> {
     let chosen = NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()).take();

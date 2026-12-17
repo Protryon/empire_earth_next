@@ -32,6 +32,7 @@ fn server() -> Server {
             terms_of_use: Some("Be nice.".into()),
             terms_version: Some(3),
             password_reset_by_email: false,
+            lan: None,
         },
         email_reset: false,
     }
@@ -267,8 +268,12 @@ fn chat_whispers_friends_and_ignore() {
     let at = OffsetDateTime::UNIX_EPOCH;
     let ann = user("Ann");
     b.state.chat = vec![
-        Chat { line: ChatLine { from: ann.clone(), text: "hi".into(), at, scope: ChatScope::Room }, to: None },
-        Chat { line: ChatLine { from: ann.clone(), text: "psst".into(), at, scope: ChatScope::Whisper }, to: None },
+        Chat { line: ChatLine { from: ann.clone(), text: "hi".into(), at, scope: ChatScope::Room }, to: None, seq: 0 },
+        Chat {
+            line: ChatLine { from: ann.clone(), text: "psst".into(), at, scope: ChatScope::Whisper },
+            to: None,
+            seq: 1,
+        },
     ];
     let mut l = lobby(b);
     let snap = l.internet_snapshot(wi::Texts::default());
@@ -479,4 +484,116 @@ fn passwords_stay_out_of_debug() {
     for text in [format!("{a:?}"), format!("{j:?}")] {
         assert!(!text.contains("hunter22"), "{text}");
     }
+}
+
+/// `/clear` with the service's chat log at its cap (ee_net's `CHAT_LIMIT`): the log drops its oldest lines as new ones
+/// come, and the lines after a clear still show, in the room and in staging.
+#[test]
+fn clear_at_the_chat_cap_keeps_the_lines_after() {
+    use crate::iced_ui::won::service_backend::{map_state, Local};
+    use ee_net::lobby::{self as service, CHAT_LIMIT};
+
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let account = b.state.account.clone().unwrap();
+    let mut log = service::LobbyState::new(service::Connection::SignedIn { account });
+    let room = b.state.room.clone().unwrap();
+    log.room = Some(service::CurrentRoom { room: room.room.clone(), members: room.members });
+    log.staging = b.state.staging.clone();
+    let game = log.staging.as_ref().unwrap().game.id.clone();
+    let mut l = lobby(b);
+
+    let say = |log: &mut service::LobbyState, place: &service::ChatPlace, text: String| {
+        let line = ChatLine { from: user("Ann"), text, at: OffsetDateTime::UNIX_EPOCH, scope: ChatScope::Room };
+        log.push_chat(service::ChatEntry::Line { place: place.clone(), line });
+    };
+    let sync = |l: &mut ProtocolLobby<FakeBackend>, log: &service::LobbyState| {
+        let mapped = map_state(log, &Local::default());
+        let state = &mut l.backend_mut().state;
+        state.chat = mapped.chat;
+        state.staging_chat = mapped.staging_chat;
+    };
+    let room_texts = |l: &mut ProtocolLobby<FakeBackend>| -> Vec<String> {
+        l.internet_snapshot(wi::Texts::default()).chat.into_iter().map(|c| c.text).collect()
+    };
+    let staging_texts = |l: &mut ProtocolLobby<FakeBackend>| -> Vec<String> {
+        let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
+        snap.chat.into_iter().map(|c| c.text).collect()
+    };
+    let in_room = service::ChatPlace::Room(room.room.id.clone());
+    let in_game = service::ChatPlace::Game(game);
+
+    // staging lines, cleared; then the room fills the log to its cap, dropping them
+    for n in 0..10 {
+        say(&mut log, &in_game, format!("gl {n}"));
+    }
+    sync(&mut l, &log);
+    assert_eq!(staging_texts(&mut l).len(), 10);
+    l.staging_action(ws::Action::ClearChat { team: false });
+    assert!(staging_texts(&mut l).is_empty());
+    for n in 0..CHAT_LIMIT {
+        say(&mut log, &in_room, format!("room {n}"));
+    }
+    sync(&mut l, &log);
+    assert_eq!(log.chat.len(), CHAT_LIMIT);
+    assert_eq!(room_texts(&mut l).len(), CHAT_LIMIT);
+
+    // the room's /clear at the cap; the next lines still show
+    l.internet_action(wi::Action::ClearChat);
+    assert!(room_texts(&mut l).is_empty());
+    for n in 0..3 {
+        say(&mut log, &in_room, format!("after {n}"));
+    }
+    sync(&mut l, &log);
+    assert_eq!(log.chat.len(), CHAT_LIMIT, "still at the cap");
+    assert_eq!(room_texts(&mut l), ["after 0", "after 1", "after 2"]);
+    // and again
+    l.internet_action(wi::Action::ClearChat);
+    say(&mut log, &in_room, "later".to_owned());
+    sync(&mut l, &log);
+    assert_eq!(room_texts(&mut l), ["later"]);
+
+    // staging chat after its cleared lines left the log shows too
+    say(&mut log, &in_game, "gg".to_owned());
+    sync(&mut l, &log);
+    assert_eq!(staging_texts(&mut l), ["gg"]);
+
+    // a clear with nothing new keeps the mark; the next session's lines show
+    l.internet_action(wi::Action::ClearChat);
+    l.internet_action(wi::Action::ClearChat);
+    log.chat_dropped += log.chat.len() as u64;
+    log.chat.clear();
+    sync(&mut l, &log);
+    l.internet_action(wi::Action::ClearChat);
+    say(&mut log, &in_room, "new session".to_owned());
+    sync(&mut l, &log);
+    assert_eq!(room_texts(&mut l), ["new session"]);
+}
+
+#[test]
+fn a_settings_change_keeps_the_rooms_file_unless_the_game_type_changes() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let settings = &mut b.state.staging.as_mut().unwrap().settings;
+    settings.mode = Some(ee_lobby_api::GameMode::Scenario);
+    settings.file = Some("a".repeat(64).parse().unwrap());
+    settings.file_name = Some("Island.scn".into());
+    let held = settings.clone();
+    let mut l = lobby(b);
+    l.staging_action(ws::Action::SetMapSize(2));
+    l.staging_action(ws::Action::SetGameMode(ws::GameMode::Scenario));
+    l.staging_action(ws::Action::SetGameMode(ws::GameMode::RandomMap));
+    let patches: Vec<_> = l
+        .backend()
+        .sent
+        .iter()
+        .filter_map(|a| match a {
+            LobbyAction::SetSettings(patch) => Some(patch.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(patches.len(), 3);
+    assert_eq!((&patches[0].file, &patches[0].file_name), (&held.file, &held.file_name), "an option keeps it");
+    assert_eq!(patches[1].file, held.file, "the same game type keeps it");
+    assert_eq!((&patches[2].file, &patches[2].file_name), (&None, &None), "another game type clears it");
 }

@@ -101,6 +101,13 @@ fn game_limits_match() {
 }
 
 #[test]
+fn lan_limits_match() {
+    let doc = document();
+    assert_eq!(lengths(property(&doc, "LanJoin", "name")), length_range(1, limits::LAN_NAME_MAX));
+    assert_eq!(number(property(&doc, "LanJoin", "password"), "maxLength"), limits::ROOM_PASSWORD_MAX as u64);
+}
+
+#[test]
 fn relay_description_matches_the_codec() {
     let doc = document();
     let relay = &doc["paths"]["/v1/games/{gameId}/relay"]["get"]["description"];

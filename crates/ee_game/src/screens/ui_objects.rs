@@ -275,11 +275,12 @@ pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> 
 /// The HUD and chat log consume the same immutable copy. Any abandoned
 /// messages drop with the queue when this UI shuts down.
 #[cfg(not(test))]
-pub(crate) fn post_dialog(dialog: EESMDialogMessage) {
-    let Some(ui) = ui() else { return };
-    let Some(thread) = &ui.mThread else { return };
+pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialogMessage) -> Option<usize> {
+    let ui = ui().filter(|ui| std::ptr::eq(ui.owner, owner))?;
+    let thread = ui.mThread.as_ref()?;
     let key = ui.queue_dialog(dialog);
     thread.post(0x422, key, 0, true);
+    Some(key)
 }
 
 pub(crate) fn ui_post_event(event: usize) -> i32 {

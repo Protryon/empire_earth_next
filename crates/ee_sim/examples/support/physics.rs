@@ -10,15 +10,15 @@ use ee_sim::app::{
 use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
 use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
-use ee_sim::tech::pricing::PreparedCost;
+use ee_sim::tech::{contagion, contagion_store};
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
+use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
-use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
 use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
@@ -38,6 +38,7 @@ pub(super) struct Driver {
     pub(super) store: WorldStore,
     delivered: Mutex<Vec<Output>>,
     processed: u32,
+    reservations: u32,
     player: u64,
     passengers: [u64; 2],
     ambient: [u64; 2],
@@ -61,7 +62,7 @@ impl OutputSink for Driver {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Event {
     Ignite(usize, EffectHandle),
     Finish(EffectHandle),
@@ -85,6 +86,8 @@ pub(super) struct Frame {
     pub(super) shift_due: bool,
     pub(super) seed: u32,
     pub(super) stock: i32,
+    pub(super) reservations: u32,
+    pub(super) purchase: Option<bool>,
     pub(super) passengers: [(i32, bool, u32); 2],
     pub(super) events: Vec<Event>,
     pub(super) order: Vec<u32>,
@@ -109,6 +112,7 @@ impl Driver {
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 1;
+        pl.saved.mResourceCaps[2] = 24;
         pl.fields.mHealsUnits = true;
         pl.saved.mHealTimer = 10_000.;
         pl.lists = Some(Box::default());
@@ -124,6 +128,10 @@ impl Driver {
         world.tech_mut().index_database_node(epoch, 0, technology);
         world.tech_mut().node_data_mut(technology).unwrap().fields.mCosts[2] = 12;
 
+        // An unrestricted fire set. The spread candidate still needs a
+        // matching owner and a passing chance and range check.
+        use ee_sim::app::unit_sets::{DbUnitSet, ReplaceSets};
+        ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
         let class_id = ClassId::new(3);
         let mut class = UnitClass::new();
         class.fields.mIsDeletable = true;
@@ -205,6 +213,7 @@ impl Driver {
             ambient,
             delivered: Mutex::default(),
             processed: 0,
+            reservations: 0,
             player,
             passengers,
             technology,
@@ -230,9 +239,39 @@ impl Driver {
                 }
             });
         }
-        let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
         let shared = self.store.shared();
         let n = shared.clock.saved().mNumTicksDone + 1;
+        // One citizen reservation request every other tick. Cancel the
+        // batch every eight ticks. The player's ledger decides which
+        // requests succeed and how much to debit and refund.
+        let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
+            self.processed = self.processed.wrapping_add(1);
+            let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
+            let refs = player::refs_of(owner, self.player).unwrap();
+            let node = self.technology.to_raw();
+            let mut pending = self.reservations;
+            let result = player::with_ref(&refs, |account| {
+                if n.is_multiple_of(2) {
+                    let accepted = account.can_afford(node, 3, 1);
+                    if accepted {
+                        account.pay(node, 3, 1.);
+                        pending += 1;
+                    }
+                    Some(accepted)
+                } else {
+                    for _ in 0..pending {
+                        account.refund_technology(owner, node, 3, 1.);
+                    }
+                    pending = 0;
+                    None
+                }
+            });
+            self.reservations = pending;
+            result
+        } else {
+            None
+        };
+        let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
         // Restart the first unit at the back of the active list. This
         // differs from creation order across the mid-fire checkpoint.
         if n == 6 || n == 9 {
@@ -257,31 +296,54 @@ impl Driver {
         let area_due = area.area_due;
         let players = area.after_area();
         let shift_due = players.shift_due;
-        let (completion, capture) = players.update_units(None);
+        let (units, capture) = players.update_units(None);
         capture.unwrap();
-        let income = shared.random.generate_int(10, 20);
-        owner.update(|world| {
-            player_kind::add_resource_in(world, self.player, 2, income);
-            if area_due {
-                let price = PreparedCost::in_world(world, self.technology, 3).resource(2, 1.0);
-                assert_eq!(price, 12);
-                player_kind::take_resource_in(world, self.player, 2, price);
-            }
-        });
-
+        let calamities = units.after_effects();
+        // A scripted ignition targets the first passenger. The second
+        // passenger is exposed to the same spread test as a live helper.
         let fire = ContagionFunctor {
-            fields: EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_FIRE, mUpdates: 1, ..Default::default() },
+            fields: EeContagionFunctorFields {
+                mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                mUpdates: 1,
+                mUnitSet: 1,
+                mChance: 0.75,
+                mRadius: 2.,
+                ..Default::default()
+            },
             effects: [shared.graphic_effects.get(0), 0, 0],
         };
         if n.is_multiple_of(8) {
-            for unit in self.passengers {
-                fire.infect(owner, unit, Cast::default());
+            let [source, near] = self.passengers;
+            fire.infect(owner, source, Cast::default());
+            let params = fire.fields.params(false);
+            let spread = owner.inspect(|world| {
+                let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                contagion::infects(
+                    fire.can_infect_in(world, near),
+                    player(source) == player(near),
+                    params.chance,
+                    params.radius * params.radius,
+                    || shared.random.generate(),
+                    || contagion_store::held_distance_in(world, source, near),
+                )
+            });
+            if spread.takes {
+                fire.infect(owner, near, Cast::default());
             }
-        } else if n % 8 == 1 {
-            for unit in self.passengers.into_iter().rev() {
-                fire.cure(owner, unit);
+        } else if n % 8 == 1 && n > 1 {
+            let burning = owner.inspect(|world| {
+                self.passengers
+                    .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
+            });
+            for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
+                if active {
+                    fire.cure(owner, unit);
+                }
             }
         }
+        let log = calamities.after_calamities();
+        let (completion, ai) = log.after_log(false, &(self.processed as i32));
+        assert!(ai.is_none(), "fixture has no computer seats");
         completion.finish(start + 9);
         self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
         self.yaw = weather.yaw;
@@ -327,6 +389,8 @@ impl Driver {
             shift_due,
             seed: shared.random.seed(),
             stock: world.player_by_handle(self.player).unwrap().saved.mResourceCaps[2],
+            reservations: self.reservations,
+            purchase,
             passengers: self.passengers.map(|handle| {
                 let u = world.units().get_by_handle(handle).unwrap();
                 (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
@@ -336,6 +400,33 @@ impl Driver {
             holders: self.ambient.map(|handle| world.unit_holders(world.unit_id_of_handle(handle).unwrap()).unwrap()),
             timers: self.ambient.map(|handle| world.units().get_by_handle(handle).unwrap().complex.mRottingAwayTime),
         })
+    }
+
+    /// A device-free consumer of the ordered fire notifications. Each passenger
+    /// has a stable presentation key. A reservation from simulation must be
+    /// reused even if the matching finish has already been emitted.
+    pub(super) fn present(&mut self, now_ms: u32, events: impl IntoIterator<Item = Event>) -> usize {
+        self.store.shared().clock.set_presentation_ms(now_ms);
+        let reserved = self.effects.last_handle();
+        for event in events {
+            match event {
+                Event::Ignite(slot, handle) => {
+                    let key = slot + 1;
+                    assert_eq!(self.effects.find(handle.0), 0);
+                    self.effects.add(key, false, handle.0);
+                    assert_eq!(self.effects.find(handle.0), key);
+                }
+                Event::Finish(handle) => {
+                    let key = self.effects.find(handle.0);
+                    assert_ne!(key, 0, "finish must follow ignition");
+                    self.effects.unlink(key);
+                    assert!(self.effects.erase(handle.0));
+                }
+            }
+        }
+        assert_eq!(self.effects.last_handle(), reserved, "presentation allocated an authoritative ID");
+        assert_eq!(self.effects.list_len(), self.effects.count());
+        self.effects.count()
     }
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
@@ -357,6 +448,7 @@ impl Driver {
         archive.write_ulong(frame.next_environment);
         archive.write_float(frame.heal_ms);
         archive.write_long(frame.stock);
+        archive.write_ulong(frame.reservations);
         archive.write_ulong(frame.last_effect);
         for (hp, deletable, handle) in frame.passengers {
             archive.write_long(hp);
@@ -403,6 +495,7 @@ impl Driver {
             let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
             archive.read_float(&mut saved.mHealTimer);
             archive.read_long(&mut saved.mResourceCaps[2]);
+            archive.read_ulong(&mut driver.reservations);
             archive.read_ulong(&mut last);
             for passenger in driver.passengers {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();

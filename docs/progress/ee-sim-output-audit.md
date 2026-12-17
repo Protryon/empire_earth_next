@@ -4,6 +4,47 @@ Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-determin
 
 Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
 
+## Changes in rounds 129 and 130
+
+The tables below describe the original audit revision. The following changes
+affect what a standalone runner must still supply.
+
+* `9e586d49dd` adds `ObserveCalamity` for capture. Special attack and
+  special location orders register before observation. Other classes still
+  require the synchronous `StartCalamity` transition. Check cast rejection,
+  event order and destruction with recording enabled and disabled.
+* `ab512e45f9` makes `GroupMarker` carry the decided placement and queue
+  index. Stale attachments use a generation check. Compare goal state with
+  delayed delivery and no consumer.
+* The 3,000 ms scenario deadline in `5de1e0e348` changed seed 2 from
+  3,330 SMUP records to 3,326. Rounds 191–197 kept the ending flag set.
+  EE-SIM skips render frames, so the old zoom test passed on the first
+  request. The compatibility fix consumes that flag after capture on the
+  issuing update for every host. The trigger delay and letterbox animation
+  retain the original 3,000 ms duration. The corrected
+  build matched all 21 scenario golden digests on seed 2, including SMUP
+  `3330 1237004413d2b0c8`. The other 81 digests matched round 128.
+* `bb2df0c7a0` preserves storm geometry through graphics filtering.
+  Verify both an absent visual and an invalid original archive. Only the
+  latter should fail restoration.
+* `fbf43f5f1a` keys AI response delivery by tick and request. Playback still
+  needs the same recorded input stream.
+* `dcbd57e039` replaces a bare dialog completion with a logical
+  `DialogId`. The presenter keeps its own UI queue key. The manager accepts
+  the matching completion once, before checking pause. A replay still needs
+  the accepted input tick. A HUD timeout must not become an unrecorded
+  gameplay decision.
+* `b730f30e84` separates `ProposeReplant` from `AcceptedReplant`.
+  A proposal can leave over the live transport. Only an accepted entry
+  applies the order, at its original position after fast selection. The
+  high bits of a saved ID matter. Two accepted entries for the same farm
+  remain two commands. The first read resolves the target and captures
+  selection length. The second read site resumes iteration after callbacks
+  that may change the remaining members.
+
+For the remaining startup callbacks, see the
+[calamity migration plan](ee-sim-calamity-boundary.md).
+
 ## Delivery and reentry
 
 [WorldAccess::ready_outputs](../../crates/ee_sim/src/world/game_hooks.rs#L429) and [WorldCell::defer_outputs](../../crates/ee_game/src/sim_world.rs#L570) determine delivery. An update commits and releases its world borrow before dispatch. A handler may borrow the same world again and publish further outputs. A nested batch can therefore run before the next item in the original batch. Preserve that ordering when moving work across the boundary.

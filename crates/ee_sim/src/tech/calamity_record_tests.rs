@@ -345,8 +345,8 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(!CastOrder { class: 1, ..order }.issue(&mut world));
         assert!(order.issue(&mut world));
         let mut events = world.take_outputs().unwrap().into_iter();
-        let Some(Output::StartCalamity(denied)) = events.next() else { panic!("missing rejected order") };
-        assert!(denied.request(&db).is_none());
+        let Some(Output::ObserveCalamity(denied)) = events.next() else { panic!("missing rejected order") };
+        assert!(denied.active(&db).is_none());
         denied.finish(&db);
         let Some(Output::StartCalamity(start)) = events.next() else { panic!("missing start") };
         assert!(events.next().is_none());
@@ -358,10 +358,11 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
-        let mut fields = cast.fields;
-        fields.mPlayerNumber = cast.player_number();
+        let mut fields = cast.head.fields;
+        let published = PublishedCast { start: cast.start, class: cast.class, handle: 51, helper_target: None };
+        published.initialize(&mut fields, None);
         recording.commit(started, b"start");
-        assert_eq!(cast.register(&db, 51, &fields, false), None);
+        assert_eq!(published.register(&db, &fields, false), None);
         assert_eq!(db.active_count(), 0);
         start.finish(&db);
     });
@@ -416,18 +417,19 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     unit.unit.mHitPoints = 12;
     unit.unit.mComplexUnit = Some(target);
     let cast = media.bind_target(&mut w);
-    assert_eq!((cast.tile.mX, cast.tile.mY), (5, 6));
-    assert_eq!((cast.at.x, cast.at.y), (5., 6.));
+    assert_eq!((cast.head.tail.mTilePlaceHolder1.mX, cast.head.tail.mTilePlaceHolder1.mY), (5, 6));
+    assert_eq!((cast.head.links.mTargetLocation.x, cast.head.links.mTargetLocation.y), (5., 6.));
     assert_eq!(w.units().holders(target), Some(2));
     assert!(!cast.create_helper);
-    let mut fields = cast.fields;
+    let mut fields = cast.head.fields;
     assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
-    fields.mPlayerNumber = cast.player_number();
+    let published = PublishedCast { start: cast.start, class: cast.class, handle: 72, helper_target: None };
+    published.initialize(&mut fields, None);
     assert_eq!(fields.mPlayerNumber, 4);
     db.add_active(71, 8);
-    assert_eq!(cast.register(&db, 72, &fields, true), Some(1));
+    assert_eq!(published.register(&db, &fields, true), Some(1));
     assert_eq!(db.last_active(kind::TIME_WARP), Some(72));
     start.finish(&db);
 }
@@ -485,4 +487,32 @@ fn update_capture_uses_the_live_slot_and_post_update_time() {
     let words = [9, 3, 4750f32.to_bits(), 250f32.to_bits(), 5000f32.to_bits(), 9000f32.to_bits(), 0];
     let payload = words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
     assert_eq!(bytes, record_bytes(u32::from_le_bytes(*b"CALU"), &payload));
+}
+
+#[test]
+fn destruction_preserves_links_during_release_and_skips_unloaded_saved_media() {
+    let mut head = CalamityHead::empty();
+    head.fields.mOriginatingUnitID = 37;
+    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
+    let mut release = Destruction::default();
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
+    assert!(head.links.mClass.is_null());
+    assert_eq!(release.advance(&head.fields, &mut head.links), None);
+    head.links.mClass = std::ptr::with_exposed_provenance_mut(77);
+    head.links.mTargetUnit = std::ptr::with_exposed_provenance_mut(31);
+    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(41);
+    let mut release = Destruction::default();
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::StopSounds));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Media { class: 77, caster: 41 }));
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(31)));
+    assert_eq!(head.links.mTargetUnit.addr(), 31);
+    assert!(head.links.mClass.is_null());
+    // A final release can replace the caster before its own release.
+    head.links.mCasterUnit = std::ptr::with_exposed_provenance_mut(42);
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::Unit(42)));
+    assert!(head.links.mTargetUnit.is_null());
+    assert_eq!(release.advance(&head.fields, &mut head.links), Some(Release::ReleaseSounds));
+    assert!(head.links.mCasterUnit.is_null());
+    assert_eq!(release.advance(&head.fields, &mut head.links), None);
 }

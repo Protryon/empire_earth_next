@@ -56,6 +56,44 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
     without one they show no server). WON's Internet stack is no longer reached from the menu. Left: lane J's
     service behind the seam,
     the launch over the relay (`take_launches`), password reset by email, a harness run with a server.
+- **Gaps closed (2026-12-17, branch `lobby-p`):**
+  - `lobby.ca_file` reaches the relay: `RelayOptions::for_settings` trusts the file's certificates besides the webpki
+    roots (as the REST client does), and `relay_host::install` uses the game's settings when given no TLS config.
+  - `/clear` at the chat log's 500-line cap: the screens' chat lines carry their number in the service's log
+    (`LobbyState::chat_dropped`), so a clear stays a clear of the lines before it while the log drops its oldest.
+  - The OpenAPI document lists every status each handler answers (checked handler by handler); the statuses any
+    request can get (429 at the per-address ceiling, 413 over the body limit, 401 without a token) are in its
+    description.
+  - `lan_game.py --internet-smoke` (WON's simulated Internet lobby) is removed; `internet_game.py` is the Internet
+    lobby's harness.
+- **P4/P5 gaps closed (2026-12-17, branch `lobby-q`).**
+  - **Back to the lobby after a game.** `internet_launch::returned` (on `EELobbyReturnFromGame`): the game's network
+    objects deleted, `tokio_host::end_chosen_host` (the relay plug-in gives way to a `TokioHost`, the relay closes),
+    and the player leaves the launched game on the service (the host's leaving ends it for everyone). Found on the
+    way: the host's server forgets every client's seat when the host's own connection request arrives, and over the
+    relay a client could connect before it, so the joiner was dropped at the start (an observer who could not
+    leave); `relay_host::install` now holds the host's client frames until `relay_host::admit_peers` (after the
+    host's request). And a client leaving crashed (`free(): invalid pointer`): `set_player_name` wrote a player's
+    `WideText` name as a `UWideString` handle (fixed: written as the `WideText` it is). And the host's staging room
+    stayed open after its leave: the staging the server sent when the joiner left was queued while the game ran
+    and applied after the leave; `LobbyState` now drops a staging for the game it last left until the player hosts
+    or joins it again.
+  - **Carried into the game:** observers (an observer slot's player is game player type 2 from player 8, seated and
+    awaited by name as a human). **Not carried** (the game has nowhere to put them, `won_glue/internet.rs` header):
+    a computer slot's own difficulty (one `Difficulty` option) and civilizations (no civilization in a game player
+    record; the game's own start-up choice stands, as on the LAN).
+  - **Files:** `LobbyAction::ShareFile` (the host uploads a scenario or saved game and names it in the settings),
+    the service fetches the file its game names by itself (`LobbyState::file_needed`, hash-checked; the server counts
+    it as `hasFiles`), the launch writes it to `Data\Scenarios\` or `Data\Saved Games\` and starts with load type 1/2,
+    the file's name as the map type and each player's loaded type (as the LAN's `fill_game_options`). A settings
+    patch from the staging screen keeps the room's file (the patch always carries `file`/`fileName`; null cleared
+    it). **Left:** the staging screen has no file picker on the Internet page yet (the LAN's goes through its own
+    file dialog), so nothing sends `ShareFile` from the UI; a multiplayer saved game's seats (the LAN's
+    `EELobbyLoadSavedGame` reserved slots) are not mapped; joining as an observer is not offered by the screens.
+  - The gate (`internet_game.py --with-game`) now also leaves the game on both ends (`game-return`: back in the
+    lobby, signed in, in the room, out of staging, nobody in the room shown in a game) and plays a second game
+    (`game-again`); it fails when a player starts as an observer. Passed on Linux (xvfb, 60 s of play) on
+    2026-12-17.
 
 ## Goal
 

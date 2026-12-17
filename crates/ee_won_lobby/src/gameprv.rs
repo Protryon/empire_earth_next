@@ -66,7 +66,6 @@ struct GamePrv {
     browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
     login_help: std::sync::Arc<str>,
-    profile: crate::lanview::AccountProfile,
     login_community: Vec<u16>,
     sys_tou_path: Vec<u8>,
     game_tou_path: Vec<u8>,
@@ -620,7 +619,6 @@ pub(crate) fn dispatch_timer() {
 
 /// Create and initialize the lobby session.
 pub(crate) fn add_loader() -> bool {
-    crate::lanview::reset_credits();
     let old_prv = {
         let mut g = lock();
         g.init_error = None;
@@ -649,7 +647,6 @@ pub(crate) fn add_loader() -> bool {
         browser: Default::default(),
         login_page: LoginPage::default(),
         login_help: Default::default(),
-        profile: Default::default(),
         login_community: Vec::new(),
         sys_tou_path: Vec::new(),
         game_tou_path: Vec::new(),
@@ -846,7 +843,6 @@ pub(crate) fn ee_won_lobby_show_login_screen() {
     if let Some(p) = lock().prv.as_mut() {
         p.screen = Screen::Login;
         p.login_page = LoginPage::Announcements;
-        p.profile = Default::default();
     }
 }
 

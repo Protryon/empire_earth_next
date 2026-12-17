@@ -492,6 +492,48 @@ pub fn storm_draws(l: &EeGfxStormLists, out: &mut [EeGfxStormDraw]) {
     }
 }
 
+/// A weather effect can be omitted by graphics detail or retire before
+/// its storm. The legacy save still needs its geometry at the same handle.
+pub struct ArchivedStorm {
+    pub handle: u32,
+    pub graphic_id: i32,
+    pub rain: bool,
+    pub tiles: Vec<[i32; 2]>,
+    pub center: [i32; 2],
+    pub intensity: f32,
+    pub radius: f32,
+}
+
+impl ArchivedStorm {
+    pub(super) fn save<F: EffectFile>(self, file: &mut F) -> i32 {
+        use crate::gfx::effect_state::{save_3d, save_base};
+        let kind = if self.rain { EE_GFX_EFFECT_KIND_RAIN } else { EE_GFX_EFFECT_KIND_SNOW };
+        let mut record = EeGfxEffectRecord::new(kind);
+        record.handle = self.handle;
+        let [x, y] = self.center;
+        record.tile_x = x;
+        record.tile_y = y;
+        record.transformation.m[0][3] = x as f32;
+        record.transformation.m[1][3] = y as f32;
+        record.bounding_radius = self.radius;
+        record.storm.center_x = x;
+        record.storm.center_y = y;
+        record.storm.intensity = self.intensity;
+        record.storm.sustained = true;
+        let mut result = file.write_u32(kind as u32);
+        if result == OK {
+            result = save_base(&record, file, self.graphic_id, u32::MAX);
+        }
+        if result == OK {
+            result = save_3d(&record, file);
+        }
+        if result == OK {
+            result = save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file);
+        }
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

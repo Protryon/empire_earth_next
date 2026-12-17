@@ -798,7 +798,7 @@ pub(super) fn round_in(
     round.u32(
         1 | (b(cinematic) << 1)
             | (b(f.mIsMovingCamera) << 2)
-            | (b(f.mIsShowingDialog) << 3)
+            | (b(f.mShowingDialog.is_some()) << 3)
             | (b(f.mIsEndingCinematic) << 4),
     );
     triggers_state(&mut round, &lists, false);

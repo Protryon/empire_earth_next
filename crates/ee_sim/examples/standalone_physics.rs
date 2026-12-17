@@ -1,7 +1,8 @@
 //! Run with `cargo run -p ee_sim --example standalone_physics`.
 //!
 //! A small in-memory scenario exercises live unit updates, technology costs,
-//! timers, wind, and ordered effects. Income and fire are scripted inputs.
+//! timers, wind, and ordered effects. Reservations, cancellations and initial
+//! ignition are scripted. The player ledger and spread tests decide outcomes.
 //! The fixture saves the production clock plus its own scenario state. This
 //! covers the shared phases only. Full matches require more gameplay systems.
 #[path = "support/physics.rs"]
@@ -48,6 +49,8 @@ impl Trace {
         }
         self.word(frame.next_environment);
         self.word(frame.stock as u32);
+        self.word(frame.reservations);
+        self.word(frame.purchase.map_or(2, u32::from));
         self.word(frame.order.len() as u32);
         for &id in &frame.order {
             self.word(id);
@@ -132,19 +135,22 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     let mut reference = Driver::with_ticks(123, ticks);
     let mut replay = Driver::with_ticks(123, ticks);
+    let mut delayed = Driver::with_ticks(123, ticks);
+    let mut inbox = Vec::new();
     let mut unrelated = Driver::with_ticks(456, ticks);
     let (mut uninterrupted, mut restored) = (Trace(OFFSET), Trace(OFFSET));
     let mut events = 0;
     let mut checksum = 0;
     let mut processed = 0;
     let mut draws = ee_base::random::URandom::new(123);
-    let mut stock = 0;
+    let mut stock = 24;
+    let mut burning = 0;
     let mut remaining = physics::DECAY_MS[1].max(i32::try_from(ticks * 1000).unwrap());
     for tick in 1..=ticks {
         let commands = inputs(tick);
-        processed += commands.len() as u32;
-        // Alternate scheduling. Only the reference delivers outputs to a
-        // connected sink. Neither standalone world has a presentation service.
+        processed += commands.len() as u32 + u32::from(tick.is_multiple_of(2) || (tick > 1 && tick % 8 == 1));
+        // Alternate scheduling. The reference presents each batch at the
+        // end of its tick. The restored world never presents any outputs.
         let (expected, other, actual) = if tick.is_multiple_of(2) {
             let expected = reference.step_with_commands(true, commands);
             let other = unrelated.step(false);
@@ -157,11 +163,22 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         assert_ne!(other.seed, expected.seed, "tick {tick}, unrelated RNG stream");
         assert_eq!(expected.clock.mNumTicksDone, tick);
         compare(tick, &expected, &actual);
+        let sampled = delayed.step_with_commands(true, commands);
+        compare(tick, &expected, &sampled);
+        let live = expected.passengers.iter().filter(|(_, _, handle)| *handle != 0).count();
+        assert_eq!(reference.present(tick * 1000, expected.events.iter().copied()), live);
+        inbox.extend(sampled.events);
+        if tick.is_multiple_of(13) || tick == ticks {
+            // The delay spans multiple ignition and finish batches. Present
+            // them in emission order using a different presentation clock.
+            assert_eq!(delayed.present(tick * 17, inbox.drain(..)), live);
+        }
         checksum = actual.checksum;
         assert_eq!(actual.processed, processed, "tick {tick}, input count");
         assert_eq!(
             (other.collision.unit(), other.collision.flags(), other.processed),
-            (16, 15, 0),
+            // All sessions receive purchases and refunds. Only this one skips collision commands.
+            (16, 15, tick / 2 + (tick - 1) / 8),
             "tick {tick}, unrelated settings"
         );
         let expected_period = if actual.collision.unit() == 1 && actual.order.len() == 2 { 2 } else { 1 };
@@ -173,7 +190,24 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         // can otherwise make both sessions agree on the same wrong result.
         draws.next_in_series(); // tick
         draws.next_in_series(); // wind
-        stock += draws.generate_int(10, 20) - if tick.is_multiple_of(2) { 12 } else { 0 };
+        let expected_events = match tick % 8 {
+            0 => {
+                burning = 1 + usize::from(draws.generate() <= 0.75);
+                burning
+            }
+            1 => {
+                stock = 24;
+                std::mem::take(&mut burning)
+            }
+            _ => 0,
+        };
+        assert_eq!(actual.events.len(), expected_events, "tick {tick}, fire spread and cure");
+        let purchase = tick.is_multiple_of(2).then_some(stock >= 12);
+        if purchase == Some(true) {
+            stock -= 12;
+        }
+        assert_eq!(actual.purchase, purchase, "tick {tick}, reservation approval");
+        assert_eq!(actual.reservations, ((24 - stock) / 12) as u32, "tick {tick}, outstanding reservations");
         assert_eq!(actual.seed, draws.seed, "tick {tick}, RNG draw budget");
         assert_eq!(actual.stock, stock, "tick {tick}, resource balance");
         remaining -= 1000;
@@ -193,14 +227,14 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
             });
         }
     }
-    assert_eq!(events, 2 * ((ticks / 8 + (ticks - 1) / 8) as usize));
+
     (restored.0, events, checksum)
 }
 
 fn main() {
     let checkpoints = [24, 1027, 3072];
     let (trace, events, checksum) = replay(4096, &checkpoints);
-    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | lockstep {checksum:08x} | trace {trace:016x}");
+    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | presentation immediate/delayed/off | lockstep {checksum:08x} | trace {trace:016x}");
 }
 
 #[test]

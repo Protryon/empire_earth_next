@@ -80,7 +80,7 @@ pub struct Load {
     units: Vec<u64>,
     /// their saved ids, from `Load` to `RepairPointers`
     unit_ids: Vec<u32>,
-    destination: [f32; 3],
+    pub(super) destination: [f32; 3],
     container_tile: Tile,
     unit_tile: Tile,
     distance: f32,

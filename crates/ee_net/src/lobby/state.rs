@@ -1,13 +1,14 @@
 //! The lobby as the UI reads it: plain data, changed only by the service's `poll` (results and events reduced
 //! into it here, without any network).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use ee_lobby_api::{
-    Account, ChatLine, ChatScope, Event, GameSummary, Id, Launch, Room, ServerInfo, Staging, UserSummary,
+    Account, ChatLine, ChatScope, Event, GameSummary, Id, Launch, Room, ServerInfo, Sha256, Staging, UserSummary,
 };
 
-use super::action::{LobbyNotice, LobbyProblem};
+use super::action::{FileData, LobbyNotice, LobbyProblem};
+use super::lan::LanMember;
 
 /// The most chat entries kept (the oldest go first).
 pub const CHAT_LIMIT: usize = 500;
@@ -29,6 +30,10 @@ pub enum Connection {
     },
     /// The session could not be started or kept (the server unreachable at start-up, the stream refused).
     Failed(LobbyProblem),
+    /// LAN mode: in a LAN game's pocket lobby by LAN name (no account; `SignedOut` between games).
+    InLan {
+        member: LanMember,
+    },
 }
 
 impl Connection {
@@ -38,6 +43,19 @@ impl Connection {
             Self::SignedIn { account } | Self::Reconnecting { account } => Some(account),
             _ => None,
         }
+    }
+
+    /// The LAN member this client is in a LAN game (LAN mode).
+    pub fn lan_member(&self) -> Option<&LanMember> {
+        match self {
+            Self::InLan { member } => Some(member),
+            _ => None,
+        }
+    }
+
+    /// Whether a session is held: an account's, or a LAN game's.
+    pub fn in_session(&self) -> bool {
+        self.account().is_some() || self.lan_member().is_some()
     }
 }
 
@@ -80,6 +98,9 @@ pub struct LobbyState {
     pub room: Option<CurrentRoom>,
     /// Room, staging and whisper chat and announcements, oldest first, at most [`CHAT_LIMIT`].
     pub chat: VecDeque<ChatEntry>,
+    /// The entries dropped from the front of [`Self::chat`] so far (the cap, the end of a session): `chat[i]` is the
+    /// service's `chat_dropped + i`-th entry, a number that stays with the entry (a view's `/clear` mark).
+    pub chat_dropped: u64,
     /// Friends with their presence.
     pub friends: Vec<UserSummary>,
     /// The game list.
@@ -88,6 +109,11 @@ pub struct LobbyState {
     pub staging: Option<Staging>,
     /// The launched game to connect to (its relay ticket); taken by the game with `LobbyService::take_launch`.
     pub launch: Option<Launch>,
+    /// The scenarios and saved games this session holds (shared as the host, or fetched), by their hash.
+    pub files: BTreeMap<Sha256, FileData>,
+    /// The game last left: a staging for it that arrives late (an event or a list loaded before the leave) is
+    /// dropped, until the player hosts or joins it again.
+    left: Option<Id>,
     /// Bumped on every change: a view can skip rebuilding when it has not moved.
     pub revision: u64,
 }
@@ -100,10 +126,13 @@ impl LobbyState {
             rooms: Vec::new(),
             room: None,
             chat: VecDeque::new(),
+            chat_dropped: 0,
             friends: Vec::new(),
             games: Vec::new(),
             staging: None,
             launch: None,
+            files: BTreeMap::new(),
+            left: None,
             revision: 0,
         }
     }
@@ -115,6 +144,17 @@ impl LobbyState {
     /// The current game's id.
     pub fn game_id(&self) -> Option<&Id> {
         self.staging.as_ref().map(|staging| &staging.game.id)
+    }
+
+    /// The file the current game names that this session does not hold yet (to fetch before the launch).
+    pub fn file_needed(&self) -> Option<&Sha256> {
+        self.staging.as_ref()?.settings.file.as_ref().filter(|file| !self.files.contains_key(*file))
+    }
+
+    /// The current game's scenario or saved game, once held: its name (the settings') and bytes.
+    pub fn game_file(&self) -> Option<(&str, &FileData)> {
+        let settings = &self.staging.as_ref()?.settings;
+        Some((settings.file_name.as_deref()?, self.files.get(settings.file.as_ref()?)?))
     }
 
     /// The current room's id.
@@ -133,17 +173,21 @@ impl LobbyState {
     pub(crate) fn clear_session(&mut self) {
         self.rooms.clear();
         self.room = None;
+        self.chat_dropped += self.chat.len() as u64;
         self.chat.clear();
         self.friends.clear();
         self.games.clear();
         self.staging = None;
         self.launch = None;
+        self.files.clear();
         self.touch();
     }
 
-    pub(crate) fn push_chat(&mut self, entry: ChatEntry) {
+    /// Adds `entry` to the chat log; at [`CHAT_LIMIT`] the oldest goes.
+    pub fn push_chat(&mut self, entry: ChatEntry) {
         if self.chat.len() >= CHAT_LIMIT {
             self.chat.pop_front();
+            self.chat_dropped += 1;
         }
         self.chat.push_back(entry);
         self.touch();
@@ -151,6 +195,9 @@ impl LobbyState {
 
     /// A new staging state: kept unless it is older than the one held for the same game.
     pub(crate) fn set_staging(&mut self, staging: Staging) {
+        if self.left.as_ref() == Some(&staging.game.id) {
+            return;
+        }
         if let Some(held) = &self.staging {
             if held.game.id == staging.game.id && held.revision > staging.revision {
                 return;
@@ -160,8 +207,15 @@ impl LobbyState {
         self.touch();
     }
 
+    /// In a game the player hosted or joined (again).
+    pub(crate) fn enter_game(&mut self, staging: Staging) {
+        self.left = None;
+        self.set_staging(staging);
+    }
+
     /// Out of the current game (left, dissolved, removed).
     pub(crate) fn leave_game(&mut self, game: &Id) {
+        self.left = Some(game.clone());
         if self.game_id() == Some(game) {
             self.staging = None;
         }
@@ -327,6 +381,7 @@ mod tests {
         }
         assert_eq!(state.chat.len(), CHAT_LIMIT);
         assert_eq!(state.chat[0], ChatEntry::Announcement("0".into()));
+        assert_eq!(state.chat_dropped, 4, "the first four went");
     }
 
     #[test]
@@ -391,6 +446,20 @@ mod tests {
                                        "relay": "wss://lobby.example.org/v1/games/game_0001/relay", "peer": 1}})));
         let launch = state.launch.as_ref().unwrap();
         assert_eq!((launch.game_id.as_str(), launch.peer), ("game_0001", 1));
+        assert!(launch.relay().is_some());
+    }
+
+    #[test]
+    fn a_direct_launch_carries_the_hosts_address() {
+        let mut state = signed_in();
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0001", 1)})));
+        state.apply_event(event(json!({"type": "launch", "launch": {"gameId": "game_0001", "peer": 1,
+            "direct": {"host": "192.168.1.20", "gamePort": 33334, "transferPort": 33335}}})));
+        let direct = state.launch.as_ref().and_then(|launch| launch.direct()).expect("a direct launch");
+        assert_eq!(
+            (direct.host.to_string().as_str(), direct.game_port, direct.transfer_port),
+            ("192.168.1.20", 33334, 33335)
+        );
     }
 
     #[test]
@@ -404,5 +473,40 @@ mod tests {
         assert!(state.rooms.is_empty() && state.staging.is_none());
         assert_eq!(state.connection, Connection::SignedOut);
         assert!(state.revision > before);
+    }
+
+    #[test]
+    fn the_named_file_is_needed_until_held() {
+        let mut state = signed_in();
+        assert_eq!(state.file_needed(), None, "no game");
+        let sha = "b".repeat(64);
+        let mut staged = staging("game_0001", 1);
+        staged["settings"] = json!({"mode": "saved_game", "file": sha, "fileName": "Siege.sav"});
+        state.apply_event(event(json!({"type": "staging", "staging": staged})));
+        let hash: Sha256 = sha.parse().unwrap();
+        assert_eq!(state.file_needed(), Some(&hash));
+        assert!(state.game_file().is_none());
+        state.files.insert(hash.clone(), FileData::new(vec![1u8, 2, 3]));
+        assert_eq!(state.file_needed(), None);
+        let (name, data) = state.game_file().unwrap();
+        assert_eq!((name, data.bytes()), ("Siege.sav", &[1u8, 2, 3][..]));
+        assert_eq!(format!("{data:?}"), "FileData(3 bytes)", "the bytes stay out of Debug");
+        state.clear_session();
+        assert!(state.files.is_empty(), "files belong to the session");
+    }
+
+    #[test]
+    fn a_late_staging_for_a_left_game_is_dropped_until_it_is_entered_again() {
+        let mut state = signed_in();
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0001", 1)})));
+        state.leave_game(&id("game_0001"));
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0001", 2)})));
+        assert!(state.staging.is_none(), "queued before the leave, applied after it");
+        state.apply_event(event(json!({"type": "staging", "staging": staging("game_0002", 1)})));
+        assert_eq!(state.game_id(), Some(&id("game_0002")), "another game is not held back");
+        state.leave_game(&id("game_0002"));
+        let again: Staging = serde_json::from_value(staging("game_0002", 3)).unwrap();
+        state.enter_game(again);
+        assert_eq!(state.game_id(), Some(&id("game_0002")), "joined again");
     }
 }

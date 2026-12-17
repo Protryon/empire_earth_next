@@ -1687,16 +1687,17 @@ pub fn place_in_tab_bg<'a, M: 'a, R: UiRenderer + 'a>(
     place_native([rx0.round(), ry0.round(), rx1.round(), ry1.round()], content)
 }
 
-/// Renders the 6-tab `InternetScreen` chrome (`Quick Play`, `Lobby`, `Game`, `Community`, `Options`, `Help`).
+/// Renders the `InternetScreen` chrome: up to its 6 tab places (`Quick Play`, `Lobby`, `Game`, `Community`,
+/// `Options`, `Help`), filled from the left; `disabled_tab` is drawn disabled.
 #[allow(clippy::too_many_arguments)]
 pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     skin: &WonSkinAssets,
     size: Size,
-    tab_labels: [&str; 6],
-    tab_probe_keys: [Option<&'static str>; 6],
-    tab_on_press: [Option<M>; 6],
+    tab_labels: &[&str],
+    tab_probe_keys: &[Option<&'static str>],
+    tab_on_press: &[Option<M>],
     active_tab: usize,
-    game_tab_enabled: bool,
+    disabled_tab: Option<usize>,
     logout_label: &str,
     logout_probe_key: &'static str,
     on_logout: Option<M>,
@@ -1705,13 +1706,13 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     won_root_chrome_tabs_slice(
         skin,
         size,
-        &tab_labels,
-        &tab_probe_keys,
-        &tab_on_press,
+        tab_labels,
+        tab_probe_keys,
+        tab_on_press,
         &skin.layout.internet.internet_tab_x,
         &skin.layout.internet.internet_tab_inactive_x,
         active_tab,
-        game_tab_enabled,
+        disabled_tab,
         logout_label,
         logout_probe_key,
         on_logout,
@@ -1719,14 +1720,15 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     )
 }
 
-/// LAN chrome with optional probe keys and click handlers for each of the five top tabs.
+/// LAN chrome with optional probe keys and click handlers for up to its five top tabs (the third, the game's, is
+/// drawn disabled unless `game_tab_enabled`).
 #[allow(clippy::too_many_arguments)]
 pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     skin: &WonSkinAssets,
     size: Size,
-    tab_labels: [&str; 5],
-    tab_probe_keys: [Option<&'static str>; 5],
-    tab_on_press: [Option<M>; 5],
+    tab_labels: &[&str],
+    tab_probe_keys: &[Option<&'static str>],
+    tab_on_press: &[Option<M>],
     active_tab: usize,
     game_tab_enabled: bool,
     logout_label: &str,
@@ -1737,13 +1739,13 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     won_root_chrome_tabs_slice(
         skin,
         size,
-        &tab_labels,
-        &tab_probe_keys,
-        &tab_on_press,
+        tab_labels,
+        tab_probe_keys,
+        tab_on_press,
         &skin.layout.root.top_tab_x,
         &skin.layout.root.top_tab_inactive_x,
         active_tab,
-        game_tab_enabled,
+        (!game_tab_enabled).then_some(2),
         logout_label,
         logout_probe_key,
         on_logout,
@@ -1761,7 +1763,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     top_tab_x: &[[f32; 2]],
     top_tab_inactive_x: &[[f32; 2]],
     active_tab: usize,
-    game_tab_enabled: bool,
+    disabled_tab: Option<usize>,
     logout_label: &str,
     logout_probe_key: &'static str,
     on_logout: Option<M>,
@@ -1820,7 +1822,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
             continue;
         }
         let label = tab_labels[idx];
-        let disabled = idx == 2 && !game_tab_enabled;
+        let disabled = disabled_tab == Some(idx);
         let rect = [
             top_tab_inactive_x[idx][0],
             root.top_tab_inactive_y[0],

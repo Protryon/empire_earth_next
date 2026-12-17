@@ -46,6 +46,10 @@ pub struct Unload {
 }
 
 impl Unload {
+    pub(super) fn transport(&self) -> u64 {
+        self.transport.object()
+    }
+
     pub(super) fn destination(&self) -> Tile {
         self.destination
     }
@@ -179,7 +183,7 @@ pub trait UnloadHost: GoalHost {
 
 /// Whether the transport can unload at the unload tile.
 fn can_unload_at_destination(u: &Unload, host: &mut dyn UnloadHost) -> bool {
-    host.can_unload_at(u.transport.object(), u.destination)
+    host.can_unload_at(u.transport(), u.destination)
 }
 
 /// `FindUnloadTiles`: when the transport can unload there, its class finds the stopping tile, the first cargo tile
@@ -227,7 +231,7 @@ pub(super) fn release(u: Unload, host: &mut dyn UnloadHost) {
 /// The transport (0: none), the unload tile.
 fn fields(state: &mut impl UnloadState, goal: u64) -> (u64, Tile) {
     let u = state.get(goal);
-    (u.transport.object(), u.destination)
+    (u.transport(), u.destination)
 }
 
 /// `Start`: a transport with cargo and an unload tile set starts moving; a computer player's transport carrying

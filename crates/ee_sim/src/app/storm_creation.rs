@@ -87,6 +87,13 @@ impl Choice {
     }
 }
 
+/// Reserve the archive slot even when graphics detail suppresses the
+/// corresponding effect. Later gameplay requests share this sequence.
+pub struct StormFootprint {
+    pub handle: u32,
+    pub tiles: Vec<[i32; 2]>,
+}
+
 impl StormRoute {
     /// Draw the slot before resolving the player and finish the destination
     /// before selecting a water or snow origin.
@@ -125,7 +132,7 @@ impl StormRoute {
     /// The footprint is the ordered list of visited tiles, not the returned
     /// path. Keep the map-size read before the step draw and the map after.
     #[cfg(not(test))]
-    pub fn footprint(self, owner: &dyn GameWorld, climate: Precipitation, random: &RandomStream) -> Vec<[i32; 2]> {
+    pub fn footprint(self, owner: &dyn GameWorld, climate: Precipitation, random: &RandomStream) -> StormFootprint {
         use crate::astar::{modifier_obj::TilePlan, pm_entry, world_view::published_map};
         use crate::world::environment::StormRect;
         let Self { start, goal } = self;
@@ -141,8 +148,10 @@ impl StormRoute {
             climate == Precipitation::Snow,
         );
         let bounds = StormRect::at(start).grown(30, size);
-        let map = owner
-            .inspect(|w| WorldView::from_world(w).expect("published weather world").rts().get().mMap.addr() as u64);
+        let (map, handles) = owner.inspect(|w| {
+            let map = WorldView::from_world(w).expect("published weather world").rts().get().mMap.addr() as u64;
+            (map, w.shared.effect_handles.clone())
+        });
         let window =
             pm_entry::EePathWindow { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
         let (_, seen) = pm_entry::find_path_visited(
@@ -157,7 +166,7 @@ impl StormRoute {
             Some(shaper),
             true,
         );
-        seen.into_iter().map(|tile| [tile.x, tile.y]).collect()
+        StormFootprint { handle: handles.reserve(), tiles: seen.into_iter().map(|tile| [tile.x, tile.y]).collect() }
     }
 
     /// First requested after the weather effect is installed, and repeated

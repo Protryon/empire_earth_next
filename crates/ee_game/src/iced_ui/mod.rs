@@ -60,10 +60,25 @@ pub fn lobbynet_line() -> String {
     won::protocol_live::lobbynet_line()
 }
 
+/// The fixture's `lannet` line (the LAN lobby service's state; empty with `lan.protocol: won`).
+#[cfg(not(test))]
+pub fn lannet_line() -> String {
+    won::lan_protocol_live::lannet_line()
+}
+
+/// The LAN lobby's launch hand-off (`lan.protocol: lobby`): L5's launch code installs itself here.
+pub use won::lan_launch;
+
 /// The game's client connected to an Internet game's host, or not (the launch waits for it).
 #[cfg(not(test))]
 pub fn internet_connect_status(connected: bool) {
     won::internet_launch::connect_status(connected);
+}
+
+/// Back in the lobby after a game: an Internet game is left on the lobby service.
+#[cfg(not(test))]
+pub fn internet_game_returned() {
+    won::internet_launch::returned();
 }
 
 /// The Internet lobby service behind its screens (once, at the network start-up).

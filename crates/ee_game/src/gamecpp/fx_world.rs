@@ -52,7 +52,7 @@ use ee_sim::world::game_hooks::GameWorld;
 enum FwCmd<'a> {
     Init(&'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
-    ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32),
+    ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32, Option<ee_sim::world::effects::EffectHandle>),
 }
 
 fn exec_fw(cmd: FwCmd<'_>) -> i32 {
@@ -68,7 +68,14 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
             FwCmd::ManagerIo(m, f, major, minor, save) => {
                 if save {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
+                        ee_gfx_manager_save(
+                            scope.token(),
+                            m,
+                            f,
+                            major,
+                            minor,
+                            super::weather::missing_storms(super::records::ref_of(m)),
+                        )
                     }) as i32
                 } else {
                     crate::sim_world::WorldScope::with_current(|scope| {
@@ -76,10 +83,9 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
                     }) as i32
                 }
             }
-            FwCmd::ManagerCreate(m, a, handle) => {
-                crate::sim_world::WorldScope::with_current(|scope| ee_gfx_manager_create(scope.token(), m, a, handle))
-                    as i32
-            }
+            FwCmd::ManagerCreate(m, a, handle, reserved) => crate::sim_world::WorldScope::with_current(|scope| {
+                ee_gfx_manager_create(scope.token(), m, a, handle, reserved)
+            }) as i32,
         }
     }
 }
@@ -422,7 +428,7 @@ fn args(entry: EffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
 }
 
 fn create(m: *mut EeGfxEffectManager, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
-    exec_fw(FwCmd::ManagerCreate(m, a, handle))
+    exec_fw(FwCmd::ManagerCreate(m, a, handle, None))
 }
 
 fn point(at: *const Ge3DPoint) -> Ge3DPoint {
@@ -515,14 +521,34 @@ pub fn ee_gamecpp_fw_weather(
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    create(m, &weather_args(tiles, effect), handle)
+    create(m, &weather_args(tiles, effect.addr()), handle)
 }
 
-fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
+/// Attach presentation to a slot already reserved by the storm simulation.
+/// A low-detail session leaves the slot without a visual effect.
+pub(super) fn create_storm(
+    shape: &ee_sim::app::storm::StormFootprint,
+    graphic: usize,
+) -> Option<ee_render::gfx::effect_obj::EffectId> {
+    let manager = current();
+    if manager.is_null() || graphic == 0 {
+        return None;
+    }
+    let mut created = 0;
+    let args = weather_args(&shape.tiles, graphic);
+    let slot = ee_sim::world::effects::EffectHandle(shape.handle);
+    exec_fw(FwCmd::ManagerCreate(manager, &args, &mut created, Some(slot)));
+    super::records::ref_of(manager).visual(created)
+}
+
+fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
         tile_count: tiles.len() as u32,
-        ..args(EffectEntry::Weather, effect)
+        entry: EffectEntry::Weather,
+        graphic_effect: graphic as u64,
+        transformation: GeTransformation { m: [[0.0; 4]; 4] },
+        ..Default::default()
     }
 }
 
@@ -547,10 +573,10 @@ mod tests {
     #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
         let tiles = [[1, 2], [-3, 4]];
-        let a = weather_args(&tiles, 0x10 as *mut c_void);
+        let a = weather_args(&tiles, 0x10);
         assert_eq!(a.tile_count, 2);
         assert_eq!(a.tiles, tiles.as_flattened().as_ptr());
-        assert!(weather_args(&[], std::ptr::null_mut()).tiles.is_null());
+        assert!(weather_args(&[], 0).tiles.is_null());
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit == 0 && !a.keeps_unit);
