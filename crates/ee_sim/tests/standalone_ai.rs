@@ -13,12 +13,11 @@ use ee_sim::{
     units::{
         player_body::game::PlayerRetirement,
         player_econ::PopulationRules,
-        player_objects::{ComputerPlayerHandle, GroupHandle, SelectedGroupHandle},
+        player_objects::ComputerPlayerHandle,
         tick_driver::{ai::AiTick, CivilizationInputs, TickCompletion, TickDriver},
     },
     world::{
         game_hooks::{GameSession, WorldStore},
-        group::{Group, GroupKind},
         outputs::Output,
         view::{PublishedWorld, WorldRecords},
         Player,
@@ -37,16 +36,6 @@ struct Header {
 
 fn address<T>(value: &T) -> usize {
     std::ptr::from_ref(value).expose_provenance()
-}
-
-fn install_groups(world: &mut World, seat: &mut Player) {
-    let player = seat.as_handle();
-    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
-    seat.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    seat.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
-    seat.group_lists = Some(Default::default());
-    seat.lists = Some(Box::default());
 }
 
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
@@ -167,7 +156,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
     let mut seat = Box::new(Player::new_computer());
     let player = seat.as_handle();
     seat.computer_mut().unwrap().fields.mActive = true;
-    install_groups(&mut world, &mut seat);
+    seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
@@ -187,6 +176,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
         publication
     });
     world.set_player(PlayerId::new(1).unwrap(), seat);
+    world.initialize_player_groups(PlayerId::new(1).unwrap());
     let cp = CpHandle::from(player);
     let units = units_save::UnitsSave {
         // An unseen unit survives the first post-restore scan, then expires.
@@ -710,12 +700,13 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         resource.unit.mResourceAmount = 275;
         let (_, handle) = world.units_mut().insert(resource, false);
         let mut neutral = Box::new(Player::new());
-        install_groups(world, &mut neutral);
+        neutral.lists = Some(Box::default());
         neutral.buckets[7].first = handle as usize;
         neutral.buckets[7].count = 1;
         neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
         neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
         world.set_player(gaia, neutral);
+        world.initialize_player_groups(gaia);
     });
     for tick in 1..=2 {
         store.update(|w| w.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSeesAll = tick == 2);
@@ -758,10 +749,11 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
             let mut upgrade = UnitClassUpgrade::new(Some(class));
             upgrade.fields.mAttack = attack;
             let mut opponent = Box::new(Player::new());
-            install_groups(world, &mut opponent);
+            opponent.lists = Some(Box::default());
             opponent.rts.mPlayerID = 2;
             opponent.objects.upgrades = vec![world.register_upgrade(upgrade)];
             world.set_player(PlayerId::new(2).unwrap(), opponent);
+            world.initialize_player_groups(PlayerId::new(2).unwrap());
             let initial = units_save::UnitsSave {
                 memory: vec![units_save::EeAiUnitsRemembered {
                     id: 42,
@@ -845,8 +837,9 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             let other = PlayerId::new(2).unwrap();
             let mut enemy = Box::new(Player::new());
             enemy.rts.mPlayerID = 2;
-            install_groups(world, &mut enemy);
+            enemy.lists = Some(Box::default());
             world.set_player(other, enemy);
+            world.initialize_player_groups(other);
             let class = ClassId::new(3);
             let mut row = UnitClass::new();
             row.fields.mUnitType = 3;
@@ -1176,7 +1169,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             owner.rts.mPlayerID = 4;
             // An offline round ends the match when no active human remains.
             owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
-            install_groups(world, &mut owner);
+            owner.lists = Some(Box::default());
             owner.lists.as_deref_mut().unwrap()[PlayerList::Wonders].push(handle);
             owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
             owner.objects.mLastUnit = owner.objects.mFirstUnit;
@@ -1186,6 +1179,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
                 header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
             }
             world.set_player(slot, owner);
+            world.initialize_player_groups(slot);
             world.scenario_mut().new_manager()
         });
         let victory =
@@ -1273,10 +1267,11 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let mut enemy = Box::new(Player::new());
             enemy.rts.mPlayerID = 5;
-            install_groups(world, &mut enemy);
+            enemy.lists = Some(Box::default());
             enemy.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
             enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
             world.set_player(slot, enemy);
+            world.initialize_player_groups(slot);
         });
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), sees_all, ..Default::default() }];
         ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -1312,15 +1307,18 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         player.civilization.mNoPointsAdded = false;
         player.saved.mPopulationCount = 8;
         player.fields.mNumHeroes = 3;
-        install_groups(&mut world, &mut player);
+        player.lists = Some(Box::default());
         let lists = player.lists.as_deref_mut().unwrap();
         lists[PlayerList::LoadedIds].push(9);
         lists[PlayerList::SiteIds].push(10);
+        let handle = player.as_handle();
+        let slot = PlayerId::new(1).unwrap();
+        world.set_player(slot, player);
+        world.initialize_player_groups(slot);
+        let player = world.player(slot).unwrap();
         let active = player.objects.mActiveGroup.raw() as u64;
         let saved = player.objects.mGroups[2].raw() as u64;
         world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
-        let handle = player.as_handle();
-        world.set_player(PlayerId::new(1).unwrap(), player);
         let store = WorldStore::new(world);
         let mut load = LoadedPlayerRepair::new(&store, handle, (0, 260), None);
         let mut blinks = 0;
