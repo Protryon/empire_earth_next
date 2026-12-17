@@ -1,45 +1,42 @@
 //! The game list, staging and files: `/v1/games...` (but the relay), `/v1/files/{sha256}`.
 //!
-//! Games live in memory ([`GameStore`]); files are stored on disk by their SHA-256 with a metadata row in
-//! PostgreSQL ([`files`]). Every change to a game pushes `staging` to its members and `game_listed` to everyone.
+//! Games live in memory ([`GameStore`]); their model and rules are `ee_lobby_rooms`', shared with the LAN host's
+//! pocket lobby. Files are stored on disk by their SHA-256 with a metadata row in PostgreSQL ([`files`]). Every change
+//! to a game pushes `staging` to its members and `game_listed` to everyone.
 
 mod files;
 mod handlers;
-pub mod store;
 
-use std::sync::{Arc, Mutex};
+/// The games' model and rules (`ee_lobby_rooms`).
+pub mod store {
+    pub use ee_lobby_rooms::*;
+}
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::Router;
 use ee_lobby_api::event::RemovalReason;
 use ee_lobby_api::{Id, ProblemCode};
+use ee_lobby_rooms::{GamePlace, Games, Outbox, RoomError, SharedGames};
 use serde::de::DeserializeOwned;
 
 use crate::error::ApiError;
 use crate::state::AppState;
-use store::{GamePlace, Games, Outbox};
 
 /// Listed games and their staging rooms (in memory). The lock is never held across an `.await`.
 #[derive(Clone, Default)]
 pub struct GameStore {
-    inner: Arc<Mutex<Games>>,
+    inner: SharedGames,
 }
 
 impl GameStore {
     /// Runs `change` under the lock and publishes the events it collected before releasing it, so each game's
     /// revisions reach every stream in order; then applies the presence changes ([`presence_changed`]).
     pub fn update<R>(&self, state: &AppState, change: impl FnOnce(&mut Games, &mut Outbox) -> R) -> R {
-        let mut out = Outbox::default();
-        let result = {
-            let mut games = self.inner.lock().expect("game store poisoned");
-            let result = change(&mut games, &mut out);
-            for (audience, event) in out.events.drain(..) {
-                state.events.publish(audience, event);
-            }
-            result
-        };
-        for change in out.places {
+        let (result, places) = self.inner.update(change, |audience, event| {
+            state.events.publish(audience, event);
+        });
+        for change in places {
             presence_changed(state, &change.account, &change.name, change.place);
         }
         result
@@ -47,12 +44,21 @@ impl GameStore {
 
     /// Reads the games.
     pub fn read<R>(&self, read: impl FnOnce(&Games) -> R) -> R {
-        read(&self.inner.lock().expect("game store poisoned"))
+        self.inner.read(read)
     }
 
     /// The game `account` is in, if any (presence: in staging or in game).
     pub fn game_of(&self, account: &Id) -> Option<Id> {
-        self.read(|games| games.member_of.get(account).cloned())
+        self.read(|games| games.game_of(account).cloned())
+    }
+}
+
+impl From<RoomError> for ApiError {
+    fn from(error: RoomError) -> Self {
+        match error {
+            RoomError::Refused(problem) => Self::Problem(problem),
+            RoomError::Internal(message) => Self::Internal(message),
+        }
     }
 }
 

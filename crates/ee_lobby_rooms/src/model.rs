@@ -1,8 +1,8 @@
-//! The games in memory: each game's staging room (slots, settings, bans) and which game each account is in.
+//! The games in memory: each game's staging room (slots, settings, bans) and which game each member is in.
 //!
 //! The model is typed ([`Occupant`]); the API's [`Staging`] and [`GameSummary`] are rendered from it. Every mutation
-//! bumps the game's revision. The functions here do not publish: the caller collects events in an [`Outbox`] and
-//! publishes them while it still holds the store's lock, so every stream sees a game's revisions in order.
+//! bumps the game's revision. Nothing here publishes: changes collect events in an [`Outbox`], which the host
+//! publishes while it still holds the games' lock, so every stream sees a game's revisions in order.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,9 +13,10 @@ use ee_lobby_api::{
     SlotKind, Staging, UserSummary,
 };
 
-use crate::events::Audience;
+use crate::outbox::{Audience, Outbox};
 
-/// An account in a game.
+/// A person in a game: an id and a name, whoever issued them (a server account, or a LAN name the pocket lobby
+/// minted an id for).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     pub id: Id,
@@ -61,7 +62,7 @@ impl SlotState {
         }
     }
 
-    /// The account in this slot, if a person holds it.
+    /// The member in this slot, if a person holds it.
     pub fn member(&self) -> Option<&Member> {
         match &self.occupant {
             Occupant::Human(member) | Occupant::Observer(member) => Some(member),
@@ -133,16 +134,16 @@ impl Game {
         index < usize::from(self.max_players)
     }
 
-    pub fn is_host(&self, account: &Id) -> bool {
-        self.host.id == *account
+    pub fn is_host(&self, id: &Id) -> bool {
+        self.host.id == *id
     }
 
-    /// The slot index of `account`, if it is in this game.
-    pub fn slot_of(&self, account: &Id) -> Option<usize> {
-        self.slots.iter().position(|slot| slot.member().is_some_and(|member| member.id == *account))
+    /// The slot index of member `id`, if it is in this game.
+    pub fn slot_of(&self, id: &Id) -> Option<usize> {
+        self.slots.iter().position(|slot| slot.member().is_some_and(|member| member.id == *id))
     }
 
-    /// Every account in the game (players and observers), in slot order.
+    /// Every member of the game (players and observers), in slot order.
     pub fn members(&self) -> impl Iterator<Item = &Member> {
         self.slots.iter().filter_map(SlotState::member)
     }
@@ -259,37 +260,7 @@ impl Game {
     }
 }
 
-/// Where an account is, for its presence: in a game's staging room, or playing it (the social area's type).
-pub use crate::social::GamePlace;
-
-/// An account's place changed (`None`: in no game any more).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlaceChange {
-    pub account: Id,
-    pub name: String,
-    pub place: Option<GamePlace>,
-}
-
-/// What a change produces: events, published by the caller under the store's lock, and presence changes, applied
-/// after it.
-#[derive(Debug, Default)]
-pub struct Outbox {
-    pub events: Vec<(Audience, Event)>,
-    pub places: Vec<PlaceChange>,
-}
-
-impl Outbox {
-    pub fn push(&mut self, event: (Audience, Event)) {
-        self.events.push(event);
-    }
-
-    /// `member` is now at `place`.
-    pub fn place(&mut self, member: &Member, place: Option<GamePlace>) {
-        self.places.push(PlaceChange { account: member.id.clone(), name: member.name.clone(), place });
-    }
-}
-
-/// Every listed game, and the game each account is in (one at a time).
+/// Every listed game, and the game each member is in (one at a time).
 #[derive(Debug, Default)]
 pub struct Games {
     pub games: HashMap<Id, Game>,
@@ -304,25 +275,25 @@ impl Games {
         announce(game, out);
     }
 
-    /// Removes `account` from whatever game it is in. A host leaving dissolves the game with `host_reason`; a player
-    /// leaving frees their slot. Returns the dissolved game's id, if one was.
-    pub fn leave(&mut self, account: &Id, host_reason: RemovalReason, out: &mut Outbox) -> Option<Id> {
-        let game_id = self.member_of.get(account)?.clone();
+    /// Removes member `id` from whatever game it is in. A host leaving dissolves the game with `host_reason`; a
+    /// player leaving frees their slot. Returns the dissolved game's id, if one was.
+    pub fn leave(&mut self, id: &Id, host_reason: RemovalReason, out: &mut Outbox) -> Option<Id> {
+        let game_id = self.member_of.get(id)?.clone();
         let game = self.games.get_mut(&game_id)?;
-        if game.is_host(account) {
+        if game.is_host(id) {
             self.dissolve(&game_id, host_reason, out);
             return Some(game_id);
         }
-        self.remove_player(&game_id, account, out);
+        self.remove_player(&game_id, id, out);
         self.changed(&game_id, out);
         None
     }
 
-    /// Takes `account` out of its slot in `game` (no events but its presence).
-    pub fn remove_player(&mut self, game: &Id, account: &Id, out: &mut Outbox) {
-        self.member_of.remove(account);
+    /// Takes member `id` out of its slot in `game` (no events but its presence).
+    pub fn remove_player(&mut self, game: &Id, id: &Id, out: &mut Outbox) {
+        self.member_of.remove(id);
         let Some(game) = self.games.get_mut(game) else { return };
-        if let Some(index) = game.slot_of(account) {
+        if let Some(index) = game.slot_of(id) {
             let slot = std::mem::replace(&mut game.slots[index], SlotState::new(Occupant::Open));
             if let Some(member) = slot.member() {
                 out.place(member, None);

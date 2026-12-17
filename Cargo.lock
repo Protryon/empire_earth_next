@@ -1367,6 +1367,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_lobby_rooms"
+version = "0.1.0"
+dependencies = [
+ "ee_lobby_api",
+ "serde_json",
+ "time",
+ "url",
+]
+
+[[package]]
 name = "ee_lobby_server"
 version = "0.1.0"
 dependencies = [
@@ -1374,6 +1384,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "ee_lobby_api",
+ "ee_lobby_rooms",
  "futures-util",
  "lettre",
  "rand 0.9.5",

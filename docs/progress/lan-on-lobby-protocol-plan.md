@@ -58,6 +58,16 @@ set of tests. The staging rules are already in memory and free of the database (
    Direct Connect already skips it.
 6. **Internet discovery stays as is**: the pocket lobby is never listed on an Internet server.
 
+## Status
+
+- **L1** (2026-12-17, done): `crates/ee_lobby_rooms` holds the model (`Game`, `Games`, `Member`: an id and a name,
+  no account), every staging rule as a method on `Games` (`host`, `join`, `leave_game`, `kick`, `dissolve_by`,
+  `update_settings`, `update_slot`, `set_ready`, `chat`, `launch_file` + `launch`, `check_upload`,
+  `mark_has_files`, `list`) returning a `RoomError` (a `Problem`), the `Outbox` of (`Audience`, `Event`) and
+  presence changes, and `SharedGames` (publishes under the lock). The server keeps its handlers (parsing, auth),
+  the event hub, presence, the relay tickets (a closure given to `launch`) and the PostgreSQL files. Its tests are
+  unchanged; the rules have their own tests (`ee_lobby_rooms/tests/rules.rs`).
+
 ## Phases
 
 - **L1. The staging rules in a shared crate** (`ee_lobby_rooms`): `ee_lobby_server/src/games/store.rs` and the
