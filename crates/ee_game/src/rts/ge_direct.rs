@@ -4,7 +4,7 @@
 //! logical members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
 //! asserts them), a `GEScreen` a `cppobj::ScreenShell`; the C++ inline member each shim called is the statement here.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
@@ -161,22 +161,28 @@ pub fn mouse_input_leave() {
 /// A file found on a texture path, released through the file system when dropped (disk files and archive
 /// members alike, including after a failed decode).
 pub struct TextureFile {
-    owner: crate::gamecpp::OwnedPtr,
+    file: ee_base::fs::FileHandle,
 }
 
 impl TextureFile {
     fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
-        ee_base::fs::FileHandle::from_raw(self.owner.0 as usize).with(read)
+        self.file.with(read)
+    }
+}
+
+impl Drop for TextureFile {
+    fn drop(&mut self) {
+        self.file.free();
     }
 }
 
 /// `inManager->FindFile(name)`: the file, or the lookup's error (3, not found, for a missing spec).
 pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> Result<TextureFile, i32> {
     let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
-    let owner = crate::gamecpp::OwnedPtr::new(spec.raw(), crate::gamecpp::file_spec_delete);
+    let file = TextureFile { file: spec };
     match status {
-        0 if owner.0 == 0 => Err(3),
-        0 => Ok(TextureFile { owner }),
+        0 if spec.is_null() => Err(3),
+        0 => Ok(file),
         error => Err(error),
     }
 }
@@ -208,10 +214,6 @@ pub(crate) fn save_capture(
 
 fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
-}
-/// `gGraphicsThreadName`.
-pub fn graphics_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).as_ptr()
 }
 /// `gGraphicsThreadName` as a UTF-8 string slice.
 pub(crate) fn graphics_thread_name_str() -> &'static str {

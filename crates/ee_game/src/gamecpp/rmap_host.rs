@@ -2,8 +2,9 @@
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
 use super::records as rec;
-use ee_base::fs::spec::{EeFsString, TempSpec};
+use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
+use ee_base::ustring::UString;
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -18,7 +19,7 @@ struct RmapWorld<'a> {
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
-fn startup(directory: bool) -> EeFsString {
+fn startup(directory: bool) -> UString {
     startup_path(directory)
 }
 
@@ -202,7 +203,7 @@ impl RmapWorld<'_> {
                     return None;
                 }
                 let name = &rec::at_head_mut::<EeGameTerrain>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
             })
             .collect()
     }
@@ -214,7 +215,7 @@ impl RmapWorld<'_> {
                     return None;
                 }
                 let name = &rec::at_head_mut::<EeGameCliff>(p, 0).members.mName;
-                Some((script_name(Some(name).filter(|s| !s.as_ptr().is_null())?.text_bytes())?, i as i32))
+                Some((script_name(Some(name).filter(|s| s.is_allocated())?.text_bytes())?, i as i32))
             })
             .collect()
     }
@@ -233,7 +234,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
         d.extend_from_slice(b"Data\\Random Map Scripts\\");
         directory.0.directory.assign_bytes(&d);
         let mut status = directory.0.first_file(c"*.rmv", &mut file.0, &vol, &dir);
-        while status == 0 {
+        while status == Ok(()) {
             let mut path = file.0.volume.bytes().to_vec();
             path.extend_from_slice(file.0.directory.bytes());
             path.extend_from_slice(file.0.file.bytes());

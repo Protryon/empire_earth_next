@@ -186,8 +186,7 @@ impl SeaxHost for Seax<'_> {
     }
 
     fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize {
-        let (_, read) = ee_base::fs::FileHandle::from_raw(spec as usize).with(|f| f.as_file_mut().read_bytes(buf));
-        read.unwrap_or_default() as usize
+        ee_base::fs::FileHandle::from_raw(spec as usize).with(|f| f.as_file_mut().read(buf)).unwrap_or_default()
     }
 
     fn set_file(&mut self, spec: usize, file: &[u8]) {

@@ -1688,7 +1688,7 @@ fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool) -> i32 {
         s.state(c.placement.as_deref());
     }
     let mut result = 4;
-    if ee_base::fs::FileHandle::from_raw(c.file as usize).is_open() {
+    if c.file.is_open() {
         let mut tile = save::Sections::town_tile(c);
         result = save::town_section(file, &mut tile, load);
         if load {
@@ -1708,7 +1708,7 @@ struct SaveCtx<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp<'a>,
     placement: Option<Arc<EeCpPlacementObj>>,
-    file: u64,
+    file: ee_base::fs::FileHandle,
     major: u32,
     minor: u32,
 }
@@ -1771,7 +1771,7 @@ impl<'a> ComputerArchive<'a> {
         let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
         let (now, snapshot, placement) = file_snapshot(owner, player);
         let mut stream = Stream(file);
-        let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
+        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
         let mut sf = SaveFile::new(&mut stream);
         save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
     }
@@ -1788,7 +1788,7 @@ impl<'a> ComputerArchive<'a> {
         // File operations call the live placement and centre handlers. Never borrow
         // the world across them, and retain their changes even on a partial load.
         let (_, mut snapshot, placement) = file_snapshot(owner, player);
-        let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
+        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
         let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
         let pending = c.cp.notify(change);
@@ -1815,8 +1815,12 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
 }
 
 /// Persist experiment timers without changing the active timers on load.
-pub fn experiment_timers(world: &mut crate::World, file: u64, load: bool) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file as usize);
+pub fn experiment_timers(
+    world: &mut crate::World,
+    file: ee_base::fs::FileHandle,
+    load: bool,
+) -> (i32, Option<LoadedCpBlock>) {
+    let mut stream = Stream(file);
     let mut sf = SaveFile::new(&mut stream);
     if !load {
         return (super::timers::save_timers(&mut sf, &world.cp_timers.running), None);
@@ -1829,8 +1833,12 @@ pub fn experiment_timers(world: &mut crate::World, file: u64, load: bool) -> (i3
 }
 
 /// Resource claims and danger zones share a block and are applied together.
-pub fn resource_state(world: &mut crate::World, file: u64, load: bool) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file as usize);
+pub fn resource_state(
+    world: &mut crate::World,
+    file: ee_base::fs::FileHandle,
+    load: bool,
+) -> (i32, Option<LoadedCpBlock>) {
+    let mut stream = Stream(file);
     let mut sf = SaveFile::new(&mut stream);
     if !load {
         let running = world.cp_timers.running;

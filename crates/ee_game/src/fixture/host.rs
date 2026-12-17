@@ -270,8 +270,7 @@ pub fn state() -> i64 {
     0
 }
 
-/// The platform's input events (platform/PlatWindow.h's `PLAT_EVENT_KEY_DOWN`, `_KEY_UP`, `_MOUSE_DOWN`, `_MOUSE_UP`,
-/// `_MOUSE_WHEEL`).
+/// The fixture's input event kinds: a key's press and release, a mouse button's, the wheel.
 pub const EE_FIXTURE_KEY_DOWN: i64 = 0;
 pub const EE_FIXTURE_KEY_UP: i64 = 1;
 pub const EE_FIXTURE_MOUSE_DOWN: i64 = 2;

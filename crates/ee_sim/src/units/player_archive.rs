@@ -82,7 +82,7 @@ impl PlayerFile {
 }
 
 impl ArchiveRecords<'_> {
-    pub fn publish_route(&mut self, route: patrol_group::RestoredRoute) -> Result<(), (u64, i32)> {
+    pub fn publish_route(&mut self, route: patrol_group::RestoredRoute) -> Result<(), (u64, ee_base::fs::Error)> {
         route.publish(self.owner, self.player)
     }
 }

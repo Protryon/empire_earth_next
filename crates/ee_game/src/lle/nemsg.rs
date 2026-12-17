@@ -8,11 +8,11 @@
 
 use core::ffi::{c_char, c_void};
 
-use ee_base::fs::{FileHandle, FsFile, FsWrite};
+use ee_base::fs::{self, FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{MessageIo, QueueServices};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::qhost::{FileAccess, FileError, FileH};
+use ee_net::net::qhost::FileAccess;
 use ee_sim::netmsg::ffi::{ee_netmsg_fixed_size, ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
@@ -242,13 +242,13 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
         set_transfer_data: copy_xfer_block,
         create_transfer_file: crate::gamecpp::server::create_transfer_file,
         file_name: |file| {
-            let name = FileHandle::from_raw(file as usize).file_name();
+            let name = file.file_name();
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             name[..end].to_vec()
         },
-        file_write: |file, data| FileHandle::from_raw(file as usize).write_bytes(data),
-        file_read: |file, buf| FileHandle::from_raw(file as usize).read_bytes(buf),
-        file_read_u32: |file, value| FileHandle::from_raw(file as usize).read_u32(value),
+        file_write: |mut file, data| file.write_bytes(data),
+        file_read: |mut file, buf| file.read_bytes(buf),
+        file_read_u32: |mut file| file.read_u32(),
     }
 }
 
@@ -327,20 +327,20 @@ impl QueueServices for GameQueue {
     fn msg_export_size(&self, m: usize) -> u32 {
         export_size(m)
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).create())
+    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
+        f.create()
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).delete())
+    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
+        f.delete()
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).open(access.bits()))
+    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
+        f.open(access.bits())
     }
-    fn file_close(&self, f: FileH) {
-        FileHandle::from_raw(f as usize).close();
+    fn file_close(&self, f: FileHandle) {
+        let _ = f.close();
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
-        FileError::check(FileHandle::from_raw(f as usize).write_u32(value))
+    fn file_write_u32(&self, mut f: FileHandle, value: u32) -> fs::Result<()> {
+        f.write_u32(value)
     }
 }
 
@@ -408,18 +408,16 @@ mod tests {
         let data = (q.io.transfer_data)(received);
         q.msg_dereference(received);
         let file = crate::gamecpp::persistent::MemFile::new(32, 1);
-        assert_eq!(q.file_write_u32(file.0, 0x12345678), Ok(()));
-        assert_eq!((q.io.file_write)(file.0, &data[..n]), (0, 3));
-        assert_eq!(crate::gamecpp::mem_file_length(file.0), 7);
-        crate::gamecpp::mem_file_rewind(file.0);
+        assert_eq!(q.file_write_u32(file.handle(), 0x12345678), Ok(()));
+        assert_eq!((q.io.file_write)(file.handle(), &data[..n]), Ok(3));
+        assert_eq!(file.handle().length(), Ok(7));
+        crate::gamecpp::mem_file_rewind(file.handle());
         let mut number = 0;
-        assert_eq!(q.file_read_u32(file.0, &mut number), Ok(()));
+        assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
         assert_eq!(number, 0x12345678);
         let mut out = [0; 3];
-        assert_eq!(q.file_read(file.0, &mut out), Ok(()));
+        assert_eq!(q.file_read(file.handle(), &mut out), Ok(()));
         assert_eq!(&out, b"abc");
-        let (status, count) = (q.io.file_read)(file.0, &mut out);
-        assert_ne!(status, 0);
-        assert_eq!(count, 0);
+        assert!((q.io.file_read)(file.handle(), &mut out).is_err());
     }
 }

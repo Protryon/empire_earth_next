@@ -17,9 +17,10 @@ pub fn ee_units_statistics_file(
     save: bool,
 ) -> i32 {
     let mut handle = file.file();
-    let r = if save { s.mName.save(&mut handle) } else { s.mName.load(&mut handle) };
-    if r != 0 {
-        r
+    let name = if save { s.mName.save(&mut handle) } else { s.mName.load(&mut handle) };
+    if let Err(e) = name {
+        // the name's error joins the series' status numbers
+        e.code()
     } else if save {
         crate::units::player_stats::save(stats, s.mEndTime, &mut file)
     } else {
@@ -39,7 +40,7 @@ pub(super) enum Section {
 
 /// RTS unit transfers enter the simulation to load and repair each unit.
 pub fn transfer_rts(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, file: SaveFile, save: bool) -> i32 {
-    if p != 0 && !ee_base::fs::FileHandle::from_raw(file.file).is_null() {
+    if p != 0 && !file.file.is_null() {
         if save {
             ee_units_rts_player_save(owner, p, file);
         } else {
@@ -51,7 +52,7 @@ pub fn transfer_rts(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, fil
 
 /// These records use only file primitives and the borrowed World.
 pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Section, save: bool) -> i32 {
-    let (f, major, minor) = (ee_base::fs::FileHandle::from_raw(file.file), file.major, file.minor);
+    let (f, major, minor) = (file.file, file.major, file.minor);
     if p == 0 || f.is_null() {
         return 0;
     }
@@ -102,10 +103,16 @@ pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Se
                     );
                     0
                 }
-                Section::Civilization if save => pl.civilization.save(&mut { f }),
-                Section::Civilization => pl.civilization.load(major, minor, &mut { f }),
-                Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut { f }),
-                Section::CivilizationFile => pl.names.mCivilizationFile.load(&mut { f }),
+                Section::Civilization | Section::CivilizationFile => {
+                    let result = match section {
+                        Section::Civilization if save => pl.civilization.save(&mut { f }),
+                        Section::Civilization => pl.civilization.load(major, minor, &mut { f }),
+                        Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut { f }),
+                        _ => pl.names.mCivilizationFile.load(&mut { f }),
+                    };
+                    // the player archive keeps the file's status as a number
+                    result.err().map_or(0, ee_base::fs::Error::code)
+                }
                 Section::Events => crate::units::player_events::ee_units_events_file(
                     &mut pl.events,
                     &mut crate::units::player_save::SaveCtx(file.file),

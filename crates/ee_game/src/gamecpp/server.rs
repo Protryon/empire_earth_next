@@ -3,6 +3,7 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
+use ee_base::fs::FileHandle;
 use std::ffi::c_void;
 
 use ee_sim::netmsg::session::*;
@@ -59,12 +60,10 @@ fn set_header_versions(header: P) {
 
 /// Send a saved game or scenario to the client occupying this lobby slot.
 fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
-    let mut file: P = 0;
-    if sd::open_lobby_game_file(load_type == 2, &mut file) {
+    if let Some(file) = sd::open_lobby_game_file(load_type == 2) {
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
-        let loaded =
-            super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void) == 0;
+        let loaded = super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file) == 0;
         if loaded && !lobby_options().mIsMultiplayer {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
@@ -96,14 +95,14 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
 }
 
 /// EEClient::CreateXferFile: the file a transfer writes (a saved game, scenario or campaign by its extension, under
-/// the data folder); zero for another extension, a name under five characters, a file already there with the same
+/// the data folder); None for another extension, a name under five characters, a file already there with the same
 /// checksum, or one that cannot be created and opened for writing.
-pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
+pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> Option<FileHandle> {
     let wide = WStr::from_text(name);
     let name = wide.0;
     let length = wstr::len(name);
     if length < 5 {
-        return 0;
+        return None;
     }
     let extension = sd::last_characters(name, length);
     let file = super::file_spec_new();
@@ -112,7 +111,7 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
         Some(folder) => folder,
         None => {
             sd::file_free(file);
-            return 0;
+            return None;
         }
     };
     sd::file_set_data_directory(file, folder);
@@ -121,7 +120,7 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
         sd::file_close(file);
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
-        super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void);
+        super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file);
         // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
         if super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum == size {
             false
@@ -135,9 +134,9 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
     };
     if !ok {
         sd::file_free(file);
-        return 0;
+        return None;
     }
-    file
+    Some(file)
 }
 
 /// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not

@@ -4,13 +4,14 @@ use core::ffi::c_void;
 use std::ffi::CString;
 use std::sync::{Mutex, OnceLock};
 
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::spec::FileSpec;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
+use ee_base::fs::ResultCode as _;
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
 
@@ -28,13 +29,14 @@ fn chunk<R>(f: impl FnOnce(&mut Chunk) -> R) -> R {
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn civm_file_open(file: usize) -> i32 {
-    FileHandle::from_raw(file).open(1)
+    FileHandle::from_raw(file).open(1).code()
 }
 
 /// `file->Read(chunk, 0x1000, read)`.
 pub(crate) fn civm_read_chunk(file: usize) -> i32 {
     chunk(|c| {
-        let (status, read) = FileHandle::from_raw(file).with(|f| f.as_file_mut().read_bytes(&mut c.bytes));
+        let (status, read) = FileHandle::from_raw(file)
+            .with(|f| crate::gamecpp::db_text::read_status(&mut f.as_file_mut(), &mut c.bytes));
         if let Some(count) = read {
             c.read = count;
         }
@@ -49,7 +51,7 @@ pub(crate) fn civm_chunk_bytes(o: EeScreensShimOut) {
 
 /// `file->Read(byte)`.
 pub(crate) fn civm_read_byte(file: usize) -> i32 {
-    chunk(|c| ee_base::fs::FsFile::read_u8(&mut FileHandle::from_raw(file), &mut c.byte))
+    chunk(|c| ee_base::fs::FsFile::read_u8(&mut FileHandle::from_raw(file)).store_in(&mut c.byte))
 }
 
 /// The byte `civm_read_byte` read.
@@ -59,12 +61,12 @@ pub(crate) fn civm_byte() -> u8 {
 
 /// `file->Close()`.
 pub(crate) fn civm_file_close(file: usize) {
-    FileHandle::from_raw(file).close();
+    let _ = FileHandle::from_raw(file).close();
 }
 
 // The civilization save/load spec lives for the process. Keep the mutable
 // borrow of its disk record scoped to a single operation.
-fn with_global_spec<R>(f: impl FnOnce(&mut EeFsSpec) -> R) -> R {
+fn with_global_spec<R>(f: impl FnOnce(&mut FileSpec) -> R) -> R {
     static SPEC: OnceLock<Mutex<usize>> = OnceLock::new();
     let handle = SPEC.get_or_init(|| Mutex::new(Ffi.spec_new())).lock().unwrap_or_else(|e| e.into_inner());
     FileHandle::from_raw(*handle).with(|file| f(file.spec_mut()))
@@ -92,27 +94,27 @@ pub(crate) fn cbh_f_name(t: EeScreensShimText) {
 }
 
 pub(crate) fn cbh_f_open_read() -> i32 {
-    with_global_spec(|spec| spec.open(1))
+    with_global_spec(|spec| spec.open(1)).code()
 }
 
 pub(crate) fn cbh_f_open_write() -> i32 {
-    with_global_spec(|spec| spec.open(2))
+    with_global_spec(|spec| spec.open(2)).code()
 }
 
 pub(crate) fn cbh_f_close() -> i32 {
-    with_global_spec(EeFsSpec::close)
+    with_global_spec(FileSpec::close).code()
 }
 
 pub(crate) fn cbh_f_delete() -> i32 {
-    with_global_spec(|spec| spec.basic_delete())
+    with_global_spec(|spec| spec.basic_delete()).code()
 }
 
 pub(crate) fn cbh_f_create() -> i32 {
-    with_global_spec(EeFsSpec::create)
+    with_global_spec(FileSpec::create).code()
 }
 
 pub(crate) fn cbh_f_write(t: EeScreensShimText) -> i32 {
-    with_global_spec(|spec| spec.write_bytes(raw_bytes(&t)).0)
+    with_global_spec(|spec| spec.write_bytes(raw_bytes(&t)).code())
 }
 
 pub(crate) fn cbh_f_file(o: EeScreensShimOut) {
@@ -159,12 +161,12 @@ pub(crate) fn civl_spec_new() -> usize {
 }
 
 pub(crate) fn civl_open(s: usize) -> i32 {
-    FileHandle::from_raw(s).open(1)
+    FileHandle::from_raw(s).open(1).code()
 }
 
 /// `spec->GetLength(*out)`.
 pub(crate) fn civl_length(s: usize, out: EeScreensShimULongOut) -> i32 {
-    FileHandle::from_raw(s).length(out.0)
+    FileHandle::from_raw(s).length().store_in(out.0)
 }
 
 pub(crate) fn civl_buffer_resize(size: u64) {
@@ -175,7 +177,7 @@ pub(crate) fn civl_buffer_resize(size: u64) {
 pub(crate) fn civl_read(s: usize, size: u64) -> i32 {
     let mut b = BYTES.lock().unwrap_or_else(|e| e.into_inner());
     let length = size as u32 as usize;
-    FileHandle::from_raw(s).with(|f| f.as_file_mut().read_bytes(&mut b[..length]).0)
+    FileHandle::from_raw(s).with(|f| f.as_file_mut().read(&mut b[..length]).code())
 }
 
 pub(crate) fn civl_buffer(o: EeScreensShimOut) {
@@ -190,7 +192,7 @@ pub(crate) fn civl_message(t: EeScreensShimText) {
 }
 
 pub(crate) fn civl_close(s: usize) {
-    FileHandle::from_raw(s).close();
+    let _ = FileHandle::from_raw(s).close();
 }
 
 /// `delete spec` (EEScreens.cpp's spec_delete).

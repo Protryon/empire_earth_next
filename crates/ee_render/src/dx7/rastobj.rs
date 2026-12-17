@@ -105,7 +105,7 @@ mod objects {
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
     pub(super) unsafe fn join_texture_manager(screen: H, manager: H) {
         game_screen(screen).texture_manager = manager;
-        (*cppobj::plain::<crate::ge::texobj::EeGeTextureManager>(manager as usize)).set_screen(screen as usize);
+        (*cppobj::plain::<crate::ge::texobj::TextureManager>(manager as usize)).set_screen(screen as usize);
     }
 
     /// # Safety

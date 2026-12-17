@@ -16,6 +16,7 @@ use crate::screens::editor_sefmx::*;
 use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 use crate::screens::world_form;
+use ee_base::fs::ResultCode as _;
 
 #[inline]
 fn ptr<T>(h: usize) -> *mut T {
@@ -26,7 +27,7 @@ fn ptr<T>(h: usize) -> *mut T {
 pub(crate) fn write_trigger_report(text: &[u8]) {
     let mut report = ee_base::fs::spec::TempSpec::startup();
     report.0.file.assign_bytes(b"ScenarioTriggers.txt");
-    if report.0.fopen(c"w") == 0 {
+    if report.0.fopen(c"w") == Ok(()) {
         report.0.write_stream(text);
     }
 }
@@ -322,7 +323,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
             let write = ee_base::lle_enums::FileAccess::Write as u32;
-            return Some(ee_base::fs::FileHandle::from_raw(file(p) as usize).open(write));
+            return Some(ee_base::fs::FileHandle::from_raw(file(p) as usize).open(write).code());
         }
         EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
         EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),

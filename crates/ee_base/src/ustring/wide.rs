@@ -7,8 +7,7 @@
 //! default-sized blocks, appending tests against the free space plus 2, `GetIndexedSubstring` truncates its
 //! result without measuring it again (its lengths are the whole tail's), `Import` measures the input's characters.
 
-use std::ffi::{c_char, CStr};
-use std::ptr;
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::plat_core::utf8;
@@ -110,15 +109,6 @@ impl WideRecord {
         let n = (src.len() + 1).min((self.capacity as usize).max(1));
         s.buf_mut()[..n].copy_from_slice(&self.buf()[..n]);
         s
-    }
-
-    /// Borrow the NUL-terminated text until the next mutation. Blank records have no buffer.
-    pub fn as_ptr(&self) -> *const c_char {
-        if self.string.is_empty() {
-            ptr::null()
-        } else {
-            self.string.as_ptr().cast()
-        }
     }
 
     pub(crate) fn buf(&self) -> &[u8] {
@@ -473,9 +463,9 @@ mod tests {
     fn clone_owns_its_buffer_and_preserves_wire_size() {
         let mut s = WideRecord::from_str_bytes("a€");
         let copy = s.clone_record();
-        assert_ne!(s.as_ptr(), copy.as_ptr());
+        assert_ne!(s.buf().as_ptr(), copy.buf().as_ptr());
         s.free_buffer();
-        assert!(s.as_ptr().is_null());
+        assert!(s.buf().is_empty());
         assert_eq!(copy.as_bytes(), "a€".as_bytes());
         assert_eq!(copy.bytes_to_save(), 9);
     }

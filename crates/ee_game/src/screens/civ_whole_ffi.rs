@@ -1,6 +1,5 @@
 //! Entry points for the civilization builder, file application, and area effects.
 
-use core::ffi::c_void;
 use ee_sim::world::game_hooks::{LoadQueue, RestoreRecord};
 
 use crate::screens::civ_builder_model::{form_op, FormOp};
@@ -143,24 +142,24 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
 }
 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: *mut c_void) -> i32 {
+pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: ee_base::fs::FileHandle) -> i32 {
     let ffi = &mut AreaFfi { owner: None, records };
-    crate::screens::area_effect_running::load_templates(
-        ffi,
-        crate::screens::ae_direct::aem_manager(records),
-        file as usize,
-    )
+    crate::screens::area_effect_running::load_templates(ffi, crate::screens::ae_direct::aem_manager(records), file)
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
-pub(crate) fn ee_screens_aes_save(owner: &crate::sim_world::WorldCell, records: &AreaRecords, file: *mut c_void) {
-    let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
+pub(crate) fn ee_screens_aes_save(
+    owner: &crate::sim_world::WorldCell,
+    records: &AreaRecords,
+    file: ee_base::fs::FileHandle,
+) {
+    let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file));
     crate::screens::area_effect_running::save(&mut AreaFfi { owner: Some(owner), records }, &mut io)
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub(crate) fn ee_screens_aes_load(file: *mut c_void, fixups: &LoadQueue) -> i32 {
-    let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
+pub(crate) fn ee_screens_aes_load(file: ee_base::fs::FileHandle, fixups: &LoadQueue) -> i32 {
+    let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file));
     crate::screens::area_effect_running::load(&mut io, |state| fixups.restore(RestoreRecord::Areas(state)))
 }
 

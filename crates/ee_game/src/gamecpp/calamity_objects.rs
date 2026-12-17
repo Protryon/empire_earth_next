@@ -120,7 +120,7 @@ fn is_none32(id: u32) -> bool {
 }
 
 /// A file's text (the out-of-sync dumps).
-fn puts(file: P, text: &str) {
+fn puts(file: ee_base::fs::FileHandle, text: &str) {
     crate::gamecpp::write_dump_text(file, text);
 }
 
@@ -221,7 +221,7 @@ fn f6(x: f32) -> String {
 }
 
 /// `DumpOutOfSynch`: the calamity's state in the out-of-sync dump.
-pub fn calamity_dump(c: P, file: P) {
+pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
     let f = *cal(c);
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
@@ -405,15 +405,15 @@ pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::w
 pub fn calamity_load_classes(
     owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
-    file: P,
+    file: ee_base::fs::FileHandle,
 ) -> i32 {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     if !env.calamities.loaded() {
         owner.calamity_classes.install(&env.calamities, Vec::new());
     }
     let mut count: u32 = 0;
-    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let mut result = crate::gamecpp::gameops_direct::file_read_u_long(file, &[ptr(&mut count)], &[]) as i32;
+    let _ = super::db_text::file_open_read(file);
+    let mut result = crate::gamecpp::persistent::Pf(file).read_ulong(&mut count) as i32;
     if result == 0 {
         let mut rows = Vec::with_capacity(count as usize);
         for _ in 0..count {
@@ -427,7 +427,7 @@ pub fn calamity_load_classes(
         }
         owner.calamity_classes.install(&env.calamities, rows);
     }
-    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
+    let _ = super::db_text::file_close(file);
     result
 }
 
@@ -495,7 +495,7 @@ pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamitySta
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
-pub fn calamity_dump_all(index: &Calamities, file: P) {
+pub fn calamity_dump_all(index: &Calamities, file: ee_base::fs::FileHandle) {
     puts(file, "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n");
     for handle in index.active_handles() {
         calamity_dump(handle, file);

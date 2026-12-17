@@ -4,10 +4,10 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use ee_base::fs;
+
 /// A C++ `NEMessage*` (0: none).
 pub type Msg = usize;
-/// A C++ `FSFileSpec*` the caller owns (0: none).
-pub type FileH = usize;
 
 pub const ERROR_OK: i32 = 0;
 pub const ERROR_ALREADY_EXISTS: i32 = 2;
@@ -156,29 +156,6 @@ impl FileAccess {
     }
 }
 
-/// A failed record-file operation: the engine's nonzero error code (`kErrorAlreadyExists`, ...), kept as it came.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileError(core::num::NonZeroI32);
-
-impl FileError {
-    pub const ALREADY_EXISTS: Self = Self(core::num::NonZeroI32::new(ERROR_ALREADY_EXISTS).unwrap());
-
-    /// The engine's code.
-    pub fn code(self) -> i32 {
-        self.0.get()
-    }
-
-    /// An engine status: `Ok` for kErrorOK, the code otherwise.
-    pub fn check(status: i32) -> Result<(), FileError> {
-        core::num::NonZeroI32::new(status).map_or(Ok(()), |code| Err(Self(code)))
-    }
-
-    /// A result as the engine's status (kErrorOK or the code).
-    pub fn status(result: Result<(), FileError>) -> i32 {
-        result.err().map_or(ERROR_OK, Self::code)
-    }
-}
-
 /// The thread a `thread_new` starts: its body is `LagLoss::lag_thread` / `RecPlay::playback_thread` of `obj`.
 pub const THREAD_LAG: u32 = 0;
 pub const THREAD_PLAYBACK: u32 = 1;
@@ -193,6 +170,8 @@ pub trait QHost {
     type Event: Clone + Send + Sync + 'static;
     /// The engine's thread (`TSThread`) as this host starts it.
     type Thread: Send + Sync + 'static;
+    /// A record file (`FSFileSpec*`) the caller owns: the game's [`ee_base::fs::FileHandle`].
+    type File: Copy + Send + Sync + 'static;
     /// `TMGetTime`
     fn time(&self) -> u32;
     /// `ESVERIFY_AT(false, line)` of the original unit (`unit`: 0 NELagLossSimulator.cpp, 1 NERecordPlayback.cpp,
@@ -224,15 +203,15 @@ pub trait QHost {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
     /// The owner's callback of `kind` (`DELIVER_*`): the send callback's result, 0 for the others
     fn deliver(&self, kind: u32, m: Msg) -> i32;
-    fn file_create(&self, f: FileH) -> Result<(), FileError>;
-    fn file_delete(&self, f: FileH) -> Result<(), FileError>;
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError>;
-    fn file_close(&self, f: FileH);
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError>;
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError>;
+    fn file_create(&self, f: Self::File) -> fs::Result<()>;
+    fn file_delete(&self, f: Self::File) -> fs::Result<()>;
+    fn file_open(&self, f: Self::File, access: FileAccess) -> fs::Result<()>;
+    fn file_close(&self, f: Self::File);
+    fn file_write(&self, f: Self::File, data: &[u8]) -> fs::Result<()>;
+    fn file_write_u32(&self, f: Self::File, value: u32) -> fs::Result<()>;
     /// `Read(unsigned long&)`: `value` keeps what it held where the read wrote nothing
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError>;
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError>;
+    fn file_read_u32(&self, f: Self::File, value: &mut u32) -> fs::Result<()>;
+    fn file_read(&self, f: Self::File, buf: &mut [u8]) -> fs::Result<()>;
 }
 
 /// `NETimestampedMessage::ExportMessage`: `[timestamp 4][message size 4][message]`, little-endian, the size from

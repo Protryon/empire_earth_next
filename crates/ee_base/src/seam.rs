@@ -20,8 +20,6 @@ macro_rules! plain_args {
 }
 plain_args!(u8, u16, u32, i8, i16, i32, u64, i64, usize, isize, f32, f64, bool);
 
-impl<T> FakeArg for *const T {}
-impl<T> FakeArg for *mut T {}
 impl FakeArg for &core::ffi::CStr {}
 impl FakeArg for crate::math::types::GeRectangle {}
 
@@ -59,16 +57,6 @@ impl FromFake for () {
 impl<T> FromFake for Option<T> {
     fn from_fake(_: i64) -> Self {
         None
-    }
-}
-impl<T> FromFake for *mut T {
-    fn from_fake(v: i64) -> Self {
-        std::ptr::without_provenance_mut(v as usize)
-    }
-}
-impl<T> FromFake for *const T {
-    fn from_fake(v: i64) -> Self {
-        std::ptr::without_provenance(v as usize)
     }
 }
 

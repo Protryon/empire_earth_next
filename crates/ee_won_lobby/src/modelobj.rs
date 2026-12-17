@@ -1895,7 +1895,7 @@ impl EeWonModel {
         let g = self.game();
         let same_address = {
             let (a, b) = (o.address.borrow(), g.address.borrow());
-            a.sa.mPort == b.sa.mPort && a.sa.mAddress == b.sa.mAddress
+            a.socket == b.socket
         };
         model::same_game(g.game_type.get() as i32, o.game_type.get() as i32, g.group.get(), o.group.get(), same_address)
     }

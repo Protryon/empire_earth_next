@@ -365,10 +365,10 @@ mod sys {
         });
     }
     pub fn master_volume(volume: f32) {
-        ee_audio::mixer::ffi::SPIMSetMasterVolume(volume)
+        ee_audio::mixer::real::SPIMSetMasterVolume(volume)
     }
     pub fn output_device(name: &str) {
-        ee_audio::mixer::ffi::SPIMSetOutputDevice(name)
+        ee_audio::mixer::real::SPIMSetOutputDevice(name)
     }
 }
 

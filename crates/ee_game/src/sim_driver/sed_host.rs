@@ -2,6 +2,7 @@
 //! live models as the UI. The numbered operations below access world objects and actions.
 
 use crate::gamecpp as gc;
+use ee_base::fs::FileHandle;
 use std::ffi::{CStr, CString};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
@@ -44,9 +45,8 @@ pub enum EeSimDriverSed {
     SmObjectIndex,
     SmGetObject = Self::SmObjectIndex as u32 + 2,
     SmGetArea,
-    SmExportText,
-    SmImportText,
-    SmClearImportErrors,
+    // (the text export and import, [`transfer_text`], were the two numbers before this one)
+    SmClearImportErrors = Self::SmGetArea as u32 + 3,
     SmImportErrorCount,
     SmImportError,
     SmMediaSection,
@@ -96,12 +96,6 @@ pub enum EeSimDriverSed {
     StartupPath,
     SaveTextName,
     EditorSaveName,
-    SpecNew,
-    SpecSetDirectoryStartup,
-    SpecSetFile,
-    SpecOpenWrite,
-    /// the spec's FOpen(s): its open mode ("r", "w") -> 0 opened
-    SpecFOpen,
 }
 
 use EeSimDriverSed as O;
@@ -503,22 +497,6 @@ fn direct(
             let object = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
             edit_lists(owner, manager(), |l| lists::index_of(l, objects, object)) as i64
         }
-        O::SmExportText | O::SmImportText => crate::sim_world::WorldScope::with_current(|scope| {
-            let export = matches!(op, O::SmExportText);
-            ee_base::fs::FileHandle::from_raw(a[0] as usize).with(|file| {
-                gc::scenario_text::transfer_text(
-                    owner,
-                    scope.view(),
-                    Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
-                    file.spec_mut(),
-                    if export {
-                        ee_sim::scenario::text_file::Action::Export
-                    } else {
-                        ee_sim::scenario::text_file::Action::Import { kind: a[1] as u32, validate: a[2] != 0 }
-                    },
-                )
-            }) as i64
-        }),
         O::SmAddPendingCopy => {
             let effect = ee_sim::ids::ScenarioElementId::from_raw(a[0] as u64);
             owner.update(std::panic::Location::caller(), |world| {
@@ -1036,50 +1014,74 @@ pub fn sm_names(
 // ------------------------------------------------------------------------------------------------ the files
 
 /// A file spec in the startup directory's `dir` (its volume and directory set).
-pub fn spec_in(owner: &crate::sim_world::WorldCell, dir: &str) -> usize {
-    let spec = h(owner, O::SpecNew, 0, &[]) as usize;
-    gc::h(gc::O::FileSpecSetVolumeStartup, spec, &[]);
-    hs(owner, O::SpecSetDirectoryStartup, spec, dir);
+pub fn spec_in(dir: &str) -> FileHandle {
+    let spec = gc::file_spec_new();
+    gc::set_volume_startup(spec);
+    spec.with(|file| {
+        if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
+            spec.directory.assign(&ee_base::ustring::startup_path(true));
+            spec.directory.append_bytes(dir.as_bytes());
+        }
+    });
     spec
 }
 
 /// data\Scenarios\`name`.
-pub fn scenario_spec(owner: &crate::sim_world::WorldCell, name: &str) -> usize {
-    let spec = spec_in(owner, "data\\Scenarios\\");
-    hs(owner, O::SpecSetFile, spec, name);
+pub fn scenario_spec(name: &str) -> FileHandle {
+    let spec = spec_in("data\\Scenarios\\");
+    gc::server_direct::file_set_file(spec, name.as_bytes());
     spec
 }
 
 /// The trigger text file `index` (data\Scenarios\smtext<index>.lcl).
-pub fn text_spec(owner: &crate::sim_world::WorldCell, index: i64) -> usize {
-    scenario_spec(owner, &format!("smtext{index}.lcl"))
+pub fn text_spec(index: i64) -> FileHandle {
+    scenario_spec(&format!("smtext{index}.lcl"))
+}
+
+/// The spec's `FOpen(mode)` ("r", "w").
+pub fn spec_fopen(spec: FileHandle, mode: &str) -> ee_base::fs::Result<()> {
+    let mode = CString::new(mode).unwrap_or_default();
+    spec.with(|f| f.as_file_mut().fopen(&mode))
 }
 
 /// Read the text-mode stream through the file object that owns it.
-pub fn spec_text(spec: usize) -> Vec<u8> {
-    if spec == 0 {
-        return Vec::new();
-    }
-    ee_base::fs::FileHandle::from_raw(spec).with(|file| match file.as_file_mut() {
+pub fn spec_text(spec: FileHandle) -> Vec<u8> {
+    spec.with(|file| match file.as_file_mut() {
         ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
         ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
     })
 }
 
 /// `fputs` to an FOpen'ed spec.
-pub fn spec_puts(spec: usize, text: &[u8]) {
-    if spec == 0 {
-        return;
-    }
+pub fn spec_puts(spec: FileHandle, text: &[u8]) {
     let first = text.split(|&b| b == 0).next().unwrap_or_default();
-    ee_base::fs::FileHandle::from_raw(spec).try_with(|f| f.spec_mut().write_stream(first));
+    spec.try_with(|f| f.spec_mut().write_stream(first));
 }
 
-/// A memory file's position.
-pub fn mem_position(file: usize) -> i32 {
-    let mut n: i32 = 0;
-    ee_base::fs::FileHandle::from_raw(file).position(&mut n);
-    n
+/// The scenario manager `manager`'s trigger texts exported to (`ExportTriggerText`) or imported from
+/// (`ImportTriggerText`) an FOpen'ed spec: the export's or import's result.
+pub fn transfer_text(
+    owner: &crate::sim_world::WorldCell,
+    manager: usize,
+    file: FileHandle,
+    action: ee_sim::scenario::text_file::Action,
+) -> i64 {
+    crate::sim_world::WorldScope::with_current(|scope| {
+        file.with(|file| {
+            gc::scenario_text::transfer_text(
+                owner,
+                scope.view(),
+                Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
+                file.spec_mut(),
+                action,
+            )
+        }) as i64
+    })
+}
+
+/// A memory file's position (0 when it has none).
+pub fn mem_position(file: FileHandle) -> i32 {
+    file.position().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1088,7 +1090,6 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert!(spec_text(0).is_empty());
         let r = ee_base::math::types::GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
         assert_eq!(rect(r), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");

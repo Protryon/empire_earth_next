@@ -1591,25 +1591,22 @@ pub struct EvTable {
 trait EventFile {
     fn open_read(&mut self);
     fn length_or(&self, fallback: u32) -> u32;
-    fn number(&mut self) -> (u32, i32);
-    fn block(&mut self, out: &mut [u8]) -> i32;
+    fn number(&mut self) -> ee_base::fs::Result<u32>;
+    fn block(&mut self, out: &mut [u8]) -> ee_base::fs::Result<()>;
 }
 
 impl EventFile for ee_base::fs::GameFile {
     fn open_read(&mut self) {
-        self.open(1);
+        let _ = self.as_file_mut().open(1);
     }
-    fn length_or(&self, mut fallback: u32) -> u32 {
-        self.length(&mut fallback);
-        fallback
+    fn length_or(&self, fallback: u32) -> u32 {
+        self.as_file().length().unwrap_or(fallback)
     }
-    fn number(&mut self) -> (u32, i32) {
-        let mut n = 0;
-        let status = ee_base::fs::FsFile::read_i32(self, &mut n);
-        (n as u32, status)
+    fn number(&mut self) -> ee_base::fs::Result<u32> {
+        ee_base::fs::FsFile::read_i32(self).map(|n| n as u32)
     }
-    fn block(&mut self, out: &mut [u8]) -> i32 {
-        self.read_text(out).0
+    fn block(&mut self, out: &mut [u8]) -> ee_base::fs::Result<()> {
+        self.read_text(out).map(drop)
     }
 }
 
@@ -1650,13 +1647,13 @@ impl EvTable {
     /// Read complete effect records, then event headers and their index lists.
     /// The original returns the last count or index read status and reuses the
     /// effect file length when the event length query fails.
-    fn load(events: &mut impl EventFile, effects: &mut impl EventFile) -> (Self, i32) {
+    fn load(events: &mut impl EventFile, effects: &mut impl EventFile) -> (Self, ee_base::fs::Result<()>) {
         events.open_read();
         effects.open_read();
         let effect_length = effects.length_or(0);
         let mut data = vec![0; effect_length as usize / 88 * 88];
         if !data.is_empty() {
-            effects.block(&mut data);
+            let _ = effects.block(&mut data);
         }
         let mut table = Self {
             effects: data.as_chunks::<88>().0.iter().map(EeScenarioEvEffect::from_le_bytes).collect(),
@@ -1664,12 +1661,13 @@ impl EvTable {
         };
         let length = events.length_or(effect_length);
         let mut position = 0u32;
-        let mut result = 0;
+        let mut result = Ok(());
         while position.wrapping_add(108) <= length {
-            events.block(&mut [0; 100]);
-            let (id, _) = events.number();
-            let (count, status) = events.number();
-            result = status;
+            let _ = events.block(&mut [0; 100]);
+            let id = events.number().unwrap_or(0);
+            let count = events.number();
+            result = count.map(drop);
+            let count = count.unwrap_or(0);
             position = position.wrapping_add(108).wrapping_add(count.wrapping_mul(4));
             let mut row = EeScenarioEvent { mID: id, mNumEffects: count, ..Default::default() };
             if count != 0 {
@@ -1868,7 +1866,10 @@ impl PendingEvent {
 
 impl EvTable {
     /// Finish all file callbacks before the caller borrows the destination world.
-    pub fn read_files(events: &mut ee_base::fs::GameFile, effects: &mut ee_base::fs::GameFile) -> (Self, i32) {
+    pub fn read_files(
+        events: &mut ee_base::fs::GameFile,
+        effects: &mut ee_base::fs::GameFile,
+    ) -> (Self, ee_base::fs::Result<()>) {
         Self::load(events, effects)
     }
     pub fn install_in(self, store: &mut crate::tech::store::TechStore) {
