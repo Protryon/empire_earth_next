@@ -205,6 +205,46 @@ fn reciprocal_neighbors(world: &World, handle: u64) -> bool {
     })
 }
 
+/// The repair pass groups adjacent like terrain, then files the new
+/// sub-sector against its center's area. A one-tile area left by a repair
+/// can still own another point in the same sub-sector. Preserve both IDs:
+/// normal queries use the center and stale-sector lookups use the tile.
+fn path_owner(
+    world: &World,
+    terrain: &EeAStarCmRecord,
+    sub: &crate::astar::sector_rec::EeAStarSubSectorRecord,
+    point: TilePoint,
+) -> Option<u16> {
+    let areas = world.areas();
+    let path = |id: u16| areas.path_area(terrain.table_at(EeAStarCmTable::PathAreas, usize::from(id)));
+    let filed = path(sub.path_area_id)?;
+    if filed.base.tiles.set.contains(point) {
+        return Some(sub.path_area_id);
+    }
+    if (point.x, point.y) == (sub.location.x, sub.location.y)
+        || sub.is_stale
+        || filed.rec.kind != sub.kind
+        || filed.rec.unit_id != -1
+    {
+        return None;
+    }
+    areas.sector(sub.sector)?.lists.path_area_ids.iter().copied().find(|&id| {
+        path(id).is_some_and(|other| {
+            let a = &filed.rec;
+            let b = &other.rec;
+            b.kind == a.kind
+                && b.unit_id == -1
+                && b.continent_id == a.continent_id
+                && b.surface_region == a.surface_region
+                && b.water_body == a.water_body
+                && b.land_mass == a.land_mass
+                && b.space_region == a.space_region
+                && other.base.tiles.set.size() == 1
+                && other.base.tiles.set.contains(point)
+        })
+    })
+}
+
 /// Storm-only maps omit the native sector geometry and sparse tile sets.
 /// The final native pass drops one or both column-major lookup grids.
 /// Query the same sector lists as gameplay in their absence, without
@@ -235,14 +275,12 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
             return Err("missing playable sub-sector");
         }
         if objects::inspect_sub_in(world, handle, |sub, tiles| {
-            let path = terrain.table_at(EeAStarCmTable::PathAreas, usize::from(sub.path_area_id));
+            let Some(owner) = path_owner(world, terrain, sub, point) else { return false };
             let continent = terrain.continent_of_id(sub.continent_id);
-            if areas.path_area(path).is_none_or(|p| !p.base.tiles.set.contains(point))
-                || areas.continent(continent).is_none_or(|c| !c.base.tiles.set.contains(point))
-            {
+            if areas.continent(continent).is_none_or(|c| !c.base.tiles.set.contains(point)) {
                 return false;
             }
-            path_counts[usize::from(sub.path_area_id)] += 1;
+            path_counts[usize::from(owner)] += 1;
             sub.sector == terrain.sector_at(point.x, point.y)
                 && sub.continent_id == continent_id
                 && tiles.set.contains(point)

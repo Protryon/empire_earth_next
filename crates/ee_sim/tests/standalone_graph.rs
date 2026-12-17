@@ -277,3 +277,43 @@ fn native_path_holes_are_allowed_only_outside_the_playable_mesh() {
         assert!(TerrainArchive::save(&world).is_err());
     }
 }
+
+#[test]
+fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
+    use ee_sim::astar::cm_host;
+    let center = TilePoint { x: 1, y: 0 };
+    let edge = TilePoint { x: 1, y: 1 };
+    for (kind, singleton, valid) in [(1, edge, true), (1, center, false), (10, edge, false)] {
+        let mut source = source_world();
+        let mut record = EeAStarCmRecord::new();
+        let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
+        let mut original = graph::regions(2, [left, Block { x: 1, kind, ..left }], &COLUMNS, false, None);
+        // Both sub-sectors now point to area 1. The area owning the
+        // second cell of the right column still has its own serial.
+        let mut fields = Vec::new();
+        words(&mut fields, &[1, 0, 2, 1, 2, 2, kind, -1]);
+        let at = original.windows(fields.len()).rposition(|b| b == fields).unwrap();
+        original[at + 16..at + 20].copy_from_slice(&1i32.to_le_bytes());
+        let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+        record.finish_region_restore(loaded);
+        let other = if singleton == center { edge } else { center };
+        let [a, b] = column(0);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &[a, b, other]);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &[singleton]);
+        pm::install_standalone(&mut source, record);
+        let bytes = TerrainArchive::save(&source);
+        if !valid {
+            assert!(bytes.is_err());
+            continue;
+        }
+        let mut target = World::new();
+        let bytes = bytes.unwrap();
+        let rec = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(cm_query::path_area_at_in(&target, &rec, edge), rec.table_at(Table::PathAreas, 1));
+        assert_eq!(
+            cm_query::sector_path_area_at_in(&target, &rec, rec.sector_at(1, 1), edge),
+            rec.table_at(Table::PathAreas, 2)
+        );
+        assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    }
+}
