@@ -1342,6 +1342,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "socket2",
  "sqlx",
  "time",
  "tokio",
