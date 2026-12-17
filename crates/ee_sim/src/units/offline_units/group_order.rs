@@ -3,7 +3,10 @@
 //! require a manager checkpoint and are rejected by the enclosing snapshot.
 use super::attacks::Attack;
 use crate::{
-    combat::goal_dispatch::GOAL_ATTACK_UNIT,
+    combat::{
+        goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
+        goal_objects::GroundGoal,
+    },
     ids::SavedUnitId,
     units::{
         ag_fields::EeUnitsActiveGroupFields,
@@ -23,6 +26,7 @@ enum Plan {
     Location(EeUnitsLocationGoal),
     Explore(Explore),
     Attack(Attack),
+    Ground(GroundGoal),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +46,7 @@ impl GroupOrder {
             match &w.goals().get_raw(key).unwrap().state {
                 GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
                 GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
+                GoalKind::AttackGround(g) if base.kind == GOAL_ATTACK_GROUND => Some((base, Plan::Ground(*g))),
                 GoalKind::AttackUnit(g) if base.kind == GOAL_ATTACK_UNIT && g.attacker == 0 => {
                     let actor = *group.units.first().ok_or("empty group attack")?;
                     Some((base, Plan::Attack(Attack::for_actor(w, ids, actor, *g)?)))
@@ -74,6 +79,7 @@ impl GroupOrder {
             && self.goal.as_ref().is_none_or(|(_, plan)| match plan {
                 Plan::Location(g) => g.location.into_iter().all(f32::is_finite) && g.yaw.is_finite(),
                 Plan::Explore(_) => true,
+                Plan::Ground(g) => g.target.map(f32::from_bits).into_iter().all(f32::is_finite),
                 Plan::Attack(a) => {
                     !members.is_empty()
                         && !members.contains(&a.target)
@@ -87,6 +93,7 @@ impl GroupOrder {
         let state = match plan {
             Plan::Location(g) => GoalKind::Location(*g),
             Plan::Explore(g) => GoalKind::Explore(g.clone()),
+            Plan::Ground(g) => GoalKind::AttackGround(*g),
             Plan::Attack(a) => {
                 let actor = w.units().handle_of(ids.resolve(members[0]).unwrap()).unwrap();
                 let mut goal = a.bind(w, ids, actor, true);
@@ -124,6 +131,7 @@ impl GroupOrder {
             Some((_, Plan::Location(_))) => 1,
             Some((_, Plan::Explore(_))) => 2,
             Some((_, Plan::Attack(_))) => 3,
+            Some((_, Plan::Ground(_))) => 4,
         })?;
         if let Some((b, ref plan)) = self.goal {
             for v in [b.id, b.action, b.start_time, b.creation_time] {
@@ -147,6 +155,11 @@ impl GroupOrder {
                     f.write_u8(g.group_path_state)?;
                 }
                 Plan::Explore(search) => search.write_checkpoint(f)?,
+                Plan::Ground(g) => {
+                    for value in g.target {
+                        f.write_u32(value)?;
+                    }
+                }
                 Plan::Attack(a) => {
                     let flags = a.write(f)?;
                     f.write_u8(flags)?;
@@ -196,14 +209,15 @@ impl GroupOrder {
             let path_attempts = f.read_i32()?;
             let point = match tag {
                 1 => Some(([f.read_f32()?, f.read_f32()?, f.read_f32()?], f.read_f32()?)),
-                2 | 3 => None,
+                2..=4 => None,
                 _ => return Err(Error::Failed),
             };
             let base = GoalBaseSnapshot {
                 kind: match tag {
                     1 => GOAL_LOCATION,
                     2 => GOAL_EXPLORE,
-                    _ => GOAL_ATTACK_UNIT,
+                    3 => GOAL_ATTACK_UNIT,
+                    _ => GOAL_ATTACK_GROUND,
                 },
                 id,
                 action,
@@ -228,6 +242,8 @@ impl GroupOrder {
                     })
                 } else if tag == 2 {
                     Plan::Explore(Explore::read_checkpoint(f)?)
+                } else if tag == 4 {
+                    Plan::Ground(GroundGoal { target: [f.read_u32()?, f.read_u32()?, f.read_u32()?] })
                 } else {
                     let (a, flags) = Attack::read(f)?;
                     if flags & !0x38 != 0 {

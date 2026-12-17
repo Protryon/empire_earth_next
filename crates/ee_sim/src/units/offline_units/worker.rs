@@ -217,6 +217,9 @@ impl Worker {
         if Self::gather_action(kind) {
             return goal == Some(crate::units::gather::GOAL_GATHER);
         }
+        if kind == kActionAttackLocation as u32 {
+            return goal == Some(GOAL_ATTACK_GROUND);
+        }
         if kind == kActionAttackEnemyUnit as u32 {
             return goal == Some(GOAL_ATTACK_UNIT);
         }
@@ -256,6 +259,7 @@ impl Worker {
             kActionGetNextMoveWaypoint,
             kActionUnloadTransport,
             kActionFindUnexploredArea,
+            kActionAttackLocation,
             kActionAttackEnemyUnit,
             kActionInitialAttackState,
             kActionCheckRange,

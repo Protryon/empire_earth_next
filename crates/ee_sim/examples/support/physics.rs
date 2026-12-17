@@ -68,7 +68,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
     let battle = world.player(slot).unwrap().saved.mEnemies[2] != 0;
     if battle {
-        transition(b"InitialAttackState", b"AlwaysTrue", b"AttackEnemyUnit", b"");
+        transition(b"InitialAttackState", b"GoalIsAttackLocation", b"AttackLocation", b"AttackEnemyUnit");
     }
     script::link(&mut script);
     let mut class = UnitClass::new();
@@ -94,6 +94,9 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     if battle {
         use ee_sim::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
         class.fields.mAttack = 4;
+        class.fields.mCanAttackGround = true;
+        class.fields.mAreaEffect = 1.5;
+        stats.fields.mAreaEffect = class.fields.mAreaEffect;
         class.fields.mRange = 1.;
         stats.fields.mAttack = 4.;
         stats.fields.mRange = 1.;

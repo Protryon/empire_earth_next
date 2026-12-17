@@ -630,8 +630,8 @@ fn compare_orders(
     Ok(())
 }
 
-#[test]
-fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
+#[cfg(test)]
+fn battle() -> io::Result<(MatchRun, SavedUnitId)> {
     let guard = SavedUnitId::from_parts(opponent(), 1);
     let driver = Driver::match_driver(123, 0, None).map_err(io::Error::other)?;
     let state = setup_scenario(&driver, Some(guard))?;
@@ -645,6 +645,65 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
         check_selection(world, 40);
         assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 50);
     });
+    Ok((reference, guard))
+}
+
+#[test]
+fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Result<()> {
+    use ee_sim::{unit_ids::EEUnitActionID, world::GoalKind};
+    let (mut reference, guard) = battle()?;
+    let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
+    let kind = EEMessageID::kMessageAttackGround as u8;
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(kind, &mut fields);
+    record.set_f32(1, 9.5);
+    record.set_f32(2, 9.5);
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    compare_orders(&mut reference, &mut replay, 41, &mut orders)?;
+    let snapshot = save(&replay.driver, &replay.state)?;
+    replay = MatchRun::load(&snapshot)?;
+    assert_eq!(reference.lockstep(41), replay.lockstep(41));
+    assert_eq!(save(&replay.driver, &replay.state)?, snapshot);
+    for line in [&reference, &replay] {
+        line.driver.store.inspect(|world| {
+            let worker = world.units().get_by_saved(WORKER).unwrap();
+            let group = world.groups().get_raw(worker.complex.mActiveGroup.unwrap().to_raw()).unwrap();
+            let member = worker.complex.mActiveGoal.unwrap().to_raw();
+            assert_ne!(group.goal, member);
+            for goal in [group.goal, member] {
+                let GoalKind::AttackGround(point) = &world.goals().get_raw(goal).unwrap().state else {
+                    panic!("expected ground attack");
+                };
+                assert_eq!(point.target.map(f32::from_bits), [9.5, 9.5, 0.]);
+            }
+            assert_eq!(
+                ee_sim::units::script::registered_command(world, worker.complex.mCommand),
+                Some(EEUnitActionID::kActionAttackLocation as u32)
+            );
+            assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 46);
+            assert_eq!(worker.unit.mHitPoints, 50);
+        });
+    }
+    compare_orders(&mut reference, &mut replay, 42, &mut [])?;
+    // Replace the location order with a targeted attack. The direct target
+    // must be excluded from splash damage on the second hit.
+    let kind = EEMessageID::kMessageAttackUnit as u8;
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    Record::new(kind, &mut fields).set_u32(1, guard.raw());
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    compare_orders(&mut reference, &mut replay, 43, &mut orders)?;
+    for line in [&reference, &replay] {
+        line.driver.store.inspect(|world| {
+            assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 42);
+            assert_eq!(world.player(opponent()).unwrap().fields.mDamageFrom[1], 8);
+        });
+    }
+    Ok(())
+}
+
+#[test]
+fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
+    let (mut reference, guard) = battle()?;
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
     assert_eq!(reference.lockstep(40), replay.lockstep(40), "town immediately after reload");
     let kind = EEMessageID::kMessageAttackUnit as u8;
