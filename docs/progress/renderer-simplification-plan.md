@@ -2617,6 +2617,40 @@ Base: round 2's tip `ce013e50ad` merged with `origin/rust` (`e3ca04faf5`, then `
   `texture`, `join_texture_manager`) wait for r4-ge's shells; `EeDx7Surface::attached` / `owner` / `parent` and
   the `DxObjects` handles are `H` (the trait's methods are `unsafe` for that); the terrain handles (above).
 
+### R4 idiomatic gfx lane, round 3: goal markers, farm terrain, graphic records, the effect manager (`r4-gfx`, 2026-12-16)
+
+- Goal markers: the effect manager owns its `EeGfxGoalMarkers` by value and runs them by `&mut` (`update_in`,
+  `clear_in`). `ee_gfx_goals_new/free/update` are deleted. A goal step's target is a `UnitId`, not a
+  `*mut c_void`. The host's `target` and `ground` are typed functions (`effect_host::goal_target`, `goal_ground`).
+  The goal location answers an `Option<Ge3DPoint>`.
+- Farm terrain: `EeGfxFarmTerrain` (a context plus fn pointers) is deleted. The farm, rising and object effects
+  take a `&dyn FarmTerrain`: `FarmWorldTerrain` in the game, `FlatTerrain` in the tests.
+- Graphic objects: `EeGfxObjectLayout`'s `gobj_*` offsets are gone.
+  - `Gobj` reads the typed `EeGameGraphicObject` record its handle names: models, textures, shadow, points, tags
+    and fields. `group_color` reads the record's tags.
+  - These are typed record reads, not locked row reads. The render queue and the closure-context hosts that read
+    them have no library session to lock a row through, and passing one to the ~45 call sites was out of
+    proportion.
+- Batch recorder: the test build's thread-local `SceneState` in `raster_direct::scene` is gone. The recorder's test
+  log carries its own scene state, and the test build's `scene` is unreachable, like `with_live`.
+- Effect manager:
+  - `EeGfxEffectManager` keeps its store and markers in `RefCell`s, because effects create and destroy effects
+    while the manager runs them. Every call takes `&self`.
+  - The raw-pointer `ee_gfx_manager_*` calls (new, free, create, find, destroy, first/next, count, clear, repair,
+    load, save, update, replace_unit, elevation_changed) are methods.
+  - The game's slot is a typed `Option<Box<EeGfxEffectManager>>` behind one accessor, `fx_world::manager_in`.
+  - The manager world's `current` returns an `Option<&EeGfxEffectManager>`.
+  - `fx_world`'s one-variant command dispatcher is gone.
+- Remaining:
+  - The effects themselves are still `EffectPtr` raw pointers with `ee_gfx_effect_*` calls (effect_obj.rs,
+    ffi_effect.rs).
+  - The gameops `Eff*` entries still pass handles as `*mut u32`.
+- Merged onto rust's effects arena (2026-12-16): rust's `EffectId` arena, `effect_common`/`manager_obj` names,
+  storm ownership and `register_*_world` setters are the base (this lane's `set_world` is dropped). This lane's
+  manager by `&self`, typed manager slot, goal markers by value, `FarmTerrain` object, typed `Gobj` records and the
+  recorder's own test scene state are re-applied on top. The effects area stays with this lane (the other machine
+  left render).
+
 
 ### R4 lane r4-ge, round 3: the sim's geometry by its own name, one counted type, typed slots (2026-12-16)
 

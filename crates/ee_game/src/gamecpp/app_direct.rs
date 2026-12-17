@@ -28,11 +28,11 @@ pub(crate) fn set_stance(
     );
 }
 
-/// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
+/// `manager->mRust`'s `ClearEffects` (`mRust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P) {
-    crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::manager_obj::ee_gfx_manager_clear(scope.token(), *rec::at_head_mut(manager, 0))
-    });
+    if let Some(m) = super::fx_world::manager_in(manager) {
+        crate::sim_world::WorldScope::with_current(|scope| m.clear(scope.token()));
+    }
 }
 
 /// `&gContinentManager.mRecord` (its only member).

@@ -48091,6 +48091,17 @@ A trait whose implementations differ in what a handle is (the tests' numbers, th
 associated type (`EnumerationHost::Screen`) instead of a raw pointer: the algorithm only passes it back, the game
 side needs no unchecked conversion, and the fakes keep their numbers.
 
+## R4 gfx lane round 3: the effect manager by reference (r4-gfx, 2026-12-16)
+
+- A manager whose items call back into it (an effect step creates linked effects through the game's current
+  manager) cannot hand out `&mut self` safely. Put its containers in cells, each borrowed only between item calls,
+  and take `&self` everywhere. The raw pointer existed only to dodge that aliasing.
+- A C++ shell's one Rust word can be typed directly. Because `Option<Box<T>>` has the null niche, the slot is still
+  one pointer-sized word, and `as_deref()` replaces the `*mut T` null check.
+- A test-only thread-local standing in for renderer state can go into the test's own target (here the recorder's
+  log), with the test build's global accessor made unreachable.
+- `UnitId::from_raw` is `None` for generation 0: test ids need a nonzero high word (`1 << 32 | n`).
+
 
 ## One counted type instead of a header prefix (r4-ge round 3, 2026-12-17)
 

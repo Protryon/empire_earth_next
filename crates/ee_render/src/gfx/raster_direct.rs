@@ -18,7 +18,7 @@ use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
 use crate::gfx::ro_media::RoMedia;
-use crate::gfx::tags::{CacheModels, EeGfxGraphicTags};
+use crate::gfx::tags::CacheModels;
 use crate::model_cache::cache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
@@ -543,14 +543,8 @@ impl RasterTables<'_> {
 
 /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
 pub(crate) fn group_color(object: Gobj, c: EeGfxColor, part: u32) {
-    // SAFETY: a live graphic object's `mTags` (the registered layout's)
-    unsafe {
-        let tags = std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<*const EeGfxGraphicTags>(
-            object.0 + crate::gfx::effect_reads::layout().gobj_tags as usize,
-        ));
-        if let Some(tags) = tags.as_ref() {
-            tags.set_color(&CacheModels(cache()), part as usize, [c.red, c.green, c.blue]);
-        }
+    if let Some(tags) = object.tags() {
+        tags.set_color(&CacheModels(cache()), part as usize, [c.red, c.green, c.blue]);
     }
 }
 
@@ -563,13 +557,10 @@ pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
     crate::gx::ffi::with_renderer(|r| f(r.scene_state_mut()))
 }
 
-// the test builds have no renderer: the scene's draw state is the test thread's (effect_batch.rs's tests set it)
+// the test builds have no renderer: the tests' recorders carry their own scene state (effect_batch.rs)
 #[cfg(test)]
-pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    thread_local! {
-        static SCENE: std::cell::RefCell<SceneState> = std::cell::RefCell::default();
-    }
-    SCENE.with(|s| f(&mut s.borrow_mut()))
+pub(crate) fn scene<R>(_: impl FnOnce(&mut SceneState) -> R) -> R {
+    unreachable!("the tests have no renderer")
 }
 
 #[cfg(test)]

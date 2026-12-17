@@ -1006,8 +1006,8 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
 }
 
 /// The world's live effect manager (its Rust object is the first member).
-fn effect_manager() -> *mut ee_render::gfx::manager_obj::EeGfxEffectManager {
-    *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
+fn effect_manager() -> Option<&'static ee_render::gfx::manager_obj::EeGfxEffectManager> {
+    crate::gamecpp::fx_world::current()
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
@@ -1083,13 +1083,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let shared = object(p).shared.clone();
     let (units, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
-    crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::manager_obj::ee_gfx_manager_update(
-            scope.token(),
-            effect_manager(),
-            crate::gamecpp::fx_world::tick(),
-        )
-    });
+    if let Some(m) = effect_manager() {
+        crate::sim_world::WorldScope::with_current(|scope| m.update(scope.token(), crate::gamecpp::fx_world::tick()));
+    }
     let log = crate::gamecpp::calamity_objects::calamity_update_all(object(p).owner, units.after_effects());
     finish_tick(p, frame, log);
 }
@@ -1376,7 +1372,9 @@ pub(crate) fn swap_camera(owner: &crate::sim_world::WorldCell, pair: ee_sim::wor
 pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
     let [old, new] =
         owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
-    ee_render::gfx::manager_obj::ee_gfx_manager_replace_unit(effect_manager(), old, new);
+    if let Some(m) = effect_manager() {
+        m.replace_unit(old, new);
+    }
 }
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
