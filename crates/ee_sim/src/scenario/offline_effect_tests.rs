@@ -258,3 +258,13 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
     }
     assert_eq!(random.seed(), rng.seed);
 }
+
+#[test]
+fn a_weak_script_link_cannot_admit_an_independent_effect() {
+    let (owner, mut rules, id) = fixture(Default::default());
+    let store = std::sync::Arc::new(owner);
+    let weak = std::sync::Arc::downgrade(&store);
+    let seed = store.shared().random.seed();
+    assert_eq!(apply_offline(&weak, &mut rules, id, false, &mut 0.), Err(EffectError::MissingSession));
+    assert_eq!(store.shared().random.seed(), seed);
+}
