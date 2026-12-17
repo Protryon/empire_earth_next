@@ -1,7 +1,8 @@
 //! Run with `cargo run -p ee_sim --example standalone_physics`.
 //!
 //! A small in-memory scenario exercises live unit updates, technology costs,
-//! timers, wind, and ordered effects. Income and fire are scripted inputs.
+//! timers, wind, and ordered effects. Reservations, cancellations and initial
+//! ignition are scripted. The player ledger and spread tests decide outcomes.
 //! The fixture saves the production clock plus its own scenario state. This
 //! covers the shared phases only. Full matches require more gameplay systems.
 #[path = "support/physics.rs"]
@@ -48,6 +49,8 @@ impl Trace {
         }
         self.word(frame.next_environment);
         self.word(frame.stock as u32);
+        self.word(frame.reservations);
+        self.word(frame.purchase.map_or(2, u32::from));
         self.word(frame.order.len() as u32);
         for &id in &frame.order {
             self.word(id);
@@ -138,11 +141,12 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
     let mut checksum = 0;
     let mut processed = 0;
     let mut draws = ee_base::random::URandom::new(123);
-    let mut stock = 0;
+    let mut stock = 24;
+    let mut burning = 0;
     let mut remaining = physics::DECAY_MS[1].max(i32::try_from(ticks * 1000).unwrap());
     for tick in 1..=ticks {
         let commands = inputs(tick);
-        processed += commands.len() as u32;
+        processed += commands.len() as u32 + u32::from(tick.is_multiple_of(2) || (tick > 1 && tick % 8 == 1));
         // Alternate scheduling. Only the reference delivers outputs to a
         // connected sink. Neither standalone world has a presentation service.
         let (expected, other, actual) = if tick.is_multiple_of(2) {
@@ -173,7 +177,24 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         // can otherwise make both sessions agree on the same wrong result.
         draws.next_in_series(); // tick
         draws.next_in_series(); // wind
-        stock += draws.generate_int(10, 20) - if tick.is_multiple_of(2) { 12 } else { 0 };
+        let expected_events = match tick % 8 {
+            0 => {
+                burning = 1 + usize::from(draws.generate() <= 0.75);
+                burning
+            }
+            1 => {
+                stock = 24;
+                std::mem::take(&mut burning)
+            }
+            _ => 0,
+        };
+        assert_eq!(actual.events.len(), expected_events, "tick {tick}, fire spread and cure");
+        let purchase = tick.is_multiple_of(2).then_some(stock >= 12);
+        if purchase == Some(true) {
+            stock -= 12;
+        }
+        assert_eq!(actual.purchase, purchase, "tick {tick}, reservation approval");
+        assert_eq!(actual.reservations, ((24 - stock) / 12) as u32, "tick {tick}, outstanding reservations");
         assert_eq!(actual.seed, draws.seed, "tick {tick}, RNG draw budget");
         assert_eq!(actual.stock, stock, "tick {tick}, resource balance");
         remaining -= 1000;
@@ -193,7 +214,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
             });
         }
     }
-    assert_eq!(events, 2 * ((ticks / 8 + (ticks - 1) / 8) as usize));
+
     (restored.0, events, checksum)
 }
 
