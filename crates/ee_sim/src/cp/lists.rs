@@ -274,19 +274,6 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
     close(h, s);
 }
 
-/// `Restore`.
-pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32) -> i32 {
-    let s = open(h, EE_CP_PLCE_CENTER_RESTORE);
-    word(h, &s, i64::from(major));
-    word(h, &s, i64::from(minor));
-    state(h, &s, c);
-    let r = rc::restore(h, c);
-    word(h, &s, i64::from(r));
-    state(h, &s, c);
-    close(h, s);
-    r
-}
-
 /// `Save`.
 pub fn save<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32, f: &mut SaveFile) -> i32 {
     let s = open(h, EE_CP_PLCE_CENTER_SAVE);
@@ -329,18 +316,6 @@ pub fn release_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u
     for &c in centers {
         release_unit(h, c, unit);
     }
-}
-
-/// `Restore` of every centre until one fails (`RestoreManagers`).
-pub fn restore_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], major: u32, minor: u32) -> i32 {
-    let mut r = OK;
-    for &c in centers {
-        if r != OK {
-            break;
-        }
-        r = restore(h, c, major, minor);
-    }
-    r
 }
 
 /// `DeleteVectorContents(mResourceCenters)` on the centres taken from the lists: every centre's units dereferenced
