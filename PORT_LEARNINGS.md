@@ -48164,3 +48164,12 @@ when it answers one.
   that module.
 - Free functions with the same names as the new methods (`impact`, `track`, `replace_unit`) can stay. Inside a method
   body an unqualified call still resolves to the free function.
+
+## R4 gfx lane round 5: borrowed tiles instead of a pointer and count (r4-gfx, 2026-12-17)
+
+- An argument record that carries a caller's buffer for the length of one call can borrow it: `Args<'a>` with
+  `&'a [T]`. The `Copy` derive and `Default` (`&[]`) still work, and the callee's `from_raw_parts` goes away.
+  Functions that build the record without a borrowed input return `Args<'a>` with a free lifetime (or
+  `'static` in tests).
+- `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
+  `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.
