@@ -30,6 +30,7 @@ pub enum GameMessage {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnitCommand {
+    Refund(DeleteRefund),
     Kill,
     Disband { player: u64, fraction: f32 },
     Halt,
@@ -327,7 +328,6 @@ pub trait MsgHost {
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
-    fn refund(&mut self, quote: DeleteRefund);
     #[cfg(test)]
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
     fn player_command(&mut self, player: u64, command: PlayerCommand);
@@ -1090,10 +1090,9 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
     while let Some(step) = action {
         match step {
             SelectedAction::Delete(u, quote) => {
-                if let Some(quote) = quote {
-                    b.h.refund(quote);
+                for command in UnitCommand::deletion(quote) {
+                    b.unit_command(u, command);
                 }
-                b.unit_command(u, UnitCommand::Kill);
             }
             SelectedAction::Replace(Replacement { unit, class, player: player_id }, footprint) => {
                 if let Some(mut check) = footprint {
@@ -1552,6 +1551,7 @@ fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool)
 #[cfg(not(test))]
 pub use crate::units::ffi::unit_order;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DeleteRefund {
     pub player: u64,
     pub node: crate::ids::TechNodeId,
@@ -1855,7 +1855,7 @@ mod tests {
         player_commands: Vec<(u64, PlayerCommand)>,
         killed: Vec<u64>,
         quote: Option<DeleteRefund>,
-        refunds: Vec<(u64, usize)>,
+        refunds: Vec<(DeleteRefund, usize)>,
         deletable: Vec<u64>,
         replies: LoadingReplies,
         answers: Vec<(Question, i64)>,
@@ -2051,11 +2051,9 @@ mod tests {
             self.sounds.push(sound);
         }
         fn game_message(&mut self, _message: u64, _body: GameMessage) {}
-        fn refund(&mut self, quote: DeleteRefund) {
-            self.refunds.push((quote.player, self.killed.len()));
-        }
         fn unit_command(&mut self, unit: u64, command: UnitCommand) {
             match command {
+                UnitCommand::Refund(quote) => self.refunds.push((quote, self.killed.len())),
                 UnitCommand::Kill => self.killed.push(unit),
                 UnitCommand::Disband { player, fraction } => self.disbands.push((player, unit, fraction)),
                 _ => self.commands.push((unit, command)),
@@ -2403,6 +2401,7 @@ mod tests {
         assert_eq!(h.inspections, 1);
         run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[]);
         assert_eq!(h.killed, [0x22]);
+        assert!(h.refunds.is_empty());
     }
 
     #[test]
@@ -2411,12 +2410,13 @@ mod tests {
             selected_pair().on(Question::Unit(UnitField::Complex), 0x11).on(Question::Unit(UnitField::PaidFor), 1);
         h.quote =
             Some(DeleteRefund { player: 0x55, node: crate::ids::TechNodeId::from_raw(1 << 32).unwrap(), factor: 0.5 });
+        let expected = h.quote.unwrap();
         let mut kill = record(t::KILL_UNIT, &[(1, &[0])]);
         run(&mut h, t::KILL_UNIT, &mut kill, &[]);
         assert!(h.quote.is_some());
         h.deletable.push(0x11);
         run(&mut h, t::KILL_UNIT, &mut kill, &[]);
-        assert_eq!(h.refunds, [(0x55, 0)]);
+        assert_eq!(h.refunds, [(expected, 0)]);
         assert_eq!(h.killed, [0x11]);
         assert_eq!(h.inspections, 2);
     }

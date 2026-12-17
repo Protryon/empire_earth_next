@@ -1,18 +1,29 @@
 //! Unit commands are executed synchronously between selection reads. Creation,
 //! placement, effects and death may re-enter simulation, so each sees fresh state.
-use super::MOVEMENT_SEA;
 #[cfg(not(test))]
-use super::{Replacement, UnitCommand};
+use super::Replacement;
+use super::{DeleteRefund, UnitCommand, MOVEMENT_SEA};
 #[cfg(not(test))]
 use crate::units::{cu_body::game::Game, cu_cargo, cu_life, cu_small, cu_world, goals, unit_calls};
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 
-#[cfg(not(test))]
 impl UnitCommand {
-    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
+    /// Selection can change on death. Pay a quoted refund first, while the
+    /// building and its technology are still available.
+    pub(in crate::netmsg) fn deletion(quote: Option<DeleteRefund>) -> impl Iterator<Item = Self> {
+        quote.map(Self::Refund).into_iter().chain([Self::Kill])
+    }
+
+    #[cfg(not(test))]
+    pub(in crate::netmsg) fn apply(self, owner: &dyn GameWorld, unit: u64) {
         let mut game = Game::for_owner(owner);
         match self {
+            Self::Refund(DeleteRefund { player, node, factor }) => {
+                if let Some(refs) = crate::units::player::refs_of(owner, player) {
+                    refs.economy(|e| e.refund(owner, node.to_raw(), 0x20, factor));
+                }
+            }
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false),
             Self::Disband { player, fraction } => {
                 let (technology, kind) = owner.inspect(|world| refund_source(world, player, unit));

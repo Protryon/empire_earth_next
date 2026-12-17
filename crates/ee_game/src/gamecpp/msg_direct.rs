@@ -234,19 +234,6 @@ pub(crate) fn player_refs(
         None
     }
 }
-/// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
-pub(crate) fn refund_technology(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    technology: P,
-    unit_type: i32,
-    fraction: f32,
-) {
-    if let Some(refs) = player_refs(owner, pl) {
-        refs.economy(|e| e.refund(owner, technology as u64, unit_type, fraction));
-    }
-}
-
 /// `gWorld.mGameOptions` allows buying civilizations.
 pub(crate) fn can_buy_civilization() -> bool {
     let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);
