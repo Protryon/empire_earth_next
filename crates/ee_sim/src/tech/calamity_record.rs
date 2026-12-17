@@ -1165,12 +1165,11 @@ pub(super) struct WarpStep<'a> {
     pub(super) fields: EeCalamityFields,
     pub(super) links: EeCalamityLinks,
     pub(super) tile: EeCalamityTile,
-    #[cfg(not(test))]
     active: Option<(&'a Calamities, usize)>,
 }
 
 impl<'a> WarpStep<'a> {
-    fn read(
+    pub(super) fn read(
         owner: &'a dyn GameWorld,
         class: &'a ClassSnapshot,
         handle: usize,
@@ -1185,7 +1184,6 @@ impl<'a> WarpStep<'a> {
             fields: head.fields,
             links: head.links,
             tile: head.tail.mTilePlaceHolder1,
-            #[cfg(not(test))]
             active: None,
         }
     }
@@ -1198,7 +1196,6 @@ impl<'a> WarpStep<'a> {
 
     /// Start publishes the pending record immediately after it returns.
     /// A registered cast can be observed again during the next effect.
-    #[cfg(not(test))]
     pub(super) fn commit(&self) {
         if let Some((db, slot)) = self.active {
             db.edit_order(slot, self.handle, |head| self.write(head));
