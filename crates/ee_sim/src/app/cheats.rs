@@ -127,18 +127,12 @@ pub trait CheatHost {
     fn string(&mut self, id: u32) -> Vec<u8>;
     /// `gCommunications->GetIsMultiplayerSession()`
     fn multiplayer(&mut self) -> bool;
-    /// `gWorld.mCheatsEnabled`
-    fn cheats_enabled(&mut self) -> bool;
-    /// `gWorld.mNumPlayers`
-    fn players(&mut self) -> u32;
     /// `gUserInterface->AddChatLogEntry(line, 0)`
     fn chat(&mut self, line: &[u8]);
     /// "goto": the camera to the map's closest tile of (x, y), when there is a map and a tile
     fn goto(&mut self, x: f32, y: f32);
     /// "find": the camera to the unit's tile, when there is such a unit
     fn find(&mut self, id: u32);
-    /// a cheat's work for a player
-    fn action(&mut self, action: CheatAction, player: u32);
 }
 
 /// The cheat table (`mCodes`, `mIsSinglePlayerOnly`).
@@ -302,64 +296,78 @@ impl EeAppCheats {
             h.chat(&line);
         }
     }
-
-    /// `ApplyCheatCode(code, player, parameter)` when cheats are enabled.
-    pub fn apply(&self, h: &mut impl CheatHost, code: i32, player: i32, parameter: i32) {
-        use CheatAction::*;
-        if !h.cheats_enabled() {
-            return;
-        }
-        let p = player as u32;
-        match code {
-            1 => {
-                let count = h.players();
-                let (mut target, mut all) = (parameter as u32, true);
-                if target >= count {
-                    target = target.wrapping_sub(10);
-                    all = false;
-                    if target >= count {
-                        return;
-                    }
-                }
-                h.action(Kill { all }, target);
-            }
-            2 => run(h, p, EndGame { win: true }),
-            3 => run(h, p, Explore),
-            4 => run(h, p, MakeVisible),
-            5 => run(h, p, AddResource(GOLD, 1000)),
-            7 => run(h, p, AddResource(WOOD, 1000)),
-            6 => run(h, p, AddResource(FOOD, 1000)),
-            8 => run(h, p, AddResource(STONE, 1000)),
-            9 => run(h, p, AddResource(IRON, 1000)),
-            0xb => ALL.iter().for_each(|&r| run(h, p, AddResource(r, 100000))),
-            0xc => run(h, p, AdvanceEpoch(parameter.wrapping_sub(1))),
-            0xd => run(h, p, ToggleInstantBuild),
-            0xe => run(h, p, ClearResource(GOLD)),
-            0xf => run(h, p, ClearResource(WOOD)),
-            0x10 => run(h, p, ClearResource(FOOD)),
-            0x11 => run(h, p, ClearResource(STONE)),
-            0x12 => run(h, p, ClearResource(IRON)),
-            0x14 => ALL.iter().for_each(|&r| run(h, p, ClearResource(r))),
-            0x15 => {
-                ALL.iter().for_each(|&r| run(h, p, AddResource(r, 100000)));
-                for a in [Explore, MakeVisible, ToggleInstantBuild, ResearchAll] {
-                    run(h, p, a);
-                }
-            }
-            0x16 => run(h, p, ResearchAll),
-            0x17 => self.list(h),
-            0x1a => run(h, p, EndGame { win: false }),
-            0x18 => run(h, p, RestorePower),
-            0x19 => run(h, p, Heal),
-            0x1b => run(h, p, Refuel),
-            _ => {}
-        }
-    }
 }
 
-/// A cheat's work for a player below the player count (each action's own test: the original's was `<=`).
-fn run(h: &mut impl CheatHost, player: u32, action: CheatAction) {
-    if player < h.players() {
-        h.action(action, player);
+/// An admitted code can issue several actions. Pause at a local output
+/// so a visibility message is sent before the next action runs.
+pub struct CheatPlan {
+    player: u32,
+    actions: std::vec::IntoIter<CheatAction>,
+    list: bool,
+}
+
+impl CheatPlan {
+    pub fn decode(code: i32, mut player: u32, parameter: i32, enabled: bool, count: u32) -> Option<Self> {
+        use CheatAction::*;
+        if !enabled || (code != 1 && code != 0x17 && player >= count) {
+            return None;
+        }
+        let resources = || ALL.map(|r| AddResource(r, 100000));
+        let actions = match code {
+            1 => {
+                player = parameter as u32;
+                let all = player < count;
+                if !all {
+                    player = player.wrapping_sub(10);
+                    if player >= count {
+                        return None;
+                    }
+                }
+                vec![Kill { all }]
+            }
+            2 => vec![EndGame { win: true }],
+            3 => vec![Explore],
+            4 => vec![MakeVisible],
+            5 => vec![AddResource(GOLD, 1000)],
+            7 => vec![AddResource(WOOD, 1000)],
+            6 => vec![AddResource(FOOD, 1000)],
+            8 => vec![AddResource(STONE, 1000)],
+            9 => vec![AddResource(IRON, 1000)],
+            0xb => resources().to_vec(),
+            0xc => vec![AdvanceEpoch(parameter.wrapping_sub(1))],
+            0xd => vec![ToggleInstantBuild],
+            0xe => vec![ClearResource(GOLD)],
+            0xf => vec![ClearResource(WOOD)],
+            0x10 => vec![ClearResource(FOOD)],
+            0x11 => vec![ClearResource(STONE)],
+            0x12 => vec![ClearResource(IRON)],
+            0x14 => ALL.map(ClearResource).to_vec(),
+            0x15 => {
+                let mut actions = resources().to_vec();
+                actions.extend([Explore, MakeVisible, ToggleInstantBuild, ResearchAll]);
+                actions
+            }
+            0x16 => vec![ResearchAll],
+            0x17 => Vec::new(),
+            0x1a => vec![EndGame { win: false }],
+            0x18 => vec![RestorePower],
+            0x19 => vec![Heal],
+            0x1b => vec![Refuel],
+            _ => return None,
+        };
+        Some(Self { player, actions: actions.into_iter(), list: code == 0x17 })
+    }
+
+    #[cfg(test)]
+    pub(super) fn into_parts(self) -> (u32, Vec<CheatAction>, bool) {
+        (self.player, self.actions.collect(), self.list)
+    }
+
+    #[cfg(not(test))]
+    pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<CheatOutput> {
+        if std::mem::take(&mut self.list) {
+            return Some(CheatOutput::List);
+        }
+        self.actions.find_map(|action| action.apply(owner, self.player))
     }
 }

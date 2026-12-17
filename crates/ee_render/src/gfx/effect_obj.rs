@@ -1332,6 +1332,7 @@ fn facts_at(
     tick: EeGfxEffectTick,
 ) -> EeGfxGraphicFacts {
     let mut f = EeGfxGraphicFacts {
+        projectile: tick.projectile,
         tick_seconds: tick.tick_seconds,
         tick_time: tick.tick_time,
         game_time_bits: tick.game_time_bits,
@@ -1631,21 +1632,12 @@ pub(crate) fn a_space_tile(x: u32, y: u32) -> bool {
     (world().terrain)().is_space_tile(x as _, y as _)
 }
 
-/// a tracer's end: its linked effect 1 placed at its position, then its unit's hit (`EEE3DTracers::Step`)
+/// Place the linked effect before the simulation settles the hit (`EEE3DTracers::Step`)
 pub(super) fn a_shot_hit(token: EffectScope<'_>, ask: &EeGfxEffectAsk, at: Ge3DPoint) {
     let g = linked(token, ask, 0);
     if g != 0 {
         place(token, g, at);
     }
-    let unit = ask.head().unit;
-    if unit != 0 {
-        ee_sim::units::cls_status::notify_damage(ask.owner, unit);
-    }
-}
-/// the tracer beam's hit on its target
-pub(super) fn a_tracer_hit(ask: &EeGfxEffectAsk) {
-    let target = ask.head().target;
-    ee_sim::units::cls_status::notify_damage(ask.owner, target);
 }
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
 pub(super) fn a_rain_media(sounds: [u32; 3]) {

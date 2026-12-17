@@ -917,9 +917,9 @@ pub(crate) fn load_graphic_objects(session: &ee_sim::world::game_hooks::SharedWo
 
 // Keep the registry that owns this table's model IDs through deferred loads.
 fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<GraphicTable>) {
-    use ee_render::openformats::find::{FsPathHost, TurretLayouts};
+    use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
     let path = crate::gamecpp::startup::data_path();
-    let mut layouts = TurretLayouts::new(FsPathHost(path.as_deref()));
+    let mut definitions = GraphicDefinitions::new(FsPathHost(path.as_deref()));
     let mut next = GraphicTable::default();
     let mut started = false;
     let result = read_table(
@@ -947,10 +947,14 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            // CollectParts walks only the shared model. Skip unused media
-            // rows and never touch the animation, texture or shadow names.
-            let layout = if obj.fields.mMediaIndex == 0 { Default::default() } else { layouts.layout(&owner.names[0]) };
-            next.push_with_layout(owner, collision, layout);
+            // Shared mounts and the first animation radius are simulation
+            // inputs. Ignore unused rows, textures and shadow models.
+            let geometry = if obj.fields.mMediaIndex == 0 {
+                Default::default()
+            } else {
+                definitions.geometry(&owner.names[0], &owner.names[3])
+            };
+            next.push_with_geometry(owner, collision, geometry);
         },
     );
     (result, started.then_some(next))

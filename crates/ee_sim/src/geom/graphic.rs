@@ -100,6 +100,20 @@ impl TurretLayout {
     }
 }
 
+/// Shared-model mounts and the first animation's frame-zero radius.
+/// A named animation replaces the shared radius even when its model is missing.
+#[derive(Clone, Default)]
+pub struct GraphicGeometry {
+    pub layout: TurretLayout,
+    pub initial_radius: Option<f32>,
+}
+
+impl GraphicGeometry {
+    pub fn from_model(root: &ModelInfo) -> Self {
+        Self { layout: TurretLayout::from_model(root), initial_radius: Some(root.radius(0).unwrap_or_default()) }
+    }
+}
+
 impl GraphicPart {
     /// Find the first matching part. Absent tags can match a part with no model.
     pub fn turret_for(&self, tag: usize) -> Option<u32> {

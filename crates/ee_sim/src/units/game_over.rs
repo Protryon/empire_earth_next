@@ -97,7 +97,7 @@ pub struct OfflineVictory {
 }
 
 impl OfflineVictory {
-    fn input(self, world: &World) -> VictoryInput {
+    pub(crate) fn input(self, world: &World) -> VictoryInput {
         VictoryInput {
             enabled: self.enabled,
             cinematic: self.cinematic,

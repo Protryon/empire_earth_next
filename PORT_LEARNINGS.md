@@ -48111,12 +48111,30 @@ service had seen the joiner, and the patch that made the joiner's slot (still Op
 seat was refused as `a player's slot changes by kicking`. The test now waits until the host sees the joiner; a
 player who joins between the host's view and the share gets the same message.
 
+(lobby-share-followups) The fix is to plan where the room is: the share carries the file's seats
+(`FileSeats`, the planning moved to `ee_net::lobby::seats`), and the service plans the patches from the staging the
+settings change returns. A patch still refused as invalid with the room's people changed since the plan (someone
+joined in between) is planned once more from `GET staging`; a second refusal is `LobbyProblem::SeatsChanged` ("A
+player joined while the file was shared; share it again."). A refusal with the room's people unchanged is the
+server's own and passes through: retrying any `invalid` would turn real refusals into a misleading "a player
+joined". The LAN loopback test no longer waits for the host to see the joiner. A share's refusals reach the screens
+as `LobbyNotice::ShareRefused` (seats, room changed, or the server's code), each with its own title: the original's
+`LoadGameError` pairs stay for a file that cannot be read and a seated player missing from the save, the Start check
+uses `EELobbyGame.StartGameError`, and the port's own titles ("Too Many Players", "File Not Shared", English and
+German, `lobby::strings::PortText`) the rest. The upload's refusal now shows its code's text (e.g. "The file is too
+large for the server.") instead of a generic one.
+
 The original's two readings of a saved player's `mType`: the lobby's `EELobbySetSlot` takes 0 a computer, 1 a
 human, 2 an observer, 3 open, 4 closed (what the seats map), while `EECheckSavedGameOptions` counts a scenario's
 type-0 players that are not kept for the computer (`mB36`) as its open players. `EEGameState::Create` gives every
 human and observer of the launch one of those, in order, and reads a null player past the end: two people on an
 Art of Conquest scenario (each has one) crashed both ends in `set_player_name_from_slot`. The lobby now checks the
 scenario's count from its header when sharing and again at Start (an observer can join after the share).
+`EEGameState::Create` itself now walks the seats first (`scenario_seats`, the original's walk with its quirk that
+the first options slot is never skipped) and refuses the load before touching a player when a person would get a
+NULL one: the error text is the lobby's `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` with the count seated, shown by
+the load's own error path (the game exits back, as for an invalid save). A start that bypasses the lobby's check (a
+second lobby, an old pocket lobby) fails cleanly on both ends instead of crashing.
 
 A multiplayer saved game for a harness run is the first game itself: the pause menu's Save Game from the host
 (`internet_game.py --share-file saved`). Every player of a multiplayer game writes the save, and the save deletes
@@ -48164,3 +48182,11 @@ when it answers one.
   that module.
 - Free functions with the same names as the new methods (`impact`, `track`, `replace_unit`) can stay. Inside a method
   body an unqualified call still resolves to the free function.
+
+## The TCP plug-in's transfer reset kept its slots (won-next, 2026-12-17)
+
+`reset_xfer` emptied `Server::connections`, the list `accept_for_xfer` indexes by client (`clients` keeps its entries).
+A saved game's launch resets the transfer and then accepts each joiner's transfer connection: the host panicked with
+"index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
+reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
+`accept_for_xfer` grows a short list to its client's index instead of panicking.

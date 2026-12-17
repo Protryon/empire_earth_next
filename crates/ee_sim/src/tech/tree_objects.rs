@@ -288,7 +288,7 @@ mod tests {
         store.remove_tree(tree);
         use crate::tech::node_media::MediaWalk;
         let mut walk = MediaWalk::AfterClasses(node);
-        assert!(!walk.publish_next(&mut world, 7, false));
+        assert!(walk.publish_next(&mut world, false).is_none());
         assert!(matches!(walk, MediaWalk::AfterClasses(_)));
         assert!(world.take_outputs().is_none());
         let store = world.tech_mut();
