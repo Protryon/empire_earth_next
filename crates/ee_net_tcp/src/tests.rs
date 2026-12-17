@@ -47,6 +47,13 @@ struct State {
     port_offset: i32,
 }
 
+impl State {
+    /// A scripted count: a negative one is a failure with the last error.
+    fn scripted(&self, count: i32) -> Result<usize, u32> {
+        usize::try_from(count).map_err(|_| self.last_error)
+    }
+}
+
 #[derive(Default)]
 struct Mock(Mutex<State>);
 
@@ -83,17 +90,9 @@ impl Host for Mock {
         assert_eq!(backlog, MAX_BACKLOG);
         self.0.lock().unwrap().listen_ok.unwrap_or(true)
     }
-    fn accept(&self, _socket: Sock, peer: Option<&mut SocketAddrV4>) -> Sock {
+    fn accept(&self, _socket: Sock) -> Result<(Sock, SocketAddrV4), u32> {
         let mut s = self.0.lock().unwrap();
-        match s.accepts.pop_front() {
-            Some((socket, address)) => {
-                if let Some(p) = peer {
-                    *p = address;
-                }
-                socket
-            }
-            None => SOCK_INVALID,
-        }
+        s.accepts.pop_front().ok_or(s.last_error)
     }
     fn connect(&self, _socket: Sock, address: SocketAddrV4) -> bool {
         let mut s = self.0.lock().unwrap();
@@ -111,43 +110,39 @@ impl Host for Mock {
     fn set_broadcast(&self, _socket: Sock, _broadcast: bool) -> bool {
         self.0.lock().unwrap().broadcast_ok.unwrap_or(true)
     }
-    fn send(&self, _socket: Sock, data: &[u8]) -> i32 {
+    fn send(&self, _socket: Sock, data: &[u8]) -> Result<usize, u32> {
         let mut s = self.0.lock().unwrap();
         let limit = s.send_limit.unwrap_or(data.len() as i32);
-        if limit < 0 {
-            return limit;
-        }
-        let n = (limit as usize).min(data.len());
+        let n = s.scripted(limit)?.min(data.len());
         s.sent.push(data[..n].to_vec());
-        n as i32
+        Ok(n)
     }
-    fn recv(&self, _socket: Sock, data: &mut [u8]) -> i32 {
+    fn recv(&self, _socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
         let mut s = self.0.lock().unwrap();
         let result = s.recvs.pop_front().unwrap_or(-1);
-        if result > 0 {
-            data[..result as usize].fill(0xab);
-        }
-        result
+        let n = s.scripted(result)?;
+        data[..n].fill(0xab);
+        Ok(n)
     }
-    fn peek(&self, _socket: Sock, _data: &mut [u8]) -> i32 {
-        self.0.lock().unwrap().peek_result
+    fn peek(&self, _socket: Sock, _data: &mut [u8]) -> Result<usize, u32> {
+        let s = self.0.lock().unwrap();
+        s.scripted(s.peek_result)
     }
-    fn send_to(&self, _socket: Sock, data: &[u8], to: SocketAddrV4) -> i32 {
+    fn send_to(&self, _socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, u32> {
         let mut s = self.0.lock().unwrap();
         s.sent_to.push((data.to_vec(), to));
-        s.send_to_result.unwrap_or(data.len() as i32)
+        s.scripted(s.send_to_result.unwrap_or(data.len() as i32))
     }
-    fn recv_from(&self, _socket: Sock, data: &mut [u8], from: &mut SocketAddrV4) -> i32 {
+    fn recv_from(&self, _socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32> {
         let mut s = self.0.lock().unwrap();
         match s.recv_from.pop_front() {
             Some((result, bytes, address)) => {
                 data[..bytes.len()].copy_from_slice(&bytes);
-                *from = address;
-                result
+                Ok((s.scripted(result)?, address))
             }
             None => {
                 s.last_error = WOULD_BLOCK_ERROR;
-                -1
+                Err(WOULD_BLOCK_ERROR)
             }
         }
     }

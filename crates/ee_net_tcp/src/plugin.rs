@@ -144,14 +144,49 @@ impl<H: Host> Tcp<H> {
     }
 
     fn record_error(&self) {
-        let error = self.host.last_error();
+        self.record(self.host.last_error());
+    }
+
+    fn record(&self, error: u32) {
         self.host.record_native_error(error);
         self.host.native_error();
     }
 
     fn native_error_code(&self) -> i32 {
-        self.record_error();
+        self.native_error(self.host.last_error())
+    }
+
+    fn native_error(&self, error: u32) -> i32 {
+        self.record(error);
         NATIVE_ERROR
+    }
+
+    /// A datagram send's result code.
+    fn sent_code(&self, sent: Result<usize, u32>, size: usize) -> i32 {
+        match sent {
+            Ok(count) if count == size => OK,
+            Ok(_) => UNAVAILABLE,
+            Err(error) => self.native_error(error),
+        }
+    }
+
+    /// A stream read's result code: `received` is set on success and on a would-block.
+    fn received_code(&self, read: Result<usize, u32>, received: &mut u32) -> i32 {
+        match read {
+            Ok(0) => UNAVAILABLE,
+            Ok(count) => {
+                *received = count as u32;
+                OK
+            }
+            Err(E_WOULD_BLOCK) => {
+                *received = 0;
+                WOULD_BLOCK
+            }
+            Err(error) => {
+                self.host.record_native_error(error);
+                NATIVE_ERROR
+            }
+        }
     }
 
     fn would_block_or_error(&self, error: u32) -> i32 {
@@ -249,21 +284,21 @@ impl<H: Host> Tcp<H> {
         if !server.listening {
             return UNAVAILABLE;
         }
-        let socket = self.host.accept(server.socket, None);
-        if socket != SOCK_INVALID {
-            *out = Some(Box::new(Connection { socket, address: ANY, state: 1 }));
-            return OK;
+        match self.host.accept(server.socket) {
+            Ok((socket, _)) => {
+                *out = Some(Box::new(Connection { socket, address: ANY, state: 1 }));
+                OK
+            }
+            Err(error) => self.would_block_or_error(error),
         }
-        self.would_block_or_error(self.host.last_error())
     }
 
     pub fn accept_for_xfer(&self, server: &mut Server, out: &mut Option<Box<Connection>>) -> i32 {
         let _lock = self.xfer_lock.lock().expect("no panics while locked");
-        let mut peer = ANY;
-        let socket = self.host.accept(self.listen_socket.load(Ordering::Relaxed), Some(&mut peer));
-        if socket == SOCK_INVALID {
-            return self.would_block_or_error(self.host.last_error());
-        }
+        let (socket, peer) = match self.host.accept(self.listen_socket.load(Ordering::Relaxed)) {
+            Ok(accepted) => accepted,
+            Err(error) => return self.would_block_or_error(error),
+        };
         let slot = server.clients.iter().position(|c| c.port() != 0 && peer.ip() == c.ip());
         let Some(i) = slot else {
             self.host.close(socket);
@@ -460,9 +495,8 @@ impl<H: Host> Tcp<H> {
         }
         let mut byte = [0u8; 1];
         match self.host.peek(connection.socket, &mut byte) {
-            1 => true,
-            0 => false,
-            _ => self.host.last_error() == E_WOULD_BLOCK,
+            Ok(count) => count > 0,
+            Err(error) => error == E_WOULD_BLOCK,
         }
     }
 
@@ -597,43 +631,16 @@ impl<H: Host> Tcp<H> {
     /// `NPIMReceive`: `(result, received)`. A datagram's discovery packets are dropped and other senders skipped.
     pub fn receive(&self, connection: &Connection, buffer: &mut [u8], received: &mut u32) -> i32 {
         if connection.state == 1 {
-            let count = self.host.recv(connection.socket, buffer);
-            return match count {
-                -1 => {
-                    let error = self.host.last_error();
-                    if error == E_WOULD_BLOCK {
-                        *received = 0;
-                        WOULD_BLOCK
-                    } else {
-                        self.host.record_native_error(error);
-                        NATIVE_ERROR
-                    }
-                }
-                0 => UNAVAILABLE,
-                n => {
-                    *received = n as u32;
-                    OK
-                }
-            };
+            return self.received_code(self.host.recv(connection.socket, buffer), received);
         }
         loop {
-            let mut from = ANY;
-            let count = self.host.recv_from(connection.socket, buffer, &mut from);
-            if count == 0 {
-                return UNAVAILABLE;
-            }
-            if count == -1 {
-                let error = self.host.last_error();
-                if error == E_WOULD_BLOCK {
-                    *received = 0;
-                    return WOULD_BLOCK;
-                }
-                self.host.record_native_error(error);
-                return NATIVE_ERROR;
-            }
+            let (n, from) = match self.host.recv_from(connection.socket, buffer) {
+                Ok((0, _)) => return UNAVAILABLE,
+                Ok(read) => read,
+                Err(error) => return self.received_code(Err(error), received),
+            };
             let key = buffer[0];
-            self.encipher(&mut buffer[1..count as usize], key);
-            let n = count as usize;
+            self.encipher(&mut buffer[1..n], key);
             if (n == ANNOUNCEMENT_PACKET_SIZE && buffer[1] == ANNOUNCEMENT_PACKET_TYPE)
                 || (n == QUERY_PACKET_SIZE && buffer[1] == QUERY_PACKET_TYPE)
             {
@@ -652,23 +659,13 @@ impl<H: Host> Tcp<H> {
         if !server.xfer {
             return UNAVAILABLE;
         }
-        let mut from = ANY;
-        let count = self.host.recv_from(server.xfer_socket, buffer, &mut from);
-        if count == 0 {
-            return UNAVAILABLE;
-        }
-        if count == -1 {
-            let error = self.host.last_error();
-            if error == E_WOULD_BLOCK {
-                *received = 0;
-                return WOULD_BLOCK;
-            }
-            self.host.record_native_error(error);
-            return NATIVE_ERROR;
-        }
+        let (n, from) = match self.host.recv_from(server.xfer_socket, buffer) {
+            Ok((0, _)) => return UNAVAILABLE,
+            Ok(read) => read,
+            Err(error) => return self.received_code(Err(error), received),
+        };
         let key = buffer[0];
-        self.encipher(&mut buffer[1..count as usize], key);
-        let n = count as usize;
+        self.encipher(&mut buffer[1..n], key);
         if n == QUERY_PACKET_SIZE && buffer[1] == QUERY_PACKET_TYPE {
             *received = 0;
             if c_field(&buffer[2..2 + NAME_FIELD]) == server.name.as_slice()
@@ -716,8 +713,8 @@ impl<H: Host> Tcp<H> {
         packet[0] = key;
         self.encipher(&mut packet[1..], key);
         from.set_port(self.port(GAME_PORT));
-        if self.host.send_to(socket, &packet, from) == -1 {
-            self.record_error();
+        if let Err(error) = self.host.send_to(socket, &packet, from) {
+            self.record(error);
         }
         self.host.close(socket);
     }
@@ -737,11 +734,10 @@ impl<H: Host> Tcp<H> {
         if connection.state == 1 {
             let mut remaining = data;
             while !remaining.is_empty() {
-                let count = self.host.send(connection.socket, remaining);
-                if count == -1 {
-                    return self.native_error_code();
+                match self.host.send(connection.socket, remaining) {
+                    Ok(count) => remaining = &mut remaining[count..],
+                    Err(error) => return self.native_error(error),
                 }
-                remaining = &mut remaining[count as usize..];
             }
             return OK;
         }
@@ -750,14 +746,7 @@ impl<H: Host> Tcp<H> {
             data[0] = key;
             self.encipher(&mut data[1..], key);
         }
-        let count = self.host.send_to(connection.socket, data, connection.address);
-        if count == data.len() as i32 {
-            OK
-        } else if count != -1 {
-            UNAVAILABLE
-        } else {
-            self.native_error_code()
-        }
+        self.sent_code(self.host.send_to(connection.socket, data, connection.address), data.len())
     }
 
     /// `NPIMSendTo`.
@@ -773,14 +762,7 @@ impl<H: Host> Tcp<H> {
             data[0] = key;
             self.encipher(&mut data[1..], key);
         }
-        let count = self.host.send_to(server.xfer_socket, data, *client);
-        if count == data.len() as i32 {
-            OK
-        } else if count == -1 {
-            self.native_error_code()
-        } else {
-            UNAVAILABLE
-        }
+        self.sent_code(self.host.send_to(server.xfer_socket, data, *client), data.len())
     }
 
     /// `NPIMSendSingle`: one datagram from a temporary socket. `OK` when the socket could not even be opened, as the
@@ -810,14 +792,7 @@ impl<H: Host> Tcp<H> {
         }
         if result == OK {
             if self.host.bind(socket, ANY) {
-                let sent = self.host.send_to(socket, data, to);
-                result = if sent == data.len() as i32 {
-                    OK
-                } else if sent != -1 {
-                    UNAVAILABLE
-                } else {
-                    self.native_error_code()
-                };
+                result = self.sent_code(self.host.send_to(socket, data, to), data.len());
             } else {
                 result = self.native_error_code();
             }
@@ -827,24 +802,7 @@ impl<H: Host> Tcp<H> {
     }
 
     pub fn xfer_receive(&self, buffer: &mut [u8], received: &mut u32) -> i32 {
-        let count = self.host.recv(self.xfer_socket.load(Ordering::Relaxed), buffer);
-        match count {
-            0 => UNAVAILABLE,
-            -1 => {
-                let error = self.host.last_error();
-                if error == E_WOULD_BLOCK {
-                    *received = 0;
-                    WOULD_BLOCK
-                } else {
-                    self.host.record_native_error(error);
-                    NATIVE_ERROR
-                }
-            }
-            n => {
-                *received = n as u32;
-                OK
-            }
-        }
+        self.received_code(self.host.recv(self.xfer_socket.load(Ordering::Relaxed), buffer), received)
     }
 
     pub fn xfer_send_to(&self, server: &Server, index: u32, data: &[u8]) -> i32 {
@@ -855,13 +813,10 @@ impl<H: Host> Tcp<H> {
         let socket = connection.socket;
         let mut remaining = data;
         while !remaining.is_empty() {
-            let count = self.host.send(socket, remaining);
-            if count != -1 {
-                remaining = &remaining[count as usize..];
-            } else if self.host.last_error() == E_WOULD_BLOCK {
-                self.host.sleep_ms(1);
-            } else {
-                return NATIVE_ERROR;
+            match self.host.send(socket, remaining) {
+                Ok(count) => remaining = &remaining[count..],
+                Err(E_WOULD_BLOCK) => self.host.sleep_ms(1),
+                Err(_) => return NATIVE_ERROR,
             }
         }
         OK
@@ -900,8 +855,8 @@ impl<H: Host> Tcp<H> {
         let key = self.new_key();
         query[0] = key;
         self.encipher(&mut query[1..], key);
-        if self.host.send_to(send_socket, &query, to) == -1 {
-            let code = self.native_error_code();
+        if let Err(error) = self.host.send_to(send_socket, &query, to) {
+            let code = self.native_error(error);
             self.host.close(receive_socket);
             return code;
         }

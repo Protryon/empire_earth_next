@@ -47,17 +47,23 @@ pub trait Host: Send + Sync + 'static {
     fn close(&self, socket: Sock) -> bool;
     fn bind(&self, socket: Sock, address: SocketAddrV4) -> bool;
     fn listen(&self, socket: Sock, backlog: i32) -> bool;
-    fn accept(&self, socket: Sock, peer: Option<&mut SocketAddrV4>) -> Sock;
+    /// A pending connection and its peer; else the error number ([`E_WOULD_BLOCK`] when none is pending).
+    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), u32>;
     fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool;
     /// The address a socket is bound to (`getsockname`).
     fn local_address(&self, socket: Sock) -> Option<SocketAddrV4>;
     fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> bool;
     fn set_broadcast(&self, socket: Sock, broadcast: bool) -> bool;
-    fn send(&self, socket: Sock, data: &[u8]) -> i32;
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> i32;
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> i32;
-    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> i32;
-    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SocketAddrV4) -> i32;
+    /// The bytes sent; else the error number.
+    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, u32>;
+    /// The bytes read, 0 when the peer closed; else the error number ([`E_WOULD_BLOCK`] when there are none yet).
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32>;
+    /// [`Host::recv`] leaving the bytes to read.
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32>;
+    /// The bytes sent; else the error number.
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, u32>;
+    /// A datagram's size and sender; else the error number ([`E_WOULD_BLOCK`] when there is none yet).
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32>;
     fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool;
     /// This machine's name.
     fn host_name(&self) -> Option<Vec<u8>>;
@@ -81,10 +87,8 @@ pub trait Host: Send + Sync + 'static {
         let deadline = self.time_ms().wrapping_add(window_ms);
         while deadline > self.time_ms() {
             let mut buffer = [0u8; 0x200];
-            let mut from = ANY;
-            let count = self.recv_from(socket, &mut buffer, &mut from);
-            if count > 0 {
-                on_datagram(&mut buffer[..count as usize], from);
+            if let Ok((count @ 1.., from)) = self.recv_from(socket, &mut buffer) {
+                on_datagram(&mut buffer[..count], from);
             }
             self.sleep_ms(1);
         }
@@ -115,8 +119,8 @@ impl<H: Host + ?Sized> Host for Box<H> {
     fn listen(&self, socket: Sock, backlog: i32) -> bool {
         (**self).listen(socket, backlog)
     }
-    fn accept(&self, socket: Sock, peer: Option<&mut SocketAddrV4>) -> Sock {
-        (**self).accept(socket, peer)
+    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), u32> {
+        (**self).accept(socket)
     }
     fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool {
         (**self).connect(socket, address)
@@ -130,20 +134,20 @@ impl<H: Host + ?Sized> Host for Box<H> {
     fn set_broadcast(&self, socket: Sock, broadcast: bool) -> bool {
         (**self).set_broadcast(socket, broadcast)
     }
-    fn send(&self, socket: Sock, data: &[u8]) -> i32 {
+    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, u32> {
         (**self).send(socket, data)
     }
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> i32 {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
         (**self).recv(socket, data)
     }
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> i32 {
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
         (**self).peek(socket, data)
     }
-    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> i32 {
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, u32> {
         (**self).send_to(socket, data, to)
     }
-    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SocketAddrV4) -> i32 {
-        (**self).recv_from(socket, data, from)
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32> {
+        (**self).recv_from(socket, data)
     }
     fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool {
         (**self).select_event(socket, event, mask)

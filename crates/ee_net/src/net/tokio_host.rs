@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use ee_base::net_info;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM};
+use ee_net_tcp::host::{
+    Adapter, Event, Host, Sock, ANY, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+};
 use ee_net_tcp::plugin::{Connection, Server, Tcp, WOULD_BLOCK};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
 use tokio::sync::Notify;
@@ -64,6 +66,17 @@ fn io_error_to_winsock(err: &io::Error) -> u32 {
         io::ErrorKind::ConnectionRefused => WSAECONNREFUSED,
         _ => WSAEINVAL,
     }
+}
+
+/// A failed I/O call: `error`, also the last error.
+fn fail_with<T>(error: u32) -> Result<T, u32> {
+    set_last_error(error);
+    Err(error)
+}
+
+/// An I/O call's result, its error as a Winsock number (also the last error).
+fn io_result<T>(result: io::Result<T>) -> Result<T, u32> {
+    result.or_else(|e| fail_with(io_error_to_winsock(&e)))
 }
 
 fn fail_io(err: &io::Error) -> bool {
@@ -443,7 +456,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn accept(&self, socket: Sock, peer: Option<&mut SocketAddrV4>) -> Sock {
+    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), u32> {
         let (non_blocking, event, incoming, notify, closed) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
@@ -454,14 +467,8 @@ impl Host for TokioHost {
                     Arc::clone(&l.notify),
                     Arc::clone(&l.closed),
                 ),
-                Some(_) => {
-                    set_last_error(WSAEINVAL);
-                    return SOCK_INVALID;
-                }
-                None => {
-                    set_last_error(WSAENOTSOCK);
-                    return SOCK_INVALID;
-                }
+                Some(_) => return fail_with(WSAEINVAL),
+                None => return fail_with(WSAENOTSOCK),
             }
         };
 
@@ -479,21 +486,17 @@ impl Host for TokioHost {
                 break conn;
             }
             if closed.load(Ordering::SeqCst) {
-                set_last_error(WSAENOTSOCK);
-                return SOCK_INVALID;
+                return fail_with(WSAENOTSOCK);
             }
             if non_blocking {
-                set_last_error(E_WOULD_BLOCK);
-                return SOCK_INVALID;
+                return fail_with(E_WOULD_BLOCK);
             }
             self.handle.block_on(notify.notified());
         };
 
-        let (stream, peer_v4) = accepted;
-        if let Some(out) = peer {
-            *out = peer_v4;
-        }
-        self.alloc_sock(SocketEntry::StreamConnected(StreamEntry { stream, non_blocking, watcher: None, rearm: None }))
+        let (stream, peer) = accepted;
+        let entry = SocketEntry::StreamConnected(StreamEntry { stream, non_blocking, watcher: None, rearm: None });
+        Ok((self.alloc_sock(entry), peer))
     }
 
     fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool {
@@ -638,7 +641,7 @@ impl Host for TokioHost {
         }
     }
 
-    fn send(&self, socket: Sock, data: &[u8]) -> i32 {
+    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, u32> {
         enum Target {
             Stream(Arc<TcpStream>, bool),
             Udp(Arc<UdpSocket>),
@@ -648,14 +651,8 @@ impl Host for TokioHost {
             match table.get(&socket) {
                 Some(SocketEntry::StreamConnected(c)) => Target::Stream(Arc::clone(&c.stream), c.non_blocking),
                 Some(SocketEntry::UdpBound(u)) => Target::Udp(Arc::clone(&u.socket)),
-                Some(_) => {
-                    set_last_error(WSAENOTCONN);
-                    return -1;
-                }
-                None => {
-                    set_last_error(WSAENOTSOCK);
-                    return -1;
-                }
+                Some(_) => return fail_with(WSAENOTCONN),
+                None => return fail_with(WSAENOTSOCK),
             }
         };
 
@@ -673,16 +670,10 @@ impl Host for TokioHost {
             Target::Udp(udp) => self.handle.block_on(udp.send(data)),
         };
 
-        match res {
-            Ok(n) => n as i32,
-            Err(e) => {
-                set_last_error(io_error_to_winsock(&e));
-                -1
-            }
-        }
+        io_result(res)
     }
 
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> i32 {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
         enum Target {
             Stream(Arc<TcpStream>, bool, Option<Arc<Notify>>),
             Udp(Arc<UdpSocket>, bool, Option<Arc<Notify>>),
@@ -694,14 +685,8 @@ impl Host for TokioHost {
                     Target::Stream(Arc::clone(&c.stream), c.non_blocking, c.rearm.clone())
                 }
                 Some(SocketEntry::UdpBound(u)) => Target::Udp(Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()),
-                Some(_) => {
-                    set_last_error(WSAENOTCONN);
-                    return -1;
-                }
-                None => {
-                    set_last_error(WSAENOTSOCK);
-                    return -1;
-                }
+                Some(_) => return fail_with(WSAENOTCONN),
+                None => return fail_with(WSAENOTSOCK),
             }
         };
 
@@ -726,28 +711,16 @@ impl Host for TokioHost {
         if let Some(r) = rearm {
             r.notify_one();
         }
-        match res {
-            Ok(n) => n as i32,
-            Err(e) => {
-                set_last_error(io_error_to_winsock(&e));
-                -1
-            }
-        }
+        io_result(res)
     }
 
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> i32 {
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
         let (stream, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
                 Some(SocketEntry::StreamConnected(c)) => (Arc::clone(&c.stream), c.rearm.clone()),
-                Some(_) => {
-                    set_last_error(WSAENOTCONN);
-                    return -1;
-                }
-                None => {
-                    set_last_error(WSAENOTSOCK);
-                    return -1;
-                }
+                Some(_) => return fail_with(WSAENOTCONN),
+                None => return fail_with(WSAENOTSOCK),
             }
         };
 
@@ -763,50 +736,28 @@ impl Host for TokioHost {
             r.notify_one();
         }
         match res {
-            Some(Ok(n)) => n as i32,
-            Some(Err(e)) => {
-                set_last_error(io_error_to_winsock(&e));
-                -1
-            }
-            None => {
-                set_last_error(E_WOULD_BLOCK);
-                -1
-            }
+            Some(res) => io_result(res),
+            None => fail_with(E_WOULD_BLOCK),
         }
     }
 
-    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> i32 {
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, u32> {
         let (udp, _, _) = match self.ensure_udp_bound(socket) {
             Ok(v) => v,
-            Err(code) => {
-                set_last_error(code);
-                return -1;
-            }
+            Err(code) => return fail_with(code),
         };
         let target = SocketAddr::V4(to);
         let res = self.handle.block_on(udp.send_to(data, target));
-        match res {
-            Ok(n) => n as i32,
-            Err(e) => {
-                set_last_error(io_error_to_winsock(&e));
-                -1
-            }
-        }
+        io_result(res)
     }
 
-    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SocketAddrV4) -> i32 {
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32> {
         let (udp, non_blocking, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             match table.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => (Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()),
-                Some(_) => {
-                    set_last_error(WSAEINVAL);
-                    return -1;
-                }
-                None => {
-                    set_last_error(WSAENOTSOCK);
-                    return -1;
-                }
+                Some(_) => return fail_with(WSAEINVAL),
+                None => return fail_with(WSAENOTSOCK),
             }
         };
 
@@ -814,17 +765,11 @@ impl Host for TokioHost {
         if let Some(r) = rearm {
             r.notify_one();
         }
-        match res {
-            Ok((n, SocketAddr::V4(peer))) => {
-                *from = peer;
-                n as i32
-            }
-            Ok((n, _)) => n as i32,
-            Err(e) => {
-                set_last_error(io_error_to_winsock(&e));
-                -1
-            }
-        }
+        // (a socket made with `UdpSocket::bind` on an IPv4 address only hears IPv4 senders)
+        io_result(res).map(|(n, from)| match from {
+            SocketAddr::V4(from) => (n, from),
+            SocketAddr::V6(_) => (n, ANY),
+        })
     }
 
     fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool {

@@ -17,7 +17,7 @@ use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{
-    Host, ANY, EVENT_ACCEPT, EVENT_READ, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    Host, EVENT_ACCEPT, EVENT_READ, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
 use ee_net_tcp::plugin::{Tcp, NATIVE_ERROR, OK, WOULD_BLOCK};
 
@@ -27,7 +27,7 @@ fn loopback_addr(port: u16) -> SocketAddrV4 {
 
 // Readiness is advisory. A nonblocking peek or recv can still report E_WOULD_BLOCK,
 // which rearms the watcher. Require a fresh event for each retry within the original timeout.
-fn wait_for_tcp_read(host: &TokioHost, event: &Event, reason: &str, mut read: impl FnMut() -> i32) -> i32 {
+fn wait_for_tcp_read(event: &Event, reason: &str, mut read: impl FnMut() -> Result<usize, u32>) -> usize {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -38,11 +38,10 @@ fn wait_for_tcp_read(host: &TokioHost, event: &Event, reason: &str, mut read: im
             "read_ev should fire on {reason}"
         );
         native::event_clear(event);
-        let n = read();
-        if n != -1 {
-            return n;
+        match read() {
+            Ok(n) => return n,
+            Err(error) => assert_eq!(error, E_WOULD_BLOCK, "unexpected socket error on {reason}"),
         }
-        assert_eq!(host.last_error(), E_WOULD_BLOCK, "unexpected socket error on {reason}");
     }
 }
 
@@ -67,8 +66,7 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     assert!(host.select_event(listener, &accept_ev, EVENT_ACCEPT));
 
     // No connection yet -> E_WOULD_BLOCK
-    assert_eq!(host.accept(listener, None), SOCK_INVALID);
-    assert_eq!(host.last_error(), E_WOULD_BLOCK);
+    assert_eq!(host.accept(listener), Err(E_WOULD_BLOCK));
 
     // 2. Client connects -> accept_ev fires from tokio accept loop
     let client = host.open(SOCK_STREAM);
@@ -78,44 +76,38 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     assert_eq!(native::event_wait(&accept_ev, 2_000), Wait::Set, "accept_ev should fire on incoming TCP connection");
     native::event_clear(&accept_ev);
 
-    let mut peer = ANY;
-    let server_conn = host.accept(listener, Some(&mut peer));
-    assert_ne!(server_conn, SOCK_INVALID);
+    let (server_conn, peer) = host.accept(listener).expect("a pending connection");
     assert_eq!(*peer.ip(), Ipv4Addr::LOCALHOST);
     assert_ne!(peer.port(), 0);
 
     // 3. Register readability event on accepted connection
     assert!(host.select_event(server_conn, &read_ev, EVENT_READ));
     let mut buf = [0u8; 64];
-    assert_eq!(host.recv(server_conn, &mut buf), -1);
-    assert_eq!(host.last_error(), E_WOULD_BLOCK);
+    assert_eq!(host.recv(server_conn, &mut buf), Err(E_WOULD_BLOCK));
 
     // Peek on open idle stream -> E_WOULD_BLOCK (is_alive == true)
     let mut peek_byte = [0u8; 1];
-    assert_eq!(host.peek(server_conn, &mut peek_byte), -1);
-    assert_eq!(host.last_error(), E_WOULD_BLOCK);
+    assert_eq!(host.peek(server_conn, &mut peek_byte), Err(E_WOULD_BLOCK));
 
     // 4. Client -> Server send/recv with event notification and peek
     let msg = b"hello tokio lockstep";
-    assert_eq!(host.send(client, msg), msg.len() as i32);
-    let peeked = wait_for_tcp_read(&host, &read_ev, "incoming TCP data", || host.peek(server_conn, &mut peek_byte));
+    assert_eq!(host.send(client, msg), Ok(msg.len()));
+    let peeked = wait_for_tcp_read(&read_ev, "incoming TCP data", || host.peek(server_conn, &mut peek_byte));
     assert_eq!(peeked, 1);
     assert_eq!(peek_byte[0], b'h');
 
-    let n = host.recv(server_conn, &mut buf);
-    assert_eq!(n, msg.len() as i32);
-    assert_eq!(&buf[..n as usize], msg);
+    let n = host.recv(server_conn, &mut buf).expect("the message");
+    assert_eq!(&buf[..n], msg);
 
     // 5. Server -> Client reply
     let reply = b"ack from server";
-    assert_eq!(host.send(server_conn, reply), reply.len() as i32);
-    let n = host.recv(client, &mut buf);
-    assert_eq!(n, reply.len() as i32);
-    assert_eq!(&buf[..n as usize], reply);
+    assert_eq!(host.send(server_conn, reply), Ok(reply.len()));
+    let n = host.recv(client, &mut buf).expect("the reply");
+    assert_eq!(&buf[..n], reply);
 
     // 6. Client closes -> server observes EOF (0)
     assert!(host.close(client));
-    let eof = wait_for_tcp_read(&host, &read_ev, "peer EOF", || host.recv(server_conn, &mut buf));
+    let eof = wait_for_tcp_read(&read_ev, "peer EOF", || host.recv(server_conn, &mut buf));
     assert_eq!(eof, 0);
 
     assert!(host.close(server_conn));
@@ -145,14 +137,12 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 
     // Empty initially -> E_WOULD_BLOCK
     let mut buf = [0u8; 64];
-    let mut from = ANY;
-    assert_eq!(host.recv_from(rx, &mut buf, &mut from), -1);
-    assert_eq!(host.last_error(), E_WOULD_BLOCK);
+    assert_eq!(host.recv_from(rx, &mut buf), Err(E_WOULD_BLOCK));
 
     // Send a burst of 3 datagrams, drain all 3 until E_WOULD_BLOCK
     for i in 0..3u8 {
         let payload = [b'p', b'k', b't', b'0' + i];
-        assert_eq!(host.send_to(tx, &payload, rx_addr), payload.len() as i32);
+        assert_eq!(host.send_to(tx, &payload, rx_addr), Ok(payload.len()));
     }
 
     let mut got = Vec::new();
@@ -161,30 +151,30 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
         assert_eq!(native::event_wait(&rx_ev, 2_000), Wait::Set);
         native::event_clear(&rx_ev);
         loop {
-            let n = host.recv_from(rx, &mut buf, &mut from);
-            if n > 0 {
-                assert_eq!(from, tx_addr);
-                got.push(buf[..n as usize].to_vec());
-            } else {
-                assert_eq!(host.last_error(), E_WOULD_BLOCK);
-                break;
+            match host.recv_from(rx, &mut buf) {
+                Ok((n, from)) => {
+                    assert_eq!(from, tx_addr);
+                    got.push(buf[..n].to_vec());
+                }
+                Err(error) => {
+                    assert_eq!(error, E_WOULD_BLOCK);
+                    break;
+                }
             }
         }
     }
     assert_eq!(got, vec![b"pkt0".to_vec(), b"pkt1".to_vec(), b"pkt2".to_vec()]);
 
     // Send a 4th datagram AFTER draining to prove the tokio readability watcher re-armed cleanly.
-    assert_eq!(host.send_to(tx, b"after-drain", rx_addr), 11);
+    assert_eq!(host.send_to(tx, b"after-drain", rx_addr), Ok(11));
     let mut after_drain = None;
     let deadline = Instant::now() + Duration::from_secs(2);
     while after_drain.is_none() && Instant::now() < deadline {
         assert_eq!(native::event_wait(&rx_ev, 2_000), Wait::Set, "rx_ev must re-arm after E_WOULD_BLOCK drain");
         native::event_clear(&rx_ev);
-        let n = host.recv_from(rx, &mut buf, &mut from);
-        if n > 0 {
-            after_drain = Some(buf[..n as usize].to_vec());
-        } else {
-            assert_eq!(host.last_error(), E_WOULD_BLOCK);
+        match host.recv_from(rx, &mut buf) {
+            Ok((n, _)) => after_drain = Some(buf[..n].to_vec()),
+            Err(error) => assert_eq!(error, E_WOULD_BLOCK),
         }
     }
     assert_eq!(after_drain.as_deref(), Some(b"after-drain".as_slice()));

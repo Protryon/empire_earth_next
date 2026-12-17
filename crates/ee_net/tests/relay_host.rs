@@ -295,7 +295,7 @@ fn a_client_transfer_connect_waits_for_the_host() {
     let game_socket = client.open(ee_net_tcp::host::SOCK_DGRAM);
     assert!(client.bind(game_socket, ANY));
     let host_game = SocketAddrV4::new(virtual_address(HOST_PEER), 33334);
-    assert_eq!(client.send_to(game_socket, b"early", host_game), 5);
+    assert_eq!(client.send_to(game_socket, b"early", host_game), Ok(5));
 
     let launch = relay.launch(&game, HOST_PEER);
     let handle = rt.net_handle();
@@ -310,39 +310,35 @@ fn a_client_transfer_connect_waits_for_the_host() {
     let host = opener.join().expect("the opener");
 
     // The host's session is not made yet: the open and the bytes after it wait for its listener.
-    assert_eq!(client.send(stream, b"early bytes"), 11);
+    assert_eq!(client.send(stream, b"early bytes"), Ok(11));
     std::thread::sleep(Duration::from_millis(100));
     let listener = host.open(SOCK_STREAM);
     assert!(host.bind(listener, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33335)));
     assert!(host.listen(listener, 4));
-    let accepted = host.accept(listener, None);
-    assert!(accepted > 0, "the held open is accepted");
+    let (accepted, _) = host.accept(listener).expect("the held open is accepted");
     let mut buffer = [0u8; 16];
     let deadline = Instant::now() + WAIT;
     let n = loop {
-        let n = host.recv(accepted, &mut buffer);
-        if n > 0 {
+        if let Ok(n @ 1..) = host.recv(accepted, &mut buffer) {
             break n;
         }
         assert!(Instant::now() < deadline, "no transfer bytes at the host");
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert_eq!(&buffer[..n as usize], b"early bytes");
+    assert_eq!(&buffer[..n], b"early bytes");
 
     // The early datagram waited for the host's game socket too.
     let host_socket = host.open(ee_net_tcp::host::SOCK_DGRAM);
     assert!(host.bind(host_socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)));
     assert!(host.select_event(host_socket, &event_new(true), ee_net_tcp::host::EVENT_READ));
-    let mut from = ANY;
     let deadline = Instant::now() + WAIT;
-    let n = loop {
-        let n = host.recv_from(host_socket, &mut buffer, &mut from);
-        if n > 0 {
-            break n;
+    let (n, from) = loop {
+        if let Ok(read @ (1.., _)) = host.recv_from(host_socket, &mut buffer) {
+            break read;
         }
         assert!(Instant::now() < deadline, "no datagram at the host");
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert_eq!(&buffer[..n as usize], b"early");
+    assert_eq!(&buffer[..n], b"early");
     assert_eq!(from, SocketAddrV4::new(virtual_address(1), 33334));
 }
