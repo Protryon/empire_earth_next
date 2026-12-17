@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x0a";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x0b";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -66,7 +66,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
         // Only collision settings, fixture deadlines, reservations and
         // fire presentation remain in the auxiliary stream.
-        if length != 12 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
+        if length != 8 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
             return Err(invalid());
         }
         // Install every target identity before restoring live casts and shots.

@@ -12,7 +12,12 @@ use crate::{
     tech::{area_records::AreaCheckpoint, calamity_record::CalamityCheckpoint},
 };
 
-pub(super) const MAGIC: &[u8] = b"EETR\x01";
+const V1: &[u8] = b"EETR\x01";
+const V2: &[u8] = b"EETR\x02";
+
+pub(super) fn has_turn_header(bytes: &[u8]) -> bool {
+    bytes.starts_with(V1) || bytes.starts_with(V2)
+}
 
 impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
@@ -25,7 +30,10 @@ impl Server {
         if !self.time_of_day.is_finite() || !self.yaw.is_finite() {
             return Err("nonfinite daylight or wind");
         }
-        let mut out = MAGIC.to_vec();
+        let mut out = V2.to_vec();
+        out.extend(world.collision_settings.unit().to_le_bytes());
+        out.extend(world.collision_settings.flags().to_le_bytes());
+        out.extend(world.collision_period().to_le_bytes());
         out.extend(self.time_of_day.to_le_bytes());
         out.extend(self.yaw.to_le_bytes());
         put_bytes(&mut out, &self.cursor.checkpoint()?)?;
@@ -75,7 +83,21 @@ impl Server {
         weather: Option<(usize, i32)>,
         placed: Option<&UnitArchive>,
     ) -> Result<Self, &'static str> {
-        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown turn checkpoint")?);
+        // V1 callers supplied the settings separately. Keep the installed
+        // values for those saves. The sampled period can differ from the
+        // value implied by the current budget after a command.
+        let (mut input, collision) = if let Some(payload) = bytes.strip_prefix(V2) {
+            let mut input = Reader(payload);
+            let unit = u32::from_le_bytes(input.read()?);
+            let flags = u32::from_le_bytes(input.read()?);
+            let settings =
+                crate::units::tick::CollisionSettings::from_saved(unit, flags).ok_or("invalid collision flags")?;
+            let period =
+                std::num::NonZeroU32::new(u32::from_le_bytes(input.read()?)).ok_or("invalid collision period")?;
+            (input, Some((settings, period)))
+        } else {
+            (Reader(bytes.strip_prefix(V1).ok_or("unknown turn checkpoint")?), None)
+        };
         let time_of_day = f32::from_le_bytes(input.read()?);
         let yaw = f32::from_le_bytes(input.read()?);
         if !time_of_day.is_finite() || !yaw.is_finite() {
@@ -102,6 +124,9 @@ impl Server {
                 }
             }
             world.shared.restore_clock(clock)?;
+            if let Some((settings, period)) = collision {
+                world.restore_collision(settings, period);
+            }
             if kind != 2 && !routes.is_empty() {
                 pm::land::restore(world, routes).map_err(|_| "invalid land queue")?;
             }

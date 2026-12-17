@@ -619,11 +619,9 @@ impl Driver {
         assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
         if standalone {
             archive.write_ulong(frame.processed);
-        }
-        archive.write_ulong(frame.collision.unit());
-        archive.write_ulong(frame.collision.flags());
-        archive.write_ulong(frame.period);
-        if standalone {
+            archive.write_ulong(frame.collision.unit());
+            archive.write_ulong(frame.collision.flags());
+            archive.write_ulong(frame.period);
             let order = self.store.inspect(|world| OrderSection::Units.capture(world));
             assert_eq!(order.write(&mut archive), 0);
             for timer in frame.timers {
@@ -638,7 +636,9 @@ impl Driver {
             archive.write_long(frame.stock);
         }
         archive.write_ulong(frame.reservations);
-        archive.write_ulong(frame.last_effect);
+        if standalone {
+            archive.write_ulong(frame.last_effect);
+        }
         for (hp, deletable, handle) in frame.passengers {
             archive.write_long(hp);
             archive.write_bool(deletable);
@@ -666,15 +666,13 @@ impl Driver {
             driver.yaw = server.yaw;
         } else {
             archive.read_ulong(&mut driver.processed);
-        }
-        let (mut budget, mut flags, mut period) = (0, 0, 0);
-        archive.read_ulong(&mut budget);
-        archive.read_ulong(&mut flags);
-        archive.read_ulong(&mut period);
-        let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
-        let period = std::num::NonZeroU32::new(period).expect("positive collision period");
-        driver.store.update(|world| world.restore_collision(settings, period));
-        if server.is_none() {
+            let (mut budget, mut flags, mut period) = (0, 0, 0);
+            archive.read_ulong(&mut budget);
+            archive.read_ulong(&mut flags);
+            archive.read_ulong(&mut period);
+            let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
+            let period = std::num::NonZeroU32::new(period).expect("positive collision period");
+            driver.store.update(|world| world.restore_collision(settings, period));
             // The legacy physics stream defers the three step lists to the
             // first tick. The match archive already installed those holds.
             let order = OrderSection::Units.read(&mut archive).unwrap();
@@ -697,7 +695,9 @@ impl Driver {
                 archive.read_long(&mut saved.mResourceCaps[2]);
             }
             archive.read_ulong(&mut driver.reservations);
-            archive.read_ulong(&mut last);
+            if server.is_none() {
+                archive.read_ulong(&mut last);
+            }
             for passenger in driver.passengers {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
                 archive.read_long(&mut u.unit.mHitPoints);
@@ -705,7 +705,9 @@ impl Driver {
                 archive.read_ulong(&mut u.complex.mFireEffect.mValue);
             }
         });
-        driver.effects.set_last_handle(last);
+        if server.is_none() {
+            driver.effects.set_last_handle(last);
+        }
         assert!(archive.words.is_empty());
         driver
     }
