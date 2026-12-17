@@ -476,7 +476,18 @@ pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries:
     }
 }
 
+fn centered_placement(at: ee_base::math::types::Ge3DPoint, size: i32) -> ee_base::math::types::GeTransformation {
+    let half = size as f32 * 0.5;
+    let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
+    crate::units::pm::set_position(
+        &mut transform,
+        ee_base::math::types::Ge3DPoint::new(at.x - half, at.y - half, at.z),
+    );
+    transform
+}
+
 enum CreationPlayer {
+    Gaia,
     Explicit(i64),
     Producer,
     Handle(u64),
@@ -485,6 +496,7 @@ enum CreationPlayer {
 impl CreationPlayer {
     fn resolve(self, world: &crate::World, creator: u64) -> Option<i64> {
         Some(match self {
+            Self::Gaia => i64::from(world.player(crate::ids::PlayerId::from_index(0)?)?.raw_id() as i32),
             Self::Explicit(id) => id,
             Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
             Self::Handle(player) => {
@@ -664,7 +676,13 @@ pub mod game {
         Tile([i32; 2]),
         Matrix([[f32; 4]; 4]),
     }
+    pub(crate) struct Created {
+        pub class: u64,
+        pub unit: u64,
+    }
+
     enum Placement {
+        Centered(ee_base::math::types::Ge3DPoint),
         Exact(Site),
         Ground([f32; 2]),
     }
@@ -678,7 +696,7 @@ pub mod game {
         placement: Placement,
         player: CreationPlayer,
         found: i64,
-    ) -> Option<i64> {
+    ) -> Option<Created> {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         use ee_base::math::types::GeTransformation;
 
@@ -686,6 +704,12 @@ pub mod game {
         let (site, player, (class, kind, z)) = h.map_records(|world| {
             let site = match placement {
                 Placement::Exact(site) => site,
+                Placement::Centered(at) => {
+                    let row = class.resolve(world)?;
+                    let (handle, kind) = creation_for_class(row);
+                    let site = Site::Matrix(centered_placement(at, row.fields.mTileSize).m);
+                    return Some((site, player.resolve(world, creator)?, (handle, kind, 0.)));
+                }
                 Placement::Ground([x, y]) => {
                     let map = crate::units::rec::MapSource::Published.select(world).expect("terrain map");
                     let point = crate::terrain::ground::ground_point(
@@ -738,7 +762,28 @@ pub mod game {
                 }
             },
         };
-        Some(unit as i64)
+        Some(Created { class, unit })
+    }
+
+    /// Resolve size and creation category from the same class row.
+    pub(crate) fn create_centered(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: i32,
+        at: ee_base::math::types::Ge3DPoint,
+        player: i32,
+    ) -> Option<Created> {
+        let class = crate::units::rec::ClassRef::at(usize::try_from(index).ok()?)?;
+        create_resolved(owner, class, 0, Placement::Centered(at), CreationPlayer::Explicit(i64::from(player)), 0)
+    }
+
+    pub(crate) fn create_for_gaia(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: i32,
+        caster: u64,
+        tile: [i32; 2],
+    ) -> Option<Created> {
+        let class = crate::units::rec::ClassRef::at(usize::try_from(index).ok()?)?;
+        create_resolved(owner, class, caster, Placement::Exact(Site::Tile(tile)), CreationPlayer::Gaia, 0)
     }
 
     pub(crate) fn create_from_slot(
@@ -755,6 +800,7 @@ pub mod game {
             CreationPlayer::Explicit(i64::from(player)),
             0,
         )
+        .map(|created| created.unit as i64)
     }
 
     pub fn create_unit(
@@ -774,6 +820,7 @@ pub mod game {
             i64::from(foundation),
         )
         .expect("creation by handle")
+        .unit as i64
     }
 
     pub(in crate::units) fn create_wall(
@@ -791,7 +838,8 @@ pub mod game {
             CreationPlayer::Handle(player),
             i64::from(foundation),
         )
-        .expect("creation by handle") as u64
+        .expect("creation by handle")
+        .unit
     }
 
     pub(in crate::units) fn produce_at(
@@ -801,7 +849,7 @@ pub mod game {
         matrix: [[f32; 4]; 4],
     ) -> u64 {
         create_resolved(owner, class.into(), unit, Placement::Exact(Site::Matrix(matrix)), CreationPlayer::Producer, 0)
-            .unwrap_or_default() as u64
+            .map_or(0, |created| created.unit)
     }
 
     pub(in crate::units) fn create_on_ground(
@@ -811,7 +859,8 @@ pub mod game {
         point: [f32; 2],
     ) -> u64 {
         create_resolved(owner, class, 0, Placement::Ground(point), CreationPlayer::Explicit(i64::from(player)), 0)
-            .expect("ground placement resolves missing classes as base units") as u64
+            .expect("ground placement resolves missing classes as base units")
+            .unit
     }
 
     pub fn create_unit_at(
@@ -825,6 +874,7 @@ pub mod game {
         let site = Site::Matrix(mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m));
         create_resolved(owner, class.into(), creator, Placement::Exact(site), CreationPlayer::Explicit(player), found)
             .expect("matrix placement resolves missing classes as base units")
+            .unit as i64
     }
     pub fn ground_location(world: &crate::World, class: u64, point: &mut [f32; 3]) {
         if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {

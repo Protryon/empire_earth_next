@@ -201,3 +201,19 @@ fn chat_detaches_only_the_initial_message_and_routing_decision() {
         Action::Media(MediaAction::Chat { recipients: 6, log: false, message: b"second".to_vec() })
     );
 }
+
+#[test]
+fn pending_replay_stops_if_the_callback_retires_the_manager() {
+    use crate::scenario::lists::ScenarioElementKind::Pending;
+    let mut store = ScenarioStore::new();
+    let manager = store.new_manager();
+    let first = store.new_element(Pending);
+    store.manager_mut(manager).unwrap().lists.list_mut(Pending).extend([first; 2]);
+    let mut replay = PendingReplay::new(manager);
+    assert_eq!(replay.resume(&mut store).unwrap().id, first);
+    store.remove_manager(manager);
+    let replacement = store.new_manager();
+    store.manager_mut(replacement).unwrap().fields.mB234 = true;
+    assert!(replay.resume(&mut store).is_none());
+    assert!(store.manager(replacement).unwrap().fields.mB234);
+}

@@ -135,6 +135,8 @@ pub trait GameWorld: Sync {
 
 pub enum Access<'a> {
     Standalone(&'a WorldStore),
+    /// Lua callbacks may outlive a tick, but cannot keep their arena alive.
+    StandaloneVm(&'a std::sync::Weak<WorldStore>),
     Connected {
         store: &'a WorldStore,
         sink: &'a dyn OutputSink,
@@ -220,6 +222,7 @@ impl dyn GameWorld + '_ {
         let caller = Location::caller();
         match self.access(caller) {
             Access::Standalone(store) | Access::Connected { store, .. } => store.read_at(caller, f),
+            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").read_at(caller, f),
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => {
                 let mut f = Some(f);
@@ -235,6 +238,7 @@ impl dyn GameWorld + '_ {
         let caller = Location::caller();
         match self.access(caller) {
             Access::Standalone(store) => store.write_at(caller, f),
+            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").write_at(caller, f),
             Access::Connected { store, sink } => {
                 let (result, batch) = store.commit_at(caller, f);
                 if let Some(batch) = batch {
@@ -393,6 +397,12 @@ impl WorldStore {
 impl Default for WorldStore {
     fn default() -> Self {
         Self::new(crate::World::new())
+    }
+}
+
+impl GameWorld for std::sync::Weak<WorldStore> {
+    fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+        Access::StandaloneVm(self)
     }
 }
 

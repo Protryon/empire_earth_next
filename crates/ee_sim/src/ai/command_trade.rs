@@ -1,18 +1,22 @@
 //! Synchronous market orders issued by either a player message or an AI script.
 
-use crate::netmsg::bodies::Record;
 use crate::netmsg::decisions::{capture_decision, DecisionKind};
 use crate::netmsg::execute::{exchange_step, ffi::player_trade_price_in};
 use crate::units::player_kind::{add_resource_in, take_resource_in};
 
 const GOLD: i32 = 5;
 
+pub(crate) struct Exchange {
+    pub sell: u8,
+    pub resource: i32,
+    pub bulk: bool,
+}
+
 /// The market, stock and capture stream all belong to this World. Each
 /// lot observes the previous lot's balance before calculating a new price.
-pub(crate) fn exchange_in(world: &mut crate::World, sender: u64, record: &Record<'_>) {
-    let sell = record.u8(1);
-    let resource = record.i32(2);
-    let count = if record.bool(3) { 5 } else { 1 };
+pub(crate) fn exchange_in(world: &mut crate::World, sender: u64, order: Exchange) {
+    let Exchange { sell, resource, bulk } = order;
+    let count = if bulk { 5 } else { 1 };
     let payment = if sell != 0 { resource } else { GOLD };
     for _ in 0..count {
         // The original price calculation receives the seller flag even

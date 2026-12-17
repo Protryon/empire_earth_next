@@ -23,6 +23,7 @@
 
 #[cfg(not(test))]
 pub(crate) mod ai_units;
+pub mod batch;
 pub mod bodies;
 pub mod capture;
 pub mod classes;

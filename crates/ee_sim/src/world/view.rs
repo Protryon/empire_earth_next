@@ -99,6 +99,7 @@ enum ReadSession<'w> {
     RecordsOnly,
     /// Pin only the arena identity. Every projection still borrows the live store.
     Live(&'w WorldStore),
+    StandaloneVm(std::sync::Weak<WorldStore>),
     #[cfg(any(test, feature = "test-world"))]
     Fixture(&'w dyn GameWorld),
 }
@@ -108,6 +109,7 @@ impl<'w> ReadSession<'w> {
     fn bind(owner: &'w dyn GameWorld) -> Self {
         match owner.access(std::panic::Location::caller()) {
             Access::Standalone(store) | Access::Connected { store, .. } => Self::Live(store),
+            Access::StandaloneVm(store) => Self::StandaloneVm(store.clone()),
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => Self::Fixture(owner),
         }
@@ -137,6 +139,18 @@ impl<'w> RecordRead<'w> {
 }
 
 impl WorldPublication {
+    /// Compare a retained script publication without dereferencing its old addresses.
+    #[cfg(not(test))]
+    pub(crate) fn matches_world(&self, world: &crate::World) -> bool {
+        match (&self.records, &world.published_rts) {
+            (Some(old), Some(current)) => {
+                old.records == current.records && std::sync::Arc::ptr_eq(&old.clock, &current.clock)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
         let records = player.and_then(|p| p.player().published_rts.clone());
         Self { records, _thread: PhantomData }
@@ -144,6 +158,11 @@ impl WorldPublication {
 
     pub(crate) fn from_world(world: &crate::World) -> Self {
         Self { records: world.published_rts.clone(), _thread: PhantomData }
+    }
+
+    /// The caller must already own simulation access, as for WorldRead::from_store.
+    pub(crate) fn read_for_vm(self, store: &std::sync::Weak<WorldStore>) -> WorldRead<'static> {
+        WorldRead { publication: self, handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
     }
 
     /// The caller must already own simulation access, as for WorldRead::from_store.
@@ -239,6 +258,7 @@ impl RecordRead<'_> {
     pub(crate) fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
         match self.session {
             ReadSession::Live(store) => store.inspect(read),
+            ReadSession::StandaloneVm(ref store) => store.upgrade()?.inspect(read),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(read),
             _ => panic!("unit and group views require a world owner"),
@@ -1459,7 +1479,7 @@ impl<'t> PlayerView<'t> {
 
 /// Stable records of a single live game. The owner supplies all addresses
 /// together at startup and keeps the records alive across game resets.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorldRecords {
     pub object: usize,
     pub rts: usize,
@@ -1628,16 +1648,6 @@ impl<'t> WorldView<'t> {
     /// `mClearing`
     pub fn clearing(&self) -> bool {
         self.fields().get().mClearing
-    }
-    /// Read the manager installed on this world while the view is live.
-    pub fn weather_enabled(&self) -> bool {
-        use super::heads::EnvironmentManagerHead;
-        let manager = self.fields().get().mEnvironmentManager;
-        if manager.is_null() {
-            return false;
-        }
-        let offset = core::mem::offset_of!(EnvironmentManagerHead, fields);
-        Record::<crate::records::EeEnvironmentFields>::at(manager as usize, offset as u64).get().mIsEnabled
     }
     /// Take a fresh copy so callbacks cannot retain the clock lock.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {

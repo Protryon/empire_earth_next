@@ -68,27 +68,57 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y
     (x + offset, y + offset)
 }
 
+/// The graphic, pose and build progress belong to one unit generation.
+/// Read the graphic library only after releasing the arena borrow.
+pub(crate) struct EffectHeight {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    graphic: u64,
+    animation: usize,
+    frame: u32,
+    location: GeTransformation,
+    scale: f32,
+    progress: Option<f32>,
+}
+
+impl EffectHeight {
+    pub(crate) fn read(world: &crate::World, unit: u64, record: Option<&crate::world::Unit>) -> Self {
+        use super::cu_records::RecordQuery;
+        let graphic = record.map_or(0, |u| {
+            let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            super::uu_body::linked_graphic(world, u, class).raw() as u64
+        });
+        let scale = FloatField::Scale.resolve(world, unit);
+        let progress = (Query::Built.get(world, unit) == 0).then(|| {
+            let hp = Query::HitPoints.get(world, unit) as i32;
+            let max = Query::MaxHitPoints.get(world, unit) as i32;
+            hp as f32 / max as f32
+        });
+        Self {
+            assets: world.shared.clone(),
+            graphic,
+            animation: record.map_or(0, |u| u.complex.mAnimation as usize),
+            frame: record.map_or(0, |u| u.physical_model.frame),
+            location: GeTransformation { m: record.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) },
+            scale,
+            progress,
+        }
+    }
+
+    pub(crate) fn resolve(self, current_frame: bool) -> f32 {
+        let frame = if current_frame { self.frame } else { 0 };
+        let source = self.assets.graphics.model(self.graphic, self.animation);
+        let top = self.assets.models.frame(source, frame).bounds.top_right_back;
+        let height = self.scale * self.location.apply_point(top).z;
+        self.progress.map_or(height, |fraction| height * fraction)
+    }
+}
+
 /// `GetEffectHeight(current_frame)`: the model's top for effects, scaled by build progress while unbuilt.
 #[cfg(not(test))]
 pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
-    use super::cu_records::RecordQuery;
-    let (model, location, scale, progress) =
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(h.world_owner(), |world, record| {
-            let model = super::host_fwd::UnitModel::linked(world, record);
-            let location = GeTransformation { m: record.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) };
-            let scale = FloatField::Scale.resolve(world, unit);
-            let progress = (Query::Built.get(world, unit) == 0).then(|| {
-                let hp = Query::HitPoints.get(world, unit) as i32;
-                let max = Query::MaxHitPoints.get(world, unit) as i32;
-                hp as f32 / max as f32
-            });
-            (model, location, scale, progress)
-        });
-    let frame = if current_frame { model.frame } else { 0 };
-    let source = model.assets.graphics.model(model.handle, model.animation);
-    let top = model.assets.models.frame(source, frame).bounds.top_right_back;
-    let height = scale * location.apply_point(top).z;
-    progress.map_or(height, |fraction| height * fraction)
+    super::unit_queries::UnitQueries { unit, class: 0 }
+        .inspect_link_for(h.world_owner(), |world, record| EffectHeight::read(world, unit, record))
+        .resolve(current_frame)
 }
 
 #[cfg(test)]

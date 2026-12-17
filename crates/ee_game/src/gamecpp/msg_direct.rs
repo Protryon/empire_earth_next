@@ -219,11 +219,6 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
 
-/// `pl->mGroups[i]` (a hot-key group).
-pub(crate) fn saved_group(pl: P, i: i64) -> P {
-    super::pobj(pl).mGroups[i as usize].raw()
-}
-
 /// Message replay tests run without a live simulation player.
 pub(crate) fn player_refs(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,

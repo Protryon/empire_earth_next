@@ -79,7 +79,7 @@ impl UiHost for GameHost<'_> {
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_APPLY_ENGINES {
-            super::cpp_direct::ug_apply_engines(self.0.owner);
+            super::cpp_direct::ug_apply_engines(self.0.owner, self.0.seed());
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_COLLECT_COMPUTERS {

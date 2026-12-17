@@ -86,13 +86,6 @@ pub fn ee_gamecpp_civ_can_afford_all(
     budget.affords_all(items, allow)
 }
 
-/// The cost is needed even for a refused purchase.
-#[cfg(not(test))]
-pub(crate) fn price(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) -> (bool, u32) {
-    let Some((budget, allow)) = current_budget(owner, player) else { return (false, 0) };
-    budget.quote(upgrade, allow)
-}
-
 fn buy(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: u64,
@@ -103,11 +96,6 @@ fn buy(
     let Some(pending) = Upgrade::purchase(owner, player, upgrade, target, purchase_rules) else { return false };
     apply_upgrade(pending);
     true
-}
-
-#[cfg(not(test))]
-pub(crate) fn buy_for_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) {
-    buy(owner, player, upgrade, None, Some(allow_custom()));
 }
 
 /// Refresh the editor player's purchased upgrades after the class reset.

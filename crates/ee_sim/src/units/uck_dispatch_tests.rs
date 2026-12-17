@@ -315,3 +315,20 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     assert!(motion.noted_id.is_none());
     assert_eq!(air.render(0), [0., 0., 1.]);
 }
+
+#[test]
+fn a_disaster_centres_the_footprint_at_the_requested_height() {
+    let at = ee_base::math::types::Ge3DPoint::new(14.5, 23.25, 2.25);
+    let t = centered_placement(at, 3);
+    assert_eq!([t.x(), t.y(), t.z()], [13., 21.75, 2.25]);
+}
+
+#[test]
+fn gaia_placement_requires_the_player_and_uses_its_gameplay_id() {
+    let mut world = crate::World::new();
+    assert_eq!(CreationPlayer::Gaia.resolve(&world, 0), None);
+    let mut gaia = Box::new(crate::world::Player::new());
+    gaia.rts.mPlayerID = 23;
+    world.set_player(crate::ids::PlayerId::from_index(0).unwrap(), gaia);
+    assert_eq!(CreationPlayer::Gaia.resolve(&world, 0), Some(23));
+}

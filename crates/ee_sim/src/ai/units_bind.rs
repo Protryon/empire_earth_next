@@ -4,8 +4,8 @@
 //!
 //! Every binding makes the Lua calls the C++ made, in its order (the same tables, the same sizes, the same fields
 //! in the same order: the trace golden, tools/ai_binding_golden.py, holds them). A Lua error (a charge over the
-//! budget, an allocation refused) longjmps out of a binding: nothing here owns a destructor across a Lua call but
-//! the read token, whose drop only counts in debug builds; scratch lives in the state.
+//! budget, an allocation refused) longjmps out of a binding: nothing here owns a destructor across a Lua call.
+//! The VM retains the read token and scratch.
 #![cfg(not(test))]
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -82,13 +82,13 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
 }
 
 /// Both contexts are Copy with no destructor across a Lua longjmp.
-type StateRef = Cp<'static, UnitsStateId>;
+type StateRef<'a> = Cp<'a, UnitsStateId>;
 
-impl StateRef {
+impl<'a> StateRef<'a> {
     /// Resolve the Lua upvalue once. Further changes target this exact
     /// state generation, even if a callback later replaces the player.
-    fn enter(l: LuaCtx<'_>, player: CpHandle, input: BindingInput<'_>) -> (StateRef, usize) {
-        let owner = crate::ai::lua_host::binding_owner(l);
+    fn enter(l: LuaCtx<'a>, player: CpHandle, input: BindingInput<'_>) -> (Self, usize) {
+        let owner = l.owner();
         let seat = Cp { ctx: player, owner };
         let (ctx, n) = seat.notify(BindingEntry { player: seat.ctx, input });
         (Self { ctx, owner }, n)
@@ -96,18 +96,18 @@ impl StateRef {
 
     /// The Lua arguments are plain IDs. Stage them and mark the call used
     /// in one borrow after Lua reads and before any budget check.
-    fn with_ids(l: LuaCtx<'_>, player: CpHandle) -> (Self, usize) {
+    fn with_ids(l: LuaCtx<'a>, player: CpHandle) -> (Self, usize) {
         let mut ids = [0; MAX_IDS];
         let (n, _) = units_lua::read_ids(l, 1, &mut ids);
         StateRef::enter(l, player, BindingInput::Ids(&ids[..n]))
     }
 
-    fn of(l: LuaCtx<'_>, me: CpHandle) -> Self {
+    fn of(l: LuaCtx<'a>, me: CpHandle) -> Self {
         StateRef::enter(l, me, BindingInput::Open).0
     }
 
     /// A Lua budget error can longjmp, so release World before charging.
-    fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
+    fn charged(l: LuaCtx<'a>, me: CpHandle, amount: i64) -> Self {
         let state = StateRef::enter(l, me, BindingInput::Call).0;
         l.charge(amount);
         state
@@ -577,7 +577,7 @@ fn danger_build(
     }
 }
 
-impl StateRef {
+impl StateRef<'_> {
     /// No callbacks occur while updating script ownership. A duplicate unit
     /// still counts toward the Lua result, but only transitions detach it.
     fn update_held(
@@ -1849,7 +1849,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
 
 /// Only the plain ID array crosses Lua reads. Publish the input and
 /// used flag before charging. A budget error must leave the old selection intact.
-fn begin(l: LuaCtx<'_>, g: &Game<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef, i32> {
+fn begin<'a>(l: LuaCtx<'a>, g: &Game<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef<'a>, i32> {
     let (s, count) = StateRef::with_ids(l, g.me_ptr);
     l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
     if let Err(reason) = admit(g, s, inside, test) {
@@ -2854,13 +2854,10 @@ enum Binding {
 
 impl Binding {
     fn call(self, l: LuaCtx<'_>) -> i32 {
-        match self {
+        crate::ai::lua_host::with_bindings(l, |l, token| match self {
             Self::Local(f) => f(l),
-            Self::World(f) => crate::ai::lua_host::with_binding_read(l, |world| {
-                let token = world.expect("world binding installed on a game script");
-                f(l, BindingWorld::new(crate::ai::lua_host::binding_owner(l), token, me_of(l)))
-            }),
-        }
+            Self::World(f) => f(l, BindingWorld::new(l.owner(), token, me_of(l))),
+        })
     }
 }
 
@@ -2985,7 +2982,9 @@ unsafe extern "C-unwind" fn traced<const K: usize>(l: *mut lua_State) -> c_int {
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
 pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
-    StateRef::of(l, CpHandle::from_ptr(player));
+    crate::ai::lua_host::with_bindings(l, |l, _| {
+        StateRef::of(l, CpHandle::from_ptr(player));
+    });
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
     if trace {

@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 135, 2026-12-17. Simulation checkpoint `26666aaa7f`. Fetch `origin/rust`
+Round 157, 2026-12-17. Simulation checkpoint `4eaff79f4b`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -136,6 +136,12 @@ removed from the count before measuring round 65.
 | 130 (`d00cf3fa1b`) | 0 | 0 | 0 | 0 | 0 |
 | 131–133 (`e73557f740`) | 0 | 0 | 0 | 0 | 0 |
 | 134–135 (`26666aaa7f`) | 0 | 0 | 0 | 0 | 0 |
+| 136–139 (`45be84a268`) | 0 | 0 | 0 | 0 | 0 |
+| 140–141 (`6e86140e86`) | 0 | 0 | 0 | 0 | 0 |
+| 142–143 (`c762d40f27`) | 0 | 0 | 0 | 0 | 0 |
+| 144–148 (`09071e5903`) | 0 | 0 | 0 | 0 | 0 |
+| 149–155 (`e75fbafcfa`) | 0 | 0 | 0 | 0 | 0 |
+| 156–157 (`4eaff79f4b`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -570,6 +576,12 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 130 | 23 | 20 | 43 | 1,010 |
 | 131–133 | 24 | 21 | 45 | 1,018 |
 | 134–135 | 24 | 23 | 47 | 1,033 |
+| 136–139 | 32 | 25 | 57 | 1,071 |
+| 140–141 | 35 | 31 | 66 | 1,074 |
+| 142–143 | 47 | 33 | 80 | 1,082 |
+| 144–148 | 38 | 38 | 76 | 1,094 |
+| 149–155 | 42 | 38 | 80 | 1,094 |
+| 156–157 | 42 | 38 | 80 | 1,094 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -969,6 +981,79 @@ overlapping casts, changes in group membership and target death against an
 interleaved world with the same IDs. Keep game capture as an observer.
 The remaining classes still call game code even with recording disabled.
 
+## Rounds 136–143
+
+All 20 supported [calamities](ee-sim-calamity-boundary.md) now run from
+admission through release in simulation. Rounds 136–139 moved cloak, drop
+object, teleport and time warp. All six periodic area passes use the shared
+driver. Template loading takes explicit records and AI uses the world map
+seed. Rounds 140–141 moved the six contagion orders. Rounds 142–143 moved
+earthquake, hurricane, volcano and meteor storm. Save repair transfers
+every cast into the owning list. The game no longer runs a class through
+its capture recorder. Keep capture synchronous for live addresses.
+
+This moved decisions out of the game at a cost of 33 additional direct
+owner calls. The disaster code accounts for most of the latest increase.
+Join scans, movement preparation and targeting over existing borrows.
+Release before unit creation, hit effects, movement and final release.
+Keep the old and new static counts visible.
+
+Next advance weather with an explicit schedule and test restored storms
+with no renderer. Move scenario round progression and approved civilization
+data into standalone coverage. The fixture cannot load a complete match.
+Retain the [engine plan](ee-sim-deterministic-engine.md) as the release checklist.
+
+## Rounds 144–148
+
+Storm records now live in the simulation. Activation, movement, expiry,
+rain probes, wind and deadlines can run without a visual consumer. Publish
+the day and yaw, then run the admitted storm sweep before pathfinding.
+The game projects the changes and still reads legacy effect geometry.
+
+Scenario pending work and round advancement run offline. Supply dialog
+completions explicitly. Replay AI decisions with the published store,
+script catalog, civilization choices and accepted replies. The Lua VM
+holds a weak reference to a standalone store. The game handles file
+lookup and timing. Session replacement invalidates an old AI turn.
+
+Direct acquisitions dropped from 80 to 76 despite moving more logic into
+simulation. Disaster targeting, spawning and contagion effects share
+existing borrows. Release them before any effect that can change the next
+candidate. The standalone driver still uses a synthetic weather deadline.
+Dedicated tests run a scheduled storm through five ticks.
+
+## Rounds 149–155
+
+Scenario weather toggles now control the installed session. Disabling
+weather retires its storms and stops deadline processing. Result checks
+and departures use the same gameplay transitions in live and offline play.
+
+The [batch API](../../crates/ee_sim/src/netmsg/batch.rs) applies the clock
+header and preserves the two log positions. Eight fixed orders, selection
+membership, saved-group recall and disconnects can run in the simulation.
+Selection resolves the next member after notifications. Keep camera, UI
+and sound projection in the game. Command handling increased the number
+of direct inspections by four relative to round 148.
+
+The hurricane fixture spawns a real complex unit, checks its transform,
+health, placement, ownership and holders, then confirms reuse. It stops
+before the placement queue drains. A new [save regression](ee-sim-calamity-boundary.md)
+distinguishes a cached checksum ID from the current registered target ID.
+Saving no longer mutates the source cast. The legacy archive has only
+one ID, so a restored pending cast can still differ until retirement.
+
+## Rounds 156–157
+
+CalamityCheckpoint preserves both IDs for an active cast. Restore links
+by class slot and registered unit in a fresh manager, including contagion
+membership. A missing link leaves the destination untouched. This is a
+simulation checkpoint for one subsystem. Legacy save bytes are unchanged.
+
+The offline AI turn checks the script catalog, tick, roster and Lua session
+before consuming replies. The scripted restore test checks the resulting
+Lua memory. An explicit clock rate lets existing storms run on an installed
+map without game publication. New routes still need roster and terrain data.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1029,6 +1114,51 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 156–157 evidence.** The Linux gate passed 8,989 tests with eight
+ignored. The simulation suite passed 4,641 tests. The fixture matched
+4b82355e with 1,782 events across three restores. Windows x64 MSVC
+cross-target Clippy and source checks passed. Live gameplay checks ran on
+round 155. The next live run includes the command changes.
+
+**Rounds 149–155 evidence.** Linux workspace gate passed with 8,984 tests
+and eight ignored. The simulation suite passed 4,636 tests. The fixture
+matched 4b82355e and 1,782 events across 4,096 ticks and three restores.
+Windows x64 MSVC cross-target Clippy, source checks, all 28 scenarios,
+editor, live tour, two-AI and LAN passed. All nine seed 2 profiles matched
+454 goldens and the previous 325 extra streams. All eight reloads met the
+existing expectations and the 686-tick continuation was identical.
+The upstream timer test guard joined after those checks.
+
+**Rounds 144–148 evidence.** Linux workspace gate passed with 8,970 tests,
+eight ignored. The simulation suite passed 4,620 tests. The 4,096-tick
+fixture matched lockstep 4b82355e across three restores and all three
+presentation modes. Windows x64 cross-target Clippy, static checks,
+28 scenarios, editor, 686-tick continuation, tour, two-AI and LAN passed.
+All nine seed 2 profiles matched 454 goldens and the same 325 additional
+streams as round 143. All eight reloads met the existing expectations.
+
+**Rounds 136–139 evidence.** The Linux workspace gate passed with 9,429
+tests and eight ignored. The 4,096-tick fixture matched 1,782 ordered events,
+three restores and lockstep 4b82355e across immediate, delayed and absent
+presentation. Windows x64 MSVC cross-target Clippy and source checks passed.
+Before the lobby and terrain integration, seed 2 matched all 454 goldens in
+calamity, effects, units, scenario, oracle, groups, placement, app and late.
+The 325 unbaselined streams matched round 133. The eight reloads, 686-tick
+continuation, 28 scenarios, editor and live tour, two-AI and LAN passed.
+
+**Rounds 140–143 evidence.** The combined simulation suite passed 4,604
+tests, including 32 standalone cast tests, with one ignored. Two contagion
+fixtures and the volcano fixture needed valid diamond terrain. The disaster
+fixtures cover missing class fallback. Exercise successful spawning in game
+captures as well. The workspace gate passed with 8,955 tests and eight
+ignored after integrating the upstream WON removal. The standalone replay
+matched 4b82355e with all three delivery modes. Windows x64 cross-target
+Clippy and the source checks passed. The live tour, two-AI game, LAN game,
+28 scenarios, 9,358 editor lines and 686-tick continuation passed.
+The completed seed 2 sweep matched 454 goldens and 325 additional streams
+across the same nine profiles as round 139. All eight reloads met the
+existing expectations. No native Windows run or full main-merge sweep.
 
 **Rounds 134–135 evidence.** At `5a3297998e`, seed 2 first differed
 in EFMU at tick 24,021. EFST also differed. The logic bomb mark reserved
