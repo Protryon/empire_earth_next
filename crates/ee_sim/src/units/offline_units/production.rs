@@ -42,12 +42,14 @@ impl Job {
         let tech = world.tech();
         let id = tech.tree_get(tree, technology).ok_or("unknown production technology")?;
         let node = tech.node(id).ok_or("missing production node")?;
-        let data = &tech.node_data(id).ok_or("missing production data")?.fields;
+        let definition = tech.node_data(id).ok_or("missing production data")?;
+        let data = &definition.fields;
         if node.is_epoch()
             || data.mID != technology
             || node.fields.mTree != Some(tree)
             || technology <= 0
             || technology == TECH_NONE
+            || (data.mCostResource != 0 && data.mRequiredStatisticValue != 0)
         {
             return Err("unsupported production technology");
         }
@@ -73,7 +75,9 @@ impl Job {
             | u8::from(node.fields.mIsAvailable) << 1
             | u8::from(node.fields.mIsResearched) << 2
             | u8::from(node.fields.mIsObsolete) << 3
-            | u8::from(class.is_none() && data.mKind != 3) << 4;
+            | u8::from(class.is_none() && data.mKind != 3) << 4
+            | u8::from(!definition.unit_classes().is_empty()) << 5
+            | u8::from(tech.is_available(id)) << 6;
         Ok((id, Self { technology, product, kind: data.mKind, duration: data.mBuildTime, scale, costs, flags }))
     }
 
@@ -104,7 +108,7 @@ impl Job {
             *value = file.read_i32()?;
         }
         let flags = file.read_u8()?;
-        if flags > 31 || technology <= 0 || technology == TECH_NONE {
+        if flags > 127 || technology <= 0 || technology == TECH_NONE {
             return Err(Error::Failed);
         }
         Ok(Self { technology, product, kind, duration, scale, costs, flags })
