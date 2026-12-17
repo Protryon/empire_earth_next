@@ -1,7 +1,7 @@
 //! Set EE_SIM_TERRAIN_SAVE to one or more current EE-SIM oracle saves
 //! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
-//! request uses all terrain kinds. Texture-to-movement rules, building images,
+//! request uses all saved terrain kinds. Texture rules, building images,
 //! units and towns require a loaded game catalog and are outside this fixture.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
 use ee_sim::{
@@ -11,7 +11,7 @@ use ee_sim::{
         cm_file, pm,
         request::{take_completed, EePathAsgFlags},
     },
-    units::{map_save::diamond_rows, tick_driver::offline::TerrainArchive},
+    units::{map_save::diamond_rows, tick_driver::offline::TerrainArchive, world_save},
     world::{game_hooks::WorldStore, Map},
     World,
 };
@@ -20,7 +20,26 @@ fn buffer(bytes: &[u8]) -> MemoryBuffer {
     MemoryBuffer::over(bytes.into(), 1024, true)
 }
 
-fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>) {
+// In current native saves TileTypes is the last variable-length world
+// section. Work back from the six fixed trailer bytes so an unrelated
+// unit or technology record cannot be mistaken for a run.
+fn terrain_types(world: &[u8], side: u32) -> Vec<i32> {
+    let cells = (side * side) as usize;
+    let mut types = Vec::with_capacity(cells);
+    let mut end = world.len() - 6;
+    while types.len() < cells {
+        let run = u32::from_le_bytes(world[end - 8..end - 4].try_into().unwrap()) as usize;
+        let kind = i32::from_le_bytes(world[end - 4..end].try_into().unwrap());
+        assert!((1..=cells - types.len()).contains(&run));
+        types.resize(types.len() + run, kind);
+        end -= 8;
+    }
+    assert_eq!(world[end - 4..end], side.to_le_bytes());
+    types.reverse();
+    types
+}
+
+fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>, Vec<i32>) {
     // Current port saves start with a variable-length header, followed
     // by a checksum chunk (0.25x or later). Same marker as savefile.py.
     assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
@@ -43,7 +62,8 @@ fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>) {
                 let world = chunk.payload().unwrap().contents();
                 let at = world.windows(4).position(|tag| tag == b"CMRG").expect("saved native path regions");
                 let regions = cm_file::load(&mut buffer(&world[at - 4..])).unwrap();
-                return (map.unwrap(), regions);
+                let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
+                return (map.unwrap(), regions, terrain_types(world, side));
             }
             _ => {}
         }
@@ -100,13 +120,18 @@ fn native_diamond_path_resumes_from_a_saved_match() {
 }
 
 fn replay(bytes: &[u8]) {
-    let (mut map, regions) = chunks(bytes);
+    let (mut map, regions, types) = chunks(bytes);
     let mut source = World::new();
-    source.install_map(terrain(&mut map));
+    let handle = source.install_map(terrain(&mut map));
+    world_save::restore_terrain(&mut source, handle, &types);
+    let (_, runs) = world_save::terrain_runs(&source, handle);
+    assert!(runs.into_iter().flat_map(|(count, kind)| std::iter::repeat_n(kind, count as usize)).eq(types));
     let mut record = EeAStarCmRecord::new();
     let loaded = record.restore_loaded_in(&mut source, &regions).unwrap();
     record.finish_region_restore(loaded);
     let side = record.width as i32;
+    let repairs = record.tables().sector_tiles.len();
+    eprintln!("Native sectors awaiting repair: {repairs}");
     pm::install_standalone(&mut source, record);
     let bytes = TerrainArchive::save(&source).unwrap();
     let mut target = World::new();
@@ -120,13 +145,18 @@ fn replay(bytes: &[u8]) {
         store.shared().clock.set_standalone_rate(1, 1.);
     }
     source.update(|world| world.storms.install_manager(1));
+    if repairs != 0 {
+        // Seed the native pending batches with an explicit deadline at 1ms.
+        // The full match clock and native manager are outside this fixture.
+        pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: true });
+    }
     let request = issue(&source, (0, side / 2), (side - 1, side / 2), true);
     assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
     let schedule = StormSchedule::default();
-    let pending = schedule.checkpoint_with_requests(&source, 1, &[(9, request)]).unwrap();
+    let pending = schedule.checkpoint_with_routes(&source, 1, &[(9, request)]).unwrap();
     let (restored, requests) =
         StormSchedule::restore_checkpoint_with_requests(&target, 2, schedule.max_storms, &pending).unwrap();
-    assert_eq!(restored.checkpoint_with_requests(&target, 2, &[(9, requests[&9])]).unwrap(), pending);
+    assert_eq!(restored.checkpoint_with_routes(&target, 2, &[(9, requests[&9])]).unwrap(), pending);
     for _ in 0..32 {
         for store in [&source, &target] {
             let mut tick = pm::PathUpdate::begin(store).unwrap();
@@ -137,10 +167,40 @@ fn replay(bytes: &[u8]) {
         assert_eq!(live, replayed);
         if let Some(path) = live {
             assert!(path.len() > 1);
+            resume_repairs(&source, &target, repairs);
             return;
         }
     }
     panic!("native graph did not finish");
+}
+
+fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize) {
+    for round in 0..repairs {
+        let time = round as u32 * 100;
+        for now in [time, time + 1] {
+            for store in [source, target] {
+                store.shared().clock.update(|clock| clock.mGameTime = now);
+                let mut tick = pm::PathUpdate::begin(store).unwrap();
+                while let Some(mut edit) = tick.run() {
+                    while let Some(output) = store.update(|world| edit.advance(world)) {
+                        let Some(repair) = output.commit() else { break };
+                        edit = pm::PathMutation::Repair(repair);
+                    }
+                }
+            }
+            let remaining = repairs - round - usize::from(now > time);
+            let graph = source.inspect(TerrainArchive::save).unwrap();
+            assert!(graph == target.inspect(TerrainArchive::save).unwrap(), "sector graph at {now}ms");
+            let land = source.inspect(pm::land::checkpoint).unwrap();
+            assert_eq!(land, target.inspect(pm::land::checkpoint).unwrap());
+            assert_eq!(land.starts_with(b"LR02"), remaining > 0);
+            let mut replay = World::new();
+            replay.shared.clock.set_standalone_rate(1, 1.);
+            let record = TerrainArchive::decode(&graph).unwrap().install(&mut replay).unwrap();
+            assert_eq!(record.tables().sector_tiles.len(), remaining);
+            pm::land::restore(&mut replay, &land).unwrap();
+        }
+    }
 }
 
 fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> u64 {
