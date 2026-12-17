@@ -202,34 +202,6 @@ mod stubs {
         unreachable!("Verify: no C++ in the tests")
     }
 
-    pub(crate) fn eff_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_between_units(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffBetweenUnits: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_at(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffAt: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_placed(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffPlaced: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_between(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffBetween: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_destroy(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffDestroy: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_get(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffGet: no C++ in the tests")
-    }
-
     pub(crate) fn sound_object_get(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("SoundObjectGet: no C++ in the tests")
     }
@@ -313,7 +285,6 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
-    use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
     use crate::screens::area_effect_ffi::ee_screens_ae_radius;
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
@@ -386,11 +357,6 @@ mod imp {
             .unwrap_or_default();
         }
         rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
-    }
-
-    /// `gWorld.mEffectManager->mRust`.
-    fn effects() -> Option<&'static EeGfxEffectManager> {
-        super::super::fx_world::current()
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
@@ -794,15 +760,7 @@ mod imp {
             {
                 let effect = rec::uc_links(p).mCreationEffect.raw();
                 if effect != 0 {
-                    super::super::fx_world::ee_gamecpp_fw_unit_effect(
-                        effects(),
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                        v(effect),
-                        std::ptr::null_mut(),
-                        false,
-                        0,
-                        0,
-                    );
+                    super::super::fx_world::unit_effect(a[0] as u64, v(effect) as usize, false, 0, 0);
                 }
                 0
             }
@@ -882,104 +840,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `EffUnit`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_unit_effect(
-                effects(),
-                v(p),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[1] as usize),
-                b(a[2]),
-                a[3] as i32,
-                a[4] as i32,
-            ) as i64
-        }
-    }
-
-    /// `EffBetweenUnits`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_between_units(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_between_units(
-                effects(),
-                v(p),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
-            ) as i64
-        }
-    }
-
-    /// `EffAt`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_at(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_unit_to_point(
-                effects(),
-                v(p),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
-                a[3] as i32,
-            ) as i64
-        }
-    }
-
-    /// `EffPlaced`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_placed(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_placed(
-                effects(),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
-            ) as i64
-        }
-    }
-
-    /// `EffBetween`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_between(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_between(
-                effects(),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[3] as usize),
-            ) as i64
-        }
-    }
-
-    /// `EffDestroy`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_destroy(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                if let Some(m) = effects() {
-                    m.destroy(a[0] as u32);
-                }
-                0
-            }
-        }
-    }
-
-    /// `EffGet`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        effects().and_then(|m| m.find(a[0] as u32)).map_or(0, |e| e.key() as i64)
     }
 
     /// `SoundObjectGet`.

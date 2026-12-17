@@ -234,25 +234,27 @@ pub(super) fn start_point(p: &Ge3DPoint) {
     crate::gamecpp::calamity_capture::ee_gamecpp_capture_start_point(1, p.x, p.y, p.z);
 }
 
-// the effect manager's calls (a handle out when asked for)
-fn eff_unit(u: P, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), handle.map_or(0, ptr), 0, 0, 0], &[])
+// the effect manager's calls: its result and the new effect's handle
+use crate::gamecpp::fx_world::Made;
+
+fn eff_unit(u: P, effect: P) -> Made {
+    crate::gamecpp::fx_world::unit_effect(u as u64, effect, false, 0, 0)
 }
 
-fn eff_between_units(from: P, to: P, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_between_units(from, &[pa(to), pa(effect), handle.map_or(0, ptr)], &[])
+fn eff_between_units(from: P, to: P, effect: P) -> Made {
+    crate::gamecpp::fx_world::between_units(from as u64, to as u64, effect)
 }
 
-fn eff_at(u: P, at: &Ge3DPoint, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_at(u, &[cptr(at), pa(effect), handle.map_or(0, ptr), 0], &[])
+fn eff_at(u: P, at: &Ge3DPoint, effect: P) -> Made {
+    crate::gamecpp::fx_world::unit_to_point(u as u64, at, effect, 0)
 }
 
-fn eff_placed(at: &Ge3DPoint, effect: P, handle: Option<&mut u32>) -> i64 {
-    crate::gamecpp::gameops_direct::eff_placed(0, &[cptr(at), pa(effect), handle.map_or(0, ptr)], &[])
+fn eff_placed(at: &Ge3DPoint, effect: P) -> Made {
+    crate::gamecpp::fx_world::placed(at, effect)
 }
 
-fn eff_between(from: &Ge3DPoint, to: &Ge3DPoint, effect: P) -> i64 {
-    crate::gamecpp::gameops_direct::eff_between(0, &[cptr(from), cptr(to), pa(effect), 0], &[])
+fn eff_between(from: &Ge3DPoint, to: &Ge3DPoint, effect: P) -> Made {
+    crate::gamecpp::fx_world::between(from, to, effect)
 }
 
 /// `gSoundManager->PlayAndReturnReferencedNode(sound's sample, volume, pan, pitch, sound's looping, NULL)`.
@@ -384,10 +386,13 @@ fn state_from(c: P, s: &mut EeCalamityState) {
 /// asked for without `with_handle`).
 fn caster_effect(kl: P, c: P, call: &EeCalamityCall, with_handle: bool) -> u32 {
     let at = Ge3DPoint::new(call.x, call.y, call.z);
-    let mut handle = 0u32;
     start_point(&at);
-    eff_at(caster(c), &at, effect(kl, 1), if with_handle { Some(&mut handle) } else { None });
-    handle
+    let made = eff_at(caster(c), &at, effect(kl, 1));
+    if with_handle {
+        made.handle.unwrap_or(0)
+    } else {
+        0
+    }
 }
 
 /// A unit's orders cleared and the unit enabled (the time warp's start, the mind control's cure).
@@ -418,7 +423,7 @@ fn quake_cracks(random: &ee_base::random::RandomStream, kl: P, c: P) {
         t.rotate(((random.generate() * 0.5 - 0.25) * step) + step, 0.0, 0.0);
         let offset = t.apply_vector(direction);
         let to = Ge3DPoint::new(center.x + offset.x, offset.y + center.y, 0.0);
-        if eff_between(&center, &to, effect(kl, 1)) != 0 {
+        if eff_between(&center, &to, effect(kl, 1)).result != 0 {
             break;
         }
         i = i.wrapping_add(1);
@@ -437,7 +442,7 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
     if u == 0 {
         return false;
     }
-    eff_unit(u, effect(kl, 2), None);
+    eff_unit(u, effect(kl, 2));
     crate::gamecpp::gameops_direct::cx_set_built(owner, complex(u), &[1, 0, 1], &[]);
     set_target(owner, c, u);
     true
@@ -516,7 +521,7 @@ fn apply_effect(run: &Run<'_>) {
             };
             if let Some(effect_out) = immunity {
                 if effect_out != 0 {
-                    eff_unit(u, effect_out, None);
+                    eff_unit(u, effect_out);
                 }
             } else {
                 helper_add_unit(run.owner, helper, u);
@@ -641,11 +646,9 @@ fn create_volcano(run: &Run<'_>) {
 /// EECCTimeWarp::PlayEffect 0xb3ede: the departure (main sound; the secondary one without it) or arrival (secondary
 /// sound) effect at the location.
 fn warp_effect(kl: P, at: &Ge3DPoint, c: P, departing: bool) {
-    let mut handle = 0u32;
     let e = if departing { effect(kl, 2) } else { effect(kl, 3) };
     if e != 0 {
-        eff_placed(at, e, Some(&mut handle));
-        *effect_handle(c) = handle;
+        *effect_handle(c) = eff_placed(at, e).handle.unwrap_or(0);
     }
     // the departure plays the main sound (the secondary one used to play here too, so the main sound was never heard)
     let main = klass(kl).mSound as P;
@@ -692,7 +695,7 @@ fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         true,
     ) * 0.5
         + at.z;
-    eff_placed(&at, effect(kl, 4), None);
+    eff_placed(&at, effect(kl, 4));
     let mut at = position(&t);
     at.z = ee_sim::units::cu_more::effect_height(
         &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
@@ -738,7 +741,7 @@ fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i3
     set_transformation(cx, &t);
     let at = position(&t);
     ee_sim::units::group_host::notify_group(owner, cx as u64, [at.x, at.y, at.z]);
-    eff_unit(caster_unit, effect(kl, 2), None);
+    eff_unit(caster_unit, effect(kl, 2));
     let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
     ee_sim::units::eu_body::game::set_hit_points_in(owner, cx as u64, i64::from(hit_points.max(1)));
     set_disabled(owner, cx, false, 0);
@@ -917,7 +920,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         if cx != 0 {
             let source = position(&location(cx));
             out.ok = true;
-            out.value = eff_between(&source, &at, effect(kl, 2)) as i32;
+            out.value = eff_between(&source, &at, effect(kl, 2)).result;
             out.x = source.distance_to(at);
         }
     } else if is(kind::CAL_K_HURRICANE, 1) {
@@ -939,7 +942,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
                 let to = unit_position(target_unit);
                 eff_between(&from, &to, e);
             } else if kind == k::CAL_C_EFFECT_3D_TRACER_BEAM {
-                eff_between_units(caster_unit, target_unit, e, None);
+                eff_between_units(caster_unit, target_unit, e);
             }
         }
     } else if is(kind::CAL_K_LEPROSY, 1) {
@@ -948,10 +951,10 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         // the placed effect at the volcano, then the highest ground around it
         let at = Ge3DPoint::new(call.x, call.y, call.z);
         start_point(&at);
-        eff_placed(&at, effect(kl, 1), None);
+        eff_placed(&at, effect(kl, 1));
         out.x = volcano_maximum_height(&at);
     } else if is(kind::CAL_K_FIRE, 1) {
-        eff_unit(target_unit, effect(kl, 1), None);
+        eff_unit(target_unit, effect(kl, 1));
     } else if is(kind::CAL_K_TIME_WARP, 1) {
         let cx = complex(target_unit);
         set_disabled(r.owner, cx, true, 0xf);
@@ -962,7 +965,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
     } else if is(kind::CAL_K_TIME_WARP, 2) {
         // the warp's effect above the unit
         let cx = complex(target_unit);
-        let mut handle = 0u32;
         let mut at = unit_position(cx);
         at.z = ee_sim::units::cu_more::effect_height(
             &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
@@ -971,8 +973,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         ) + at.z
             + 0.2;
         start_point(&at);
-        eff_at(caster_unit, &at, effect(kl, 1), Some(&mut handle));
-        out.id = handle;
+        out.id = eff_at(caster_unit, &at, effect(kl, 1)).handle.unwrap_or(0);
     } else if is(kind::CAL_K_TIME_WARP, 3) {
         // untinted, its orders cleared, enabled; its category
         let cx = complex(target_unit);
@@ -983,7 +984,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         start_action(r.owner, complex(target_unit), call.value as i64);
     } else if is(kind::CAL_K_TELEPORT, 1) {
         set_disabled(r.owner, complex(caster_unit), true, 0x10);
-        eff_unit(caster_unit, effect(kl, 1), None);
+        eff_unit(caster_unit, effect(kl, 1));
     } else if is(kind::CAL_K_TELEPORT, 2) {
         set_disabled(r.owner, complex(caster_unit), false, 0);
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
@@ -1044,7 +1045,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
         cloak_group(r, cx, ch(r.host).pending);
     } else if is(kind::CAL_K_CLOAKING, 3) {
-        eff_unit(caster_unit, effect(kl, 1), None);
+        eff_unit(caster_unit, effect(kl, 1));
     } else if is(kind::CAL_K_CLOAKING, 4) {
         crate::gamecpp::gameops_direct::cx_area_effects_remove(
             r.owner,
@@ -1127,7 +1128,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             if let Some(e) = ee_sim::units::cu_world::immunity_graphic(r.owner, u as u64) {
                 capture(cap::CAL_W_IMMUNE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
                 if e != 0 {
-                    eff_unit(u, e, None);
+                    eff_unit(u, e);
                 }
                 out.ok = true;
             }
@@ -1206,7 +1207,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::DestroyEffect => {
             let handle = call.value as u32;
             capture_destroy(handle);
-            crate::gamecpp::gameops_direct::eff_destroy(0, &[handle as i64], &[]);
+            crate::gamecpp::fx_world::destroy(handle);
         }
         C::MeshZ => out.x = mesh_z(call.x, call.y),
         // the starts' and stops' (calamity_start.rs)
@@ -1291,9 +1292,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             capture(cap::CAL_W_STRIKE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
             let e = effect(kl, 3);
             if r.table.read(e, |row| row.fields.mKind as i64).unwrap_or_default() == k::CAL_C_EFFECT_2D_LIGHTNING {
-                eff_unit(u, e, None);
+                eff_unit(u, e);
             } else {
-                eff_between_units(storm_unit, u, e, None);
+                eff_between_units(storm_unit, u, e);
             }
         }
         C::LaunchMeteor => {
@@ -1303,10 +1304,10 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CreateVolcano => {
             create_volcano(r);
             let volcano = target(c);
-            eff_unit(volcano, effect(kl, 3), None);
-            let result = eff_unit(volcano, effect(kl, 2), None);
-            capture(cap::CAL_W_CREATE_VOLCANO, result, 0, 0.0, 0.0);
-            out.value = result as i32;
+            eff_unit(volcano, effect(kl, 3));
+            let result = eff_unit(volcano, effect(kl, 2)).result;
+            capture(cap::CAL_W_CREATE_VOLCANO, i64::from(result), 0, 0.0, 0.0);
+            out.value = result;
         }
         C::WarpTint | C::WarpAwayEffect => {
             // the time warp's departure: the unit tinted, its effect and sound above it; or the placed effect where
@@ -1320,7 +1321,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                     true,
                 ) * 0.5
                     + at.z;
-                eff_placed(&at, effect(kl, 4), None);
+                eff_placed(&at, effect(kl, 4));
                 return true;
             }
             at.z = ee_sim::units::cu_more::effect_height(
@@ -1373,8 +1374,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::PlacedEffect => {
             let at = Ge3DPoint::new(call.x, call.y, call.z);
-            let mut handle = 0u32;
-            eff_placed(&at, effect(kl, 2), Some(&mut handle));
+            let handle = eff_placed(&at, effect(kl, 2)).handle.unwrap_or(0);
             capture(cap::CAL_W_PLACED_EFFECT, handle as i32 as i64, 0, at.x, at.z);
             out.id = handle;
         }

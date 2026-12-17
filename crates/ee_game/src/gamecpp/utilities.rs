@@ -12,7 +12,7 @@ use std::ffi::{c_void, CStr};
 
 use ee_base::math::types::Ge3DPoint;
 
-use super::{pa, ptr, P};
+use super::{ptr, P};
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -361,12 +361,11 @@ pub fn ee_gamecpp_make_click_effect(
         }
         graphic
     };
-    let mut handle: u32 = 0;
-    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
-    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
+    let made = super::fx_world::unit_to_point(u as u64, &at, graphic, 0);
+    let flare = super::fx_world::find(made.handle.unwrap_or(0));
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
-    super::fx_world::ee_gamecpp_fw_set_local(flare, id as i32);
+    super::fx_world::set_local(flare, id as i32);
 }
 
 /// `gWorld.mMap`.

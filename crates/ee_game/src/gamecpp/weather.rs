@@ -53,7 +53,7 @@ fn effect<'a>(s: P) -> &'a mut P {
     &mut sm(s).effect
 }
 
-/// The storm's effect (`EffGet`'s store key).
+/// The storm's effect (its store key).
 fn effect_id(eff: P) -> EffectId {
     EffectId::from_key(eff).expect("the storm's effect")
 }

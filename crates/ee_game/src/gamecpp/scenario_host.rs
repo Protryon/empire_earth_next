@@ -1,7 +1,6 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
 use ee_base::math::types::Ge3DPoint;
@@ -375,29 +374,15 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         crate::preload_media::effect_unload(graphic);
     }
     fn weather(tiles: &[[i32; 2]], graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_weather(super::fx_world::current(), tiles, graphic as *mut c_void, null_mut());
+        super::fx_world::weather(tiles, graphic);
     }
     fn placed(point: &Ge3DPoint, graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_placed(super::fx_world::current(), point, graphic as *mut c_void, null_mut());
+        super::fx_world::placed(point, graphic);
     }
     fn between(units: [u64; 2], graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_between_units(
-            super::fx_world::current(),
-            units[0] as *mut c_void,
-            units[1] as *mut c_void,
-            graphic as *mut c_void,
-            null_mut(),
-        );
+        super::fx_world::between_units(units[0], units[1], graphic);
     }
     fn on_unit(unit: u64, graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_unit_effect(
-            super::fx_world::current(),
-            unit as *mut c_void,
-            graphic as *mut c_void,
-            null_mut(),
-            false,
-            0,
-            0,
-        );
+        super::fx_world::unit_effect(unit, graphic, false, 0, 0);
     }
 }

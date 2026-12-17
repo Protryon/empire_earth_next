@@ -10,10 +10,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-
 use ee_base::fs::FileHandle;
-use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_common::{EeGfxEffectFile, EeGfxStormHost};
 use ee_render::gfx::effect_obj::{
     register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectTick,
@@ -384,128 +382,70 @@ pub fn ee_gamecpp_fw_save(m: Option<&EeGfxEffectManager>, file_: FileHandle, maj
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
 
 /// An entry's arguments: the graphic effect, everything else zero (the C++'s `= {}`).
-fn args(entry: EffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
+fn args(entry: EffectEntry, graphic: usize) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         entry,
-        graphic_effect: effect as usize as u64,
-        unit: 0,
-        to_unit: 0,
-        at: Ge3DPoint::default(),
-        to: Ge3DPoint::default(),
+        graphic_effect: graphic as u64,
         transformation: GeTransformation { m: [[0.0; 4]; 4] },
-        line: Ge3DLine::default(),
-        tiles: std::ptr::null(),
-        tile_count: 0,
-        keeps_unit: false,
-        tag_point: 0,
-        goal_index: 0,
+        ..Default::default()
     }
 }
 
-/// The entry on `m` (none: nothing made, 0); the new effect's handle into `handle` (may be null).
-fn create(m: Option<&EeGfxEffectManager>, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
-    let Some(m) = m else { return 0 };
-    let (result, made) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), a, None));
-    if let Some(made) = made {
-        // the caller's handle (null: not wanted)
-        if !handle.is_null() {
-            *super::records::at_head_mut::<u32>(handle as P, 0) = made;
-        }
-    }
-    result
+/// What an entry made: the manager's result (0 without a manager) and the new effect's handle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Made {
+    pub result: i32,
+    pub handle: Option<u32>,
 }
 
-fn point(at: *const Ge3DPoint) -> Ge3DPoint {
-    // SAFETY: the caller's point
-    *super::records::at_head_mut(at as P, 0)
+/// The entry on the game's manager (none: nothing made).
+fn create(a: &EeGfxEffectArgs) -> Made {
+    let Some(m) = current() else { return Made::default() };
+    let (result, handle) = crate::sim_world::WorldScope::with_current(|scope| m.create(scope.token(), a, None));
+    Made { result, handle }
 }
 
 /// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `tag_point`: the emitter's; `goal_index`: the
 /// confirmation's goal queue).
-pub fn ee_gamecpp_fw_unit_effect(
-    m: Option<&EeGfxEffectManager>,
-    unit: *mut c_void,
-    effect: *mut c_void,
-    handle: *mut u32,
-    keeps_unit: bool,
-    tag_point: i32,
-    goal_index: i32,
-) -> i32 {
-    let a = EeGfxEffectArgs {
-        unit: unit as usize as u64,
-        keeps_unit,
-        tag_point: tag_point as i32,
-        goal_index: goal_index as u32,
-        ..args(EffectEntry::Unit, effect)
-    };
-    create(m, &a, handle)
+pub fn unit_effect(unit: u64, graphic: usize, keeps_unit: bool, tag_point: i32, goal_index: u32) -> Made {
+    create(&EeGfxEffectArgs { unit, keeps_unit, tag_point, goal_index, ..args(EffectEntry::Unit, graphic) })
 }
 
 /// CreateEffectBetweenUnits: from a unit to a unit.
-pub fn ee_gamecpp_fw_between_units(
-    m: Option<&EeGfxEffectManager>,
-    from: *mut c_void,
-    to: *mut c_void,
-    effect: *mut c_void,
-    handle: *mut u32,
-) -> i32 {
-    let a = EeGfxEffectArgs {
-        unit: from as usize as u64,
-        to_unit: to as usize as u64,
-        ..args(EffectEntry::BetweenUnits, effect)
-    };
-    create(m, &a, handle)
+pub fn between_units(from: u64, to: u64, graphic: usize) -> Made {
+    create(&EeGfxEffectArgs { unit: from, to_unit: to, ..args(EffectEntry::BetweenUnits, graphic) })
 }
 
 /// CreateEffect: from a unit to a point.
-pub fn ee_gamecpp_fw_unit_to_point(
-    m: Option<&EeGfxEffectManager>,
-    unit: *mut c_void,
-    at: *const Ge3DPoint,
-    effect: *mut c_void,
-    handle: *mut u32,
-    goal_index: i32,
-) -> i32 {
-    let a = EeGfxEffectArgs {
-        unit: unit as usize as u64,
-        at: point(at),
-        goal_index: goal_index as u32,
-        ..args(EffectEntry::UnitToPoint, effect)
-    };
-    create(m, &a, handle)
+pub fn unit_to_point(unit: u64, at: &Ge3DPoint, graphic: usize, goal_index: u32) -> Made {
+    create(&EeGfxEffectArgs { unit, at: *at, goal_index, ..args(EffectEntry::UnitToPoint, graphic) })
 }
 
 /// CreatePlacedEffect: at a point.
-pub fn ee_gamecpp_fw_placed(
-    m: Option<&EeGfxEffectManager>,
-    at: *const Ge3DPoint,
-    effect: *mut c_void,
-    handle: *mut u32,
-) -> i32 {
-    let a = EeGfxEffectArgs { at: point(at), ..args(EffectEntry::Placed, effect) };
-    create(m, &a, handle)
+pub fn placed(at: &Ge3DPoint, graphic: usize) -> Made {
+    create(&EeGfxEffectArgs { at: *at, ..args(EffectEntry::Placed, graphic) })
 }
 
 /// CreateEffectBetween: between two points.
-pub fn ee_gamecpp_fw_between(
-    m: Option<&EeGfxEffectManager>,
-    from: *const Ge3DPoint,
-    to: *const Ge3DPoint,
-    effect: *mut c_void,
-    handle: *mut u32,
-) -> i32 {
-    let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EffectEntry::Between, effect) };
-    create(m, &a, handle)
+pub fn between(from: &Ge3DPoint, to: &Ge3DPoint, graphic: usize) -> Made {
+    create(&EeGfxEffectArgs { at: *from, to: *to, ..args(EffectEntry::Between, graphic) })
 }
 
 /// Weather creation copies the tile pairs synchronously.
-pub fn ee_gamecpp_fw_weather(
-    m: Option<&EeGfxEffectManager>,
-    tiles: &[[i32; 2]],
-    effect: *mut c_void,
-    handle: *mut u32,
-) -> i32 {
-    create(m, &weather_args(tiles, effect.addr()), handle)
+pub fn weather(tiles: &[[i32; 2]], graphic: usize) -> Made {
+    create(&weather_args(tiles, graphic))
+}
+
+/// DestroyEffect: the effect with `handle` (none without a manager).
+pub fn destroy(handle: u32) {
+    if let Some(m) = current() {
+        m.destroy(handle);
+    }
+}
+
+/// FindEffect: the live effect with `handle`.
+pub fn find(handle: u32) -> Option<ee_render::gfx::effect_obj::EffectId> {
+    current()?.find(handle)
 }
 
 /// Attach presentation to a slot already reserved by the storm simulation.
@@ -536,9 +476,9 @@ fn weather_args(tiles: &[[i32; 2]], graphic: usize) -> EeGfxEffectArgs {
     }
 }
 
-/// EEEffect::SetLocalTo on the effect `EffGet` returned (0: none): shown only to `player`, not saved.
-pub fn ee_gamecpp_fw_set_local(effect: usize, player: i32) {
-    if let Some(e) = ee_render::gfx::effect_obj::EffectId::from_key(effect) {
+/// EEEffect::SetLocalTo on the effect [`find`] returned: shown only to `player`, not saved.
+pub fn set_local(effect: Option<ee_render::gfx::effect_obj::EffectId>, player: i32) {
+    if let Some(e) = effect {
         ee_render::gfx::manager_obj::set_local_to(e, player);
     }
 }
