@@ -1,0 +1,149 @@
+//! Allocate in native player-bucket order. Publish the owner chains in
+//! the independently saved PlayerUnitOrder order, without charging the
+//! population ledger again or issuing any new IDs.
+use super::{
+    super::{NativeComplex, NativeRoster, NativeUnitBase},
+    NativeSetup,
+};
+use crate::{
+    ids::{PlayerId, SavedUnitId, StatsHandle},
+    save_versions::LoadSource,
+    units::{
+        dop_records::{RecordEdit, RecordUpdate},
+        eu_more,
+        player_objects::EE_UNITS_PLAYER_UNIT_BUCKETS,
+        player_roster::{self, PlayerOrder},
+        player_units, us_fill,
+    },
+    world::Unit,
+    World,
+};
+use std::collections::BTreeSet;
+
+impl NativeSetup {
+    pub fn unit(&self, id: SavedUnitId) -> Option<&Unit> {
+        self.world.units().get_by_saved(id)
+    }
+
+    pub fn owner_order(&self, owner: PlayerId) -> Vec<u32> {
+        player_roster::unit_ids(&self.world, u32::from(owner.raw()))
+    }
+
+    /// Only the arena, base records and owner links are established here.
+    /// Keep queued actions, live-state overrides and references pending
+    /// until the corresponding restore passes. No tick can observe a hit
+    /// fraction as hit points.
+    pub fn stage_units(mut self, roster: &NativeRoster) -> Result<Self, &'static str> {
+        let world = &mut self.world;
+        if !world.units().is_empty() || roster.players.len() != self.pending.players.len() {
+            return Err("native units require empty matching seats");
+        }
+        for ((state, _), order) in self.pending.players.iter().zip(&roster.players) {
+            let staged = &state.staged;
+            let owner = staged.player.player;
+            if order.len() != staged.units.len() || order.len() != staged.player.unit_count as usize {
+                return Err("native owner count mismatch");
+            }
+            for (base, complex) in &staged.units {
+                allocate(world, owner, base, complex.as_deref())?;
+            }
+            link(world, owner, order)?;
+        }
+        Ok(self)
+    }
+}
+
+fn allocate(
+    world: &mut World,
+    owner: PlayerId,
+    base: &NativeUnitBase,
+    complex: Option<&NativeComplex>,
+) -> Result<(), &'static str> {
+    let id = base.id;
+    if id.player() != Some(owner) || world.units().id_by_saved(id).is_some() || base.complex != complex.is_some() {
+        return Err("invalid native allocation");
+    }
+    let player = world.player_handle(owner);
+    let class = world.class(base.class).ok_or("unknown native unit class")?;
+    if class.fields.mUnitType as usize != base.class.index()
+        || !crate::units::player_save::class_fits(Some((class.fields.mUnitType, class.fields.mIsComplex)), base.complex)
+    {
+        return Err("incompatible native unit class");
+    }
+    let class = class.as_handle();
+    let handle = if complex.is_some() {
+        let unit = eu_more::publish_complex(world);
+        eu_more::init_complex(world, unit, class, player);
+        unit
+    } else {
+        eu_more::create_simple(world, class, [-10000; 2], player)
+    };
+    let key = world.units().id_of_handle(handle).ok_or("missing native allocation")?;
+    let unit = world.units().get(key).ok_or("stale native allocation")?;
+    if unit.rts.mPlayer != Some(owner)
+        || unit.unit.mUnitClass != Some(base.class)
+        || world.upgrade(StatsHandle::opt_u64(unit.unit.mStats)).and_then(|stats| stats.class_id()) != Some(base.class)
+    {
+        return Err("missing native class binding");
+    }
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mUnitID = id.raw();
+    [unit.rts.mTileX, unit.rts.mTileY] = base.tile;
+    unit.rts.mIsQueuedForDelete = base.queued_for_delete;
+    unit.rts.mIsValid = base.valid;
+    unit.unit.mResourceAmount = base.resource_amount;
+    unit.unit.mResourceType = base.resource_type;
+    unit.unit.mHitPoints = base.hit_fraction.to_bits() as i32;
+    if let Some(cx) = complex {
+        unit.complex.clone_from(&cx.fields);
+        unit.physical_model.location = cx.location;
+        unit.physical_model.frame = cx.frame;
+        unit.pending_load_refs = Some(cx.refs.clone());
+        unit.waypoints = Some(cx.waypoints.clone());
+        RecordEdit::Scale { saved: cx.scale, source: LoadSource::SavedGame }.apply(world, handle);
+        RecordEdit::LauncherClass(cx.launcher).apply(world, handle);
+        if !matches!(cx.launcher, 0 | u32::MAX) && world.units().get(key).unwrap().complex.mLauncherClass.is_none() {
+            return Err("missing native launcher class");
+        }
+    }
+    if base.queued_for_delete {
+        player_units::queue_kill_in(world, player, handle, true).ok_or("missing native kill queue")?;
+    }
+    world.unit_ids.register(id.raw(), handle as usize);
+    us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
+    Ok(())
+}
+
+fn link(world: &mut World, owner: PlayerId, order: &[SavedUnitId]) -> Result<(), &'static str> {
+    if order.is_empty() {
+        return Ok(());
+    }
+    let mut counts = [0u32; EE_UNITS_PLAYER_UNIT_BUCKETS];
+    let mut prev = None;
+    let mut seen = BTreeSet::new();
+    let mut units = Vec::with_capacity(order.len());
+    let mut heads = Vec::new();
+    for &id in order {
+        if id.player() != Some(owner) || !seen.insert(id) {
+            return Err("invalid native owner order");
+        }
+        let handle = world.units().get_by_saved(id).ok_or("missing native owner member")?.as_handle();
+        let bucket = id.sequence() as usize % counts.len();
+        if counts[bucket] == 0 {
+            heads.push((bucket, handle));
+        } else if prev != Some(bucket) {
+            return Err("split native owner bucket");
+        }
+        counts[bucket] += 1;
+        prev = Some(bucket);
+        units.push(handle);
+    }
+    let player = world.player_mut(owner).ok_or("missing native owner")?;
+    player.rts.mUnitCount = order.len() as u32;
+    for (bucket, count) in player.buckets.iter_mut().zip(counts) {
+        bucket.count = count;
+    }
+    let handle = player.as_handle();
+    player_roster::publish_order(world, handle, PlayerOrder { units, heads });
+    Ok(())
+}
