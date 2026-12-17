@@ -170,7 +170,7 @@ pub struct EeRtsGraphicsFields {
 
 ee_base::seam! {
     trait GraphicsCpp;
-    fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
+    fn fields(graphics: usize) -> usize = rust::fields;
     fn rasterizer(graphics: usize) -> usize = rust::rasterizer;
     fn set_rasterizer(graphics: usize, rasterizer: usize) = rust::set_rasterizer;
     fn surface(graphics: usize) -> usize = rust::surface;
@@ -242,8 +242,9 @@ mod rust {
     use super::*;
     use crate::gamecpp::graphics as game;
 
-    pub fn fields(graphics: usize) -> *mut EeRtsGraphicsFields {
-        core::ptr::with_exposed_provenance_mut(graphics)
+    /// The record's address: the object is the record.
+    pub fn fields(graphics: usize) -> usize {
+        graphics
     }
     fn g<'a>(graphics: usize) -> &'a mut EeRtsGraphicsFields {
         gf(&mut Ffi, graphics)
@@ -318,7 +319,7 @@ const FAILED: i32 = 9;
 const MESSAGE_QUIT: u32 = 0x401;
 
 fn gf<'a, C: GraphicsCpp>(c: &mut C, graphics: usize) -> &'a mut EeRtsGraphicsFields {
-    crate::gamecpp::records::at_head_mut(c.fields(graphics) as usize, 0)
+    crate::gamecpp::records::at_head_mut(c.fields(graphics), 0)
 }
 
 /// `RTSGraphics::RTSGraphics`: the events, the members, the thread (waited for).

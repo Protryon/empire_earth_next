@@ -87,7 +87,7 @@ impl EeRtsPhysicsFields {
 
 ee_base::seam! {
     trait PhysicsCpp;
-    fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
+    fn fields(physics: usize) -> usize = rust::f;
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
     fn signal_render_now(physics: usize) = rust::signal_render_now;
     fn random_seed(physics: usize) -> u32 = rust::random_seed;
@@ -125,8 +125,9 @@ pub(crate) mod rust {
     use ee_base::fs::FileHandle;
     use ee_base::fs::{FsFile, FsWrite};
 
-    pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
-        core::ptr::with_exposed_provenance_mut(physics)
+    /// The record's address: the object is the record.
+    pub(super) fn f(physics: usize) -> usize {
+        physics
     }
     fn p<'a>(physics: usize) -> &'a mut EeRtsPhysicsFields {
         pf(&mut ee_base::seam::Live, physics)
@@ -317,7 +318,7 @@ pub fn server_queue_pop_front(physics: usize) {
 }
 
 fn pf<'a, C: PhysicsCpp>(c: &mut C, physics: usize) -> &'a mut EeRtsPhysicsFields {
-    crate::gamecpp::records::at_head_mut(c.fields(physics) as usize, 0)
+    crate::gamecpp::records::at_head_mut(c.fields(physics), 0)
 }
 
 /// `RTSPhysics::RTSPhysics`: the events, a stopped timer, the thread (waited for until it starts) and the server
@@ -1121,7 +1122,7 @@ mod tests {
     }
     impl PhysicsCpp for PassOnce {
         forward! {
-            fields(physics: usize) -> *mut EeRtsPhysicsFields;
+            fields(physics: usize) -> usize;
             set_graphics(physics: usize, graphics: usize);
             random_seed(physics: usize) -> u32;
             set_random_seed(physics: usize, seed: u32);
