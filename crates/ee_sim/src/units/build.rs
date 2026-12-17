@@ -414,6 +414,7 @@ pub trait BuildHost: GoalHost {
 }
 
 /// A unit's outermost part (the first of its linked parts; the unit itself without a complex unit).
+#[cfg(test)]
 fn outermost(target: u64, host: &mut dyn BuildHost) -> u64 {
     let first = host.build_unit(target).first;
     if first != 0 {
