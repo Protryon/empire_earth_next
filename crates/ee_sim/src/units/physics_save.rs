@@ -72,6 +72,19 @@ struct ClockState {
     standalone_speed: Option<f32>,
 }
 
+impl ClockState {
+    fn configure_rate(&mut self, ticks_per_second: u32, speed: f32, standalone: bool) {
+        if standalone || self.standalone_speed.is_some() {
+            self.standalone_speed = Some(speed);
+        }
+        self.saved.configure_rate(ticks_per_second, speed);
+    }
+
+    fn simulation_snapshot(&self, published: bool) -> Option<EeUnitsPhysicsSaved> {
+        (published || self.standalone_speed.is_some()).then_some(self.saved)
+    }
+}
+
 impl SessionClock {
     /// Publish the timestamp carried by a new host input or physics tick.
     /// Replays can supply recorded timestamps or keep the offline default of zero.
@@ -106,26 +119,30 @@ impl SessionClock {
     }
 
     pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.published_time.game_ms().is_some().then(|| self.saved())
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        self.published_time.game_ms().is_some().then_some(state.saved)
     }
 
     /// Tick consumers can also run in a standalone match. Keep the
     /// public snapshot tied to publication for the game and renderer.
     pub(crate) fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        (state.standalone_speed.is_some() || self.published_time.game_ms().is_some()).then_some(state.saved)
+        state.simulation_snapshot(self.published_time.game_ms().is_some())
     }
 
     pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
-        if self.published_time.game_ms().is_some() {
-            self.update(|saved| saved.mTimeOfDayRuns = enabled);
-        }
+        // Retirement and this live-only edit must agree on publication.
+        self.update_state(|state| {
+            if self.published_time.game_ms().is_some() {
+                state.saved.mTimeOfDayRuns = enabled;
+            }
+        });
     }
 
     /// Only modify fields here. Compute values and call into the engine
     /// outside the critical section, since those calls can read this clock.
-    pub fn update(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
-        self.update_state(|state| edit(&mut state.saved));
+    pub fn update<R>(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {
+        self.update_state(|state| edit(&mut state.saved))
     }
 
     /// Unlike simulation_snapshot, this cannot expose a staged game clock
@@ -146,21 +163,17 @@ impl SessionClock {
         state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed))
     }
 
-    pub(super) fn update_rate(&self, speed: f32, standalone: bool, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
-        self.update_state(|state| {
-            if standalone || state.standalone_speed.is_some() {
-                state.standalone_speed = Some(speed);
-            }
-            edit(&mut state.saved);
-        });
+    pub(super) fn configure_rate(&self, ticks_per_second: u32, speed: f32, standalone: bool) {
+        self.update_state(|state| state.configure_rate(ticks_per_second, speed, standalone));
     }
 
-    fn update_state(&self, edit: impl FnOnce(&mut ClockState)) {
+    fn update_state<R>(&self, edit: impl FnOnce(&mut ClockState) -> R) -> R {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        edit(&mut state);
+        let result = edit(&mut state);
         if self.published_time.game_ms().is_some() {
             self.published_time.publish(state.saved.mGameTime);
         }
+        result
     }
 }
 
@@ -324,6 +337,28 @@ pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
 mod tests {
     use super::*;
     use crate::units::save_prim::Primitive;
+    #[test]
+    fn publication_gates_live_reads_and_daylight_edits_without_hiding_an_installed_session() {
+        let clock = SessionClock::default();
+        clock.set_rate(16, 1.0);
+        assert!(clock.simulation_snapshot().is_none());
+        clock.set_time_of_day_running(true);
+        assert!(!clock.saved().mTimeOfDayRuns);
+        clock.publish();
+        clock.set_time_of_day_running(true);
+        assert!(clock.snapshot().unwrap().mTimeOfDayRuns);
+        clock.retire();
+        clock.set_time_of_day_running(false);
+        assert!(clock.saved().mTimeOfDayRuns);
+        assert!(clock.snapshot().is_none());
+        assert!(clock.simulation_snapshot().is_none());
+        clock.set_standalone_rate(2, 1.0);
+        assert_eq!(clock.simulation_snapshot().unwrap().mTickTimeMs, 500);
+        assert!(clock.snapshot().is_none());
+        clock.set_time_of_day_running(false);
+        assert!(clock.standalone_snapshot().unwrap().mTimeOfDayRuns);
+    }
+
     #[test]
     fn abandoning_a_later_chunk_drops_only_that_sessions_seed_and_repairs() {
         use crate::world::restore::Restorable;
