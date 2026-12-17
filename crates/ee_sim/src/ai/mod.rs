@@ -44,6 +44,7 @@ mod next_scan;
 pub mod next_state;
 mod next_sync;
 pub use next_sync::checksum;
+pub(crate) use next_sync::installed_checksum;
 pub(crate) mod command_trade;
 pub mod next_value;
 pub mod personality;

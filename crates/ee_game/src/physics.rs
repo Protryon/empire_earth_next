@@ -882,28 +882,14 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if dump {
         dump_out_of_synch(p, flags, frame);
     }
-    use ee_sim::units::sync_checksum::ChecksumParts;
+    use ee_sim::units::sync_checksum::{self, ChecksumParts};
     let caller = std::panic::Location::caller();
     let processed = object(p).members.mInputMessagesProcessed as u32;
-    let parts = frame.owner.inspect(caller, |world| ChecksumParts::read(world, flags, processed));
-    let map = if parts.includes_map() {
-        let map = frame.world.rts().get().mMap as usize;
-        let recording = object(p).shared.recording.clone();
-        crate::gamecpp::map::ee_gamecpp_map_checksum(frame.owner, &recording, map as *mut c_void) as u32
+    let sum = if flags & sync_checksum::MAP_FLAG != 0 {
+        frame.owner.update(caller, |world| sync_checksum::compute(world, flags, processed))
     } else {
-        0
+        frame.owner.inspect(caller, |world| ChecksumParts::read(world, flags, processed).finish_in(world, 0))
     };
-    let continents = if parts.includes_continents() {
-        frame.owner.inspect(caller, ee_sim::astar::world_view::continent_checksum)
-    } else {
-        0
-    };
-    let calamities = if parts.includes_calamities() {
-        crate::gamecpp::calamity_objects::calamity_checksum_all(&object(p).shared.environment.calamities) as u32
-    } else {
-        0
-    };
-    let sum = parts.finish(map, continents, calamities);
     h(O::SetLastChecksum, p, &[sum as i64]);
     sum
 }

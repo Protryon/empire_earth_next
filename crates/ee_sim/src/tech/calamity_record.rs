@@ -1539,6 +1539,15 @@ impl Calamities {
         self.active.read().unwrap().get(index).map(|entry| entry.handle)
     }
 
+    pub fn sync_checksum(&self) -> i32 {
+        self.active.read().unwrap().iter().fold(0i32, |sum, record| {
+            let head = &record.owned;
+            let at = head.links.mTargetLocation;
+            let tile = head.tail.mTilePlaceHolder1;
+            sum.wrapping_add(checksum(&head.fields, [at.x, at.y, at.z], [tile.mX, tile.mY]))
+        })
+    }
+
     pub fn active_handles(&self) -> Vec<usize> {
         self.active.read().unwrap().iter().map(|entry| entry.handle).collect()
     }
@@ -1578,6 +1587,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     let add = |kind| {
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = row.handle as usize;
+        head.fields.mPlayerNumber = kind as u32;
         index.activate_order(head, &ClassSnapshot { kind, ..row }).0
     };
     add(23);
@@ -1586,6 +1596,8 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     assert_eq!(index.last_active(23), Some(third));
     index.remove_active(0);
     assert_eq!(index.active_handles(), [second, third]);
+    // Each empty record contributes two missing unit IDs (-1 each).
+    assert_eq!(index.sync_checksum(), 4 + 23 - 4);
     assert!(index.is_active(23));
     assert_eq!(index.last_active(4), Some(second));
     assert!(!b.shared.environment.calamities.is_active(23));
