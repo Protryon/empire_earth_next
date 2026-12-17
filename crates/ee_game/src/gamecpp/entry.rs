@@ -314,7 +314,7 @@ fn start_client(tries: Option<i32>) {
     super::entry_new_client();
     if let Some(tries) = tries {
         if let Some(c) = super::net::global().client {
-            c.set_max_num_connection_trys(tries as u32);
+            c.set_max_num_connection_trys(tries as u32).ok();
         }
     }
     super::entry_client_start_threads();
@@ -389,7 +389,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
         super::records::g_state_options().mIsMultiplayer = false;
         super::entry_new_server();
         if let Some(s) = super::net::global().server {
-            s.start_threads();
+            s.start_threads().ok();
         }
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
         super::records::g_state_options().mLoadType = 2;
@@ -401,7 +401,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message, 0xff);
+        super::net::global().local_input(message, 0xff).ok();
     } else {
         start_client(None);
     }

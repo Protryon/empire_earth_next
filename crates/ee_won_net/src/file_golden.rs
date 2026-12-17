@@ -234,12 +234,10 @@ fn file_golden() {
     let _ = std::fs::remove_dir_all(&dir);
     let want: Vec<&str> = GOLDEN.lines().collect();
     assert_eq!(got.len(), want.len());
+    // A text-mode open's length and position count the text as read (CR LF as LF) on every system: the game's
+    // streams (`game_file::Stream`) filter the file once, so the original's CRT raw offsets (8 and 4 at the two
+    // `r.opentext B` lines) are 6 and 3 here, as they already were on POSIX.
     for (g, w) in got.iter().zip(want) {
-        if !cfg!(windows)
-            && ((g == "r.length -> 6" && w == "r.length -> 8") || (g == "r.pos -> 3" && w == "r.pos -> 4"))
-        {
-            continue;
-        }
         assert_eq!(g, w);
     }
 }

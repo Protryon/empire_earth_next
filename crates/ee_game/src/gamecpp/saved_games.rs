@@ -119,7 +119,7 @@ pub fn ee_gamecpp_update_saved_games(
     super::comm_delete(false);
     super::entry_new_server();
     if let Some(s) = super::net::global().server {
-        s.start_threads();
+        s.start_threads().ok();
     }
     let time = super::time_of_day();
     let mut log = TempSpec::startup();

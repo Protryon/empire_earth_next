@@ -1478,9 +1478,14 @@ fn start_sample(
     Some((sample, instance))
 }
 
-/// UI, session and scenario effects share sound category 0x31.
-pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
-    let Some(sm) = super::globals::sound_manager() else { return (u32::MAX, u32::MAX) };
+/// `EELoadSound`'s answer for no sample and no instance, as its callers' out parameters keep it.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) const NO_SOUND: (u32, u32) = (u32::MAX, u32::MAX);
+
+/// UI, session and scenario effects share sound category 0x31. The sample and the playing instance
+/// (`None`: no sound manager, or no candidate file loaded and played).
+pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(u32, u32)> {
+    let sm = super::globals::sound_manager()?;
     let played = try_sound_names(name, |path| {
         start_sample(
             sm.load(path, 0x31, 1),
@@ -1490,11 +1495,11 @@ pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
             },
         )
     });
-    let Some((sample, instance)) = played else { return (u32::MAX, u32::MAX) };
+    let (sample, instance) = played?;
     if one_shot {
         sm.register_one_shot(sample, instance);
     }
-    (sample, instance)
+    Some((sample, instance))
 }
 
 #[cfg(test)]

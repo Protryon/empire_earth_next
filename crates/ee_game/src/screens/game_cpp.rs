@@ -267,6 +267,14 @@ impl ShimRet for RallyPowers {
     }
 }
 
+/// The fake's answer is the handle's raw value (0: none).
+#[cfg(test)]
+impl ShimRet for Option<ee_audio::sound::managerobj::SoundManagerId> {
+    fn from_fake(v: i64) -> Self {
+        ee_audio::sound::managerobj::SoundManagerId::from_raw(v as usize)
+    }
+}
+
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
@@ -866,7 +874,7 @@ shims! {
     fn client_disconnect() = ui14a_direct::client_disconnect;
     fn conductor() -> usize = uit_globals::conductor;
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
-    fn sound_manager() -> usize = uit_globals::sound_manager;
+    fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> = uit_globals::sound_manager;
     fn master_volume() -> f32 = uit_sound::master_volume;
     // the window events' one-call ops (ui_calls.rs ui_event; the C++ switch until UI lane round 16)
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;

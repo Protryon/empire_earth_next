@@ -219,7 +219,8 @@ fn load_game(
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
         // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
         let slot = if net.is_client() {
-            crate::gamecpp::net::global().client.map_or(0, |c| c.my_send_to_slot()) as i64
+            // (a freed client: slot 0; the response below has no session to go through anyway)
+            net.client.and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
         } else {
             0xfe
         };
@@ -232,7 +233,7 @@ fn load_game(
             ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,
             &values,
         );
-        net.local_input(response, SLOT_NONE);
+        net.local_input(response, SLOT_NONE).ok();
         if net.is_client() {
             crate::gamecpp::session_objs::with_client_tail(
                 crate::gamecpp::globals::get!(gCommunications) as usize,

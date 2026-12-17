@@ -147,7 +147,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 // SAFETY: the player's record
                 crate::lle::nemsg::set_originating_slot(message, super::records::pl_rts_mut(pl).mSlot);
-                super::net::global().local_input(message, 0xff);
+                super::net::global().local_input(message, 0xff).ok();
             }
         }
         CheatAction::ResearchAll => research_all(owner, pl),

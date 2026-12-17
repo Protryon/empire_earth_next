@@ -812,7 +812,7 @@ pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
         if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
         } else if let Some(client) = comms.client {
-            client.set_current_physics_tick(v[2] as u32);
+            client.set_current_physics_tick(v[2] as u32).ok();
         }
     }
     r as i32
@@ -833,10 +833,12 @@ pub fn pmh_save(major: u32, minor: u32, file: Pf) -> i32 {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
         v[6] = comms.current_ct() as u32;
         v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
-        v[0] = server.message_manager_current_number() as u32;
+        // (a freed server: no message numbered yet)
+        v[0] = server.message_manager_current_number().unwrap_or(0);
     } else {
         v[1] = comms.current_ct() as u32;
-        v[2] = comms.client.map_or(0, |c| c.current_physics_tick()) as u32;
+        // (no live client: the tick a game starts at)
+        v[2] = comms.client.and_then(|c| c.current_physics_tick()).unwrap_or(0);
     }
     // SAFETY: as Load's (EEPhysics::Save)
     let mut r = physics::physics_save(physics() as usize, file.0) as i64;

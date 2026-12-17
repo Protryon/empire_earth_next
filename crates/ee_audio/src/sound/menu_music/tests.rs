@@ -24,7 +24,7 @@ const TRACKS: [&str; 8] = [
 
 /// The driver's globals: the sound ids and the instances run on across the managers.
 struct Sound {
-    next_sample: i32,
+    next_sample: u32,
     nodes: Vec<u64>, // reference counts
     play_fails: bool,
 }
@@ -34,29 +34,31 @@ struct World {
     has_sound: bool,
     volume: f32,
     name: Vec<u8>,
-    id: i32,
+    id: Option<u32>,
     start: bool,
     stop: bool,
-    instance: Instance,
+    instance: Option<Node>,
     log: Vec<String>,
 }
 
-fn node(i: Instance) -> i64 {
-    if i == 0 {
-        -1
-    } else {
-        i as i64 - 1
-    }
+/// The golden's node index (-1: none).
+fn node(i: Option<Node>) -> i64 {
+    i.map_or(-1, |n| n.0 as i64 - 1)
+}
+
+/// The golden's sample id (-1: none).
+fn id(i: Option<u32>) -> i64 {
+    i.map_or(-1, i64::from)
 }
 
 impl World {
     fn dump(&mut self) {
-        let refs = if self.instance == 0 { 0 } else { self.sound.nodes[node(self.instance) as usize] };
+        let refs = if self.instance.is_none() { 0 } else { self.sound.nodes[node(self.instance) as usize] };
         let line = format!(
             "  state volume {} name [{}] id {} start {} stop {} instance {} refs {} open 0 draw 0",
             h(self.volume),
             String::from_utf8_lossy(&self.name),
-            self.id,
+            id(self.id),
             self.start as u8,
             self.stop as u8,
             node(self.instance),
@@ -85,10 +87,10 @@ impl MusicHost for World {
     fn lower(&self, name: &[u8]) -> Vec<u8> {
         name.to_ascii_lowercase()
     }
-    fn music_id(&self) -> i32 {
+    fn music_id(&self) -> Option<u32> {
         self.id
     }
-    fn set_music_id(&mut self, id: i32) {
+    fn set_music_id(&mut self, id: Option<u32>) {
         self.id = id;
     }
     fn start_flag(&self) -> bool {
@@ -103,46 +105,48 @@ impl MusicHost for World {
     fn set_stop_flag(&mut self, v: bool) {
         self.stop = v;
     }
-    fn instance(&self) -> Instance {
+    fn instance(&self) -> Option<Node> {
         self.instance
     }
-    fn set_instance_field(&mut self, i: Instance) {
+    fn set_instance_field(&mut self, i: Option<Node>) {
         self.instance = i;
     }
-    fn reference(&mut self, i: Instance) {
-        self.sound.nodes[node(i) as usize] += 1;
+    fn reference(&mut self, i: Node) {
+        self.sound.nodes[node(Some(i)) as usize] += 1;
     }
-    fn dereference(&mut self, i: Instance) {
-        self.sound.nodes[node(i) as usize] -= 1;
+    fn dereference(&mut self, i: Node) {
+        self.sound.nodes[node(Some(i)) as usize] -= 1;
     }
-    fn stop(&mut self, i: Instance) {
-        self.log.push(format!("  stop {}", node(i)));
+    fn stop(&mut self, i: Node) {
+        self.log.push(format!("  stop {}", node(Some(i))));
     }
-    fn unload(&mut self, id: i32) {
+    fn unload(&mut self, id: u32) {
         self.log.push(format!("  unload {id}"));
     }
-    fn load(&mut self, name: &[u8]) -> i32 {
-        let id = if name.windows(3).any(|w| w == b"BAD") {
-            -1
+    fn load(&mut self, name: &[u8]) -> Option<u32> {
+        let loaded = if name.windows(3).any(|w| w == b"BAD") {
+            None
         } else {
             self.sound.next_sample += 1;
-            self.sound.next_sample - 1
+            Some(self.sound.next_sample - 1)
         };
-        self.log.push(format!("  load [{}] = {id}", String::from_utf8_lossy(name)));
-        id
+        self.log.push(format!("  load [{}] = {}", String::from_utf8_lossy(name), id(loaded)));
+        loaded
     }
-    fn play(&mut self, id: i32, volume: f32) -> Instance {
+    fn play(&mut self, sample: u32, volume: f32) -> Option<Node> {
+        // the engine's none id (no track loaded) prints as the original's -1
+        let sample = id(Some(sample).filter(|&s| s != u32::MAX));
         if self.sound.play_fails || self.sound.nodes.len() == 64 {
-            self.log.push(format!("  play {id} {} = none", h(volume)));
-            return 0;
+            self.log.push(format!("  play {sample} {} = none", h(volume)));
+            return None;
         }
         self.sound.nodes.push(100);
         let n = self.sound.nodes.len();
-        self.log.push(format!("  play {id} {} = {}", h(volume), n - 1));
-        n
+        self.log.push(format!("  play {sample} {} = {}", h(volume), n - 1));
+        Some(Node(n))
     }
-    fn set_parameters(&mut self, i: Instance, volume: f32) {
-        self.log.push(format!("  params {} {}", node(i), h(volume)));
+    fn set_parameters(&mut self, i: Node, volume: f32) {
+        self.log.push(format!("  params {} {}", node(Some(i)), h(volume)));
     }
     fn lock(&mut self) {
         self.log.push("  lock".into());
@@ -186,10 +190,10 @@ fn replays_the_cpp_menu_music() {
                 has_sound: t[3] == "1",
                 volume: fx(t[5]),
                 name: Vec::new(),
-                id: -1,
+                id: None,
                 start: false,
                 stop: false,
-                instance: 0,
+                instance: None,
                 log: Vec::new(),
             });
             continue;
@@ -223,7 +227,7 @@ fn replays_the_cpp_menu_music() {
             "remove-stop" => remove_and_stop_sound_instance(w),
             "instance" => {
                 let k: i64 = t[1].parse().unwrap();
-                set_sound_instance(w, if k < 0 { 0 } else { (k + 1) as Instance });
+                set_sound_instance(w, if k < 0 { None } else { Some(Node((k + 1) as usize)) });
             }
             other => panic!("unknown line {other}"),
         }

@@ -360,7 +360,8 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         sme_sound_path()
     }
     fn load_sound(path: &[u8]) -> (u32, u32) {
-        super::startup::load_sound(path, false)
+        // (the simulation's binding keeps the C++ out parameters: none is u32::MAX)
+        super::startup::load_sound(path, false).unwrap_or(super::startup::NO_SOUND)
     }
     fn chat_log(text: &[u8], color: u32) {
         wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
