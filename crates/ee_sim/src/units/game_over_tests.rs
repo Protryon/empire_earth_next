@@ -332,3 +332,17 @@ fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() 
     assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 2));
     assert!(world.take_outputs().is_none());
 }
+
+#[test]
+fn migrated_local_seat_releases_its_slot_even_when_defeat_is_suppressed() {
+    let mut world = game();
+    world.shared.defeat_guard.configure(true);
+    seat(&mut world, 1).rts.mSlot = 9;
+    let settings = VictoryInput { local: PlayerId::new(1), ..input() };
+    Migration { seat: 1, slot: u8::MAX }.replay(&mut world, settings);
+    let p = seat(&mut world, 1);
+    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 0));
+    assert!(!p.rts.mObserverMode);
+    assert_eq!(teams_ffi::count_in(&world), 2);
+    assert_eq!(world.shared.defeat_guard.hits(), 2);
+}
