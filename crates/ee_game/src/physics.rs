@@ -1101,7 +1101,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
             m.update(scope.token(), crate::gamecpp::fx_world::with_display(units.effect_tick()))
         });
     }
-    let log = crate::gamecpp::calamity_objects::calamity_update_all(object(p).owner, units.after_effects());
+    let log = units.after_effects().after_calamities();
     finish_tick(p, frame, log);
 }
 

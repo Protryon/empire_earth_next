@@ -1,4 +1,5 @@
-//! Run with EE_SIM_TERRAIN_SAVE pointing at a current EE-SIM oracle save.
+//! Set EE_SIM_TERRAIN_SAVE to one or more current EE-SIM oracle saves
+//! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
 //! request uses all terrain kinds. Texture-to-movement rules, building images,
 //! units and towns require a loaded game catalog and are outside this fixture.
@@ -91,8 +92,15 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
 
 #[test]
 fn native_diamond_path_resumes_from_a_saved_match() {
-    let Some(path) = std::env::var_os("EE_SIM_TERRAIN_SAVE") else { return };
-    let (mut map, regions) = chunks(&std::fs::read(path).unwrap());
+    let Some(paths) = std::env::var_os("EE_SIM_TERRAIN_SAVE") else { return };
+    for path in std::env::split_paths(&paths) {
+        eprintln!("Checking native mesh and route from {}", path.display());
+        replay(&std::fs::read(path).unwrap());
+    }
+}
+
+fn replay(bytes: &[u8]) {
+    let (mut map, regions) = chunks(bytes);
     let mut source = World::new();
     source.install_map(terrain(&mut map));
     let mut record = EeAStarCmRecord::new();
@@ -112,20 +120,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         store.shared().clock.set_standalone_rate(1, 1.);
     }
     source.update(|world| world.storms.install_manager(1));
-    let request = pm::call(
-        &source,
-        pm::PathCall::RequestPath {
-            from: (0, side / 2),
-            to: (side - 1, side / 2),
-            player: 1,
-            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-            kind: 1,
-            revs: 2000,
-            modifier: None,
-            unlimited: false,
-        },
-    )
-    .request();
+    let request = issue(&source, (0, side / 2), (side - 1, side / 2), true);
     assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
     let schedule = StormSchedule::default();
     let pending = schedule.checkpoint_with_requests(&source, 1, &[(9, request)]).unwrap();
@@ -146,4 +141,70 @@ fn native_diamond_path_resumes_from_a_saved_match() {
         }
     }
     panic!("native graph did not finish");
+}
+
+fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> u64 {
+    let mut flags = [true; 17];
+    flags[14] = permit_gates;
+    pm::call(
+        store,
+        pm::PathCall::RequestPath {
+            from,
+            to,
+            player: 1,
+            flags: EePathAsgFlags { player: 1, flags },
+            kind: 1,
+            revs: 2000,
+            modifier: None,
+            unlimited: false,
+        },
+    )
+    .request()
+}
+
+#[test]
+fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    // A 36-node chain outlives the first 15 expansions, so the request
+    // must resume and cannot be serialized as an already finished path.
+    for permit in [false, true] {
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 6;
+        map.reserve_tiles(36);
+        map.reset_grid(36);
+        for i in 0..36 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(i % 6, i / 6, Some(index));
+        }
+        let mut world = World::new();
+        world.install_map(map);
+        let links: Vec<_> = (2u16..=37).map(|id| [id]).collect();
+        let nodes: Vec<_> = links
+            .iter()
+            .enumerate()
+            .map(|(i, next)| {
+                let point = [(i / 6) as i32, (i % 6) as i32];
+                StormSector {
+                    center: point,
+                    location: point,
+                    kind: if i == 26 { 14 } else { 1 },
+                    neighbors: if i == 35 { &[] } else { next },
+                }
+            })
+            .collect();
+        StormTerrain {
+            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 5, y: 5 }] }],
+            sectors: &nodes,
+            grid: &(1..=36).collect::<Vec<_>>(),
+        }
+        .install(&mut world)
+        .unwrap();
+        world.shared.clock.set_standalone_rate(1, 1.);
+        world.storms.install_manager(1);
+        let store = WorldStore::new(world);
+        let request = issue(&store, (0, 0), (5, 5), permit);
+        assert!(store.update(|w| take_completed(w, request)).is_none());
+        assert_eq!(StormSchedule::default().checkpoint_with_requests(&store, 1, &[(8, request)]).is_ok(), permit);
+    }
 }

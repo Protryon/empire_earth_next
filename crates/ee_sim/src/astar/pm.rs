@@ -209,6 +209,12 @@ pub struct Node {
     pub l34: i32,
 }
 
+impl Node {
+    fn reset_search(&mut self) {
+        *self = Self { l04: self.l04, l34: self.l34, request: self.request, unit: self.unit, ..Default::default() };
+    }
+}
+
 /// `EEPathManagerPending`: a unit asking its path again when the map is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pending {
@@ -590,16 +596,20 @@ impl PathManager {
         }
     }
 
-    /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
-    /// Only then retire the previous request and retain the new one together.
-    fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64) -> u32 {
-        let n = match self.free.pop() {
+    fn take_node(&mut self) -> u32 {
+        match self.free.pop() {
             Some(n) => n,
             None => {
                 self.nodes.push(Node { unit: EE_PATH_NO_UNIT, ..Node::default() });
                 (self.nodes.len() - 1) as u32
             }
-        };
+        }
+    }
+
+    /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
+    /// Only then retire the previous request and retain the new one together.
+    fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64) -> u32 {
+        let n = self.take_node();
         self.release_unit(host, n);
         let node = self.node_mut(n);
         if node.request != 0 || request != 0 || unit != 0 {
@@ -607,14 +617,7 @@ impl PathManager {
             node.unit = host.path_unit_id(unit, Some(binding));
             node.request = request;
         }
-        node.l20 = 0;
-        node.l28 = 0;
-        node.path_machine = 0;
-        node.graph_machine = 0;
-        node.l24 = 0;
-        node.l2c = 0;
-        node.passes = 0;
-        node.tile = (0, 0);
+        node.reset_search();
         n
     }
 
@@ -1877,6 +1880,33 @@ impl PathManager {
         }
     }
 
+    /// Consume owners in order until a final group release requires the
+    /// live queues. The remaining waits are local to this restore, so
+    /// registrations made during a destructor belong to the next tick.
+    fn attach_paths(&mut self, host: &mut dyn PathHost, owners: impl Iterator<Item = request::Attach>, request: u64) {
+        #[cfg(test)]
+        if self.installation.is_none() {
+            for attach in owners {
+                request::resolve(host.session(), attach, request);
+            }
+            return;
+        }
+        let mut owners = owners.peekable();
+        while owners.peek().is_some() {
+            let generation = self.installation.clone().expect("installed restore");
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            let pause = self.publish(host.session(), destination, |world, _| {
+                owners.find_map(|owner| owner.resolve_in(world, request))
+            });
+            let Some(pause) = pause else { return };
+            self.resume_after(host, generation, saved, |host| pause.run(host.session()));
+            if self.retired() {
+                return;
+            }
+        }
+    }
+
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
     /// front, its request given to the owner that waited for it; the owners whose search could not be rebuilt ask
     /// again.
@@ -1927,7 +1957,10 @@ impl PathManager {
             if request != 0 {
                 if let Some(attach) = ok.then(|| waiting.remove(&i64::from(request_id))).flatten() {
                     // Transfer the load's reference to the waiting owner.
-                    self.during_callback(host, |host| request::resolve(host.session(), attach, request));
+                    self.attach_paths(host, std::iter::once(attach), request);
+                    if self.retired() {
+                        return;
+                    }
                 } else {
                     request::dereference(host.session(), request);
                 }
@@ -1936,14 +1969,7 @@ impl PathManager {
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
         }
-        if waiting.is_empty() {
-            return;
-        }
-        self.during_callback(host, |host| {
-            for attach in waiting.into_values() {
-                request::resolve(host.session(), attach, 0);
-            }
-        });
+        self.attach_paths(host, waiting.into_values(), 0);
     }
 }
 
@@ -3059,6 +3085,41 @@ impl PathManager {
         }
     }
 
+    /// Every free node released its walker before entering the pool.
+    /// A group can replace its request and reset the other fields without
+    /// any unit callbacks, preserving the two words retained on reuse.
+    fn admit_group(&mut self, world: &mut crate::World, plan: &CallPlan) -> Option<PathReply> {
+        let &CallPlan::Graph { start, spec, revs } = plan else { return None };
+        if self.free.last().is_some_and(|&n| self.node(n).unit != EE_PATH_NO_UNIT) {
+            return None;
+        }
+        let request = start.target.request;
+        let (machine, to, running) = super::graph_search::GraphSearch::quiet_group(
+            world,
+            &mut self.spare_graphs,
+            spec,
+            start,
+            revs,
+            &self.record,
+        )?;
+        if running {
+            let n = self.take_node();
+            let node = self.node_mut(n);
+            request::NodeRequests { previous: node.request, next: request }.apply(world);
+            node.reset_search();
+            node.request = request;
+            node.graph_machine = machine;
+            node.tile = to;
+            node.passes = 1;
+            self.auto_paths.push_back(n);
+        } else {
+            let pending =
+                self.retire_in(world, MachineEnd::FinishRequest(request), machine, None, Queue::Graph.room(self));
+            debug_assert!(pending.is_none());
+        }
+        Some(PathReply::Request(request))
+    }
+
     /// Execute searches and other callbacks after the opening borrow.
     fn run_plan(&mut self, host: &mut dyn PathHost, plan: CallPlan) -> PathReply {
         use PathCall as C;
@@ -3159,7 +3220,13 @@ fn run_call<'a, T>(
                     }
                     Break((reply, super::pm_host::MissingUnit::record(world, missing)))
                 } else {
-                    Continue(m.prepare_call(world, call))
+                    let plan = m.prepare_call(world, call);
+                    if let Some(reply) = m.admit_group(world, &plan) {
+                        debug_assert!(scope.is_none());
+                        Break((reply, super::pm_host::MissingUnit::default()))
+                    } else {
+                        Continue(plan)
+                    }
                 };
                 (scope, action)
             })?;

@@ -526,7 +526,18 @@ impl ClassSnapshot {
         if assets.peek().is_none() {
             return;
         }
-        let shared = owner.tick_session();
+        // A Lua callback can also release a cast. Pin only its media
+        // catalogs across delivery, even when the VM outlives the tick.
+        use crate::world::game_hooks::Access;
+        let catalogs = |s: &crate::world::game_hooks::SharedWorld| {
+            (s.graphic_effects.clone(), s.graphics.clone(), s.sounds.clone())
+        };
+        let (effects, graphics, sounds) = match owner.access(std::panic::Location::caller()) {
+            Access::Standalone(store) | Access::Connected { store, .. } => catalogs(&store.shared()),
+            Access::StandaloneVm(weak) => catalogs(&weak.upgrade().expect("closed Lua session").shared()),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => owner.inspect(|world| catalogs(&world.shared)),
+        };
         let needs_player = self.assets().any(|asset| matches!(asset, ClassAsset::Unit(_)));
         let mut player = None;
         // A missing row cannot call back. Sample the player only when the
@@ -540,12 +551,12 @@ impl ClassSnapshot {
         while let Some(asset) = assets.next() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    for row in shared.graphic_effects.media_rows(&shared.graphics, effect as usize, false, false) {
+                    for row in effects.media_rows(&graphics, effect as usize, false, false) {
                         deliver(MediaRequest::graphic(GraphicRequest { row, load: false }), &mut player);
                     }
                 }
                 ClassAsset::Sound(sound) => {
-                    if shared.sounds.record(sound as usize).is_some() {
+                    if sounds.record(sound as usize).is_some() {
                         deliver(MediaRequest::sound(sound as usize, false), &mut player);
                     }
                 }
@@ -1666,6 +1677,7 @@ mod unit_tick;
 /// Walk the live list in insertion order. A class update can add another
 /// instance and retiring one shifts the next instance into the same slot.
 pub struct CalamityTick {
+    started: bool,
     db: Arc<Calamities>,
     slot: usize,
     elapsed: f32,
@@ -1685,7 +1697,7 @@ struct Retirement<'a> {
 
 impl CalamityTick {
     pub fn begin(db: &Arc<Calamities>, elapsed: f32) -> Self {
-        Self { db: db.clone(), slot: 0, elapsed }
+        Self { db: db.clone(), slot: 0, elapsed, started: false }
     }
 
     /// Consume the entire list, including casts appended during this tick.

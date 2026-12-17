@@ -447,6 +447,19 @@ impl CalamityTick {
                 Boundary::Deliver(Event::Disease(disease::Event::Done))
             } else {
                 owner.update(|world| loop {
+                    // Clear the capture-visible viewer latches once, before the
+                    // first order, including empty ticks. Slot zero is nature.
+                    // Retirement can return us to slot zero later in this tick.
+                    if !self.started {
+                        self.started = true;
+                        let count = crate::world::WorldView::from_world(world)
+                            .map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+                        for (id, player) in world.players_mut() {
+                            if (1..count).contains(&id.index()) {
+                                player.fields.mEarthquakeShaken = false;
+                            }
+                        }
+                    }
                     if pending.is_none() {
                         let start = if let Some(start) = observed.take() {
                             start

@@ -399,24 +399,6 @@ pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_si
     crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
 
-/// Clear each viewer's single-shake latch before the simulation advances
-/// the orders. Nature's slot is excluded as in the original player loop.
-pub fn calamity_update_all<'a>(
-    owner: &crate::sim_world::WorldCell,
-    tick: ee_sim::units::tick_driver::CalamityPhase<'a>,
-) -> ee_sim::units::tick_driver::TickLog<'a> {
-    owner.update(std::panic::Location::caller(), |world| {
-        let Some(view) = ee_sim::world::WorldView::from_world(world) else { return };
-        let count = view.rts().get().mNumPlayers as usize;
-        for slot in 1..count {
-            if let Some(player) = ee_sim::ids::PlayerId::from_index(slot).and_then(|id| world.player_mut(id)) {
-                player.fields.mEarthquakeShaken = false;
-            }
-        }
-    });
-    tick.after_calamities()
-}
-
 // ---- EECalamityClass
 
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).

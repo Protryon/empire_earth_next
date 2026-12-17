@@ -73,7 +73,7 @@ impl PendingChat {
 /// complete during teardown, but must not enter the replacement UI's queue.
 #[derive(Debug, Default)]
 pub struct UiRegistration {
-    target: RwLock<Weak<UiPosts>>,
+    target: Arc<Endpoint<UiPosts>>,
     pending: Mutex<PendingChat>,
     group: RwLock<Weak<PanelReset>>,
 }
@@ -93,7 +93,25 @@ impl PanelReset {
     }
 }
 
+/// The icon bar post (0x424) may run only after the unit edit releases the world.
+/// Resolve the current UI on delivery. Reentry can replace it before the
+/// post, and even a disconnected edit must pause at the same point.
+#[derive(Debug)]
+pub struct IconRefresh(Arc<Endpoint<UiPosts>>);
+
+impl IconRefresh {
+    pub(crate) fn deliver(self) {
+        if let Some(ui) = self.0.current() {
+            ui.icon_bar_once();
+        }
+    }
+}
+
 impl UiRegistration {
+    pub(crate) fn icon_refresh(&self) -> IconRefresh {
+        IconRefresh(self.target.clone())
+    }
+
     pub fn register_panel(&self, reset: &Arc<PanelReset>) {
         *self.group.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(reset);
     }
@@ -119,19 +137,16 @@ impl UiRegistration {
     }
 
     pub fn register(&self, posts: &Arc<UiPosts>) {
-        *self.target.write().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(posts);
+        self.target.register(posts);
     }
 
     pub fn unregister(&self, posts: &Arc<UiPosts>) {
-        let mut current = self.target.write().unwrap_or_else(|e| e.into_inner());
-        if current.ptr_eq(&Arc::downgrade(posts)) {
-            *current = Weak::new();
-        }
+        self.target.unregister(posts);
     }
 
     /// Release the registration lock before acquiring either TS queue lock.
     pub fn current(&self) -> Option<Arc<UiPosts>> {
-        self.target.read().unwrap_or_else(|e| e.into_inner()).upgrade()
+        self.target.current()
     }
 }
 #[derive(Default)]

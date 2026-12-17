@@ -1048,35 +1048,45 @@ pub struct EeUnitsPlayerRefs<'a> {
 
 /// The published slot can differ from the installed player during load.
 /// Keep each view inside the borrow that resolved the participant.
-fn published_for<R>(
+fn with_player_view<R>(
     world: &crate::World,
     player: u64,
-    read: impl FnOnce(crate::world::WorldView<'_>) -> R,
+    read: impl FnOnce(Option<crate::world::WorldView<'_>>) -> R,
 ) -> Option<R> {
     let participant = world.player_by_handle(player)?;
     let records =
         crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(participant)))
             .read();
-    records.view().map(read)
+    Some(read(records.view()))
 }
 
 pub(super) struct CurrentPlayer;
 impl PlayerQuery for CurrentPlayer {
     type Output = Option<u64>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        published_for(world, player, |view| view.current_player().map(|p| p.handle())).flatten()
+        with_player_view(world, player, |view| view?.current_player().map(|p| p.handle())).flatten()
     }
 }
 
-struct Scenario;
+/// Production eligibility, building selection and final queue admission
+/// all use the same scenario exception to the hero limit. A published
+/// false value wins even when a previous standalone session was a scenario.
+pub(super) struct Scenario;
+impl Scenario {
+    pub(super) fn enabled(world: &crate::World, published: Option<crate::world::WorldView<'_>>) -> bool {
+        match published {
+            Some(view) => view.game_options().get().mIsScenarioGame,
+            None => {
+                super::rec::standalone_orders(world)
+                    && world.standalone_options.is_some_and(|options| options.mIsScenarioGame)
+            }
+        }
+    }
+}
 impl PlayerQuery for Scenario {
     type Output = bool;
     fn read(self, world: &crate::World, player: u64) -> bool {
-        published_for(world, player, |view| view.game_options().get().mIsScenarioGame).unwrap_or_else(|| {
-            super::rec::standalone_orders(world)
-                && world.player_by_handle(player).is_some()
-                && world.standalone_options.is_some_and(|options| options.mIsScenarioGame)
-        })
+        with_player_view(world, player, |view| Self::enabled(world, view)).unwrap_or(false)
     }
 }
 

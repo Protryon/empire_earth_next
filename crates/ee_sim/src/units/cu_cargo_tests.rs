@@ -586,6 +586,57 @@ fn paid_research_only_closes_the_node_for_a_non_upgrade_without_a_live_class() {
 }
 
 #[test]
+fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_node() {
+    use crate::units::{
+        cu_records::RecordQuery,
+        player::{PlayerQuery, Scenario},
+    };
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
+
+    let mut scenario = FakeWorld::default();
+    scenario.options.mIsScenarioGame = true;
+    let ordinary = FakeWorld::default();
+    let (mut world, _, unit, node, slot) = research_queue();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAIKind = AI_KIND_HERO as u32;
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
+    world.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = 3;
+    world.tech_mut().fields_mut(node).mIsAllowed = true;
+    world.player_mut(slot).unwrap().fields.mHeroLimit = 2;
+    let owner = world.player(slot).unwrap().as_handle();
+    let order = ResearchAdmission(node.to_raw());
+    let check = |w: &crate::World, scenario| {
+        assert_eq!(Scenario.read(w, owner), scenario);
+        if scenario {
+            assert!(matches!(order.resolve(w, unit), Eligibility::Allowed));
+        } else {
+            assert!(matches!(order.resolve(w, unit), Eligibility::CheckHeroes(2)));
+        }
+    };
+
+    world.install_map(Box::new(Map::new(1.)));
+    world.standalone_options =
+        Some(crate::app::options_fields::EeAppOptionsFields { mIsScenarioGame: true, ..Default::default() });
+    check(&world, false); // Staged data alone cannot authorize an order.
+    world.shared.clock.set_standalone_rate(2, 1.);
+    check(&world, true);
+    world.tech_mut().fields_mut(node).mIsAllowed = false;
+    assert!(matches!(order.resolve(&world, unit), Eligibility::Disallowed));
+    world.tech_mut().fields_mut(node).mIsAllowed = true;
+    world.standalone_options.as_mut().unwrap().mIsScenarioGame = false;
+    check(&world, false);
+
+    for published in [&scenario, &ordinary] {
+        world.standalone_options.as_mut().unwrap().mIsScenarioGame = !published.options.mIsScenarioGame;
+        GameSession::publish(&mut world, WorldView::fixture(published).fixture_records());
+        // A staged player retains its own publication until installed again.
+        let player = world.take_player(slot).unwrap();
+        world.set_player(slot, player);
+        check(&world, published.options.mIsScenarioGame);
+    }
+}
+
+#[test]
 fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     let (mut world, _, unit, epoch, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();
@@ -837,7 +888,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
                         events.push("release");
                     }
                     TransferCallback::Panel(panel) => {
-                        assert!(std::sync::Arc::ptr_eq(&panel, &world.shared));
+                        panel.deliver();
                         events.push("panel");
                     }
                 }

@@ -297,7 +297,7 @@ pub(crate) fn selected_panel_in(
     world: &crate::World,
     unit: u64,
     passenger: u64,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+) -> Option<&crate::world::ui_posts::UiRegistration> {
     let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
     let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
     if world.player_handle(owner) != local {
@@ -305,7 +305,7 @@ pub(crate) fn selected_panel_in(
     }
     let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
     let members = &world.groups().get_raw(group as u64)?.units;
-    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then(|| world.shared.clone())
+    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then_some(&world.shared.ui)
 }
 
 pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {

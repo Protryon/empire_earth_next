@@ -8,7 +8,7 @@ use crate::app::{active, capture::Divergence, storm::StormSchedule};
 use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
-use crate::world::game_hooks::{GameWorld, SharedWorld};
+use crate::world::game_hooks::GameWorld;
 use crate::world::{Player, WorldView};
 use ee_data::tables::SimulationData;
 use ee_data::world_constants::EEWorldConstant;
@@ -27,7 +27,10 @@ pub struct TickDriver<'a> {
     owner: &'a dyn GameWorld,
     timing: PhysicsTick,
     data: Arc<SimulationData>,
-    session: Arc<SharedWorld>,
+    clock: &'a super::physics_save::SessionClock,
+    random: &'a ee_base::random::RandomStream,
+    recording: &'a crate::app::capture::Recording,
+    calamities: &'a Arc<crate::tech::calamity_record::Calamities>,
 }
 
 /// Only the active civilization timer needs role and local slot information.
@@ -131,10 +134,18 @@ impl<'a> TickDriver<'a> {
 
     fn admit(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
         // Snapshot the installed table before the draw. Its trace sink may reenter.
-        let session = owner.tick_session();
+        let session = owner.tick_session()?;
         let data = session.data();
-        let timing = PhysicsTick::begin(&session, start_ms)?;
-        Some(Self { owner, timing, data, session })
+        let timing = PhysicsTick::begin(session, start_ms)?;
+        Some(Self {
+            owner,
+            timing,
+            data,
+            clock: &session.clock,
+            random: &session.random,
+            recording: &session.recording,
+            calamities: &session.environment.calamities,
+        })
     }
 
     pub fn clock_ms(&self) -> f32 {
@@ -142,7 +153,7 @@ impl<'a> TickDriver<'a> {
     }
 
     pub fn civilization_pending(&self) -> bool {
-        self.session.clock.saved().mCivTimerRuns
+        self.clock.saved().mCivTimerRuns
     }
 
     pub fn civilization(self, inputs: CivilizationInputs<'_>) -> (ResourceCheck<'a>, CivTimer) {
@@ -151,7 +162,7 @@ impl<'a> TickDriver<'a> {
     }
 
     fn civilization_timer(self, server: bool, can_buy: bool, pending: bool) -> (ResourceCheck<'a>, CivTimer) {
-        let timer = self.session.clock.update(|saved| saved.civilization(server, can_buy, can_buy && pending));
+        let timer = self.clock.update(|saved| saved.civilization(server, can_buy, can_buy && pending));
         (ResourceCheck(self), timer)
     }
 }
@@ -160,7 +171,7 @@ impl<'a> ResourceCheck<'a> {
     pub fn after_civilization(self) -> WeatherStep<'a> {
         let delay =
             self.0.data.world_entry(EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32).unwrap_or_default();
-        let resources_due = self.0.session.clock.update(|saved| saved.resource_timer_due(delay.mLongValue));
+        let resources_due = self.0.clock.update(|saved| saved.resource_timer_due(delay.mLongValue));
         WeatherStep { tick: self.0, resources_due }
     }
 }
@@ -186,9 +197,8 @@ impl<'a> WeatherStep<'a> {
         });
         // Commit daylight before the wind draw. Even a disabled manager
         // consumes one draw, whose observer may update the clock again.
-        let session = &self.tick.session;
-        let sample = session.clock.update(|saved| saved.prepare_weather(time_of_day, deadline));
-        let weather = sample.finish(yaw, session.random.generate());
+        let sample = self.tick.clock.update(|saved| saved.prepare_weather(time_of_day, deadline));
+        let weather = sample.finish(yaw, self.tick.random.generate());
         let due = match (manager, weather.environment_ms) {
             (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {
                 Some(DueStorms { manager, schedule, time })
@@ -209,7 +219,7 @@ impl<'a> StormStep<'a> {
                 tick.owner,
                 manager,
                 time,
-                &tick.session.recording,
+                tick.recording,
                 &mut schedule,
             );
             StormUpdate { manager, schedule, changes }
@@ -239,7 +249,7 @@ impl<'a> PathStep<'a> {
             }
         }
         // The path guard must be released before an area effect can change a unit.
-        let area_due = tick.session.clock.update(EeUnitsPhysicsSaved::area_check_due);
+        let area_due = tick.clock.update(EeUnitsPhysicsSaved::area_check_due);
         #[cfg(not(test))]
         if area_due {
             crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS, cinematic);
@@ -250,7 +260,7 @@ impl<'a> PathStep<'a> {
 
 impl<'a> AreaCheck<'a> {
     pub fn after_area(self) -> PlayerUpdate<'a> {
-        let shift_due = self.tick.session.clock.update(EeUnitsPhysicsSaved::shift_check_due);
+        let shift_due = self.tick.clock.update(EeUnitsPhysicsSaved::shift_check_due);
         PlayerUpdate { shift_due, tick: self.tick }
     }
 }
@@ -260,11 +270,11 @@ impl<'a> PlayerUpdate<'a> {
     /// capture result separately so delivery finishes before error handling.
     pub fn update_units(self, roster: Option<WorldView<'_>>) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
-        let mut updates = self.tick.session.clock.saved().player_tick().update_units(roster);
+        let mut updates = self.tick.clock.saved().player_tick().update_units(roster, self.tick.recording);
         while let Some(phase) = updates.run(owner) {
             owner.update(|world| phase.prepare(world));
         }
-        let result = updates.finish();
+        let result = updates.finish(self.tick.clock.saved().mNumTicksDone);
         (AfterUnits(self.tick), result)
     }
 }
@@ -273,12 +283,12 @@ impl<'a> AfterUnits<'a> {
     /// Sample the admitted simulation after unit notifications. The renderer
     /// adds the viewer, display speeds and wind to this same clock sample.
     pub fn effect_tick(&self) -> crate::world::effect_store::EffectTick {
-        self.0.session.clock.saved().into()
+        self.0.clock.saved().into()
     }
 
     pub fn after_effects(self) -> CalamityPhase<'a> {
-        let elapsed = self.0.session.clock.saved().mTickTime;
-        let casts = CalamityTick::begin(&self.0.session.environment.calamities, elapsed);
+        let elapsed = self.0.clock.saved().mTickTime;
+        let casts = CalamityTick::begin(self.0.calamities, elapsed);
         CalamityPhase { tick: self.0, casts }
     }
 }
@@ -288,7 +298,7 @@ impl<'a> CalamityPhase<'a> {
     /// before sampling the clock for logging and AI.
     pub fn after_calamities(mut self) -> TickLog<'a> {
         self.casts.advance(self.tick.owner);
-        TickLog { time: self.tick.session.clock.saved().mGameTime as u32, tick: self.tick }
+        TickLog { time: self.tick.clock.saved().mGameTime as u32, tick: self.tick }
     }
 }
 
@@ -310,6 +320,6 @@ impl TickCompletion<'_> {
             Some(manager) => active::flush_scenario(self.0.owner, manager),
             None => active::flush_world(self.0.owner),
         }
-        self.0.session.clock.finish_tick(end_ms)
+        self.0.clock.finish_tick(end_ms)
     }
 }

@@ -87,7 +87,7 @@ enum Action {
     #[cfg(not(test))]
     Fanatic {
         unit: u64,
-        notice: Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>>,
+        notice: Option<crate::world::ui_posts::IconRefresh>,
     },
     Run(Step),
     Research(Step),
@@ -302,7 +302,7 @@ impl Members {
         match action {
             #[cfg(not(test))]
             Action::Fanatic { unit, notice: Some(ui) } => {
-                crate::units::host_fwd::post_424(&ui);
+                ui.deliver();
                 orders.pending = Some(Pending::Tint(unit));
             }
             #[cfg(not(test))]

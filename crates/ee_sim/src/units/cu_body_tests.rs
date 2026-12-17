@@ -106,6 +106,42 @@ fn death_pass_rechecks_remaining_enemies_after_each_power_callback() {
 }
 
 #[test]
+fn free_unit_power_visits_sparse_installed_enemies_and_rechecks_diplomacy() {
+    use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
+    use crate::ids::PlayerId;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, WorldView};
+    let published = FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut sets = vec![DbUnitSet::default(); 0x93];
+    sets[0x92].mID = 0x92;
+    ReplaceSets(&sets).apply_in(&mut world);
+    let owner = PlayerId::new(1).unwrap();
+    let first = PlayerId::new(5).unwrap();
+    let last = PlayerId::new(16).unwrap();
+    for id in [owner, first, last] {
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = id.index() as u32;
+        player.saved.mEnemies[1] = u32::from(id != owner);
+        world.set_player(id, player);
+    }
+    let mut lost = Box::new(Unit::new(true));
+    lost.rts.mPlayer = Some(owner);
+    let (_, unit) = world.units_mut().insert(lost, true);
+    let scan = |world: &crate::World, pass: &mut DeathPass| pass.next_enemy_in(world, unit, true);
+    assert_eq!(scan(&world, &mut DeathPass::default()), None, "staged slots");
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let mut pass = DeathPass::default();
+    assert_eq!(scan(&world, &mut pass), Some(world.player_handle(first)));
+    world.player_mut(last).unwrap().saved.mEnemies[1] = 0;
+    assert_eq!(scan(&world, &mut pass), None, "new ally after the first power");
+    world.player_mut(last).unwrap().saved.mEnemies[1] = 1;
+    assert!(world.take_player(first).is_some());
+    assert_eq!(scan(&world, &mut DeathPass::default()), Some(world.player_handle(last)));
+    GameSession::publish(&mut world, WorldView::fixture(&published).fixture_records());
+    assert_eq!(scan(&world, &mut DeathPass::default()), None, "published empty roster");
+}
+
+#[test]
 fn a_dead_unit_is_not_killed_again() {
     let mut h = Mock::default();
     kill(&mut h, 1, true, false, false);

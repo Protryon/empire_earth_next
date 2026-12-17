@@ -1662,3 +1662,30 @@ fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     assert_eq!(world.units().holders(key), Some(1));
     assert_eq!(world.active_casts.active_count(), 0);
 }
+
+#[test]
+fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
+    use crate::ids::PlayerId;
+    use crate::world::game_hooks::WorldStore;
+    let mut world = crate::World::new();
+    let nature = PlayerId::new(0).unwrap();
+    let last = PlayerId::new(16).unwrap();
+    for id in [nature, last] {
+        let mut player = Box::new(crate::world::Player::new());
+        player.fields.mEarthquakeShaken = true;
+        world.set_player(id, player);
+    }
+    let db = world.shared.environment.calamities.clone();
+    let store = WorldStore::new(world);
+    let mut tick = CalamityTick::begin(&db, 1.);
+    assert!(tick.sweep(&store).is_none());
+    store.update(|world| {
+        assert!(world.player(nature).unwrap().fields.mEarthquakeShaken);
+        assert!(!world.player(last).unwrap().fields.mEarthquakeShaken);
+        world.player_mut(last).unwrap().fields.mEarthquakeShaken = true;
+    });
+    assert!(tick.sweep(&store).is_none());
+    assert!(store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
+    assert!(CalamityTick::begin(&db, 1.).sweep(&store).is_none());
+    assert!(!store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
+}

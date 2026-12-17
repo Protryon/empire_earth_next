@@ -660,7 +660,7 @@ pub mod game {
             (resource, panel)
         });
         if let Some(panel) = panel {
-            crate::units::host_fwd::post_424(&panel);
+            panel.deliver();
         }
         if resource {
             host.edit_unit(unit, UnitEdit::ResourceFrom(class));
