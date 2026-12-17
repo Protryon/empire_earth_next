@@ -22,8 +22,6 @@ pub struct SharedWorld {
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
     pub defeat_guard: Arc<crate::units::player_rest::DefeatGuard>,
-    /// Diagnostic identity while UpdateUnits is stepping a unit.
-    pub stepping_unit: Arc<std::sync::atomic::AtomicU32>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
@@ -56,10 +54,9 @@ impl SharedWorld {
         self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Pair this stream only with its own clock and unit. The diagnostic
-    /// holds weak references and never keeps the session alive.
+    /// The diagnostic holds a weak clock reference and never keeps the session alive.
     pub fn trace_draws(&self, path: std::path::PathBuf, after_ms: i32) {
-        let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time(), &self.stepping_unit);
+        let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time());
         self.random.set_draw_trace(Some(trace));
     }
 
@@ -85,7 +82,6 @@ impl Default for SharedWorld {
             shutdown: Default::default(),
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
-            stepping_unit: Default::default(),
             defeat_guard: Default::default(),
             clock: environment.calamities.recording.clock.clone(),
             farm_sway: Default::default(),
