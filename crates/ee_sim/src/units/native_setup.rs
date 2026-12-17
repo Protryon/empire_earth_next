@@ -102,6 +102,8 @@ impl NativeSetup {
         }
         self.apply_technologies()?;
         for (state, _) in &self.pending.players {
+            let player = self.world.player_handle(state.staged.player.player);
+            native_technologies::reapply(&mut self.world, player)?;
             let order = self.owner_order(state.staged.player.player);
             let records: std::collections::BTreeMap<_, _> =
                 state.staged.units.iter().filter_map(|(base, record)| Some((base.id, record.as_deref()?))).collect();
@@ -138,6 +140,8 @@ impl NativeSetup {
                 self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
             }
             state.copy_selection(&mut self.world)?;
+            crate::units::player_body::repair_town_techs(&mut self.world, player)
+                .ok_or("missing native town technologies")?;
         }
         self.restore_effects()?;
         // Controllers may retain other seats' units. Finish every player's
@@ -151,6 +155,7 @@ impl NativeSetup {
             self.restore_cp()?;
             self.restore_paths()?;
         }
+        self.apply_deferred()?;
         self.phase = Phase::Linked;
         Ok(self)
     }
