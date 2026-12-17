@@ -1245,7 +1245,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     let mut new_result =
         if view.in_cinematic() { 0 } else { with_scenario(frame.owner, view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
-        new_result = crate::gamecpp::game_over::result(object(p).owner, frame.token, view) as i32 as i64;
+        new_result = crate::gamecpp::game_over::result(object(p).owner, view);
         if new_result != 0 {
             with_scenario(frame.owner, view, |s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1, frame);

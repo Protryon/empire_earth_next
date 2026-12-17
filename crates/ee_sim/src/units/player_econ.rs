@@ -484,9 +484,6 @@ pub mod game {
         pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
             self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: false })
         }
-        pub fn base_can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
-            self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: true })
-        }
     }
 }
 
