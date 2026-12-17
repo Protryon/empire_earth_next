@@ -56,9 +56,8 @@ impl<'w> AiTick<'w> {
         {
             return Err("AI replay belongs to another store");
         }
-        let publication = store.inspect(|world| self.tick.publication(world)).ok_or("AI replay session replaced")?;
-        let reply = replies.take(self.input_tick())?;
-        let world = publication.read_for(store.as_ref());
+        let reply = store.update(|world| self.tick.admit_replay(world, store, catalog, replies))?;
+        let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
         let Some(mut decisions) = self.start(scripts, reply) else { return Ok(()) };
         while let Some(request) = decisions.run() {

@@ -139,6 +139,18 @@ impl<'w> RecordRead<'w> {
 }
 
 impl WorldPublication {
+    /// Compare a retained script publication without dereferencing its old addresses.
+    #[cfg(not(test))]
+    pub(crate) fn matches_world(&self, world: &crate::World) -> bool {
+        match (&self.records, &world.published_rts) {
+            (Some(old), Some(current)) => {
+                old.records == current.records && std::sync::Arc::ptr_eq(&old.clock, &current.clock)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
         let records = player.and_then(|p| p.player().published_rts.clone());
         Self { records, _thread: PhantomData }
@@ -1467,7 +1479,7 @@ impl<'t> PlayerView<'t> {
 
 /// Stable records of a single live game. The owner supplies all addresses
 /// together at startup and keeps the records alive across game resets.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorldRecords {
     pub object: usize,
     pub rts: usize,

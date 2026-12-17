@@ -4,9 +4,12 @@
 //! the players), timed for the EE-AIPROF lines while the trace is on. A child module of `next_game`.
 
 use super::*;
+use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
+use crate::ai::manifest::Entry;
 use crate::cp::player_game::ScheduledPlayer;
 use crate::cp::player_ops::{finish_turn, TurnAction};
 use crate::units::world_save::SavedSchedule;
+use crate::world::{game_hooks::WorldStore, view::WorldPublication};
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 #[derive(Debug)]
@@ -14,11 +17,19 @@ pub(crate) struct Schedule {
     players: Vec<u64>,
     interval: u32,
     cursor: SavedSchedule,
+    // Restored VMs resolve permissions once on open. A later seat must
+    // see the same manifest, even if the caller replaced its input slice.
+    replay_catalog: Option<Box<[Entry]>>,
 }
 
 impl Schedule {
     pub(crate) const fn new() -> Self {
-        Self { players: Vec::new(), interval: 1000, cursor: SavedSchedule { next_time: 0, next_player: 0 } }
+        Self {
+            replay_catalog: None,
+            players: Vec::new(),
+            interval: 1000,
+            cursor: SavedSchedule { next_time: 0, next_player: 0 },
+        }
     }
 }
 
@@ -111,7 +122,8 @@ pub(crate) struct Tick {
     time: u32,
     session: Arc<Session>,
     trace: Option<String>,
-    pub input_tick: crate::ai::llm::ReplySlot,
+    pub input_tick: ReplySlot,
+    pub publication: WorldPublication,
 }
 
 impl Tick {
@@ -131,12 +143,65 @@ impl Tick {
         } else {
             None
         };
-        Some(Self { time, session: session.clone(), trace, input_tick: crate::ai::llm::ReplySlot::read(w) })
+        Some(Self {
+            time,
+            session: session.clone(),
+            trace,
+            input_tick: ReplySlot::read(w),
+            publication: WorldPublication::from_world(w),
+        })
     }
 
-    /// A restored arena may replace a session between the log and this turn.
-    pub fn publication(&self, world: &crate::World) -> Option<crate::world::view::WorldPublication> {
-        Arc::ptr_eq(&self.session, world.ai_session()).then(|| crate::world::view::WorldPublication::from_world(world))
+    /// Validate all retained identities before consuming the recorded reply.
+    /// No script runs and no capture is emitted on a rejected turn.
+    pub fn admit_replay(
+        &self,
+        world: &mut crate::World,
+        store: &Arc<WorldStore>,
+        catalog: &[Entry],
+        replies: &mut ReplyReplay,
+    ) -> Result<Option<Delivery>, &'static str> {
+        if !Arc::ptr_eq(&self.session, world.ai_session()) {
+            return Err("AI replay session replaced");
+        }
+        if self.input_tick != ReplySlot::read(world) {
+            return Err("stale AI replay turn");
+        }
+        if !self.publication.matches_world(world) {
+            return Err("AI replay publication replaced");
+        }
+        let schedule = &world.ai_schedule;
+        if schedule.replay_catalog.as_deref().is_some_and(|saved| saved != catalog) {
+            return Err("AI replay catalog changed");
+        }
+        if schedule
+            .players
+            .iter()
+            .any(|&handle| !world.players().any(|(_, p)| p.as_handle() == handle && p.computer().is_some()))
+        {
+            return Err("AI replay roster changed");
+        }
+        let view = WorldView::from_world(world);
+        for (slot, player) in world.players() {
+            let Some(cp) = player.computer() else { continue };
+            let scheduled = schedule.players.contains(&player.as_handle());
+            let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && !cp.objects.mNextState.is_null();
+            if scheduled || micro {
+                let published =
+                    view.filter(|v| slot.index() < v.num_players() as usize).and_then(|v| v.player(slot.index()));
+                if published.is_none_or(|p| p.handle() != player.as_handle()) {
+                    return Err("AI replay player is not published");
+                }
+            }
+            let Some(state) = LiveNext::existing(&cp.objects) else { continue };
+            let me = CpHandle(player.as_handle());
+            if state.apply(|s| s.lua.as_ref().is_some_and(|vm| !vm.replay_matches(store, world, me))) {
+                return Err("AI replay interpreter replaced");
+            }
+        }
+        let reply = replies.take(self.input_tick)?;
+        world.ai_schedule.replay_catalog.get_or_insert_with(|| catalog.into());
+        Ok(reply)
     }
 
     /// Emit this line after releasing the read and before loading the AI catalog.
