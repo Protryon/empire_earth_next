@@ -165,6 +165,8 @@ pub struct World {
     /// Manager teardown retires them explicitly, including across a staged load.
     pub storms: super::environment::Storms,
     pub fixups: super::game_hooks::LoadQueue,
+    /// Replay the saved multiplayer seed once after all load-time draws.
+    pub(crate) loaded_seed: Option<u32>,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     pub(crate) path_waits: crate::astar::request::Waits,
@@ -315,6 +317,7 @@ impl World {
             collision_period: 1,
             storms: Default::default(),
             fixups: Default::default(),
+            loaded_seed: None,
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),

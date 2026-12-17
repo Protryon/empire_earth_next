@@ -93,10 +93,13 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     };
     target.shared.clock.publish();
     rejected(&mut target);
-    target.shared.clock.retire();
-    target.shared.set_loaded_seed(Some(27));
+    target.set_loaded_seed(Some(19));
+    target.retire_clock();
+    target.restore_loaded_seed();
+    assert_eq!(target.checkpoint_clock().unwrap(), before);
+    target.set_loaded_seed(Some(27));
     rejected(&mut target);
-    target.shared.restore_loaded_seed();
+    target.restore_loaded_seed();
     assert_eq!(target.shared.random.seed(), 27);
     target.shared.random.set_seed(1);
     target.fixups.restore_tick(100, 200);

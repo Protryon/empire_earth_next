@@ -622,9 +622,9 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     let driver = Driver::with_ticks(123, 0);
     let store = &driver.store;
     let shared = store.shared();
-    shared.clock.retire();
-    shared.set_loaded_seed(Some(1234));
     store.update(|world| {
+        world.retire_clock();
+        world.set_loaded_seed(Some(1234));
         world.fixups.restore_tick(40, 234);
         world.fixups.restore(RestoreRecord::Dump("unused".into()));
     });
@@ -643,7 +643,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     // A stale multiplayer seed must not overwrite the later tick repair.
     assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
     assert_eq!(shared.random.seed(), 234);
-    shared.set_loaded_seed(Some(345));
+    store.update(|world| world.set_loaded_seed(Some(345)));
     assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
     assert_eq!(shared.random.seed(), 345);
     shared.random.set_seed(456);

@@ -20,10 +20,10 @@ impl World {
         if !self.fixups.is_empty() || !self.restorables.is_empty() {
             return Err("pending load repairs");
         }
-        let state = self.shared.clock.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.loaded_seed.is_some() {
+        if self.loaded_seed.is_some() {
             return Err("pending load seed");
         }
+        let state = self.shared.clock.state.lock().unwrap_or_else(|e| e.into_inner());
         if self.shared.clock.published_time.game_ms().is_some() {
             return Err("clock is published");
         }

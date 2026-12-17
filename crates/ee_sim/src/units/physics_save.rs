@@ -67,9 +67,6 @@ pub struct SessionClock {
 #[derive(Debug, Default)]
 struct ClockState {
     saved: EeUnitsPhysicsSaved,
-    // The RTS load sets the stream immediately. Replay that seed once before
-    // first-tick repairs, after the remaining load steps have made their draws.
-    loaded_seed: Option<u32>,
     // The save stores the resulting tick length, which cannot reproduce
     // the original multiplier exactly. Standalone restores supply it again.
     standalone_speed: Option<f32>,
@@ -95,9 +92,11 @@ impl SessionClock {
         self.published_time.publish(state.saved.mGameTime);
     }
 
+    /// Unpublish a detached clock. Installed worlds retire through
+    /// [crate::World::retire_clock] to cancel pending multiplayer state too.
     pub fn retire(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.loaded_seed = None;
+        // Serialize retirement with publish and update_state.
+        let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         self.published_time.retire();
     }
 
@@ -165,27 +164,29 @@ impl SessionClock {
     }
 }
 
-impl crate::world::game_hooks::SharedWorld {
+impl crate::World {
     /// Arm only after a complete multiplayer record. Starting a replacement
     /// record or reinitializing physics cancels the previous seed.
-    pub fn set_loaded_seed(&self, seed: Option<u32>) {
-        self.clock.state.lock().unwrap_or_else(|e| e.into_inner()).loaded_seed = seed;
+    pub fn set_loaded_seed(&mut self, seed: Option<u32>) {
+        self.loaded_seed = seed;
+    }
+
+    pub fn retire_clock(&mut self) {
+        self.loaded_seed = None;
+        self.shared.clock.retire();
     }
 
     /// Consume the receiving session's seed before the first deferred edit.
-    pub fn restore_loaded_seed(&self) {
-        let seed = self.clock.state.lock().unwrap_or_else(|e| e.into_inner()).loaded_seed.take();
-        if let Some(seed) = seed {
-            self.random.set_seed(seed);
+    pub fn restore_loaded_seed(&mut self) {
+        if let Some(seed) = self.loaded_seed.take() {
+            self.shared.random.set_seed(seed);
         }
     }
-}
 
-impl crate::World {
     /// A later chunk can fail after a successful physics load. Cancel the
     /// seed along with both repair phases when that staged game is abandoned.
     pub fn abandon_load(&mut self) {
-        self.shared.set_loaded_seed(None);
+        self.set_loaded_seed(None);
         self.restorables.clear();
         self.fixups.discard();
     }
@@ -331,12 +332,12 @@ mod tests {
         for world in [&mut failed, &mut valid] {
             world.fixups.restore_tick(7, 11);
             world.restorables.push(Restorable::Effects(12));
-            world.shared.set_loaded_seed(Some(77));
+            world.set_loaded_seed(Some(77));
             world.shared.random.set_seed(42);
         }
         failed.abandon_load();
-        failed.shared.restore_loaded_seed();
-        valid.shared.restore_loaded_seed();
+        failed.restore_loaded_seed();
+        valid.restore_loaded_seed();
         assert_eq!(failed.shared.random.seed(), 42);
         assert!(failed.fixups.is_empty());
         assert!(failed.restorables.is_empty());
