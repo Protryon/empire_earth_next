@@ -65,7 +65,6 @@ fn creates(f: &EeScenarioObjectFields, count: usize) -> bool {
 /// ground projection. A partial restore can have a grid without its mesh.
 #[cfg(not(test))]
 pub(super) fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea) -> bool {
-    use crate::world::unit_arrays::VecMember;
     let a = &area.mFields;
     if a.is_unset() || a.is_off_map() || a.mSelectMode != 0 || map.terrain.tile_row_count() == 0 {
         return false;
@@ -74,9 +73,15 @@ pub(super) fn installed_rectangle(map: &crate::world::Map, area: &super::element
     if ![rect.mLeft, rect.mTop, rect.mRight, rect.mBottom].into_iter().all(|v| (0.0..=map.size() as f32).contains(&v)) {
         return false;
     }
-    let valid = |x: i32, y: i32| {
+    rectangle_tiles(area, |x, y| {
         map.tile(i64::from(x), i64::from(y)).is_none() || map.terrain.is_valid_tile(x as u32, y as u32)
-    };
+    })
+}
+
+#[cfg(not(test))]
+fn rectangle_tiles(area: &super::elements::EESMArea, valid: impl Fn(i32, i32) -> bool) -> bool {
+    use crate::world::unit_arrays::VecMember;
+    let rect = &area.mFields.mRect;
     area.mTiles.as_slice().iter().all(|p| valid(p.mX, p.mY))
         && (super::ftol(rect.mLeft)..=super::ftol(rect.mRight))
             .all(|x| (super::ftol(rect.mTop)..=super::ftol(rect.mBottom)).all(|y| valid(x, y)))
@@ -95,7 +100,7 @@ pub(super) fn installed_area_creation(
     use crate::unit_ids::{
         EEUnitCategory as Category,
         EEUnitFamily::kUnitFamilyAmbient,
-        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea},
+        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea, kMovementSpace},
     };
 
     let f = &object.mFields;
@@ -141,11 +146,25 @@ pub(super) fn installed_area_creation(
     // also needs the continent grid for the destination.
     let plane = c.mCategory == Category::kUnitCategoryAirplane as u32;
     let air = c.mDomains == kMovementAir as u8
-        && !map.terrain.is_space_map()
         && (plane
             || c.mCategory == Category::kUnitCategoryHelicopter as u32
             || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
-    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air) {
+    if air
+        && map.terrain.is_space_map()
+        && !rectangle_tiles(area, |x, y| {
+            map.tile(i64::from(x), i64::from(y)).is_none() || crate::units::uu_cloak::planet_available(world, [x, y])
+        })
+    {
+        return false;
+    }
+    // Spacecraft use the base tile constructor even on a space map. Only
+    // the planet fighter runs the landable initializer and charges ATC.
+    let fighter = c.mCategory == Category::kUnitCategoryPlanetSpaceship as u32;
+    let space = c.mDomains == kMovementSpace as u8
+        && (fighter
+            || c.mCategory == Category::kUnitCategorySpaceship as u32
+            || c.mCategory == Category::kUnitCategorySpaceTransport as u32);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air || space) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
@@ -153,7 +172,7 @@ pub(super) fn installed_area_creation(
     let Some(player) = world.player(id) else { return false };
     // Landable aircraft debit their owner's matching air traffic controller
     // during initialization. Reject missing or stale controllers before RNG.
-    if plane {
+    if plane || fighter {
         let Some(index) = usize::try_from(c.mAirTrafficType).ok().and_then(|n| n.checked_sub(1)) else { return false };
         let Some(&Some(control)) = player.objects.mAirTraffic.get(index) else { return false };
         if world.atcs().get(control).is_none() {
