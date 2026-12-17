@@ -423,15 +423,26 @@ pub(crate) enum PopulationSeat {
     Player(u64),
 }
 
-impl Selection for PopulationSeat {
-    type Matched<'w> = &'w crate::world::Player;
-
-    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
-        let handle = match self {
-            Self::Player(handle) => handle,
-            Self::Installed { slot, .. } => return world.player(slot),
+impl PopulationSeat {
+    /// Resolve the live kind and, if needed, initialize the cap under the same
+    /// borrow. Published player handles can refer to staged records, while a
+    /// standalone trigger must use its own roster and validated match rules.
+    pub(crate) fn limit(self, world: &mut crate::World) -> i32 {
+        use std::ops::ControlFlow::{Break, Continue};
+        let (player, rules) = match self {
+            Self::Player(handle) => (world.player_by_handle(handle).expect("live player"), None),
+            Self::Installed { slot, rules } => {
+                let Some(player) = world.player(slot) else { return 0 };
+                (player, Some(rules))
+            }
         };
-        Some(world.player_by_handle(handle).expect("live player"))
+        if !player.is_computer() {
+            return population_base(world, player, rules);
+        }
+        match computer_limit(world, player, rules) {
+            Break(limit) => limit,
+            Continue(ctx) => RecountPopulation(&ctx, rules).apply_in(world),
+        }
     }
 }
 
@@ -457,41 +468,10 @@ fn computer_limit(
     Continue(context_in(world, player).expect("registered computer player"))
 }
 
-/// A production or civilization edit already has exclusive access. An inactive computer
-/// can initialize its cap here without leaving the decision or rereading its slot.
-pub(crate) fn production_limit(world: &mut crate::World, player: u64) -> i32 {
-    use std::ops::ControlFlow::{Break, Continue};
-    let owner = world.player_by_handle(player).expect("live player");
-    if !owner.is_computer() {
-        return crate::units::player_econ::base_population_limit(world, owner);
-    }
-    match computer_limit(world, owner, None) {
-        Break(limit) => limit,
-        Continue(ctx) => RecountPopulation(&ctx, None).apply_in(world),
-    }
-}
-
-pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
-    use std::ops::ControlFlow::{Break, Continue};
-    let rules = match seat {
-        PopulationSeat::Installed { rules, .. } => Some(rules),
-        _ => None,
-    };
-    let decision = seat.read_for(owner, |world, p| {
-        if p.is_computer() {
-            computer_limit(world, p, rules)
-        } else {
-            Break(population_base(world, p, rules))
-        }
-    });
-    match decision {
-        None => 0,
-        Some(Break(limit)) => limit,
-        Some(Continue(ctx)) => {
-            let cp = Cp { owner, ctx };
-            cp.notify(RecountPopulation(&cp.ctx, rules))
-        }
-    }
+/// Population available for production, including a computer player's cap.
+/// The first census of an inactive computer may initialize its saved cap.
+pub fn production_limit(world: &mut crate::World, player: u64) -> i32 {
+    PopulationSeat::Player(player).limit(world)
 }
 
 /// Script players already have their controller. Record pending production
