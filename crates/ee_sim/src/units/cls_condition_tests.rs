@@ -525,6 +525,7 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     world.unit_classes_mut().damage = crate::combat::damage_table::DamageTables::build(&rows, 1., 1., 1.);
     let mut add = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
         world.units_mut().insert(unit, true)
     };
