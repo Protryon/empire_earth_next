@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 135
+## Current implementation through round 139
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -18,10 +18,10 @@ ordered events every tick with presentation immediate, delayed by up to
 yet load and advance a complete match by itself.
 
 The [output audit](ee-sim-output-audit.md) records where game delivery can
-still change the next tick. [Six calamity classes](ee-sim-calamity-boundary.md)
-now run through retirement in simulation, including delayed morale and
-logic bomb effects. Fourteen still enter through game capture code even
-with recording off. Next move cloak membership and cleanup.
+still change the next tick. [Ten calamity classes](ee-sim-calamity-boundary.md)
+now run through retirement in simulation. Six contagion classes and
+four natural disasters still enter through game capture code even with
+recording off. Move the helper lifecycle together with the contagion spells.
 Keep testing without a game consumer.
 
 Keep accepted farm commands separate from outgoing proposals. Record the
@@ -35,16 +35,17 @@ Follow [advance_tick, finish_tick and drain_input](../../crates/ee_game/src/phys
 Several calls already delegate calculations to simulation. The missing
 piece is the ability to complete the same work from saved state and inputs.
 
-* **Spells and area effects.** Alongside the fourteen remaining casts, move
-  the periodic [area manager passes](../../crates/ee_game/src/screens/area_effect_obj.rs)
-  and template initialization. Simulation already owns lifetimes and unit
-  lists. Exercise cloak membership changes and removal across a save.
+* **Spells and area effects.** The shared driver now runs all six
+  [area manager passes](../../crates/ee_sim/src/tech/area_manager.rs).
+  Templates load from explicit records. The game resolves optional media
+  and records the result. Remaining spell work includes immunity checks,
+  spread, damage, disaster spawning and ordered random draws.
 * **Weather.** Simulation computes daylight, yaw and storm routes. The
   [game manager](../../crates/ee_game/src/gamecpp/weather.rs) still owns
   storm objects, the schedule, wind updates and storm save repair. Test
   movement and expiry without creating any visual effects.
-* **AI and civilizations.** Supply the same script data, seed and accepted
-  replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
+* **AI and civilizations.** The map seed is stored on World at startup.
+  Supply the same script data and accepted replies offline. The [civilization adapter](../../crates/ee_game/src/screens/civ_whole_ffi.rs)
   still uses game services to apply an AI request. Keep file discovery
   outside and apply the approved content through the same simulation path.
 * **Scenarios and results.** The [scenario host](../../crates/ee_game/src/gamecpp/scenario_host.rs)

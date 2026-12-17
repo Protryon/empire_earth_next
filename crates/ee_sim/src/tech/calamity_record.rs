@@ -321,15 +321,27 @@ impl CastAdmission {
             OrderMedia::Load { class: media.class as usize, player: media.player as usize }.emit(owner);
         }
         let mut prepared = owner.update(|world| media.bind_target(world));
-        debug_assert!(!prepared.create_helper);
-        prepared.head.fields.mPlayerNumber = start.order.player;
         let handle = std::ptr::from_mut(&mut *prepared.head).expose_provenance();
         let capture = db.recording.active();
+        // Fire and plague infect the initial target during Reset. Their
+        // helper sees the original links, before the player or CALT prefix.
+        if prepared.create_helper {
+            let step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
+            let id = super::calamity_infection::create(&step, step.links.mTargetUnit as u64);
+            prepared.head.fields.mIntPlaceHolder1 = id;
+        }
+        prepared.assign_player();
         if capture {
             OrderObservation::Begin { handle }.emit(owner);
         }
         let links = &prepared.head.links;
         let started = match class.kind {
+            kind if INFECTIONS.contains(&kind) => {
+                let mut step = InfectionStep::read(owner, class, handle, &prepared.head, capture);
+                let started = super::calamity_disease::start(&mut step);
+                step.write(&mut prepared.head);
+                started
+            }
             kind::TELEPORT => {
                 let started = super::calamity_teleport::start(owner, links.mCasterUnit as u64, class);
                 if started {
@@ -476,6 +488,12 @@ pub enum OrderObservation {
     TeleportJump,
     BombMark,
     BombDisable,
+    ApplyEffect,
+    PlacedEffect { effect: u32, at: Ge3DPoint },
+    CreateHelper(i32),
+    HelperUpdate { id: i32, present: bool },
+    ContagionBegin { helper: super::contagion_store::ContagionSnapshot, elapsed: f32 },
+    ContagionEnd(super::contagion_store::ContagionSnapshot),
     DestroyEffect(u32),
     WarpTint,
     WarpDepart,
@@ -640,26 +658,29 @@ impl<'a> CastMedia<'a> {
     }
 }
 
-/// A helper, if requested, must see the new object before the player is
-/// installed. Publishing the address does not register it as active.
+/// A legacy cast is visible to the game before it joins the active list.
 #[must_use]
 pub struct PublishedCast<'a> {
     start: &'a CalamityStart,
     class: &'a ClassSnapshot,
     handle: usize,
-    helper_target: Option<usize>,
 }
 
 impl<'a> PreparedCast<'a> {
-    pub fn publish(self) -> PublishedCast<'a> {
-        let helper_target = self.create_helper.then_some(self.head.links.mTargetUnit);
+    fn assign_player(&mut self) {
+        self.head.fields.mPlayerNumber = self.start.order.player;
+    }
+
+    pub fn publish(mut self) -> PublishedCast<'a> {
+        debug_assert!(!self.create_helper);
+        self.assign_player();
         let handle = Box::into_raw(self.head).expose_provenance();
-        PublishedCast { start: self.start, class: self.class, handle, helper_target }
+        PublishedCast { start: self.start, class: self.class, handle }
     }
 
     fn activate_special(mut self, db: &Calamities) -> (usize, u32) {
         debug_assert!(!self.create_helper);
-        self.head.fields.mPlayerNumber = self.start.order.player;
+        self.assign_player();
         db.activate_order(self.head, self.class)
     }
 }
@@ -667,16 +688,6 @@ impl<'a> PreparedCast<'a> {
 impl PublishedCast<'_> {
     pub fn handle(&self) -> usize {
         self.handle
-    }
-    pub fn helper_target(&self) -> Option<usize> {
-        self.helper_target
-    }
-    pub fn initialize(&self, fields: &mut EeCalamityFields, helper: Option<i32>) {
-        assert_eq!(self.helper_target.is_some(), helper.is_some());
-        if let Some(id) = helper {
-            fields.mIntPlaceHolder1 = id;
-        }
-        fields.mPlayerNumber = self.start.order.player;
     }
     /// CALT precedes CALS. Only a successful start becomes visible to the
     /// active list and receives a CALK save slot. CALC follows either cleanup.
@@ -713,9 +724,49 @@ pub struct Calamities {
     active: RwLock<Vec<ActiveRecord>>,
 }
 
-/// Both kinds of casts keep one save order. For simulation orders the
-/// allocation stays here for its entire lifetime, including during final
-/// unit release. Legacy records are still destroyed by the game.
+/// Contagion helpers may synchronously damage units or start more casts.
+/// Keep the list unlocked and publish the current timers and helper id
+/// before those actions. Presentation owns the live sound links.
+pub(super) struct InfectionStep<'a> {
+    pub(super) owner: &'a dyn GameWorld,
+    pub(super) class: &'a ClassSnapshot,
+    pub(super) handle: usize,
+    pub(super) capture: bool,
+    pub(super) fields: EeCalamityFields,
+    pub(super) links: EeCalamityLinks,
+    active: Option<(&'a Calamities, usize)>,
+}
+
+impl<'a> InfectionStep<'a> {
+    fn read(
+        owner: &'a dyn GameWorld,
+        class: &'a ClassSnapshot,
+        handle: usize,
+        head: &CalamityHead,
+        capture: bool,
+    ) -> Self {
+        Self { owner, class, handle, capture, fields: head.fields, links: head.links, active: None }
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture(owner: &'a dyn GameWorld, class: &'a ClassSnapshot, links: EeCalamityLinks) -> Self {
+        let mut head = CalamityHead::empty();
+        head.links = links;
+        Self::read(owner, class, 1, &head, false)
+    }
+
+    fn write(&self, head: &mut CalamityHead) {
+        head.fields = self.fields;
+        head.links.mEffectHandle = self.links.mEffectHandle;
+    }
+
+    pub(super) fn commit(&self) {
+        if let Some((db, slot)) = self.active {
+            db.edit_order(slot, self.handle, |head| self.write(head));
+        }
+    }
+}
+
 /// Only the simulation fields of a warp cross a unit or media call. Presentation
 /// may have replaced either sound node while the active list was unlocked.
 pub(super) struct WarpStep<'a> {
@@ -767,6 +818,9 @@ impl<'a> WarpStep<'a> {
     }
 }
 
+/// Both kinds of casts keep one save order. For simulation orders the
+/// allocation stays here for its entire lifetime, including during final
+/// unit release. Legacy records are still destroyed by the game.
 #[derive(Debug)]
 struct ActiveRecord {
     handle: usize,
@@ -774,16 +828,25 @@ struct ActiveRecord {
     owned: Option<Box<CalamityHead>>,
 }
 
+const INFECTIONS: &[i32] = {
+    use super::calamity_update::kind;
+    &[kind::FIRE, kind::PLAGUE, kind::LEPROSY, kind::AREA_EFFECT, kind::AE_EXTRA_DAMAGE, kind::AE_MIND_CONTROL]
+};
+
 /// These orders retain media until release, including after save repair.
 const MEDIA_ORDERS: &[i32] = {
     use super::calamity_update::kind;
     &[kind::CLOAKING, kind::MORALE, kind::LOGIC_BOMB, kind::DROP_OBJECT, kind::TELEPORT, kind::TIME_WARP]
 };
 
+fn owns_media(kind: i32) -> bool {
+    INFECTIONS.contains(&kind) || MEDIA_ORDERS.contains(&kind)
+}
+
 impl ClassSnapshot {
     pub fn is_simulation_order(&self) -> bool {
         use super::calamity_update::kind;
-        MEDIA_ORDERS.contains(&self.kind)
+        owns_media(self.kind)
             || matches!(
                 self.kind,
                 kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION | kind::LINE_OF_SIGHT
@@ -796,7 +859,7 @@ impl Calamities {
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
         assert!(class.is_simulation_order());
-        debug_assert!(MEDIA_ORDERS.contains(&class.kind) || class.assets().next().is_none());
+        debug_assert!(owns_media(class.kind) || class.assets().next().is_none());
         assert_eq!(head.links.mClass as u64, class.handle);
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         let mut active = self.active.write().unwrap();
@@ -812,12 +875,25 @@ impl Calamities {
         Some((record.handle, record.kind, head.fields, head.links))
     }
 
-    #[cfg(not(test))]
     fn edit_order(&self, slot: usize, handle: usize, edit: impl FnOnce(&mut CalamityHead)) {
         let mut list = self.active.write().unwrap();
         let current = &mut list[slot];
         assert_eq!(current.handle, handle);
         edit(current.owned.as_deref_mut().expect("simulation-owned cast"));
+    }
+
+    fn infection_step<'a>(
+        &'a self,
+        owner: &'a dyn GameWorld,
+        class: &'a ClassSnapshot,
+        slot: usize,
+    ) -> InfectionStep<'a> {
+        let list = self.active.read().unwrap();
+        let record = &list[slot];
+        let head = record.owned.as_deref().expect("simulation-owned infection");
+        let mut step = InfectionStep::read(owner, class, record.handle, head, self.recording.active());
+        step.active = Some((self, slot));
+        step
     }
 
     #[cfg(not(test))]
@@ -839,7 +915,12 @@ impl Calamities {
         if self.recording.active() {
             OrderObservation::Stopping { handle }.emit(owner);
         }
-        if kind == kind::TELEPORT {
+        if INFECTIONS.contains(&kind) {
+            let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live infection class");
+            let mut step = self.infection_step(owner, &class, slot);
+            super::calamity_disease::stop(&mut step);
+            step.commit();
+        } else if kind == kind::TELEPORT {
             super::calamity_teleport::stop(owner, links.mCasterUnit as u64);
             OrderMedia::StopSounds { handle }.emit(owner);
         } else if kind == kind::TIME_WARP {
@@ -903,7 +984,7 @@ impl Calamities {
     #[cfg(not(test))]
     pub fn release_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
         let Some((handle, kind, _, _)) = self.order(slot) else { return false };
-        let media = MEDIA_ORDERS.contains(&kind);
+        let media = owns_media(kind);
         let mut destruction = Destruction::default();
         loop {
             let step = {
@@ -1137,10 +1218,19 @@ impl CalamityTick {
                     | kind::DROP_OBJECT
                     | kind::TELEPORT
             );
-            let class = (capture || timed)
+            let infection = INFECTIONS.contains(&kind);
+            let class = (capture || timed || infection)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
-            let result = if timed {
+            let result = if infection {
+                // The helper observes the previous age. Each infection class
+                // publishes the new age at its own point in the update.
+                let mut step = self.db.infection_step(owner, class.as_ref().expect("infection class"), slot);
+                let result = super::calamity_disease::update(&mut step, elapsed);
+                step.commit();
+                fields = step.fields;
+                result
+            } else if timed {
                 let age = super::calamity::update_time_alive(before, elapsed, lifetime);
                 fields.mTimeAlive = age.time_alive;
                 self.db.edit_order(slot, handle, |head| head.fields.mTimeAlive = age.time_alive);

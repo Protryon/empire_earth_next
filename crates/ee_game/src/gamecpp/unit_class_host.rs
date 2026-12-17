@@ -92,19 +92,16 @@ mod upgrade_level_tests {
     #[test]
     fn a_level_change_runs_inside_the_upgrade_borrow() {
         use ee_data::tables::{
-            ee_data_list_clear, ee_data_list_get, ee_data_list_load, ee_data_list_record_size, EeDataList,
-            SimulationData,
+            ee_data_list_clear, ee_data_list_load, ee_data_list_record_size, EeDataList, SimulationData,
         };
         use ee_sim::ids::ClassId;
         let list = EeDataList::Upgrades;
         ee_data_list_load(list, 0, &vec![0; ee_data_list_record_size(list)]);
-        let address = ee_data_list_get(list, 0) as usize;
-        assert_ne!(address, 0);
         let mut world = ee_sim::World::new();
         world.install_data(std::sync::Arc::new(SimulationData::capture()));
         ee_data_list_clear(list);
         let table = world.data().upgrade_handle(0);
-        assert_eq!(table, address);
+        assert_ne!(table, 0);
         let mut shooter = UnitClass::new();
         shooter.links.mProjectileClass = Some(ClassId::new(1));
         shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_raw(table);

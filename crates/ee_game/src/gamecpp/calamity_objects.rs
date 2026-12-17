@@ -244,17 +244,6 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
     }
 }
 
-// ---- the world's contagion manager
-
-/// `CreateContagionHelper(functor, calamity, target)`: the new id.
-pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: P, c: P, target: P) -> i32 {
-    ee_sim::tech::contagion_store::create(
-        &mut crate::gamecpp::calamity_io::contagion(owner),
-        ee_sim::tech::contagion_store::InfectionSource { functor: functor as u64, calamity: c as u64 },
-        target as u64,
-    )
-}
-
 // ---- EECalamityManager
 
 use ee_sim::tech::calamity_record::{Calamities, CalamityStart};
@@ -458,8 +447,6 @@ pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamitySta
         load_class_media(owner, class, media.player as P, true);
         let cast = owner.update(std::panic::Location::caller(), |w| media.bind_target(w)).publish();
         let c = cast.handle();
-        let helper = cast.helper_target().map(|target| contagion_create(owner, klass(class).mFunctor as P, c, target));
-        cast.initialize(cal(c), helper);
         let started = cap::ee_gamecpp_capture_calamity_start(owner, env, class as *mut c_void, c as *mut c_void, false);
         if let Some(slot) = cast.register(&env.calamities, cal(c), started) {
             cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c, slot);
