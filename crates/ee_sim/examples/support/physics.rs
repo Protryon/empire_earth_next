@@ -133,8 +133,20 @@ pub(super) fn checkpoint_batch(
     tick: u32,
     commands: &[CollisionCommand],
     dialog: Option<ee_sim::scenario::round::DialogCompletion>,
+    shift: Option<bool>,
 ) -> Vec<u8> {
     let mut messages = messages_for(tick, commands);
+    if let Some(enabled) = shift {
+        let kind = if enabled { EEMessageID::kMessageEnterShiftMode } else { EEMessageID::kMessageExitShiftMode };
+        messages.push(Message {
+            slot: 1,
+            target: u8::MAX,
+            kind: kind as u8,
+            fast: 7,
+            fields: [0; EE_NETMSG_RECORD_BYTES],
+            list: &[],
+        });
+    }
     let batch = offline::Batch {
         header: tick_header(messages.len()),
         messages: &mut messages,

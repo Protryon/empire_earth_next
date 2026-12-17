@@ -369,6 +369,17 @@ impl MatchRun {
         Ok(Self { driver, state })
     }
 
+    // Use the live network check in addition to matching portable saves.
+    // Diagnostic map sampling mutates the scan cursor and must stay off.
+    fn lockstep(&self, tick: u32) -> u32 {
+        use ee_sim::units::sync_checksum::ChecksumParts;
+        self.driver.store.inspect(|world| {
+            let human = world.player(PlayerId::new(1).unwrap()).unwrap();
+            assert_eq!(human.fields.mShiftMode, (8..14).contains(&tick), "shift mode at {tick}");
+            ChecksumParts::read(world, 1, self.state.cursor.processed as u32).finish_in(world, 0)
+        })
+    }
+
     fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<(Vec<u8>, Outcome, Option<DialogId>)> {
         use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
         let Self { driver, state } = self;
@@ -480,7 +491,13 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
             13 => Some(DialogCompletion { id: receipts[1], paused: false }),
             _ => None,
         };
-        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick), dialog);
+        // Hold a queued-order modifier over two successive restorations.
+        let shift = match tick {
+            8 => Some(true),
+            14 => Some(false),
+            _ => None,
+        };
+        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick), dialog, shift);
         let (expected, turn, posted) = reference.step(&bytes, tick)?;
         let (actual, restored, received) = replay.step(&bytes, tick)?;
         assert_eq!(posted, received, "dialog ID at tick {tick}");
@@ -489,6 +506,8 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
             receipts.push(id);
         }
         compare_turn(&turn, &restored, tick);
+        let checksum = reference.lockstep(tick);
+        assert_eq!(checksum, replay.lockstep(tick), "network checksum at tick {tick}");
         if expected != actual {
             let at = expected.iter().zip(&actual).position(|(a, b)| a != b).unwrap_or(expected.len().min(actual.len()));
             panic!(
@@ -500,6 +519,7 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
         }
         if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
             replay = MatchRun::load(&actual)?;
+            assert_eq!(checksum, replay.lockstep(tick), "network checksum immediately after restoring tick {tick}");
         }
     }
     Ok(())
