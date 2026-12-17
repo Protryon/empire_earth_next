@@ -2,8 +2,10 @@
 //! scenarios, their civilization keys and civ points, read from and written to the player's progress archive
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
-use ee_base::fs::path_obj::FsPath;
+use crate::screens::file_archive;
+use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{FileSpec, TempSpec};
+use ee_base::fs::{self, FileHandle};
 use ee_base::ustring::UString;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
@@ -20,13 +22,6 @@ pub enum EeCampaignCpp<'a> {
     StartupDirectory,
     /// the saved-game extension (`gU530B88`, ".ssa")
     ArchiveExtension,
-    SpecDelete,
-    /// `Delete()` of the file
-    SpecRemove,
-    ArchiveNew,
-    ArchiveOpen,
-    ArchiveClose,
-    ArchiveDelete,
     AvailablePoints,
     AddPoints(u32),
     CivBuilderEdit,
@@ -34,7 +29,7 @@ pub enum EeCampaignCpp<'a> {
     /// Apply a named civilization to the current player.
     ApplyCivilization(&'a crate::sim_world::WorldCell, &'a CStr),
     /// Find a file on the global data path, returning its owned file handle.
-    DataPathFindFile(&'a CStr, &'a mut usize),
+    DataPathFindFile(&'a CStr, &'a mut FileHandle),
     DataPathExists(&'a CStr),
     ErrorReadingTag,
     ErrorCouldntOpen,
@@ -51,18 +46,6 @@ pub enum EeCampaignCpp<'a> {
     ResourceString(i64),
     /// Format two strings using a wide string format.
     Sprintf(usize, &'a CStr, &'a CStr),
-    /// `new FSFileSpec`
-    SpecNew,
-    SpecSetStartupVolume,
-    SpecSetDirectory(&'a CStr),
-    SpecSetFile(&'a CStr),
-    SpecCreate,
-    SpecOpenWrite,
-    SpecClose,
-    /// Copy the file without preserving timestamps.
-    SpecCopy(&'a CStr),
-    /// volume + directory + file
-    SpecPathText,
     /// Determine whether the data path serves the file from an archive.
     ArchiveStatus(&'a CStr, &'a mut bool),
     /// Name of a built-in campaign.
@@ -176,7 +159,7 @@ fn get_tag(archive: P, name: &[u8], value: &mut Vec<u8>) -> i32 {
 }
 
 /// "<startup volume><startup directory>Users\<user>\<file>" as a new spec (the caller deletes it).
-fn user_spec(user: &[u8], file: &[u8]) -> P {
+fn user_spec(user: &[u8], file: &[u8]) -> FileHandle {
     let directory = cat(&[&text(O::StartupDirectory, 0), b"Users\\", user, b"\\"]);
     new_spec(&directory, file)
 }
@@ -189,18 +172,43 @@ fn add_user_directory(path: &mut FsPath, user: &[u8]) {
     path.add_directory(&directory.0, true);
 }
 
-/// The file `name` on `path`, as a handle the caller frees (`O::SpecDelete`); the path's status when missing.
-pub(crate) fn path_find_file(path: &FsPath, name: &CStr) -> Result<P, i32> {
+/// The file `name` on `path`, as a handle the caller frees.
+pub(crate) fn path_find_file(path: &FsPath, name: &CStr) -> fs::Result<FileHandle> {
     let name = UString::from_bytes(name.to_bytes());
-    path.find_file(&name, &mut TempSpec::startup().0).map(|file| file.into_handle().raw()).map_err(|e| e.code())
+    Ok(path.find_file(&name, &mut TempSpec::startup().0)?.into_handle())
 }
 
 /// A found file's handle and `ERROR_OK`, or no file and the search's status.
-fn split_found(found: Result<P, i32>) -> (P, i32) {
+fn split_found(found: fs::Result<FileHandle>) -> (FileHandle, i32) {
     match found {
         Ok(file) => (file, ERROR_OK),
-        Err(status) => (0, status),
+        Err(status) => (FileHandle::NULL, status.code()),
     }
+}
+
+/// `new FSArchive(spec)`.
+fn archive_new(spec: FileHandle) -> P {
+    spec.with(|f| file_archive::create(Some(f.spec())))
+}
+
+/// `archive->Open()`: its status.
+fn archive_open(archive: P) -> i32 {
+    file_archive::with(archive, |a| a.open()).code()
+}
+
+fn archive_close(archive: P) {
+    file_archive::with(archive, |a| a.close());
+}
+
+/// `delete archive` (none: nothing).
+fn archive_delete(archive: P) {
+    file_archive::delete(archive);
+}
+
+/// `spec->Delete()` (the status ignored), then `delete spec`.
+fn remove_file(spec: FileHandle) {
+    let _ = spec.delete();
+    spec.free();
 }
 
 /// Match FSArchive::FindFile's case conversion. The returned file owns
@@ -208,7 +216,7 @@ fn split_found(found: Result<P, i32>) -> (P, i32) {
 fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::MemoryBuffer, i32> {
     let mut lower = UString::from_bytes(name.to_bytes());
     lower.change_case(false);
-    match crate::screens::file_archive::with(archive, |a| a.find_member(lower.bytes())) {
+    match file_archive::with(archive, |a| a.find_member(lower.bytes())) {
         None => Err(ee_base::fs::Error::NotFound.code()),
         Some((member, Ok(()))) => Ok(member),
         Some((_, Err(e))) => Err(e.code()),
@@ -223,7 +231,7 @@ fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<UStrin
 
 fn create_archive<'a>(archive: P, directory: &FileSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
     let owners = archive_names(names);
-    crate::screens::file_archive::with(archive, |a| a.create_list(directory, &owners, 0x1000)).code()
+    file_archive::with(archive, |a| a.create_list(directory, &owners, 0x1000)).code()
 }
 
 fn read_scenario_line(file: &mut dyn ee_base::fs::FsFile) -> Option<Vec<u8>> {
@@ -231,9 +239,9 @@ fn read_scenario_line(file: &mut dyn ee_base::fs::FsFile) -> Option<Vec<u8>> {
     line.load(file).is_ok().then(|| line.bytes().to_vec())
 }
 
-fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> i32 {
+fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> fs::Result<()> {
     let line = UString::from_bytes(list_name(name));
-    line.save(file).code()
+    line.save(file)
 }
 
 fn user_file(user: &[u8], tail: &[&[u8]]) -> Vec<u8> {
@@ -261,8 +269,8 @@ impl EeCampaignProgress {
         let (spec, mut result) = split_found(path_find_file(&path, &file));
         let mut archive: P = 0;
         if result == ERROR_OK {
-            archive = h(O::ArchiveNew, spec) as P;
-            result = h(O::ArchiveOpen, archive) as i32;
+            archive = archive_new(spec);
+            result = archive_open(archive);
             if result == ERROR_OK {
                 let mut scenario: Vec<u8> = Vec::new();
                 let mut points: Vec<u8> = Vec::new();
@@ -303,8 +311,8 @@ impl EeCampaignProgress {
                     }
                 }
             }
-            h(O::ArchiveClose, archive);
-            h(O::SpecDelete, spec);
+            archive_close(archive);
+            spec.free();
         } else {
             result = ERROR_OK;
         }
@@ -312,7 +320,7 @@ impl EeCampaignProgress {
             self.clear();
             self.count = 0;
         }
-        h(O::ArchiveDelete, archive);
+        archive_delete(archive);
         result
     }
 
@@ -340,8 +348,8 @@ impl EeCampaignProgress {
             let spec;
             (spec, result) = split_found(path_find_file(&path, &file));
             if result == ERROR_OK {
-                let archive = h(O::ArchiveNew, spec) as P;
-                result = h(O::ArchiveOpen, archive) as i32;
+                let archive = archive_new(spec);
+                result = archive_open(archive);
                 if result == ERROR_OK {
                     let mut available: u32 = 0;
                     let mut previous: Vec<u8> = Vec::new();
@@ -378,17 +386,16 @@ impl EeCampaignProgress {
                         }
                     }
                 }
-                h(O::ArchiveClose, archive);
-                h(O::ArchiveDelete, archive);
-                h(O::SpecDelete, spec);
+                archive_close(archive);
+                archive_delete(archive);
+                spec.free();
             } else {
                 result = ERROR_OK;
             }
             if extracted {
                 let temporary_name = c_string(&cat(&[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]));
                 if let Ok(temporary) = path_find_file(&path, &temporary_name) {
-                    h(O::SpecRemove, temporary);
-                    h(O::SpecDelete, temporary);
+                    remove_file(temporary);
                 }
             }
         }
@@ -417,9 +424,9 @@ impl EeCampaignProgress {
             }
             let file = cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]);
             let spec = user_spec(user, &file);
-            let archive = h(O::ArchiveNew, spec) as P;
+            let archive = archive_new(spec);
             let set = |name: &[u8], value: &[u8]| {
-                crate::screens::file_archive::with(archive, |file| file.set_tag(list_name(name), list_name(value)));
+                file_archive::with(archive, |file| file.set_tag(list_name(name), list_name(value)));
             };
             set(CHECKSUM_KEY, checksum_text.as_bytes());
             set(NUM_SCENARIOS_COMPLETED_KEY, format!("{}", self.count).as_bytes());
@@ -442,23 +449,21 @@ impl EeCampaignProgress {
                     break;
                 };
                 temporary.push(file_name);
-                h(O::SpecDelete, found);
+                found.free();
                 i += 1;
             }
             if complete {
-                result = ee_base::fs::FileHandle::from_raw(spec)
-                    .with(|directory| create_archive(archive, directory.spec(), &temporary));
+                result = spec.with(|directory| create_archive(archive, directory.spec(), &temporary));
             }
             for name in &temporary {
                 let name_c = c_string(name);
                 if let Ok(found) = path_find_file(&path, &name_c) {
-                    h(O::SpecRemove, found);
-                    h(O::SpecDelete, found);
+                    remove_file(found);
                 }
             }
-            h(O::ArchiveClose, archive);
-            h(O::ArchiveDelete, archive);
-            h(O::SpecDelete, spec);
+            archive_close(archive);
+            archive_delete(archive);
+            spec.free();
         }
         // the edited civilization deleted (ee_screens civ_whole.rs)
         crate::screens::civ_whole::free_editable();
@@ -615,11 +620,11 @@ fn scenario_stem(line: &[u8]) -> &[u8] {
 /// and scenario list (each scenario checked on disk when asked, its extension dropped); false with an error text.
 pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
     let file = c_string(file);
-    let mut spec: usize = 0;
+    let mut spec = FileHandle::NULL;
     let mut result = false;
     if h(O::DataPathFindFile(&file, &mut spec), 0) as i32 == ERROR_OK {
-        let archive = h(O::ArchiveNew, spec) as P;
-        if h(O::ArchiveOpen, archive) as i32 == ERROR_OK {
+        let archive = archive_new(spec);
+        if archive_open(archive) == ERROR_OK {
             if load_tags(campaign, archive) {
                 let list_file = c_string(&scenario_list_file());
                 if let Ok(mut file) = archive_member(archive, &list_file) {
@@ -647,8 +652,8 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
         } else {
             h(O::ErrorCouldntOpen, error);
         }
-        h(O::ArchiveDelete, archive);
-        h(O::SpecDelete, spec);
+        archive_delete(archive);
+        spec.free();
     } else {
         h(O::ErrorCouldntOpen, error);
     }
@@ -739,9 +744,9 @@ fn add_media(files: &mut Vec<Vec<u8>>, file: &[u8]) {
 }
 
 /// `gDataPath->FindFile(UString(file), spec)`: the found spec (the caller deletes it).
-fn find_data(file: &[u8]) -> Option<P> {
+fn find_data(file: &[u8]) -> Option<FileHandle> {
     let file = c_string(file);
-    let mut spec: usize = 0;
+    let mut spec = FileHandle::NULL;
     (h(O::DataPathFindFile(&file, &mut spec), 0) as i32 == ERROR_OK).then_some(spec)
 }
 
@@ -810,14 +815,15 @@ fn scenario_list_file() -> Vec<u8> {
     cat(&[b"Campaigns\\", &text(O::ScenarioPrefix, 0), SCENARIO_LIST_KEY])
 }
 
-/// A spec of "<startup volume><directory><file>".
-fn new_spec(directory: &[u8], file: &[u8]) -> P {
-    let spec = h(O::SpecNew, 0) as P;
-    h(O::SpecSetStartupVolume, spec);
-    let directory = c_string(directory);
-    h(O::SpecSetDirectory(&directory), spec);
-    let file = c_string(file);
-    h(O::SpecSetFile(&file), spec);
+/// A spec of "<startup volume><directory><file>" (the caller deletes it).
+fn new_spec(directory: &[u8], file: &[u8]) -> FileHandle {
+    let spec = path_obj::spec_object_new();
+    spec.with(|f| {
+        let spec = f.spec_mut();
+        spec.volume.assign(&ee_base::ustring::startup_path(false));
+        spec.directory.assign_bytes(list_name(directory));
+        spec.file.assign_bytes(list_name(file));
+    });
     spec
 }
 
@@ -943,10 +949,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
         let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
-        let loaded = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(
-            header as *mut c_void,
-            ee_base::fs::FileHandle::from_raw(spec),
-        );
+        let loaded = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec);
         if loaded == ERROR_OK {
             // Copy just the sound and map names, releasing the header before looking up files.
             let names = crate::gamecpp::persist_parts::hdr_media(header, |src| {
@@ -974,7 +977,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
             }
         }
         crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void);
-        h(O::SpecDelete, spec);
+        spec.free();
     }
     if !result {
         if media_failed {
@@ -1025,11 +1028,11 @@ fn copy_scenario_files(campaign: P, sources: &[Vec<u8>], copies: &mut Vec<Vec<u8
         for (k, copy) in copies.iter().enumerate() {
             let Some(source) = sources.get(k) else { break };
             let Some(spec) = find_data(source) else { break };
-            let path = text(O::SpecPathText, spec);
+            let path = spec.with(|f| f.spec().full_path_bytes());
             let position = find(&lower(&path), &lower(source)).min(path.len());
             let destination = c_string(&cat(&[&path[..position], copy]));
-            let failed = h(O::SpecCopy(&destination), spec) as i32 != ERROR_OK;
-            h(O::SpecDelete, spec);
+            let failed = spec.with(|f| f.as_file_mut().copy(&destination, false, false)).is_err();
+            spec.free();
             if failed {
                 break;
             }
@@ -1043,28 +1046,25 @@ fn copy_scenario_files(campaign: P, sources: &[Vec<u8>], copies: &mut Vec<Vec<u8
 /// `CreateScenarioList`: the scenario list (a scenario file name per line) written to `file` in the campaign's
 /// directory; false with an error text.
 fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
-    let spec = new_spec(&field_text(campaign, Field::Directory), file);
-    h(O::SpecRemove, spec);
-    let mut result = h(O::SpecCreate, spec) as i32;
-    if result == ERROR_OK {
-        result = h(O::SpecOpenWrite, spec) as i32;
-    }
-    if result == ERROR_OK {
+    let mut spec = new_spec(&field_text(campaign, Field::Directory), file);
+    let _ = spec.delete();
+    let mut result = spec.create().and_then(|()| spec.open(2));
+    if result.is_ok() {
         let extension = text(O::ScenarioExtension, 0);
         for scenario in scenarios(campaign) {
-            if result != ERROR_OK {
+            result = write_scenario_line(&mut spec, &cat(&[&scenario, &extension]));
+            if result.is_err() {
                 break;
             }
-            result = write_scenario_line(&mut ee_base::fs::FileHandle::from_raw(spec), &cat(&[&scenario, &extension]));
         }
-        if result != ERROR_OK {
+        if result.is_err() {
             h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);
         }
     } else {
         h(O::ResourceString(IDS_COULDNT_OPEN_CAMPAIGN_FOR_WRITING), error);
     }
-    let written = result == ERROR_OK && h(O::SpecClose, spec) as i32 == ERROR_OK;
-    h(O::SpecDelete, spec);
+    let written = result.is_ok() && spec.close().is_ok();
+    spec.free();
     written
 }
 
@@ -1078,10 +1078,10 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
         let list_file = scenario_list_file();
         if create_scenario_list(campaign, &list_file, error) {
             if copy_scenario_files(campaign, &files, &mut copied) {
-                let directory = h(O::SpecNew, 0) as P;
-                let path = c_string(&field_text(campaign, Field::Directory));
-                h(O::SpecSetDirectory(&path), directory);
-                if ee_base::fs::FileHandle::from_raw(directory).with(|directory| {
+                let directory = path_obj::spec_object_new();
+                let path = field_text(campaign, Field::Directory);
+                directory.with(|f| f.spec_mut().directory.assign_bytes(list_name(&path)));
+                if directory.with(|directory| {
                     create_archive(archive, directory.spec(), copied.iter().chain(std::iter::once(&list_file)))
                 }) == ERROR_OK
                 {
@@ -1089,15 +1089,14 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
                 } else {
                     h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);
                 }
-                h(O::SpecDelete, directory);
+                directory.free();
             }
             if !list_file.is_empty() {
                 copied.push(list_file);
             }
             for name in copied {
                 if let Some(spec) = find_data(&name) {
-                    h(O::SpecRemove, spec);
-                    h(O::SpecDelete, spec);
+                    remove_file(spec);
                 }
             }
         }
@@ -1115,11 +1114,11 @@ pub fn campaign_save(campaign: P, error: P) -> bool {
     }
     let extension = text(O::CampaignExtension, 0);
     let spec = new_spec(&info.directory, &cat(&[b"Campaigns\\", &info.name, &extension]));
-    let archive = h(O::ArchiveNew, spec) as P;
+    let archive = archive_new(spec);
     save_tags(archive, &info);
     let result = save_archive(campaign, archive, error);
-    h(O::ArchiveDelete, archive);
-    h(O::SpecDelete, spec);
+    archive_delete(archive);
+    spec.free();
     result
 }
 
@@ -1132,11 +1131,11 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
         return 0;
     };
     let pattern = UString::from_bytes(list_name(&name));
-    let checksum = ee_base::fs::FileHandle::from_raw(spec).with(|directory| {
+    let checksum = spec.with(|directory| {
         directory.spec_mut().file.assign_bytes(b"");
         crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr())
     });
-    h(O::SpecDelete, spec);
+    spec.free();
     checksum
 }
 
@@ -1284,10 +1283,10 @@ mod tests {
         directory.0.directory.assign_bytes(folder);
         let mut search = FsPath::default();
         search.add_directory(&directory.0, true);
-        assert_eq!(path_find_file(&search, c"missing.civ"), Err(ee_base::fs::Error::NotFound.code()));
+        assert_eq!(path_find_file(&search, c"missing.civ"), Err(ee_base::fs::Error::NotFound));
         let found = path_find_file(&search, c"start.civ").expect("found");
-        assert_ne!(found, 0);
-        ee_base::fs::FileHandle::from_raw(found).free();
+        assert!(found.is_live());
+        found.free();
 
         let mut target = TempSpec::clone_from(&directory.0);
         target.0.file.assign_bytes(b"progress.ssa");
@@ -1316,7 +1315,7 @@ mod tests {
     fn scenario_lines_round_trip_and_ignore_an_incomplete_last_record() {
         let mut file = ee_base::fs::MemoryBuffer::new(8, true, 1);
         for name in ["灯台.scn", "two.scn\0tail", ""] {
-            assert_eq!(write_scenario_line(&mut file, name.as_bytes()), ERROR_OK);
+            assert_eq!(write_scenario_line(&mut file, name.as_bytes()), Ok(()));
         }
         // Four bytes promised, only two present.
         assert_eq!(file.write(&[4, 0, 0, 0, b'x', b'y']), Ok(6));

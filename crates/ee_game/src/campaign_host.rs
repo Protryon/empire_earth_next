@@ -4,7 +4,6 @@
 
 use core::ptr::addr_of;
 
-use crate::screens::file_archive;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{startup_path, UString};
 
@@ -13,8 +12,6 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::startup::with_data_path;
 use crate::gamecpp::wstr;
-use crate::screens::fs_direct;
-use ee_base::fs::ResultCode as _;
 
 /// The editor keeps one selection across screen transitions and scenario saves.
 pub(crate) fn editor_campaign() -> usize {
@@ -72,21 +69,6 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gU530B88) as usize));
             0
         }
-        O::SpecDelete => {
-            fs_direct::spec_delete(p);
-            0
-        }
-        O::SpecRemove => FileHandle::from_raw(p).delete().code() as i64,
-        O::ArchiveNew => FileHandle::from_raw(p).with(|f| file_archive::create(Some(f.spec()))) as i64,
-        O::ArchiveOpen => fs_direct::cem_archive_open(p),
-        O::ArchiveClose => {
-            fs_direct::cem_archive_close(p);
-            0
-        }
-        O::ArchiveDelete => {
-            fs_direct::archive_delete(p);
-            0
-        }
         O::AvailablePoints => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
             i64::from(crate::civilization::profile::points(crate::sim_world::cell(), pl as u64).0)
@@ -110,10 +92,16 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl) as i64
         }
         O::DataPathFindFile(name, out) => {
-            let found =
-                with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(ee_base::fs::Error::NotFound.code()));
-            *out = found.unwrap_or(0);
-            i64::from(found.err().unwrap_or(0))
+            match with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(ee_base::fs::Error::NotFound)) {
+                Ok(found) => {
+                    *out = found;
+                    0
+                }
+                Err(e) => {
+                    *out = FileHandle::NULL;
+                    i64::from(e.code())
+                }
+            }
         }
         O::DataPathExists(value) => {
             i64::from(with_data_path(|path| path.has_file_bytes(value.to_bytes())) == Some(true))
@@ -150,27 +138,6 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             let fmt = wstr::bytes(format);
             let out = format_two_s(&fmt, first.to_bytes(), second.to_bytes());
             wstr::assign(p, &out);
-            0
-        }
-        O::SpecNew => fs_direct::spec_new() as i64,
-        O::SpecSetStartupVolume => {
-            fs_direct::set_volume_startup(FileHandle::from_raw(p));
-            0
-        }
-        O::SpecSetDirectory(value) => {
-            FileHandle::from_raw(p).with(|f| f.spec_mut().directory.assign_bytes(value.to_bytes()));
-            0
-        }
-        O::SpecSetFile(value) => {
-            FileHandle::from_raw(p).with(|f| f.spec_mut().file.assign_bytes(value.to_bytes()));
-            0
-        }
-        O::SpecCreate => FileHandle::from_raw(p).create().code() as i64,
-        O::SpecOpenWrite => FileHandle::from_raw(p).open(2).code() as i64,
-        O::SpecClose => FileHandle::from_raw(p).close().code() as i64,
-        O::SpecCopy(value) => FileHandle::from_raw(p).with(|f| f.as_file_mut().copy(value, false, false)).code() as i64,
-        O::SpecPathText => {
-            output.extend_from_slice(&FileHandle::from_raw(p).with(|f| f.spec().full_path_bytes()));
             0
         }
         O::ArchiveStatus(name, archived) => {
