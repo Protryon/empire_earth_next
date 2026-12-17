@@ -37,6 +37,10 @@ pub use native_complex::{NativeComplex, NativeOrder, NativeQueue};
 mod native_player;
 pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
 
+#[cfg(not(test))]
+#[path = "native_classes.rs"]
+mod native_classes;
+
 #[path = "native_technology.rs"]
 mod native_technology;
 pub use native_technology::{NativeResearch, NativeTechnologies};
