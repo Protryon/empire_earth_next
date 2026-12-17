@@ -37,6 +37,8 @@
 
 pub mod area_effect;
 pub mod area_effect_save;
+#[cfg(not(test))]
+pub(crate) mod area_manager;
 pub mod area_records;
 pub mod calamity;
 mod calamity_bomb;
@@ -44,6 +46,7 @@ mod calamity_bomb_fx;
 pub mod calamity_cast;
 pub mod calamity_cast_world;
 pub mod calamity_class;
+mod calamity_cloak;
 pub mod calamity_orders;
 pub mod calamity_record;
 pub mod calamity_start;
@@ -58,6 +61,7 @@ pub mod civ_session;
 #[cfg(test)]
 mod civ_tests;
 pub mod civilization;
+mod cloak_group;
 pub mod contagion;
 pub mod contagion_functor;
 pub mod contagion_save;

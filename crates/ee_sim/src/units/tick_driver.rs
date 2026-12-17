@@ -52,7 +52,8 @@ pub struct WeatherStep<'a> {
 #[must_use]
 pub struct PathStep<'a>(TickDriver<'a>);
 
-/// Run the due area operation before resuming. It can change the shift clock.
+/// Area effects have run when due. A recorder may inspect the result
+/// before the shift clock is sampled.
 #[must_use]
 pub struct AreaCheck<'a> {
     tick: TickDriver<'a>,
@@ -157,8 +158,13 @@ impl<'a> PathStep<'a> {
                 }
             }
         }
-        // Drop the path guard and publish its queues before the area callback.
-        AreaCheck { area_due: tick.timing.area_check_due(), tick }
+        // The path guard must be released before an area effect can change a unit.
+        let area_due = tick.timing.area_check_due();
+        #[cfg(not(test))]
+        if area_due {
+            crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS);
+        }
+        AreaCheck { area_due, tick }
     }
 }
 
