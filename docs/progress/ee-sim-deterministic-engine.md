@@ -151,3 +151,38 @@ standalone runner, two on weather and calamities, one each on victory,
 AI/scenarios and commands, two on borrowed gameplay workflows and one on
 determinism tests and dependency checks. The coordinator integrates, reviews
 cross-phase ordering and verifies each shared checkpoint.
+
+## Integration notes after round 127
+
+See the [output audit](ee-sim-output-audit.md) for the 23 production outputs
+at the audited revision. The audit records the consequences of suppressing
+each handler, including cases where a callback reenters simulation. Recheck
+the consumer at the working revision before removing a delivery barrier.
+
+Use `cargo run -p ee_sim --example standalone_physics` for the interleaved
+session fixture. At `6701309170` it exercised admission, path and player
+scheduling, and final queue flush. It used scripted income and fire. It did
+not load a campaign or run an entire network match. The integrated game
+remains necessary to check those paths. For a new phase, test both the
+phase in isolation and the same ordering in this fixture.
+
+In round 128 the shared driver reads session services and pinned rules from
+the same world. It sequences civilization work, weather and AI decisions.
+StormState owns movement and lifetime, but gamecpp/weather.rs still stores
+that state and restores geometry from a legacy visual record. Deleting the
+StormHost methods alone does not establish independence at load time.
+Check missing visual effects as well as ordinary save repair.
+
+Keep three acceptance checks separate.
+
+* Verify the legacy checksum for compatibility with network peers. It is
+  deliberately partial. Commands in different orders can produce the same
+  value while changing future collision scheduling.
+* Compare the complete ordered event trace and state needed by future ticks,
+  including pending work, clock deadlines and RNG positions. Include a
+  save before the transition and a restore during it.
+* Vary presentation independently. A renderer-dependent cinematic deadline,
+  a HUD completion or a delayed AI reply can feed back into future decisions.
+  A logical deadline belongs to session state. A genuine external choice
+  needs an ordered, replayable input. Changing historical timing needs a
+  specific compatibility check against existing captures before integration.
