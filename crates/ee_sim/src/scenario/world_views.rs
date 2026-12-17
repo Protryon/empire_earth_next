@@ -62,7 +62,7 @@ impl ScenarioUnit {
     fn handle(self, world: &crate::World) -> u64 {
         match self {
             Self::Handle(handle) => handle,
-            Self::PlayerBucket(id) => crate::units::uu_cases::world_unit_in(world, id),
+            Self::PlayerBucket(id) => super::unit_views::SavedUnit::resolve(world, id).handle,
         }
     }
 }
@@ -788,7 +788,7 @@ impl<'a> ScenarioRecords<'a> {
         super::unit_views::SavedUnit::resolve(self.world, id)
     }
 
-    pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
+    pub(super) fn geography(&self) -> super::area::Geography<'_, '_> {
         super::area::Geography::new(self.world, self.view)
     }
 
@@ -1262,6 +1262,8 @@ impl ScenarioRecords<'_> {
 /// stable world address and read individual fields at the point of use.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
+    #[cfg(not(test))]
+    pub(super) continents: Option<&'w crate::astar::cm::EeAStarCmRecord>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
