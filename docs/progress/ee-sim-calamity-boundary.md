@@ -101,6 +101,21 @@ reconnect the unit, so the restored checksum can differ from uninterrupted
 play while the cast is active. The file does not say whether the unit was
 pending when the cast bound it.
 
+## Between-tick simulation checkpoint
+
+[CalamityCheckpoint](../../crates/ee_sim/src/tech/calamity_checkpoint.rs)
+stores class slots, numeric state, the current IDs of held units, helper
+membership and the next helper ID. It keeps current links separate from
+the cached checksum fields. Restore into an empty manager after restoring
+the matching classes and units. Include dying units that still have holders.
+The destination must already include gameplay effects such as sight bonuses.
+
+Restoration validates all links and holder counts before installing the
+first order. It does not repeat casting, payment or media creation. Saved
+data contains no live address or visual reservation. The checkpoint is
+typed in-memory data for this subsystem. It does not change the legacy
+file layout or constitute a full match archive.
+
 ## Remaining boundaries
 
 The former game start output, class execution adapter and capture-driven
