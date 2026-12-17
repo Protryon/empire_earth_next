@@ -8,7 +8,7 @@ impl UnitArchive {
         Self::capture_scope(world, None, &UnitsById::read(world), true)
     }
 
-    pub(super) fn recapture(&self, world: &World) -> Result<Self, &'static str> {
+    pub(in super::super) fn recapture(&self, world: &World) -> Result<Self, &'static str> {
         Self::capture_scope(world, self.player, &UnitsById::read(world), self.roster_only)
     }
 
