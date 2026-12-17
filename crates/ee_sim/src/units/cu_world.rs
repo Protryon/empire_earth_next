@@ -91,28 +91,105 @@ pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     }
 }
 
+/// A replacement can rewrite the current slot, append goals or remove
+/// an entire queue. Retain the indices and the goal's identity, never a
+/// reference into a queue, across that callback.
+#[derive(Default)]
+struct ReplacementWalk {
+    queue: usize,
+    index: usize,
+    pair: usize,
+    previous: Option<u64>,
+}
+
+trait ReplacementQueues {
+    fn count(&mut self) -> usize;
+    fn goal(&mut self, slot: (usize, usize)) -> Option<u64>;
+    fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool;
+}
+
+impl ReplacementQueues for Option<&crate::world::Unit> {
+    fn count(&mut self) -> usize {
+        self.map_or(0, |u| u.goal_queues().len())
+    }
+    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
+        self.as_ref()?.owned_goal_queue(queue)?.goal(index)
+    }
+    fn changed(&mut self, (queue, index): (usize, usize), goal: u64) -> bool {
+        self.and_then(|u| u.owned_goal_queue(queue)).is_some_and(|q| q.goal(index) != Some(goal))
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> ReplacementQueues for (&mut H, u64) {
+    fn count(&mut self) -> usize {
+        self.0.goal_queue_count(self.1)
+    }
+    fn goal(&mut self, (queue, index): (usize, usize)) -> Option<u64> {
+        (index < self.0.queue_goal_count(self.1, queue)).then(|| self.0.queue_goal_at(self.1, (queue, index)))
+    }
+    fn changed(&mut self, slot: (usize, usize), goal: u64) -> bool {
+        self.0.goal_changed(self.1, goal, slot)
+    }
+}
+
+impl ReplacementWalk {
+    fn next(&mut self, mut queues: impl ReplacementQueues, pairs: &[(u64, u64)]) -> Option<(u64, (u64, u64))> {
+        if let Some(goal) = self.previous.take() {
+            if !queues.changed((self.queue, self.index), goal) && self.pair < pairs.len() {
+                let pair = pairs[self.pair];
+                self.pair += 1;
+                self.previous = Some(goal);
+                return Some((goal, pair));
+            }
+            self.index += 1;
+        }
+        while self.queue < queues.count() {
+            if let Some(goal) = queues.goal((self.queue, self.index)) {
+                self.previous = Some(goal);
+                self.pair = 1;
+                return Some((goal, pairs[0]));
+            }
+            self.queue += 1;
+            self.index = 0;
+        }
+        None
+    }
+}
+
 /// `ReplaceUnits(pairs)`: the replaced units (old -> new) swapped in the goals, the cargo and parts, and the build
 /// queue. Each build target uses the first matching pair.
 pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u64)]) {
     if pairs.is_empty() {
         return;
     }
-    let mut i = 0;
-    while i < h.goal_queue_count(unit) {
-        let mut j = 0;
-        while j < h.queue_goal_count(unit, i) {
-            let goal = h.queue_goal_at(unit, (i, j));
-            for &(old, new) in pairs {
-                h.goal_replace(unit, goal, (old, new));
-                if h.goal_changed(unit, goal, (i, j)) {
-                    break;
-                }
-            }
-            j += 1;
+    let mut walk = ReplacementWalk::default();
+    #[cfg(not(test))]
+    let cargo = loop {
+        use std::ops::ControlFlow::{Break, Continue};
+        let owner = h.world_owner();
+        let source = super::unit_queries::UnitQueries { unit, class: 0 };
+        let next = source.inspect_target_for(owner, |t| {
+            let Some((goal, pair)) = walk.next(t.unit(), pairs) else {
+                return Break(Query::CargoCount.get(t.world, unit) > 0 || Query::Container.get(t.world, unit) != 0);
+            };
+            let record = super::goal_obj::GoalRecord::in_world(t.world, goal);
+            let call = record.prepare(goal, super::rust_goal::GoalAction::ReplaceUnit).2;
+            Continue((call, pair))
+        });
+        match next {
+            Break(cargo) => break cargo,
+            Continue((call, pair)) => call.replace_for(owner, unit, pair),
         }
-        i += 1;
-    }
-    if h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0 {
+    };
+    #[cfg(test)]
+    let cargo = {
+        while let Some((goal, pair)) = walk.next((&mut *h, unit), pairs) {
+            h.goal_replace(unit, goal, pair);
+        }
+        h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0
+    };
+    if cargo {
         for &(old, new) in pairs {
             #[cfg(not(test))]
             if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {

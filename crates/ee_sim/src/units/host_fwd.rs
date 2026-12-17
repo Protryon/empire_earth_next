@@ -476,16 +476,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             false,
         );
     }
-    fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
-        let (old, new) = replacement;
-        goal_calls::goal_call3_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            crate::units::rust_goal::GoalAction::ReplaceUnit,
-            goal,
-            (old, new),
-            [unit as i64, 0, 0],
-        );
-    }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),

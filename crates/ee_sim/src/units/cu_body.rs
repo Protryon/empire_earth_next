@@ -123,12 +123,15 @@ pub trait UnitProperties {
     fn first_queue_len(&mut self, unit: u64) -> usize;
     #[cfg(test)]
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
+    #[cfg(test)]
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize;
     #[cfg(test)]
     fn unit_goal_count(&mut self, other: u64, queue: usize) -> usize;
+    #[cfg(test)]
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64;
     #[cfg(test)]
     fn unit_goal_at(&mut self, other: u64, slot: (usize, usize)) -> u64;
+    #[cfg(test)]
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool;
     #[cfg(test)]
     fn stats_area_template(&mut self, unit: u64, index: usize) -> Option<AreaTemplate>;
@@ -159,6 +162,7 @@ pub trait UnitProperties {
 
     #[cfg(test)]
     fn unit_tile(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn goal_queue_count(&mut self, unit: u64) -> usize;
     #[cfg(test)]
     fn hold_peer(&mut self, unit: u64, other: u64);
@@ -395,6 +399,7 @@ pub trait UnitActions {
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
     #[cfg(test)]
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
+    #[cfg(test)]
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
     #[cfg(test)]
     fn show_on_minimap(&mut self, unit: u64);
