@@ -591,22 +591,12 @@ impl WorldStance {
         PendingStance { sender, ids, edit, allied, action }
     }
 
-    /// AI orders update simulation state immediately. The game redraws after the AI turn.
-    #[cfg(not(test))]
-    pub(crate) fn apply(self, owner: &dyn GameWorld) {
-        self.apply_order(owner, |map| map.expect("published stance").request_redraw());
-    }
-
     /// Game and scenario orders still redraw synchronously before team reconciliation.
     pub fn apply_with_redraw(self, owner: &dyn GameWorld, redraw: impl FnOnce()) {
-        self.apply_order(owner, |_| redraw());
-    }
-
-    fn apply_order(self, owner: &dyn GameWorld, redraw: impl FnOnce(Option<Arc<MiniMap>>)) {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
         with_ref(&refs, |player| {
-            player.change_stance(owner, ids, players[1], stance, map, |_, minimap| redraw(minimap));
+            player.change_stance(owner, ids, players[1], stance, map, |_, _| redraw());
         });
     }
 }
