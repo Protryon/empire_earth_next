@@ -97,7 +97,6 @@ mod stubs {
 #[cfg(not(test))]
 mod imp {
     use core::ffi::c_void;
-    use core::ptr::addr_of;
 
     use ee_base::fs::spec::TempSpec;
     use ee_base::fs::FileHandle;
@@ -125,17 +124,13 @@ mod imp {
         core::ptr::with_exposed_provenance_mut(h)
     }
 
-    #[inline]
-    fn cptr<T>(h: usize) -> *const T {
-        core::ptr::with_exposed_provenance(h)
-    }
-
     fn startup(directory: bool) -> UString {
         startup_path(directory)
     }
 
-    fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
-        wstr::narrow::bytes(g as usize)
+    /// `gGamePreferences.GetSettings().mRasterizerName`.
+    fn preferred_rasterizer_name<'a>() -> &'a mut UString {
+        rec::at_head_mut(gobj::settings_addr(), gobj::SET_RASTERIZER_NAME)
     }
 
     /// `gGameWindow`, which these calls need made.
@@ -226,7 +221,8 @@ mod imp {
                     let mut path = startup(false).bytes().to_vec();
                     path.extend_from_slice(startup(true).bytes());
                     path.extend_from_slice(b"data\\data");
-                    path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
+                    // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
+                    path.extend_from_slice(b".ssa");
                     ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
                 }
 
@@ -301,21 +297,18 @@ mod imp {
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
-                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
-                    let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut UString;
-                    (*dst).assign_bytes((*rname).bytes());
+                    rast_on(0).with_name(|name| preferred_rasterizer_name().assign_bytes(name.bytes()));
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
-                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const UString;
-                    let pref =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
-                    let (a, b) = (&*rname, &*pref);
-                    let eq = if a.is_allocated() && b.is_allocated() {
-                        a.bytes() == b.bytes()
-                    } else {
-                        !a.is_allocated() && !b.is_allocated()
-                    };
+                    let eq = rast_on(0).with_name(|a| {
+                        let b = preferred_rasterizer_name();
+                        if a.is_allocated() && b.is_allocated() {
+                            a.bytes() == b.bytes()
+                        } else {
+                            !a.is_allocated() && !b.is_allocated()
+                        }
+                    });
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(full, format) => {
@@ -364,7 +357,7 @@ mod imp {
                     0
                 }
                 AppCmd::WCreateMiniMap(minimap, w) => {
-                    let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
+                    let map = rec::world_rts(w).mMap;
                     crate::rts::minimap::install(minimap);
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
