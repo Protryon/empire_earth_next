@@ -654,10 +654,12 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     world.set_player(player, owner);
 
     let mut old = Box::new(crate::world::Unit::new(true));
+    old.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     old.rts.mTileX = 2;
     old.rts.mTileY = 3;
     let (_, source) = world.units_mut().insert(old, false);
     let mut new = Box::new(crate::world::Unit::new(true));
+    new.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     new.rts.mTileX = 6;
     new.rts.mTileY = 9;
     new.rts.mPlayer = Some(player);
