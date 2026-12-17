@@ -1476,6 +1476,7 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
     let slot = PlayerId::new(1).unwrap();
     let (player, active, saved, member) = s.owner.update(|world| {
         world.initialize_player_groups(slot);
+        world.units_mut().get_mut(s.key).unwrap().rts.mIsValid = true;
         let p = world.player(slot).unwrap();
         (p.as_handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().handle_of(s.key).unwrap())
     });
