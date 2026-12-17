@@ -806,8 +806,8 @@ fn gltf_loads_multi_material_morph_and_submodel_into_meshtable() {
 fn gltf_shared_frames_lods_and_engine_preload_behavior() {
     use super::gltf_mesh::cem_to_mesh;
     use super::Renderer;
-    use crate::ge::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts};
     use ee_base::math::types::{Ge3DPoint, GeVector};
+    use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts};
 
     // Shared frame test: frame 0 aliases frame 1 (`shared = [(0, 1)]`)
     let bytes = multi_material_hierarchy_gltf();

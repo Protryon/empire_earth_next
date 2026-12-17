@@ -11,9 +11,9 @@
 
 use crate::gfx::effect_reads::EffectScope;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::ids::UnitId;
 
 /// `kGoalSpacing` (0x441294): the icons' spacing across the queues.
 const EE_GFX_MARKER_GOAL_SPACING: f32 = 0.4;
@@ -69,29 +69,26 @@ pub struct EeGfxGoalUnit {
 }
 
 /// A queued goal.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGoalStep {
     pub kind: u32,
     /// a location goal's automatic waypoint (no marker)
     pub auto_waypoint: bool,
-    /// a garrison's container or an attack's target was found (`target` then)
+    /// a garrison's container or an attack's target was found (`target` then: None when it names no live unit)
     pub has_target: bool,
-    pub target: *mut c_void,
+    pub target: Option<UnitId>,
     /// `GetGoalLocation`
     pub to: Ge3DPoint,
 }
 
-impl Default for EeGfxGoalStep {
-    fn default() -> Self {
-        EeGfxGoalStep {
-            kind: 0,
-            auto_waypoint: false,
-            has_target: false,
-            target: std::ptr::null_mut(),
-            to: Ge3DPoint::default(),
-        }
-    }
-}
+/// The host's goal location: the selected group's unit's queue's goal's (None: no goal there).
+pub type GoalLocation = fn(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    group: Option<ee_sim::ids::GroupId>,
+    unit: u32,
+    queue: u32,
+    goal: u32,
+) -> Option<Ge3DPoint>;
 
 /// Marker callbacks receive the manager’s own session. The selection lasts one rebuild.
 pub struct EeGfxGoalHost {
@@ -122,15 +119,8 @@ pub struct EeGfxGoalHost {
         queue: u32,
         goal: u32,
     ) -> EeGfxGoalStep,
-    /// goal `goal`'s location (false: no goal there)
-    pub goal_location: fn(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        group: Option<ee_sim::ids::GroupId>,
-        unit: u32,
-        queue: u32,
-        goal: u32,
-        out: *mut Ge3DPoint,
-    ) -> bool,
+    /// goal `goal`'s location (None: no goal there)
+    pub goal_location: GoalLocation,
     /// the unit's location on its tile, else its container's
     pub unit_location: fn(
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -139,11 +129,9 @@ pub struct EeGfxGoalHost {
         on_tile: bool,
     ) -> Ge3DPoint,
     /// a target's outer part when placed; a land building's centre written into `to`: the target as resolved
-    pub target:
-        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void,
+    pub target: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: UnitId, to: &mut Ge3DPoint) -> UnitId,
     /// the ground point under `point` when its tile is on the map
-    pub ground:
-        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool,
+    pub ground: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, point: &Ge3DPoint) -> Option<Ge3DPoint>,
 }
 
 /// The markers' questions (the tests' log).
@@ -156,7 +144,7 @@ pub trait GoalHost {
     fn goal(&mut self, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep;
     fn goal_location(&mut self, unit: u32, queue: u32, goal: u32) -> Option<Ge3DPoint>;
     fn unit_location(&mut self, unit: u32, on_tile: bool) -> Ge3DPoint;
-    fn target(&mut self, target: *mut c_void, to: &mut Ge3DPoint) -> *mut c_void;
+    fn target(&mut self, target: UnitId, to: &mut Ge3DPoint) -> UnitId;
     fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint>;
     fn create(&mut self, kind: u32, player: u32) -> u32;
     fn destroy(&mut self, effect: u32);
@@ -193,18 +181,16 @@ impl GoalHost for Markers<'_> {
         (self.host.goal)(self.owner, self.group, unit, queue, goal)
     }
     fn goal_location(&mut self, unit: u32, queue: u32, goal: u32) -> Option<Ge3DPoint> {
-        let mut p = Ge3DPoint::default();
-        (self.host.goal_location)(self.owner, self.group, unit, queue, goal, &mut p).then_some(p)
+        (self.host.goal_location)(self.owner, self.group, unit, queue, goal)
     }
     fn unit_location(&mut self, unit: u32, on_tile: bool) -> Ge3DPoint {
         (self.host.unit_location)(self.owner, self.group, unit, on_tile)
     }
-    fn target(&mut self, target: *mut c_void, to: &mut Ge3DPoint) -> *mut c_void {
+    fn target(&mut self, target: UnitId, to: &mut Ge3DPoint) -> UnitId {
         (self.host.target)(self.owner, target, to)
     }
     fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint> {
-        let mut p = Ge3DPoint::default();
-        (self.host.ground)(self.owner, point, &mut p).then_some(p)
+        (self.host.ground)(self.owner, point)
     }
     fn create(&mut self, kind: u32, player: u32) -> u32 {
         super::manager_obj::goal_create(self.token, kind, player)
@@ -294,7 +280,7 @@ impl EeGfxGoalMarkers {
     pub fn rebuild<H: GoalHost>(&mut self, h: &mut H, player: u32) {
         let p = h.player(player);
         let mut counts = [0u32; EE_GFX_MARKER_GOAL_TYPES as usize];
-        let mut target: *mut c_void = std::ptr::null_mut();
+        let mut target: Option<UnitId> = None;
         let mut from = Ge3DPoint::default();
         for u in 0..p.unit_count {
             let unit = h.unit(u);
@@ -333,10 +319,10 @@ impl EeGfxGoalMarkers {
                             target = step.target;
                         }
                     } else {
-                        target = std::ptr::null_mut();
+                        target = None;
                     }
-                    if !target.is_null() {
-                        target = h.target(target, &mut to);
+                    if let Some(t) = target {
+                        target = Some(h.target(t, &mut to));
                     }
                     for t in 0..EE_GFX_MARKER_GOAL_TYPES {
                         let mut offset = Ge3DPoint { x: 0.0, y: 0.0, z: EE_GFX_MARKER_GOAL_HEIGHT };
@@ -473,42 +459,26 @@ fn add(a: Ge3DPoint, b: Ge3DPoint) -> Ge3DPoint {
     Ge3DPoint { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 }
 
-/// `EEGraphicalGoalManager`'s constructor: no markers.
-pub fn ee_gfx_goals_new() -> *mut EeGfxGoalMarkers {
-    Box::into_raw(Box::new(EeGfxGoalMarkers::new()))
-}
-
-/// Its destructor: every marker's effect destroyed, the markers freed.
-///
-/// # Safety
-/// `markers` came from [`ee_gfx_goals_new`] (or is null) and is not used again; `host` is valid.
-pub unsafe fn ee_gfx_goals_free(
-    token: EffectScope<'_>,
-    markers: *mut EeGfxGoalMarkers,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    host: &EeGfxGoalHost,
-) {
-    if markers.is_null() {
-        return;
+impl EeGfxGoalMarkers {
+    /// `Update` (every tick, `EEEffectManager::Update`) through the game's host.
+    pub fn update_in(
+        &mut self,
+        token: EffectScope<'_>,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        host: &EeGfxGoalHost,
+    ) {
+        self.update(&mut Markers { token, host, owner, group: None });
     }
-    // SAFETY: the function's contract
-    let mut m = unsafe { Box::from_raw(markers) };
-    // SAFETY: the function's contract
-    m.clear(&mut Markers { token, host, owner, group: None });
-}
 
-/// `Update` (every tick, `EEEffectManager::Update`).
-///
-/// # Safety
-/// `markers` came from [`ee_gfx_goals_new`]; `host` is valid.
-pub unsafe fn ee_gfx_goals_update(
-    token: EffectScope<'_>,
-    markers: *mut EeGfxGoalMarkers,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    host: &EeGfxGoalHost,
-) {
-    // SAFETY: the function's contract
-    unsafe { (*markers).update(&mut Markers { token, host, owner, group: None }) }
+    /// The destructor's work: every marker's effect destroyed through the game's host, none left.
+    pub fn clear_in(
+        &mut self,
+        token: EffectScope<'_>,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        host: &EeGfxGoalHost,
+    ) {
+        self.clear(&mut Markers { token, host, owner, group: None });
+    }
 }
 
 #[cfg(test)]
@@ -557,7 +527,7 @@ mod tests {
                 pt(2.0, 2.0, 0.5)
             }
         }
-        fn target(&mut self, target: *mut c_void, to: &mut Ge3DPoint) -> *mut c_void {
+        fn target(&mut self, target: UnitId, to: &mut Ge3DPoint) -> UnitId {
             to.x += 100.0;
             target
         }
@@ -638,7 +608,7 @@ mod tests {
         w.player = EeGfxGoalPlayer { late_epoch: true, shift_mode: false, unit_count: 1 };
         let mut attack = goal(EE_GFX_MARKER_GOAL_ATTACK_UNIT, pt(1.0, 1.0, 0.0));
         attack.has_target = true;
-        attack.target = 9 as *mut c_void;
+        attack.target = UnitId::from_raw(1 << 32 | 9);
         // a garrison goal with no container found keeps the attack's target
         let garrison = goal(EE_GFX_MARKER_GOAL_LOAD_GARRISON, pt(2.0, 2.0, 0.0));
         let queues = vec![vec![], vec![attack, garrison], vec![], vec![], vec![goal(5, pt(3.0, 3.0, 0.0))]];

@@ -1,6 +1,6 @@
 //! `terrain_state.rs`'s rules, each pinned (they were `ge/tmobj_tests.rs`'s, over the GE object and a mock host):
 //! the texture sets, the water state and animation, the frame's materials and the colours. The visible plan itself
-//! is `terrain_visible.rs`'s, pinned by `ge/golden_visible.rs`.
+//! is `terrain_visible.rs`'s, pinned by `renderer/terrain_visible_golden.rs`.
 
 use std::sync::Mutex;
 

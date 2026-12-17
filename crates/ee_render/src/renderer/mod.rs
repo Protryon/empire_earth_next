@@ -43,6 +43,8 @@ pub mod terrain;
 pub mod terrain_pass;
 pub mod terrain_state;
 pub mod terrain_visible;
+#[cfg(test)]
+mod terrain_visible_golden;
 pub mod terrain_volume;
 pub mod terrain_water;
 pub mod texture_files;
@@ -214,11 +216,11 @@ impl Renderer {
         self.record_model_for(target, model, &draw, view, detail, state)
     }
 
-    /// Loads a decoded [`crate::ge::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
+    /// Loads a decoded [`ee_sim::geom::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
     /// [`model_store::ModelStore`], returning its generational [`model_store::ModelId`].
     pub fn register_cem_model(
         &mut self,
-        model: &crate::ge::model_store::CemModel,
+        model: &ee_sim::geom::model_store::CemModel,
         shared: &[(u32, i32)],
     ) -> Option<model_store::ModelId> {
         let loaded = self.meshes.load_cem_model(model, shared)?;
@@ -298,7 +300,7 @@ impl Renderer {
     /// Preloads a decoded glTF model straight into [`models::MeshTable`].
     pub fn preload_cem_model(
         &mut self,
-        model: &crate::ge::model_store::CemModel,
+        model: &ee_sim::geom::model_store::CemModel,
         shared: &[(u32, i32)],
     ) -> Option<gltf_mesh::LoadedModel> {
         self.meshes.load_cem_model(model, shared)

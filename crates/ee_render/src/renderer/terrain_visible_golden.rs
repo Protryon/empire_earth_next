@@ -1,5 +1,7 @@
 //! `UpdateVisibleTerrain`'s plan, `GEViewport`'s math and `GEPhysicalModel::Intersects(viewport)` against golden
-//! values from the real C++ (`golden_visible.txt`). A scratch driver (`build/visible_golden`, PORT_LEARNINGS "R4.3,
+//! values from the real C++ (`terrain_visible_golden.txt`). It sits beside `terrain_visible.rs`, whose plan is most of
+//! its cases; its viewport and model sections run ee_sim's `geom::viewport` and `geom::visibility` over the same
+//! stream, which ee_sim cannot replay without the renderer. A scratch driver (`build/visible_golden`, PORT_LEARNINGS "R4.3,
 //! fifth part") compiled the unmodified `GETerrainMesh.cpp` and `GEViewport.cpp` with the engine's math units over
 //! fake textures (a pool of 48 reference-counted stand-ins, addresses in index order) and built 40 meshes from an LCG
 //! seeded 17 (flat, hilly with water, space with shorelines, hilly with random texture sets; diamonds from 1 x 1 to
@@ -11,10 +13,9 @@
 //! fill's and is not replayed here.
 
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
-#![allow(clippy::unnecessary_cast, clippy::needless_range_loop)]
+#![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::approx_constant)]
 
-use crate::ge::physical::model_visible;
-use crate::ge::viewport::GeViewport;
+use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain_visible::{
     update_visible_terrain, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan, TERRAIN_POLYGON_CAPACITY,
     WATER_POLYGON_CAPACITY,
@@ -22,10 +23,11 @@ use crate::renderer::terrain_visible::{
 use crate::renderer::terrain_water::water_texture_indices;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
+use ee_sim::geom::visibility::model_visible;
 use ee_sim::terrain::mesh::{flat_mesh, GeTmTile};
 use ee_sim::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 
-const GOLDEN: &str = include_str!("golden_visible.txt");
+const GOLDEN: &str = include_str!("terrain_visible_golden.txt");
 const POOL: u32 = 48;
 const SIDE: usize = 257;
 const MESHES: u32 = 40;

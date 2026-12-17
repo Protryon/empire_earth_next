@@ -1,39 +1,6 @@
-//! The farm's terrain callbacks (`farm.rs`, `EEE3DFarm.cpp`) and the effect manager's containers
-//! (`effect_store.rs`, `EEEffectManager.cpp`). The terrain callbacks run while Rust holds no
-//! reference to a C++ object: the outputs are the C++'s own arrays, which the callbacks do not touch.
+//! The effect manager's capture (`effect_store.rs`, `EEEffectManager.cpp`).
 
-use std::ffi::c_void;
-
-use ee_base::math::types::GeVector;
-
-use crate::gfx::farm::FarmTerrain;
 use ee_sim::world::effect_store::EffectStore;
-
-/// The terrain under a farm field, as callbacks over `context` (the `GETerrainMesh`).
-#[derive(Clone, Copy)]
-pub struct EeGfxFarmTerrain {
-    pub context: *mut c_void,
-    /// `GetZ(x, y)`
-    pub z: fn(context: *mut c_void, x: u32, y: u32) -> f32,
-    /// `*GetVertexNormal(x, y)`
-    pub normal: fn(context: *mut c_void, x: u32, y: u32) -> GeVector,
-    /// `GetMeshZ(x, y)`
-    pub mesh_z: fn(context: *mut c_void, x: f32, y: f32) -> f32,
-}
-
-pub(crate) struct CppFarmTerrain(pub(crate) EeGfxFarmTerrain);
-
-impl FarmTerrain for CppFarmTerrain {
-    fn z(&mut self, x: u32, y: u32) -> f32 {
-        (self.0.z)(self.0.context, x, y)
-    }
-    fn normal(&mut self, x: u32, y: u32) -> GeVector {
-        (self.0.normal)(self.0.context, x, y)
-    }
-    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.0.mesh_z)(self.0.context, x, y)
-    }
-}
 
 // ---- the effect manager's capture (effect_store.rs, manager_obj.rs)
 

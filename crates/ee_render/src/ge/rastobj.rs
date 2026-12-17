@@ -14,8 +14,6 @@ use std::sync::Mutex;
 
 use crate::ge::cppobj::{ScreenShell, SurfaceShell};
 use crate::ge::viewport::GeViewport;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::world::unit::ModelVolumes;
 
 /// `GEColor`: red, green, blue.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,83 +266,6 @@ pub struct EeGeRasterizer {
 static RASTERIZERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `GERasterizer::sActiveRasterizer`.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-
-/// `GEViewport::NormalizePerspectiveCameraPoint`'s x and w.
-fn perspective_x(v: &GeViewport, p: Ge3DPoint) -> (f32, f32) {
-    (p.x * v.perspective_scale, p.y)
-}
-
-/// `GEViewport::NormalizeOrthographicCameraPoint`'s x.
-fn orthographic_x(v: &GeViewport, p: Ge3DPoint) -> f32 {
-    p.x * v.orthographic_scale
-}
-
-/// A placed model's transformation: its location times its frame's internal transform, scaled about its location.
-fn placed_transformation(location: &GeTransformation, internal: &GeTransformation, scale: f32) -> GeTransformation {
-    let mut t = location.compose(internal);
-    if scale != 1.0 {
-        t.scale(scale, scale, scale);
-        t.m[0][3] = location.m[0][3];
-        t.m[1][3] = location.m[1][3];
-        t.m[2][3] = location.m[2][3];
-    }
-    t
-}
-
-/// `GetPixelSize(placed model, viewport, orthographic)` of a loaded model: its location times its frame's internal
-/// transform, scaled about its location, its record's centre through that and the camera, and its frame's radius.
-pub fn placed_pixel_size(
-    location: &GeTransformation,
-    scale: f32,
-    frame: usize,
-    model: &crate::openformats::model_info::ModelInfo,
-    v: &GeViewport,
-    orthographic: bool,
-) -> f32 {
-    let internal = model.internal(frame).unwrap_or(GeTransformation::IDENTITY);
-    let t = placed_transformation(location, &internal, scale);
-    let camera = v.camera_inverse.apply_point(t.apply_point(model.center));
-    let radius = model.radius(frame).unwrap_or_default() * scale;
-    pixel_width(v, camera, radius, orthographic)
-}
-
-/// `GetPixelSize(placed model, viewport, orthographic)` of a built model a unit's physical model keeps as its
-/// bounding volumes (the farm's ground; its internal transform the identity).
-pub fn volumes_pixel_size(
-    location: &GeTransformation,
-    scale: f32,
-    volumes: &ModelVolumes,
-    v: &GeViewport,
-    orthographic: bool,
-) -> f32 {
-    let t = placed_transformation(location, &GeTransformation::IDENTITY, scale);
-    let camera = v.camera_inverse.apply_point(t.apply_point(volumes.center));
-    pixel_width(v, camera, volumes.radius * scale, orthographic)
-}
-
-/// The width in pixels of a sphere of `radius` around the camera point `camera` (the end of both `GetPixelSize`s).
-fn pixel_width(v: &GeViewport, mut camera: Ge3DPoint, radius: f32, orthographic: bool) -> f32 {
-    let x = camera.x;
-    camera.x = x - radius;
-    let mut width;
-    if !orthographic {
-        let (px, w) = perspective_x(v, camera);
-        let left = if w != 0.0 { px / w } else { 0.0 };
-        camera.x = x + radius;
-        let (px, w) = perspective_x(v, camera);
-        width = if w != 0.0 { px / w - left } else { 0.0 };
-    } else {
-        let left = orthographic_x(v, camera);
-        camera.x = x + radius;
-        width = orthographic_x(v, camera) - left;
-    }
-    if width >= 0.0 {
-        width *= v.half_width;
-    } else {
-        width = v.half_width * 2.0;
-    }
-    width
-}
 
 impl EeGeRasterizer {
     /// `GERasterizer(inName)`: the name and drawing lock, initially inactive, culling counter-clockwise, screen 1;

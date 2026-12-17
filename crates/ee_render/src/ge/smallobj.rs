@@ -2,7 +2,8 @@
 //! made one since the old UI's text moved to the platform's fonts; `GEMaterial` went with the models' materials.)
 //!
 //! The game holds a window as a `GEWindow*`, a box holding the window's pointer (`game_hosts::probe_new_window`), so
-//! the DX7 plug-in and the game's glue read it with `cppobj::plain`. Its platform calls are [`WindowPlatform`]'s.
+//! the DX7 plug-in and the game's glue read it through a `cppobj::WindowShell`. Its platform calls are
+//! [`WindowPlatform`]'s.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;

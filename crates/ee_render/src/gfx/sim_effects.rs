@@ -101,7 +101,7 @@ impl RenderEffects {
         handle: EffectHandle,
         f: impl FnOnce(&mut crate::gfx::effect_state::EeGfxEffectRecord) -> R,
     ) -> Option<R> {
-        crate::gfx::effect_obj::with_record(fm::find(fm::current(), handle.0)?, f)
+        crate::gfx::effect_obj::with_record(fm::current()?.find(handle.0)?, f)
     }
 
     pub fn create(token: EffectScope<'_>, request: &EffectRequest, reserved: Option<EffectHandle>) {
@@ -109,11 +109,15 @@ impl RenderEffects {
             place_decal(token, request);
             return;
         };
-        fm::create(token, fm::current(), &args, std::ptr::null_mut(), reserved.map(|id| id.0));
+        if let Some(m) = fm::current() {
+            m.create_in(token, &args, reserved.map(|id| id.0));
+        }
     }
 
     pub fn destroy(handle: EffectHandle) {
-        fm::destroy(fm::current(), handle.0)
+        if let Some(m) = fm::current() {
+            m.destroy(handle.0)
+        }
     }
 
     pub fn kind(handle: EffectHandle) -> Option<i32> {

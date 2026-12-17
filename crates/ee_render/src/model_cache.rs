@@ -19,11 +19,11 @@ use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::Mutex;
 
 use crate::ge::managers;
-use crate::ge::model_store::{CemModel, Counts};
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
 use crate::renderer::model_store::{ModelDrawState, ModelId, VertexEdit};
 use crate::renderer::models::{MeshData, MeshHasher, MeshKey, MeshTable, ModelVertex};
+use ee_sim::geom::model_store::{CemModel, Counts};
 
 /// One loaded vertex (a standard vertex array's: no colour of its own).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -700,12 +700,19 @@ pub struct PlacedModel {
 
 impl PlacedModel {
     /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
-    /// (`physical::model_visible`: its bounding sphere against the planes, or its box against the orthographic
+    /// (`ee_sim::geom::visibility::model_visible`: its bounding sphere against the planes, or its box against the orthographic
     /// rectangle), at its frame's internal transform, bounding radius and box (the model's record). None without a
     /// live model.
     pub fn visible(&self, viewport: &crate::geval::viewport::GeViewport, orthographic: bool) -> Option<bool> {
         let info = cache().info(self.model?)?;
-        Some(crate::ge::physical::frame_visible(&self.location, self.scale, &info, self.frame, viewport, orthographic))
+        Some(ee_sim::geom::visibility::frame_visible(
+            &self.location,
+            self.scale,
+            &info,
+            self.frame,
+            viewport,
+            orthographic,
+        ))
     }
 }
 
