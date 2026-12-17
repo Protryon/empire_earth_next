@@ -35,7 +35,7 @@ mod native_placement;
 mod native_scenario;
 #[path = "native_session.rs"]
 mod native_session;
-pub use native_session::NativeSession;
+pub use native_session::{NativeSample, NativeSession};
 #[path = "native_technologies.rs"]
 mod native_technologies;
 #[path = "native_terrain.rs"]

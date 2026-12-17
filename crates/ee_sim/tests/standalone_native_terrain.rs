@@ -5,6 +5,10 @@
 //! tile and combat-region lists against newly allocated units.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
+#[path = "support/native_ai.rs"]
+mod native_ai;
+#[path = "support/native_reference.rs"]
+mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
 use ee_data::tables::SimulationData;
 use ee_sim::{
@@ -58,6 +62,7 @@ struct Native {
 }
 
 struct Catalog {
+    ai: native_ai::ScriptsData,
     objects: world_save::NativeCatalog,
     tech: world_save::NativeTechnologies,
     events: Vec<u8>,
@@ -136,7 +141,7 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     }
 }
 
-fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
+fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
     let chunks = world_save::NativeChunks::read(save).unwrap();
     assert!(world_save::NativeChunks::read(&save[..save.len() - 1]).is_err());
     let directory = &chunks.header;
@@ -553,7 +558,9 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
 
         // Exercise the same archive independently of the per-phase
         // diagnostics above. The candidate must already be fully repaired.
-        let prepared = chunks.prepare(database.world(), catalog, &database.tech, &database.engines, true).unwrap();
+        let mut candidate = database.world();
+        database.ai.install(&mut candidate, chunks.seed);
+        let prepared = chunks.prepare(candidate, catalog, &database.tech, &database.engines, true).unwrap();
         assert_eq!(prepared.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap(), actual);
         assert_eq!(prepared.physics_tick(), clock.saved_physics().mCurrentTick);
         assert_eq!(prepared.gameplay_seed(), clock.shared.random.seed());
@@ -564,6 +571,43 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         };
         assert_eq!(&ready, chain);
         assert_eq!(&lists, steps);
+        let mut session = prepared.into_session(Default::default()).unwrap();
+        if let Some(expected) = native_reference::first_ct(path, &clock.saved_physics(), header.speed).unwrap() {
+            let mut replies = ee_sim::ai::llm::ReplyReplay::default();
+            for index in 0..expected.header.ticks {
+                let mut messages = [];
+                let batch = (index == 0).then_some(ee_sim::units::tick_driver::offline::Batch {
+                    header: expected.header,
+                    messages: &mut messages,
+                    ticks_per_second: expected.ticks_per_second,
+                    cheats_enabled: false,
+                });
+                let result = session.step(
+                    batch,
+                    database.ai.scripts(&database.engines, &mut replies),
+                    Default::default(),
+                    &[],
+                    None,
+                );
+                assert!(result.skipped_dumps.is_empty());
+                assert!(result.tick.unwrap().is_some());
+            }
+            let actual = session.sample();
+            assert_eq!(
+                actual,
+                world_save::NativeSample {
+                    tick: expected.tick,
+                    completed: expected.tick,
+                    ms: expected.ms,
+                    rng: expected.rng,
+                    oos: expected.oos,
+                    units: expected.units,
+                    ai: expected.ai,
+                },
+                "first continued communications tick {}",
+                expected.ct
+            );
+        }
     }
     let types = terrain_types(&chunks.world, side);
     Native {
@@ -732,6 +776,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             Some("cyclic native unit set")
         );
         Catalog {
+            ai: native_ai::ScriptsData::read(&root, &manifest.entries).unwrap(),
             objects,
             tech,
             events,
@@ -750,8 +795,8 @@ fn native_diamond_path_resumes_from_a_saved_match() {
     });
     for (index, path) in std::env::split_paths(&paths).enumerate() {
         eprintln!("Checking native mesh and route from {}", path.display());
-        let bytes = std::fs::read(path).unwrap();
-        replay(&bytes, catalog.as_ref());
+        let bytes = std::fs::read(&path).unwrap();
+        replay(&path, &bytes, catalog.as_ref());
         if let Some(db) = catalog.as_ref().filter(|_| index == 0) {
             // The same repaired state cannot be handed off against an
             // inconsistent checksum, even when every section decodes.
@@ -765,9 +810,9 @@ fn native_diamond_path_resumes_from_a_saved_match() {
     }
 }
 
-fn replay(bytes: &[u8], catalog: Option<&Catalog>) {
+fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let mut source = catalog.map_or_else(World::new, Catalog::world);
-    let Native { mut map, regions, types, header, physics, weather } = chunks(bytes, catalog, &source);
+    let Native { mut map, regions, types, header, physics, weather } = chunks(path, bytes, catalog, &source);
     let speed = header.speed;
     let handle = source.install_map(terrain(&mut map));
     world_save::restore_terrain(&mut source, handle, &types);

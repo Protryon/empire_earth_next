@@ -16,7 +16,36 @@ pub struct NativeSession {
     counters: [u32; 8],
 }
 
+/// State observed at a batch boundary, with the same fields as EE-SIM.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NativeSample {
+    pub tick: u32,
+    pub completed: u32,
+    pub ms: i32,
+    pub rng: u32,
+    pub oos: u32,
+    pub units: (u32, u32),
+    pub ai: u32,
+}
+
 impl NativeSession {
+    pub fn sample(&self) -> NativeSample {
+        use crate::units::sync_checksum::{placed_units, ChecksumParts, TRACE_FLAGS};
+        self.store.inspect(|world| {
+            let clock = world.saved_physics();
+            let parts = ChecksumParts::read(world, TRACE_FLAGS, self.server.cursor.processed as u32);
+            NativeSample {
+                tick: clock.mCurrentTick,
+                completed: clock.mNumTicksDone,
+                ms: clock.mGameTime,
+                rng: world.shared.random.seed(),
+                oos: parts.finish_in(world, 0),
+                units: placed_units(world),
+                ai: crate::ai::checksum(world),
+            }
+        })
+    }
+
     /// Admit one ordered batch or drain one outstanding tick. The session
     /// owns its local seat, scenario state, clock, weather and AI roster.
     pub fn step<'a>(
