@@ -12,6 +12,7 @@ use ee_sim::World;
 
 const MORALE: i32 = 13;
 const CONSCRIPTION: i32 = 20;
+const LOGIC_BOMB: i32 = 21;
 const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
 const TARGET: u32 = 0x0100_0002;
@@ -100,6 +101,11 @@ impl Session {
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == LOGIC_BOMB {
+            spell.mEffectTime2 = 2;
+            spell.mEffectTime3 = 5;
+            spell.mLifeTime = 9.;
         }
         if kind == MORALE {
             header.spells = vec![
@@ -460,5 +466,93 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
         session.check_morale([3, 1], 1);
         session.advance_casts(9. - age);
         session.check_morale([2, 1], 0);
+    }
+}
+
+impl Session {
+    fn with_logic_bomb() -> Self {
+        use ee_sim::units::goals::EeUnitsGoalQueue;
+        let session = Self::with_class(0, true, LOGIC_BOMB);
+        session.store.update(|world| {
+            let target = world.units_mut().get_mut(session.ids[1]).unwrap();
+            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.as_handle(), ..Default::default() }));
+        });
+        session
+    }
+
+    fn check_bomb(&self, held: Option<u32>, reason: Option<u32>) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.active_count(), usize::from(held.is_some()));
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(
+                holders,
+                match held {
+                    Some(TARGET) => [2, 2, 1],
+                    Some(PART) => [2, 1, 2],
+                    None => [1; 3],
+                    _ => unreachable!(),
+                }
+            );
+            let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
+            assert!(!caster.mIsDisabled && !part.mIsDisabled);
+            assert_eq!(target.mIsDisabled, reason.is_some());
+            assert_eq!(target.mDisabledReason, reason.unwrap_or_default());
+            assert_eq!(target.mIsTinted, reason.is_some());
+        });
+    }
+}
+
+#[test]
+fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at_expiry() {
+    for target in [TARGET, PART] {
+        let session = Session::with_logic_bomb();
+        session.issue(target, true);
+        session.check_bomb(Some(target), None);
+        session.advance_casts(2.);
+        session.check_bomb(Some(target), None);
+        session.advance_casts(2.);
+        session.check_bomb(Some(target), None);
+        session.advance_casts(1.);
+        session.check_bomb(Some(target), Some(0x1c));
+        session.advance_casts(3.);
+        session.check_bomb(Some(target), Some(0x1c));
+        session.advance_casts(1.);
+        session.check_bomb(None, None);
+    }
+}
+
+#[test]
+fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
+    for reason in [0x1a, 0x1c] {
+        let session = Session::with_logic_bomb();
+        session.store.update(|world| {
+            let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+            target.mIsDisabled = true;
+            target.mDisabledReason = reason;
+            target.mIsTinted = true;
+        });
+        // Creation resolves the part, then Start checks its parent's protection.
+        session.issue(PART, true);
+        session.check_bomb(None, Some(reason));
+        session.advance_casts(9.);
+        session.check_bomb(None, Some(reason));
+    }
+}
+
+#[test]
+fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
+    for elapsed in [1., 5.] {
+        let session = Session::with_logic_bomb();
+        session.issue(PART, true);
+        session.advance_casts(elapsed);
+        session.check_bomb(Some(PART), (elapsed >= 5.).then_some(0x1c));
+        session.store.update(|world| {
+            let [_, parent, part] = session.ids;
+            world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 0;
+            world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 10;
+        });
+        session.advance_casts(1.);
+        session.check_bomb(None, None);
     }
 }
