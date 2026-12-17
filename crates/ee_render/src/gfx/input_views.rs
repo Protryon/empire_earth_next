@@ -56,8 +56,7 @@ impl MouseSignals {
         &self,
         desktop: [u32; 2],
         axes: [i32; 2],
-        min_x: &mut i32,
-        min_y: &mut i32,
+        smallest: mouse::SmallestMove,
     ) -> mouse::EeGfxMouseMove {
         let mut motion = self.motion.lock().unwrap();
         let input = mouse::EeGfxMouseInput {
@@ -69,7 +68,7 @@ impl MouseSignals {
             move_x: axes[0],
             move_y: axes[1],
         };
-        let movement = mouse::update_move(&input, min_x, min_y);
+        let movement = mouse::update_move(&input, smallest);
         if movement.moved {
             motion.position = movement.position;
         }
