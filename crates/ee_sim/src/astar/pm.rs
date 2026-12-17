@@ -22,7 +22,6 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use crate::astar::request;
-use crate::world::game_hooks::GameWorld;
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Weak};
@@ -2178,64 +2177,61 @@ pub enum PathPhase<'a, 'owner> {
 #[must_use]
 pub struct SectorRepair<'a> {
     running: &'a Running,
-    owner: &'a dyn GameWorld,
     time: u32,
-    repair: super::cm_passes::Repair,
+    phase: std::ops::ControlFlow<bool, super::cm_passes::Repair>,
 }
 
 #[must_use]
 pub struct SectorOutput<'a> {
     running: &'a Running,
-    owner: &'a dyn GameWorld,
     time: u32,
     output: super::cm_passes::RepairOutput,
 }
 
 impl<'a> SectorRepair<'a> {
+    fn start(running: &'a Running, time: u32) -> Self {
+        Self { running, time, phase: std::ops::ControlFlow::Continue(Default::default()) }
+    }
+
     fn advance(self, world: &mut crate::World) -> Option<SectorOutput<'a>> {
+        use std::ops::ControlFlow::{Break, Continue};
         let installed = world.path_manager.as_mut()?;
         if !self.running.same_installation(installed) {
             return None;
         }
         if self.running.owns(installed) {
             installed.reserved = Weak::new();
-        } else {
-            installed.queues()?;
         }
-        Some(SectorOutput {
-            running: self.running,
-            owner: self.owner,
-            time: self.time,
-            output: self.repair.advance(world),
-        })
-    }
-}
-
-impl<'a> SectorOutput<'a> {
-    pub fn commit(self) -> Option<SectorRepair<'a>> {
-        let Self { running, owner, time, output } = self;
-        match output.commit() {
-            std::ops::ControlFlow::Continue(repair) => Some(SectorRepair { running, owner, time, repair }),
-            std::ops::ControlFlow::Break(done) => {
-                owner.update(|world| {
-                    let Some(installed) = world.path_manager.as_mut().filter(|i| running.same_installation(i)) else {
-                        return;
-                    };
-                    if let Some(m) = installed.queues_mut() {
-                        m.finish_repair(time, done);
-                        installed.reserved = Arc::downgrade(&running.token);
-                    }
-                });
+        match self.phase {
+            Continue(repair) => {
+                installed.queues()?;
+                Some(SectorOutput { running: self.running, time: self.time, output: repair.advance(world) })
+            }
+            Break(done) => {
+                installed.queues_mut()?.finish_repair(self.time, done);
+                installed.reserved = Arc::downgrade(&self.running.token);
                 None
             }
         }
     }
 }
 
+impl<'a> SectorOutput<'a> {
+    /// Only the writer runs here. The driver's next edit either resumes the
+    /// flood or commits the result against the live, possibly changed queues.
+    pub fn commit(self) -> Option<SectorRepair<'a>> {
+        let phase = self.output.commit();
+        (self.running.generation.strong_count() != 0).then_some(SectorRepair {
+            running: self.running,
+            time: self.time,
+            phase,
+        })
+    }
+}
+
 #[must_use]
 pub struct PathSchedule<'a, 'owner> {
     running: &'a Running,
-    owner: &'a dyn GameWorld,
     work: &'a mut Option<Work>,
     scope: Option<&'a mut super::pm_capture::Scope<'owner>>,
     resume: Option<Resume>,
@@ -2284,7 +2280,6 @@ impl<'a> PathMutation<'a, '_> {
             Self::Repair(repair) => return repair.advance(world),
             Self::Schedule(batch) => batch,
         };
-        let owner = schedule.owner;
         let running = schedule.running;
         let time = running.edit(world, |world, m| loop {
             if let Some(unit) = report.take() {
@@ -2303,7 +2298,7 @@ impl<'a> PathMutation<'a, '_> {
                 }
             }
         })??;
-        SectorRepair { running, owner, time, repair: Default::default() }.advance(world)
+        SectorRepair::start(running, time).advance(world)
     }
 }
 
@@ -2363,12 +2358,7 @@ impl<'a> PathUpdate<'a> {
                     (Some(unit), Some(Resume::AfterStranded(remaining)), true)
                 }
                 Some((Break(PathEdit::Rebuild(time)), _)) => {
-                    return Some(PathPhase::Edit(PathMutation::Repair(SectorRepair {
-                        owner: self.host.owner,
-                        running: &self.running,
-                        time,
-                        repair: Default::default(),
-                    })));
+                    return Some(PathPhase::Edit(PathMutation::Repair(SectorRepair::start(&self.running, time))));
                 }
                 None => {
                     self.scope = None;
@@ -2379,13 +2369,8 @@ impl<'a> PathUpdate<'a> {
             (None, None, false)
         };
         if resume.is_some() || self.scope.as_ref().is_some_and(|s| s.active()) {
-            let schedule = PathSchedule {
-                running: &self.running,
-                owner: self.host.owner,
-                work: &mut self.work,
-                scope: self.scope.as_mut(),
-                resume,
-            };
+            let schedule =
+                PathSchedule { running: &self.running, work: &mut self.work, scope: self.scope.as_mut(), resume };
             return Some(if edit {
                 PathPhase::Edit(PathMutation::Schedule(PathBatch { schedule, report }))
             } else {
