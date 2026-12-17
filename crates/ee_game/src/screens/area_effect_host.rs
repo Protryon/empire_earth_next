@@ -1,4 +1,4 @@
-//! Queries for area-effect coverage, ticks and capture. The simulation
+//! Queries for area-effect coverage and capture. The simulation
 //! resolves player and building searches through its area records.
 
 use ee_sim::tech::area_effect::{EeAreaEffectCall, EeAreaEffectOp, EeAreaEffectReply};
@@ -52,10 +52,6 @@ pub(crate) fn host<C: AreaCpp + ?Sized>(
             r.ok = carrier != 0 && (kind == SPACE_DOCK || kind == SPACE_TURRET);
             r.value = if r.ok { c.aeh_planet(carrier) } else { 0 };
         }
-        EeAreaEffectOp::TargetHitPoints => r.value = c.aeh_hit_points(t),
-        EeAreaEffectOp::TargetMaxHitPoints => r.value = c.aeh_max_hit_points(t),
-        EeAreaEffectOp::InCinematic => r.ok = c.aeh_in_cinematic(),
-        EeAreaEffectOp::TargetSetHitPoints => c.aeh_set_hit_points(t, call.a),
         EeAreaEffectOp::OwnerScale => {
             let owner = owner(c, effect);
             r.ok = owner != 0;

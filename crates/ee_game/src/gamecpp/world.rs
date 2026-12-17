@@ -722,12 +722,11 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
 /// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
-pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P) {
+pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P, seed: u32) {
     let load_type = options(w).mLoadType;
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
     }
-    let seed = super::records::user_interface().seed() as u64;
     let opt = crate::gamecpp::records::world_options_ptr(w);
     for i in 1..num_players(w) {
         let pl = player(w, i);
@@ -746,7 +745,7 @@ pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P) {
         let slot = super::global_objects::opt_slot(opt, (id - 1) as u32);
         // SAFETY: a live game options slot
         let choice = super::records::opt_player_mut(slot).mEngine;
-        let picked = crate::cp_engine::ee_cp_engine_resolve(choice as u64, seed, id - 1, id);
+        let picked = crate::cp_engine::ee_cp_engine_resolve(choice as u64, u64::from(seed), id - 1, id);
         crate::ai_host::engine_set_fresh(owner, cp as *mut c_void, picked);
     }
 }
@@ -789,7 +788,8 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P) as *const c_void,
     );
     ee_sim::units::uu_cases::set_sight_updates_in(owner, false);
-    set_ui_seed(sf(st).mRandomSeed);
+    let map_seed = sf(st).mRandomSeed;
+    set_ui_seed(map_seed);
     super::world_set_map(owner, w, sf(st).mMap as P);
     super::graphics_release_scene();
     super::app_direct_ops::w_set_effect_manager(w, sf(st).mEffectManager as P);
@@ -807,6 +807,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
     // Keep the pending continent block through map initialization.
     let (saved_regions, session) = owner.update(std::panic::Location::caller(), |world| {
+        world.set_ai_seed(map_seed as u32);
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
         (regions, world.shared.clone())
@@ -852,7 +853,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(w, i) as u64);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
-    apply_engines(owner, w);
+    apply_engines(owner, w, map_seed as u32);
     owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
     progress(22);
     start_teams(owner, w);

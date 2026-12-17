@@ -1161,15 +1161,55 @@ fn load_unit_set(cell: &crate::sim_world::WorldCell, f: FileHandle) -> i32 {
     drop(cell.update(std::panic::Location::caller(), |world| unit_sets::ReplaceSets(&records).apply_in(world)));
     res as i32
 }
-fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, f: FileHandle) -> i32 {
-    #[cfg(not(test))]
-    return crate::screens::civ_whole_ffi::ee_screens_aes_load_templates(areas, f);
-    #[cfg(test)]
-    {
-        let _ = (areas, f);
-        0
+/// Decode one row at a time. Even a short read contributes its zero-filled
+/// remainder and the last read determines the result, as in EEAEManager::Load.
+fn load_area_effect(areas: &ee_sim::tech::area_records::AreaRecords, file: FileHandle) -> i32 {
+    use super::persistent::Pf;
+    use ee_sim::ids::AreaMediaHandle;
+    use ee_sim::tech::area_effect::EeAreaEffectData;
+
+    let _ = super::db_text::file_open_read(file);
+    let mut count = 0;
+    let mut result = Pf(file).read_ulong(&mut count);
+    if result == KESE_OK {
+        for _ in 0..count {
+            let mut bytes = [0; std::mem::size_of::<EeAreaEffectData>()];
+            result = Pf(file).read_chars(&mut bytes).0;
+            let data = EeAreaEffectData::from_db_bytes(&bytes);
+            let media = data
+                .media_index()
+                .and_then(|index| AreaMediaHandle::from_raw(crate::preload_media::media_get(u64::from(index))));
+            areas.append_template(&data, media);
+        }
     }
+    let _ = super::db_text::file_close(file);
+    result as i32
 }
+
+#[test]
+fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record() {
+    use ee_base::fs::{path_obj::new_memory_file, MemoryBuffer};
+    use ee_sim::tech::area_effect::EeAreaEffectData;
+    use std::mem::{offset_of, size_of};
+
+    let areas = ee_sim::tech::area_records::AreaRecords::default();
+    let mut row = [0; size_of::<EeAreaEffectData>()];
+    let id = offset_of!(EeAreaEffectData, mID);
+    row[id..id + 4].copy_from_slice(&5_i32.to_le_bytes());
+    let mut bytes = 2_u32.to_le_bytes().to_vec();
+    bytes.extend_from_slice(&row);
+    let file = new_memory_file(MemoryBuffer::over(bytes.into_boxed_slice(), 1000, true));
+    let result = load_area_effect(&areas, file);
+    file.free();
+    assert_eq!(result, ee_base::fs::Error::EndOfFile.code());
+    let slots = std::mem::take(&mut areas.manager.lock().unwrap().mTemplates);
+    assert_eq!(slots.len(), 2);
+    let template = slots[0].unwrap();
+    assert_eq!(areas.capture_template(template).0.mID, 5);
+    assert_eq!(slots[1], None);
+    areas.release_template(template);
+}
+
 fn load_cp_behavior(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,

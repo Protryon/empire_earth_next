@@ -36,7 +36,6 @@ use ee_base::math::um;
 #[derive(Clone, Copy)]
 pub struct ScriptInputs<'a> {
     pub(crate) owner: &'static dyn crate::world::game_hooks::GameWorld,
-    pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     world: &'a WorldRead<'a>,
 }
@@ -47,10 +46,9 @@ impl<'a> ScriptInputs<'a> {
     pub fn new(
         owner: &'static dyn crate::world::game_hooks::GameWorld,
         token: &'a WorldRead<'a>,
-        game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner, game_seed, catalog, world: token }
+        Self { owner, catalog, world: token }
     }
 }
 
@@ -221,7 +219,7 @@ impl PlayerMutation for StartScript<'_> {
         // The strategy view already sampled its player ID before capturing
         // site and price records. Preparation uses the current roster.
         let id = self.strategy_id.unwrap_or(current);
-        let plan = state.record().plan_script(self.session, id, self.catalog);
+        let plan = state.record().plan_script(self.session, id, world.ai_game_seed, self.catalog);
         (id, state, plan)
     }
 }
@@ -2098,10 +2096,9 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 ///
 /// No `&mut NextState` reference lives across a Lua call: the script's top level and its steps call the bindings,
 /// which reach the state again (the gather safety's tests).
-fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
+fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
     let seat = Cp { owner: scripts.owner, ctx: me };
-    let seed = scripts.game_seed.expect("game seed when opening a computer player script");
-    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts));
+    let mut lua = new_host(session, seed, me, Some(scripts));
     let module = cstr(script);
     let name = String::from_utf8_lossy(script);
     if !lua.load(Some(&module), false) {
@@ -2152,7 +2149,7 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
     let seat = Cp { owner: scripts.owner, ctx: me };
     let (id, state, plan) =
         seat.notify(StartScript { player: me, session, catalog: scripts.catalog, strategy_id: None });
-    let script = match plan {
+    let (script, seed) = match plan {
         ScriptPlan::Missing => {
             state.apply(|s| {
                 engine_log(
@@ -2167,9 +2164,9 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
             return false;
         }
         ScriptPlan::Ready | ScriptPlan::Failed => return true,
-        ScriptPlan::Open(script) => script,
+        ScriptPlan::Open { script, seed } => (script, seed),
     };
-    if !open(session, me, id, scripts, &script) {
+    if !open(session, me, seed, scripts, &script) {
         seat.resume_vm().apply(|s| {
             engine_log(
                 session,
@@ -2239,8 +2236,10 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
         }
         ScriptPlan::Failed => return,
         ScriptPlan::Ready => state.apply(take_step),
-        ScriptPlan::Open(script) if open(session, me, id, scripts, &script) => seat.resume_vm().apply(take_step),
-        ScriptPlan::Open(_) => {
+        ScriptPlan::Open { script, seed } if open(session, me, seed, scripts, &script) => {
+            seat.resume_vm().apply(take_step)
+        }
+        ScriptPlan::Open { .. } => {
             seat.resume_vm().apply(|s| s.failed = true);
             return;
         }

@@ -1605,6 +1605,45 @@ mod tests {
     }
 
     #[test]
+    fn map_seed_selects_the_player_stream_and_saved_memory_resumes_it() {
+        use crate::ai::next_state::{NextState, ScriptPlan};
+        fn script(world: &crate::World, player: u32) -> LuaHost {
+            let mut state = NextState { script: b"seeded".to_vec(), ..Default::default() };
+            let ScriptPlan::Open { seed, .. } = state.plan_script(world.ai_session(), player, world.ai_game_seed, &[])
+            else {
+                panic!("fresh script")
+            };
+            let mut settings = config(seed);
+            settings.session = world.ai_session().clone();
+            LuaHost::new(settings)
+        }
+
+        let mut first = crate::World::new();
+        let mut other = crate::World::new();
+        first.set_ai_seed(0xf123_4567);
+        other.set_ai_seed(42);
+        first.shared.random.set_seed(99);
+        let mut lua = script(&first, 2);
+        assert_eq!(lua.rng_state(), 0xf123_4567_0000_0002);
+        assert_eq!(script(&first, 3).rng_state(), 0xf123_4567_0000_0003);
+        assert_eq!(script(&other, 2).rng_state(), 0x0000_002a_0000_0002);
+        let initial = lua.random();
+        let mut memory = Vec::new();
+        assert!(lua.save_memory(&mut memory));
+        let expected = lua.random();
+        assert_eq!(first.shared.random.seed(), 99);
+
+        first.clear();
+        assert_eq!(script(&first, 2).rng_state(), 2);
+        first.set_ai_seed(0xf123_4567);
+        let mut restored = script(&first, 2);
+        assert_eq!(restored.random(), initial);
+        restored.random();
+        assert!(restored.restore_memory(&memory));
+        assert_eq!(restored.random(), expected);
+    }
+
+    #[test]
     fn state_and_callbacks_share_only_the_configured_session() {
         let first = config(10);
         first.session.configure(crate::ai::Inputs { test_spawn: true, ..Default::default() });
