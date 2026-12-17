@@ -482,7 +482,8 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
 
 #[cfg(not(test))]
 pub(crate) fn gate_plan(world: &crate::World, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
-    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, Roster::Slot(index as usize));
+    let owner = super::rec::order_player(world, index as usize).map_or(0, |p| p.handle());
+    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, owner);
     // The old fallback reread the same negative class index as usize.
     // It cannot name a slot in the class table.
     let class = class.unwrap_or(0);

@@ -57,12 +57,11 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         target.dispatch().map_or(0, |d| crate::units::cls_answers::passable_flags(&d.class.fields, target.stats()))
     }
     fn build_continent(&mut self, [x, y]: Tile) -> u16 {
-        RegisteredManager::in_world(self.0)
-            .record()
+        crate::astar::world_view::search_terrain(self.0)
             .map_or(0, |r| r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }))
     }
     fn build_region(&mut self, id: u16) -> u64 {
-        continent_by_id(RegisteredManager::in_world(self.0).record(), id)
+        continent_by_id(crate::astar::world_view::search_terrain(self.0), id)
     }
     fn selected_region(&mut self, player: u64) -> Option<(u64, u8)> {
         let group = self.0.player_by_handle(player)?.objects.mActiveGroup;
