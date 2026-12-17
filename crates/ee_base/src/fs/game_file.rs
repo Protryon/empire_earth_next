@@ -8,7 +8,7 @@ use std::ffi::CStr;
 
 use bytemuck::TransparentWrapper;
 
-use crate::fs::error::{status_code, Error, Result};
+use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec};
 
@@ -54,18 +54,6 @@ impl FsFileMut<'_> {
         }
     }
 
-    /// [`FsFileMut::read`] as a status and a count (`None`: the count the C++ left untouched), the form
-    /// `ee_render`'s surface file still calls.
-    pub fn read_bytes(&mut self, out: &mut [u8]) -> (i32, Option<u32>) {
-        let read = self.read(out);
-        let count = match (&read, &*self) {
-            (Ok(n), _) => Some(*n as u32),
-            (Err(Error::NotOpen), FsFileMut::Mem(_)) => None,
-            (Err(_), _) => Some(0),
-        };
-        (status_code(&read), count)
-    }
-
     /// Scalar `FSFile::ReadBytes` by kind (a short read is a failure).
     pub fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
         match self {
@@ -80,12 +68,6 @@ impl FsFileMut<'_> {
             FsFileMut::Mem(o) => o.state_mut().write(data),
             FsFileMut::Spec(s) => s.write_bytes(data),
         }
-    }
-
-    /// [`FsFileMut::write`] as a status and a count, the form `ee_render`'s surface file still calls.
-    pub fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
-        let written = self.write(data);
-        (status_code(&written), written.map_or(0, |n| n as u32))
     }
 
     /// Scalar `FSFile::WriteBytes` by kind.
@@ -263,18 +245,6 @@ impl GameFile {
         self.as_file().is_open()
     }
 
-    /// `Open(access)` as a status, the form `ee_render`'s surface file still calls; the rest of the game calls
-    /// `as_file_mut().open(access)`.
-    pub fn open(&mut self, access: u32) -> i32 {
-        status_code(&self.as_file_mut().open(access))
-    }
-
-    /// `Close()` as a status, the form `ee_render`'s surface file still calls; the rest of the game calls
-    /// `as_file_mut().close()`.
-    pub fn close(&mut self) -> i32 {
-        status_code(&self.as_file_mut().close())
-    }
-
     /// `Create()`.
     pub fn create(&mut self) -> Result<()> {
         self.as_file_mut().create()
@@ -285,25 +255,9 @@ impl GameFile {
         self.as_file_mut().delete()
     }
 
-    /// `GetLength(out)` as a status, the form `ee_render`'s surface file still calls; the rest of the game calls
-    /// `as_file().length()`.
-    pub fn length(&self, out: &mut u32) -> i32 {
-        let length = self.as_file().length();
-        if let Ok(n) = length {
-            *out = n;
-        }
-        status_code(&length)
-    }
-
     /// `GetPosition()`.
     pub fn position(&self) -> Result<i32> {
         self.as_file().position()
-    }
-
-    /// `SetPosition(offset, origin, extend)` as a status, the form `ee_render`'s surface file still calls; the rest
-    /// of the game calls `as_file_mut().set_position(...)`.
-    pub fn set_position(&mut self, offset: i32, origin: u32, extend: bool) -> i32 {
-        status_code(&self.as_file_mut().set_position(offset, origin, extend))
     }
 
     /// `GetFile()`'s bytes.

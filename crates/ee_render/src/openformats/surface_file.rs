@@ -102,25 +102,23 @@ impl SurfFile for ee_base::fs::GameFile {
         self.as_file().as_spec().file_access
     }
     fn open(&mut self, access: u32) -> FileResult {
-        status(ee_base::fs::GameFile::open(self, access))
+        self.as_file_mut().open(access).map_err(ee_base::fs::Error::code)
     }
     fn close(&mut self) -> FileResult {
-        status(ee_base::fs::GameFile::close(self))
+        self.as_file_mut().close().map_err(ee_base::fs::Error::code)
     }
     fn set_position(&mut self, offset: i32, extend: bool) -> FileResult {
         const K_FILE_ORIGIN_BEGIN: u32 = 0;
-        status(ee_base::fs::GameFile::set_position(self, offset, K_FILE_ORIGIN_BEGIN, extend))
+        self.as_file_mut().set_position(offset, K_FILE_ORIGIN_BEGIN, extend).map_err(ee_base::fs::Error::code)
     }
     fn write(&mut self, data: &[u8]) -> FileResult {
-        status(self.as_file_mut().write_bytes(data).0)
+        self.as_file_mut().write(data).map(drop).map_err(ee_base::fs::Error::code)
     }
     fn read(&mut self, out: &mut [u8]) -> FileResult<u32> {
-        let (code, got) = self.as_file_mut().read_bytes(out);
-        status(code).map(|()| got.unwrap_or(0))
+        self.as_file_mut().read(out).map(|n| n as u32).map_err(ee_base::fs::Error::code)
     }
     fn length(&self) -> FileResult<u32> {
-        let mut length = 0;
-        status(ee_base::fs::GameFile::length(self, &mut length)).map(|()| length)
+        self.as_file().length().map_err(ee_base::fs::Error::code)
     }
 }
 

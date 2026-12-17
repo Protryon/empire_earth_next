@@ -35,7 +35,8 @@ pub(crate) fn civm_file_open(file: usize) -> i32 {
 /// `file->Read(chunk, 0x1000, read)`.
 pub(crate) fn civm_read_chunk(file: usize) -> i32 {
     chunk(|c| {
-        let (status, read) = FileHandle::from_raw(file).with(|f| f.as_file_mut().read_bytes(&mut c.bytes));
+        let (status, read) = FileHandle::from_raw(file)
+            .with(|f| crate::gamecpp::db_text::read_status(&mut f.as_file_mut(), &mut c.bytes));
         if let Some(count) = read {
             c.read = count;
         }

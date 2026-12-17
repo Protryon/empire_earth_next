@@ -175,7 +175,7 @@ mod tests {
         civ.mName.assign_bytes(b"Rome");
         let file = GameFile::of_memory(&mut data);
         assert_eq!(civ.save(file), Ok(()));
-        assert_eq!(file.set_position(0, 0, false), 0);
+        assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
         let mut loaded = EeGameCivFields { mName: WideText::new(), ..Default::default() };
         assert_eq!(loaded.load(0, 268, file), Ok(()));
         assert_eq!(loaded.mPurchasedUpgrades.as_slice(), &[0x10017, 0x30001]);

@@ -161,7 +161,7 @@ fn a_memory_file_is_read_and_written_by_its_kind() {
     assert_eq!(f.write_bool(true), Ok(()));
     assert_eq!(f.write_u16(0x0605), Ok(()));
     assert_eq!(GameFile::write_text(f, b"ab"), Ok(2));
-    assert_eq!(f.set_position(0, 0, false), 0, "the status form");
+    assert_eq!(f.as_file_mut().set_position(0, 0, false), Ok(()));
     let mut t = [0u8; 2];
     assert_eq!(f.read_u32(), Ok(0x0403_0201));
     assert_eq!(f.read_bool(), Ok(true));
