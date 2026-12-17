@@ -126,8 +126,7 @@ pub(super) fn open_choke_tiles_in(
     let range =
         player.objects.upgrades.get(class as usize).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.mRange);
     area.grow(ee_base::random::float_to_long(range * 2.0), true);
-    if let Some(regions) = crate::units::rec::MapSource::Published.select(world).and_then(|map| map.unit_regions_ref())
-    {
+    if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
         let bounds = (area.left, area.top, area.right, area.bottom);
         crate::units::uu_reads::units_in_rectangle(regions, bounds, |handle| footprint(world, handle), |_| true, units);
     }
@@ -525,6 +524,50 @@ mod tests {
         units.push(w.units_mut().insert(building, false).1);
         assert!(open_choke_tiles_in(&w, &player, 33, 4, &mut units).is_empty());
     }
+    #[test]
+    fn installed_tower_blocks_a_choke_only_while_alive_and_in_range() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, Unit, UnitClass, WorldView};
+        let mut w = crate::World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.init_unit_regions(2, 4);
+        let player = Player::new_computer();
+        let class = crate::ids::ClassId::new(4);
+        let mut tower = UnitClass::new();
+        tower.fields.mUnitType = 4;
+        w.unit_classes_mut().insert(class, tower);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 2;
+        unit.unit.mHitPoints = 1;
+        let (key, handle) = w.units_mut().insert(unit, false);
+        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        w.install_map(map);
+        w.areas_mut().insert_herd_for_test(33, 9);
+        objects::with_area_in(&mut w, 33, |area, tiles| {
+            let b = &mut area.hull_bounds;
+            b.left = 2;
+            b.top = 2;
+            b.right = 2;
+            b.bottom = 2;
+            tiles.set.create(&[TilePoint { x: 2, y: 2 }]);
+        })
+        .unwrap();
+        let open = |world: &crate::World| open_choke_tiles_in(world, &player, 33, 4, &mut Vec::new());
+        w.shared.clock.set_standalone_rate(2, 1.);
+        assert_eq!(open(&w), [[2, 2]]);
+        w.units_mut().get_mut(key).unwrap().rts.mTileX = 2;
+        assert!(open(&w).is_empty());
+        w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+        assert_eq!(open(&w), [[2, 2]]);
+        w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 1;
+        let header = FakeWorld::default();
+        GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+        assert_eq!(open(&w), [[2, 2]]);
+    }
+
     #[test]
     fn human_roster_excludes_nature_computers_and_unloaded_slots() {
         use crate::ids::PlayerId;
