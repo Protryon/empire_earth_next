@@ -128,6 +128,18 @@ pub enum Release {
     ReleaseSounds,
 }
 
+impl Release {
+    fn perform(self, owner: &dyn GameWorld, handle: usize, media: bool) {
+        match self {
+            Self::Unit(unit) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
+            Self::Media { class, caster } if media => OrderMedia::Unload { class, caster }.emit(owner),
+            Self::StopSounds if media => OrderMedia::StopSounds { handle }.emit(owner),
+            Self::ReleaseSounds if media => OrderMedia::ReleaseSounds { handle }.emit(owner),
+            Self::Media { .. } | Self::StopSounds | Self::ReleaseSounds => {}
+        }
+    }
+}
+
 impl Destruction {
     pub fn advance(&mut self, fields: &EeCalamityFields, links: &mut EeCalamityLinks) -> Option<Release> {
         loop {
@@ -250,7 +262,7 @@ impl CastOrder {
         // CALT/CALS/CALK/CALC, after the caller finishes paying for the cast.
         if let Some((row, _, _)) = start.request(&db) {
             let class = start.classes[row as usize].unwrap();
-            if matches!(class.kind, kind::CONSCRIPTION | kind::LINE_OF_SIGHT | kind::MORALE) {
+            if matches!(class.kind, kind::CONSCRIPTION | kind::LINE_OF_SIGHT | kind::MORALE | kind::LOGIC_BOMB) {
                 return CastAdmission { accepted: true, pending: Some(start) };
             }
             if matches!(class.kind, kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
@@ -310,7 +322,14 @@ impl CastAdmission {
             OrderObservation::Begin { handle }.emit(owner);
         }
         let links = &prepared.head.links;
-        if class.kind == kind::MORALE {
+        let started =
+            class.kind != kind::LOGIC_BOMB || !super::calamity_bomb::protected(owner, links.mTargetUnit as u64);
+        if class.kind == kind::LOGIC_BOMB {
+            if started {
+                let at = super::calamity_bomb_fx::launch(owner, links, class);
+                OrderMedia::StartAt { handle, at }.emit(owner);
+            }
+        } else if class.kind == kind::MORALE {
             let effect =
                 super::calamity_orders::start_morale(owner, links.mCasterUnit as u64, links.mTargetUnit as u64, class);
             prepared.head.links.mEffectHandle.mValue = effect;
@@ -325,9 +344,20 @@ impl CastAdmission {
             debug_assert_eq!(result, 1);
         }
         if capture {
-            OrderObservation::Started { handle }.emit(owner);
+            OrderObservation::Started { handle, started }.emit(owner);
         }
-        db.record_start(prepared.class, &prepared.head.fields, true);
+        db.record_start(prepared.class, &prepared.head.fields, started);
+        if !started {
+            // Protection rejects Start after admission and payment. There
+            // is no active slot and no Stop, but the cast still owns links.
+            let mut destruction = Destruction::default();
+            while let Some(action) = destruction.advance(&prepared.head.fields, &mut prepared.head.links) {
+                action.perform(owner, handle, true);
+            }
+            drop(prepared);
+            start.finish(&db);
+            return true;
+        }
         let (handle, slot) = db.activate_order(prepared.head, prepared.class);
         if capture {
             OrderObservation::Saved { handle, slot }.emit(owner);
@@ -343,6 +373,7 @@ impl CastAdmission {
 pub enum OrderMedia {
     Load { class: usize, player: usize },
     StartSound { handle: usize },
+    StartAt { handle: usize, at: Ge3DPoint },
     UpdateSound { handle: usize, secondary: bool },
     PlaySecondary { handle: usize },
     StopSounds { handle: usize },
@@ -355,12 +386,15 @@ pub enum OrderMedia {
 #[derive(Debug, PartialEq)]
 pub enum OrderObservation {
     Begin { handle: usize },
-    Started { handle: usize },
+    Started { handle: usize, started: bool },
     Saved { handle: usize, slot: u32 },
     Updating { handle: usize, elapsed: f32 },
     SpecialAttack(u32),
     SpecialLocation,
     Morale,
+    StartPoint(Ge3DPoint),
+    BombMark,
+    BombDisable,
     DestroyEffect(u32),
     Updated { handle: usize, result: i32 },
     Aged { handle: usize, slot: u32, before: f32 },
@@ -609,7 +643,12 @@ impl ClassSnapshot {
         use super::calamity_update::kind;
         matches!(
             self.kind,
-            kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION | kind::CONSCRIPTION | kind::LINE_OF_SIGHT | kind::MORALE
+            kind::SPECIAL_ATTACK
+                | kind::SPECIAL_LOCATION
+                | kind::CONSCRIPTION
+                | kind::LINE_OF_SIGHT
+                | kind::MORALE
+                | kind::LOGIC_BOMB
         )
     }
 }
@@ -619,7 +658,10 @@ impl Calamities {
     /// They never own this record, including when restoring a saved order.
     pub fn activate_order(&self, mut head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
         assert!(class.is_simulation_order());
-        debug_assert!(class.kind == super::calamity_update::kind::MORALE || class.assets().next().is_none());
+        debug_assert!(
+            matches!(class.kind, super::calamity_update::kind::MORALE | super::calamity_update::kind::LOGIC_BOMB)
+                || class.assets().next().is_none()
+        );
         assert_eq!(head.links.mClass as u64, class.handle);
         let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
         let mut active = self.active.write().unwrap();
@@ -652,7 +694,22 @@ impl Calamities {
         if self.recording.active() {
             OrderObservation::Stopping { handle }.emit(owner);
         }
-        if kind == kind::MORALE {
+        if kind == kind::LOGIC_BOMB {
+            if links.mTargetUnit != 0 {
+                super::calamity_bomb::restore(owner, links.mTargetUnit as u64);
+            }
+            let effect = links.mEffectHandle.mValue;
+            if effect != 0 {
+                if self.recording.active() {
+                    OrderObservation::DestroyEffect(effect).emit(owner);
+                }
+                crate::units::step::UnitStep::for_owner(owner, links.mTargetUnit as u64, |step| {
+                    step.world.destroy_effect(crate::world::effects::EffectHandle(effect))
+                });
+                self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
+            }
+            OrderMedia::StopSounds { handle }.emit(owner);
+        } else if kind == kind::MORALE {
             let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
             if links.mTargetUnit != 0 {
                 let effect = links.mEffectHandle.mValue;
@@ -684,7 +741,8 @@ impl Calamities {
     #[cfg(not(test))]
     pub fn release_order(&self, owner: &dyn crate::world::game_hooks::GameWorld, slot: usize) -> bool {
         let Some((handle, kind, _, _)) = self.order(slot) else { return false };
-        let media = kind == super::calamity_update::kind::MORALE;
+        use super::calamity_update::kind;
+        let media = matches!(kind, kind::MORALE | kind::LOGIC_BOMB);
         let mut destruction = Destruction::default();
         loop {
             let step = {
@@ -694,14 +752,10 @@ impl Calamities {
                 };
                 destruction.advance(&head.fields, &mut head.links)
             };
-            match step {
-                Some(Release::Unit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
-                Some(Release::Media { class, caster }) if media => OrderMedia::Unload { class, caster }.emit(owner),
-                Some(Release::StopSounds) if media => OrderMedia::StopSounds { handle }.emit(owner),
-                Some(Release::ReleaseSounds) if media => OrderMedia::ReleaseSounds { handle }.emit(owner),
-                Some(Release::Media { .. } | Release::StopSounds | Release::ReleaseSounds) => {}
-                None => return true,
-            }
+            let Some(action) = step else {
+                return true;
+            };
+            action.perform(owner, handle, media);
         }
     }
 
@@ -783,6 +837,45 @@ impl CalamityTick {
         }
     }
 
+    /// Advance each threshold once, including when one tick crosses both.
+    /// A saved mark or disable flag prevents replaying the action on restore.
+    #[cfg(not(test))]
+    fn update_bomb(
+        &self,
+        owner: &dyn GameWorld,
+        handle: usize,
+        class: &ClassSnapshot,
+        fields: &mut EeCalamityFields,
+        links: &EeCalamityLinks,
+    ) -> bool {
+        if class.sounds[0] != 0 {
+            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
+        }
+        if fields.mTimeAlive >= class.bomb_time2 as f32 && !fields.mBoolPlaceHolder1 {
+            fields.mBoolPlaceHolder1 = true;
+            self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder1 = true);
+            if class.effects[1] != 0 {
+                if self.db.recording.active() {
+                    OrderObservation::BombMark.emit(owner);
+                }
+                super::calamity_bomb_fx::mark(owner, links, class);
+            }
+        }
+        let target = links.mTargetUnit as u64;
+        if fields.mTimeAlive >= class.bomb_time3 as f32 && !fields.mBoolPlaceHolder2 {
+            fields.mBoolPlaceHolder2 = true;
+            self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder2 = true);
+            if self.db.recording.active() {
+                OrderObservation::BombDisable.emit(owner);
+            }
+            if let Some(effect) = super::calamity_bomb_fx::disable_effect(owner, links, class) {
+                self.db.edit_order(self.slot, handle, |head| head.links.mEffectHandle.mValue = effect);
+            }
+            super::calamity_bomb::disable(owner, target);
+        }
+        super::calamity_bomb::dead(owner, target)
+    }
+
     /// Run simulation orders until the next legacy callback, or the end
     /// of the live list. An order appended during execution runs this tick.
     #[cfg(not(test))]
@@ -797,7 +890,7 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updating { handle, elapsed }.emit(owner);
             }
-            let timed = matches!(kind, kind::LINE_OF_SIGHT | kind::MORALE);
+            let timed = matches!(kind, kind::LINE_OF_SIGHT | kind::MORALE | kind::LOGIC_BOMB);
             let class = (capture || timed)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
@@ -808,7 +901,9 @@ impl CalamityTick {
                 if kind == kind::MORALE {
                     self.update_morale(owner, handle, class.as_ref().unwrap(), &mut fields, links);
                 }
-                if age.done {
+                let dead = kind == kind::LOGIC_BOMB
+                    && self.update_bomb(owner, handle, class.as_ref().unwrap(), &mut fields, &links);
+                if age.done || dead {
                     7
                 } else {
                     0

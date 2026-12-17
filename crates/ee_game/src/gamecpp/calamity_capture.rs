@@ -787,14 +787,17 @@ pub(crate) fn observe_order(
             let class = super::records::cal_links(handle).mClass;
             capture.begin(OrderPhase::Start(handle), begin_start(owner, env, class, handle, false));
         }
-        Started { handle } => {
-            finish_start(owner, env, handle, capture.finish(OrderPhase::Start(handle)), true);
+        Started { handle, started } => {
+            finish_start(owner, env, handle, capture.finish(OrderPhase::Start(handle)), started);
         }
         Saved { handle, slot } => ee_gamecpp_capture_calamity_save(owner, db, handle, slot),
         Updating { handle, elapsed } => {
             let class = super::records::cal_links(handle).mClass;
             capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed)));
         }
+        StartPoint(at) => super::calamity::start_point(&at),
+        BombMark => super::calamity::capture_bomb_mark(),
+        BombDisable => super::calamity::capture_bomb_disable(),
         Morale => super::calamity::capture_morale(),
         DestroyEffect(effect) => super::calamity::capture_destroy(effect),
         SpecialAttack(id) => super::calamity::capture_order(Observation::SpecialAttack(id)),
