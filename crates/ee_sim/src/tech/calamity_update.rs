@@ -1,6 +1,6 @@
 //! The calamity classes' own updates (`src/Empire Earth/Calamities/EECC*.cpp`, every class's `Update`): the timing,
 //! the damage ticks and their arithmetic, which units a tick hits, the camera shake's and the meteors' random
-//! intervals, the phases of the time warp, the teleport and the logic bomb. Every world effect (damage, units,
+//! intervals, the phases of the time warp and teleport. Every world effect (damage, units,
 //! graphic effects, sounds, the camera, the contagion helpers, random draws) is a call to the host
 //! ([`CalamityHost`]), which the C++ (`EECalamityUpdate.cpp`) answers on the C++ objects.
 //!
@@ -117,12 +117,6 @@ pub enum EeCalamityOp {
     Hold = 33,
     /// The teleport's `Teleport`.
     Teleport = 34,
-    /// The logic bomb's placed mark at the target.
-    LogicBombMark = 35,
-    /// The logic bomb's disabling of its target.
-    LogicBombDisable = 36,
-    /// The target unit exists, is complex and has no hit points: ok.
-    TargetDead = 37,
     /// A contagion helper for the class's functor at the calamity: value its id.
     CreateHelper = 38,
     /// The class's `ApplyEffect(calamity)`.
@@ -190,8 +184,6 @@ pub enum EeCalamityOp {
     SetHeight = 72,
     /// The target unit killed, deselected and cleared.
     KillTarget = 73,
-    /// The target unit is protected (`IsProtected`): ok.
-    TargetProtected = 77,
     /// The terrain type of the tile (index, index2): ok when the tile exists, value the type.
     TileTerrain = 78,
     /// The target unit exists, is complex and alive: ok.
@@ -497,26 +489,6 @@ pub fn update<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamit
             result
         }
         kind::CONSCRIPTION => 7,
-        kind::LOGIC_BOMB => {
-            let mut result = time_alive(h, s, p, elapsed, -1);
-            if has(EE_CALAMITY_SOUND) {
-                sound(h, s, 0, -1.0, 15.0, true);
-            }
-            if s.time_alive >= p.bomb_time2 as f32 && !s.bool1 {
-                s.bool1 = true;
-                if has(EE_CALAMITY_EFFECT2) {
-                    call(h, s, EeCalamityOp::LogicBombMark);
-                }
-            }
-            if s.time_alive >= p.bomb_time3 as f32 && !s.bool2 {
-                s.bool2 = true;
-                call(h, s, EeCalamityOp::LogicBombDisable);
-            }
-            if call(h, s, EeCalamityOp::TargetDead).ok {
-                result = 7;
-            }
-            result
-        }
         kind::DROP_OBJECT => {
             let result = time_alive(h, s, p, elapsed, -1);
             if has(EE_CALAMITY_SOUND) {
