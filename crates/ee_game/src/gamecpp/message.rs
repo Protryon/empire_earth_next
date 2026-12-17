@@ -629,21 +629,13 @@ fn send_flare(owner: &crate::sim_world::WorldCell, m: P) {
     super::player_hosts::deliver_events(owner, batch);
 }
 
-/// The sender's stance toward a player set, and "<name> changes diplomatic stance to" friendly (stance 0) or
-/// hostile posted to the chat log.
-fn set_diplomatic_stance(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+/// Read the displayed stance after redraw and team reconciliation, since
+/// a synchronous handler can edit the original record.
+pub(super) fn announce_stance(pl: P, m: P) {
     let ally = new_str();
     let enemy = new_str();
     let is_now = new_str();
     let text = WStr::with_characters(0x400);
-    let pl = sender(m);
-    super::world::ee_gamecpp_world_set_stance(
-        owner,
-        world(),
-        prts(pl).mPlayerID,
-        get_i32(m, 1) as i32,
-        get_i32(m, 2) as i32,
-    );
     res(&ally, IDS_HOSTILE);
     res(&enemy, IDS_FRIENDLY);
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
@@ -718,7 +710,6 @@ pub fn msg_body(
         GameMessage::LoadUnitData => load_unit_data(m, shared),
         GameMessage::MigrationSlotInfo => migration_slot_info(owner, m),
         GameMessage::SendFlare => send_flare(owner, m),
-        GameMessage::SetDiplomaticStance => set_diplomatic_stance(owner, m),
         GameMessage::StartLoading => {
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);

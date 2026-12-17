@@ -22,7 +22,6 @@ pub enum GameMessage {
     LoadUnitData,
     MigrationSlotInfo,
     SendFlare,
-    SetDiplomaticStance,
     StartLoading,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -498,6 +497,9 @@ pub fn execute<'r>(
     list: &[u8],
 ) -> Option<AcceptedEdit<'r>> {
     let mut b = Body { h, message, slot, m: Record::new(message_type, record) };
+    if message_type == t::SET_DIPLOMATIC_STANCE {
+        return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, &b.m)));
+    }
     if message_type == t::REPLANT_FARMS {
         return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
     }
@@ -513,6 +515,10 @@ pub fn execute<'r>(
     let order = players(&mut b, message_type)?;
     Some(AcceptedEdit::Player(PlayerEdit { order, record: b.m }))
 }
+
+#[path = "stance.rs"]
+mod stance;
+pub use stance::AcceptedStance;
 
 #[path = "membership.rs"]
 mod membership;
@@ -1250,6 +1256,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
 /// Finish this edit and any resulting callbacks before consuming the next one.
 pub enum AcceptedEdit<'r> {
     Player(PlayerEdit<'r>),
+    Stance(AcceptedStance),
     Replant(AcceptedReplant),
     Selection(AcceptedSelection),
 }
@@ -1536,7 +1543,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LOAD_UNIT_DATA => b.body(GameMessage::LoadUnitData),
         t::MIGRATION_SLOT_INFO => b.body(GameMessage::MigrationSlotInfo),
         t::SEND_FLARE => b.body(GameMessage::SendFlare),
-        t::SET_DIPLOMATIC_STANCE => b.body(GameMessage::SetDiplomaticStance),
         t::START_LOADING => b.body(GameMessage::StartLoading),
         _ => {}
     }
@@ -2682,6 +2688,22 @@ mod tests {
         let mut h = h.on(Question::CanPlace, 1);
         run(&mut h, t::PACK_UNPACK, &mut unpack, &[]);
         assert_eq!(h.commands[1], (0x11, UnitCommand::Unpack { class: 0x33, player_id: 7, owner: 0x50 }));
+    }
+
+    #[test]
+    fn accepted_stance_owns_the_wire_fields_until_the_slot_is_resolved() {
+        let kind = t::SET_DIPLOMATIC_STANCE;
+        let mut r = record(kind, &[(1, &2i32.to_le_bytes()), (2, &(-1i32).to_le_bytes())]);
+        let mut h = Script::default();
+        let Some(AcceptedEdit::Stance(input)) = execute(&mut h, 1, kind, 7, &mut r, &[]) else {
+            panic!("missing accepted stance")
+        };
+        let mut wire = [0; crate::netmsg::records::EE_NETMSG_RECORD_BYTES];
+        let mut fields = Record::new(kind, &mut wire);
+        fields.set_i32(1, 2);
+        fields.set_i32(2, -1);
+        assert_eq!(input, AcceptedStance::decode(7, &mut wire));
+        assert!(h.reads.is_empty() && h.commands.is_empty() && h.world.is_empty());
     }
 
     #[test]
