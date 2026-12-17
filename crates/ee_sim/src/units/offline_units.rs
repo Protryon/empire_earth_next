@@ -1,7 +1,10 @@
 //! Mutable properties of ordinary and idle complex units off the map in an installed match.
-//! Roster links, classes and upgrades belong to the destination. Validate
+//! Roster links can be rebuilt on empty seats. Classes and upgrades belong to the destination. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
 //! classed and idle, without queued orders, paths or attached effects.
+
+#[path = "offline_units/install.rs"]
+mod install;
 
 #[path = "offline_idle.rs"]
 mod idle;
@@ -251,18 +254,7 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             let key = ids.resolve(id).expect("validated unit identity");
             let u = world.units_mut().get_mut(key).expect("validated unit");
-            [u.rts.mTileX, u.rts.mTileY] = row.tile;
-            u.rts.mIsValid = row.valid;
-            u.rts.mIsNodeFreed = row.node_freed;
-            u.unit.mHitPoints = row.hit_points;
-            u.unit.mResourceType = row.resource;
-            u.unit.mResourceAmount = row.amount;
-            u.physical_model.location = row.location;
-            u.physical_model.scale = row.scale;
-            u.physical_model.frame = row.frame;
-            if let Some(idle) = &row.idle {
-                u.complex = idle.fields();
-            }
+            row.apply(u);
         }
         Ok(())
     }
@@ -272,6 +264,21 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
+    fn apply(&self, u: &mut crate::world::Unit) {
+        [u.rts.mTileX, u.rts.mTileY] = self.tile;
+        u.rts.mIsValid = self.valid;
+        u.rts.mIsNodeFreed = self.node_freed;
+        u.unit.mHitPoints = self.hit_points;
+        u.unit.mResourceType = self.resource;
+        u.unit.mResourceAmount = self.amount;
+        u.physical_model.location = self.location;
+        u.physical_model.scale = self.scale;
+        u.physical_model.frame = self.frame;
+        if let Some(idle) = &self.idle {
+            u.complex = idle.fields();
+        }
+    }
+
     fn write(&self, id: SavedUnitId, file: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
         let b = &self.binding;
         file.write_u32(id.raw())?;

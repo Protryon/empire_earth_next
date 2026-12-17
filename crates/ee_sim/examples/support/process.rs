@@ -64,7 +64,8 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     } else {
         let state = ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
         let units = state.units.as_ref().ok_or_else(invalid)?;
-        if units.player() != ee_sim::ids::PlayerId::new(2) {
+        let opponent = ee_sim::ids::PlayerId::new(2).unwrap();
+        if units.player() != Some(opponent) {
             return Err(invalid());
         }
         let driver = Driver::new(1);
@@ -74,8 +75,10 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             .store
             .update(|world| {
                 state.roster.install_with_human(world, ee_sim::ids::PlayerId::new(1).unwrap())?;
-                super::opponent::install_unit(world);
-                units.restore(world)?;
+                units.install(world)?;
+                if world.player(opponent).is_none_or(|seat| seat.rts.mUnitCount != 1) {
+                    return Err("expected the replay opponent's unit");
+                }
                 super::climate::install_map(world);
                 Ok::<_, &'static str>(())
             })

@@ -52,7 +52,7 @@ pub(super) struct Opponent {
     replies: ReplyReplay,
 }
 
-pub(super) fn install_unit(world: &mut ee_sim::World) {
+fn install_unit(world: &mut ee_sim::World) {
     // One ordinary, non-complex unit keeps the seat active without
     // adding another physics timer or changing active-list order.
     let mut unit = Box::new(Unit::new(false));
@@ -62,6 +62,8 @@ pub(super) fn install_unit(world: &mut ee_sim::World) {
     unit.unit.mHitPoints = 10;
     let (_, head) = world.units_mut().insert(unit, false);
     let seat = world.player_mut(slot()).unwrap();
+    seat.rts.mUnitCount = 1;
+    seat.rts.mNextUniqueID = 2;
     seat.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
     seat.buckets[1].first = head as usize;
