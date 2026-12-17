@@ -58,10 +58,10 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
 }
 impl CalamityFile for CalamityIoCtx<'_> {
     fn target_id(&mut self) -> u32 {
-        unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mTargetUnit as P)
+        unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mTargetUnit)
     }
     fn caster_id(&mut self) -> u32 {
-        unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mCasterUnit as P)
+        unit_id_or_none(crate::gamecpp::records::cal_links(self.calamity).mCasterUnit)
     }
 
     fn rectangle(&mut self) -> i32 {
@@ -227,18 +227,6 @@ pub fn class_run(
     sounds: [P; 2],
 ) -> i32 {
     use ee_sim::tech::calamity_class::Phase;
-    use ee_sim::tech::calamity_orders::OrderPhase;
-    if let Some(order) = OrderPhase::select(params.class_enum, phase) {
-        let links = *super::records::cal_links(calamity);
-        let at = links.mTargetLocation;
-        let units = [links.mCasterUnit as u64, links.mTargetUnit as u64];
-        let prepared =
-            owner.inspect(std::panic::Location::caller(), |world| order.prepare(world, units, [at.x, at.y, at.z]));
-        if let Some(observation) = prepared.observation() {
-            super::calamity::capture_order(observation);
-        }
-        return prepared.execute(owner);
-    }
     let host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
@@ -265,7 +253,7 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
 
 impl ContagionIo for GameContagion {
     fn class_flags(&mut self, calamity: u64) -> u32 {
-        let class = super::records::cal_links(calamity as P).mClass as P;
+        let class = super::records::cal_links(calamity as P).mClass;
         super::records::kl_mut(class).mClassFlags
     }
 
@@ -282,7 +270,7 @@ impl ContagionIo for GameContagion {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)
     }
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
-        let class = super::records::cal_links(calamity as P).mClass as P;
+        let class = super::records::cal_links(calamity as P).mClass;
         super::records::kl_mut(class).mFunctor as P as u64
     }
     fn calamity_dump(&mut self, calamity: u64, file: FileHandle) {

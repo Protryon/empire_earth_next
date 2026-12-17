@@ -1,5 +1,6 @@
-//! An Internet game's network session as the game's options and players (docs/progress/lobby-protocol-plan.md P5):
-//! the lobby service's [`Staging`] mapped the way the LAN maps its WON staging room (`ee_won_lobby` eeglue.rs
+//! A lobby game's network session as the game's options and players (docs/progress/lobby-protocol-plan.md P5; the
+//! one launch of Internet, LAN and Direct Connect games since docs/progress/lan-on-lobby-protocol-plan.md L5): the
+//! lobby service's [`Staging`] mapped the way the WON LAN mapped its staging room (`ee_won_lobby` eeglue.rs
 //! `fill_game_options`, `fill_players`, `slot_to_player`). The settings hold the staging screen's indexes (as the
 //! LAN's room options do; a missing one is the screen's default); the game's options and players are made from them
 //! with the glue's ops ([`session`]).
@@ -8,7 +9,7 @@
 //! observers: an observer slot's player is a game player of type 2 after the room's eight (the game makes them a
 //! player who sees all, with no team; the host's server seats them by name as the humans). A scenario or saved game:
 //! the room's file (shared by the host, fetched by every other player's service before the launch) is written where
-//! the game loads it (`internet_launch`), and its name is the game's map type, with each player's loaded type set
+//! the game loads it (`lobby_launch`), and its name is the game's map type, with each player's loaded type set
 //! (`Options::file_name`). What is still missing for files: a file picker on the Internet staging screen, and a
 //! multiplayer saved game's seats (the LAN's `EELobbyLoadSavedGame` reserved slots).
 //!
@@ -192,8 +193,9 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
 #[path = "internet_tests.rs"]
 mod tests;
 
-/// The session made with the glue's ops (the LAN's `host_game` / `join_game` statements, on the game's UI thread),
-/// over the relay `relay_host::install` chose for the next session.
+/// The session made with the glue's ops (the WON LAN's `host_game` / `join_game` statements, on the game's UI
+/// thread), over the relay `relay_host::install` chose for the next session (an Internet game) or `tokio_host`'s LAN
+/// sockets (a LAN or Direct Connect game).
 #[cfg(not(test))]
 pub(crate) mod session {
     use super::{Options, Plan, Player};
@@ -291,11 +293,12 @@ pub(crate) mod session {
         }
     }
 
-    /// EELobbyHostGame for an Internet game: the server (over the relay), the options and players from the plan,
-    /// then the host's own connection request. False when the server was not published.
+    /// EELobbyHostGame for a lobby game: the server (over the relay, or listening on the LAN game ports), the
+    /// options and players from the plan, then the host's own connection request. False when the server was not
+    /// published.
     ///
-    /// The options and players are filled before the server's threads start: over the relay a client connects as
-    /// soon as the launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players`
+    /// The options and players are filled before the server's threads start: a client connects as soon as the
+    /// launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players`
     /// (the host then waits for a player who is already connected). The relay holds the clients until the host's
     /// own connection request is in ([`ee_net::net::relay_host::admit_peers`]): that request clears the server's
     /// seats, and a client seated before it is dropped at the start (an observer who cannot leave).
@@ -318,14 +321,15 @@ pub(crate) mod session {
         }
         op(Op::HostRequest, 0, 0);
         // the server forgets every client's seat at the host's own request: the clients' frames, held by the relay
-        // until now, come after it
+        // until now, come after it (nothing is held on the LAN)
         ee_net::net::relay_host::admit_peers();
         true
     }
 
-    /// EELobbyJoinGame for an Internet game: a client (over the relay; any name it connects to is the host), then
-    /// its connection request. False when the connect could not start.
-    pub(crate) fn join_game(plan: &Plan) -> bool {
+    /// EELobbyJoinGame for a lobby game: a client connecting to `address` (over the relay any name is the host; on
+    /// the LAN the host's address, on the game port with this slot's offset), then its connection request. False
+    /// when the connect could not start.
+    pub(crate) fn join_game(plan: &Plan, address: &str) -> bool {
         set_player_name(&plan.name);
         op(Op::SetNetworkAdapter, 0, 0);
         delete_communications();
@@ -340,7 +344,7 @@ pub(crate) mod session {
             let mut join = JOIN.lock().unwrap_or_else(|e| e.into_inner());
             join.service = b"EEService".to_vec();
             join.game_name = Vec::new();
-            join.address = b"relay-host".to_vec();
+            join.address = address.as_bytes().to_vec();
             join.name = plan.name.as_bytes().to_vec();
         }
         if op(Op::JoinConnect, 0, 0) == 0 {

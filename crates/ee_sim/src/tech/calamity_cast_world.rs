@@ -435,12 +435,15 @@ impl CastSweep {
         }
     }
 
-    /// Even rejected orders can produce capture records. Continue with
-    /// the next candidate after returning control to the output driver.
-    pub fn advance(&mut self, world: &mut World, db: &super::calamity_record::Calamities) -> bool {
-        let Some(order) = self.next(world, db) else { return false };
-        order.issue(world);
-        true
+    /// Return None only when the sweep is exhausted. Finish each admission
+    /// outside this borrow since rejected orders can also emit capture records.
+    pub fn advance(
+        &mut self,
+        world: &mut World,
+        db: &super::calamity_record::Calamities,
+    ) -> Option<super::calamity_record::CastAdmission> {
+        let order = self.next(world, db)?;
+        Some(order.issue(world))
     }
 }
 
@@ -535,6 +538,16 @@ mod tests {
         world.units_mut().get_mut(second).unwrap().rts.mUnitID = 55;
         assert_eq!(sweep.next(&world, db).unwrap().caster, 55);
         assert!(sweep.next(&world, db).is_none());
+
+        // Without a map neither volcano can resolve its location. A refusal
+        // for the first player must still let the next player attempt a cast.
+        let fields = cc::EeCalamityClassFields { mClassEnum: kind::VOLCANO, ..Default::default() };
+        db.replace_classes(vec![None, Some(ClassSnapshot::read(8, &fields))]);
+        let mut sweep = CastSweep::new(9);
+        for _ in 0..2 {
+            assert!(!sweep.advance(&mut world, db).expect("attempt for a living caster").accepted());
+        }
+        assert!(sweep.advance(&mut world, db).is_none());
     }
 
     #[test]

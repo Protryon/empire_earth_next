@@ -316,6 +316,7 @@ impl World {
         self.patrol_groups.clear();
         self.pending_towns = None;
         self.contagions = Default::default();
+        self.shared.environment.calamities.discard_orders();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
