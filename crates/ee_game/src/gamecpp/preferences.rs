@@ -356,9 +356,7 @@ mod sys {
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        ee_render::renderer::system::with_renderer(|r| {
-            r.set_stats_every(every);
-        });
+        settings().set_stats_every(every);
     }
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::real::SPIMSetMasterVolume(volume)
