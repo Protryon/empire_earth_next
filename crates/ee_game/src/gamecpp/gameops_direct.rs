@@ -266,11 +266,11 @@ mod stubs {
         unreachable!("SoPlayNode: no C++ in the tests")
     }
 
-    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
         unreachable!("SoPlay: no C++ in the tests")
     }
 
-    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
         unreachable!("SoPlayOnce: no C++ in the tests")
     }
 
@@ -1154,19 +1154,19 @@ mod imp {
             .map_or(0, |n| n.0 as i64)
     }
 
-    fn play_sample(p: P, f: &[f32], once: bool) -> i64 {
-        let Some(row) = crate::preload_media::sound_obj(p) else { return i64::from(u32::MAX) };
+    /// The playing instance's id (`None`: no such sound object, no sound manager or no instance).
+    fn play_sample(p: P, f: &[f32], once: bool) -> Option<u32> {
+        let row = crate::preload_media::sound_obj(p)?;
         let (_, f) = pad(&[], f);
-        // (none: u32::MAX, as the C++ answered)
         let looping = !once && row.fields().mLooping;
-        i64::from(sound_manager().and_then(|m| m.play(row.sample(), f[0], f[1], f[2], looping)).unwrap_or(u32::MAX))
+        sound_manager()?.play(row.sample(), f[0], f[1], f[2], looping)
     }
 
-    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
         play_sample(p, f, false)
     }
 
-    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
         play_sample(p, f, true)
     }
 

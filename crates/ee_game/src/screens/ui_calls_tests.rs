@@ -176,6 +176,21 @@ fn window_events_one_call_ops() {
     assert_eq!(f.calls(), "conductor()\nui_has_window()\nui_set_master_volume(0.5)");
 }
 
+/// The master volume and the sound question ask for the sound manager: no manager reads 0.0 and false.
+#[test]
+fn master_volume_and_sound_question_need_the_sound_manager() {
+    use crate::screens::ui_thread::{EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_GLOBAL_SOUND};
+    let mut f = Fake::default();
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MASTER_VOLUME, 0), Some(0));
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_SOUND), Some(0));
+    assert_eq!(f.calls(), "sound_manager()\nsound_manager()");
+    let mut f = Fake::default();
+    f.answer("sound_manager", &[3, 3]).answer("master_volume", &[1]);
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MASTER_VOLUME, 0), Some(1.0f32.to_bits() as i64));
+    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_SOUND), Some(1));
+    assert_eq!(f.calls(), "sound_manager()\nmaster_volume()\nsound_manager()");
+}
+
 #[test]
 fn quick_load_posts_a_distinct_action_and_releases_both_references() {
     let mut f = Fake::default();

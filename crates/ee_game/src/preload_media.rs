@@ -358,16 +358,18 @@ impl Sound {
         self.sample.load(Ordering::Acquire)
     }
 
-    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> u32) -> Option<u32> {
+    /// Loads the row's sample. The row keeps the C++ member's raw value: 0 before a load and after the
+    /// release, `u32::MAX` after a failed load (the release still hands that value to the manager).
+    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Option<u32> {
         if self.filename.is_empty() {
             return None;
         }
         let id = load(&self.filename, self.fields());
-        self.sample.store(id, Ordering::Release);
-        (id != u32::MAX).then_some(id)
+        self.sample.store(id.unwrap_or(u32::MAX), Ordering::Release);
+        id
     }
 
-    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> u32) -> i32 {
+    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> i32 {
         ee_data::media::acquire(
             &self.usage,
             &rust_media_lock(),
@@ -458,9 +460,9 @@ fn sound_manager() -> Option<SoundManagerId> {
     panic!("no sound manager in the tests")
 }
 
-/// The sample id (none: `u32::MAX`, as the row keeps it).
-fn load_sample(name: &[u8], fields: EeDataSoundFields) -> u32 {
-    sound_manager().and_then(|m| m.load(name, fields.mCategory as u32, fields.mMaxInstances as u32)).unwrap_or(u32::MAX)
+/// The sample id (`None`: no sound manager, or the load failed).
+fn load_sample(name: &[u8], fields: EeDataSoundFields) -> Option<u32> {
+    sound_manager().and_then(|m| m.load(name, fields.mCategory as u32, fields.mMaxInstances as u32))
 }
 
 fn unload_sample(id: u32) {
@@ -1239,7 +1241,7 @@ mod tests {
         let sound = Sound::new(Box::from(&b"test.wav"[..]), EeDataSoundFields::default());
         let first = sound.load_with(|name, _| {
             assert_eq!(name, b"test.wav");
-            71
+            Some(71)
         });
         let second = sound.load_with(|_, _| unreachable!());
         let sample = sound.sample();
@@ -1258,7 +1260,7 @@ mod tests {
     fn failed_sound_load_still_needs_the_matching_release() {
         for (name, expected) in [(&b""[..], 0), (&b"missing.wav"[..], u32::MAX)] {
             let sound = Sound::new(Box::from(name), EeDataSoundFields::default());
-            let result = sound.load_with(|_, _| u32::MAX);
+            let result = sound.load_with(|_, _| None);
             let count = sound.usage.count();
             let mut released = None;
             sound.unload_with(|id| released = Some(id));

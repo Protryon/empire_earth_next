@@ -200,6 +200,23 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `register_one_shot`, `set_muted`, `set_path`) return nothing, and `mixer_value(which)` and
   `node_set(which)` are separate methods. The menu music takes the handle. Tests cover a
   never-made and a destroyed handle and each error code.
+- Done: the sound ids at the game's edges. The [menu music](../crates/ee_audio/src/sound/menu_music.rs)
+  host keeps its track as `Option<u32>` and its playing instance as `Option<Node>` (`load` answers
+  `None` on failure, `play` `None` for no node; with no track loaded it still plays the engine's
+  none id, as the golden's `play -1` lines require). The iced theme's `SoundCache`, the UI
+  thread's `sound_manager()` (`Option<SoundManagerId>`), the scenario briefing's instance,
+  `startup::load_sound` (`Option<(sample, instance)>`), the media table's sample loader and
+  the sound objects' `so_play`/`so_play_once` use `Option`s. Raw values stay where a boundary
+  needs them: the screens' shim out parameters and `startup::NO_SOUND` for `EELoadSound`'s
+  callers, ee_sim's scenario binding (`(u32, u32)`), the `EeScreensGameView` record
+  (`#[repr(C)]` sound manager and conductor), the main form's `EeScreensMainFormIo` numbers,
+  the host op protocols (`ScenarioHost::call`, the civ builder's `CBW_SOUND_*` ops with the
+  C++ "0 failed" check, the menu form's play time), the WON lobby's `EeWonEeSoundOp` host
+  (`isize`, defined in `ee_won_lobby`), node references game records hold (`Node::from_raw`),
+  and the media row's sample member (0 unloaded, `u32::MAX` after a failed load: the release
+  hands it to the manager and the animation sounds compare it with a node's sample, whose none
+  is also `u32::MAX`). The server's out-of-sync sample (`server_direct.rs`) is left for the
+  net owner. `uit_globals::conductor()` still answers the `gConductor` mixer as a `usize`.
 - Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
   operation. The queues' host is `QueueServices`: record-file statuses as
   `Result<(), FileError>` carrying the engine's code, `FileAccess` for the open mode; the

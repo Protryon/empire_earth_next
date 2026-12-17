@@ -22,8 +22,9 @@ pub(crate) fn ug_has_communications() -> bool {
 pub(crate) fn conductor() -> usize {
     get!(gConductor) as usize
 }
-pub(crate) fn sound_manager() -> usize {
-    get!(gSoundManager) as usize
+/// `gSoundManager` (`None`: no sound manager).
+pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
+    crate::gamecpp::globals::sound_manager()
 }
 pub(crate) fn uim_has_manager() -> bool {
     have!(gUIManager)

@@ -218,7 +218,7 @@ pub(crate) fn options_from_last_game() {
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
 pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) {
-    (*sample.0, *id.0) = startup::load_sound(&str_direct::shim_c_text(file), false);
+    (*sample.0, *id.0) = startup::load_sound(&str_direct::shim_c_text(file), false).unwrap_or(startup::NO_SOUND);
 }
 
 /// `EEDeleteCommunications(gCommunications)`.
@@ -1175,7 +1175,7 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
     if let Some(dialog) = &call.o.mMessage {
         joined.extend_from_slice(dialog.mSound.bytes());
     }
-    (*sample.0, *length.0) = startup::load_sound(&joined, true);
+    (*sample.0, *length.0) = startup::load_sound(&joined, true).unwrap_or(startup::NO_SOUND);
 }
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
