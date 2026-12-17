@@ -172,6 +172,32 @@ Left in gamecpp: `at_head`/`at_head_mut` themselves and their callers in calamit
 state, options, physics, terrain, persist helpers, weather, `rts/world.rs` through `WorldCpp`, and
 the render lanes' `uc`/`stats` readers.
 
+#### P0 progress, 2026-12-17 (slice 2: game options, calamities)
+
+- Game options (`GameOptions` and its player slots, in gWorld, the lobby and the settings): one
+  `OPTIONS` `RecordLock`. Copies `options(o)`, `options_player(slot)`, `world_options(w)`,
+  `state_options(st)`, `lobby_options()`; writes `edit_options`, `edit_options_player`,
+  `edit_world_options`, `edit_state_options`, `edit_lobby_options`. `opt_mut`,
+  `opt_player_mut`, `world_options_mut` and `g_state_options` are gone.
+- Calamities (an active calamity's head, a calamity class record): one `CALAMITIES`
+  `RecordLock`. Copies `calamity_fields`, `calamity_links`, `calamity_class`; `with_calamity`,
+  `edit_calamity`, `edit_calamity_class`. `cal_mut`, `kl_mut`, `cal_tail`, `cal_links` are gone.
+  The contagion runtime's `timers()` (two `&mut` out of the host) became `update_timers()`, so
+  the host borrows both records for the arithmetic alone. ee_sim's `Calamities` keeps its own
+  locks for the same heads; **into World later**, with the options.
+- Both families share one audited pair, `read_record`/`edit_record` in global_objects, with one
+  SAFETY note. Tests: `options_records_are_borrowed_one_writer_at_a_time`,
+  `calamity_records_are_borrowed_one_writer_at_a_time`.
+
+| revision | lifetimes | raw | blocks | `fn ee_` |
+| --- | --- | --- | --- | --- |
+| render-batch 4dd8be946a | 94 (87) | 723 (458) | 41 (21) | 474 (253) |
+| p0-gamecpp slice 2 6748d87a10 | 49 (42) | 718 (455) | 46 (26) | 474 (253) |
+
+Left: the contagion functors (`fobj`/`functor`), the raw option addresses handed to
+`app::game_options` (`opt_fields`, `world_options_at`), environment, state, physics, terrain,
+weather, `rts/world.rs` (`WorldCpp`) and the render lanes' `uc`/`stats`.
+
 ### P1 — Carry typed IDs through simulation callers
 
 [Group access](../crates/ee_sim/src/units/group_obj.rs#L65) exposes a packed generational key
