@@ -2,14 +2,15 @@
 //! service delivers a launch with a direct route ([`ee_lobby_api::LaunchRoute::Direct`]: the host's address and
 //! game ports), the LAN lobby hands it to the game's launch code through [`DirectLauncher`].
 //!
-//! TODO(L5): `won_glue/internet.rs` implements [`DirectLauncher`] (the one launch for both paths: its session over
-//! the direct sockets instead of the relay, the connect wait of `internet_launch.rs`) and installs it with
-//! [`install`] at start-up. Until then a direct launch is only said on stderr.
+//! The game's launch code (`lobby_launch.rs`: the one launch of both routes, its session from
+//! `won_glue/internet.rs` over the direct sockets instead of the relay) implements [`DirectLauncher`] and is
+//! installed with [`install`] when the LAN lobby service starts. Without one a direct launch is only said on stderr.
 
 use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard};
 
 use ee_lobby_api::{Id, Launch, Staging};
+use ee_net::lobby::FileData;
 
 /// A direct launch as the game's launch code takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,9 +26,12 @@ pub struct DirectLaunch {
     pub staging: Option<Staging>,
     /// This player's id in the LAN game.
     pub me: Option<Id>,
+    /// The game's saved game (or scenario) as this player holds it: its name and bytes (shared by the host, fetched
+    /// by the others before the launch).
+    pub file: Option<(String, FileData)>,
 }
 
-/// The game's launch code for a LAN game (implemented by L5 in `won_glue/internet.rs`).
+/// The game's launch code for a LAN game (`lobby_launch.rs`).
 pub trait DirectLauncher: Send {
     /// Starts the game session for `launch` (on the UI thread; it must not block).
     fn begin(&mut self, launch: DirectLaunch);
@@ -48,12 +52,17 @@ pub fn install(launcher_impl: Box<dyn DirectLauncher>) {
 pub enum NotHanded {
     /// The launch is the relay's (an Internet launch), not direct.
     NotDirect,
-    /// No launch code is installed yet (TODO(L5)).
+    /// No launch code is installed.
     NoLauncher,
 }
 
 /// The direct launch of `launch`, or `None` for a relayed one.
-pub fn direct_launch(launch: Launch, staging: Option<&Staging>, me: Option<&Id>) -> Option<DirectLaunch> {
+pub fn direct_launch(
+    launch: Launch,
+    staging: Option<&Staging>,
+    me: Option<&Id>,
+    file: Option<&(String, FileData)>,
+) -> Option<DirectLaunch> {
     let direct = launch.direct()?.clone();
     Some(DirectLaunch {
         host: direct.host,
@@ -62,16 +71,22 @@ pub fn direct_launch(launch: Launch, staging: Option<&Staging>, me: Option<&Id>)
         launch,
         staging: staging.cloned(),
         me: me.cloned(),
+        file: file.cloned(),
     })
 }
 
 /// Hands a launch from the LAN lobby to the installed [`DirectLauncher`].
-pub fn hand_off(launch: Launch, staging: Option<&Staging>, me: Option<&Id>) -> Result<(), NotHanded> {
-    let direct = direct_launch(launch, staging, me).ok_or(NotHanded::NotDirect)?;
+pub fn hand_off(
+    launch: Launch,
+    staging: Option<&Staging>,
+    me: Option<&Id>,
+    file: Option<&(String, FileData)>,
+) -> Result<(), NotHanded> {
+    let direct = direct_launch(launch, staging, me, file).ok_or(NotHanded::NotDirect)?;
     let mut guard = launcher();
     let Some(launcher) = guard.as_mut() else {
         eprintln!(
-            "lan: the game {} launched (direct to {}:{}), but no LAN launch is installed yet (TODO(L5))",
+            "lan: the game {} launched (direct to {}:{}), but no LAN launch is installed",
             direct.launch.game_id, direct.host, direct.game_port
         );
         return Err(NotHanded::NoLauncher);
@@ -107,16 +122,18 @@ mod tests {
         let me: Id = "user0001".parse().unwrap();
 
         // the one test that installs a launcher (the hook is global)
-        assert_eq!(hand_off(relayed.clone(), None, Some(&me)), Err(NotHanded::NotDirect));
+        assert_eq!(hand_off(relayed.clone(), None, Some(&me), None), Err(NotHanded::NotDirect));
         let seen = Arc::new(Mutex::new(Vec::new()));
         install(Box::new(Recorder(seen.clone())));
-        assert_eq!(hand_off(relayed, None, Some(&me)), Err(NotHanded::NotDirect));
-        assert_eq!(hand_off(direct.clone(), None, Some(&me)), Ok(()));
+        assert_eq!(hand_off(relayed, None, Some(&me), None), Err(NotHanded::NotDirect));
+        let file = ("Friday.ees".to_owned(), FileData::new(vec![1u8, 2, 3]));
+        assert_eq!(hand_off(direct.clone(), None, Some(&me), Some(&file)), Ok(()));
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1);
         let got = &seen[0];
         assert_eq!((got.host.to_string().as_str(), got.game_port, got.transfer_port), ("192.168.1.20", 33334, 33335));
         assert_eq!((got.launch.peer, got.me.as_ref()), (1, Some(&me)));
         assert_eq!(got.launch, direct);
+        assert_eq!(got.file.as_ref(), Some(&file), "the saved game travels with the launch");
     }
 }
