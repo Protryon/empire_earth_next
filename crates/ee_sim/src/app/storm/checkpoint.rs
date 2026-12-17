@@ -184,26 +184,45 @@ impl StormSchedule {
         }
         let schedule = Self::from(&fields);
         schedule.validate(store, &records)?;
-        let searches = if file.position() as usize == bytes.len() {
-            Vec::new()
+        let continuation = if file.position() as usize == bytes.len() {
+            None
         } else {
             let block = Continuation::read(&mut file, external)?;
-            if file.position() as usize != bytes.len()
-                || store.inspect(super::terrain::routing_hash) != Some(block.terrain)
-            {
+            if file.position() as usize != bytes.len() {
                 return Err(Error::Failed);
             }
-            block.searches
+            Some(block)
         };
-        if !store.inspect(|world| {
-            world
+        let searches = store.inspect(|world| -> Result<_> {
+            let searches = if let Some(block) = continuation {
+                if super::terrain::routing_hash(world) != Some(block.terrain) {
+                    return Err(Error::Failed);
+                }
+                block.searches
+            } else {
+                Vec::new()
+            };
+            if !world
                 .path_manager
                 .as_ref()
                 .and_then(|pm| pm.checkpoint_graphs(world, &[], false))
                 .is_some_and(|queue| queue.is_empty())
-        }) {
-            return Err(Error::AlreadyExists);
-        }
+            {
+                return Err(Error::AlreadyExists);
+            }
+            for search in &searches {
+                if let Search::External(route) = search {
+                    route.validate(world)?;
+                }
+            }
+            // Invalid land data must not consume graph request IDs or emit
+            // captures. Only graph creation can reenter before publication.
+            let reissues = !searches.is_empty() || records.iter().any(|r| r.state.fields.mState == 2);
+            if let Some(bytes) = land.filter(|_| reissues) {
+                pm::land::Prepared::read(world, bytes, false)?;
+            }
+            Ok(searches)
+        })?;
         let mut restored = BTreeMap::new();
         if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
             cancel(store, records, restored);
@@ -403,11 +422,8 @@ fn rebuild_routes(
         .collect();
     let mut pending = BTreeMap::new();
     for search in &searches {
-        match search {
-            Search::Weather { effect, .. } => {
-                pending.insert(*effect, issued.remove(effect).ok_or(Error::Failed)?);
-            }
-            Search::External(route) => store.inspect(|world| route.validate(world))?,
+        if let Search::Weather { effect, .. } = search {
+            pending.insert(*effect, issued.remove(effect).ok_or(Error::Failed)?);
         }
     }
     // Recreate unconsumed results before spending any new queue budget.

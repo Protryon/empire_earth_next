@@ -288,11 +288,6 @@ impl Prepared {
         let mut guard = slot.lock().unwrap();
         let m = guard.as_mut().unwrap();
         m.record = self.record;
-        for route in self.routes.values() {
-            let u = world.units_mut().get_mut(route.key).unwrap();
-            u.complex.mNumPathRequests = route.count;
-            u.complex.mIsPathDone = route.done;
-        }
         for (mut node, machine) in self.searches {
             let key = self.routes[&node.unit].key;
             // Both the queue node and its machine own the walker.
@@ -303,7 +298,10 @@ impl Prepared {
             m.nodes.push(node);
         }
         for route in self.routes.into_values() {
-            world.units_mut().get_mut(route.key).unwrap().waypoints = Some(route.points);
+            let u = world.units_mut().get_mut(route.key).unwrap();
+            u.complex.mNumPathRequests = route.count;
+            u.complex.mIsPathDone = route.done;
+            u.waypoints = Some(route.points);
         }
     }
 }
