@@ -98,21 +98,29 @@ fn chunks(save: &[u8], catalog: Option<&world_save::NativeCatalog>) -> Native {
         assert_eq!(player.upgrades.len(), catalog.class_count());
         let mut units = player.units(&roster.players[0], catalog).unwrap();
         let mut staged = 0;
+        let mut complex = 0;
         while let Some(base) = units.read_base(&mut players).unwrap() {
             assert!(player.upgrades.contains_key(&base.class));
             assert!(base.hit_fraction.is_finite());
             if base.complex {
-                eprintln!(
-                    "Staged {} upgrades and {staged} simple units before class {}",
-                    player.upgrades.len(),
-                    base.class.index()
-                );
-                assert!(!players.is_empty());
-                break;
+                let before = players;
+                let record = world_save::NativeComplex::read(&mut players, directory.version)
+                    .unwrap_or_else(|err| panic!("class {} after {staged} units: {err}", base.class.index()));
+                assert!(record.scale.is_finite());
+                if complex == 0 {
+                    let mut short = &before[..before.len() - players.len() - 1];
+                    let len = short.len();
+                    assert!(world_save::NativeComplex::read(&mut short, directory.version).is_err());
+                    assert_eq!(short.len(), len);
+                }
+                complex += 1;
             }
             staged += 1;
         }
-        assert!(staged > 0);
+        eprintln!("Staged {} upgrades and {staged} units ({complex} complex)", player.upgrades.len());
+        assert_eq!(staged, player.unit_count);
+        assert!(complex > 0);
+        assert!(matches!(players.first(), Some(0 | 1)));
     }
     let regions = roster.continents;
     let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
