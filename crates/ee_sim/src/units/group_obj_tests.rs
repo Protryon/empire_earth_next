@@ -1546,12 +1546,12 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn register_herds(&mut self, _player: u64) {
         self.log.push("body register_herds 0x0 0 0".to_owned());
     }
-    fn events_repair(&mut self, _player: u64, version: (u32, u32)) -> i32 {
+    fn repair_events_and_selection(&mut self, player: u64, version: (u32, u32)) -> i32 {
         self.log.push(format!("body events_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
-        self.answer("events_repair") as i32
-    }
-    fn requeue(&mut self, _player: u64) {
+        let result = self.answer("events_repair") as i32;
         self.log.push("body requeue 0x0 0 0".to_owned());
+        copy_player_selection(self, player);
+        result
     }
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
         ((), self.list_len(player, PlayerList::Media))
@@ -2433,4 +2433,37 @@ fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member(
     }
     assert!(matches!(validation.advance(&mut world), Some(GroupAction::Button(_, 7))));
     assert!(validation.advance(&mut world).is_none());
+}
+
+#[test]
+fn repair_requeues_before_releasing_selection_and_copies_the_live_active_group() {
+    use crate::units::player_objects::SelectedGroupHandle;
+    use crate::world::{group::Group, unit::Unit};
+
+    let mut world = crate::World::new();
+    let (old_id, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    let (kept_id, kept) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    world.units_mut().add_holder(kept_id).unwrap();
+    let mut group = |units| world.groups_mut().alloc(Group { kind: GroupKind::Selected, units, ..Default::default() });
+    let selected = group(vec![kept, old]);
+    let active = group(vec![old]);
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mSelectedGroup = SelectedGroupHandle::from_raw(selected.to_raw() as usize);
+    pl.objects.mActiveGroup = SelectedGroupHandle::from_raw(active.to_raw() as usize);
+    // An unavailable class must be removed from the saved queue.
+    pl.fields.mQueued.map.insert(3, (7., vec![5]));
+    let player = world.register_unplaced_player(pl);
+
+    let mut copy = super::player::PlayerEdit { world: &mut world, player }.repair_selection();
+    assert_eq!(copy.advance(&mut world).unwrap().unit, old);
+    assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
+    assert_eq!(world.units().holders(kept_id), Some(1));
+    assert_eq!(world.groups().get(selected).unwrap().units, [kept, old]);
+
+    // The last holder callback changes the source while the copy is suspended.
+    world.groups_mut().get_mut(active).unwrap().units = vec![kept];
+    world.units_mut().remove(old_id).unwrap();
+    assert!(copy.advance(&mut world).is_none());
+    assert_eq!(world.groups().get(selected).unwrap().units, [kept]);
+    assert_eq!(world.units().holders(kept_id), Some(2));
 }

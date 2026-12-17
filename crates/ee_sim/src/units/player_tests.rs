@@ -732,7 +732,7 @@ fn live_cancellation_and_queue_repair_each_publish_once() {
         // A missing sight upgrade must return before invoking any callbacks.
         p.apply_improvement(&owner, 2, 11, false);
         // Neither class exists in the newly loaded database.
-        p.requeue();
+        PlayerEdit::run(&owner, player, |edit| edit.requeue());
         assert!(current().is_empty());
     });
     assert_eq!(owner.writes.load(Ordering::Relaxed), 5);
