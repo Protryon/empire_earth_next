@@ -127,3 +127,7 @@ pub use batch::RestoredBatch;
 mod checkpoint;
 #[path = "offline_sections.rs"]
 mod sections;
+
+#[path = "offline_roster.rs"]
+mod roster;
+pub use roster::{ComputerSeat, Roster, Seat};
