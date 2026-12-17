@@ -151,6 +151,9 @@ pub struct World {
     pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
     pub(crate) collision_period: u32,
+    /// Installed and staged weather share the arena owning their route requests.
+    /// Manager teardown retires them explicitly, including across a staged load.
+    pub storms: super::environment::Storms,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     pub(crate) path_waits: crate::astar::request::Waits,
@@ -294,6 +297,7 @@ impl World {
             population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
+            storms: Default::default(),
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),
