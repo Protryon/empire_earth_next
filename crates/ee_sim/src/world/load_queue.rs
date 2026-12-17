@@ -2,16 +2,19 @@
 //! one task at a time and releases the World before resolving external work.
 
 use super::{GameWorld, LoadPhase};
+use crate::tech::{
+    area_effect_save::{AreaRestore, EeAreaEffectRunning},
+    area_records::AreaLinks,
+};
 #[cfg(not(test))]
 use crate::units::world_save::SavedSchedule;
+use crate::units::world_save::{Pending, StepRestore, WorldPause};
 use crate::{astar::pm, cp::save::PlayerRestore};
 use std::sync::Mutex;
 
-/// Records awaiting the destination owner's map, technology or file services.
-/// Never retain the source owner, open files or host closures in a save queue.
+/// An ordered diagnostic request for the host. Gameplay restoration
+/// completes inside the receiving simulation.
 pub enum RestoreRecord {
-    World(crate::units::world_save::Pending),
-    Areas(crate::tech::area_effect_save::EeAreaEffectRunning),
     Dump(String),
 }
 
@@ -22,6 +25,9 @@ pub(crate) enum WorldFixup {
         tick: u32,
         seed: u32,
     },
+    Areas(Box<AreaRestore>),
+    World(Pending),
+    Steps(Box<StepRestore>),
     Terrain(Vec<i32>),
     Technologies(Vec<Vec<i32>>),
     Player(PlayerRestore),
@@ -58,6 +64,9 @@ pub(crate) enum WorldFixup {
 /// This value never enters the queue. It owns detached work only until
 /// callbacks finish, before the next restore record can start.
 pub(crate) enum OutsideWorld {
+    Areas(Box<AreaRestore>, AreaLinks),
+    LostAreas(u64),
+    World(WorldPause),
     Searches(Box<pm::SavedSearches>),
     #[cfg(not(test))]
     Warning(&'static str),
@@ -74,6 +83,15 @@ pub(crate) enum OutsideWorld {
 impl OutsideWorld {
     fn run(self, owner: &dyn GameWorld) -> Option<WorldFixup> {
         match self {
+            Self::Areas(restore, links) => {
+                links.release(owner);
+                return Some(WorldFixup::Areas(restore));
+            }
+            Self::LostAreas(count) => ee_base::error::debug_out_str(&format!(
+                "EEAEManager: {} saved area effects are not the loaded ones\n",
+                count as u32
+            )),
+            Self::World(pause) => return pause.finish(owner).map(WorldFixup::Steps),
             Self::Searches(searches) => searches.resolve(owner),
             #[cfg(not(test))]
             Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
@@ -113,13 +131,16 @@ impl WorldFixup {
                 world.shared.random.set_seed(seed);
                 world.shared.clock.update(|clock| clock.mCurrentTick = tick);
             }
+            Self::Areas(mut restore) => {
+                if let Some(links) = restore.advance(world) {
+                    return Some(OutsideWorld::Areas(restore, links));
+                }
+                return (restore.lost != 0).then_some(OutsideWorld::LostAreas(restore.lost));
+            }
+            Self::World(pending) => return pending.apply(world).map(OutsideWorld::World),
+            Self::Steps(steps) => return steps.advance(world, String::new()).map(OutsideWorld::World),
             Self::Terrain(types) => {
-                // A live load may have installed a second map while the published one
-                // still owns this restore. Only standalone sessions lack that header.
-                let map = match crate::world::WorldView::from_world(world) {
-                    Some(view) => view.rts().get().mMap as u64,
-                    None => world.map().map_or(0, |map| map.as_handle()),
-                };
+                let map = crate::units::world_save::restore_map(world);
                 crate::units::world_save::restore_terrain(world, map, &types);
             }
             Self::Technologies(lists) => restore_technologies(world, &lists),
@@ -194,35 +215,31 @@ fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
 
 /// The driver supplies host services only for file and presentation records.
 /// An edit can request follow-up work after its world borrow ends.
-pub enum RestoreTask {
+enum RestoreTask {
     Record(RestoreRecord),
     #[cfg(test)]
     Run(Box<dyn FnOnce() + Send>),
-    Edit(RestoreEdit),
-}
-
-/// An opaque, single-use edit. Only the queue constructs these operations.
-pub struct RestoreEdit(WorldFixup);
-
-/// Detached work that may reenter the session or deliver media callbacks.
-pub struct RestoreAction(OutsideWorld);
-
-impl RestoreEdit {
-    pub fn apply(self, world: &mut crate::World) -> Option<RestoreAction> {
-        self.0.apply(world).map(RestoreAction)
-    }
-}
-
-impl RestoreAction {
-    pub fn run(self, owner: &dyn GameWorld) -> Option<RestoreEdit> {
-        self.0.run(owner).map(RestoreEdit)
-    }
+    Edit(WorldFixup),
 }
 
 #[derive(Default)]
 pub struct LoadQueue {
-    restore: Mutex<Vec<RestoreTask>>,
-    resolve: Mutex<Vec<RestoreTask>>,
+    pending: Mutex<Batches>,
+}
+
+#[derive(Default)]
+struct Batches {
+    restore: Vec<RestoreTask>,
+    resolve: Vec<RestoreTask>,
+}
+
+impl Batches {
+    fn batch(&mut self, phase: LoadPhase) -> &mut Vec<RestoreTask> {
+        match phase {
+            LoadPhase::Restore => &mut self.restore,
+            LoadPhase::Resolve => &mut self.resolve,
+        }
+    }
 }
 
 impl std::fmt::Debug for LoadQueue {
@@ -232,21 +249,28 @@ impl std::fmt::Debug for LoadQueue {
 }
 
 impl LoadQueue {
-    fn batch(&self, phase: LoadPhase) -> std::sync::MutexGuard<'_, Vec<RestoreTask>> {
-        let batch = match phase {
-            LoadPhase::Restore => &self.restore,
-            LoadPhase::Resolve => &self.resolve,
-        };
-        batch.lock().unwrap_or_else(|e| e.into_inner())
+    fn pending(&self) -> std::sync::MutexGuard<'_, Batches> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn restore(&self, record: RestoreRecord) {
-        self.batch(LoadPhase::Restore).push(RestoreTask::Record(record));
+        self.pending().restore.push(RestoreTask::Record(record));
+    }
+
+    /// Preserve the original position of each running-state block among
+    /// other repairs, including callbacks that release a unit.
+    pub fn restore_world(&self, pending: Pending) {
+        self.queue(WorldFixup::World(pending));
     }
 
     /// Apply the simulation's own clock and generator together on the first tick.
     pub fn restore_tick(&self, tick: u32, seed: u32) {
         self.queue(WorldFixup::Clock { tick, seed });
+    }
+
+    /// Reconnect area lists to the receiving world's generated effects in save order.
+    pub fn restore_areas(&self, state: EeAreaEffectRunning) {
+        self.queue(WorldFixup::Areas(Box::new(AreaRestore::new(state))));
     }
 
     /// Reapply the saved terrain to the destination map after loading.
@@ -271,7 +295,7 @@ impl LoadQueue {
 
     #[cfg(test)]
     fn after_load(&self, phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-        self.batch(phase).push(RestoreTask::Run(f));
+        self.pending().batch(phase).push(RestoreTask::Run(f));
     }
 
     #[cfg(test)]
@@ -283,22 +307,29 @@ impl LoadQueue {
         self.queue_at(LoadPhase::Restore, task);
     }
     pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
-        self.batch(phase).push(RestoreTask::Edit(RestoreEdit(task)));
+        self.pending().batch(phase).push(RestoreTask::Edit(task));
     }
 
-    /// Abandon a load before its first tick. Release captured resources
-    /// outside both locks, after detaching work from both phases.
+    /// Abandon both phases atomically. Dropping the detached tasks can
+    /// reenter this queue, so release the guard before releasing captures.
     pub fn discard(&self) {
-        let restore = std::mem::take(&mut *self.batch(LoadPhase::Restore));
-        let resolve = std::mem::take(&mut *self.batch(LoadPhase::Resolve));
-        drop((restore, resolve));
+        let abandoned = std::mem::take(&mut *self.pending());
+        drop(abandoned);
+    }
+
+    /// A snapshot of pending work. An executing batch has already detached.
+    pub fn is_empty(&self) -> bool {
+        let pending = self.pending();
+        pending.restore.is_empty() && pending.resolve.is_empty()
     }
 
     /// Detach one phase at a time. Restore work can enqueue a resolution
     /// for this tick. New work for a detached phase waits for the next tick.
     /// No lock survives a yield to the driver.
-    pub fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
-        [LoadPhase::Restore, LoadPhase::Resolve].into_iter().flat_map(|phase| std::mem::take(&mut *self.batch(phase)))
+    fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
+        [LoadPhase::Restore, LoadPhase::Resolve]
+            .into_iter()
+            .flat_map(|phase| std::mem::take(self.pending().batch(phase)))
     }
 
     /// Drive first-tick simulation edits in order. Handle each yielded host
@@ -326,7 +357,7 @@ impl LoadQueue {
         self.tasks().for_each(|task| match task {
             RestoreTask::Record(_) => panic!("expected only simulation fixups"),
             RestoreTask::Run(run) => run(),
-            RestoreTask::Edit(RestoreEdit(task)) => edit(task),
+            RestoreTask::Edit(task) => edit(task),
         });
     }
 }
@@ -362,6 +393,28 @@ fn same_thread_queues_preserve_owner_order_and_reentrant_phase_boundaries() {
 }
 
 #[test]
+fn work_posted_while_resolving_waits_for_both_phases_of_the_next_tick() {
+    use std::sync::{mpsc, Arc};
+
+    let queue = Arc::new(LoadQueue::default());
+    let pending = Arc::downgrade(&queue);
+    let (tx, rx) = mpsc::channel();
+    queue.after_load(
+        LoadPhase::Resolve,
+        Box::new(move || {
+            let queue = pending.upgrade().unwrap();
+            let later = tx.clone();
+            queue.after_load(LoadPhase::Resolve, Box::new(move || later.send(2).unwrap()));
+            queue.after_load(LoadPhase::Restore, Box::new(move || tx.send(1).unwrap()));
+        }),
+    );
+    queue.run(|_| unreachable!());
+    assert!(rx.try_iter().next().is_none());
+    queue.run(|_| unreachable!());
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
 fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     use std::sync::{Arc, Weak};
 
@@ -369,8 +422,11 @@ fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     impl Drop for Pending {
         fn drop(&mut self) {
             let queue = self.0.upgrade().unwrap();
-            assert!(queue.restore.try_lock().unwrap().is_empty());
-            assert!(queue.resolve.try_lock().unwrap().is_empty());
+            let pending = queue.pending.try_lock().unwrap();
+            assert!(pending.restore.is_empty() && pending.resolve.is_empty());
+            drop(pending);
+            // Work submitted after detachment must survive the discard.
+            queue.restore_tick(7, 11);
         }
     }
 
@@ -383,9 +439,11 @@ fn an_aborted_load_releases_captures_and_cannot_edit_the_next_game() {
     queue.discard();
     assert!(weak.upgrade().is_none());
 
-    queue.after_load_world(Box::new(|_| {}));
     let mut edits = 0;
-    queue.run(|_| edits += 1);
+    queue.run(|task| {
+        assert!(matches!(task, WorldFixup::Clock { tick: 7, seed: 11 }));
+        edits += 1;
+    });
     assert_eq!(edits, 1);
 }
 

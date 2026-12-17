@@ -275,7 +275,7 @@ struct GameStateM {
     mChecksum: *mut ee_base::error::checksum::ErrorChecksum,
 }
 
-/// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options, the camera control and voting.
+/// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options and camera control.
 #[repr(C)]
 pub(crate) struct WorldM {
     pub(crate) rts: ee_sim::records::EeRtsWorldFields,
@@ -285,7 +285,6 @@ pub(crate) struct WorldM {
     pub(crate) mGameOptions: GameOptionsM,
     pub(crate) mLobbyOptions: GameOptionsM,
     pub(crate) mCameraControl: crate::app::camera::EeAppCameraFields,
-    pub(crate) mVoting: ee_sim::app::voting::EeAppVoting,
 }
 
 /// A member of the settings: its offset in `EEGamePreferences`.
@@ -891,11 +890,16 @@ mod tests {
             assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));
         }
         if layout.contains_key("EEWorld") {
-            assert_eq!(size("EEWorld"), core::mem::size_of::<WorldM>() as u64);
+            // WorldM ends after the camera. Older layouts also include the
+            // vote now owned by the simulation, after all referenced fields.
+            let prefix = field("EEWorld", "mVoting").unwrap_or_else(|| size("EEWorld"));
+            assert_eq!(
+                prefix.next_multiple_of(core::mem::align_of::<WorldM>() as u64),
+                core::mem::size_of::<WorldM>() as u64
+            );
             assert_eq!(field("EEWorld", "mGameOptions"), Some(offset_of!(WorldM, mGameOptions) as u64));
             assert_eq!(field("EEWorld", "mLobbyOptions"), Some(offset_of!(WorldM, mLobbyOptions) as u64));
             assert_eq!(field("EEWorld", "mCameraControl"), Some(offset_of!(WorldM, mCameraControl) as u64));
-            assert_eq!(field("EEWorld", "mVoting"), Some(offset_of!(WorldM, mVoting) as u64));
         }
         if layout.contains_key("EEGameSettings") {
             assert_eq!(field("EEGameSettings", "mWonNetPassword"), Some(SET_WON_NET_PASSWORD as u64));

@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 161. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 164. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,21 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 161
+## Match inputs through round 164
+
+* Supply scenario manager bytes with the load source. Saved games keep
+  pending effects. Scenario starts discard them. Keep the local seat,
+  difficulty, speed and cinematic state with the restored session.
+* Restore AI script state and accepted reply bytes together. Install the
+  same epoch limits, game variant data, map and players before strategy
+  decisions. Polling time and profiling durations are diagnostic only.
+
+* Finish queued world, area and terrain repairs before consuming commands.
+  Abandoning a load discards the destination clock's pending RNG seed too.
+  The fixture passes saved words and collision inputs to a fresh process.
+  Its fixed setup supplies the same data and class definitions on both sides.
+* Restore AI turn, sequence, catalog and accepted answers from the session
+  checkpoint. Supply client configuration separately.
 
 * Weather consumes the installed manager, enabled state, deadline, wind
   and retained storms in reverse order. Carry the returned schedule to

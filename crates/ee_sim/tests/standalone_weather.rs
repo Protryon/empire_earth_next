@@ -1,6 +1,9 @@
 //! Storms must progress without a graphics manager or a presentation sink.
+use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
 use ee_base::random::URandom;
+use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
 use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::Map;
@@ -65,14 +68,57 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
     // The loaded storm gets its saved bounds before the effect archive
     // supplies the center and tiles. The old manager is still active.
     let saved = a.environment.storm_state(1, 11).unwrap();
-    let mut staged = StormState { fields: saved.fields, route: saved.route, path: saved.path, ..Default::default() };
-    staged.area.set(saved.area.bounds());
+    let mut weather = MemoryBuffer::new(128, true, 1);
+    let mut geometry = MemoryBuffer::new(128, true, 1);
+    assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &saved.tiles, saved.center), 0);
+    save_storms(&mut weather, std::iter::once(StormRecord { state: saved, effect: 0x1234 })).unwrap();
+    let mut fields = EeEnvironmentFields {
+        environment: a.environment.clone(),
+        mInterval: schedule.interval,
+        mL50: 0x6789,
+        ..Default::default()
+    };
+    schedule.publish(&mut fields);
+    fields.mC24.green = 0.5;
+    fields.mC18.red = 0.25;
+    fields.save_weather_fields(&mut weather).unwrap();
+    // Two path points precede the first rectangle. The archive handle is
+    // followed by three floats, type, state, deadline, a byte and end time.
+    let bytes = weather.contents();
+    assert_eq!(bytes.len(), 4 + 4 + 16 + 48 + 4 + 29 + 52);
+    assert_eq!(&bytes[24..40], &bytes[56..72]);
+    assert_eq!(&bytes[72..76], &0x1234u32.to_le_bytes());
+    assert_eq!(&bytes[133..137], &0.5f32.to_le_bytes());
+    assert_eq!(&bytes[141..145], &0.25f32.to_le_bytes());
+    assert_eq!(geometry.length(), 4 + 49 * 8 + 8);
+
+    weather.rewind();
+    geometry.rewind();
+    let staged = load_storms(&mut weather).unwrap().next().unwrap();
+    assert_eq!(staged.effect, 0x1234);
+    assert!(staged.state.tiles.is_empty());
+    let mut restored = EeEnvironmentFields {
+        environment: b.environment.clone(),
+        mMaxStorms: 0,
+        mIsEnabled: true,
+        ..Default::default()
+    };
+    restored.load_weather_fields(&mut weather).unwrap();
+    assert_eq!(restored.mL50, 0x6789);
+    assert!(restored.mIsEnabled);
+    assert!(std::sync::Arc::ptr_eq(&restored.environment, &b.environment));
+    let mut resumed = StormSchedule::from(&restored);
+    assert_eq!(resumed, schedule);
+    let mut tiles = Vec::new();
+    let (mut x, mut y) = (0, 0);
+    assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
+    assert_eq!([x, y], [4, 4]);
     b.environment.install_manager(1);
     let mut previous = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
     previous.area.set(StormRect::at([9, 9]));
     b.environment.add_state(1, 10, previous);
-    b.environment.add_state(2, 11, staged);
-    b.environment.restore_storm(2, 11, saved.center, &saved.tiles);
+    restored.environment.add_state(2, 11, staged.state);
+    restored.environment.restore_storm(2, 11, [x, y], &tiles);
     assert!(b.environment.in_snow([9, 9]));
     assert!(!b.environment.in_snow([4, 4]));
     b.environment.install_manager(2);
@@ -82,7 +128,6 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
     assert!(b.environment.in_snow([4, 4]));
     assert!(!b.environment.in_snow([8, 4]));
     b.random.set_seed(a.random.seed());
-    let mut resumed = schedule;
     let mut reference = URandom::new(17);
     let stay = reference.generate_range(15000., 45000.);
     let deadline = 200 + (1.5 * stay).round_ties_even() as u32;
@@ -296,4 +341,183 @@ fn deadlines_follow_the_explicit_rate_of_each_standalone_session() {
         assert_eq!(schedule.next_step, expected);
         assert_eq!(scene.store.shared().clock.saved().mTickTime, 500.);
     }
+}
+
+#[derive(Debug, PartialEq)]
+struct SearchRun {
+    original: Vec<[i32; 2]>,
+    moved: Vec<[i32; 2]>,
+    seed: u32,
+}
+
+/// A connected three-sector row with water in the west and land in the
+/// east. Every endpoint is sampled through its continent's sparse tile set.
+fn install_terrain(owner: &WorldStore) -> std::sync::Arc<ee_sim::astar::cm::EeAStarCmRecord> {
+    use ee_sim::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+    use ee_sim::astar::continent_grid::TilePoint;
+    use ee_sim::astar::hull::EeHullPoint;
+    use ee_sim::astar::pm;
+    owner.update(|world| {
+        let mut terrain = EeAStarCmRecord::new();
+        terrain.width = 12;
+        terrain.height = 12;
+        let continents = EeAStarCmTable::Continents;
+        let table = &mut terrain.tables_mut().tables[continents as usize];
+        table.push(0);
+        for (id, category, x) in [(1u16, 1, 10), (2, 2, 2)] {
+            let (_, handle) = world.areas_mut().alloc(continents);
+            let area = world.areas_mut().continent_mut(handle).unwrap();
+            area.rec.id = id;
+            area.rec.category = category;
+            area.base.tiles.set.create(&[TilePoint { x, y: 6 }]);
+            table.push(handle);
+        }
+        // The saved grid is column-major. Each sub-sector spans four columns.
+        let subs = EeAStarCmTable::PathSubSectors;
+        let table = &mut terrain.tables_mut().tables[subs as usize];
+        table.push(0);
+        for (id, x) in [(1u16, 2), (2, 6), (3, 10)] {
+            let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
+            let (_, sub) = world.areas_mut().alloc(subs);
+            let center = EeHullPoint::new(x, 6);
+            world.areas_mut().sector_mut(sector).unwrap().center = center;
+            let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            rec.id = id;
+            rec.kind = 1;
+            rec.location = center;
+            rec.sector = sector;
+            table.push(sub);
+        }
+        for pair in table[1..].windows(2) {
+            world.areas_mut().sub_mut(pair[0]).unwrap().rec.lists.neighbors.push(pair[1]);
+            world.areas_mut().sub_mut(pair[1]).unwrap().rec.lists.neighbors.push(pair[0]);
+        }
+        terrain.sub_sector_ids = Some((0..144).map(|i| 1 + i / 48).collect());
+        pm::install_standalone(world, terrain)
+    })
+}
+
+fn run_search(kind: i32) -> SearchRun {
+    use ee_sim::ids::PlayerId;
+    let session = Session::new();
+    let owner = &session.store;
+    let terrain = install_terrain(owner);
+    let shared = owner.shared();
+    shared.random.set_seed(27);
+    let climate = kind.into();
+    let route = StormRoute::choose_standalone(owner, climate, &shared.random, PlayerId::new(1).unwrap(), &terrain);
+    assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
+    let footprint = route.footprint(owner, climate, &shared.random);
+    assert_eq!(footprint.handle, 1);
+    assert!(footprint.tiles.len() > 1);
+    assert!(footprint.tiles.iter().all(|[x, y]| (0..12).contains(x) && (0..12).contains(y)));
+    let mut storm = StormState { fields: new_fields(kind), route, ..Default::default() };
+    storm.begin(owner, footprint.tiles);
+    assert_ne!(storm.request, 0);
+    assert_eq!(storm.fields.mState, 2);
+    let request = storm.request;
+    let original = storm.tiles.clone();
+    shared.environment.install_manager(1);
+    shared.environment.add_state(1, 11, storm);
+    let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
+    let ready = session.advance(1, 1, &mut schedule);
+    let state = &ready[0].state;
+    assert!(!ready[0].moved);
+    assert_eq!(state.fields.mState, 3);
+    assert_eq!(state.request, 0);
+    assert_eq!(state.path, [[10, 6], [6, 6], [2, 6]]);
+    assert!(owner.update(|world| ee_sim::astar::request::take_completed(world, request)).is_none());
+    let moved = session.advance(1, 2, &mut schedule);
+    assert!(moved[0].moved);
+    let state = &moved[0].state;
+    assert_ne!(state.tiles, original);
+    SearchRun { original, moved: state.tiles.clone(), seed: shared.random.seed() }
+}
+
+#[test]
+fn standalone_search_replays_footprint_graph_and_first_move_without_a_renderer() {
+    for kind in [STORM_RAIN, STORM_SNOW] {
+        assert_eq!(run_search(kind), run_search(kind));
+    }
+}
+
+#[test]
+fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
+    let source = Session::new();
+    install_terrain(&source.store);
+    let route = StormRoute { start: [2, 6], goal: [10, 6] };
+    let mut storm = StormState { fields: new_fields(STORM_RAIN), route, ..Default::default() };
+    let visited = route.footprint(&source.store, STORM_RAIN.into(), &source.store.shared().random);
+    storm.begin(&source.store, visited.tiles);
+    let mut geometry = MemoryBuffer::new(128, true, 1);
+    assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &storm.tiles, storm.center), 0);
+    let mut archive = MemoryBuffer::new(128, true, 1);
+    save_storms(&mut archive, std::iter::once(StormRecord { effect: visited.handle, state: storm.clone() })).unwrap();
+    archive.rewind();
+    geometry.rewind();
+
+    let receiver = Session::new();
+    install_terrain(&receiver.store);
+    let env = receiver.store.shared().environment.clone();
+    let staged = load_storms(&mut archive).unwrap().next().unwrap();
+    assert_eq!(staged.effect, visited.handle);
+    assert_eq!(staged.state.request, 0);
+    let mut tiles = Vec::new();
+    let (mut x, mut y) = (0, 0);
+    assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
+    env.add_state(2, 33, staged.state);
+    env.restore_storm(2, 33, [x, y], &tiles);
+    assert_eq!(env.storm_state(2, 33).unwrap().fields.mState, 8);
+    env.install_manager(2);
+    let mut schedule = StormSchedule { max_storms: 0, ..Default::default() };
+    let pending = receiver.advance(2, 1, &mut schedule);
+    assert_eq!(pending[0].state.fields.mState, 2);
+    assert_ne!(pending[0].state.request, 0);
+    let ready = receiver.advance(2, 2, &mut schedule);
+    assert_eq!(ready[0].state.request, 0);
+    assert_eq!(ready[0].state.fields.mState, 3);
+    assert_eq!(ready[0].state.path, [[10, 6], [6, 6], [2, 6]]);
+    assert_eq!(ready[0].state.tiles, storm.tiles);
+    // Consuming the restored request must not release the original one.
+    storm.finish(&source.store, 2, &source.store.shared().random);
+    assert_eq!(storm.path, ready[0].state.path);
+    assert!(receiver.advance(2, 3, &mut schedule)[0].moved);
+}
+
+#[test]
+fn weather_load_preserves_partial_records_and_stops_at_the_first_failed_manager_field() {
+    use ee_base::fs::{Error, FsWrite};
+    let mut archive = MemoryBuffer::new(128, true, 1);
+    archive.write_u32(1).unwrap();
+    // No path, two four-coordinate rectangles and two route endpoints.
+    for _ in 0..13 {
+        archive.write_i32(0).unwrap();
+    }
+    archive.write_u32(0x1234).unwrap();
+    archive.write_f32(0.75).unwrap();
+    archive.rewind();
+    let staged = load_storms(&mut archive).unwrap().next().unwrap();
+    assert_eq!(staged.effect, 0x1234);
+    assert_eq!(staged.state.fields.mTargetIntensity, 0.75);
+    assert_eq!(staged.state.fields.mIntensity, 1.);
+
+    let mut fields = EeEnvironmentFields { mWindTarget: 0.33, ..Default::default() };
+    let mut weather = MemoryBuffer::new(128, true, 1);
+    weather.write_i32(2).unwrap();
+    weather.write_f32(0.5).unwrap();
+    weather.rewind();
+    assert_eq!(fields.load_weather_fields(&mut weather), Err(Error::EndOfFile));
+    assert_eq!((fields.mState, fields.mWind, fields.mWindTarget), (2, 0.5, 0.33));
+
+    // A partial tile must not enter the geometry or replace its center.
+    let mut geometry = MemoryBuffer::new(128, true, 1);
+    for word in [2, 5, 6, 7] {
+        geometry.write_i32(word).unwrap();
+    }
+    geometry.rewind();
+    let mut tiles = Vec::new();
+    let (mut x, mut y) = (3, 4);
+    assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), Error::EndOfFile.code());
+    assert_eq!(tiles, [[5, 6]]);
+    assert_eq!([x, y], [3, 4]);
 }

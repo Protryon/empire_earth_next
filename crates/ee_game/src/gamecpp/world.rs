@@ -875,7 +875,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
     wf(w).mVictoryEnabled = state_options(st).mVictory;
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
-    super::app_direct::set_game_speed(w, sf(st).mGameSpeed);
+    super::app_direct::set_game_speed(w, ee_sim::netmsg::bodies::GameSpeed(sf(st).mGameSpeed));
     let observer = prts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted

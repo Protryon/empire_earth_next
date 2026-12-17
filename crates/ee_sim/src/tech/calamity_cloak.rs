@@ -11,7 +11,6 @@ use crate::units::{
 use crate::world::{
     effects::{EffectPlace, EffectRequest},
     game_hooks::GameWorld,
-    outputs::MediaRequest,
 };
 use ee_base::math::types::Ge3DPoint;
 
@@ -33,21 +32,25 @@ pub(super) fn activate(owner: &dyn GameWorld, caster: u64, area: AreaEffectHandl
         graphic_effect: class.effects[0],
         place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
-    let capitol = UnitStep::for_owner(owner, caster, |step| {
-        let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) else { return false };
+    let group = UnitStep::for_owner(owner, caster, |step| {
+        let unit = step.world.units_mut().get_mut(step.key?)?;
         unit.complex.mCloaked = 1;
-        let class_id = unit.unit.mUnitClass;
-        let capitol = class_id
+        let player = unit.rts.mPlayer;
+        let capitol = unit
+            .unit
+            .mUnitClass
             .and_then(|id| step.world.class(id))
             .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
-        if !capitol {
-            step.world.emit_effect(visual);
+        if capitol {
+            if let Some(player) = player.and_then(|id| step.world.player(id)) {
+                return Some(super::cloak_group::Capitol { caster, player: player.raw_id(), area });
+            }
         }
-        capitol
+        step.world.emit_effect(visual);
+        None
     });
-    if capitol {
-        super::cloak_group::apply(owner, caster, area, class);
-        MediaRequest::effect(visual).submit(owner);
+    if let Some(group) = group {
+        group.apply(owner, class, visual);
     }
 }
 
@@ -138,6 +141,25 @@ mod tests {
                 reserved: None,
             }]
         );
+        // A capitol with no other candidates still emits exactly once, after
+        // checking the player's list, even if the roster is empty.
+        owner.update(|world| {
+            let id = crate::ids::ClassId::new(4);
+            let mut capitol = crate::world::UnitClass::new();
+            capitol.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+            world.unit_classes_mut().insert(id, capitol);
+            let slot = crate::ids::PlayerId::new(1).unwrap();
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mPlayerID = 1;
+            world.set_player(slot, player);
+            let unit = world.units_mut().get_mut(key).unwrap();
+            unit.rts.mPlayer = Some(slot);
+            unit.unit.mUnitClass = Some(id);
+        });
+        activate(owner, caster, first, &class);
+        assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
+            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == caster
+        ));
         remove(owner, caster);
         assert_eq!(state(), (2, 1, vec![second]));
         clear(owner, caster);
