@@ -254,8 +254,8 @@ impl NodeMesh {
     }
 }
 
-/// A root's renderer entries: its static model (registered at its load when the device was up, else at its first
-/// static draw) and the entry its effects' draws sync (kept apart, so an effect draw never overwrites the static one).
+/// A root's renderer entries: its static model (registered at its first static draw) and the entry its effects'
+/// draws sync (kept apart, so an effect draw never overwrites the static one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderEntries {
     pub static_id: Option<ModelId>,
@@ -279,19 +279,6 @@ struct Node {
     /// What the draws set on this node as a root (a sub-model's setters write its root's, at its path).
     draw: ModelDrawState,
     key: Option<CachedKey>,
-}
-
-impl Drop for Node {
-    fn drop(&mut self) {
-        #[cfg(not(test))]
-        if self.render.static_id.is_some() || self.render.dynamic_id.is_some() {
-            crate::gx::ffi::with_initialized_renderer(|r| {
-                for id in [self.render.static_id, self.render.dynamic_id].into_iter().flatten() {
-                    r.unregister_model(id);
-                }
-            });
-        }
-    }
 }
 
 type DrawNodes = BTreeMap<ModelHandle, Box<Node>>;
@@ -334,6 +321,8 @@ pub struct ModelCache {
     loading: Mutex<()>,
     table: ModelLibrary,
     draws: Mutex<DrawNodes>,
+    /// The released roots' renderer entries, unregistered at the next frame ([`ModelCache::release_entries`]).
+    released_entries: Mutex<Vec<ModelId>>,
 }
 
 impl Default for ModelCache {
@@ -347,7 +336,12 @@ const DUMP_HEADER: &[u8] = b"\n\n*********Model Manager - Current Loaded Files I
 
 impl ModelCache {
     pub const fn new() -> ModelCache {
-        ModelCache { loading: Mutex::new(()), table: ModelLibrary::new(), draws: Mutex::new(BTreeMap::new()) }
+        ModelCache {
+            loading: Mutex::new(()),
+            table: ModelLibrary::new(),
+            draws: Mutex::new(BTreeMap::new()),
+            released_entries: Mutex::new(Vec::new()),
+        }
     }
 
     /// Simulation releases retire the identity and collision data immediately.
@@ -362,8 +356,15 @@ impl ModelCache {
             let mut draws = self.draws.lock();
             handles.into_iter().filter_map(|h| draws.remove(&h)).collect()
         };
-        // Node destructors enter GX. They must run outside both cache locks.
-        drop(released);
+        let entries = released.iter().flat_map(|n| [n.render.static_id, n.render.dynamic_id]).flatten();
+        self.released_entries.lock().extend(entries);
+    }
+
+    /// The released roots' renderer entries unregistered: the frame's start, with the renderer in hand.
+    pub fn release_entries(&self, renderer: &mut crate::renderer::Renderer) {
+        for id in std::mem::take(&mut *self.released_entries.lock()) {
+            renderer.unregister_model(id);
+        }
     }
 
     /// `LoadModel(name, shared)`: the cached root named `name`, else the model found on `path` (the data path's
@@ -401,19 +402,10 @@ impl ModelCache {
         model.result?;
         self.release_retired();
         let info = ModelInfo::from_cem(model, shared);
-        // a loaded root's static renderer entry when the device is up (else its first static draw registers it; the
-        // headless simulation, which never draws, never holds one)
-        #[cfg(not(test))]
-        let static_id = model
-            .counts
-            .and_then(|_| crate::gx::ffi::with_active_renderer(|r| r.register_cem_model(model, shared)).flatten());
-        #[cfg(test)]
-        let static_id = None;
         let mut table = self.table.write();
         let mut draws = self.draws.lock();
         let root = insert_nodes(&mut table, &mut draws, &mut built.into_iter(), &info, None, model);
         let node = draws.get_mut(&root).expect("a stored root");
-        node.render.static_id = static_id;
         node.loaded = model.counts.is_some();
         table.by_name.insert(name.to_vec(), root);
         Ok(root)

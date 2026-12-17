@@ -237,19 +237,13 @@ fn verified<T>(result: Result<T, FindError>) -> Result<T, FindError> {
     result
 }
 
-/// A model on the game's search path (`FSPath` handle), its meshes preloaded straight into the renderer's `MeshTable`
-/// when the wgpu models pass is active (R4.1).
+/// A model on the game's search path (`FSPath` handle); the renderer uploads its meshes at its first draw.
 pub fn find_model_in_path(
     path: Option<&Mutex<FsPath>>,
     name: &[u8],
     shared: &[(u32, i32)],
 ) -> Result<CemModel, FindError> {
-    let model = verified(find_model(&FsPathHost(path), name, shared))?;
-    #[cfg(not(test))]
-    crate::gx::ffi::with_active_renderer(|r| {
-        r.preload_cem_model(&model, shared);
-    });
-    Ok(model)
+    verified(find_model(&FsPathHost(path), name, shared))
 }
 
 /// Converts a decoded [`CemModel`] node into sim-owned [`CollisionModel`] data matching the original's

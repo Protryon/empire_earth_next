@@ -446,3 +446,22 @@ fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     assert_eq!(frame(2), vec![ModelVertex::default(); 3]);
     assert_eq!(cache.remove(root), Ok(()));
 }
+
+/// A released root's renderer entries leave the renderer at the next frame's start, not at its release.
+#[test]
+fn a_released_roots_renderer_entries_go_at_the_next_frame() {
+    use crate::renderer::Renderer;
+    let cache = ModelCache::new();
+    let owner = ee_sim::World::new();
+    let root = cache.store(&owner.shared.collision, b"tank", &tank(), &[]).expect("stored");
+    assert_eq!(cache.render_entries(root).map(|e| e.static_id), Some(None), "no renderer entry at the load");
+    let mut renderer = Renderer::new();
+    let view = cache.draw_view(root, true).expect("live");
+    let id = renderer.register_static_loaded(|meshes| view.loaded_model(meshes)).expect("registered at a draw");
+    cache.set_render_entries(root, RenderEntries { static_id: Some(id), dynamic_id: None });
+    assert_eq!(cache.remove(root), Ok(()));
+    assert!(renderer.model_store().get(id).is_some(), "kept until the frame");
+    cache.release_entries(&mut renderer);
+    assert!(renderer.model_store().get(id).is_none());
+    cache.release_entries(&mut renderer);
+}

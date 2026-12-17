@@ -7,8 +7,10 @@ use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins.
 pub fn begin() {
-    ee_render::model_cache::cache().release_retired();
+    let models = ee_render::model_cache::cache();
+    models.release_retired();
     with_renderer(|r| {
+        models.release_entries(r);
         let size = r.last_size();
         r.begin_frame(size);
     });
