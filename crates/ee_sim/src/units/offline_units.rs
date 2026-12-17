@@ -1,11 +1,14 @@
-//! Mutable properties of ordinary and idle complex units in an installed match.
+//! Mutable properties of ordinary, ambient and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle. Completed routes and owned queue timers are portable.
+//! classed and idle or performing a supported ambient action. Completed routes and owned queue timers are portable.
 //! Pending path requests, live goal bodies and attached effects are not.
 
 #[path = "offline_units/install.rs"]
 mod install;
+
+#[path = "offline_units/ambient.rs"]
+mod ambient;
 
 #[path = "offline_units/orders.rs"]
 mod orders;
@@ -182,7 +185,7 @@ impl UnitArchive {
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root))
                     if root == key && u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) == 0 =>
                 {
-                    Some(Idle::capture(u)?)
+                    Some(Idle::capture(world, u)?)
                 }
                 _ => return Err("unsupported unit allocation or links"),
             };
@@ -193,7 +196,7 @@ impl UnitArchive {
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
-                    if idle.is_some() && data.mIsComplex == 0 {
+                    if idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && data.mIsComplex == 0 {
                         return Err("wrong class for complex unit");
                     }
                     let max_hp = if let Some(stats) = u.unit.mStats {
@@ -255,6 +258,13 @@ impl UnitArchive {
         }
         for (&id, row) in &self.rows {
             let b = &row.binding;
+            if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
+                && b.class
+                    .as_ref()
+                    .is_none_or(|class| class.category != crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient as u32)
+            {
+                return Err("ambient action on wrong unit class");
+            }
             if row.idle.is_some() && b.class.is_none() {
                 return Err("missing complex unit class");
             }
@@ -311,10 +321,11 @@ impl UnitArchive {
             return Err("unit roster mismatch");
         }
         let placement = self.new_placement(world, &current)?;
-        for (&id, row) in &self.rows {
+        let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
+        for ((&id, row), command) in self.rows.iter().zip(commands) {
             let key = ids.resolve(id).expect("validated unit identity");
             let u = world.units_mut().get_mut(key).expect("validated unit");
-            row.apply(u);
+            row.apply(u, command);
         }
         if let Some(order) = placement {
             order.attach(world, &ids);
@@ -327,7 +338,7 @@ impl UnitArchive {
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
-    fn apply(&self, u: &mut crate::world::Unit) {
+    fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
         [u.rts.mTileX, u.rts.mTileY] = self.tile;
         u.rts.mIsValid = self.valid;
         u.rts.mIsNodeFreed = self.node_freed;
@@ -338,7 +349,7 @@ impl Row {
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
-            u.complex = idle.fields();
+            u.complex = idle.fields(command);
             idle.orders.apply(u);
         }
     }

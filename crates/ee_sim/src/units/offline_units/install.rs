@@ -64,7 +64,7 @@ impl UnitArchive {
                 {
                     return Err("incomplete or conflicting unit index");
                 }
-                plan.push((id, row, row.stats(world)?));
+                plan.push((id, row, row.stats(world)?, row.command(world)?));
             }
         }
         if plan.len() != self.rows.len() {
@@ -74,7 +74,7 @@ impl UnitArchive {
         // All recoverable errors precede publication. Each new node links
         // directly to the previous allocation, even if IDs are unordered.
         let mut previous = None;
-        for (id, row, stats) in plan {
+        for (id, row, stats, command) in plan {
             let b = &row.binding;
             let complex = row.idle.is_some();
             let mut u = Box::new(Unit::new(complex));
@@ -84,7 +84,7 @@ impl UnitArchive {
             u.rts.mPrevious = previous;
             u.unit.mUnitClass = b.class.as_ref().map(|c| c.id);
             u.unit.mStats = stats;
-            row.apply(&mut u);
+            row.apply(&mut u, command);
             let units = world.units_mut();
             let (key, handle) = units.insert(u, false);
             if complex {
@@ -126,7 +126,7 @@ impl Row {
         let fields = &world.class(class.id).ok_or("missing unit class")?.fields;
         if fields.mUnitType != class.kind
             || fields.mCategory != class.category
-            || (self.idle.is_some() && fields.mIsComplex == 0)
+            || (self.idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && fields.mIsComplex == 0)
         {
             return Err("unit class mismatch");
         }

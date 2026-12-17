@@ -406,6 +406,24 @@ fn find_action_in(scripts: &Scripts, script: u64, id: i32) -> u64 {
         .map_or(0, |a| action_addr(a))
 }
 
+/// Match a simple command against its class script. The archive can bind a
+/// leaf action by script name and kind. Actions with linked triggers or a
+/// departure callback require a wider definition than this pair.
+pub(super) fn leaf_command<'w>(
+    world: &'w crate::World,
+    class: &crate::world::UnitClass,
+    kind: u32,
+) -> Option<(&'w [u8], crate::ids::ActionHandle)> {
+    let scripts = &world.scripts;
+    let handle = class_action(world, class, kind as i32);
+    let (name, id) = scripts.by_action.get(&handle)?;
+    let action = scripts.by_name.get(name)?.actions.get(id)?;
+    if action.kind != kind || !action.triggers.is_empty() || action.departure.is_some() {
+        return None;
+    }
+    Some((name, crate::ids::ActionHandle::from_u64(handle)?))
+}
+
 /// The kind (`mType`) of a registered action handle (`None` for 0 or unknown), using a borrowed [`Scripts`].
 pub(crate) fn action_kind_in(scripts: &Scripts, action: u64) -> Option<u32> {
     if action == 0 {
