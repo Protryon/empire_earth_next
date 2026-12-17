@@ -504,7 +504,10 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
         let (_, mut cast) = CastBinding::New(&start).acquire(&owner).unwrap();
         assert_eq!(cast.head.fields.mPlayerNumber, 4);
         assert_eq!(cast.head.fields.mIntPlaceHolder1, 1);
-        assert!(matches!(cast.launch, Some(super::super::calamity_disease_fx::Launch::Targeted(true))));
+        assert!(matches!(
+            cast.launch,
+            Some(CastLaunch::Infection(super::super::calamity_disease_fx::Launch::Targeted(true)))
+        ));
         let state = owner.edits.0.lock().unwrap();
         let helper = state.0.contagions.helper(1).unwrap();
         assert_eq!(helper.calamity, cast.handle() as u64);
@@ -955,5 +958,77 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
         assert_eq!(observation.active(&db), Some((db.active_handle(0).unwrap(), 0)));
         world.clear();
         assert!(observation.active(&db).is_none());
+    });
+}
+
+#[test]
+fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
+    use crate::tech::calamity_update::kind;
+    for kind in [kind::LOGIC_BOMB, kind::MORALE, kind::CONSCRIPTION] {
+        let mut world = crate::World::new();
+        let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let db = world.shared.environment.calamities.clone();
+        db.replace_classes(vec![Some(ClassSnapshot { kind, handle: 1, ..Default::default() })]);
+        let start = CalamityStart {
+            order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+            classes: db.classes.read().unwrap().clone().unwrap(),
+            cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+        };
+        let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert_eq!(cast.head.fields.mPlayerNumber, 7);
+        assert!(matches!(
+            (kind, cast.launch),
+            (kind::LOGIC_BOMB, Some(CastLaunch::Bomb(Some(_))))
+                | (kind::MORALE, Some(CastLaunch::Morale(0)))
+                | (kind::CONSCRIPTION, Some(CastLaunch::Conscript(_)))
+        ));
+        let state = owner.0.lock().unwrap();
+        assert_eq!(state.1, 1);
+        assert_eq!(state.0.units().holders(key), Some(2));
+    }
+}
+
+#[test]
+fn bomb_checks_protection_after_the_begin_observer_returns() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::outputs::Output;
+    struct Session(WorldStore, crate::ids::UnitId);
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                if matches!(output, Output::ObserveOrder(OrderObservation::Begin { .. })) {
+                    self.0.update(|world| {
+                        assert_eq!(world.units().holders(self.1), Some(2));
+                        let target = &mut world.units_mut().get_mut(self.1).unwrap().complex;
+                        target.mIsDisabled = true;
+                        target.mDisabledReason = 0x1a;
+                    });
+                }
+            }
+        }
+    }
+    let mut world = crate::World::new();
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let db = world.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { kind: kind::LOGIC_BOMB, handle: 1, ..Default::default() })]);
+    let start = CalamityStart {
+        order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+        classes: db.classes.read().unwrap().clone().unwrap(),
+        cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
+    };
+    recorded_on("bomb protection", db.recording.clone(), |_| {
+        let owner = Session(WorldStore::new(world), key);
+        let (_, cast) = CastBinding::New(&start).acquire(&owner).unwrap();
+        assert!(matches!(cast.launch, Some(CastLaunch::Bomb(None))));
     });
 }
