@@ -153,6 +153,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         b"MoveToResource",
         b"GatherResource",
         b"RepairBuilding",
+        b"WaitForTransport",
     ] {
         let action = script::action_id(name);
         script.actions.insert(action, Box::new(script::Action::new(action as u32)));
@@ -959,4 +960,147 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         assert_eq!(w.units().holders(site), Some(1));
         assert_eq!(w.units().get(site).unwrap().complex.mNumBuilders, 0);
     });
+}
+
+fn boarding_content(w: &mut World, garrison: bool) {
+    use ee_sim::unit_ids::EEUnitCategory;
+    worker_content(w, true);
+    let worker = &mut w.unit_classes_mut().get_mut(ClassId::new(18)).unwrap().fields;
+    worker.mCanGarrison = true;
+    worker.mInnerCollisionSphere = 1.25;
+    worker.mWeight = 1;
+    let mut c = UnitClass::new();
+    c.fields.mIsComplex = 1;
+    c.fields.mUnitType = if garrison { 0x29 } else { 0x2a0 };
+    c.fields.mCategory =
+        if garrison { EEUnitCategory::kUnitCategoryBuilding } else { EEUnitCategory::kUnitCategoryFortress } as u32;
+    c.fields.mTileSize = 3;
+    c.fields.mGarrisonCapacity = 4;
+    c.fields.mTransportCapacity = 8;
+    c.fields.mLoadRange = 2.25;
+    w.unit_classes_mut().insert(ClassId::new(19), c);
+}
+
+fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: ClassId) -> UnitId {
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPrevious = Some(prev);
+    unit.rts.mPlayer = Some(owner());
+    unit.rts.mUnitID = saved.raw();
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mIsValid = true;
+    unit.rts.mTileX = 14;
+    unit.rts.mTileY = 23;
+    unit.unit.mUnitClass = Some(class);
+    unit.unit.mHitPoints = 100;
+    let (key, h) = w.units_mut().insert(unit, false);
+    w.units_mut().register_saved_id(saved, key);
+    w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    w.units_mut().get_mut(prev).unwrap().rts.mNext = Some(key);
+    let seat = w.player_mut(owner()).unwrap();
+    seat.rts.mUnitCount += 1;
+    seat.objects.mLastUnit = UnitPtrHandle::from_raw(h as usize);
+    let bucket = &mut seat.buckets[saved.sequence() as usize];
+    bucket.first = h as usize;
+    bucket.count = 1;
+    key
+}
+
+#[test]
+fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            boarding::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
+            goal_calls, goal_obj,
+            goals::{unit_set_goal_in, QueueEntry},
+            load,
+            rust_goal::GoalAction,
+            script,
+            sweep_game::UnitSweepHost,
+            unit_sweep::Order,
+        },
+        world::game_hooks::WorldStore,
+    };
+    for kind in [GOAL_LOAD_TRANSPORT, GOAL_LOAD_GARRISON] {
+        let garrison = kind == GOAL_LOAD_GARRISON;
+        let (mut w, first) = actor();
+        boarding_content(&mut w, garrison);
+        let other = SavedUnitId::from_parts(owner(), 7);
+        let carrier = SavedUnitId::from_parts(owner(), 8);
+        let second = append_boarding_unit(&mut w, first, other, ClassId::new(18));
+        let container = append_boarding_unit(&mut w, second, carrier, ClassId::new(19));
+        let [c, a, b] = [container, first, second].map(|key| {
+            let unit = w.units_mut().get_mut(key).unwrap();
+            grow_unit_goal_queues(unit, 1);
+            unit.as_handle()
+        });
+        let source = WorldStore::new(w);
+        let goal = goal_calls::new_load_in(&source, kind, !garrison, c, &mut vec![b]);
+        // The first constructor sorts. Commands arriving later append in
+        // request order, including a lower saved ID than the first passenger.
+        for _ in 0..2 {
+            goal_obj::invoke_in(&source, goal, GoalAction::LoadAddUnit, (a, 0));
+        }
+        unit_set_goal_in(&source, c, QueueEntry { index: 0, goal }, false);
+        for passenger in [a, b] {
+            let copy = goal_obj::invoke_in(&source, goal, GoalAction::Clone, (0, 1)) as u64;
+            unit_set_goal_in(&source, passenger, QueueEntry { index: 0, goal: copy }, false);
+        }
+        let bytes = source.update(|w| {
+            assert_eq!(load::is_valid_in(w, goal), garrison);
+            assert_eq!(load::load_unit_tile_in(w, goal), [14, 23]);
+            // A fresh constructor at the current position would pick a different tile.
+            w.units_mut().get_mut(container).unwrap().rts.mTileX = 15;
+            let command =
+                script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"WaitForTransport"));
+            w.units_mut().get_mut(first).unwrap().complex.mCommand = Some(ActionHandle::from_u64(command).unwrap());
+            UnitArchive::capture(w).unwrap().encode().unwrap()
+        });
+        let checksum = goal_obj::invoke_in(&source, goal, GoalAction::Checksum, (0, 0));
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut dest = prepared();
+        boarding_content(&mut dest, garrison);
+        archive.install(&mut dest).unwrap();
+        // A duplicate would invent an extra hold. Reordering is valid for
+        // a fresh installation, but cannot silently rebind a live queue.
+        let manifest = [carrier.raw(), 2, other.raw(), saved().raw()].map(u32::to_le_bytes).concat();
+        let at = bytes.windows(manifest.len()).position(|window| window == manifest).unwrap();
+        let mut changed = bytes.clone();
+        changed[at + 12..at + 16].copy_from_slice(&other.raw().to_le_bytes());
+        assert_eq!(UnitArchive::decode(&changed).unwrap_err(), "invalid boarding participants");
+        changed[at + 8..at + 12].copy_from_slice(&saved().raw().to_le_bytes());
+        assert!(UnitArchive::decode(&changed).unwrap().restore(&mut dest).is_err());
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        let keys = [carrier, saved(), other].map(|id| dest.units().id_by_saved(id).unwrap());
+        let handles = keys.map(|key| dest.units().handle_of(key).unwrap());
+        let goals = keys.map(|key| dest.units().get(key).unwrap().complex.mGoalState.unwrap().to_raw());
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            for key in keys {
+                assert_eq!(dest.units().holders(key), Some(4));
+            }
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
+        let restored = WorldStore::new(dest);
+        assert_eq!(goal_obj::invoke_in(&restored, goals[0], GoalAction::Checksum, (0, 0)), checksum);
+        for order in goals {
+            assert_eq!(goal_obj::invoke_in(&restored, order, GoalAction::LoadFields, (0, 0)) as u64, handles[0]);
+            for (index, expected) in [handles[2], handles[1], 0].into_iter().enumerate() {
+                assert_eq!(
+                    goal_obj::invoke_in(&restored, order, GoalAction::LoadUnitAt, (index as u64, 0)) as u64,
+                    expected
+                );
+            }
+        }
+        // Cancel carrier first so passenger abandonment has no carrier
+        // manifest to edit. Each cancellation relinquishes one complete set.
+        for (index, unit) in handles.into_iter().enumerate() {
+            UnitSweepHost(&restored).order(unit, Order::Move([1., 2., 0.]));
+            restored.inspect(|w| {
+                for key in keys {
+                    assert_eq!(w.units().holders(key), Some(3 - index as u32));
+                }
+            });
+        }
+    }
 }
