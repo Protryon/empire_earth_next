@@ -874,10 +874,6 @@ pub fn msg_player_act(
         PlayerCommand::Acknowledge { unit } => {
             selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), pl as u64, unit as u64);
         }
-        PlayerCommand::Remove => {
-            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, prts(pl).mPlayerID);
-            set_game_result(owner, pl, 2);
-        }
     }
 }
 

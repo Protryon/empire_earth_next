@@ -49,6 +49,41 @@ impl VictoryInput {
     }
 }
 
+/// A resignation removes the player before the loss is announced. The
+/// connected driver publishes that departure before resuming the result.
+#[must_use]
+pub struct Resignation {
+    sender: u64,
+    local: bool,
+    pub departed: Option<(u32, u64)>,
+}
+
+impl Resignation {
+    pub(crate) fn begin(world: &mut World, sender: u64, input: VictoryInput) -> Option<Self> {
+        let source = world.player_by_handle(sender)?;
+        if source.rts.mObserverMode {
+            return None;
+        }
+        let slot = source.rts.mPlayerID;
+        let occupant = player(world, slot)?.handle();
+        let departed = input.departure(slot, LOST).record(world, occupant, slot).then_some((slot, occupant));
+        Some(Self { sender, local: input.local(slot), departed })
+    }
+
+    /// Re-read the local seat after any cinematic or minimap callbacks.
+    #[cfg(not(test))]
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        super::player_rest::ResultChange::Request { player: self.sender, state: LOST }.apply(owner);
+        self.sender
+    }
+
+    pub(crate) fn finish_offline(self, world: &mut World) {
+        if let Some(message) = GameResult::prepare_for(world, self.sender, LOST, self.local) {
+            message.store(world);
+        }
+    }
+}
+
 /// Session settings for a standalone match. The installed roster and clock
 /// are sampled after scenario effects, so a sparse roster retains its slot IDs.
 #[derive(Clone, Copy)]

@@ -48,7 +48,6 @@ pub enum PlayerCommand {
     RedrawMinimap,
     Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
-    Remove,
     UpdateJit,
 }
 /// A gate is built for the player named in the record, independently of
@@ -514,6 +513,9 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
+    if message_type == t::RESIGN {
+        return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
+    }
     if let Some(speed) = GameSpeed::decode(&b.m) {
         return Some(AcceptedEdit::Speed(speed));
     }
@@ -1282,6 +1284,29 @@ pub enum AcceptedEdit<'r> {
     Improve(AcceptedImprovement),
     Epoch(AcceptedEpoch),
     Speed(GameSpeed),
+    Resign(AcceptedResignation),
+}
+
+/// An admitted resignation addresses the network slot. The simulation
+/// resolves the seat only when it reaches this command.
+pub struct AcceptedResignation {
+    pub slot: u8,
+}
+
+impl AcceptedResignation {
+    pub fn begin(self, world: &mut crate::World) -> Option<crate::units::game_over::Resignation> {
+        let sender = accepted::sender(world, self.slot)?.as_handle();
+        let view = crate::world::WorldView::from_world(world)?;
+        let input = crate::units::game_over::VictoryInput::from(view);
+        crate::units::game_over::Resignation::begin(world, sender, input)
+    }
+
+    pub fn apply_offline(self, world: &mut crate::World, input: crate::units::game_over::VictoryInput) {
+        let Some(sender) = accepted::sender(world, self.slot).map(|p| p.as_handle()) else { return };
+        if let Some(pending) = crate::units::game_over::Resignation::begin(world, sender, input) {
+            pending.finish_offline(world);
+        }
+    }
 }
 
 /// A speed change uses the driver's current tick rate. Reconstructing that
@@ -1386,16 +1411,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::CHEAT_CODE => {
             let p = b.sender();
             b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
-        }
-        // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
-        t::RESIGN => {
-            let p = b.sender();
-            if !b.h.inspect(|v| v.observer(p)) {
-                b.h.player_command(p, PlayerCommand::Remove);
-                if p != b.current() {
-                    b.h.world_command(b.message, WorldCommand::ResignText { player: p });
-                }
-            }
         }
         // EEMChat (0x4bcd63): the multiplayer lobby's chat line, which nothing sends any more (no game opens that
         // lobby; PORT_LEARNINGS, p3-2c)
