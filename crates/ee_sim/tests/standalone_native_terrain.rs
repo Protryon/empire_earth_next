@@ -42,7 +42,28 @@ fn terrain_types(world: &[u8], side: u32) -> Vec<i32> {
     types
 }
 
-fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>, Vec<i32>) {
+struct Native {
+    map: Box<MemoryBuffer>,
+    regions: Vec<u8>,
+    types: Vec<i32>,
+    speed: f32,
+    physics: Vec<u8>,
+    weather: Vec<u8>,
+}
+
+fn world_speed(world: &[u8]) -> f32 {
+    let mut input = buffer(world);
+    for _ in 0..input.read_u32().unwrap() {
+        for _ in 0..input.read_u32().unwrap() {
+            input.read_u32().unwrap();
+        }
+    }
+    // Wonders, time of day, spare byte, zoom, population cap.
+    input.read_value(&mut [0; 17]).unwrap();
+    input.read_f32().unwrap()
+}
+
+fn chunks(save: &[u8]) -> Native {
     // Current port saves start with a variable-length header, followed
     // by a checksum chunk (0.25x or later). Same marker as savefile.py.
     assert_eq!(u32::from_le_bytes(save[..4].try_into().unwrap()) as usize, save.len() - 4);
@@ -56,6 +77,8 @@ fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>, Vec<i32>) {
         .unwrap();
     let mut file = buffer(&save[start..]);
     let mut map = None;
+    let mut terrain = None;
+    let mut physics = None;
     loop {
         let mut chunk = Chunk::new();
         chunk.load_from_file(&mut file).unwrap();
@@ -66,7 +89,19 @@ fn chunks(save: &[u8]) -> (Box<MemoryBuffer>, Vec<u8>, Vec<i32>) {
                 let at = world.windows(4).position(|tag| tag == b"CMRG").expect("saved native path regions");
                 let regions = cm_file::load(&mut buffer(&world[at - 4..])).unwrap();
                 let side = u32::from_le_bytes(regions[8..12].try_into().unwrap());
-                return (map.unwrap(), regions, terrain_types(world, side));
+                terrain = Some((regions, terrain_types(world, side), world_speed(world)));
+            }
+            8 => physics = Some(chunk.payload().unwrap().contents().to_vec()),
+            12 => {
+                let (regions, types, speed) = terrain.unwrap();
+                return Native {
+                    map: map.unwrap(),
+                    regions,
+                    types,
+                    speed,
+                    physics: physics.unwrap(),
+                    weather: chunk.payload().unwrap().contents().to_vec(),
+                };
             }
             _ => {}
         }
@@ -123,7 +158,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
 }
 
 fn replay(bytes: &[u8]) {
-    let (mut map, regions, types) = chunks(bytes);
+    let Native { mut map, regions, types, speed, physics, weather } = chunks(bytes);
     let mut source = World::new();
     let handle = source.install_map(terrain(&mut map));
     world_save::restore_terrain(&mut source, handle, &types);
@@ -140,24 +175,29 @@ fn replay(bytes: &[u8]) {
     let mut target = World::new();
     TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    // Chunk 2 contains the initial match seed. The stream at save time
+    // comes from the physics chunk, alongside the current tick and debt.
+    let counters = source.restore_native_clock(&physics, speed).unwrap();
+    assert_eq!(counters[7], source.shared.clock.saved().mCurrentTick);
+    assert_eq!(source.shared.random.seed(), u32::from_le_bytes(physics[..4].try_into().unwrap()));
+    let clock = source.checkpoint_clock().unwrap();
+    target.restore_clock(&clock).unwrap();
+    assert_eq!(target.checkpoint_clock().unwrap(), clock);
     // Ask for a route across the diamond. A graph search normally stops
     // after 15 expansions, before reaching this opposite coast.
     let source = WorldStore::new(source);
     let target = WorldStore::new(target);
-    for store in [&source, &target] {
-        store.shared().clock.set_standalone_rate(1, 1.);
-    }
-    source.update(|world| world.storms.install_manager(1));
+    // These oracle saves use the normal cap, with no active weather effects.
+    let mut schedule = StormSchedule::restore_native(&source, 1, true, 3, &weather, &[]).unwrap();
     if repairs != 0 {
-        // Seed the native pending batches with an explicit deadline at 1ms.
-        // The full match clock and native manager are outside this fixture.
+        // The native path manager is outside this fixture. Arm its queued
+        // batches for one millisecond after the restored simulation clock.
         pm::call(&source, pm::PathCall::SetRegionUpdates { on: true, now: true });
     }
     let request = issue(&source, (0, side / 2), (side - 1, side / 2), true);
     assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
-    let schedule = StormSchedule::default();
     let pending = schedule.checkpoint_with_routes(&source, 1, &[(9, request)]).unwrap();
-    let (restored, requests) =
+    let (mut restored, requests) =
         StormSchedule::restore_checkpoint_with_requests(&target, 2, schedule.max_storms, &pending).unwrap();
     assert_eq!(restored.checkpoint_with_routes(&target, 2, &[(9, requests[&9])]).unwrap(), pending);
     for _ in 0..32 {
@@ -171,6 +211,22 @@ fn replay(bytes: &[u8]) {
         if let Some(path) = live {
             assert!(path.len() > 1);
             resume_repairs(&source, &target, repairs);
+            let now = source.shared().clock.saved().mGameTime as u32;
+            let before = source.shared().random.seed();
+            for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
+                assert!(ee_sim::world::environment::Storms::advance_storms(
+                    store,
+                    manager,
+                    now,
+                    &store.shared().recording,
+                    sweep
+                )
+                .is_empty());
+            }
+            assert_eq!(schedule, restored);
+            assert_ne!(source.shared().random.seed(), before);
+            assert_eq!(source.shared().random.seed(), target.shared().random.seed());
+            assert_eq!(schedule.next_step, now + ee_base::math::um::lrintf(speed * schedule.interval as f32) as u32);
             return;
         }
     }
@@ -178,8 +234,9 @@ fn replay(bytes: &[u8]) {
 }
 
 fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize) {
+    let start = source.shared().clock.saved().mGameTime;
     for round in 0..repairs {
-        let time = round as i32 * 100;
+        let time = start + round as i32 * 100;
         for now in [time, time + 1] {
             for store in [source, target] {
                 advance_paths::at(store, now);
