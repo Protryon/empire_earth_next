@@ -390,11 +390,6 @@ impl EeGfxEffectManager {
         self.store.borrow_mut().activate(&self.session.effect_handles);
     }
 
-    /// Save the area effects belonging to this manager's world.
-    pub fn areas(&self) -> Arc<ee_sim::tech::area_records::AreaRecords> {
-        Arc::clone(&self.session.areas)
-    }
-
     /// Copy the visual identity before any callback can alter the store.
     /// A caller retaining it across updates must first acquire a reference.
     pub fn visual(&self, handle: u32) -> Option<EffectId> {
