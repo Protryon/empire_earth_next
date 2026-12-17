@@ -1762,24 +1762,68 @@ fn run_order_with_manifest(store: &Arc<WorldStore>, player: u64, accepted: bool,
     }
 }
 
+fn prepare_group_actor(store: &WorldStore, worker: u64) {
+    use ee_sim::ids::{ClassId, TilePos};
+    store.update(|world| {
+        let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+        class.mCanAttackGround = true;
+        let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
+        actor.rts.mTile = Some(TilePos::new(14, 14));
+        actor.rts.mTileX = 14;
+        actor.rts.mTileY = 14;
+    });
+}
+
+#[test]
+fn lua_group_orders_borrow_the_stream_only_after_admission() {
+    for order in [
+        "memory.invalid = ai.heal({0x01000001}, 0x02000004); memory.ok = ai.heal({0x01000001}, 0x01000002)",
+        "memory.invalid = ai.attack_ground({0x01000001}, 1, 1); memory.ok = ai.attack_ground({0x01000001}, 16, 15)",
+    ] {
+        let (store, player, worker) = citizen_with_micro(32, false, Some(order));
+        add_producer(&store, player, true);
+        prepare_group_actor(&store, worker);
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        let shared = store.shared();
+        let stream = Arc::downgrade(&shared.random);
+        let refs = stream.strong_count();
+        let arena = Arc::downgrade(&store);
+        shared.random.set_seed(41);
+        shared.random.set_trace(Some(Arc::new(move |_, _| {
+            // A draw must be able to reenter after the group read. No
+            // draw-specific Arc is needed while the command owns its store.
+            assert_eq!(stream.strong_count(), refs);
+            arena.upgrade().unwrap().inspect(|world| assert!(world.player_by_handle(player).is_some()));
+        })));
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        shared.random.set_trace(None);
+        // Refused orders consume nothing. A single-member selection still
+        // draws exactly once, for the attacker or the acknowledgement.
+        let mut expected = ee_base::random::URandom::new(41);
+        expected.generate();
+        assert_eq!(shared.random.seed(), expected.seed);
+        end.finish(501);
+        let saved = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&saved.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (key, result) in [("invalid", "refused"), ("ok", "ok")] {
+            assert!(
+                values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Str(result.as_bytes().to_vec()))),
+                "{values:?}"
+            );
+        }
+        retire(&store, player);
+    }
+}
+
 #[test]
 fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
-    use ee_sim::{
-        ids::{ClassId, TilePos},
-        units::group_obj,
-        world::GoalKind,
-    };
+    use ee_sim::{units::group_obj, world::GoalKind};
     for width in [28, 30, 32] {
         let (store, player, worker) = citizen_session(width, false);
         let target = add_producer(&store, player, true);
-        store.update(|world| {
-            let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
-            class.mCanAttackGround = true;
-            let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
-            actor.rts.mTile = Some(TilePos::new(14, 14));
-            actor.rts.mTileX = 14;
-            actor.rts.mTileY = 14;
-        });
+        prepare_group_actor(&store, worker);
         run_order_probe(&store, player, true);
         store.inspect(|world| {
             if width == 28 {

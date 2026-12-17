@@ -16,7 +16,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::world::game_hooks::{Access, GameWorld, WorldStore};
+use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
 
@@ -110,6 +110,7 @@ impl<'w> ReadSession<'w> {
         match owner.access(std::panic::Location::caller()) {
             Access::Standalone(store) | Access::Connected { store, .. } => Self::Live(store),
             Access::StandaloneVm(store) => Self::StandaloneVm(store.clone()),
+            Access::ScriptCommand(command) => Self::Live(&command.0),
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => Self::Fixture(owner),
         }
@@ -266,6 +267,18 @@ impl RecordRead<'_> {
 }
 
 impl<'w> WorldRead<'w> {
+    /// Only for a Rust command between Lua argument parsing and returning
+    /// its result. The token and the player mutation must share one store.
+    #[track_caller]
+    pub(crate) fn script_command(&self, owner: &dyn GameWorld) -> Option<ScriptCommand> {
+        let ReadSession::StandaloneVm(store) = &self.handles.session else { return None };
+        let Access::StandaloneVm(actual) = owner.access(std::panic::Location::caller()) else {
+            panic!("missing Lua command owner");
+        };
+        assert!(store.ptr_eq(actual), "foreign Lua command owner");
+        Some(ScriptCommand(store.upgrade().expect("closed Lua session")))
+    }
+
     /// Bind media setup to the session that admitted this effect. A retained
     /// header alone cannot supply random draws. No arena borrow spans loading.
     pub fn effect_media_setup<'a>(
