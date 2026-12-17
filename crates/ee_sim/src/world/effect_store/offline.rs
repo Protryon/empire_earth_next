@@ -1,6 +1,9 @@
 //! Standalone projectile references. The same EffectUpdate that drives live
 //! records owns deadlines, cancellation, newest-first order and settlement.
 //! The two releases correspond to the effect's index and list references.
+#[path = "projectile_checkpoint.rs"]
+mod checkpoint;
+
 use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
 use crate::ids::UnitId;
 use crate::world::{
