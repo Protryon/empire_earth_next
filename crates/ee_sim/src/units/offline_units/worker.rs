@@ -163,6 +163,12 @@ impl Worker {
         let Some((kind, _)) = self.command else {
             return true;
         };
+        if [kActionRepairBuilding, kActionMoveToRepairSite, kActionWaitForBuildSiteToClear]
+            .map(|a| a as u32)
+            .contains(&kind)
+        {
+            return goal == Some(crate::units::build::GOAL_BUILD_REPAIR);
+        }
         if Self::gather_action(kind) {
             return goal == Some(crate::units::gather::GOAL_GATHER);
         }
@@ -203,6 +209,9 @@ impl Worker {
             kActionInitialAttackState,
             kActionCheckRange,
             kActionTurnToFaceHealee,
+            kActionRepairBuilding,
+            kActionMoveToRepairSite,
+            kActionWaitForBuildSiteToClear,
         ]
         .map(|a| a as u32);
         if self.command.is_some_and(|(kind, _)| !actions.contains(&kind) && !Self::gather_action(kind))
