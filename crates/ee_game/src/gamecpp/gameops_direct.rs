@@ -77,10 +77,6 @@ mod stubs {
         unreachable!("CxSetBuilt: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_is_tinted(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetIsTinted: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
@@ -131,10 +127,6 @@ mod stubs {
 
     pub(crate) fn uc_is_land_building(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcIsLandBuilding: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_ground_location(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcGroundLocation: no C++ in the tests")
     }
 
     pub(crate) fn uc_create_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -245,14 +237,6 @@ mod stubs {
         unreachable!("NodeDereference: no C++ in the tests")
     }
 
-    pub(crate) fn cx_is_color(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxIsColor: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_color(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetColor: no C++ in the tests")
-    }
-
     pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("CxMaxVelocity: no C++ in the tests")
     }
@@ -283,7 +267,7 @@ mod stubs {
 mod imp {
     use std::ffi::c_void;
 
-    use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation};
+    use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
     use ee_render::gfx::manager_obj::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
     use super::super::records as rec;
@@ -511,19 +495,6 @@ mod imp {
         0
     }
 
-    /// `CxSetIsTinted`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_is_tinted(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mIsTinted = b(a[0]);
-                0
-            }
-        }
-    }
-
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
         let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
         rec::cx(unit).mLauncherClass = id;
@@ -673,22 +644,6 @@ mod imp {
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_sim::units::cls_dispatch::class_is_land_building(p as u64) as i64
-    }
-
-    /// `UcGroundLocation`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_ground_location(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        p: P,
-        a: &[i64],
-        f: &[f32],
-    ) -> i64 {
-        let (a, f) = pad(a, f);
-        let pt = at::<Ge3DPoint>(a[0]);
-        let mut point = [pt.x, pt.y, pt.z];
-        owner.inspect(|w| ee_sim::units::uck_dispatch::game::ground_location(w, p as u64, &mut point));
-        [pt.x, pt.y, pt.z] = point;
-        0
     }
 
     /// `UcCreateUnit`.
@@ -974,27 +929,6 @@ mod imp {
         let (a, f) = pad(a, f);
         ee_audio::sound::objects::node_dereference(p);
         0
-    }
-
-    /// `CxIsColor`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_is_color(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        (cx().mColor == GeColor { red: f[0], green: f[1], blue: f[2] }) as i64
-    }
-
-    /// `CxSetColor`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_color(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mColor = GeColor { red: f[0], green: f[1], blue: f[2] };
-                0
-            }
-        }
     }
 
     /// `CxMaxVelocity`.
