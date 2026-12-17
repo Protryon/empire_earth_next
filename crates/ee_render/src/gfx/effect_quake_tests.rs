@@ -9,7 +9,7 @@ use crate::gfx::raster::{EeGfxTexture, LogRaster};
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
-    space: bool,
+    space: Option<(u32, u32)>,
 }
 
 impl Effect3DHost for Host {
@@ -56,8 +56,8 @@ impl Effect3DHost for Host {
     fn ground_point(&mut self, p: &Ge3DPoint) -> Ge3DPoint {
         Ge3DPoint { x: p.x, y: p.y, z: 0.5 }
     }
-    fn space_tile(&mut self, _x: u32, _y: u32) -> bool {
-        self.space
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
+        self.space == Some((x, y))
     }
 }
 
@@ -110,10 +110,26 @@ fn the_queue_reshapes_the_rows_up_to_the_front() {
     assert_eq!(m.points[12].y, 1.5);
     assert_eq!(m.points[17].y, 1.5);
     assert!(r.quake.growing);
-    h.space = true;
-    call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
-    assert!(!r.quake.growing);
-    assert_eq!(r.quake.hold_time, (2.5 - 1.5) / (2.5 / 3000.0) * 2.0 + 15000.0);
+}
+
+#[test]
+fn space_stops_the_front_on_the_same_step_even_off_screen() {
+    let (mut visible, mut h, mut x) = made();
+    let mut hidden = visible.clone();
+    h.space = Some((10, 21));
+    for step in 1..=3 {
+        call(EeGfxEffect3DOp::Step, &mut hidden, &mut h, &mut x);
+        call(EeGfxEffect3DOp::Step, &mut visible, &mut h, &mut x);
+        for _ in 0..2 {
+            call(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
+        }
+        assert_eq!(visible.quake, hidden.quake);
+        assert_eq!(hidden.quake.growing, step == 1);
+        if step == 2 {
+            let q = hidden.quake;
+            assert_eq!(q.hold_time, (2.5 - q.distance) / q.speed * 2.0 + 15000.0);
+        }
+    }
 }
 
 #[test]

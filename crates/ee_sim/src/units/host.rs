@@ -137,6 +137,40 @@ pub(super) enum GroupTransfer {
     Release,
 }
 
+/// Membership is frozen before a command or its random draw may reenter.
+pub enum GroupRead<'a> {
+    Ids,
+    Pick,
+    Build(super::commands::BuildJob<'a>),
+}
+
+impl GroupRead<'_> {
+    pub(super) fn needs_draw(&self, ids: &[u32]) -> bool {
+        match self {
+            Self::Ids => false,
+            Self::Pick => !ids.is_empty(),
+            Self::Build(job) => job.index < ids.len() && job.random_farm(),
+        }
+    }
+
+    pub(super) fn finish<H: Host>(
+        self,
+        host: &mut H,
+        ids: &[u32],
+        choose: impl FnOnce(&mut H, usize) -> usize,
+    ) -> Option<u32> {
+        match self {
+            Self::Ids => None,
+            Self::Pick => (!ids.is_empty()).then(|| ids[choose(host, ids.len())]),
+            Self::Build(job) => {
+                let worker = *ids.get(job.index)?;
+                job.issue(host, worker, choose);
+                Some(worker)
+            }
+        }
+    }
+}
+
 /// The host's calls. A group made by `active_group_new` is the body's until `pending_push` hands it to the player
 /// or `group_release` drops it.
 pub trait Host {
@@ -147,10 +181,10 @@ pub trait Host {
     }
     /// Resolve the listed record, fallback type and optional diplomacy check before any callbacks.
     fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit;
-    /// A live group snapshot retains its simulation stream. Dry and recording hosts
-    /// supply their own deterministic draws and need no shared state.
-    type Draw;
-    fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw;
+    fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32>;
+    fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
+        self.read_group(group, out, GroupRead::Ids);
+    }
     /// Snapshot selection and decide whether a listed target can be attacked.
     fn airport_selection(
         &mut self,
@@ -195,12 +229,10 @@ pub trait Host {
     /// Publish to the pending list when requested, then plan the first
     /// member before returning control to the caller.
     fn group_order(&mut self, group: HostRef, goal: GroupGoal, queued: bool, action: i32, start: GroupStart);
-    /// `gPhysics->GetRandom(low, high)` (the simulation's draw)
-    fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32;
     /// Draw exactly once for a nonempty group, using the original member order.
     fn acknowledge_group(&mut self, player: HostRef, group: HostRef);
     /// `gWorld.GetMap()->GetHeight(point)` for a point at (x, y)
-    fn map_height(&mut self, x: f32, y: f32) -> f32;
+    fn map_height(&mut self, x: f32, y: f32) -> Option<f32>;
     /// `EEActiveGroup::KeepGroundAttackers` (its test is `group::keeps_ground_attacker` over the store)
     fn group_keep_ground_attackers(&mut self, group: HostRef);
     /// `EESendGroupCommand(group, target (EE_UNIT_ID_NONE: NULL), player->mPlayerID, command, queue)`: the local
@@ -561,12 +593,12 @@ pub mod game {
             })?;
             goal_from_u64(finish(self.owner, prepared))
         }
-        type Draw = std::sync::Arc<ee_base::random::RandomStream>;
-        fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw {
-            GameGroups::for_owner(self.owner).inspect(|world, _| {
+        fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
+            let random = GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, group, out);
-                world.shared.random.clone()
-            })
+                request.needs_draw(out).then(|| world.shared.random.clone())
+            });
+            request.finish(self, out, |_, len| random.expect("group draw").generate_int(0, len as i32 - 1) as usize)
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
@@ -617,9 +649,6 @@ pub mod game {
             let mut game = AgGame { owner: self.owner, markers: self.markers };
             game.issue(group.0 as u64, goal, queued, action, start);
         }
-        fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32 {
-            draw.generate_int(low, high)
-        }
         fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
             crate::units::selection::acknowledge_group(
                 &mut GameGroups::for_owner(self.owner),
@@ -629,8 +658,16 @@ pub mod game {
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
-        fn map_height(&mut self, x: f32, y: f32) -> f32 {
-            uh::map_height(&mut UhGame(self.owner), x, y)
+        fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
+            // The order grid is rectangular but the playable mesh is a
+            // diamond. Only valid tiles own all four points for interpolation.
+            if !(x.is_finite() && y.is_finite() && x >= 0. && y >= 0.) {
+                return None;
+            }
+            crate::units::rec::MapSource::Order.read(self.owner, |_, map| {
+                let terrain = &map.terrain;
+                terrain.is_valid_tile(x as u32, y as u32).then(|| terrain.mesh_z(x, y))
+            })?
         }
         fn group_keep_ground_attackers(&mut self, group: HostRef) {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 1)
@@ -1393,7 +1430,6 @@ pub(crate) mod tests {
     }
 
     impl Host for MockHost {
-        type Draw = ();
         fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
             let record = self.units.get(&id).copied();
             let hostile = record
@@ -1403,9 +1439,10 @@ pub(crate) mod tests {
                 record.map_or_else(|| self.object_types.get(&id).map_or(-1, |&kind| i64::from(kind)), |u| u.unit_type);
             crate::units::group::CommandUnit { record, hostile, unit_type }
         }
-        fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
+        fn read_group(&mut self, group: HostRef, out: &mut Vec<u32>, request: GroupRead<'_>) -> Option<u32> {
             out.clear();
             out.extend(self.groups.get(&(group.0 as usize)).into_iter().flatten());
+            request.finish(self, out, |host, len| host.random(0, len as i32 - 1) as usize)
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             let trace = crate::units::dry::goal_trace(*spec);
@@ -1505,24 +1542,16 @@ pub(crate) mod tests {
             }
             self.calls.push(Call::Plan(group));
         }
-        fn random(&mut self, _: Self::Draw, low: i32, high: i32) -> i32 {
-            self.calls.push(Call::Random(low, high));
-            if self.draws.is_empty() {
-                low
-            } else {
-                self.draws.remove(0)
-            }
-        }
         fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
             let count = self.groups.get(&(group.0 as usize)).map_or(0, Vec::len);
             if count != 0 {
-                let index = self.random((), 0, count as i32 - 1);
+                let index = self.random(0, count as i32 - 1);
                 self.calls.push(Call::Acknowledge(player, group, index));
             }
         }
-        fn map_height(&mut self, x: f32, y: f32) -> f32 {
+        fn map_height(&mut self, x: f32, y: f32) -> Option<f32> {
             self.calls.push(Call::MapHeight(x.to_bits(), y.to_bits()));
-            self.height
+            Some(self.height)
         }
         fn group_keep_ground_attackers(&mut self, group: HostRef) {
             let ground = self.ground.clone();
@@ -2002,6 +2031,14 @@ pub(crate) mod tests {
     }
 
     impl MockHost {
+        fn random(&mut self, low: i32, high: i32) -> i32 {
+            self.calls.push(Call::Random(low, high));
+            if self.draws.is_empty() {
+                low
+            } else {
+                self.draws.remove(0)
+            }
+        }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
             ((goal.as_ptr() as usize) - 1) as u8
         }

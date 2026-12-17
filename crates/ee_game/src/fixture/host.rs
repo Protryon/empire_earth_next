@@ -32,7 +32,7 @@ pub enum EeFixtureOp {
     Post,
     /// EEACenterCamera on tile (i0, i1)
     CenterCamera,
-    /// the physics -> 1 and i0 its game time, i1 its ticks done, i2 game over, 0 none
+    /// the physics -> 1 and i0 its game time, i1 its ticks done, i2 game over, i3 average work ms, i4 ticks/sec, 0 none
     Physics = 22,
     /// the communications -> 1 and i0 the CTs processed, i1 the last received, i2 paused, i3 multiplayer, 0 none
     Comms,
@@ -86,8 +86,7 @@ pub enum EeFixtureOp {
     FxNewCenterCamera,
     FxCenterCameraAt,
     FxActionDereference,
-    FxPhysicsValue = 75,
-    FxCommsPresent,
+    FxCommsPresent = 76,
     FxCommsValue,
     FxMapSize,
     FxActiveGroup,

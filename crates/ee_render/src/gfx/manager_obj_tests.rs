@@ -55,19 +55,36 @@ fn world_once() {
 }
 
 #[test]
+fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
+    use ee_sim::world::game_hooks::SharedWorld;
+    let session = SharedWorld::default();
+    let worker = std::sync::Arc::downgrade(&session.clock);
+    session.clock.update(|saved| saved.mGameTime = 42);
+    let manager = EeGfxEffectManager::new(&obj::tests::MockUnits, session.effect_resources().clone());
+    assert!(manager.session().collision.shares_storage(&session.collision));
+    // Constructors can sample during staging. Each sample is a copy.
+    let sample = manager.session().clock.effect_tick().unwrap();
+    session.clock.update(|saved| saved.mGameTime = 56);
+    assert_eq!(sample.game_time, 42);
+    assert_eq!(manager.session().clock.effect_tick().unwrap().game_time, 56);
+    drop(session);
+    assert!(worker.upgrade().is_none());
+    assert!(manager.session().clock.effect_tick().is_none());
+}
+
+#[test]
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (_l, g, _o) = setup();
     world_once();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
-    let token = EffectScope {
-        world: &ee_sim::world::WorldRead::unpublished_for(owner),
-        session: &ee_sim::world::game_hooks::test_shared(),
-    };
     let session = ee_sim::world::game_hooks::test_shared();
+    let token =
+        EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
-    let m = Box::new(EeGfxEffectManager::new(&obj::tests::MockUnits, std::sync::Arc::clone(&session)));
-    assert!(std::sync::Arc::ptr_eq(&session, &m.session()));
+    let m = Box::new(EeGfxEffectManager::new(&obj::tests::MockUnits, session.effect_resources().clone()));
+    assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
+    assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     CURRENT.store(std::ptr::from_ref(&*m).cast_mut(), Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made
     token.graphic(g.id()).set_kind(0x50);
@@ -86,7 +103,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    m.update(token.world, (obj::world().tick)());
+    m.update(token.world, (obj::world().tick)(token));
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
     assert_eq!(m.create_in(token, &args, None), (0, Some(3)));

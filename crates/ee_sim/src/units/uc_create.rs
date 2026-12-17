@@ -567,6 +567,63 @@ pub(crate) struct FarmPlot {
 }
 
 impl FarmPlot {
+    /// Keep the original 3x3 indices for robotic farm orientations, even
+    /// when an edge or a previous building prevents some placements.
+    fn positions(&self) -> impl Iterator<Item = (i64, [i32; 2])> {
+        let [cx, cy] = self.center.map(i64::from);
+        let size = i64::from(self.size);
+        let offset = match size {
+            1..=4 => size,
+            5 => 10,
+            _ => 0,
+        };
+        let left = i64::from((cx - offset) as i32);
+        let top = i64::from((cy + offset) as i32);
+        (0..9).filter_map(move |index| {
+            let x = left + (index % 3) * size;
+            let y = top - (index / 3) * size;
+            (x != cx || y != cy).then_some((index, [x as i32, y as i32]))
+        })
+    }
+
+    /// Each cell of a farm needs all four neighbours (uu_place::check_site).
+    /// Count even occupied and currently unbuildable plots, since an earlier
+    /// spawn can change their eligibility but cannot grow the tile grid.
+    #[cfg(not(test))]
+    fn registration_bound(&self, map: &crate::world::Map) -> u32 {
+        self.positions()
+            .filter(|&(_, [x, y])| {
+                (0..self.size).all(|dx| {
+                    (0..self.size).all(|dy| {
+                        let x = i64::from(x) + i64::from(dx);
+                        let y = i64::from(y) + i64::from(dy);
+                        [(x, y), (x + 1, y), (x - 1, y), (x, y - 1), (x, y + 1)]
+                            .into_iter()
+                            .all(|(tx, ty)| map.tile(tx, ty).is_some())
+                    })
+                })
+            })
+            .count() as u32
+    }
+
+    /// Check the complete registration budget before admitting an installed order.
+    #[cfg(not(test))]
+    pub(crate) fn installed(world: &crate::World, unit: u64, player: u64) -> bool {
+        use crate::scenario::create::{installed_class, installed_roster};
+        let Some(plot) = Self::resolve(world, unit, player) else { return false };
+        let Some(seat) = crate::ids::PlayerId::from_index(plot.owner as usize) else { return false };
+        let Some(owner) = world.player(seat).filter(|p| p.as_handle() == player) else { return false };
+        let Some(class) = world.unit_classes().by_handle(plot.class) else { return false };
+        let Some(map) = super::rec::MapSource::Order.select(world) else { return false };
+        matches!(plot.kind, 42 | 0x33a)
+            && (1..=5).contains(&plot.size)
+            && map.terrain.is_valid_tile(plot.center[0] as u32, plot.center[1] as u32)
+            && owner.objects.mTechnologies.and_then(|tree| world.tech().tree_get(tree, plot.technology)).is_some()
+            && installed_class(world, owner, class)
+            && (installed_roster(world, seat, owner, 8)
+                || installed_roster(world, seat, owner, plot.registration_bound(map)))
+    }
+
     pub(crate) fn resolve(world: &crate::World, unit: u64, player: u64) -> Option<Self> {
         Self::read(world, (unit, player), farm_type_in(world, player))
     }
@@ -606,48 +663,26 @@ fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
 }
 
 fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot) {
-    let FarmPlot { kind: farm_type, class: farm_class, center, size, owner: player_id, .. } = plot;
-    let [center_x, center_y] = center.map(i64::from);
-    let size = i64::from(size);
-    let offset: i64 = match size {
-        1 => 1,
-        2 => 2,
-        3 => 3,
-        4 => 4,
-        5 => 10,
-        _ => 0,
-    };
-    let left = center_x.wrapping_sub(offset) as i32 as i64;
-    let mut x = left;
-    let mut y = (offset + center_y) as i32 as i64;
-    let mut row = 0i64;
-    while row < 9 {
-        for column in 0..3i64 {
-            if (x != center_x || y != center_y)
-                && h.block_takes(player, farm_type as i32, [x as i32, y as i32], size as i32)
-            {
-                let wall = h.spawn_on_tile(farm_class, None, [x as i32, y as i32], player_id as i32);
-                h.set_unit_hit_points(wall, 1);
-                h.move_unit_to(wall, [x as i32, y as i32]);
-                if farm_type == UNIT_TYPE_ROBOTIC_FARM {
-                    let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
-                    if corner {
-                        let complex = h.complex_handle(wall);
-                        h.play_animation(complex, 0xb);
-                    }
-                    let mut t = GeTransformation::IDENTITY;
-                    let complex = h.complex_handle(wall);
-                    h.read_transform(complex, &mut t.m);
-                    t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
-                    let complex = h.complex_handle(wall);
-                    h.edit_unit(complex, UnitEdit::Transform(t.m));
-                }
-            }
-            x += size;
+    for (index, at) in plot.positions() {
+        if !h.block_takes(player, plot.kind as i32, at, plot.size) {
+            continue;
         }
-        y -= size;
-        x = left;
-        row += 3;
+        let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32);
+        h.set_unit_hit_points(wall, 1);
+        h.move_unit_to(wall, at);
+        if plot.kind == UNIT_TYPE_ROBOTIC_FARM {
+            let (piece, corner) = crate::units::ucb_release::wall_piece_part(index);
+            if corner {
+                let complex = h.complex_handle(wall);
+                h.play_animation(complex, 0xb);
+            }
+            let mut t = GeTransformation::IDENTITY;
+            let complex = h.complex_handle(wall);
+            h.read_transform(complex, &mut t.m);
+            t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
+            let complex = h.complex_handle(wall);
+            h.edit_unit(complex, UnitEdit::Transform(t.m));
+        }
     }
 }
 

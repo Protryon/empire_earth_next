@@ -40,8 +40,9 @@ impl Scan {
 /// The first float of the sim state that is not finite, named ("unit 123 mHeight=nan"), or None.
 pub fn first_non_finite() -> Option<String> {
     let mut s = Scan(None);
-    let physics = super::sim_host::physics_record();
-    s.f(|| "physics mGameClock".into(), physics.mGameClock);
+    if let Some(status) = gc::records::physics_status() {
+        s.f(|| "physics mGameClock".into(), status.game_clock);
+    }
     let players = gc::map::num_players() as usize;
     for i in 0..players {
         let p = gc::records::g_player(i);

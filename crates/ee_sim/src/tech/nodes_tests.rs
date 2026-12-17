@@ -49,6 +49,8 @@ pub(in crate::tech) struct World {
     delay_on_trigger: Option<(TechNodeId, i32)>,
     clear_media_on_trigger: Option<TechNodeId>,
     grant_on_research: Option<TechNodeId>,
+    obsolete_on_trigger: Option<TechNodeId>,
+    store_reads: std::cell::Cell<usize>,
     reads: usize,
     local: bool,
 }
@@ -74,6 +76,8 @@ impl World {
             delay_on_trigger: None,
             clear_media_on_trigger: None,
             grant_on_research: None,
+            obsolete_on_trigger: None,
+            store_reads: Default::default(),
             reads: 0,
             local: false,
         };
@@ -153,6 +157,7 @@ impl TreeRecords for World {
         self.log.push(format!("verify {line}"))
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
+        self.store_reads.set(self.store_reads.get() + 1);
         store::with(f)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
@@ -225,6 +230,10 @@ impl TechHost for World {
             }
             NodeNotice::Event { event, id, .. } => (event, id),
         };
+        if let Some(next) = self.obsolete_on_trigger.take() {
+            self.with_tree_mut(|t| t.mCurrentEpoch = 0);
+            self.update_node(next, |f| f.mObsoleteEpoch = 0);
+        }
         if let Some(next) = self.grant_on_research.take() {
             self.write_store(|s| s.node_data_mut(next).unwrap().fields.mResearchedWithEpoch = true);
         }
@@ -253,8 +262,12 @@ impl TechHost for World {
         }
         self.log.push(format!("ui {}", i32::from(change == TechRefresh::CurrentEpoch)))
     }
-    fn on_researched(&mut self, id: i32) {
-        self.log.push(format!("researched {id}"))
+    fn finish_research(&mut self, id: i32, node: Option<TechNodeId>) {
+        self.refresh(if node.is_some() { TechRefresh::Group } else { TechRefresh::CurrentEpoch });
+        self.log.push(format!("researched {id}"));
+        if let Some(node) = node {
+            self.update_node(node, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay));
+        }
     }
     fn progress(&mut self, change: EpochProgress) -> bool {
         if !self.update_tree(|f| change.apply(f)) {
@@ -269,12 +282,17 @@ impl TechHost for World {
         }
         true
     }
-    fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool {
+    fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool) -> bool {
+        self.refresh(TechRefresh::Group);
+        if !check_media {
+            return false;
+        }
         let class = self.node_data(node).mUnitClass;
         if class != 77 || !self.node_fields(node).mIsUnitMediaLoaded {
             return false;
         }
         self.log.push(format!("unload {class}"));
+        self.update_node(node, |f| f.mIsUnitMediaLoaded = false);
         true
     }
 }
@@ -398,6 +416,28 @@ fn availability_and_obsolescence_by_kind() {
     assert!(store::with(|s, _| obsolete_in(s, t, n, s.epochs.count)));
     w.rec(1000).f.mIsAvailable = true;
     assert!(!store::with(|s, _| available_in(s, t, n, s.epochs.count)));
+}
+
+#[test]
+fn epoch_walk_batches_skips_but_resamples_members_after_an_obsolete_event() {
+    let mut w = World::new(&[(0, 1000, [0; 4]), (0, 1001, [0; 4]), (0, 1002, [0; 4]), (0, 1003, [0; 4])]);
+    let tree = w.t();
+    let epoch = w.epochs[0];
+    w.with_tree_mut(|t| t.mCurrentEpoch = 1);
+    w.store_reads.set(0);
+    epoch_obsolete_outdated(&mut w, tree, epoch);
+    // One read for the four members and one for the fixture's final walk record.
+    assert_eq!(w.store_reads.get(), 2);
+    assert_eq!(w.logged("step"), ["step 1000 0", "step 1001 0", "step 1002 0", "step 1003 0"]);
+    w.log.clear();
+    w.rec(1001).f.mObsoleteEpoch = 0;
+    w.obsolete_on_trigger = Some(w.find(1003));
+    epoch_obsolete_outdated(&mut w, tree, epoch);
+    assert_eq!(w.logged("step"), ["step 1000 0", "step 1001 1", "step 1002 0", "step 1003 1"]);
+    assert_eq!(w.logged("trigger"), ["trigger 1007 1001", "trigger 1009 1003"]);
+    assert_eq!(w.log.last().unwrap(), "walk 3 1 0 0 1 0");
+    assert_eq!(w.with_tree(|t| t.mCurrentEpoch), 0);
+    assert!(w.rec(1003).f.mIsObsolete);
 }
 
 #[test]
@@ -1359,11 +1399,37 @@ fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
 
 #[test]
 fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the_flag() {
-    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use crate::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
     use crate::world::outputs::Output;
-    let cell = TestOwner::default();
-    let owner: &dyn GameWorld = &cell;
-    let (tree, node) = owner.update(|world| {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        store: WorldStore,
+        node: TechNodeId,
+        unloads: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                self.store.update(|world| {
+                    let fields = world.tech_mut().fields_mut(self.node);
+                    assert!(fields.mIsUnitMediaLoaded);
+                    if output == Output::ShowEpochName {
+                        fields.mIsUnitMediaLoaded = false;
+                    } else {
+                        assert_eq!(output, Output::UpgradeMedia(UpgradeRequest::slot(0, 1, Request::Unload)));
+                        self.unloads.fetch_add(1, Ordering::SeqCst);
+                    }
+                });
+            }
+        }
+    }
+    let session = WorldStore::default();
+    let (tree, node) = session.update(|world| {
         let mut class = crate::world::UnitClass::new();
         class.fields.mFamily = 3;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
@@ -1377,16 +1443,61 @@ fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the
         store.fields_mut(node).mScenEditorObsoleted = false;
         (tree, node)
     });
-    let mut walk = owner.inspect(|w| BoundTree::resolve(w, tree).unwrap()).walk_in(owner);
-    let _event = store::edit_in(owner, |edit| edit.tree(tree).event(0, 1000, None));
+    let bound = session.inspect(|world| BoundTree::resolve(world, tree).unwrap());
+    let owner = Probe { store: session, node, unloads: Default::default() };
+    let mut walk = bound.walk_in(&owner);
+    let _event = store::edit_in(&owner, |edit| edit.tree(tree).event(0, 1000, None));
     assert!(walk.progress(EpochProgress::Reset { start: 5, end: 6 }));
-    assert!(!walk.unload_obsolete_media(node));
+    assert!(!walk.finish_obsolete(node, true));
     assert!(walk.progress(EpochProgress::Reset { start: 1, end: 6 }));
-    assert!(walk.unload_obsolete_media(node));
-    owner.update(|world| {
-        assert!(world.tech().fields(node).mIsUnitMediaLoaded);
-        assert_eq!(world.take_outputs().unwrap(), [Output::UpgradeMedia(UpgradeRequest::slot(0, 1, Request::Unload))]);
-        world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = false;
-    });
-    assert!(!walk.unload_obsolete_media(node));
+    assert!(!walk.finish_obsolete(node, false));
+    owner.store.update(|world| world.show_epoch_name(tree, 1));
+    assert!(!walk.finish_obsolete(node, true));
+    assert_eq!(owner.unloads.load(Ordering::SeqCst), 0);
+    owner.store.update(|world| world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true);
+    assert!(walk.finish_obsolete(node, true));
+    assert_eq!(owner.unloads.load(Ordering::SeqCst), 1);
+    assert!(!owner.store.inspect(|world| world.tech().fields(node).mIsUnitMediaLoaded));
+    assert!(!walk.finish_obsolete(node, true));
+}
+
+#[test]
+fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the_edit() {
+    use crate::world::{
+        game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        store: WorldStore,
+        node: TechNodeId,
+        edits: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            self.edits.fetch_add(1, Ordering::SeqCst);
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            assert_eq!(batch.into_records(), [Output::Researched(1000)]);
+            self.store.update(|w| {
+                let f = w.tech_mut().fields_mut(self.node);
+                assert_eq!(f.mResearchDelay, 2);
+                f.mResearchDelay = 8;
+            });
+        }
+    }
+    let mut world = crate::World::new();
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.prepare_epoch(tree, 0);
+    let node = store.prepare_node(epoch);
+    store.fields_mut(node).mResearchDelay = 2;
+    let bound = BoundTree::resolve(&world, tree).unwrap();
+    let owner = Probe { store: WorldStore::new(world), node, edits: Default::default() };
+    bound.walk_in(&owner).finish_research(1000, Some(node));
+    assert_eq!(owner.edits.load(Ordering::SeqCst), 2);
+    assert_eq!(owner.store.inspect(|w| w.tech().fields(node).mResearchDelay), 7);
 }

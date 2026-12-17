@@ -139,8 +139,7 @@ pub fn checkpoint(world: &World) -> Result<Vec<u8>> {
 
 pub(crate) fn capture(world: &World, graphs: bool) -> Result<Option<Vec<u8>>> {
     let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
-    let slot = installed.slot.lock().unwrap();
-    let m = slot.as_ref().ok_or(Error::AlreadyExists)?;
+    let m = installed.queues().ok_or(Error::AlreadyExists)?;
     if !supported(m, graphs) {
         return Err(Error::Failed);
     }
@@ -215,8 +214,7 @@ pub(crate) struct Prepared {
 impl Prepared {
     pub(crate) fn read(world: &World, bytes: &[u8], graphs: bool) -> Result<Self> {
         let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
-        let slot = installed.slot.lock().unwrap();
-        let m = slot.as_ref().ok_or(Error::AlreadyExists)?;
+        let m = installed.queues().ok_or(Error::AlreadyExists)?;
         if !supported(m, graphs) || !m.paths.is_empty() || m.record != PathRecord::default() {
             return Err(Error::AlreadyExists);
         }
@@ -284,16 +282,15 @@ impl Prepared {
     }
 
     pub(crate) fn install(self, world: &mut World) {
-        let slot = world.path_manager.as_ref().unwrap().slot.clone();
-        let mut guard = slot.lock().unwrap();
-        let m = guard.as_mut().unwrap();
+        let (units, searches, installed) = world.land_restore_parts();
+        let m = installed.queues_mut().unwrap();
         m.record = self.record;
         for (mut node, machine) in self.searches {
             let key = self.routes[&node.unit].key;
             // Both the queue node and its machine own the walker.
-            world.units_mut().add_holder(key);
-            world.units_mut().add_holder(key);
-            node.path_machine = world.tile_searches.insert(machine);
+            units.add_holder(key);
+            units.add_holder(key);
+            node.path_machine = searches.insert(machine);
             m.paths.push_back(m.nodes.len() as u32);
             m.nodes.push(node);
         }

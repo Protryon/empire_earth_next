@@ -131,10 +131,14 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 /// the same edit. Duplicate handles represent independent references.
 pub(super) fn release_then<R>(
     owner: &dyn GameWorld,
+    spares: Option<super::pm::SpareSearches<'_>>,
     previous: impl IntoIterator<Item = u64>,
     publish: impl FnOnce(&mut crate::World) -> R,
 ) -> R {
     owner.update(|world| {
+        if let Some(spares) = spares {
+            spares.retire(world);
+        }
         for h in previous {
             release_in(world, h);
         }
@@ -165,7 +169,7 @@ pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64)
 pub(super) fn release_many(owner: &dyn GameWorld, handles: impl IntoIterator<Item = u64>) {
     let mut pending = handles.into_iter().filter(|&h| h != 0).peekable();
     if pending.peek().is_some() {
-        release_then(owner, pending, |_| ());
+        release_then(owner, None, pending, |_| ());
     }
 }
 
@@ -236,7 +240,7 @@ pub(crate) fn displace(world: &mut crate::World, id: i64) -> Option<Attach> {
 
 pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
     world.path_waits.awaited.insert(id, owner);
-    world.shared.fixups.queue_graphs();
+    world.fixups.queue_graphs();
 }
 
 #[cfg(test)]
@@ -482,8 +486,8 @@ mod tests {
         let mut first = crate::World::new();
         register(&mut first, 7, Attach::Group { group: 3, key: 17 });
         let second = crate::World::new();
-        assert!(second.shared.fixups.is_empty());
-        assert!(!first.shared.fixups.is_empty());
+        assert!(second.fixups.is_empty());
+        assert!(!first.fixups.is_empty());
         assert!(second.path_waits.awaited.is_empty());
         assert!(first.path_waits.awaited.contains_key(&7));
     }

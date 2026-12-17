@@ -5,11 +5,16 @@
 //! Completed routes and owned queue timers are portable.
 //! Full archives support movement, attack-ground, attack-unit, healing, gathering,
 //! build/repair, boarding and transport unload orders.
-//! Complete rosters also preserve single-level cargo and off-map passenger records.
+//! Complete rosters also preserve acyclic nested cargo and off-map passenger records.
 //! Local, network and hot-key groups preserve selection order and formation sharing.
 //! Group checkpoints preserve running and pending orders, reservations and
 //! the finished list through the removal pass. Group path requests require
 //! the full match turn. Attached effects remain unsupported.
+//! Full archives retain pooled slot ownership and the free lists used by later creations.
+//! Aircraft without airport links require the matching controller slots on
+//! their destination seat. Their weight is charged once during installation.
+#[path = "offline_units/flight.rs"]
+mod flight;
 #[path = "offline_units/group_lists.rs"]
 mod group_lists;
 #[path = "offline_units/group_order.rs"]
@@ -23,6 +28,12 @@ use selections::Selections;
 #[path = "offline_units/cargo.rs"]
 mod cargo;
 use cargo::Cargo;
+#[path = "offline_units/patrol_goal.rs"]
+mod patrol_goal;
+#[path = "offline_units/patrols.rs"]
+mod patrols;
+use patrol_goal::PatrolGoal;
+use patrols::Patrols;
 #[path = "offline_units/construction.rs"]
 mod construction;
 #[path = "offline_units/gather.rs"]
@@ -54,6 +65,9 @@ mod worker;
 #[path = "offline_units/orders.rs"]
 mod orders;
 
+#[path = "offline_units/production.rs"]
+mod production;
+
 #[path = "offline_idle.rs"]
 mod idle;
 use idle::Idle;
@@ -66,7 +80,7 @@ use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle, UnitId},
     units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     world::{
-        unit::{UnitLife, UnitsById},
+        unit::{pool_checkpoint::PoolCheckpoint, UnitLife, UnitsById},
         WorldView,
     },
     World,
@@ -96,13 +110,18 @@ const CARGO: u32 = u32::from_le_bytes(*b"EEU8");
 const SELECTIONS: u32 = u32::from_le_bytes(*b"EEU9");
 // EEUA extends the selection section with running and pending orders.
 const GROUPS: u32 = u32::from_le_bytes(*b"EEUA");
+// EEUB carries the complex-unit allocation mode and contact-location pool.
+const POOL: u32 = u32::from_le_bytes(*b"EEUB");
+// EEUC stores the shared routes once, after the nested unit payload.
+const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
+const WITH_FLIGHT: u8 = 128;
 const DETACHED_FROM_AI: u8 = 64;
 // Optional tail of a complex record. Space units accumulate recoil after
 // each eligible shot. Preserve all existing zero-roll encodings.
 const WITH_ROLL: u8 = 4;
-const WITH_CONSTRUCTION: u8 = 32;
+const WITH_EXTENSION: u8 = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -143,6 +162,8 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    patrols: Patrols,
+    pool: PoolCheckpoint,
     activity: Activity,
     queued: QueuedGoals,
     cargo: Cargo,
@@ -151,6 +172,16 @@ pub struct UnitArchive {
     player: Option<PlayerId>,
     roster_only: bool,
     rows: BTreeMap<SavedUnitId, Row>,
+}
+
+// Creation always allocates path points as complex units, even if the
+// content describes their class as ambient. Match uc_create on both legs.
+fn requires_complex_class(
+    idle: Option<&Idle>,
+    class: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
+) -> bool {
+    class.mUnitType != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+        && idle.is_some_and(|cx| cx.ambient.is_none())
 }
 
 impl UnitArchive {
@@ -179,6 +210,7 @@ impl UnitArchive {
         }
         if self.player.is_some_and(|id| !seats[id.index()])
             || self.rows.values().any(|r| !seats[r.binding.owner.index()])
+            || self.patrols.seats().any(|id| !seats[id.index()])
             || self.selections.seats().any(|id| !seats[id.index()])
         {
             return Err("ordinary unit seat missing from roster");
@@ -214,7 +246,7 @@ impl UnitArchive {
         projectiles: &BTreeMap<UnitId, u32>,
         with_group_routes: bool,
     ) -> Result<Self, &'static str> {
-        if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
+        if WorldView::from_world(world).is_some() || !world.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
         if player.is_some_and(|id| world.player(id).is_none_or(|p| p.raw_id() != u32::from(id.raw()))) {
@@ -267,7 +299,7 @@ impl UnitArchive {
                 .checked_add(projectiles.get(&key).copied().unwrap_or_default())
                 .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
-                || entry.pooled
+                || (entry.pooled && player.is_some())
                 || entry.holders < holders
                 || u.reference_count != entry.holders
                 || r.mIsQueuedForDelete
@@ -280,6 +312,10 @@ impl UnitArchive {
             if entry.holders > holders || u.complex.mNumAttackers != 0 {
                 extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
             }
+            let linked = |key: UnitId| {
+                let other = world.units().get(key).ok_or("stale unit link")?;
+                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
+            };
             let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
                 (EE_OBJECT_UNIT, false, None)
                     if u.complex == Default::default()
@@ -290,7 +326,7 @@ impl UnitArchive {
                     None
                 }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
-                    let idle = Idle::capture(world, u)?;
+                    let idle = Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?)?;
                     if u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
                         != idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags)
                     {
@@ -307,7 +343,7 @@ impl UnitArchive {
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
-                    if idle.as_ref().is_some_and(|cx| cx.ambient.is_none()) && data.mIsComplex == 0 {
+                    if requires_complex_class(idle.as_ref(), data) && data.mIsComplex == 0 {
                         return Err("wrong class for complex unit");
                     }
                     let max_hp = if let Some(stats) = u.unit.mStats {
@@ -323,10 +359,6 @@ impl UnitArchive {
                 }
                 None if u.unit.mStats.is_none() => None,
                 None => return Err("unit stats without a class"),
-            };
-            let linked = |key: UnitId| {
-                let other = world.units().get(key).ok_or("stale unit link")?;
-                ids.saved(world, other.as_handle()).map_err(|_| "unregistered unit link")
             };
             let handle = u.as_handle();
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
@@ -368,33 +400,79 @@ impl UnitArchive {
                 },
             );
         }
+        // Last-attacker links retain an independent reference even when the
+        // same unit is targeted by a current or queued attack.
+        for target in rows.values().filter_map(Row::last_attacker) {
+            let (count, _) = extra.get_mut(&target).ok_or("missing last attacker reference")?;
+            *count = count.checked_sub(1).ok_or("missing last attacker reference")?;
+        }
         resources::verify(world, &rows, &mut extra, player.is_none())?;
         let cargo = Cargo::capture(world, ids, &rows, player, &mut extra)?;
         let selections = Selections::capture(world, ids, player, &mut extra, with_group_routes)?;
         let queued = QueuedGoals::capture(world, ids, &rows, player.is_none(), selections.goal_ids().count())?;
-        queued.check_counts(world, ids, extra)?;
+        let patrols = Patrols::capture(world, ids, player)?;
+        for (_, goal) in queued.patrol_goals().chain(selections.patrol_goals()) {
+            if let Some(target) = goal.target {
+                let (count, _) = extra.get_mut(&target).ok_or("missing patrol target")?;
+                *count = count.checked_sub(1).ok_or("missing patrol target reference")?;
+            }
+        }
+        queued.check_counts(world, ids, &selections, extra)?;
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let pool = if player.is_none() { PoolCheckpoint::capture(world.units())? } else { PoolCheckpoint::default() };
+        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         if roster_only {
             archive.check_counts(world)?;
         }
         archive.validate()?;
+        archive.flight_controls(world, false)?;
         Ok(archive)
     }
 
+    fn patrol_goals(&self) -> impl Iterator<Item = (SavedUnitId, PatrolGoal)> + '_ {
+        self.queued.patrol_goals().chain(self.selections.patrol_goals())
+    }
+
     fn validate(&self) -> Result<(), &'static str> {
+        self.pool.validate(|id| self.rows.get(&id).is_some_and(|row| row.idle.is_some()))?;
         self.activity.validate(self)?;
         self.queued.validate(self)?;
         self.cargo.validate(self)?;
         self.selections.validate(self)?;
+        self.patrols.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
+        let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
+            if let Some(other) = row.last_attacker() {
+                if self.player.is_some() || other == id || self.rows.get(&other).is_none_or(|u| u.idle.is_none()) {
+                    return Err("invalid last attacker");
+                }
+            }
             row.resources.validate(self, id)?;
             let b = &row.binding;
             if b.stored && (!b.registered || !b.indexed) {
                 return Err("incomplete live unit registration");
+            }
+            if let Some(cx) = &row.idle {
+                if let Some(jobs) = &cx.jobs {
+                    if b.class
+                        .as_ref()
+                        .is_none_or(|c| c.category != crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32)
+                    {
+                        return Err("production on a non-building unit");
+                    }
+                    jobs.collect_locks(b.owner, &mut research_locks)?;
+                }
+                if let Some(flight) = &cx.flight {
+                    if cx.ambient.is_some() || b.class.as_ref().is_none_or(|c| !flight.valid(c.category)) {
+                        return Err("invalid aircraft record");
+                    }
+                } else if cx.worker.is_some() && b.class.as_ref().is_some_and(|c| flight::domain(c.category).is_some())
+                {
+                    return Err("missing aircraft state");
+                }
             }
             if row.idle.as_ref().is_some_and(|cx| cx.ambient.is_some())
                 && b.class
@@ -410,12 +488,9 @@ impl UnitArchive {
             }) {
                 return Err("unfinished worker path request");
             }
-            if row
-                .idle
-                .as_ref()
-                .and_then(|cx| cx.worker.as_deref())
-                .is_some_and(|movement| b.class.as_ref().is_none_or(|class| !movement.accepts_class(class.category)))
-            {
+            if row.idle.as_ref().and_then(|cx| cx.worker.as_deref()).is_some_and(|movement| {
+                b.class.as_ref().is_none_or(|class| !movement.accepts_class(class.kind, class.category))
+            }) {
                 return Err("wrong movement class");
             }
             if row.idle.is_some() && b.class.is_none() {
@@ -468,7 +543,11 @@ impl UnitArchive {
                     !row.resources.accepts(other.resources)
                         || other.binding != row.binding
                         || match (&row.idle, &other.idle) {
-                            (Some(saved), Some(current)) => !saved.orders.accepts(&current.orders),
+                            (Some(saved), Some(current)) => {
+                                !saved.orders.accepts(&current.orders)
+                                    || (current.last_attacker.is_some() && current.last_attacker != saved.last_attacker)
+                                    || (current.jobs.is_some() && current.jobs != saved.jobs)
+                            }
                             (None, None) => false,
                             _ => true,
                         }
@@ -477,9 +556,14 @@ impl UnitArchive {
         {
             return Err("unit roster mismatch");
         }
-        self.queued.check_content(world, self, Some(&current.queued))?;
+        if self.patrols != current.patrols {
+            self.patrols.preflight(world)?;
+        }
+        self.queued.check_content(world, self, Some(&current))?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
+        self.flight_controls(world, false)?;
+        let locks = self.production_locks(world)?;
         let placement = self.new_placement(world, &current)?;
         let commands = self.rows.values().map(|row| row.command(world)).collect::<Result<Vec<_>, _>>()?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
@@ -491,10 +575,18 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         if self.player.is_none() {
+            if self.patrols != current.patrols {
+                self.patrols.apply(world, &ids);
+            }
             self.selections.restore(world, &ids, &current.selections);
             self.cargo.restore(world, &ids, Some(&current.cargo));
+            self.restore_attackers(world, &ids, Some(&current));
             self.restore_resources(world, &ids, Some(&current));
             self.queued.apply(world, &ids);
+            self.pool.restore(world.units_mut());
+        }
+        for node in locks {
+            world.tech_mut().fields_mut(node).mIsAllowed = false;
         }
         self.publish_units(world);
         if self.activity != current.activity {
@@ -502,12 +594,29 @@ impl UnitArchive {
         }
         Ok(())
     }
+
+    fn restore_attackers(&self, world: &mut World, ids: &UnitsById, prior: Option<&Self>) {
+        for (&id, row) in &self.rows {
+            let Some(saved) = row.last_attacker() else { continue };
+            let victim = ids.resolve(id).expect("installed defender");
+            let attacker = ids.resolve(saved).expect("installed last attacker");
+            // In-place restoration already holds the validated prior link.
+            if prior.is_none_or(|old| old.rows[&id].last_attacker().is_none()) {
+                world.units_mut().add_holder(attacker).expect("retained attacker");
+            }
+            world.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(attacker);
+        }
+    }
 }
 
 // The normal unit save converts health to a fraction of the upgrade maximum.
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
 impl Row {
+    fn last_attacker(&self) -> Option<SavedUnitId> {
+        self.idle.as_ref()?.last_attacker
+    }
+
     fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
         [u.rts.mTileX, u.rts.mTileY] = self.tile;
         u.rts.mIsValid = self.valid;
@@ -523,9 +632,11 @@ impl Row {
                 idle.worker.as_deref().map_or(0, worker::Worker::hidden_flags),
                 std::sync::atomic::Ordering::Relaxed,
             );
+            let patrol = u.complex.mPatrolGroup;
             let group = u.complex.mActiveGroup;
             u.complex = idle.fields(command);
             u.complex.mActiveGroup = group;
+            u.complex.mPatrolGroup = patrol;
             idle.orders.apply(u);
         }
     }
@@ -617,6 +728,13 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if self.patrols.present() {
+            file.write_u32(PATROLS).map_err(|_| "cannot write patrol header")?;
+        }
+        let with_pool = self.pool != PoolCheckpoint::default();
+        if with_pool {
+            file.write_u32(POOL).map_err(|_| "cannot write pool header")?;
+        }
         if !self.selections.is_empty() {
             file.write_u32(if self.selections.has_orders() { GROUPS } else { SELECTIONS })
                 .map_err(|_| "cannot write selection header")?;
@@ -648,15 +766,15 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
-                let construction =
-                    if row.idle.as_ref().is_some_and(Idle::has_construction) { WITH_CONSTRUCTION } else { 0 };
+                let extension = if row.idle.as_ref().is_some_and(Idle::has_extension) { WITH_EXTENSION } else { 0 };
                 let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
                 file.write_u8(
                     u8::from(row.idle.is_some())
                         | u8::from(row.binding.stored) << 1
                         | roll
-                        | construction
+                        | extension
                         | if row.idle.as_ref().is_some_and(|idle| idle.detached) { DETACHED_FROM_AI } else { 0 }
+                        | if row.idle.as_ref().is_some_and(|idle| idle.flight.is_some()) { WITH_FLIGHT } else { 0 }
                         | row.resources.flags(),
                 )
                 .map_err(|_| "cannot write unit kind")?;
@@ -681,12 +799,22 @@ impl UnitArchive {
         if !self.selections.is_empty() {
             self.selections.write(&mut file).map_err(|_| "cannot write selections")?;
         }
+        if with_pool {
+            self.pool.write(&mut file).map_err(|_| "cannot write unit pool")?;
+        }
+        if self.patrols.present() {
+            self.patrols.write(&mut file)?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let has_patrols = first == PATROLS;
+        let first = if has_patrols { file.read_u32().map_err(|_| "missing patrol payload")? } else { first };
+        let has_pool = first == POOL;
+        let first = if has_pool { file.read_u32().map_err(|_| "missing pool payload")? } else { first };
         let has_orders = first == GROUPS;
         let has_selections = first == SELECTIONS || has_orders;
         let first = if has_selections { file.read_u32().map_err(|_| "missing selection payload")? } else { first };
@@ -716,19 +844,14 @@ impl UnitArchive {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
-                let has_roll = flags & WITH_ROLL != 0;
-                let has_construction = flags & WITH_CONSTRUCTION != 0;
-                let detached = flags & DETACHED_FROM_AI != 0;
-                if flags & !(7 | resources::FLAGS | WITH_CONSTRUCTION | DETACHED_FROM_AI) != 0
-                    || ((detached || has_roll || has_construction || flags & resources::FLAGS != 0) && flags & 1 == 0)
+                if flags & 1 == 0
+                    && flags & (WITH_ROLL | WITH_EXTENSION | DETACHED_FROM_AI | WITH_FLIGHT | resources::FLAGS) != 0
                 {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle = Some(
-                        Idle::read(&mut file, has_roll, has_construction, detached).map_err(|_| "invalid idle unit")?,
-                    );
+                    row.idle = Some(Idle::read(&mut file, flags).map_err(|_| "invalid idle unit")?);
                     row.resources = Resources::read(flags, &mut file).map_err(|_| "invalid resource links")?;
                 }
             }
@@ -761,10 +884,27 @@ impl UnitArchive {
         } else {
             Selections::default()
         };
+        let pool = if has_pool {
+            if player.is_some() {
+                return Err("partial unit pool");
+            }
+            PoolCheckpoint::read(&mut file, rows.len()).map_err(|_| "invalid unit pool")?
+        } else {
+            PoolCheckpoint::default()
+        };
+        let patrols = if has_patrols {
+            let routes = Patrols::read(&mut file, rows.len())?;
+            if player.is_some() || !routes.present() {
+                return Err("invalid patrol section");
+            }
+            routes
+        } else {
+            Patrols::default()
+        };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, roster_only, rows, placement, activity, queued, cargo, selections };
+        let archive = Self { patrols, pool, player, roster_only, rows, placement, activity, queued, cargo, selections };
         archive.validate()?;
         Ok(archive)
     }

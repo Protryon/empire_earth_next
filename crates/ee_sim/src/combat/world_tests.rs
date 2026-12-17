@@ -581,12 +581,12 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     shooter.physical_model.frame = 4;
     let (key, _) = world.units_mut().insert(shooter, false);
     let animation = |world: &mut crate::World, sound| {
-        ShotTrigger::Animation { sound, reload: 20 }.prepare(UnitStep::retained(world, key))
+        ShotTrigger::Animation { sound, reload: 20 }.prepare(&mut UnitStep::retained(world, key))
     };
     assert!(matches!(animation(&mut world, 4), (4, ShotStart::MissingClass)));
     let (frame, ShotStart::Reload(draw)) = animation(&mut world, 3) else { panic!("expected a deferred reload") };
     assert_eq!(frame, 4);
-    drop(draw);
+    let _ = draw.sampled(0.5);
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(id);
     let (frame, ShotStart::Fire { class: current, tags, draw }) = animation(&mut world, 4) else {
         panic!("expected an ordinary shot");
@@ -596,7 +596,7 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     assert_eq!(world.shared.random.seed(), seed);
     world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = W_TYPE_CP_MISSILE_BASE;
     let (_, ShotStart::Stored { class: current }) =
-        (ShotTrigger::Direct { class }).prepare(UnitStep::retained(&mut world, key))
+        (ShotTrigger::Direct { class }).prepare(&mut UnitStep::retained(&mut world, key))
     else {
         panic!("expected a stored missile");
     };

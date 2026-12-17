@@ -61,6 +61,7 @@ impl Drop for ActivePath {
 }
 
 pub(crate) struct Scope<'a> {
+    installation: Option<std::sync::Weak<()>>,
     owner: &'a dyn GameWorld,
     active: Option<ActivePath>,
     emit: bool,
@@ -79,7 +80,11 @@ impl Scope<'_> {
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        request::release_many(self.owner, self.before.iter().map(|e| e.request));
+        // Replacement worlds can reuse every arena index. Their requests
+        // never held these references.
+        if self.installation.as_ref().is_none_or(|w| w.strong_count() != 0) {
+            request::release_many(self.owner, self.before.iter().map(|e| e.request));
+        }
     }
 }
 
@@ -175,7 +180,7 @@ fn open<'a>(
             request::reference_in(world, e.request);
         }
     }
-    Some(Scope { owner, active: Some(active), emit: false, kind, rec, before })
+    Some(Scope { installation: m.installation.clone(), owner, active: Some(active), emit: false, kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
@@ -183,10 +188,6 @@ pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &
 }
 
 impl Scope<'_> {
-    pub(super) fn active(&self) -> bool {
-        self.active.is_some()
-    }
-
     /// Snapshot the final queue state under the operation's last borrow.
     /// The scope retains the old requests until the writer returns.
     pub(super) fn finish(&mut self, world: &crate::World, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
@@ -342,7 +343,6 @@ pub(super) fn bounded<I, R>(
 ) -> (I, Option<R>) {
     let ((map, input), prepared) = prepare_path_with_input(
         owner,
-        None,
         |world| select_map(world),
         |world, m, host, _| {
             open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
@@ -355,10 +355,13 @@ pub(super) fn bounded<I, R>(
         return (input, Some(search(&mut host, map, None)));
     };
     let result = search(&mut host, map, Some(&mut scope.rec));
+    if scope.installation.as_ref().is_some_and(|w| w.strong_count() == 0) {
+        return (input, Some(result));
+    }
     // Reacquiring the queue and taking its closing snapshot are one edit.
     // Keep it unavailable until the writer and release of retained requests finish.
     if let Some((_, _running, ())) =
-        prepare_path(owner, None, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
+        prepare_path(owner, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
     {
         scope.commit();
         drop(scope);
@@ -409,7 +412,7 @@ mod tests {
         });
         let m = PathManager::default();
         let bytes = recorded(|recording| {
-            let services = PathServices { owner, recording: recording.clone(), closest_tile: None };
+            let services = PathServices { owner, recording: recording.clone() };
             let call = PathCall::CompletePath { unit };
             let scope = services.owner.update(|world| open_call(world, &m, &services, &call)).unwrap();
             close(scope, &m, Some((&call, &PathReply::Done)));
@@ -446,20 +449,14 @@ mod tests {
         let m = PathManager::default();
         let mut inner = Vec::new();
         let bytes = recorded(|owner| {
-            let services = PathServices {
-                owner: &crate::world::game_hooks::TestOwner::default(),
-                recording: owner.clone(),
-                closest_tile: None,
-            };
+            let services =
+                PathServices { owner: &crate::world::game_hooks::TestOwner::default(), recording: owner.clone() };
             assert!(services.owner.update(|world| open_call(world, &m, &services, &PathCall::Clear)).is_none());
             let scope = services.owner.update(|world| open_call(world, &m, &services, &PathCall::Reset)).unwrap();
             assert!(services.owner.update(|world| open_call(world, &m, &services, &PathCall::Reset)).is_none());
             inner = recorded_as("path", |other| {
-                let nested = PathServices {
-                    owner: &crate::world::game_hooks::TestOwner::default(),
-                    recording: other.clone(),
-                    closest_tile: None,
-                };
+                let nested =
+                    PathServices { owner: &crate::world::game_hooks::TestOwner::default(), recording: other.clone() };
                 let own = nested.owner.update(|world| open_call(world, &m, &nested, &PathCall::Reset)).unwrap();
                 close(own, &m, Some((&PathCall::Reset, &PathReply::Done)));
             });

@@ -300,8 +300,7 @@ pub mod game {
                 let step = rec::with_unit_and_class_in(self.owner, target, |world, u, _| {
                     let unit = if trace.is_none() {
                         let cx = u.unit.mComplexUnit.and_then(|id| world.units().get(id));
-                        let cinematic =
-                            crate::world::WorldView::from_world(world).is_some_and(|v| v.fields().get().mInCinematic);
+                        let cinematic = world.in_cinematic();
                         let disabled = cx.is_some_and(|x| {
                             x.complex.mIsDisabled && !matches!(x.complex.mDisabledReason, 0x1a | 0x1c)
                         });

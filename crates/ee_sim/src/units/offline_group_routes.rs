@@ -136,7 +136,7 @@ impl GroupRoutes {
                 return Err("restored path player mismatch");
             }
         }
-        if !w.path_manager.as_ref().is_some_and(|pm| pm.restore_request_cursor(self.next)) {
+        if !w.path_manager.as_mut().is_some_and(|pm| pm.restore_request_cursor(self.next)) {
             return Err("invalid group path cursor");
         }
         for (key, unit_ids) in self.owners {

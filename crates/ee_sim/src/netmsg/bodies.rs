@@ -107,34 +107,22 @@ impl DaylightCommand {
     /// A snap stops the clock and sets the world hour. Neither command
     /// clears the accumulated daylight step saved with the physics clock.
     #[must_use]
-    pub fn apply(self, clock: &crate::units::physics_save::SessionClock) -> Option<f32> {
+    pub fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
         match self {
             Self::Toggle => {
-                clock.update(|s| s.mTimeOfDayRuns = !s.mTimeOfDayRuns);
+                saved.mTimeOfDayRuns = !saved.mTimeOfDayRuns;
                 None
             }
             Self::Snap => {
-                clock.update(|s| s.mTimeOfDayRuns = false);
+                saved.mTimeOfDayRuns = false;
                 Some(0.35)
             }
-        }
-    }
-
-    #[cfg(not(test))]
-    pub fn apply_offline(
-        self,
-        clock: &crate::units::physics_save::SessionClock,
-        input: &mut crate::units::tick_driver::offline::Inputs<'_>,
-    ) {
-        if let Some(hour) = self.apply(clock) {
-            input.time_of_day = hour;
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
-    EndCinematic,
     MigratingOff,
     Lag { status: i64, detail: i64 },
     LoadPercent { player: i64, percent: i64 },
@@ -590,6 +578,9 @@ fn accepted_edit<'r>(
     executing_selection: impl FnOnce() -> bool,
 ) -> Option<AcceptedEdit<'r>> {
     let message_type = record.message_type;
+    if message_type == t::END_CINEMATIC {
+        return Some(AcceptedEdit::EndCinematic);
+    }
     if message_type == t::CHEAT_CODE {
         return Some(AcceptedEdit::Cheat(AcceptedCheat { slot, code: record.i32(1), parameter: record.i32(2) }));
     }
@@ -1163,6 +1154,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
 /// A validated message is already in its accepted position in the command stream.
 /// Finish this edit and any resulting callbacks before consuming the next one.
 pub enum AcceptedEdit<'r> {
+    EndCinematic,
     Player(PlayerEdit<'r>),
     Replant(AcceptedReplant),
     Unload(AcceptedUnload),
@@ -1226,18 +1218,18 @@ impl GameSpeed {
         (record.message_type == t::GAME_SPEED).then(|| Self(record.f32(1)))
     }
 
-    pub fn apply(
+    pub(super) fn apply_in(self, world: &mut crate::World, ticks_per_second: u32) {
+        world.shared.clock.set_standalone_rate(ticks_per_second, self.0);
+    }
+
+    pub fn apply_live(
         self,
         clock: &crate::units::physics_save::SessionClock,
         ticks_per_second: u32,
-        published: Option<&mut crate::records::EeRtsWorldFields>,
+        header: &mut crate::records::EeRtsWorldFields,
     ) {
-        if let Some(header) = published {
-            header.mGameSpeed = self.0;
-            clock.set_rate(ticks_per_second, self.0);
-        } else {
-            clock.set_standalone_rate(ticks_per_second, self.0);
-        }
+        header.mGameSpeed = self.0;
+        clock.set_rate(ticks_per_second, self.0);
     }
 }
 
@@ -1584,7 +1576,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // the world's one-call bodies
-        t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
         t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff),
         t::LAG_STATUS => {
             b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
@@ -2119,7 +2110,7 @@ mod tests {
         let mut replay = crate::World::new();
         let kind = t::EDICT_PROPOSAL;
         for edict in [0x8003u16, 42] {
-            live.simulation_owner().inspect(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
+            live.simulation_owner().update(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
             replay.shared.clock.update(|s| s.mF84 = 5.0);
             let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
             run(&mut live, kind, &mut bytes, &[]);
@@ -2138,6 +2129,17 @@ mod tests {
     }
 
     #[test]
+    fn cinematic_end_is_an_accepted_edit_before_any_game_dispatch() {
+        let mut host = Script::default();
+        let mut bytes = record(t::END_CINEMATIC, &[]);
+        assert!(matches!(
+            execute(&mut host, 1, t::END_CINEMATIC, 3, &mut bytes, &[]),
+            Some(AcceptedEdit::EndCinematic)
+        ));
+        assert!(host.world.is_empty());
+    }
+
+    #[test]
     fn daylight_messages_wait_for_physics_without_dispatching_a_world_command() {
         let mut host = Script::default();
         let clock = host.simulation_owner().inspect(|world| world.shared.clock.clone());
@@ -2152,7 +2154,7 @@ mod tests {
             };
             assert_eq!(input, expected);
             assert_eq!(clock.saved(), prior);
-            assert_eq!(input.apply(&clock), hour);
+            assert_eq!(clock.update(|saved| input.apply(saved)), hour);
             assert_eq!(clock.saved().mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
@@ -2162,7 +2164,7 @@ mod tests {
     fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
         let mut host = Script::default();
         let live = crate::units::physics_save::SessionClock::default();
-        let offline = crate::units::physics_save::SessionClock::default();
+        let mut world = crate::World::new();
         let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
         for speed in [1.5f32, 0.875] {
@@ -2170,8 +2172,9 @@ mod tests {
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
                 panic!("expected speed command")
             };
-            input.apply(&live, 23, Some(&mut header));
-            GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply(&offline, 23, None);
+            input.apply_live(&live, 23, &mut header);
+            GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
+            let offline = &world.shared.clock;
             assert_eq!(header.mGameSpeed, speed);
             assert_eq!(live.standalone_speed(), None);
             assert_eq!(offline.standalone_speed(), Some(speed));

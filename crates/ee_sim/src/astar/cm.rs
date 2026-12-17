@@ -86,7 +86,7 @@ pub struct SectorTiles {
 }
 
 /// The tables (opaque to C++).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeAStarCmTables {
     /// Bound at registration, outside the manager's fixed scalar layout.
     pub(super) recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
@@ -102,7 +102,7 @@ pub struct EeAStarCmTables {
 /// `EEAIContinentManager`'s members ([`EeAStarCmRecord::new`]; dropped with it). The C layout: the game's storage
 /// (`gContinentManager`) exports its scalars by their offsets (`gMapWidth`, `gContinentManagerClearing`, ...).
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeAStarCmRecord {
     /// the tables
     tables: Box<EeAStarCmTables>,
@@ -309,6 +309,27 @@ impl EeAStarCmRecord {
         self.sectors_y = 0;
     }
 
+    /// Repairs can leave holes in the table. Every hole except the
+    /// sentinel must occur exactly once in the matching reuse stack.
+    pub(crate) fn valid_free_ids(&self, list: EeAStarCmFree) -> bool {
+        let table = self.table(match list {
+            EeAStarCmFree::SubSectors => EeAStarCmTable::PathSubSectors,
+            EeAStarCmFree::PathAreas => EeAStarCmTable::PathAreas,
+        });
+        let free = &self.tables().free[list as usize];
+        if free.is_empty() {
+            return !table.get(1..).unwrap_or_default().contains(&0);
+        }
+        let mut holes: Vec<_> = table.iter().map(|&h| h == 0).collect();
+        for &id in free {
+            if id == 0 || holes.get(usize::from(id)) != Some(&true) {
+                return false;
+            }
+            holes[usize::from(id)] = false;
+        }
+        !holes.into_iter().skip(1).any(|hole| hole)
+    }
+
     /// `NewSubSectorID`: the last freed id, else `++mLastSubSectorID`.
     pub fn new_sub_sector_id(&mut self) -> u16 {
         match self.tables_mut().pop_free(EeAStarCmFree::SubSectors) {
@@ -430,6 +451,24 @@ mod tests {
         t.remove_sector_tiles(3);
         t.remove_sector_tiles(4);
         assert_eq!(t.sector_tiles.len(), 1);
+    }
+
+    #[test]
+    fn restored_free_ids_cover_exactly_the_holes_without_reordering() {
+        for (list, table) in [
+            (EeAStarCmFree::SubSectors, EeAStarCmTable::PathSubSectors),
+            (EeAStarCmFree::PathAreas, EeAStarCmTable::PathAreas),
+        ] {
+            let mut r = record();
+            r.tables_mut().tables[table as usize] = vec![0, 71, 0, 72, 0];
+            for free in [vec![], vec![2], vec![2, 2], vec![2, 1], vec![4, 0], vec![4, 5]] {
+                r.tables_mut().free[list as usize] = free;
+                assert!(!r.valid_free_ids(list));
+            }
+            r.tables_mut().free[list as usize] = vec![4, 2];
+            assert!(r.valid_free_ids(list));
+            assert_eq!(r.tables_mut().pop_free(list), Some(2));
+        }
     }
 
     #[test]

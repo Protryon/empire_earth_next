@@ -306,7 +306,6 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     let p = new_player();
     let player = p.as_handle();
     world.set_player(slot, p);
-    let queue = world.shared.fixups.clone();
     let loaded = || {
         let mut snapshot = EeCpFields { mFavoriteLandType: 87, mLists: Some(Box::default()), ..Default::default() };
         snapshot.lists_mut().history.push((3, 4));
@@ -317,21 +316,21 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
             live: true,
         }
     };
-    loaded().apply_in(&mut world).enqueue();
+    loaded().apply_in(&mut world);
     let f = &mut world.computer_player_mut(slot).unwrap().fields;
     f.mFavoriteLandType = 1;
     f.mPopulationCap = 2;
     f.lists_mut().history.clear();
     let mut seen = Vec::new();
-    queue.run(|task| {
-        assert!(task.apply(&mut world).is_none());
+    crate::world::game_hooks::LoadQueue::run_with(&mut world, |world, task| {
+        assert!(task.apply(world).is_none());
         let f = &world.computer_player(slot).unwrap().fields;
         seen.push((f.mFavoriteLandType, f.mPopulationCap, f.lists().history.clone()));
     });
     assert_eq!(seen, [(87, 2, vec![(3, 4)]), (87, 88, vec![(3, 4)])]);
-    loaded().apply_in(&mut world).enqueue();
+    loaded().apply_in(&mut world);
     let old = world.set_player(slot, new_player()).unwrap();
-    queue.run(|task| assert!(task.apply(&mut world).is_none()));
+    crate::world::game_hooks::LoadQueue::run(&mut world);
     let f = &world.computer_player(slot).unwrap().fields;
     assert_ne!(f.mFavoriteLandType, 87);
     assert_ne!(f.mPopulationCap, 88);
@@ -381,28 +380,26 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
         loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 61, ..Default::default() },
         live: true,
     }
-    .apply_in(&mut first)
-    .enqueue();
+    .apply_in(&mut first);
     LoadedPlayer {
         player: second_staged_handle,
         snapshot: EeCpFields { mFavoriteLandType: 71, mLists: Some(Box::default()), ..Default::default() },
         loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 81, ..Default::default() },
         live: true,
     }
-    .apply_in(&mut second)
-    .enqueue();
+    .apply_in(&mut second);
 
     first.computer_player_mut(slot).unwrap().fields.mFavoriteLandType = 0;
     second.computer_player_mut(slot).unwrap().fields.mFavoriteLandType = 0;
-    let first_fixups = first.shared.fixups.clone();
-    first_fixups.run(|task| assert!(task.apply(&mut first).is_none()));
+    crate::world::game_hooks::LoadQueue::run(&mut first);
+    assert!(first.fixups.is_empty());
+    assert!(!second.fixups.is_empty());
     // Running `first`'s fixup queue leaves `second`'s pending restore untouched.
     assert_eq!(first.computer_player(slot).unwrap().fields.mFavoriteLandType, 51);
     assert_eq!(first.computer_player(slot).unwrap().fields.mPopulationCap, 61);
     assert_eq!(second.computer_player(slot).unwrap().fields.mFavoriteLandType, 0);
 
-    let second_fixups = second.shared.fixups.clone();
-    second_fixups.run(|task| assert!(task.apply(&mut second).is_none()));
+    crate::world::game_hooks::LoadQueue::run(&mut second);
     assert_eq!(second.computer_player(slot).unwrap().fields.mFavoriteLandType, 71);
     assert_eq!(second.computer_player(slot).unwrap().fields.mPopulationCap, 81);
     assert_eq!(first.computer_player(slot).unwrap().fields.mFavoriteLandType, 51);

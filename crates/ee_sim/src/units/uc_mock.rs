@@ -43,7 +43,7 @@ pub struct Mock {
     pub animation_time: u32,
     pub fires_over_walls: bool,
     pub animation_speeds: (f32, f32, f32),
-    pub animation_random: std::sync::Arc<ee_base::random::RandomStream>,
+    pub animation_random: ee_base::random::LcgRandom,
     pub animation_state: u32,
     pub animation_paused: bool,
     pub terrain: i32,
@@ -508,12 +508,8 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
-    fn animation_input(
-        &mut self,
-        _: u64,
-        _: u64,
-    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        (None, self.animation_random.clone())
+    fn idle_draw(&mut self) -> f32 {
+        self.animation_random.generate()
     }
     fn animation_clock(&mut self, _: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         input.tick_ms = self.tick_ms() as u32;

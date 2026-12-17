@@ -324,23 +324,44 @@ fn dock_tile(map: &crate::world::Map, x: i32, y: i32) -> Option<(i64, bool)> {
     (kind >= 0).then(|| (i64::from(kind), crate::terrain::ground::is_edge_tile(&map.rts, x, y)))
 }
 
-/// The published map determines space mode. During map replacement
-/// the actual tile probe still uses the active terrain.
+/// During map replacement publication still determines space mode while
+/// the scan uses active tiles. A standalone match owns both inputs.
+fn planet_query(world: &crate::World, origin: [i32; 2]) -> LandQuery {
+    let space = crate::units::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map());
+    let map = world.map();
+    LandQuery::search(space, origin, |x, y| dock_tile(map?, x, y))
+}
+
+/// Validate the surface lookup without emitting the constructor's region
+/// capture. Deep space with no nearby land deliberately uses planet zero.
+pub(crate) fn planet_available(world: &crate::World, origin: [i32; 2]) -> bool {
+    use crate::astar::{cm_query, cm_unit::PATH_NON_SPACE, continent_grid::TilePoint, world_view::search_terrain};
+    match planet_query(world, origin) {
+        LandQuery::Fixed(_) => true,
+        LandQuery::Region(x, y) => search_terrain(world)
+            .is_some_and(|grid| cm_query::region_id_at_in(world, grid, TilePoint { x, y }, PATH_NON_SPACE) != 0),
+    }
+}
+
 pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
     let unit = world.units().get(complex)?;
     let origin = [unit.rts.mTileX, unit.rts.mTileY];
-    let space = crate::units::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map());
-    let map = world.map();
-    let planet = match LandQuery::search(space, origin, |x, y| dock_tile(map?, x, y)) {
+    let planet = match planet_query(world, origin) {
         LandQuery::Fixed(id) => id,
-        LandQuery::Region(x, y) => crate::astar::world_view::RegisteredManager::in_world(world)
-            .record()
-            .expect("the continent manager's record is registered")
-            .region_id_in(
+        LandQuery::Region(x, y) => {
+            let manager = if crate::units::rec::standalone_orders(world) {
+                crate::astar::world_view::search_terrain(world)?
+            } else {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager's record is registered")
+            };
+            manager.region_id_in(
                 world,
                 crate::astar::continent_grid::TilePoint { x, y },
                 crate::astar::cm_unit::PATH_NON_SPACE,
-            ),
+            )
+        }
     };
     world.units_mut().get_mut(complex)?.complex.mPlanetID = planet;
     Some(planet)
@@ -441,6 +462,60 @@ mod tests {
     use super::*;
     use crate::world::effects::EffectHandle;
     use std::collections::BTreeMap;
+    #[test]
+    fn standalone_planet_assignment_uses_the_first_nearby_surface_region() {
+        use crate::astar::{
+            cm::{EeAStarCmRecord, EeAStarCmTable as Table},
+            pm,
+        };
+        let mut world = crate::World::new();
+        world.shared.clock.set_standalone_rate(2, 1.);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 8;
+        map.terrain.create_flat_mesh(4, 4);
+        map.reserve_tiles(2);
+        map.reset_grid(64);
+        for (x, y, kind) in [(3, 4, TERRAIN_SPACE), (2, 3, 0)] {
+            let (idx, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(idx));
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(kind as i32);
+        }
+        map.terrain.set_is_space(3, 4, true);
+        world.install_map(map);
+        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let unit = world.units_mut().get_mut(id).unwrap();
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 4;
+        assert!(!planet_available(&world, [3, 4]));
+        assert_eq!(assign_planet(&mut world, id), None);
+        let (key, area) = world.areas_mut().alloc(Table::PathAreas);
+        let rec = &mut world.areas_mut().path_area_mut(key).unwrap().rec;
+        rec.id = 1;
+        rec.surface_region = 17;
+        rec.land_mass = 4;
+        let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+        let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+        rec.path_area_id = 1;
+        rec.is_stale = false;
+        let mut grid = EeAStarCmRecord::new();
+        grid.width = 8;
+        grid.height = 8;
+        let mut ids = vec![0; 64];
+        ids[2 * 8 + 3] = 1;
+        grid.sub_sector_ids = Some(ids.into());
+        grid.tables_mut().tables[Table::PathSubSectors as usize] = vec![0, sub];
+        grid.tables_mut().tables[Table::PathAreas as usize] = vec![0, area];
+        pm::install_standalone(&mut world, grid);
+        assert!(planet_available(&world, [3, 4]));
+        assert_eq!(assign_planet(&mut world, id), Some(17));
+        assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 17);
+        world.areas_mut().sub_mut(sub).unwrap().rec.is_stale = true;
+        assert!(!planet_available(&world, [3, 4]));
+        world.map_mut().unwrap().tile_mut(2, 3).unwrap().set_terrain_type(TERRAIN_SPACE as i32);
+        assert!(planet_available(&world, [3, 4]));
+        assert_eq!(assign_planet(&mut world, id), Some(0));
+    }
+
     #[test]
     fn planet_scan_skips_ineligible_members_and_follows_the_tile_list() {
         use crate::ids::{ClassId, TileNodeHandle};

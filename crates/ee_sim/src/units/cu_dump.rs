@@ -34,7 +34,6 @@ pub struct UnitDump {
     goal: Option<GoalId>,
     action: u32,
     group_action: Option<i32>,
-    areas: std::sync::Arc<crate::tech::area_records::AreaRecords>,
     affecting: Vec<AreaEffectHandle>,
     generated: Vec<AreaEffectHandle>,
 }
@@ -223,7 +222,6 @@ impl UnitDump {
                 .complex
                 .mActiveGroup
                 .map(|group| w.groups().get(group).map_or(0, |g| g.fields.mAction)),
-            areas: w.shared.areas.clone(),
             affecting: record.complex.mAffectingAreaEffects.items().to_vec(),
             generated: record.complex.mAreaEffects.items().to_vec(),
         })
@@ -263,7 +261,7 @@ impl UnitDump {
                     if !items.is_empty() {
                         text.push_str(heading);
                         for &item in items {
-                            text.push_str(&self.areas.dump_in(world, item));
+                            text.push_str(&world.area_effects.dump_in(world, item));
                         }
                     }
                 }
@@ -369,7 +367,7 @@ mod tests {
     fn the_dump_reloads_goals_after_reentrant_callbacks_and_writes_them_twice() {
         use crate::world::game_hooks::GameWorld;
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-        let (id, unit, a, b, areas) = owner.update(|w| {
+        let (id, unit, a, b, effect) = owner.update(|w| {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
             w.goals_mut().set_kind_state(
@@ -387,15 +385,15 @@ mod tests {
             }));
             u.push_owned_goal_queue(Box::default());
             let (id, unit) = w.units_mut().insert(u, false);
-            (id, unit, a, b, w.shared.areas.clone())
-        });
-        let effect = areas.effects.insert(crate::world::heads::AreaEffectHead {
-            template: None,
-            count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
-            fields: crate::tech::area_effect::EeAreaEffectFields {
-                mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
-                ..Default::default()
-            },
+            let effect = w.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
+                template: None,
+                count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+                fields: crate::tech::area_effect::EeAreaEffectFields {
+                    mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                    ..Default::default()
+                },
+            });
+            (id, unit, a, b, effect)
         });
         let report = UnitDump {
             id,
@@ -404,7 +402,6 @@ mod tests {
             action: 0,
             group_action: Some(77),
             goal: None,
-            areas,
             affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
             generated: Vec::new(),
         };

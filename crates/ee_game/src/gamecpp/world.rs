@@ -328,7 +328,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let env = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
     if env != 0 {
         super::weather::set_weather(owner, env, false);
-        delete_environment();
+        delete_environment(owner);
         crate::gamecpp::records::with_world_fields_mut(|r| r.mEnvironmentManager = core::ptr::null_mut());
     }
     super::app_direct::path_manager_call(4);
@@ -588,14 +588,9 @@ pub fn ee_gamecpp_world_dump_media(
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[inline(never)]
-pub fn ee_gamecpp_world_remove_player(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    w: *mut c_void,
-    won: bool,
-    id: u32,
-) {
+pub fn ee_gamecpp_world_remove_player(owner: &crate::sim_world::WorldCell, w: *mut c_void, won: bool, id: u32) {
     let w = w as P;
-    let removed = owner.update(|arena| {
+    let removed = owner.update(std::panic::Location::caller(), |arena| {
         let pl = player(w, id);
         let departure = ee_sim::units::player_diplomacy::Departure::Finished {
             won,
@@ -604,26 +599,26 @@ pub fn ee_gamecpp_world_remove_player(
             time: if super::globals::get!(gPhysics).is_null() {
                 0
             } else {
-                super::records::g_physics_saved().mGameTime as u32
+                arena.shared.clock.saved().mGameTime as u32
             },
         };
         departure.record(arena, pl as u64, id).then_some(pl)
     });
     if let Some(pl) = removed {
         mark_options_out(id);
-        notify_departure(w, pl);
+        notify_departure(owner, w, pl);
     }
 }
 
 /// The simulation already removed the seat. Mirror the departure in the
 /// game's saved options before any cinematic or minimap callbacks.
-pub(crate) fn publish_departure(id: u32, player: u64) {
+pub(crate) fn publish_departure(owner: &crate::sim_world::WorldCell, id: u32, player: u64) {
     mark_options_out(id);
-    notify_departure(super::records::g_world(), player as P);
+    notify_departure(owner, super::records::g_world(), player as P);
 }
 
-fn notify_departure(w: P, pl: P) {
-    direct::end_cinematic();
+fn notify_departure(owner: &crate::sim_world::WorldCell, w: P, pl: P) {
+    direct::end_cinematic(owner);
     if pl == player(w, current() as u32) {
         local_player_out();
     }
@@ -838,25 +833,24 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         r.mVictoryEnabled = victory.mVictory;
     });
     ee_gamecpp_world_set_time_of_day(crate::gamecpp::records::state_record(st).mTimeOfDay);
-    super::app_direct::set_game_speed(ee_sim::netmsg::bodies::GameSpeed(
-        crate::gamecpp::records::state_record(st).mGameSpeed,
-    ));
+    super::app_direct::set_game_speed(
+        &session,
+        ee_sim::netmsg::bodies::GameSpeed(crate::gamecpp::records::state_record(st).mGameSpeed),
+    );
     let observer = super::records::player_rts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::app_direct_ops::w_delete_scenario(owner);
+    let state = crate::gamecpp::records::state_record(st);
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mScenarioManager = state.mScenarioManager as *mut _);
+    delete_environment(owner);
+    crate::gamecpp::records::with_world_fields_mut(|r| r.mEnvironmentManager = state.mEnvironmentManager as *mut _);
+    super::weather::install_manager(owner, crate::gamecpp::records::world_fields().mEnvironmentManager as P);
+    let options = crate::gamecpp::records::state_options(st);
     crate::gamecpp::records::with_world_fields_mut(|r| {
-        r.mScenarioManager = crate::gamecpp::records::state_record(st).mScenarioManager as *mut _
-    });
-    delete_environment();
-    crate::gamecpp::records::with_world_fields_mut(|r| {
-        r.mEnvironmentManager = crate::gamecpp::records::state_record(st).mEnvironmentManager as *mut _
-    });
-    super::weather::install_manager(crate::gamecpp::records::world_fields().mEnvironmentManager as P);
-    crate::gamecpp::records::with_world_fields_mut(|r| {
-        r.mTeamsLocked = crate::gamecpp::records::state_options(st).mLockTeams;
-        r.mUnitImprovementsAllowed = crate::gamecpp::records::state_record(st).mUnitImprovementsAllowed;
-        r.mCheatsEnabled = crate::gamecpp::records::state_options(st).mCheatCodes;
+        r.mTeamsLocked = options.mLockTeams;
+        r.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
+        r.mCheatsEnabled = options.mCheatCodes;
     });
     let mut camera = super::camera_io::CameraIoHost::new(owner, &session.camera);
     camera.reset_for_start();
@@ -871,7 +865,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         camera.set_location(center, false, true);
     }
     camera.set_changed();
-    super::state::ee_gamecpp_state_repair_restorables(owner, &session);
+    super::state::ee_gamecpp_state_repair_restorables(owner);
     progress(23);
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true);
     if loaded {
@@ -1254,7 +1248,7 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
     world_remove_all_units(w, world);
     super::app_direct_ops::w_delete_scenario(world);
     crate::gamecpp::records::with_world_fields_mut(|r| r.mScenarioManager = core::ptr::null_mut());
-    delete_environment();
+    delete_environment(world);
     crate::gamecpp::records::with_world_fields_mut(|r| r.mEnvironmentManager = core::ptr::null_mut());
     rts::reset(world, w);
 }
@@ -1423,8 +1417,8 @@ fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8]) {
     super::fwrite_bytes(file, bytes);
 }
 
-fn delete_environment() {
-    super::delete_environment(crate::gamecpp::records::world_fields().mEnvironmentManager as P);
+fn delete_environment(owner: &crate::sim_world::WorldCell) {
+    super::delete_environment(owner, crate::gamecpp::records::world_fields().mEnvironmentManager as P);
 }
 
 fn ui_post_update_background() {
@@ -1505,22 +1499,17 @@ pub(crate) mod direct {
             panic!("no scenario manager in the tests")
         }
     }
-    pub fn end_cinematic() {
+    pub fn end_cinematic(owner: &crate::sim_world::WorldCell) {
         #[cfg(not(test))]
-        crate::sim_world::WorldScope::with_current(|scope| {
-            let view = scope.view().expect("live scenario world");
-            let owner = scope.owner.expect("live scenario owner");
-            let shared = owner.shared();
-            let mut host = ee_sim::scenario::entry::current_round(
-                owner,
-                &shared,
-                view,
-                crate::gamecpp::scenario_host::scenario_physics(),
-            );
-            ee_sim::scenario::cinematic::end_cinematic(&mut host);
-        });
+        {
+            let records = ee_sim::world::WorldRead::records_only(&owner.publication());
+            ee_sim::scenario::entry::end_current_cinematic(owner, records.view().expect("live scenario world"));
+        }
         #[cfg(test)]
-        panic!("no scenario manager in the tests")
+        {
+            let _ = owner;
+            panic!("no scenario manager in the tests")
+        }
     }
 }
 

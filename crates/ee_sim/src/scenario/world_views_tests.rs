@@ -295,9 +295,9 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(class(SOLDIER as u32), 0x2e7);
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
-        assert_eq!(placement_source(arena, w, SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
-        assert_eq!(placement_source(arena, w, u32::MAX, 1), PlacementSource::Reuse);
-        assert_eq!(placement_source(arena, w, SOLDIER as u32, 9), PlacementSource::Clear);
+        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
+        assert_eq!(placement_source(arena, Some(w), u32::MAX, 1), PlacementSource::Reuse);
+        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 9), PlacementSource::Clear);
     });
     assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
     assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
@@ -472,7 +472,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         current.manager_mut(installed).unwrap().lists.list_mut(Objects).push(child);
     }
     let lists = ScenarioLists::new(&current, Some(installed));
-    let pick = |index| fixture_scene(Some(view)).records(|records| records.class_pick(&lists, index)).choose(None);
+    let scene = fixture_scene(Some(view));
+    let pick = |index| scene.choose_class(scene.records(|records| records.class_pick(&lists, index)));
     assert_eq!(pick(0), 9); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));

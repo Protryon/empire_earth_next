@@ -138,11 +138,7 @@ impl Cargo {
             // Replacing a passenger may instead clamp it to zero.
             let mut room = hold.capacity;
             for &(unit, weight) in &hold.passengers {
-                if weight < 0
-                    || !complex(unit)
-                    || !passengers.insert(unit)
-                    || self.holds.get(&unit).is_some_and(|h| !h.passengers.is_empty())
-                {
+                if weight < 0 || !complex(unit) || !passengers.insert(unit) {
                     return Err("invalid cargo passenger");
                 }
                 room = room.checked_sub(weight).ok_or("cargo weight overflow")?;
@@ -150,6 +146,19 @@ impl Cargo {
             if !hold.passengers.is_empty() && hold.room != room && !(room < 0 && hold.room == 0) {
                 return Err("inconsistent cargo room");
             }
+        }
+        // Every passenger has one parent. Walk down from the outermost
+        // carriers, so no cycle can enter the work list. Unvisited holds
+        // belong to a cycle or hang from one. Keep archive depth off the stack.
+        let mut roots: Vec<_> =
+            self.holds.iter().filter_map(|(id, hold)| (!passengers.contains(id)).then_some(hold)).collect();
+        let mut remaining = self.holds.len();
+        while let Some(hold) = roots.pop() {
+            remaining -= 1;
+            roots.extend(hold.passengers.iter().filter_map(|(unit, _)| self.holds.get(unit)));
+        }
+        if remaining != 0 {
+            return Err("cyclic cargo links");
         }
         if archive.placement.as_ref().is_some_and(|grid| grid.contains_tiled(&passengers)) {
             return Err("passenger on terrain");

@@ -269,3 +269,26 @@ fn batch_sections_bound_counts_lengths_and_tags_before_replay() {
     short_batch.header.inputs = 0;
     assert!(short_batch.checkpoint(&text).is_err());
 }
+
+#[test]
+fn direct_playback_binds_and_releases_cinematic_damage_protection() {
+    let store = session();
+    let (manager, id, unit) = store.update(|world| {
+        let mut target = Box::new(Unit::new(true));
+        target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        target.unit.mHitPoints = 100;
+        let (id, unit) = world.units_mut().insert(target, false);
+        (world.scenario_mut().new_manager(), id, unit)
+    });
+    let scene =
+        OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: Some(player(2)), wonders: 0 };
+    let mut warning = frame(EEMessageID::kMessageCivTimerExpired);
+    warning.fields[record_member(warning.kind, 1).offset as usize] = 1;
+    let local = LocalInputs { player: Some(player(2)), ..Default::default() };
+    let mut cursor = Cursor::default();
+    for (victory, expected) in [(Some(scene), 100), (None, 93)] {
+        cursor.play_with_local(&store, Rules { victory, ..RULES }, header(1), &mut [warning], local).unwrap();
+        ee_sim::units::eu_hit::game::run_take_hit(&store, (unit, 0), 7, 0, 0);
+        assert_eq!(store.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints), expected);
+    }
+}

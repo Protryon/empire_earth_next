@@ -160,7 +160,7 @@ pub(crate) fn restore_cloaks(
             .iter()
             .enumerate()
             .skip(index)
-            .find(|(_, effect)| crate::tech::area_effect::affects_cloak(&world.shared.areas.fields(effect.raw())))?
+            .find(|(_, effect)| crate::tech::area_effect::affects_cloak(&world.area_effects.fields(effect.raw())))?
             .0
             + 1;
 

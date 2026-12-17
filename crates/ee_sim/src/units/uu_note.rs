@@ -54,7 +54,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// "UUTL", the record's tag (the first letter in the low byte)
 const UUTL: u32 = u32::from_le_bytes(*b"UUTL");
 
-/// Only the digest is per game. The output and clock survive a reset.
+/// Only the digest is per game. The output and step observer survive a reset.
 /// Cloning a stream pins the old game for in-flight calls, without holding
 /// the stream-selection lock while a callback or output operation runs.
 #[derive(Default)]
@@ -319,7 +319,7 @@ impl Drop for Note<'_> {
             Output::Owned(owned) => owned.as_ref(),
             Output::Borrowed(borrowed) => *borrowed,
         };
-        let tick = owner.clock.simulation_snapshot().map_or(0, |clock| clock.mNumTicksDone);
+        let tick = owner.unit_step.sample();
         let output = scope.finish(tick, &[]);
         if let Some((previous, calls, digest)) = output.record {
             #[cfg(test)]
@@ -378,12 +378,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn geometry_uses_the_recorders_clock_without_installing_a_world() {
+    fn geometry_recording_keeps_only_the_last_visible_step() {
+        let recording = Arc::new(Recording::default());
+        assert_eq!(recording.unit_step.sample(), 0);
         let world = crate::World::new();
-        let recording = &world.shared.recording;
-        assert!(Arc::ptr_eq(&recording.clock, &world.shared.clock));
+        let recording = world.shared.recording.clone();
+        let clock = Arc::downgrade(&world.shared.clock);
+        world.shared.clock.update(|s| s.mNumTicksDone = 41);
+        assert_eq!(recording.unit_step.sample(), 0);
+        world.shared.clock.publish();
+        assert_eq!(recording.unit_step.sample(), 41);
+        world.shared.clock.finish_tick(0);
+        assert_eq!(recording.unit_step.sample(), 42);
+        world.shared.clock.retire();
+        assert_eq!(recording.unit_step.sample(), 0);
+        world.shared.clock.set_standalone_rate(2, 1.);
+        world.shared.clock.retire();
+        assert_eq!(recording.unit_step.sample(), 42);
+        drop(world);
+        assert!(clock.upgrade().is_none());
+        assert_eq!(recording.unit_step.sample(), 42);
+        let recording = recording.as_ref();
         assert!(!Note::for_session(31, Some(Session::borrowed(recording))).on());
         assert!(recording.utilities.existing().is_none());
+    }
+
+    #[test]
+    fn restored_step_is_visible_before_the_first_note_and_wraps_on_completion() {
+        let source = crate::World::new();
+        source.shared.clock.set_standalone_rate(2, 1.);
+        source.shared.clock.update(|s| s.mNumTicksDone = u32::MAX);
+        let bytes = source.checkpoint_clock().unwrap();
+        let mut restored = crate::World::new();
+        restored.restore_clock(&bytes).unwrap();
+        assert_eq!(restored.shared.recording.unit_step.sample(), u32::MAX);
+        restored.shared.clock.finish_tick(0);
+        assert_eq!(restored.shared.recording.unit_step.sample(), 0);
+        assert_eq!(source.shared.recording.unit_step.sample(), u32::MAX);
     }
 
     #[test]

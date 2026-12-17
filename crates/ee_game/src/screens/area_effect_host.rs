@@ -9,15 +9,6 @@ use crate::screens::game_cpp::AreaCpp;
 const SPACE_DOCK: u64 = 0x2d8;
 const SPACE_TURRET: u64 = 0x302;
 
-/// The effect's owner unit (0 without an effect or an owner).
-fn owner<C: AreaCpp + ?Sized>(c: &mut C, effect: usize) -> usize {
-    if effect != 0 {
-        c.aeh_owner(effect)
-    } else {
-        0
-    }
-}
-
 pub(super) fn relation_bits(same: bool, allied: bool, enemy: bool) -> i32 {
     i32::from(same) | i32::from(allied) << 1 | i32::from(enemy) << 2
 }
@@ -25,7 +16,7 @@ pub(super) fn relation_bits(same: bool, allied: bool, enemy: bool) -> i32 {
 /// One area effect host call: its reply in `r`.
 pub(crate) fn host<C: AreaCpp + ?Sized>(
     c: &mut C,
-    effect: usize,
+    owner: usize,
     target: usize,
     call: &EeAreaEffectCall,
     r: &mut EeAreaEffectReply,
@@ -53,20 +44,16 @@ pub(crate) fn host<C: AreaCpp + ?Sized>(
             r.value = if r.ok { c.aeh_planet(carrier) } else { 0 };
         }
         EeAreaEffectOp::OwnerScale => {
-            let owner = owner(c, effect);
             r.ok = owner != 0;
             r.x = if owner != 0 { c.aeh_owner_scale(owner) } else { 1.0 };
         }
         EeAreaEffectOp::OwnerHitPoints => {
-            let owner = owner(c, effect);
             r.value = c.aeh_hit_points(owner);
         }
         EeAreaEffectOp::OwnerLeadership => {
-            let owner = owner(c, effect);
             r.x = c.aeh_leadership(owner);
         }
         EeAreaEffectOp::OwnerGarrisonBonus => {
-            let owner = owner(c, effect);
             r.x = c.aeh_garrison_bonus(owner);
         }
     }
@@ -109,7 +96,7 @@ mod tests {
         let r = run(&mut fake, 0, EeAreaEffectCall::new(EeAreaEffectOp::OwnerScale));
         assert_eq!((r.ok, r.x), (false, 1.0));
         assert_eq!(fake.calls(), "");
-        fake.answer("aeh_owner", &[9]).answer("aeh_owner_scale", &[2]);
+        fake.answer("aeh_owner_scale", &[2]);
         let r = run(&mut fake, 3, EeAreaEffectCall::new(EeAreaEffectOp::OwnerScale));
         assert_eq!((r.ok, r.x), (true, 2.0));
     }

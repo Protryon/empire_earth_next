@@ -158,12 +158,8 @@ impl crate::units::uc_body::UnitActionHost for Mock {
 }
 
 impl UcHost for Mock {
-    fn animation_input(
-        &mut self,
-        _: u64,
-        _: u64,
-    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        (None, Default::default())
+    fn idle_draw(&mut self) -> f32 {
+        ee_base::random::LcgRandom::default().generate()
     }
     fn animation_clock(&mut self, _: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         input.tick_ms = self.tick_ms() as u32;
@@ -974,4 +970,37 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = GraphicEffectHandle::from_raw(effect);
     UnitStep::for_tick(&mut world, unit).install_heal_effect(0);
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
+}
+
+#[test]
+fn standalone_production_pauses_only_for_the_active_cinematic_manager() {
+    use crate::units::game_over::OfflineVictory;
+    let mut world = crate::World::new();
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.unit.mHitPoints = 100;
+    building.complex.mIsDisabled = false;
+    building.complex.mProductionTime = 2000;
+    let (id, handle) = world.units_mut().insert(building, false);
+    let tick = |world: &mut crate::World| {
+        assert!(matches!(ProductionTick::begin(world, handle), ProductionTick::Running));
+        world.units().get(id).unwrap().complex.mProductionTime
+    };
+
+    // A staged live clock cannot advance the building at its saved rate.
+    world.shared.clock.update(|clock| clock.mTickTimeMs = 125);
+    assert_eq!(tick(&mut world), 1999);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    assert_eq!(tick(&mut world), 1499);
+    let manager = world.scenario_mut().new_manager();
+    let victory = OfflineVictory { manager, enabled: false, cinematic: true, scenario: true, local: None, wonders: 0 };
+    world.bind_offline_round(Some(victory));
+    world.shared.clock.set_standalone_rate(2, 0.5);
+    assert_eq!(tick(&mut world), 1499);
+    world.bind_offline_round(None);
+    assert_eq!(tick(&mut world), 1249);
+    world.bind_offline_round(Some(victory));
+    world.scenario_mut().remove_manager(manager);
+    let replacement = world.scenario_mut().new_manager();
+    assert_ne!(replacement, manager);
+    assert_eq!(tick(&mut world), 999);
 }

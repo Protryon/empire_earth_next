@@ -67,7 +67,7 @@ pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
             let (key, effect) = match phase {
                 Phase::Find => {
                     let (key, unit) = rec::UnitKey::Handle(caster).resolve(world)?;
-                    let records = &world.shared.areas;
+                    let records = &world.area_effects;
                     let effect = unit
                         .complex
                         .mAreaEffects
@@ -75,8 +75,8 @@ pub(super) fn stop(owner: &dyn GameWorld, caster: u64, handle: usize) {
                         .iter()
                         .copied()
                         .find(|e| records.fields(e.raw()).mKind == EE_AREA_EFFECT_CLOAKING)?;
-                    if !records.release_if_shared(effect) {
-                        return Some((key, records.clone(), effect));
+                    if !world.area_effects.release_if_shared(effect) {
+                        return Some((key, world.shared.areas.clone(), effect));
                     }
                     (key, effect)
                 }
@@ -219,10 +219,13 @@ mod tests {
         ));
         stop(owner, caster, 7);
         assert_eq!(state(), (2, 0, vec![second]));
-        records.effects.retain(second.raw());
+        owner.update(|world| world.area_effects.effects.retain(second.raw()));
         stop(owner, caster, 8);
         assert_eq!(state(), (2, 0, vec![]));
-        assert_eq!(records.effects.read(second.raw(), |e| e.count.mReferenceCount), 1);
+        assert_eq!(
+            owner.inspect(|world| world.area_effects.effects.read(second.raw(), |e| e.count.mReferenceCount)),
+            1
+        );
         records.release(owner, second);
         assert_eq!(state(), (1, 0, vec![]));
     }

@@ -79,6 +79,7 @@ pub(super) struct MiningTick {
 
 /// Reads and edits available during one World borrow. No callback can run here.
 pub(super) trait TickData {
+    fn calamity_camouflage(&self) -> bool;
     type Heal;
     fn prepare_heal(&mut self) -> Self::Heal;
     fn production_pending(&mut self) -> bool;
@@ -134,7 +135,6 @@ pub(super) trait TickData {
 /// Operations which can reenter the simulation run between borrowed phases.
 pub(super) trait UpdateSteps {
     type Heal;
-    fn calamity_camouflage(&self) -> bool;
     fn goal_queues(&mut self);
     fn hide_conversion_effects(&mut self);
     fn release_conversion_effect(&mut self);
@@ -330,7 +330,7 @@ pub(super) enum Action<H> {
     Regenerate { steps: u32, enabled: bool },
     Convert,
     ClearEffects,
-    Standing,
+    Standing { camouflage: bool },
     Unarmed { step: bool, capitol: bool },
     Capitol(bool),
     Armed,
@@ -353,7 +353,7 @@ impl<T: TickData> Tick<'_, T> {
     fn building(&mut self) -> Action<T::Heal> {
         let (unit_type, standing) = self.building_type_and_standing();
         if standing {
-            Action::Standing
+            Action::Standing { camouflage: self.host.calamity_camouflage() }
         } else if (self.host.class_unarmed() && !self.host.is_priest()) || unit_type == UNIT_TYPE_CP_MISSILE_BASE {
             Action::Unarmed {
                 step: self.host.physics_action() == 2 && self.can_step(),
@@ -708,8 +708,8 @@ impl<H> Action<H> {
                 host.release_conversion_effect();
                 host.hide_conversion_effects();
             }
-            Self::Standing => {
-                if host.calamity_camouflage() {
+            Self::Standing { camouflage } => {
+                if camouflage {
                     host.camouflage_timer();
                 }
                 if kind == MiningBuilding {
@@ -846,6 +846,9 @@ mod tests {
     const TRACE_ADD_RESOURCE: i32 = 55;
     const TRACE_SET_OPEN_FRACTION: i32 = 58;
     impl TickData for Mock {
+        fn calamity_camouflage(&self) -> bool {
+            self.calamity_camouflage
+        }
         type Heal = ();
         fn prepare_heal(&mut self) {}
         fn production_pending(&mut self) -> bool {
@@ -996,9 +999,6 @@ mod tests {
     }
     impl UpdateSteps for Mock {
         type Heal = ();
-        fn calamity_camouflage(&self) -> bool {
-            self.calamity_camouflage
-        }
         fn goal_queues(&mut self) {
             self.log.push((TRACE_GOAL_QUEUES, 0, 0));
         }

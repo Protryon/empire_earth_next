@@ -9,12 +9,19 @@ use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
 use super::{global_objects as gobj, P};
 
-/// A HUD or trigger read before the player has a statistics record yields zero.
-pub(crate) fn player_last(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, series: usize) -> u32 {
+/// Sample related series from the same player record. Missing players
+/// and series have initial value zero.
+pub(crate) fn player_last<const N: usize>(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+    series: [usize; N],
+) -> [u32; N] {
     if player == 0 {
-        return 0;
+        return [0; N];
     }
-    owner.inspect(|w| with_player_in(w, player as u64, |pl| pl.stats_store.last(series))).unwrap_or_default()
+    owner
+        .inspect(|w| with_player_in(w, player as u64, |pl| series.map(|index| pl.stats_store.last(index))))
+        .unwrap_or([0; N])
 }
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
@@ -114,7 +121,22 @@ mod tests {
 
     #[test]
     fn absent_players_have_no_statistics() {
-        assert_eq!(super::player_last(crate::sim_world::cell(), 0, 5), 0);
+        assert_eq!(super::player_last(crate::sim_world::cell(), 0, [5]), [0]);
+    }
+
+    #[test]
+    fn statistics_reports_keep_series_order_and_zero_for_a_foreign_session() {
+        use ee_sim::world::game_hooks::WorldStore;
+        let mut world = ee_sim::World::new();
+        let mut player = Box::new(ee_sim::world::Player::new());
+        player.stats_store.set(0x15, 9, 1, 0);
+        player.stats_store.set(0x14, 7, 1, 0);
+        let handle = player.as_handle() as usize;
+        world.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
+        let owner = WorldStore::new(world);
+        assert_eq!(super::player_last(&owner, handle, [0x14, 0x15]), [7, 9]);
+        let other = WorldStore::new(ee_sim::World::new());
+        assert_eq!(super::player_last(&other, handle, [0x14, 0x15]), [0, 0]);
     }
 
     #[test]

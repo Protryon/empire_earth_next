@@ -564,7 +564,7 @@ pub fn run(command_line: &str) -> i32 {
             // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
             // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
             super::rast::update_game_viewport(|viewport| *viewport = Default::default());
-            crate::fixture::ffi::ee_fixture_configure(&session.shared.defeat_guard);
+            crate::fixture::ffi::ee_fixture_configure(world);
         }
         let mut splash = super::start_screen::StartScreen::new(instance as usize);
         let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;

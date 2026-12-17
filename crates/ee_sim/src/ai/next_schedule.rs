@@ -555,7 +555,7 @@ pub fn snapshot(world: &crate::World) -> SavedSchedule {
 
 /// Run at the original first-tick position. Validate and restore in one
 /// World edit, leaving any diagnostic output until after that edit ends.
-pub fn queue_restore(saved: SavedSchedule, fixups: &crate::world::game_hooks::LoadQueue) {
+pub fn queue_restore(saved: SavedSchedule, fixups: &mut crate::world::game_hooks::LoadQueue) {
     fixups.queue(crate::world::game_hooks::WorldFixup::Schedule(saved));
 }
 

@@ -61,12 +61,12 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
         .unwrap();
     owner.update(std::panic::Location::caller(), |w| w.area_templates.extend([None, Some(template.clone())]));
     for effects_only in [true, false] {
-        let effect = areas.effects.insert(AreaEffectHead {
-            template: Some(template.clone().into()),
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectFields::default(),
-        });
         owner.update(std::panic::Location::caller(), |w| {
+            let effect = w.area_effects.effects.insert(AreaEffectHead {
+                template: Some(template.clone().into()),
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: EeAreaEffectFields::default(),
+            });
             w.active_area_effects.items.push(AreaEffectHandle::from_raw(effect).unwrap())
         });
         ae_clear(&owner, effects_only);

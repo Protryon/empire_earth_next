@@ -125,20 +125,29 @@ pub(super) fn capture_facts_in(world: &crate::World, unit: u64) -> Option<PathCa
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`) in `world`.
-fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> (i32, i32) {
-    let h = r.tables().tables[EeAStarCmTable::PathSubSectors as usize][id as u16 as usize];
-    let l = crate::astar::objects::inspect_sub_in(world, h, |s, _| s.location).unwrap_or_default();
-    (l.x as i32, l.y as i32)
+fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> Option<(i32, i32)> {
+    let &handle = r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as u16 as usize)?;
+    crate::astar::objects::inspect_sub_in(world, handle, |s, _| (s.location.x as i32, s.location.y as i32))
 }
 
 /// A request has no unit callbacks. Publish its tiles and length in the
-/// same World edit as the finished graph search.
-pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[i32], from: u64) {
-    let r = crate::astar::world_view::search_terrain(world).expect("the continent manager");
-    let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location_in(world, r, id)).collect();
+/// same World edit as the finished graph search. If the graph was replaced
+/// or is incomplete, complete the wait with no route instead of inventing
+/// a waypoint at the origin.
+pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[i32], from: u64) -> bool {
+    let manager = crate::astar::world_view::search_terrain(world);
+    let mut locations = Vec::with_capacity(path.len());
+    for &id in path {
+        let Some(tile) = manager.and_then(|r| sub_location_in(world, r, id)) else {
+            crate::astar::request::set_path_in(world, request, &[], 0);
+            return false;
+        };
+        locations.push(tile);
+    }
     let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| (s.location.x as i32, s.location.y as i32));
     let (tiles, length) = request_path(&locations, start);
     crate::astar::request::set_path_in(world, request, &tiles, length);
+    true
 }
 
 use crate::units::{goals, waypoints as wp};
@@ -188,7 +197,7 @@ impl UnitRoute {
         }
         if let Some(id) = self.ids.next() {
             let manager = crate::astar::world_view::search_terrain(world);
-            let tile = sub_location_in(world, manager.expect("the continent manager"), id);
+            let tile = sub_location_in(world, manager?, id)?;
             let goal = wp::auto_waypoint_in(
                 world,
                 self.unit,
@@ -209,6 +218,19 @@ impl UnitRoute {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_sub_sector_finishes_the_wait_without_a_partial_route() {
+        use crate::astar::{pm::RequestRecord, request};
+        let mut world = crate::World::new();
+        let mut manager = EeAStarCmRecord::new();
+        assert_eq!(sub_location_in(&world, &manager, 0), None);
+        manager.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize].push(0);
+        assert_eq!(sub_location_in(&world, &manager, 0), None);
+        let handle = request::from_record_in(&mut world, RequestRecord::default());
+        assert!(!finish_request_in(&mut world, handle, &[0], 0));
+        assert_eq!(request::take_completed(&mut world, handle), Some(vec![]));
+    }
 
     #[test]
     fn accepting_a_path_marks_the_current_goal_even_when_rejected() {

@@ -162,6 +162,16 @@ impl SelectedMembers {
         Self { members, capture: None }
     }
 
+    /// An unrecorded pick can publish members in the same world edit.
+    /// A recorded pick must first complete the stream write outside it.
+    pub(super) fn into_unrecorded(self) -> Result<Vec<u32>, Self> {
+        if self.capture.is_some() {
+            Err(self)
+        } else {
+            Ok(self.members)
+        }
+    }
+
     pub(super) fn finish(self) -> Vec<u32> {
         if let Some(SelectionCapture { owner, tag, bytes }) = self.capture {
             owner.commit(tag, &bytes);
@@ -546,6 +556,37 @@ mod tests {
         world.with_unit_store_ctx(|s, _| s.insert(rec));
         assert!(read(&world).finish().is_empty());
         assert_eq!(first.finish(), [1, 2]);
+    }
+
+    #[test]
+    fn only_a_recorded_pick_must_yield_before_publishing_members() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        use crate::units::pick_sweep::{pick_record, PICK_TAG};
+        let mut world = crate::World::new();
+        let unit = EeUnitRecord {
+            id: 15,
+            object: 5,
+            player: 0x55,
+            object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+            complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
+            valid: 1,
+            built: 1,
+            goal_kind: -1,
+            ..Default::default()
+        };
+        world.with_unit_store_ctx(|s, _| s.insert(unit));
+        let ids = [15, 8, 15];
+        let pick = |world: &crate::World, ids: &[u32]| Selection::Pick(0x55).read(world, ids).into_unrecorded();
+        assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
+        let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
+            let recorded = pick(&world, &ids).unwrap_err();
+            world.with_unit_store_ctx(|s, _| s.insert(EeUnitRecord { built: 0, ..unit }));
+            assert_eq!(recorded.finish(), [15]);
+            assert!(pick(&world, &[]).unwrap_err().finish().is_empty());
+        });
+        let mut expected = record_bytes(PICK_TAG, &pick_record(100, -1, &ids, &[15]));
+        expected.extend(record_bytes(PICK_TAG, &pick_record(100, -1, &[], &[])));
+        assert_eq!(bytes, expected);
     }
 
     #[test]

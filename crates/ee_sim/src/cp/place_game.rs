@@ -64,6 +64,19 @@ impl Selection for Regions {
     }
 }
 
+struct RecountMorale(u64);
+impl crate::units::player::PlayerMutation for RecountMorale {
+    type Output = Option<(i32, i32, f32)>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let unit = crate::world::UnitView::from_world_handle(world, self.0)?;
+        let effect = pw::morale_effect(unit, &world.area_effects)?;
+        world.area_effects.mark_dirty(effect.raw());
+        crate::tech::area_records::AreaEffects::recount_in(world, effect);
+        let records = &world.area_effects;
+        Some((records.level_in(world, effect), records.max_level(effect.raw()), records.radius_in(world, effect)))
+    }
+}
+
 /// Threat evaluation lazily creates strategy memory. Inspect the same map's
 /// hazards before releasing the player, without querying terrain for a
 /// threatened site or a non-strict search.
@@ -413,12 +426,8 @@ impl PlaceHost for Game<'_> {
     fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool {
         self.cp
             .select(site, |world, (tile, size)| {
-                let areas = self.cp.session().shared.areas.search_in(
-                    world,
-                    crate::tech::area_records::Search::Effect(kind),
-                    player,
-                    None,
-                );
+                let areas =
+                    world.area_effects.search_in(world, crate::tech::area_records::Search::Effect(kind), player, None);
                 super::place_host::effect_in_square(tile, size, |x, y| {
                     areas.find_in(world, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 }).is_some()
                 })
@@ -426,28 +435,16 @@ impl PlaceHost for Game<'_> {
             .unwrap_or(false)
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
-        let records = &self.cp.session().shared.areas;
         self.cp
             .read_unit(unit, |world, unit| {
+                let records = &world.area_effects;
                 let effect = pw::morale_effect(unit, records)?;
                 Some(records.radius_in(world, effect))
             })
             .flatten()
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
-        let records = &self.cp.session().shared.areas;
-        self.cp
-            .read_unit(unit, |world, u| {
-                let effect = pw::morale_effect(u, records)?;
-                records.mark_dirty(effect.raw());
-                records.recount_in(world, effect);
-                Some((
-                    records.level_in(world, effect),
-                    records.max_level(effect.raw()),
-                    records.radius_in(world, effect),
-                ))
-            })
-            .flatten()
+        self.cp.notify(RecountMorale(unit))
     }
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
         self.cp
