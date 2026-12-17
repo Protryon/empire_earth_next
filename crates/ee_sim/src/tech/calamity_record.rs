@@ -1261,7 +1261,11 @@ impl CalamityTick {
                     kind::LOGIC_BOMB => self.update_bomb(owner, handle, class, &mut fields, &links),
                     _ => false,
                 };
-                if age.done || dead { 7 } else { 0 }
+                if age.done || dead {
+                    7
+                } else {
+                    0
+                }
             } else if kind == kind::CONSCRIPTION {
                 // The spell was paid and applied during Start.
                 7
@@ -1570,7 +1574,11 @@ pub(crate) fn write_bool<H: CalamityIo>(h: &mut H, value: bool) -> i32 {
 }
 
 fn check(result: i32) -> Result<(), i32> {
-    if result == 0 { Ok(()) } else { Err(result) }
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(result)
+    }
 }
 
 fn header(file: &mut impl CalamityFile) -> Result<(), i32> {
