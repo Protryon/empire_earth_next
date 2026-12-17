@@ -114,8 +114,8 @@ impl Repair<'_> {
         UnitEdit::Behavior(restored).apply(u);
         if player != 0 {
             let model = Self::stats_model(world, unit);
-            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
-            if part.tag_count.is_some_and(|count| count as u32 <= model.weapon_tag as u32) {
+            let count = model.assets.graphics.weapon_count(model.handle, model.animation);
+            if count.is_some_and(|count| count <= model.weapon_tag as u32) {
                 if let Some(u) = rec::unit_mut_in(world, unit) {
                     UnitEdit::WeaponTag(0).apply(u);
                 }

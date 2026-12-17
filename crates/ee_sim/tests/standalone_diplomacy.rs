@@ -5,7 +5,11 @@ use ee_sim::{
     ids::PlayerId,
     message_ids::EEMessageID,
     netmsg::{
-        bodies::{AcceptedStance, Record},
+        batch::TickHeader,
+        bodies::{
+            replay::{Cursor, Message, Rules},
+            AcceptedStance, Record,
+        },
         records::EE_NETMSG_RECORD_BYTES,
     },
     world::{game_hooks::WorldStore, Player},
@@ -27,11 +31,22 @@ fn roster() -> WorldStore {
 }
 
 fn order(slot: u8, fields: [i32; 2]) -> AcceptedStance {
+    AcceptedStance::decode(slot, &mut message(slot, fields).fields)
+}
+
+fn message(slot: u8, fields: [i32; 2]) -> Message<'static> {
     let mut wire = [0; EE_NETMSG_RECORD_BYTES];
     let mut record = Record::new(EEMessageID::kMessageSetDiplomaticStance as u8, &mut wire);
     record.set_i32(1, fields[0]);
     record.set_i32(2, fields[1]);
-    AcceptedStance::decode(slot, &mut wire)
+    Message {
+        slot,
+        target: 0xff,
+        kind: EEMessageID::kMessageSetDiplomaticStance as u8,
+        fast: 0,
+        fields: wire,
+        list: &[],
+    }
 }
 
 #[test]
@@ -39,20 +54,27 @@ fn reciprocal_stances_reconcile_after_redraw_and_replay_without_a_renderer() {
     let live = roster();
     let replay = roster();
     for (slot, input, before, after) in [(7, [2, 0], 2, 2), (5, [1, 0], 2, 1), (7, [2, 2], 1, 2)] {
-        let stance = order(slot, input).resolve(&live).unwrap();
-        let source = stance.ids[0];
+        let stance = live.update(|world| order(slot, input).begin(world)).unwrap();
+        let source = stance.sender;
         let mut redrawn = false;
-        stance.apply_with_redraw(&live, || {
+        stance.finish(&live, |_| {
             redrawn = true;
             live.inspect(|world| {
-                let p = world.player(PlayerId::from_index(source as usize).unwrap()).unwrap();
+                let p = world.player_by_handle(source).unwrap();
                 assert_eq!(p.saved.mEnemies[input[0] as usize], input[1] as u32);
                 assert_eq!(teams_ffi::count_in(world), before);
             });
         });
         assert!(redrawn);
         assert_eq!(replay.inspect(teams_ffi::count_in), before);
-        order(slot, input).apply(&replay);
+        Cursor::default()
+            .play(
+                &replay,
+                Rules { ticks_per_second: 2, cheats_enabled: false, victory: None },
+                TickHeader { inputs: 1, ticks: 0, speed_divisor: 1 },
+                &mut [message(slot, input)],
+            )
+            .unwrap();
         let snapshot = |world: &World| {
             let stances = [1, 2].map(|id| world.player(PlayerId::new(id).unwrap()).unwrap().saved.mEnemies);
             (stances, teams_ffi::all_in(world).clone())
@@ -66,14 +88,28 @@ fn reciprocal_stances_reconcile_after_redraw_and_replay_without_a_renderer() {
 fn queued_orders_resolve_changed_slots_and_ignore_absent_participants() {
     let session = roster();
     let queued = order(3, [2, 0]);
-    assert!(order(3, [2, 0]).resolve(&session).is_none());
-    assert!(order(7, [-1, 0]).resolve(&session).is_none());
-    assert!(order(7, [4, 0]).resolve(&session).is_none());
+    assert!(session.update(|w| order(3, [2, 0]).begin(w)).is_none());
+    assert!(session.update(|w| order(7, [-1, 0]).begin(w)).is_none());
+    assert!(session.update(|w| order(7, [4, 0]).begin(w)).is_none());
     session.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 3);
-    queued.apply(&session);
+    let pending = session.update(|w| queued.begin(w)).unwrap();
+    pending.finish(&session, |_| {});
     session.inspect(|world| {
         let player = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(player.saved.mEnemies[2], 0);
         assert_eq!(teams_ffi::count_in(world), 2);
     });
+}
+
+#[test]
+fn team_reconciliation_samples_the_reciprocal_stance_after_redraw() {
+    let live = roster();
+    let pending = live.update(|w| order(7, [2, 0]).begin(w)).unwrap();
+    pending.finish(&live, |_| {
+        live.update(|w| {
+            assert_eq!(teams_ffi::count_in(w), 2);
+            w.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEnemies[1] = 0;
+        });
+    });
+    assert_eq!(live.inspect(teams_ffi::count_in), 1);
 }

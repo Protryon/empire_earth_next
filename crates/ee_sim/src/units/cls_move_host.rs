@@ -18,6 +18,38 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
 
+/// A deck correction and its new route belong to the same aircraft generation.
+pub(super) enum RoutePlan {
+    Edit(mv::RouteEdit),
+    Dock(u64),
+    OrientAndDock(ee_base::math::types::GeOrientation),
+}
+
+impl RoutePlan {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let note = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+            let class = match self {
+                Self::Edit(route) => {
+                    route.install(&mut step);
+                    return None;
+                }
+                Self::Dock(class) => class,
+                Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
+            };
+            let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
+            let to = super::cls_carrier_host::dock_target(&mut step);
+            mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
+            if note.is_on() {
+                note.s(step.world, unit);
+            }
+            Some(note)
+        });
+        if let Some(note) = note {
+            note.commit();
+        }
+    }
+}
+
 impl MoveHost for ClsGame<'_> {
     fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         use super::uu::PlacementReader;
@@ -260,7 +292,7 @@ impl MoveHost for ClsGame<'_> {
         waypoints::drop_path(self.owner, unit);
     }
     fn install_route(&mut self, unit: u64, route: mv::RouteEdit) {
-        super::step::UnitStep::for_owner(self.owner, unit, |step| route.install(step));
+        RoutePlan::Edit(route).apply(self.owner, unit);
     }
     fn clear_bounded_tiles(&mut self, unit: u64) {
         self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());
@@ -305,24 +337,18 @@ impl MoveHost for ClsGame<'_> {
         use crate::astar::modifier_obj::GraphPlanner;
         use crate::units::step::UnitStep;
         let owner = self.owner;
-        let (origin, mv::PathOptions { revs, graph, arg8 }) =
-            UnitStep::for_owner(owner, unit, |step| step.begin_path_request(goal, location));
-        let (from, modifier) = match origin {
-            mv::PathOrigin::Ready(tile) => (tile, None),
-            mv::PathOrigin::CheckAvoidance(player) => {
-                let avoid = crate::cp::player_game::avoids_enemies_in(owner, player, unit);
-                UnitStep::for_owner(owner, unit, |step| {
-                    let modifier = avoid.then(|| {
-                        let id = rec::unit_in(step.world, unit)
-                            .and_then(|u| u.rts.mPlayer)
-                            .and_then(|id| step.world.player(id))
-                            .map_or(0, |p| p.raw_id());
-                        GraphPlanner::enemy_avoidance(id)
-                    });
-                    (step.finish_path_request(goal), modifier)
-                })
+        let (from, modifier, mv::PathOptions { revs, graph, arg8 }) = UnitStep::for_owner(owner, unit, |mut step| {
+            let (origin, options) = step.begin_path_request(goal, location);
+            match origin {
+                mv::PathOrigin::Ready(tile) => (tile, None, options),
+                mv::PathOrigin::CheckAvoidance(player) => {
+                    let player = step.world.player_by_handle(player).expect("live computer player");
+                    let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
+                        .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
+                    (step.finish_path_request(goal), modifier, options)
+                }
             }
-        };
+        });
         crate::astar::pm::call(
             self.owner,
             crate::astar::pm::PathCall::RequestUnitPath {

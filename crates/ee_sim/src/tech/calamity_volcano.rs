@@ -3,10 +3,7 @@ use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
 use crate::{
     terrain::TerrainField,
     units::rec,
-    world::{
-        effects::{EffectPlace, EffectRequest},
-        outputs::MediaRequest,
-    },
+    world::effects::{EffectPlace, EffectRequest},
 };
 use ee_base::math::{types::Ge3DPoint, um::floor};
 
@@ -52,9 +49,8 @@ pub(super) fn start(step: &mut DisasterStep<'_>) {
     if step.capture {
         OrderObservation::StartPoint(at).emit(step.owner);
     }
-    MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[0], place: EffectPlace::Placed { at } })
-        .submit(step.owner);
-    let maximum = step.owner.inspect(|world| {
+    let maximum = step.owner.update(|world| {
+        world.emit_effect(EffectRequest { graphic_effect: step.class.effects[0], place: EffectPlace::Placed { at } });
         let map = rec::MapSource::Published.select(world).expect("volcano on a published map");
         maximum_height(&map.terrain, at)
     });
@@ -99,31 +95,29 @@ fn clear_area(owner: &dyn GameWorld, class: u64, at: Ge3DPoint) {
 }
 
 #[cfg(not(test))]
-fn build(step: &mut DisasterStep<'_>) {
-    use super::calamity_storm::{bind_target, set_built, spawn};
-    let Some((class, unit)) = spawn(step, step.fields.mHeight - 0.9) else { return };
-    set_built(step.owner, unit);
-    clear_area(step.owner, class, step.links.mTargetLocation);
-    bind_target(step, unit);
-}
-
-#[cfg(not(test))]
 pub(super) fn create(step: &mut DisasterStep<'_>) -> i32 {
-    build(step);
-    // Both effects are attempted even on failed placement. The lava glow
-    // precedes the smoke generator and neither retains a handle.
-    let unit = step.links.mTargetUnit as u64;
-    let request = |graphic_effect| EffectRequest {
-        graphic_effect,
-        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-    };
-    MediaRequest::effect(request(step.class.effects[2])).submit(step.owner);
-    let smoke = request(step.class.effects[1]);
-    let result = step.owner.update(|world| emit_smoke(world, smoke));
+    use super::calamity_storm::{bind_target, set_built, spawn};
+    let created = spawn(step, step.fields.mHeight - 0.9).map(|(class, unit)| {
+        set_built(step.owner, unit);
+        clear_area(step.owner, class, step.links.mTargetLocation);
+        unit
+    });
+    let result = bind_target(step, created);
     if step.capture {
         OrderObservation::CreateVolcano(result).emit(step.owner);
     }
     result
+}
+
+/// Both effects are attempted even on failed placement. The lava glow
+/// precedes the smoke generator and neither retains a handle.
+pub(super) fn erupt(world: &mut crate::World, unit: u64, effects: [u64; 4]) -> i32 {
+    let request = |graphic_effect| EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    };
+    world.emit_effect(request(effects[2]));
+    emit_smoke(world, request(effects[1]))
 }
 
 fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
@@ -180,6 +174,30 @@ mod tests {
         assert_eq!(wmax(f32::NAN, 1.), 1.);
         assert!(wmax(1., f32::NAN).is_nan());
         assert_eq!(wmax(-0., 0.).to_bits(), 0.0f32.to_bits());
+    }
+
+    #[test]
+    fn glow_precedes_smoke_and_missing_units_still_get_glow() {
+        use crate::world::outputs::Output;
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let record = world.units_mut().get_mut(key).unwrap();
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.mComplexUnit = Some(key);
+        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, ..Default::default() };
+        let smoke = world.shared.graphic_effects.fixture(fields, 0) as u64;
+        let effects = [0, smoke, 97, 0];
+        let request = |unit, graphic_effect| Output::Effect {
+            request: EffectRequest {
+                graphic_effect,
+                place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            },
+            reserved: None,
+        };
+        erupt(&mut world, unit, effects);
+        assert_eq!(world.take_outputs().unwrap(), [request(unit, 97), request(unit, smoke)]);
+        erupt(&mut world, 0, effects);
+        assert_eq!(world.take_outputs().unwrap(), [request(0, 97)]);
     }
 
     #[test]

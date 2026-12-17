@@ -1680,7 +1680,10 @@ impl<'t> WorldView<'t> {
 /// Read the live option first, including a published selection of zero.
 /// A standalone match has its own selection even when it shares the data.
 pub fn game_variant_id(world: &crate::World) -> usize {
-    WorldView::from_world(world).map_or(world.standalone_variant, |view| view.game_options().get().mVariant) as usize
+    WorldView::from_world(world).map_or_else(
+        || world.standalone_options.as_ref().map_or(world.standalone_variant, |options| options.mVariant),
+        |view| view.game_options().get().mVariant,
+    ) as usize
 }
 
 /// Resolve a game's selected variant against its own installed data.

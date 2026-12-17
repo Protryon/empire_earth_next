@@ -243,10 +243,10 @@ fn set_points_key(
     selected_owner_in(world, unit, true)
 }
 
-pub(super) struct DeathStart {
-    pub tile: u64,
-    pub off_map_owner: Option<u64>,
-    pub sight: Option<(u32, u32)>,
+pub(super) enum DeathStart {
+    OffMap { tile: u64, player: u64 },
+    Sight { tile: u64, at: [u32; 2] },
+    Marked(DeathPhase),
 }
 
 fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
@@ -254,15 +254,23 @@ fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
         .then_some((u.rts.mTileX as u32, u.rts.mTileY as u32))
 }
 
-impl DeathStart {
-    pub(super) fn read(world: &crate::World, u: &crate::world::Unit) -> Option<Self> {
+impl super::step::UnitStep<'_> {
+    /// Only off-map removal and sight updates can intervene before marking
+    /// the unit. Keep a simple on-map death in the same edit as its HP check.
+    pub(super) fn start_death(&mut self, killed: bool) -> Option<DeathStart> {
+        let u = super::rec::unit_in(self.world, self.handle)?;
         if u.unit.mHitPoints == 0 {
             return None;
         }
-        let off_map_owner =
-            (i64::from(u.rts.mTileX) == OFF_MAP).then(|| super::rec::player_handle_in(world, u.rts.mPlayer));
-        let tile = u.rts.mTile.and_then(|t| world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
-        Some(Self { tile, off_map_owner, sight: sight_origin(u) })
+        let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
+        if i64::from(u.rts.mTileX) == OFF_MAP {
+            let player = super::rec::player_handle_in(self.world, u.rts.mPlayer);
+            return Some(DeathStart::OffMap { tile, player });
+        }
+        if let Some((x, y)) = sight_origin(u) {
+            return Some(DeathStart::Sight { tile, at: [x, y] });
+        }
+        Some(DeathStart::Marked(self.mark_dead(killed)))
     }
 }
 

@@ -500,7 +500,13 @@ pub mod game {
         Resolved(i64),
     }
 
-    impl<G: ScenarioGame> Round<'_, G> {
+    impl<'w, G: ScenarioGame> Round<'w, G> {
+        /// Snapshot the campaign prefix at the same boundary as the tick inputs.
+        pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
+            self.host.scene.inputs.sound_prefix = prefix;
+            self
+        }
+
         /// Assemble capture before the world is released, including any
         /// trigger that just returned from a reentrant condition callback.
         fn advance(&mut self, world: &mut crate::World) -> (round::Work, sm_capture::RoundRecords) {
@@ -816,31 +822,79 @@ pub mod game {
     pub struct Startup<'w> {
         scene: v::ScenarioContext<'w>,
         ctx: EeScenarioHostContext,
+        media: Option<MediaPreparation>,
+        replay: Option<mc::PendingReplay>,
     }
+
+    struct MediaPreparation {
+        manager: crate::ids::ScenarioManagerId,
+        cursor: lists::MediaCursor,
+        loaded: Option<crate::scenario::manager::EeScenarioUnitClassMedia>,
+    }
+
+    #[must_use]
+    pub enum StartupStep {
+        Prepare(lists::CreateMedia),
+        Apply(Box<mc::ScheduledEffect>),
+    }
+
     impl<'w> Startup<'w> {
         pub fn new(
             view: crate::world::WorldView<'w>,
             owner: &'w dyn crate::world::game_hooks::GameWorld,
             shared: &'w crate::world::game_hooks::SharedWorld,
         ) -> Self {
-            Self { scene: v::ScenarioContext::live(view, owner, shared), ctx: Default::default() }
+            Self {
+                scene: v::ScenarioContext::live(view, owner, shared),
+                ctx: Default::default(),
+                media: None,
+                replay: None,
+            }
         }
-        pub fn manager(&self) -> crate::ids::ScenarioManagerId {
-            self.scene.manager().expect("live manager")
+
+        /// Pending effects use the same prefix as ordinary scenario rounds.
+        pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
+            self.scene.inputs.sound_prefix = prefix;
+            self
         }
-        pub fn resolve_media<G: ScenarioGame>(
-            &mut self,
-            candidate: lists::CreateMedia,
-        ) -> Option<crate::scenario::manager::EeScenarioUnitClassMedia> {
-            candidate.resolve(&mut host::<G>(&mut self.ctx, self.scene))
+        /// Pin the original manager before releasing its previous media.
+        pub fn prepare_media(&mut self) -> mc::MediaRelease {
+            let manager = self.scene.manager().expect("live manager");
+            self.media = Some(MediaPreparation { manager, cursor: Default::default(), loaded: None });
+            mc::MediaRelease::prepare(manager)
         }
-        /// Resolve the manager after media preparation, then replay the
-        /// original slots. Each action runs outside the store borrow and
-        /// may replace a later entry before the next slot is read.
-        pub fn apply_pending<G: ScenarioGame>(&self) {
-            let mut replay = mc::PendingReplay::new(self.manager());
-            while let Some(effect) = self.scene.owner().update(|world| replay.resume(world.scenario_mut())) {
-                execute_effect::<G>(self.scene, effect, false);
+
+        /// Commit the previous load and continue straight into replay when
+        /// preparation finishes. Re-resolve the manager at that transition:
+        /// a load can replace it, and each effect can replace a later slot.
+        pub fn resume(&mut self, store: &mut crate::scenario::store::ScenarioStore) -> Option<StartupStep> {
+            if let Some(media) = &mut self.media {
+                if let Some(candidate) = media.cursor.resume(store, media.manager, media.loaded.take()) {
+                    return Some(StartupStep::Prepare(candidate));
+                }
+                self.media = None;
+            }
+            let replay =
+                self.replay.get_or_insert_with(|| mc::PendingReplay::new(self.scene.manager().expect("live manager")));
+            replay.resume(store).map(|effect| StartupStep::Apply(Box::new(effect)))
+        }
+
+        /// Media resolution can draw a player. Loads and effects may reenter
+        /// the store, so perform all three after releasing the startup borrow.
+        pub fn apply<G: ScenarioGame>(&mut self, step: StartupStep) {
+            match step {
+                StartupStep::Prepare(candidate) => {
+                    let Some(media) = candidate.resolve(&mut host::<G>(&mut self.ctx, self.scene)) else { return };
+                    let player = self.scene.view.expect("startup publication").player(media.mPlayer as u32 as usize);
+                    crate::units::host_fwd::player_class_media(
+                        self.scene.owner(),
+                        player.map_or(0, |p| p.handle()),
+                        media.mUnitClass,
+                        crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                    );
+                    self.media.as_mut().expect("active media preparation").loaded = Some(media);
+                }
+                StartupStep::Apply(effect) => execute_effect::<G>(self.scene, *effect, false),
             }
         }
     }

@@ -1,0 +1,203 @@
+//! Portable scripted computers for a standalone match at a drained turn
+//! boundary. EEAI v1 stores one cursor and one shared reply checkpoint.
+//! Each ordered player record carries a manifest ID (distinct from the
+//! selected script), a strategy save and the per-unit knowledge layers.
+//! The destination supplies its own modules, client settings and reply tape.
+use super::sections::{put_bytes, Reader};
+use crate::{
+    ai::{
+        llm::{ClientConfig, ReplyCheckpoint},
+        lua_value::{self, Value},
+        manifest,
+        next_game::{self, schedule},
+        next_save, next_value, units_bind, CpHandle,
+    },
+    ids::PlayerId,
+    units::world_save::SavedSchedule,
+    world::{game_hooks::WorldStore, WorldView},
+    World,
+};
+
+const MAGIC: &[u8] = b"EEAI\x01";
+
+struct Computer<'a> {
+    id: PlayerId,
+    engine: &'a [u8],
+    strategy: &'a [u8],
+    units: &'a [u8],
+}
+
+pub struct AiCheckpoint<'a> {
+    cursor: SavedSchedule,
+    players: Vec<Computer<'a>>,
+    replies: ReplyCheckpoint,
+}
+
+fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'static str> {
+    if WorldView::from_world(world).is_some() {
+        return Err("AI checkpoint needs an unpublished match");
+    }
+    let mut players = Vec::new();
+    for (id, seat) in world.players() {
+        if let Some(cp) = seat.computer() {
+            if !cp.objects.mNextState.is_null() || cp.objects.mUnitsState.is_some() {
+                return Err("AI checkpoint requires fresh controllers");
+            }
+            if id.raw() == 0 || seat.raw_id() != u32::from(id.raw()) {
+                return Err("invalid AI player ID");
+            }
+            players.push((id, CpHandle::from(seat.as_handle())));
+        }
+    }
+    Ok(players)
+}
+
+/// Captured at the same boundary as the roster. The Lua calls that
+/// complete the archive run only after releasing the world.
+pub(super) struct PendingAi {
+    cursor: SavedSchedule,
+    players: Vec<(PlayerId, CpHandle, Vec<u8>)>,
+    replies: ReplyCheckpoint,
+}
+
+impl PendingAi {
+    pub(super) fn finish(self, store: &WorldStore) -> Result<Vec<u8>, &'static str> {
+        let Self { cursor, players, replies } = self;
+        let mut out = MAGIC.to_vec();
+        out.extend(cursor.next_player.to_le_bytes());
+        out.extend(cursor.next_time.to_le_bytes());
+        out.push(players.len() as u8);
+        let mut engines = Vec::with_capacity(players.len());
+        for (id, cp, units) in players {
+            let mut strategy = Vec::new();
+            let mut engine = Vec::new();
+            if !next_game::save_strategy(store, cp, &mut strategy, Some(&mut engine)) || strategy.is_empty() {
+                return Err("AI strategy save failed");
+            }
+            out.push(id.raw());
+            put_bytes(&mut out, &engine)?;
+            engines.push((id, engine));
+            put_bytes(&mut out, &strategy)?;
+            put_bytes(&mut out, &units)?;
+        }
+        replies.validate_players(engines.iter().map(|(id, name)| (*id, name.as_slice())))?;
+        put_bytes(&mut out, &replies.encode()?)?;
+        Ok(out)
+    }
+}
+
+impl<'a> AiCheckpoint<'a> {
+    /// Save admitted strategy seats. Saving Lua memory leaves the World
+    /// borrow, so retain only the validated roster while calling the VMs.
+    pub fn save(store: &WorldStore) -> Result<Vec<u8>, &'static str> {
+        store.inspect(Self::prepare)?.finish(store)
+    }
+
+    pub(super) fn prepare(world: &World) -> Result<PendingAi, &'static str> {
+        let cursor = schedule::installed_snapshot(world)?;
+        let replies = ReplyCheckpoint::save(world)?;
+        let mut players = Vec::new();
+        for (id, seat) in world.players().filter(|(_, p)| p.computer().is_some()) {
+            let units = units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?;
+            players.push((id, CpHandle::from(seat.as_handle()), units));
+        }
+        Ok(PendingAi { cursor, players, replies })
+    }
+
+    pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
+        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown AI checkpoint")?);
+        let cursor = SavedSchedule {
+            next_player: u32::from_le_bytes(input.read()?),
+            next_time: u32::from_le_bytes(input.read()?),
+        };
+        let [count] = input.read()?;
+        if usize::from(count) >= PlayerId::MAX_SLOTS || cursor.next_player >= u32::from(count) {
+            return Err("invalid AI checkpoint cursor");
+        }
+        let mut players = Vec::with_capacity(usize::from(count));
+        let mut previous = 0;
+        for _ in 0..count {
+            let [slot] = input.read()?;
+            let id = PlayerId::new(slot).filter(|id| id.raw() > previous).ok_or("invalid AI checkpoint player")?;
+            previous = slot;
+            let engine = input.bytes()?;
+            let strategy = input.bytes()?;
+            let units = input.bytes()?;
+            if units.is_empty() || !manifest::id_ok(engine) {
+                return Err("invalid AI checkpoint seat");
+            }
+            let saved = next_save::decode(strategy, next_value::MAX_ORDERS).ok_or("invalid AI strategy block")?;
+            if (!saved.script.is_empty() && !manifest::module_ok(&saved.script))
+                || (saved.started && saved.script.is_empty())
+            {
+                return Err("invalid AI script");
+            }
+            // A later computer may not yet have had its first strategy turn.
+            if saved.started && !saved.failed {
+                let mut at = 13;
+                if !saved.memory.starts_with(b"EELM\x01")
+                    || saved.memory.len() <= at
+                    || !matches!(lua_value::decode(&saved.memory, &mut at), Ok(Value::Map(_) | Value::Array(_)))
+                    || at != saved.memory.len()
+                {
+                    return Err("invalid AI memory");
+                }
+            }
+            players.push(Computer { id, engine, strategy, units });
+        }
+        let replies = ReplyCheckpoint::decode(input.bytes()?)?;
+        if !input.0.is_empty() {
+            return Err("trailing AI checkpoint bytes");
+        }
+        replies.validate_players(players.iter().map(|p| (p.id, p.engine)))?;
+        Ok(Self { cursor, players, replies })
+    }
+
+    pub(super) fn matches_players(&self, ids: impl Iterator<Item = PlayerId>) -> bool {
+        self.players.iter().map(|p| p.id).eq(ids)
+    }
+
+    /// Check the assignment before installing this checkpoint in a match
+    /// whose scenario fixes the controller for a particular seat.
+    pub fn engine(&self, id: PlayerId) -> Option<&'a [u8]> {
+        self.players.iter().find(|p| p.id == id).map(|p| p.engine)
+    }
+
+    /// Install after loading the roster, technology trees, terrain and units.
+    /// The destination must be discarded after errors because terrain-dependent
+    /// unit state is validated during installation. None selects a disconnected client.
+    pub fn restore(self, store: &WorldStore, config: Option<ClientConfig>) -> Result<(), &'static str> {
+        let config = config.unwrap_or_else(|| ClientConfig {
+            url: String::new(),
+            key: String::new(),
+            model: String::new(),
+            enabled: false,
+            timeout_s: 20,
+            think: false,
+            max_tokens: 300,
+            temperature: 80,
+            extra: String::new(),
+        });
+        let players = store.update(|world| {
+            let installed = fresh_controllers(world)?;
+            if !self.matches_players(installed.iter().map(|(id, _)| *id)) {
+                return Err("AI checkpoint roster mismatch");
+            }
+            schedule::restore_installed_players(world, self.cursor)?;
+            for p in &self.players {
+                if !units_bind::checkpoint::restore(world, p.id, p.units) {
+                    return Err("invalid AI unit state");
+                }
+            }
+            self.replies.restore(world, config)?;
+            Ok(installed)
+        })?;
+        for ((_, cp), p) in players.into_iter().zip(self.players) {
+            next_game::next_state_set_ai(store, cp, p.engine);
+            if !next_game::next_load(store, cp, p.strategy) {
+                return Err("invalid AI strategy");
+            }
+        }
+        Ok(())
+    }
+}

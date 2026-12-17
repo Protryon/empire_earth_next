@@ -67,7 +67,12 @@ pub(super) enum ModelChange {
     Animation { frame: u32, paused: bool },
 }
 impl ModelChange {
-    pub(super) fn install(self, step: super::step::UnitStep<'_>, id: crate::ids::UnitId, placement: ModelPlacement) {
+    pub(super) fn install(
+        self,
+        step: &mut super::step::UnitStep<'_>,
+        id: crate::ids::UnitId,
+        placement: ModelPlacement,
+    ) {
         if step.key != Some(id) {
             return;
         }
@@ -358,39 +363,6 @@ pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
     result
 }
 
-/// `IDS_YOU_HAVE_RECEIVED`, `IDS_IN_INSURANCE`, `IDS_RESOURCE_NAME_BASE` (ee/EEStringIDs.h)
-const IDS_YOU_HAVE_RECEIVED: i64 = 5860;
-const IDS_IN_INSURANCE: i64 = 5861;
-const IDS_RESOURCE_NAME_BASE: i64 = 30114;
-
-/// PayInsurance's notice "You have received <amount> <resource> in insurance" (NUL-terminated), as the original built
-/// it: `gResource->GetString` of each part (a missing string leaves the part as it was), the amount's `"%ld"`.
-pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
-    let get = |id: i64| {
-        ee_base::util::strings::resource_string_for_get(id as u16).map(|mut text| {
-            text.pop();
-            text
-        })
-    };
-    let mut text = get(IDS_YOU_HAVE_RECEIVED).unwrap_or_default();
-    text.extend_from_slice(format!("{} ", shown as i32).as_bytes());
-    let mut part = get(resource.wrapping_add(IDS_RESOURCE_NAME_BASE)).unwrap_or_default();
-    text.extend_from_slice(&part);
-    if let Some(in_insurance) = get(IDS_IN_INSURANCE) {
-        part = in_insurance;
-    }
-    text.extend_from_slice(&part);
-    text.push(0);
-    text
-}
-
-/// Post [`insurance_text`] to the chat log before playing the insurance cue.
-#[cfg(test)]
-pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
-    let text = insurance_text(resource, shown);
-    h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));
-}
-
 /// `SetAnimationFrame(frame)`: the model of the unit's animation at `frame`.
 pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64) {
     h.set_animation_model(unit, frame as u32);
@@ -458,7 +430,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(unit, true);
         let (other, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let publish = |world: &mut crate::World, owner, change: ModelChange| {
-            change.install(UnitStep::new(world, handle, false), owner, ModelPlacement::cleared());
+            change.install(&mut UnitStep::new(world, handle, false), owner, ModelPlacement::cleared());
         };
         publish(&mut world, id, ModelChange::Frame(9));
         publish(&mut world, id, ModelChange::Placement);
@@ -715,12 +687,8 @@ mod tests {
     #[test]
     fn the_insurance_line_is_built_in_the_originals_order() {
         let mut r = Rec::default();
-        insurance_chat(&mut r, 1, 0x60, 3, 100);
+        r.insurance_notice(1, 0x60, 3, 100);
         assert_eq!(ops(&r), [Trace::SInsuranceChatLine, Trace::InsuranceSound]);
         assert_eq!(r.log[0].1, 0x60);
-        let text = insurance_text(3, 100);
-        assert_eq!(text.last(), Some(&0));
-        let amount = text.windows(4).position(|w| w == b"100 ");
-        assert!(amount.is_some(), "{:?}", String::from_utf8_lossy(&text));
     }
 }

@@ -751,13 +751,14 @@ impl ShotEnd {
     }
 }
 
-#[cfg(not(test))]
 pub(super) fn weapon_tags(world: &crate::World, unit: u64) -> (u32, u32) {
-    let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
-    let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
+    let Some(record) = world.units().get_by_handle(unit) else { return (0, 0) };
+    let class = record.unit.mUnitClass.and_then(|id| world.class(id));
+    let graphic = crate::units::uu_body::linked_graphic(world, record, class);
+    let count = world.shared.graphics.weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
     let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
         .unwrap_or_default();
-    (part.tag_count.unwrap_or(0) as u32, tag)
+    (count.unwrap_or_default(), tag)
 }
 
 pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {
@@ -768,8 +769,75 @@ pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {
             .unwrap_or_default()
 }
 
+/// Animation delivery can change the frame and even replace the shooter's
+/// class. Resolve both with weapon and reload data from the new generation.
+pub(crate) enum ShotTrigger {
+    Direct { class: u64 },
+    Animation { sound: i32, reload: i32 },
+}
+
+enum ShotStart {
+    MissingClass,
+    Reload(crate::units::cu_world::Reload),
+    Stored { class: u64 },
+    Fire { class: u64, tags: u32, draw: Option<crate::units::cu_world::Reload> },
+}
+
+impl ShotTrigger {
+    fn prepare(self, step: crate::units::step::UnitStep<'_>) -> (i32, ShotStart) {
+        use crate::units::cu_world::Reload;
+        let (frame, class) = match self {
+            Self::Direct { class } => (0, class),
+            Self::Animation { sound, reload } => {
+                let view = step.key.and_then(|id| crate::world::UnitView::from_world_id(step.world, id));
+                let frame = view.as_ref().map_or(0, |u| u.model_frame_in(step.world) as i32);
+                if frame != sound {
+                    let draw = Reload::prepare(step, ReloadSource::Goal(reload), Reload::range)
+                        .expect("a goal supplies its own reload time");
+                    return (frame, ShotStart::Reload(draw));
+                }
+                let Some(class) = view.and_then(|u| u.class_in(step.world)) else {
+                    return (frame, ShotStart::MissingClass);
+                };
+                (frame, class.handle())
+            }
+        };
+        let (tags, _) = weapon_tags(step.world, step.handle);
+        if super::store::unit_of_in(step.world, step.handle)
+            .is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE))
+        {
+            return (frame, ShotStart::Stored { class });
+        }
+        let draw = Reload::prepare(step, ReloadSource::Expired, Reload::range);
+        (frame, ShotStart::Fire { class, tags, draw })
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
+        use crate::units::cu_body::game::Game;
+        let (frame, start) = crate::units::step::UnitStep::for_owner(owner, unit, |step| self.prepare(step));
+        let (class, tags) = match start {
+            ShotStart::MissingClass => return frame,
+            ShotStart::Reload(draw) => {
+                draw.draw(&mut Game::for_owner(owner), unit);
+                return frame;
+            }
+            ShotStart::Stored { class } => (class, None),
+            ShotStart::Fire { class, tags, draw } => {
+                if let Some(draw) = draw {
+                    draw.draw(&mut Game::for_owner(owner), unit);
+                }
+                // Re-read the firing mode and timer after the ordinary draw.
+                crate::units::cu_world::refresh_reload_timer(owner, unit, ReloadSource::HighShot);
+                (class, Some(tags))
+            }
+        };
+        super::cg_context::with_stored_query_for(owner, unit, class, |host| fire_shot(host, unit, tags));
+        frame
+    }
+}
+
 pub(crate) trait ShotHost: WorldHost {
-    fn begin_shot(&mut self, unit: u64) -> Option<u32>;
     fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
     fn launch_stored(&mut self, unit: u64);
 
@@ -782,24 +850,6 @@ pub(crate) trait ShotHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
-    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
-        use crate::units::cu_world::Reload;
-        let owner = self.action_session();
-        let (count, draw) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            let (count, _) = weapon_tags(step.world, unit);
-            if super::store::unit_of_in(step.world, unit).is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE)) {
-                return None;
-            }
-            Some((count, Reload::prepare(step, ReloadSource::Expired, Reload::range)))
-        })?;
-        if let Some(draw) = draw {
-            draw.draw(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
-        }
-        // Re-read both the firing mode and timer after the ordinary reload draw.
-        crate::units::cu_world::refresh_reload_timer(owner, unit, ReloadSource::HighShot);
-        Some(count)
-    }
-
     fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
         super::damage::apply_hit(self, unit, target, kind)
     }
@@ -900,8 +950,8 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
 /// the line to it (a friendly blocker only sparks, open ground sparks), a projectile is launched (from the turrets
 /// when the model has them), a capital ship's special attack hits from its last tag point; then the muzzle flash and
 /// shot effects, the ammunition and the next weapon tag point.
-pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
-    let Some(count) = h.begin_shot(unit) else {
+fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>) {
+    let Some(count) = tags else {
         h.launch_stored(unit);
         h.finish_shot(unit, None);
         return;

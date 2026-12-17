@@ -238,7 +238,7 @@ pub struct PassengerTransfer {
 impl super::step::UnitStep<'_> {
     /// Check the live object kinds and copy the first field before the animation
     /// callbacks. A simple source still reaches the base copy via its RTS handle.
-    pub(super) fn begin_copy(self, source: u64) -> Option<u64> {
+    pub(super) fn begin_copy(&mut self, source: u64) -> Option<u64> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
@@ -256,7 +256,7 @@ impl super::step::UnitStep<'_> {
         Some(source)
     }
 
-    pub(super) fn copy_movement(self, other: u64) -> PassengerTransfer {
+    pub(super) fn copy_movement(&mut self, other: u64) -> PassengerTransfer {
         if self.handle != other && other != 0 && self.key.is_some() {
             CopyStep::Movement.apply_in(self.world, [self.handle, other]);
         }
@@ -277,6 +277,28 @@ struct CopyPair<'a> {
 }
 
 impl CopyPair<'_> {
+    fn begin_frame(&mut self) -> Option<(u64, u32)> {
+        let other = self.destination.begin_copy(self.source)?;
+        let frame = super::rec::unit_in(self.destination.world, other).map_or(0, |u| u.physical_model.frame);
+        Some((other, frame))
+    }
+
+    fn install_frame(
+        &mut self,
+        frame: u32,
+        generation: crate::ids::UnitId,
+        placement: super::cu_small::ModelPlacement,
+    ) -> i64 {
+        super::cu_small::ModelChange::Frame(frame).install(&mut self.destination, generation, placement);
+        // Model replacement may have changed the source animation.
+        super::rec::unit_in(self.destination.world, self.source).map_or(0, |u| i64::from(u.complex.mAnimation as i32))
+    }
+
+    fn camouflage(&self) -> u64 {
+        use super::cu_records::RecordQuery;
+        CamouflageSet.resolve(self.destination.world, self.destination.handle)
+    }
+
     fn read(&self, query: Query) -> i64 {
         query.get(self.destination.world, self.destination.handle)
     }
@@ -406,6 +428,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn parts(&mut self, unit: u64) -> usize {
         self.host.unit_model_parts(self.pair[0], unit)
     }
+    fn camouflage(&mut self) -> u64 {
+        self.host.read_record(self.pair[0], CamouflageSet)
+    }
     fn upgrades(&mut self) -> [u64; 2] {
         self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
     }
@@ -427,13 +452,30 @@ pub fn copy_from<H: CuHost + ?Sized>(
     rts: u64,
     transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
 ) -> bool {
-    let Some(other) = h.begin_copy(unit, rts) else {
-        return false;
+    #[cfg(not(test))]
+    let other = {
+        use super::{cu_records::RecordQuery, host_fwd::ModelSource};
+        let Some((other, frame, model)) = copy_records(h, [unit, rts], |records| {
+            let (other, frame) = records.begin_frame()?;
+            let model = ModelSource::Animation.resolve(records.destination.world, unit)?;
+            Some((other, frame, model))
+        }) else {
+            return false;
+        };
+        let (id, placement) = model.replace();
+        let part = copy_records(h, [unit, other], |records| records.install_frame(frame, id, placement));
+        set_animation(h, unit, part, -1, false);
+        other
+    };
+    #[cfg(test)]
+    let other = {
+        let Some(other) = h.begin_copy(unit, rts) else { return false };
+        h.copy_animation_frame(unit, other);
+        h.copy_animation(unit, other);
+        other
     };
     let s = &mut S { h, unit };
     let pair = [unit, other];
-    s.h.copy_animation_frame(s.unit, other);
-    s.h.copy_animation(s.unit, other);
     let owner = copy_records(s.h, pair, |records| {
         let same_size = records.read(Query::SameTileSize(other)) != 0;
         if same_size {
@@ -460,16 +502,39 @@ pub fn copy_from<H: CuHost + ?Sized>(
     }
     s.h.copy_sound(s.unit, other);
     // the record's copies and the fractions scaled to this unit's maxima (unit_bulk.rs copy_first)
-    let [stats, other_stats] = copy_records(s.h, pair, |records| records.upgrades());
-    let camouflage = s.h.read_record(s.unit, CamouflageSet);
-    copy_records(s.h, pair, |records| {
+    let movement = copy_records(s.h, pair, |records| {
+        let [stats, other_stats] = records.upgrades();
+        let camouflage = records.camouflage();
         let copy_cloakable = camouflage != 0
             && records.source(Query::SetHasType(camouflage)) != 0
             && records.read(Query::SetHasType(camouflage)) != 0;
         records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
+        #[cfg(not(test))]
+        {
+            let step = &mut records.destination;
+            match step.adjust_camouflage(super::cu_misc::CamouflageCommand::Current) {
+                Some(dot) => Err(dot),
+                None => Ok(step.copy_movement(other)),
+            }
+        }
+        #[cfg(test)]
+        {
+            records.host.update_camouflage_command(unit);
+            records.copy(CopyStep::Movement);
+            PassengerTransfer::default()
+        }
     });
-    s.h.update_camouflage_command(s.unit);
-    let owners = s.h.copy_movement(pair);
+    #[cfg(test)]
+    let owners = movement;
+    #[cfg(not(test))]
+    let owners = movement.unwrap_or_else(|dot| {
+        dot.apply(crate::app::minimap::live::Movement::Show);
+        // The minimap callback can replace either unit or change its player.
+        copy_records(s.h, pair, |records| {
+            records.destination.clear_camouflage();
+            records.destination.copy_movement(other)
+        })
+    });
     transfer_passengers(s.h, other, owners);
     let mut i = 0;
     while copy_records(s.h, pair, |records| {
@@ -632,24 +697,136 @@ impl PendingModelRelease {
     }
 }
 
-#[cfg(not(test))]
-fn reset_model(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    input: EeUnitsComplexResetIn,
-    has_class: bool,
-    queues: usize,
-) {
-    use super::step::UnitStep;
-    let Some(reset) = UnitStep::for_owner(owner, unit, |step| PendingModelRelease::begin(step, input, has_class))
-    else {
-        return;
-    };
-    let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
-    let cleanup = UnitStep::for_owner(owner, unit, |step| {
-        reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key)
-    });
-    cleanup.release(owner, unit, reset.key, true);
+use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
+
+/// Resume only after a destructor, recorded random draw, or model release.
+/// The heading decision precedes the draw. Class and upgrade contents must
+/// be read afterwards because a recording callback may replace them.
+enum ResetStage {
+    Start { identity: Option<(u64, u64)> },
+    Effects { released: Option<UnitEffectList> },
+    Record { has_class: bool, has_stats: bool, heading: f32 },
+    Appearance(PendingModelRelease, super::cu_small::ModelPlacement),
+    Tail { key: crate::ids::UnitId, count: usize },
+}
+
+enum ResetBoundary {
+    Cleanup(crate::ids::UnitId, QueueCleanup),
+    Release(UnitEffectList, AreaLinks),
+    Draw { has_class: bool, has_stats: bool, stream: super::cu_records::PendingDraw },
+    Model(PendingModelRelease),
+}
+
+impl ResetStage {
+    fn advance(mut self, step: super::step::UnitStep<'_>, queues: usize, random: bool) -> Option<ResetBoundary> {
+        use super::cu_records::RecordQuery;
+        use UnitEffectList::{Affecting, Generated};
+        let unit = step.handle;
+        loop {
+            self = match self {
+                Self::Start { identity } => {
+                    if let Some((class, player)) = identity {
+                        super::eu_more::init_complex(step.world, unit, class, player);
+                    }
+                    let id = step.key?;
+                    let cleanup = LifeUpdate::ResetCollections.apply_to_unit(step.world.units_mut().get_mut(id)?);
+                    if matches!(&cleanup, QueueCleanup::Removed(detached) if !detached.is_empty()) {
+                        return Some(ResetBoundary::Cleanup(id, cleanup));
+                    }
+                    Self::Effects { released: None }
+                }
+                Self::Effects { released } => {
+                    // Only erase the list after all of its destructors have
+                    // seen it. Read the next list from the live unit.
+                    if let Some(list) = released {
+                        super::uc_body::UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
+                    }
+                    let start = match released {
+                        None => 0,
+                        Some(Generated) => 1,
+                        Some(Affecting) => 2,
+                    };
+                    for &list in &[Generated, Affecting][start..] {
+                        let links = AreaLinks::capture(step.world, unit, list).expect("live effect owner");
+                        if !links.items.is_empty() {
+                            return Some(ResetBoundary::Release(list, links));
+                        }
+                    }
+                    LifeUpdate::ResetMapState.apply(&mut step.world.units_mut().get_mut(step.key?)?.complex);
+                    let (has_class, has_stats, draw) = ResetHeading { random }.resolve(step.world, unit);
+                    if let Some(stream) = draw {
+                        return Some(ResetBoundary::Draw { has_class, has_stats, stream });
+                    }
+                    Self::Record { has_class, has_stats, heading: TWO_PI }
+                }
+                Self::Record { has_class, has_stats, heading } => {
+                    let mut input = EeUnitsComplexResetIn { heading, ..Default::default() };
+                    if has_class {
+                        let (record, class) = super::rec::unit_and_class_in(step.world, unit)?;
+                        if has_stats {
+                            if let Some(stats) =
+                                step.world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats))
+                            {
+                                input.reload_time = stats.fields.mReloadTime;
+                                input.power_regeneration = stats.fields.mPowerRegeneration;
+                            }
+                        }
+                        input.garrison_count = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
+                        input.cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
+                        input.paid_for =
+                            !class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+                    }
+                    return PendingModelRelease::begin(step, input, has_class).map(ResetBoundary::Model);
+                }
+                Self::Appearance(reset, cleared) => {
+                    let next = reset.finish(step.world, cleared, queues);
+                    return Some(ResetBoundary::Cleanup(reset.key, next.after_reset(step.world, reset.key)));
+                }
+                Self::Tail { key, count } => {
+                    let u = step.world.units_mut().get_mut(key)?;
+                    let next = if count == 0 { QueueCleanup::Done } else { QueueCleanup::pop(u, count) };
+                    return Some(ResetBoundary::Cleanup(key, next.after_reset(step.world, key)));
+                }
+            };
+        }
+    }
+
+    #[cfg(not(test))]
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, queues: usize, random: bool) {
+        use super::{goals::ScopedGoals, step::UnitStep};
+        loop {
+            let Some(boundary) = UnitStep::for_owner(owner, unit, |step| self.advance(step, queues, random)) else {
+                return;
+            };
+            self = match boundary {
+                ResetBoundary::Cleanup(key, cleanup) => match cleanup {
+                    QueueCleanup::Done => return,
+                    QueueCleanup::Removed(queues) => {
+                        for mut queue in queues {
+                            queue.clear_owned(&mut ScopedGoals(owner));
+                        }
+                        Self::Effects { released: None }
+                    }
+                    QueueCleanup::Excess(mut queue, count) => {
+                        queue.clear_owned(&mut ScopedGoals(owner));
+                        Self::Tail { key, count }
+                    }
+                    QueueCleanup::Held(held) => return held.finish_reset(owner),
+                },
+                ResetBoundary::Release(list, links) => {
+                    links.release(owner);
+                    Self::Effects { released: Some(list) }
+                }
+                ResetBoundary::Draw { has_class, has_stats, stream } => {
+                    Self::Record { has_class, has_stats, heading: stream.generate() * TWO_PI }
+                }
+                ResetBoundary::Model(reset) => {
+                    let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
+                    Self::Appearance(reset, cleared)
+                }
+            };
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -684,6 +861,12 @@ impl super::cu_records::RecordQuery for ResetHeading {
 
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
 /// unit_bulk.rs, the heading drawn when asked), `goal_queues` empty goal queues.
+#[cfg(not(test))]
+pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
+    ResetStage::Start { identity: None }.run(h.world_owner(), unit, goal_queues as usize, random_heading);
+}
+
+#[cfg(test)]
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
     let s = &mut S { h, unit };
     s.h.update_life(unit, LifeUpdate::ResetCollections);
@@ -696,9 +879,6 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
-    #[cfg(not(test))]
-    reset_model(s.h.world_owner(), unit, input, has_class, goal_queues as usize);
-    #[cfg(test)]
     {
         s.h.update_life(unit, LifeUpdate::ResetRecord(input));
         s.h.write_record(unit, Change::ResetLinks { has_class });
@@ -725,8 +905,13 @@ pub fn init<H: CuHost + ?Sized>(
     player: u64,
     goal_queues: i64,
 ) {
-    h.unit_init(unit, (class, player as i64));
-    reset(h, unit, goal_queues, true);
+    #[cfg(test)]
+    {
+        h.unit_init(unit, (class, player as i64));
+        reset(h, unit, goal_queues, true);
+    }
+    #[cfg(not(test))]
+    ResetStage::Start { identity: Some((class, player)) }.run(h.world_owner(), unit, goal_queues as usize, true);
     #[cfg(not(test))]
     super::cu_world::install_effects(h, unit, Some(InitialPlacement { class, placement, player }));
     #[cfg(test)]
@@ -836,6 +1021,8 @@ pub struct AnimationProgress {
     pub(crate) frame: u32,
     #[cfg(not(test))]
     pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    #[cfg(not(test))]
+    target: Option<super::host_fwd::ModelTarget>,
 }
 
 impl AnimationProgress {
@@ -848,6 +1035,11 @@ impl AnimationProgress {
             frame: record.map_or(0, |u| u.physical_model.frame),
             #[cfg(not(test))]
             assets: world.shared.clone(),
+            #[cfg(not(test))]
+            target: {
+                use super::cu_records::RecordQuery;
+                super::host_fwd::ModelSource::Animation.resolve(world, unit)
+            },
         })
     }
 
@@ -883,7 +1075,12 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
     if frame > last {
         frame = last;
     }
+    #[cfg(test)]
     s.h.set_animation_frame(s.unit, i64::from(frame));
+    // The roster walk sampled the live model and frame together. Media
+    // cleanup must finish before we re-read the replacement graphic.
+    #[cfg(not(test))]
+    let replacement = progress.target.map(|target| (target.replace(), frame));
     frame = frame.wrapping_add(1);
     if frame > s.h.graphic_last_frame(&new, state) {
         frame = s.h.graphic_start_frame(&new, state);
@@ -900,7 +1097,10 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
         s.h.update_life(unit, change);
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
+    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |mut step| {
+        if let Some(((id, placement), current)) = replacement {
+            super::cu_small::ModelChange::Frame(current).install(&mut step, id, placement);
+        }
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             u.complex.mNextFrame = frame as i32;
             for change in changes {
@@ -918,7 +1118,7 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
 
 #[cfg(not(test))]
 pub(crate) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
-    let unit = super::cu_misc::release_resource(h, source);
+    let unit = super::cu_misc::replace_resource(h, source, 0);
     super::goals::QueuePass::cancel(h.world_owner(), unit, index);
 }
 
@@ -1353,45 +1553,6 @@ impl QueueCleanup {
                 super::cu_world::HeldRelease::next(world, id, usize::MAX, true).map_or(Self::Done, Self::Held)
             }
             pending => pending,
-        }
-    }
-
-    /// The original generation, never the reusable address, identifies the
-    /// next queue after a destructor reenters the simulation.
-    #[cfg(not(test))]
-    pub(super) fn release(
-        mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        id: crate::ids::UnitId,
-        reset: bool,
-    ) {
-        loop {
-            match self {
-                Self::Done => return,
-                Self::Removed(queues) => {
-                    for mut queue in queues {
-                        queue.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
-                    }
-                    return;
-                }
-                Self::Excess(mut queue, count) => {
-                    queue.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
-                    if count == 0 && !reset {
-                        return;
-                    }
-                    self = super::step::UnitStep::for_owner(owner, unit, |step| {
-                        let Some(owner) = step.world.units_mut().get_mut(id) else { return Self::Done };
-                        let next = if count == 0 { Self::Done } else { Self::pop(owner, count) };
-                        if reset {
-                            next.after_reset(step.world, id)
-                        } else {
-                            next
-                        }
-                    });
-                }
-                Self::Held(held) => return super::cu_world::HeldRelease::drain(owner, unit, Some(held)),
-            }
         }
     }
 

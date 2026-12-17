@@ -27,6 +27,39 @@ pub fn attack_in(
         &mut EeUnitsGoalIo::default(),
     )
 }
+/// The owner change can retire the launcher. Resolve its current complex
+/// link before allocating, so a missing actor consumes no goal ID.
+pub(crate) struct RequiredAttacker<U>(pub U);
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for RequiredAttacker<U> {
+    type Pending = Option<(u64, u64)>;
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let actor = self.0.handle(world);
+        if actor == 0 {
+            return None;
+        }
+        let goal = GoalSeed::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT).insert_in(world, false)?;
+        Some((goal, actor))
+    }
+}
+
+#[cfg(not(test))]
+impl<U: super::unit_queries::UnitAddress> RequiredAttacker<U> {
+    pub(crate) fn attack(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Option<u64> {
+        let (goal, actor) = self.commit_for(owner)?;
+        initialize_for_owner(
+            owner,
+            goal,
+            crate::combat::goal_dispatch::GOAL_ATTACK_UNIT,
+            GoalAction::NewAttack { convert: false },
+            (actor, target),
+            &mut EeUnitsGoalIo::default(),
+        );
+        Some(goal)
+    }
+}
+
 pub fn attack_ground_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, point: [f32; 3]) -> u64 {
     GoalSeed::Ground(point).allocate_for(owner, arg).expect("a ground point needs no targets")
 }

@@ -6,8 +6,10 @@ use crate::scenario::player::SetAttribute;
 /// The inputs to a single scenario query. No query holds a world borrow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
+    #[cfg(test)]
     NumPlayers,
     PlayerExists(i32),
+    #[cfg(test)]
     PlayerHuman(i32),
     PlayerComputer(i32),
     Random(i32, i32),
@@ -91,6 +93,18 @@ pub trait Host {
         panic!("unexpected placement query")
     }
     fn read(&mut self, op: ScenarioRead) -> i64;
+    #[cfg(not(test))]
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>);
+
+    #[cfg(test)]
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
+        let count = self.read(ScenarioRead::NumPlayers) as u32;
+        let choices = super::condition::PlayerChoice::read(kind, count, |slot, human| {
+            let op = if human { ScenarioRead::PlayerHuman(slot) } else { ScenarioRead::PlayerComputer(slot) };
+            self.read(op) != 0
+        });
+        choices.resolve(single, |low, high| self.read(ScenarioRead::Random(low, high)) as i32)
+    }
     /// TEST ONLY: a player choice's capture record (SMCP: the choice, the single flag, the result, the players or
     /// `None` for a caller without a list, the seed before).
     fn players(&mut self, _kind: i32, _single: bool, _result: i32, _players: Option<&[i32]>, _seed: u32) {}
@@ -207,6 +221,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
         self.scene.records(|records| records.placement_sources(object as usize, mode))
+    }
+
+    fn select_players(&mut self, kind: super::condition::PlayerSelector, single: bool) -> (i32, Vec<i32>) {
+        self.scene.player_choice(kind).resolve(single, |low, high| self.scene.draw(low, high))
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {

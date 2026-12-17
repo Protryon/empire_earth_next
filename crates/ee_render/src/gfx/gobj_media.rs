@@ -238,20 +238,24 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
 /// `kMipFilterLinear`.
 const MIP_FILTER_LINEAR: u32 = 2;
 
+/// Gameplay attachment points share tag arrays exactly like the renderer.
+pub(crate) fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
+    let parts = std::array::from_fn::<_, PARTS, _>(|i| GraphicFramePart {
+        frame_count: f.mFrameCounts[i],
+        shares: f.mSharesFrames[i],
+        start: f.mStartFrames[i],
+        last: f.mLastFrames[i],
+        model: Some(names[i]),
+    });
+    frame_maps(&parts)
+}
 /// Load the shared resources, per-animation resources, sounds and parts.
 pub fn ee_gfx_gobj_load(obj: &mut GraphicMedia<'_>, sink: &mut impl PartSink, load: &EeGfxGobjLoad<'_>) -> i32 {
     let host = load.host;
     let f = obj.fields;
     let mut result = 0;
     let tags = obj.tags.get_or_insert_with(Box::default);
-    let parts = std::array::from_fn::<_, PARTS, _>(|i| GraphicFramePart {
-        frame_count: f.mFrameCounts[i],
-        shares: f.mSharesFrames[i],
-        start: f.mStartFrames[i],
-        last: f.mLastFrames[i],
-        model: Some(obj.model_names[i]),
-    });
-    let (frames, slots) = frame_maps(&parts);
+    let (frames, slots) = graphic_frames(f, obj.model_names);
     if obj.model.is_none() && !obj.model_name.is_empty() {
         *obj.model = load_model(load, obj.model_name, &frames[PARTS]);
     }

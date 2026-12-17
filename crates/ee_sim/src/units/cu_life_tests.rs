@@ -1015,3 +1015,115 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     assert_eq!(u.physical_model.scale, 3.);
     assert_eq!(u.complex.mNumAreaEffects, 11);
 }
+
+#[test]
+fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
+    use crate::units::{cu_small::ModelPlacement, kinds::EE_OBJECT_COMPLEX_UNIT, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut add = || {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().insert(u, true)
+    };
+    let (id, dst) = add();
+    let (other, src) = add();
+    let source = world.units_mut().get_mut(other).unwrap();
+    source.physical_model.frame = 13;
+    source.complex.mAnimation = 5;
+    let (source, frame) =
+        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: src }.begin_frame().unwrap();
+    let changed = world.units_mut().get_mut(other).unwrap();
+    changed.physical_model.frame = 17;
+    changed.complex.mAnimation = 7;
+    let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source };
+    assert_eq!(pair.install_frame(frame, id, ModelPlacement::cleared()), 7);
+    assert_eq!(pair.camouflage(), 0);
+    // A replacement unit must not receive a stale model or frame.
+    pair.install_frame(42, other, ModelPlacement::cleared());
+    assert_eq!(world.units().get(id).unwrap().physical_model.frame, 13);
+}
+
+#[test]
+fn reset_yields_to_effect_destructors_and_samples_the_live_class_after_the_draw() {
+    use super::super::{cu_small::ModelPlacement, step::UnitStep};
+    use crate::ids::{AreaEffectHandle, ClassId};
+    use UnitEffectList::{Affecting, Generated};
+    let mut world = crate::World::new();
+    let class = ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let generated = AreaEffectHandle::from_raw(1).unwrap();
+    let incoming = AreaEffectHandle::from_raw(2).unwrap();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.complex.mAreaEffects.items.push(generated);
+    unit.complex.mUnitVariables = vec![19];
+    super::super::goals::grow_unit_goal_queues(&mut unit, 1);
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let advance =
+        |stage: ResetStage, w: &mut crate::World| stage.advance(UnitStep::for_tick(w, handle), 1, true).unwrap();
+    let ResetBoundary::Cleanup(id, QueueCleanup::Removed(queues)) =
+        advance(ResetStage::Start { identity: None }, &mut world)
+    else {
+        panic!("detach queues first")
+    };
+    assert_eq!(id, key);
+    assert_eq!(queues.len(), 1);
+    drop(queues);
+    let ResetBoundary::Release(Generated, links) = advance(ResetStage::Effects { released: None }, &mut world) else {
+        panic!("generated effects")
+    };
+    assert_eq!(links.items, [generated]);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    assert_eq!(unit.complex.mAreaEffects.items, [generated]);
+    unit.complex.mAffectingAreaEffects.items.push(incoming);
+    let ResetBoundary::Release(Affecting, links) =
+        advance(ResetStage::Effects { released: Some(Generated) }, &mut world)
+    else {
+        panic!("new affecting effect")
+    };
+    assert_eq!(links.items, [incoming]);
+    let unit = world.units().get(key).unwrap();
+    assert!(unit.complex.mAreaEffects.items.is_empty());
+    assert_eq!(unit.complex.mUnitVariables, [19]);
+    let ResetBoundary::Draw { has_class, has_stats, stream } =
+        advance(ResetStage::Effects { released: Some(Affecting) }, &mut world)
+    else {
+        panic!("random heading")
+    };
+    let unit = world.units().get(key).unwrap();
+    assert!(unit.complex.mAffectingAreaEffects.items.is_empty());
+    assert_eq!(unit.complex.mUnitVariables, [0; 3]);
+    assert!(has_class && !has_stats);
+    let heading = stream.generate() * TWO_PI;
+    world.class_mut(class).unwrap().fields.mInitialGarrisonCount = 9;
+    let ResetBoundary::Model(reset) = advance(ResetStage::Record { has_class, has_stats, heading }, &mut world) else {
+        panic!("model cleanup")
+    };
+    let unit = world.units_mut().get_mut(key).unwrap();
+    assert_eq!(unit.complex.mF220, heading);
+    assert_eq!(unit.complex.mGarrisonCount, 9);
+    super::super::goals::grow_unit_goal_queues(unit, 2);
+    let ResetBoundary::Cleanup(id, QueueCleanup::Excess(_, count)) =
+        advance(ResetStage::Appearance(reset, ModelPlacement::cleared()), &mut world)
+    else {
+        panic!("shrink extra queue")
+    };
+    assert_eq!((id, count), (key, 0));
+    assert!(matches!(
+        advance(ResetStage::Tail { key, count }, &mut world),
+        ResetBoundary::Cleanup(_, QueueCleanup::Done)
+    ));
+    assert_eq!(world.units().get(id).unwrap().goal_queues().len(), 1);
+}
+
+#[test]
+fn empty_reset_reaches_model_cleanup_in_one_borrow_without_drawing() {
+    let mut world = crate::World::new();
+    let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let before = world.shared.random.seed();
+    let stage = ResetStage::Start { identity: None };
+    let result = stage.advance(super::super::step::UnitStep::for_tick(&mut world, handle), 1, false);
+    assert!(matches!(result, Some(ResetBoundary::Model(_))));
+    assert_eq!(world.shared.random.seed(), before);
+    assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mF220, TWO_PI);
+}

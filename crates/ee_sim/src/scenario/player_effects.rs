@@ -55,21 +55,10 @@ pub(super) fn add_points(player: &mut crate::world::Player, points: u32) {
     civ.mNoPointsAdded = false;
 }
 
-fn award_points(
-    player: i32,
-    points: u32,
-    add: impl FnOnce(u32, i32),
-    blink: impl FnOnce(),
-    sound: impl Fn(u32) -> usize,
-    play: impl FnOnce(usize),
-) {
+fn award_points(player: i32, points: u32, add: impl FnOnce(u32, i32), blink: impl FnOnce(), trumpets: impl FnOnce()) {
     add(player as u32, points as i32);
     blink();
-    // The original checks for the sound first, then resolves it again for playback.
-    let trumpets = crate::game_ids::EESoundID::kSoundTrumpets as u32;
-    if sound(trumpets) != 0 {
-        play(sound(trumpets));
-    }
+    trumpets();
 }
 
 fn is_current(view: WorldView<'_>, player: i32) -> bool {
@@ -138,7 +127,9 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
                 let mut posted = None;
                 loop {
                     match self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
-                        std::ops::ControlFlow::Continue(message) => posted = Some(message.post()),
+                        std::ops::ControlFlow::Continue(message) => {
+                            posted = Some(crate::units::player_rest::ResultChange::Announced(message))
+                        }
                         std::ops::ControlFlow::Break(departed) => break departed,
                     }
                 }
@@ -164,6 +155,12 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
         let ids = [player as u32, other as u32];
+        if self.scene.offline.is_some() {
+            if let Some(order) = self.scene.records(|records| records.installed_stance(ids, stance)) {
+                order.apply_with_redraw(self.scene.owner(), G::redraw_minimap);
+            }
+            return;
+        }
         let (players, map) = self
             .scene
             .view
@@ -200,8 +197,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
                 })
             },
             G::blink_civilization,
-            G::scenario_sound,
-            G::play_scenario_sound,
+            || super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds),
         );
     }
 
@@ -333,7 +329,15 @@ mod tests {
 
     #[test]
     fn civilization_points_blink_then_play_only_available_trumpets() {
+        use crate::{
+            units::audio::{Audio, SoundRecord},
+            world::{game_hooks::TestOwner, outputs::Output},
+        };
+        use std::sync::Arc;
         for available in [true, false] {
+            let owner = TestOwner::default();
+            let sounds = owner.0.lock().unwrap().shared.sounds.clone();
+            let row = Arc::new(SoundRecord::new(Default::default()));
             let calls = RefCell::new(Vec::new());
             award_points(
                 7,
@@ -342,27 +346,25 @@ mod tests {
                     assert_eq!((player, points), (7, -1));
                     calls.borrow_mut().push("add");
                 },
-                || calls.borrow_mut().push("blink"),
-                |sound| {
-                    assert_eq!(sound, crate::game_ids::EESoundID::kSoundTrumpets as u32);
-                    let mut log = calls.borrow_mut();
-                    log.push("lookup");
+                || {
+                    calls.borrow_mut().push("blink");
+                    // Install only at blink. The playback must use this catalog.
                     if available {
-                        log.len()
-                    } else {
-                        0
+                        sounds.replace(
+                            (0..=crate::game_ids::EESoundID::kSoundTrumpets as usize)
+                                .map(|i| (i + 1, Arc::downgrade(&row), b"horn.wav".as_slice())),
+                        );
                     }
                 },
-                |handle| {
-                    assert_eq!(handle, 4);
-                    calls.borrow_mut().push("play");
-                },
+                || super::super::media_effects::trumpets(&owner, &sounds),
             );
-            let mut expected = vec!["add", "blink", "lookup"];
-            if available {
-                expected.extend(["lookup", "play"]);
-            }
-            assert_eq!(calls.into_inner(), expected);
+            assert_eq!(calls.into_inner(), ["add", "blink"]);
+            let outputs = owner.0.lock().unwrap().take_outputs();
+            let handle = crate::game_ids::EESoundID::kSoundTrumpets as usize + 1;
+            assert_eq!(
+                outputs,
+                available.then(|| vec![Output::Audio(Audio::OneShot { handle, params: [1., 0., 1.] })])
+            );
         }
     }
 

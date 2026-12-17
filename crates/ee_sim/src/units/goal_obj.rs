@@ -859,10 +859,19 @@ impl GoalCall {
     /// only replace a subset of the three coordinates.
     pub(super) fn point_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, seed: [f32; 3]) -> [f32; 3] {
         debug_assert!(matches!(self.action, GoalAction::Location | GoalAction::CalamityTargetLocation));
+        self.point(owner, 0, seed)
+    }
+
+    pub(super) fn destination_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32; 3] {
+        debug_assert!(matches!(self.action, GoalAction::Destination));
+        self.point(owner, unit, [0.; 3])
+    }
+
+    fn point(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, seed: [f32; 3]) -> [f32; 3] {
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(&seed);
         let host = EeUnitsGoalHost::default();
-        self.run_in(owner, (0, 0), &mut io, &host);
+        self.run_in(owner, (unit, 0), &mut io, &host);
         [io.f[0], io.f[1], io.f[2]]
     }
 }
@@ -957,6 +966,9 @@ pub(super) struct PendingDelete {
 
 impl PendingDelete {
     pub(super) fn prepare(world: &mut World, goal: u64) -> Option<Self> {
+        if goal == 0 {
+            return None;
+        }
         Self::from_effect(goal, (goal, GoalUpdate::Delete).prepare_in(world))
     }
 

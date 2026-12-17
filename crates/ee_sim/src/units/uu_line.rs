@@ -10,8 +10,8 @@ use crate::combat::geometry::{
     EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
 };
 use crate::combat::walks::{line_blocked, EeCombatLineIn, EeCombatTargetTop, LineHost};
-use crate::geom::graphic::{GraphicPart, Tag};
 use crate::units::rec::unit_in;
+use crate::units::uc_create::TagChain;
 
 /// Keep only the recording that supplied the input. A path can outlive
 /// the read that prepared it and may span several game callbacks.
@@ -33,16 +33,30 @@ pub(crate) const TAG_CBLB: u32 = u32::from_le_bytes(*b"CBLB");
 pub(crate) const TAG_CBWP: u32 = u32::from_le_bytes(*b"CBWP");
 pub(crate) const TAG_CBTL: u32 = u32::from_le_bytes(*b"CBTL");
 
+/// A single animation sample shared by line-of-fire and attachment calculations.
+/// A missing weapon list and an empty one have different capture encodings.
+pub struct WeaponPose {
+    pub count: Option<usize>,
+    pub has_turrets: bool,
+    pub turret: Option<u32>,
+    pub chain: Option<TagChain>,
+}
+
+pub struct WeaponSample {
+    pub animation: usize,
+    pub index: usize,
+    pub frame: u32,
+}
+
 pub trait LfHost {
     type Model;
     fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
     /// Capture the model reference from the same world as the pose.
     /// Graphics and model queries run after the world borrow ends.
     fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model;
-    fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart;
+    fn weapon(&mut self, model: &Self::Model, sample: WeaponSample) -> WeaponPose;
     fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3];
     fn sound_frame(&mut self, model: &Self::Model) -> u32;
-    fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
     fn active_capture(&self, w: &crate::World) -> CombatCapture {
         CombatCapture::new(&w.shared.recording)
     }
@@ -114,24 +128,22 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: 
     let mut i = EeCombatWeaponIn { location: matrix, ..Default::default() };
     let mut chain = Vec::new();
     if let Some((model, complex, slot, frame, index, scale)) = weapon {
-        let part = h.part(&model, slot);
-        i.list_present = i32::from(part.tag_count.is_some());
+        let part = h.weapon(&model, WeaponSample { animation: slot, index, frame });
+        i.list_present = i32::from(part.count.is_some());
         i.scale = scale;
-        let tag = part.points.get(index).copied();
-        if part.turrets > 0 {
+        if part.has_turrets {
             i.kind = EE_COMBAT_WEAPON_KIND_TURRET;
-            if let Some(turret) = part.turret_for(index) {
+            if let Some(turret) = part.turret {
                 i.turret = 1;
                 i.yaw = h.read_line(|w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]));
             }
-        } else if part.tag_count.is_some() && tag.is_some() {
+        } else if part.count.is_some() && part.chain.is_some() {
             i.kind = EE_COMBAT_WEAPON_KIND_POINT;
         } else {
             i.kind = EE_COMBAT_WEAPON_KIND_BOX;
             i.top = h.box_top(&model, slot, frame);
         }
-        if let Some(tag) = tag.filter(|_| i.kind != EE_COMBAT_WEAPON_KIND_BOX) {
-            let data = h.tag_chain(&model, tag, frame);
+        if let Some(data) = part.chain.filter(|_| i.kind != EE_COMBAT_WEAPON_KIND_BOX) {
             i.point = data.point;
             chain = data.transforms;
             i.chain = chain.len() as i32;
@@ -283,23 +295,24 @@ pub(crate) mod game {
         fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model {
             crate::units::host_fwd::UnitModel::linked(world, unit)
         }
-        fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart {
-            model.assets.graphics.part(model.handle, animation, crate::geom::graphic::Tags::WeaponWithTurrets)
+        fn weapon(&mut self, model: &Self::Model, sample: WeaponSample) -> WeaponPose {
+            let WeaponSample { animation, index, frame } = sample;
+            let mounts = model.assets.graphics.weapons(model.handle, animation);
+            WeaponPose {
+                count: mounts.list_present().then(|| mounts.len()),
+                has_turrets: mounts.turrets() != 0,
+                turret: mounts.turret_for(index),
+                chain: mounts.chain(index, frame),
+            }
         }
         fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3] {
-            let assets = &model.assets;
-            let source = assets.graphics.model(model.handle, animation);
-            let p = assets.models.frame(source, frame).bounds.top_right_back;
-            [p.x, p.y, p.z]
+            model.box_top(animation, frame)
         }
         fn sound_frame(&mut self, model: &Self::Model) -> u32 {
             if model.handle == 0 {
                 return 0;
             }
             model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0])
-        }
-        fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain {
-            model.assets.models.tag_chain(tag, frame)
         }
         fn commit(&mut self, record: &Record) {
             record.commit();

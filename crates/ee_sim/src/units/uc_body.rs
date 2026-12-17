@@ -605,7 +605,7 @@ impl super::player::PlayerQuery for PlacementForClass {
             .by_handle_or_pending(self.0)
             .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
         let profile = super::uc_create::ClassProfile::in_world(world, self.0).unwrap_or_default();
-        let map = crate::world::WorldView::from_world(world).and_then(|w| w.map()).map_or(0, |map| map.handle());
+        let map = super::rec::order_map(world).map_or(0, |map| map.handle());
         PlacementWorld { map, player, land_building, profile }
     }
 }
@@ -679,13 +679,13 @@ pub(super) fn placement_tile(
     Some((map, map.tile(x.into(), y.into())?))
 }
 
-/// Check the computed launch tile before consulting the published terrain.
+/// Check the computed launch tile before consulting the order terrain.
 /// A valid tile from the installed map works even before publication.
 fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
     if placement_tile(world, tile).is_some() {
         return tile;
     }
-    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let map = super::rec::MapSource::Order.select(world).expect("terrain map");
     let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
     [x, y]
 }
@@ -895,12 +895,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
-    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+    fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
-    }
-    fn centre_goal(&mut self, unit: u64) -> u64 {
-        use super::goal_obj::GoalMutation;
-        super::uc_create::TileCentre(unit).commit_for(self.action_owner())
     }
     fn initialize_health(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -913,10 +909,9 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected health restoration for {class} {unit}");
     }
-    /// Re-read the unit after selection notification. A failed stat lookup
-    /// on the velocity edit must not prevent loading the class defaults.
+    #[cfg(test)]
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
+        panic!("unexpected loadout for {class} {unit}");
     }
     #[cfg(not(test))]
     fn launch_site(
@@ -1027,11 +1022,6 @@ pub trait UcHost {
     fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack_in(self.action_owner(), false, unit, target, false)
     }
-    fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for(self.action_owner(), |target| target.dispatch()?.remains())
-    }
-
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
         {
@@ -1379,8 +1369,12 @@ pub trait UcHost {
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
         audio.sample().unwrap_or(u32::MAX)
     }
-    fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.adjust_sound(params));
+    fn adjust_sound(&mut self, UnitSound { class, unit, sound }: UnitSound) {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
+            let params =
+                super::uck_dispatch::SpatialSound::read(step.world, unit, Some(class)).parameters(step.world, sound);
+            step.adjust_sound(params);
+        });
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
@@ -1582,12 +1576,8 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
     }
+    #[cfg(test)]
     fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::goal_heal::patient_in_range(self.action_owner(), unit, goal)
-        }
-        #[cfg(test)]
         panic!("unexpected range query on {unit} for goal {goal}");
     }
 }
@@ -1638,22 +1628,19 @@ impl UnitActionHost for game::SessionGame<'_> {
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     #[cfg(not(test))]
-    let (goal, healing) = super::step::UnitStep::for_owner(h.action_owner(), unit, |mut step| {
-        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(step.world).current_goal();
-        let patient = (goal.handle, goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit));
-        step.drop_path();
-        patient
-    });
+    let Some(goal) = super::step::UnitStep::for_owner(h.action_owner(), unit, |step| step.begin_heal()) else {
+        return;
+    };
     #[cfg(test)]
-    let (goal, healing) = {
+    let goal = {
         let goal = h.current_goal(unit);
         let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
         h.drop_unit_path(unit);
-        (goal, healing)
+        if !healing || !h.can_reach_patient(unit, goal) {
+            return;
+        }
+        goal
     };
-    if !healing || !h.can_reach_patient(unit, goal) {
-        return;
-    }
     h.play_animation(unit, 3);
     // The animation may have replaced either participant. Resolve the
     // graphic and target again before reserving the effect.
@@ -1679,7 +1666,19 @@ fn heal_request(
 }
 
 impl super::step::UnitStep<'_> {
-    fn initialize_loadout(self, class: u64) {
+    fn begin_heal(mut self) -> Option<u64> {
+        let goal = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world).current_goal();
+        let healing = goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit);
+        let handle = goal.handle;
+        self.drop_path();
+        if !healing {
+            return None;
+        }
+        let patient = super::goal_obj::GoalRecord::in_world(self.world, handle).heal().target;
+        crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
+    }
+
+    pub(super) fn initialize_loadout(&mut self, class: u64) {
         for edit in [UnitEdit::RememberMaxHitPoints, UnitEdit::Velocity(0.), UnitEdit::LoadoutFrom(class)] {
             edit.apply_in(self.world, self.handle);
         }
@@ -1858,8 +1857,7 @@ pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u6
     #[cfg(test)]
     let sounds = h.model_sounds(unit, None);
     if let Some(sound) = sounds.into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample) {
-        let params = h.sound_parameters(UnitSound { class, unit, sound });
-        h.adjust_sound(unit, params);
+        h.adjust_sound(UnitSound { class, unit, sound });
     }
 }
 
@@ -1975,8 +1973,8 @@ pub(crate) mod game {
         fn placement_world(&mut self, class: u64, slot: usize, site: PlacementSite<'_>) -> PlacementWorld {
             use crate::units::player::PlayerQuery;
             self.records.records(|world| {
-                let placement =
-                    PlacementForClass(class).query_in(world, crate::units::player_units::Roster::Slot(slot));
+                let player = crate::units::rec::order_player(world, slot).map_or(0, |p| p.handle());
+                let placement = PlacementForClass(class).read(world, player);
                 if !placement.land_building && placement.profile.handle != 0 && !world.shared.camera.free() {
                     crate::units::player_rest::media_check(
                         world,
@@ -1993,7 +1991,7 @@ pub(crate) mod game {
                         *point =
                             crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
                                 placement_tile(world, tile)?;
-                                Some(crate::terrain::ground::project_in(world, 0, center))
+                                Some(crate::terrain::ground::project_in(world, placement.map, center))
                             });
                     }
                     PlacementSite::Mine(tile, height) => {
@@ -2006,15 +2004,10 @@ pub(crate) mod game {
         }
         fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
             self.records.records(|world| {
-                let mesh = if map == 0 {
-                    crate::units::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())
-                } else {
-                    map
-                };
                 crate::units::cls_level::level_ground(
                     world,
                     class,
-                    mesh,
+                    map,
                     xy[0] as u32 as u64,
                     xy[1] as u32 as u64,
                     height,

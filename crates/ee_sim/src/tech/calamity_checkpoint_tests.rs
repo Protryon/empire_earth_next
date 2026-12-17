@@ -75,6 +75,7 @@ fn source() -> WorldStore {
 fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     let src = source();
     let checkpoint = src.inspect(CalamityCheckpoint::capture).unwrap();
+    let checkpoint = CalamityCheckpoint::decode(&checkpoint.encode().unwrap()).unwrap();
     let storm = &checkpoint.orders[0];
     assert_eq!(storm.fields.mTargetUnitID, u32::MAX);
     assert_eq!(storm.target, Some(SavedUnitId::new(82)));
@@ -137,4 +138,66 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
         assert_eq!(world.units().holders(key), Some(1));
         assert_eq!(world.units().get(key).unwrap().complex.mCalamityFlags, 0);
     }
+}
+
+#[test]
+fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
+    let class = ClassSnapshot { handle: 101, kind: kind::EARTHQUAKE, ..Default::default() };
+    let session = |factor, at| {
+        let world = World::new();
+        let db = &world.shared.environment.calamities;
+        db.replace_classes(vec![Some(class)]);
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = 101;
+        head.fields.mEpicenterFactor = factor;
+        head.links.mShakeLocation = at;
+        head.links.mTargetLocation = Ge3DPoint::new(2., 3., 0.);
+        db.activate_order(head, &class);
+        world
+    };
+    let camera = Ge3DPoint::new(100., -14., 3.);
+    let live = session(0.2, camera);
+    let offline = session(1., Ge3DPoint::default());
+    let saved = CalamityCheckpoint::capture(&live).unwrap();
+    assert_eq!(saved, CalamityCheckpoint::capture(&offline).unwrap());
+    let (_, _, fields, links) = live.shared.environment.calamities.order(0).unwrap();
+    assert_eq!(fields.mEpicenterFactor, 0.2);
+    assert_eq!(links.mShakeLocation, camera);
+    let mut restored = World::new();
+    restored.shared.environment.calamities.replace_classes(vec![Some(class)]);
+    saved.restore(&mut restored).unwrap();
+    let (_, _, fields, links) = restored.shared.environment.calamities.order(0).unwrap();
+    assert_eq!(fields.mEpicenterFactor, 1.);
+    assert_eq!(links.mShakeLocation, Ge3DPoint::default());
+    assert_eq!(links.mTargetLocation, Ge3DPoint::new(2., 3., 0.));
+}
+
+#[test]
+fn portable_cast_stream_requires_complete_well_formed_records() {
+    let checkpoint = source().inspect(CalamityCheckpoint::capture).unwrap();
+    let bytes = checkpoint.encode().unwrap();
+    assert_eq!(CalamityCheckpoint::decode(&bytes).unwrap(), checkpoint);
+    for len in 0..bytes.len() {
+        assert!(CalamityCheckpoint::decode(&bytes[..len]).is_err(), "accepted prefix {len}");
+    }
+    let mut bad = bytes.clone();
+    bad[4] = 2;
+    assert_eq!(CalamityCheckpoint::decode(&bad), Err(Error::InvalidBytes));
+    bad.clone_from(&bytes);
+    bad[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(CalamityCheckpoint::decode(&bad), Err(Error::InvalidBytes));
+    bad.clone_from(&bytes);
+    bad.push(0);
+    assert_eq!(CalamityCheckpoint::decode(&bad), Err(Error::InvalidBytes));
+
+    let mut one = checkpoint;
+    one.orders.truncate(1);
+    one.helpers.clear();
+    let mut bytes = one.encode().unwrap();
+    // Last order flag, followed by zero helpers and the next helper ID.
+    let flag = bytes.len() - 9;
+    bytes[flag] = 2;
+    assert_eq!(CalamityCheckpoint::decode(&bytes), Err(Error::InvalidBytes));
+    bytes[flag] = 0;
+    assert_eq!(CalamityCheckpoint::decode(&bytes), Err(Error::InvalidOrder));
 }

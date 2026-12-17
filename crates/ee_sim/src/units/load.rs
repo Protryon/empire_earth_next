@@ -607,8 +607,7 @@ fn destination(goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn LoadHost
     } else if !host.pick_tile_near(unit, c, out) {
         *out = location;
     }
-    GoalUpdate::Manifest(Edit::Destination(*out)).apply_for(host.world_owner(), goal);
-    host.tell_group(unit, *out);
+    super::rust_goal::Destination::Load(goal).reserve(host, unit, *out);
 }
 
 /// `LoadUnit`: a listed unit leaves the container's own goal and boards (a garrison: drops its resource first;

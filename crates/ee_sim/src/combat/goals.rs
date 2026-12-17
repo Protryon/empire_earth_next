@@ -543,18 +543,39 @@ pub(super) enum ShotSource {
     Unit,
     Ground { over_walls: bool },
 }
+/// No callback separates a path release from its accompanying timer
+/// and goal changes. A turn can run an animation before reaching this phase.
+#[derive(Clone, Copy)]
+pub(super) enum PathEnd {
+    Turn,
+    FaceGround,
+    Attack,
+}
+
+impl PathEnd {
+    pub(super) fn apply(self, mut step: crate::units::step::UnitStep<'_>, goal: u64) {
+        if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            match self {
+                Self::Turn => {}
+                Self::FaceGround => unit.complex.mCurrentPhysicsAction = 1,
+                Self::Attack => unit.complex.mTargetSearchTimer = 0,
+            }
+        }
+        step.drop_path();
+        if matches!(self, Self::Attack) {
+            crate::units::goal_calls::set_path_attempts_in(step.world, goal, 0);
+        }
+    }
+}
+
 pub(super) trait Actions {
-    fn physics_action(&mut self, arg: i32);
     /// Stop and return the current animation only when turning is needed.
     fn stop_for_turn(&mut self) -> Option<i32>;
     fn set_animation(&mut self, arg: i32);
-    fn drop_path(&mut self);
+    fn drop_path(&mut self, end: PathEnd);
     fn retarget_gate(&mut self);
     fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32);
-    fn fire_on_frame(&mut self, sound: i32) -> i32;
-    fn reload_timer(&mut self, arg: i32);
-    fn search_timer(&mut self, arg: i32);
-    fn path_attempts(&mut self, arg: i32);
+    fn fire_or_reload(&mut self, sound: i32, reload: i32) -> i32;
 }
 struct Plan<'a, H: Actions> {
     rec: &'a mut EeCombatStepIn,
@@ -570,13 +591,17 @@ impl<H: Actions> Plan<'_, H> {
         }
         self.rec.count = self.rec.count.wrapping_add(1);
     }
-    fn stop(&mut self) {
-        self.host.physics_action(1);
-        self.log(Step::PhysicsAction, 1, 0);
-    }
-    fn drop_path(&mut self) {
-        self.host.drop_path();
+    fn drop_path(&mut self, end: PathEnd) {
+        self.host.drop_path(end);
+        match end {
+            PathEnd::Turn => {}
+            PathEnd::FaceGround => self.log(Step::PhysicsAction, 1, 0),
+            PathEnd::Attack => self.log(Step::SearchTimer, 0, 0),
+        }
         self.log(Step::DropPath, 0, 0);
+        if matches!(end, PathEnd::Attack) {
+            self.log(Step::PathAttempts, 0, 0);
+        }
     }
     fn set_animation(&mut self, set: i32) {
         self.host.set_animation(set);
@@ -592,7 +617,7 @@ impl<H: Actions> Plan<'_, H> {
                 self.set_animation(TURNING_ANIMATION);
             }
         }
-        self.drop_path();
+        self.drop_path(PathEnd::Turn);
     }
     fn fire(&mut self, source: ShotSource) {
         let (set, sound) = self.host.stop_for_shot(source);
@@ -606,20 +631,14 @@ impl<H: Actions> Plan<'_, H> {
         }
         self.log(Step::SoundFrame, set, sound);
         self.set_animation(set);
-        let frame = self.host.fire_on_frame(sound);
+        let frame = self.host.fire_or_reload(sound, self.rec.reload_time);
         self.log(Step::Frame, 0, frame);
         if sound == frame {
             self.log(Step::FireShot, 0, 0);
         } else {
-            let reload = self.rec.reload_time;
-            self.host.reload_timer(reload);
-            self.log(Step::ReloadTimer, reload, 0);
+            self.log(Step::ReloadTimer, self.rec.reload_time, 0);
         }
-        self.host.search_timer(0);
-        self.log(Step::SearchTimer, 0, 0);
-        self.drop_path();
-        self.host.path_attempts(0);
-        self.log(Step::PathAttempts, 0, 0);
+        self.drop_path(PathEnd::Attack);
     }
 }
 pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl Actions) {
@@ -634,8 +653,7 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
             p.fire(ShotSource::Unit);
         }
         (CombatGoal::AttackGround, A_FACE_LOCATION) => {
-            p.stop();
-            p.drop_path();
+            p.drop_path(PathEnd::FaceGround);
         }
         (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
             p.fire(ShotSource::Ground { over_walls: p.rec.fire_over_walls != 0 });
