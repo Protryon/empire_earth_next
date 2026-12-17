@@ -10,7 +10,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 #[cfg(not(test))]
 use {
-    super::calamity_record::OrderObservation,
     crate::units::{
         cu_body, rec,
         step::{StepUnit, UnitStep},
@@ -92,24 +91,10 @@ pub(super) fn prepare(step: &DisasterStep<'_>) -> Option<Ge3DPoint> {
     })
 }
 
-fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {
+pub(super) fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {
     let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
     let place = if kind == Some(0x8) { attached(unit) } else { EffectPlace::BetweenUnits { from: storm, to: unit } };
     EffectRequest { graphic_effect, place }
-}
-
-#[cfg(not(test))]
-pub(super) fn strike(step: &DisasterStep<'_>, unit: u64) {
-    let Some((id, request)) = rec::with_world_unit_in(step.owner, unit, |world, _, victim| {
-        let storm = rec::complex_handle_in(world, step.links.mTargetUnit as u64);
-        (victim.rts.mUnitID, lightning(world, [storm, unit], step.class.effects[2]))
-    }) else {
-        return;
-    };
-    if step.capture {
-        OrderObservation::Strike(id).emit(step.owner);
-    }
-    MediaRequest::effect(request).submit(step.owner);
 }
 
 #[cfg(test)]
