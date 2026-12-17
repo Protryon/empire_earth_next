@@ -17,11 +17,10 @@ use crate::ai::CpHandle;
 use crate::world::view::PlayerView;
 
 /// The owning world shares the trace session with registered players and Lua hosts.
-/// A new game clears statistics while keeping the binding logger and switches.
+/// A new game clears statistics while keeping the session inputs.
 #[derive(Debug, Default)]
 pub(crate) struct Traces {
     manager: Mutex<Option<&'static str>>,
-    pub(super) bindings: super::binding_trace::Bindings,
     pub(super) flags: super::personality::TraceFlags,
     #[cfg(not(test))]
     pub(super) stats: Mutex<super::next_game::trace::Stats>,

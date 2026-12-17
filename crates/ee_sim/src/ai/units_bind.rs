@@ -3444,9 +3444,6 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
     });
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
-    if trace {
-        crate::ai::binding_trace::ee_ai_binding_trace_set_out(&session, crate::ai::next_game::debug_out);
-    }
     drop(session);
     // Specialize by binding index without holding a borrow across a Lua budget error.
     macro_rules! dispatch_table {
