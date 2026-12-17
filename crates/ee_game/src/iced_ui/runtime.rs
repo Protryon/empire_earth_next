@@ -1332,17 +1332,44 @@ pub fn draw_frame() {
         }
         let mut messages = Vec::new();
         let mut logical_size = Size::ZERO;
-        // Poll Renderer R3.8's persistent GPU minimap (`Renderer::minimap()`) before acquiring `draw_overlay`'s lock.
+        // Poll Renderer R3.8's persistent GPU minimap (`Renderer::minimap()`) before the overlay.
         let editor_mm_frac = (
             scenario_editor::RECT_MINIMAP[2] - scenario_editor::RECT_MINIMAP[0],
             scenario_editor::RECT_MINIMAP[3] - scenario_editor::RECT_MINIMAP[1],
         );
-        for layer in &mut rt.layers {
-            match layer {
-                Screen::Hud(h) => {
-                    let (rw, rh) = h.minimap_rect_frac();
-                    match crate::rts::frame::poll_gpu_minimap(h.gpu_minimap_revision(), rw, rh) {
-                        crate::rts::frame::GpuMinimapView::Inactive => h.clear_gpu_minimap(),
+        ee_render::renderer::system::with_system(|g| {
+            for layer in &mut rt.layers {
+                match layer {
+                    Screen::Hud(h) => {
+                        let (rw, rh) = h.minimap_rect_frac();
+                        match crate::rts::frame::poll_gpu_minimap(g, h.gpu_minimap_revision(), rw, rh) {
+                            crate::rts::frame::GpuMinimapView::Inactive => h.clear_gpu_minimap(),
+                            crate::rts::frame::GpuMinimapView::Unchanged => {}
+                            crate::rts::frame::GpuMinimapView::Updated {
+                                revision,
+                                view,
+                                camera_lines,
+                                show_camera_lines,
+                            } => {
+                                h.set_gpu_minimap(
+                                    revision,
+                                    hud::MinimapSnapshot::from_gpu_view(
+                                        view,
+                                        revision,
+                                        camera_lines,
+                                        show_camera_lines,
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    Screen::ScenarioEditor(se) => match crate::rts::frame::poll_gpu_minimap(
+                        g,
+                        se.gpu_minimap_revision(),
+                        editor_mm_frac.0,
+                        editor_mm_frac.1,
+                    ) {
+                        crate::rts::frame::GpuMinimapView::Inactive => se.clear_gpu_minimap(),
                         crate::rts::frame::GpuMinimapView::Unchanged => {}
                         crate::rts::frame::GpuMinimapView::Updated {
                             revision,
@@ -1350,44 +1377,36 @@ pub fn draw_frame() {
                             camera_lines,
                             show_camera_lines,
                         } => {
-                            h.set_gpu_minimap(
+                            se.set_gpu_minimap(
                                 revision,
                                 hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
                             );
                         }
-                    }
+                    },
+                    Screen::EditorTriggers(et) => match crate::rts::frame::poll_gpu_minimap(
+                        g,
+                        et.gpu_minimap_revision(),
+                        editor_mm_frac.0,
+                        editor_mm_frac.1,
+                    ) {
+                        crate::rts::frame::GpuMinimapView::Inactive => et.clear_gpu_minimap(),
+                        crate::rts::frame::GpuMinimapView::Unchanged => {}
+                        crate::rts::frame::GpuMinimapView::Updated {
+                            revision,
+                            view,
+                            camera_lines,
+                            show_camera_lines,
+                        } => {
+                            et.set_gpu_minimap(
+                                revision,
+                                hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
+                            );
+                        }
+                    },
+                    _ => {}
                 }
-                Screen::ScenarioEditor(se) => match crate::rts::frame::poll_gpu_minimap(
-                    se.gpu_minimap_revision(),
-                    editor_mm_frac.0,
-                    editor_mm_frac.1,
-                ) {
-                    crate::rts::frame::GpuMinimapView::Inactive => se.clear_gpu_minimap(),
-                    crate::rts::frame::GpuMinimapView::Unchanged => {}
-                    crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
-                        se.set_gpu_minimap(
-                            revision,
-                            hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
-                        );
-                    }
-                },
-                Screen::EditorTriggers(et) => match crate::rts::frame::poll_gpu_minimap(
-                    et.gpu_minimap_revision(),
-                    editor_mm_frac.0,
-                    editor_mm_frac.1,
-                ) {
-                    crate::rts::frame::GpuMinimapView::Inactive => et.clear_gpu_minimap(),
-                    crate::rts::frame::GpuMinimapView::Unchanged => {}
-                    crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
-                        et.set_gpu_minimap(
-                            revision,
-                            hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
-                        );
-                    }
-                },
-                _ => {}
             }
-        }
+        });
         // Draw the captured lasso above the world and below the panels and pointer.
         #[cfg(not(test))]
         {
@@ -1411,38 +1430,45 @@ pub fn draw_frame() {
             }
         }
         let (layers, overlay) = (&mut rt.layers, &mut rt.overlay);
-        crate::rts::frame::overlay(&mut |t| {
-            let target = ee_iced::Target {
-                adapter: t.adapter,
-                device: t.device,
-                queue: t.queue,
-                view: t.view,
-                format: t.format,
-                physical: t.physical,
-                logical: t.logical,
-            };
-            // the frame's scale, handed to the screens before they lay out (no ambient state)
-            let scale = target.scale();
-            logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
-            let top = layers.len().saturating_sub(1);
-            for (i, screen) in layers.iter_mut().enumerate() {
-                screen.set_render_scale(scale);
-                if let Screen::Hud(hud) = screen {
-                    hud.set_pointer(
-                        Point::new(pointer.x, pointer.y),
-                        i == top,
-                        logical_size,
-                        ee_base::plat_core::time::milliseconds64(),
-                    );
+        ee_render::renderer::system::with_system(|g| {
+            crate::rts::frame::overlay(g, &mut |t| {
+                let target = ee_iced::Target {
+                    adapter: t.adapter,
+                    device: t.device,
+                    queue: t.queue,
+                    view: t.view,
+                    format: t.format,
+                    physical: t.physical,
+                    logical: t.logical,
+                };
+                // the frame's scale, handed to the screens before they lay out (no ambient state)
+                let scale = target.scale();
+                logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
+                let top = layers.len().saturating_sub(1);
+                for (i, screen) in layers.iter_mut().enumerate() {
+                    screen.set_render_scale(scale);
+                    if let Screen::Hud(hud) = screen {
+                        hud.set_pointer(
+                            Point::new(pointer.x, pointer.y),
+                            i == top,
+                            logical_size,
+                            ee_base::plat_core::time::milliseconds64(),
+                        );
+                    }
                 }
-            }
-            messages =
-                overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
-                    layers
-                        .iter()
-                        .map(|s| ee_iced::overlay::Layer { key: s.id().layer(), element: s.view(size) })
-                        .collect()
-                });
+                messages = overlay.frame(
+                    &target,
+                    Point::new(pointer.x, pointer.y),
+                    bottom.backdrop(),
+                    &mut clipboard,
+                    |size| {
+                        layers
+                            .iter()
+                            .map(|s| ee_iced::overlay::Layer { key: s.id().layer(), element: s.view(size) })
+                            .collect()
+                    },
+                );
+            })
         });
         let probed = rt.overlay.probed().to_vec();
         let text_focused = rt.overlay.text_focused();

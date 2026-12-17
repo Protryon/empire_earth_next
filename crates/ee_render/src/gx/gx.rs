@@ -218,6 +218,8 @@ pub struct DisplaySettings {
     brightness_bits: AtomicU32,
     stats_every: AtomicU64,
     map_released: AtomicBool,
+    /// TEST ONLY: the capture hook, run before every presented frame (the fixture's `frame.bmp`).
+    capture_hook: std::sync::Mutex<Option<PresentHook>>,
 }
 
 impl Default for DisplaySettings {
@@ -228,6 +230,7 @@ impl Default for DisplaySettings {
             brightness_bits: AtomicU32::new(1.0f32.to_bits()),
             stats_every: AtomicU64::new(0),
             map_released: AtomicBool::new(false),
+            capture_hook: std::sync::Mutex::new(None),
         }
     }
 }
@@ -275,6 +278,16 @@ impl DisplaySettings {
     /// Whether a map was destroyed since the last call (the request taken).
     pub fn take_map_released(&self) -> bool {
         self.map_released.swap(false, Ordering::Acquire)
+    }
+
+    /// TEST ONLY: the capture hook, set from the fixture's thread.
+    pub fn set_capture_hook(&self, hook: Option<PresentHook>) {
+        *self.capture_hook.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = hook;
+    }
+
+    /// The capture hook, if one is set.
+    pub fn capture_hook(&self) -> Option<PresentHook> {
+        *self.capture_hook.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
