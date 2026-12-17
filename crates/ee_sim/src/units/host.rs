@@ -656,6 +656,7 @@ pub mod game {
                 &mut GameGroups::for_owner(self.owner),
                 player.0 as u64,
                 group.0 as u64,
+                self.owner.tick_session().map(|s| s.random.as_ref()),
             );
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
