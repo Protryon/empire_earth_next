@@ -76,7 +76,14 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 
 /// The goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
-pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
+pub(super) fn facts(
+    state: StateRef,
+    seat: &Seat<'_>,
+    gaia: u64,
+    own_id: Option<i32>,
+    u: &UnitView<'_>,
+    f: &mut EeAiUnitsFacts,
+) -> Option<i32> {
     f.reset();
     let g = u.goal_handle();
     let call = |op: GoalAction| {
@@ -141,14 +148,22 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
     if let Some(id) = home_base_id {
         f.home_base = id;
     }
-    if let Some(class) = moving_class {
-        f.moves = true;
-        // the terrain it crosses (EEUnitClass::GetTerrainFlags, the classic's sub-group common move flags)
-        let crosses = crate::units::gather_spot::class_terrain_flags(state.owner, class, u.handle());
-        f.crosses_forest = crosses[k::TILE_FOREST];
-        f.crosses_cliff = crosses[k::TILE_CLIFF];
-    }
     f.garrisoned = u.complex_fields().mGarrisonCount as i32;
+    // BuildSiteTaken may reenter. Keep the dispatch class chosen before
+    // the callback but resolve current stats and attacker visibility after it.
+    let attacker = own_id.and_then(|_| u.last_attacker_id());
+    if moving_class.is_none() && attacker.is_none() {
+        return None;
+    }
+    state.read(|world, _| {
+        if let Some(class) = moving_class {
+            f.moves = true;
+            let crosses = crate::units::gather_spot::class_terrain_flags_in(world, class, u.handle());
+            f.crosses_forest = crosses[k::TILE_FOREST];
+            f.crosses_cliff = crosses[k::TILE_CLIFF];
+        }
+        seat.visible_attacker_in(world, attacker?, gaia)
+    })
 }
 
 /// ai.tuning's values beyond the computer player's record.
