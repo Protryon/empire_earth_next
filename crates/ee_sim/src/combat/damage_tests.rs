@@ -619,3 +619,40 @@ fn splash_reads_a_parts_current_parent_and_ground_distance() {
     world.units_mut().remove(key);
     assert_eq!(AreaMap { world: &world, unit }.parent(handle), 0);
 }
+
+#[test]
+fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(2);
+    let mut ship = UnitClass::new();
+    ship.fields.mDomains = 8;
+    world.unit_classes_mut().insert(class, ship);
+    let (attacker, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mMaxVelocity = 1.;
+    let mut victim = Box::new(Unit::new(true));
+    victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    victim.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    victim.unit.mHitPoints = 5;
+    victim.unit.mUnitClass = Some(class);
+    let (key, target) = world.units_mut().insert(victim, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let hit = Hit { source, target, player: 1, before: 6, amount: 1 };
+    let strike = Strike { hit, react: true, hunt: None };
+    world.shared.random.set_seed(1);
+    let draw = strike.settle(&mut world, Some(attacker), None).expect_err("live target needs recoil");
+    assert_eq!(world.shared.random.seed(), 1);
+    let roll = draw.draw();
+    // Reuse the same address during the draw. Settlement still sees the
+    // kill, but the replacement must not inherit the old target's roll.
+    let mut victim = world.units_mut().remove(key).unwrap().unit;
+    victim.unit.mHitPoints = 0;
+    let (next, handle) = world.units_mut().insert(victim, false);
+    assert_eq!(handle, target);
+    assert_ne!(next, key);
+    assert!(strike.settle(&mut world, Some(attacker), Some(roll)).is_ok());
+    assert_eq!(world.units().get(next).unwrap().complex.mRoll, 0.);
+    assert_eq!(world.units().get(attacker).unwrap().complex.mExperience, 1);
+    assert_eq!(world.shared.random.seed(), 1_210_316_419);
+}
