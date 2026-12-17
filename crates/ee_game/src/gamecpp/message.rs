@@ -650,9 +650,6 @@ pub fn msg_world_act(
         WorldCommand::LoadPercent { player, percent } => {
             md::ui_set_load_percent(player as i32, percent as u32);
         }
-        WorldCommand::PostPhysics { event } => {
-            md::physics_post(event as u32);
-        }
         WorldCommand::Zoom { zoom } => {
             super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
         }

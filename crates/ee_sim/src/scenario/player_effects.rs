@@ -79,7 +79,7 @@ fn is_current(view: WorldView<'_>, player: i32) -> bool {
 
 /// Rotate the original light vectors in order, retaining the game's
 /// single-precision constants at each step.
-fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
+pub fn daylight(hour: f32) -> (ee_base::math::types::GeVector, ee_base::math::types::GeVector) {
     use ee_base::math::{
         transform::RotationOrder,
         types::{GeTransformation, GeVector},
