@@ -3,9 +3,9 @@
 //! Only borrow the store for one operation at a time. A release or step
 //! can enqueue work and create more effects in this same manager.
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::EffectFile;
+use crate::gfx::effect_state::SaveVersion;
 use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
@@ -758,7 +758,12 @@ mod tests {
         // a negative count loads nothing and goes on to the goals
         let mut s = Plain(EffectStore::new());
         assert_eq!(
-            load(&mut s, &mut h, &mut file(vec![('u', 1), ('i', (-2i32) as u32), ('i', 0), ('u', 0)]), SaveVersion::minor(0x10c)),
+            load(
+                &mut s,
+                &mut h,
+                &mut file(vec![('u', 1), ('i', (-2i32) as u32), ('i', 0), ('u', 0)]),
+                SaveVersion::minor(0x10c)
+            ),
             0
         );
     }

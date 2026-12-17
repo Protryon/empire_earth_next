@@ -11,9 +11,9 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_state::SaveVersion;
 use ee_sim::ids::UnitId;
 use ee_sim::world::{game_hooks::SharedWorld, WorldRead};
 use std::cell::RefCell;

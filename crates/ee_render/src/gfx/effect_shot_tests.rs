@@ -1,9 +1,9 @@
 //! `effect_shot.rs`'s tests: the pulse cannon ball's, tracers' and shells' virtuals over a mock host and the logging
 //! rasterizer, and their Load and Save.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_rising::effect3d;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
@@ -385,6 +385,13 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     // the media is loaded first through the host, and its result ignored
     let mut f = Mem(m.0.clone(), 0);
     let mut h = Host::default();
-    let res = crate::gfx::effect_rising::effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut f, SaveVersion::default(), &mut h);
+    let res = crate::gfx::effect_rising::effect3d_file(
+        EeGfxEffect3DOp::Load,
+        4,
+        &mut back,
+        &mut f,
+        SaveVersion::default(),
+        &mut h,
+    );
     assert_eq!((res, h.calls.as_slice()), (0, &["media".to_string()][..]));
 }

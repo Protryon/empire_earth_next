@@ -15,8 +15,8 @@
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;

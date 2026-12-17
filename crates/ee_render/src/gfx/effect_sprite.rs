@@ -5,8 +5,8 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;

@@ -16,9 +16,9 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_arena as arena;
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_state::SaveVersion;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;

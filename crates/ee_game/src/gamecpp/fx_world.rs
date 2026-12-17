@@ -10,7 +10,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_render::gfx::effect_state::SaveVersion;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_common::{EeGfxEffectFile, EeGfxStormHost};
@@ -19,6 +18,7 @@ use ee_render::gfx::effect_obj::{
     EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::EeGfxObjectLayout;
+use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_sim::world::effect_store::EffectEntry;

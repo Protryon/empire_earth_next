@@ -1,11 +1,11 @@
 //! `effect_weather.rs`'s virtuals: a rain and a snow over a mock map and the logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_storm::EeGfxStormDrop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;

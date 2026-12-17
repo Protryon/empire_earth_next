@@ -1,10 +1,10 @@
 //! `effect_additive.rs`'s tests: the additive pass's virtuals over a mock host and the logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectFile;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 

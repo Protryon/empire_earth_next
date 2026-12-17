@@ -1,10 +1,10 @@
 //! `effect_vortex.rs`'s virtuals over a mock host and the logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_orbit::EeGfxOrbital;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 

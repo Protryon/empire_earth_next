@@ -1,9 +1,9 @@
 //! `effect_glow.rs`'s name scan and virtuals over the scripted host and the logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::LogRaster;
 
 #[test]

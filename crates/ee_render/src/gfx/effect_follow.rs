@@ -6,8 +6,8 @@
 //!
 //! The record is reached through its raw pointer field by field, as there: the C++ reads it in the host calls.
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;

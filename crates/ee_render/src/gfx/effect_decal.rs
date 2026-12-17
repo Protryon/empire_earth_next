@@ -6,8 +6,8 @@
 //! The C++ keeps the decal's placement helpers (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's
 //! terrain walk, and the particle's pool.
 
-use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};

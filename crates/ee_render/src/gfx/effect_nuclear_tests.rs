@@ -1,10 +1,10 @@
 //! `effect_nuclear.rs`'s tests: the nuclear explosion's and the energy wave's virtuals over a mock host and the
 //! logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
@@ -317,7 +317,17 @@ fn both_save_and_load_their_two_values() {
         assert_eq!(m.0.len(), 2);
         let mut back = EeGfxEffectRecord::new(r.kind);
         h.calls.clear();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h), 0);
+        assert_eq!(
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                5,
+                &mut back,
+                &mut Mem(m.0.clone(), 0),
+                SaveVersion::default(),
+                &mut h
+            ),
+            0
+        );
         assert_eq!(h.calls, ["media"]);
         assert_eq!(
             (back.blast.flash, back.blast.rise, back.blast.phase, back.aged.age),
@@ -326,7 +336,14 @@ fn both_save_and_load_their_two_values() {
         // one word short: the explosion's first error, the wave's phase read's
         let mut short = EeGfxEffectRecord::new(r.kind);
         assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..1].to_vec(), 0), SaveVersion::default(), &mut h),
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                0,
+                &mut short,
+                &mut Mem(m.0[..1].to_vec(), 0),
+                SaveVersion::default(),
+                &mut h
+            ),
             9
         );
     }

@@ -1,9 +1,9 @@
 //! `effect_icons.rs`'s virtuals over the scripted host and the logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_2d_mock::{Host, Mem};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_CIRCULAR_ICONS;
 use crate::gfx::raster::LogRaster;
 

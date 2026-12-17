@@ -1,10 +1,10 @@
 //! `effect_hurricane.rs`'s tests: the hurricane's virtuals over a mock host and the logging rasterizer.
 
-use crate::gfx::effect_state::SaveVersion;
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
@@ -312,12 +312,25 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(m.0.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h),
+        0
+    );
     assert_eq!(h.calls, ["media"]);
     let o = &back.orbit;
     assert_eq!((o.time, o.frame, o.spawn_time, back.aged.age, o.scale), (12.5, 3, 40.0, 0.5, 0.75));
     assert_eq!((o.count, list(&back).list[0].angle), (2, 0.5));
     let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..4].to_vec(), 0), SaveVersion::default(), &mut h), 9);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            0,
+            &mut short,
+            &mut Mem(m.0[..4].to_vec(), 0),
+            SaveVersion::default(),
+            &mut h
+        ),
+        9
+    );
     assert_eq!(short.orbit.time, 12.5);
 }

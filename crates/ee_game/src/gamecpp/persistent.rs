@@ -427,10 +427,10 @@ fn persistent_io(
 ) -> i32 {
     let save = destination.is_none();
     use super::fx_world::{ee_gamecpp_fw_load, ee_gamecpp_fw_save};
-    use ee_render::gfx::effect_state::SaveVersion;
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
+    use ee_render::gfx::effect_state::SaveVersion;
     use ee_sim::scenario::entry::manager_save_for;
     if p.is_null() {
         return 0;
