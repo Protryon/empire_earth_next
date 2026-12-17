@@ -2486,10 +2486,10 @@ fn lua_delete(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// A target argument at `i`: (x, y) at i, i + 1, or a unit the player may know of -> (target, x, y); Err: the
 /// refusal (bad_argument, not_seen)
-fn place_or_unit(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, i: i32, check_tile: bool) -> Result<(i32, i32, i32), i32> {
+fn place_or_unit(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, i: i32, check_tile: bool) -> Result<(i32, i32, i32), i32> {
     if is_int(l, i) && is_int(l, i + 1) {
         let (x, y) = (int_at(l, i), int_at(l, i + 1));
-        if check_tile && !tile_ok(g, x, y) {
+        if check_tile && (x < 0 || y < 0 || s.read(|world, _| order_tiles(world, g, &[(x, y)])).is_none()) {
             return Err(BAD_ARGUMENT);
         }
         return Ok((-1, x, y));
@@ -2505,7 +2505,10 @@ fn place_or_unit(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, i: i32, check_tile: b
 
 /// `ai.rally(buildings, x, y)` or `ai.rally(buildings, target)`
 fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Building, "rally");
+    let (g, s) = match begin_selection(l, input, Test::Building, "rally") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let (target, x, y) = match place_or_unit(l, &g, s, 2, true) {
         Ok(v) => v,
         Err(r) => return result(l, r, 0, 0),
