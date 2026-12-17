@@ -1562,12 +1562,31 @@ fn nested_transport_rejects_cycles_and_broken_links_before_any_restore() {
 #[test]
 fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
-        ids::ActionHandle,
+        ids::{ActionHandle, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_SEA, pm, script},
+        units::{
+            group::EE_MOVEMENT_SEA,
+            placement::{link_in, HEAD},
+            pm, script,
+            uu_ffi::can_stand_on_in,
+        },
         world::unit_class_fields::PhysicsModelHandle,
     };
     let configure = |world: &mut World| {
+        world.shared.clock.set_standalone_rate(2, 1.);
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(3);
+        map.reset_grid(64);
+        map.init_unit_regions(2, 4);
+        for x in 2..=4 {
+            let (slot, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, 3, Some(slot));
+            let tile = map.tile_mut(x as i64, 3).unwrap();
+            tile.set_terrain_type(1);
+            tile.set_ai_value(x as i8 - 3);
+        }
+        world.install_map(map);
         worker_content(world, true);
         let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
@@ -1580,6 +1599,18 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         configure(&mut source);
         let action = script::action_id(b"Advance");
         let command = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        let original = unit.as_handle();
+        unit.rts.mTile = Some(TilePos::new(3, 3));
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 3;
+        unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        unit.tile_node = Some(Default::default());
+        link_in(&mut source, original, HEAD);
+        source.units_mut().add_holder(key);
+        let map = source.map_mut().unwrap();
+        map.tile_mut(3, 3).unwrap().add_unit_raw(original);
+        map.unit_regions_mut().unwrap().add(0, 0, original);
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.mCommand = ActionHandle::from_u64(command);
         cx.mCurrentPhysicsAction = 3;
@@ -1606,6 +1637,15 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         assert_eq!(script::registered_command(&target, ship.complex.mCommand), Some(action as u32));
         assert_ne!(ship.complex.mCommand, ActionHandle::from_u64(command));
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let rebound = ship.as_handle();
+        assert_ne!(original, rebound);
+        let map = target.map().unwrap();
+        assert_eq!(map.tile(3, 3).unwrap().units(), &[rebound]);
+        assert_eq!(map.unit_regions_ref().unwrap().region(0, 0).unwrap(), &[rebound]);
+        // Water state 2 admits the positive flag and forbids the negative one.
+        let store = ee_sim::world::game_hooks::WorldStore::new(target);
+        assert!(!can_stand_on_in(&store, [2, 3], rebound));
+        assert!(can_stand_on_in(&store, [4, 3], rebound));
         source.units_mut().get_mut(key).unwrap().complex.mWaterState = 7;
         assert!(UnitArchive::capture(&source).is_err());
         let mut wrong = prepared();
