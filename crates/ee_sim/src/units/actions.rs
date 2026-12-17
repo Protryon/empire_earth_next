@@ -782,11 +782,6 @@ fn basic_priest(u: &mut ActionReads<'_>) {
 
 /// the helpers of the fourteenth round's overrides
 impl ActionReads<'_> {
-    /// `SetCurrentPhysicsOrder(5)`, `inUnit->NextWaypoint()`
-    fn continue_flying(&mut self) {
-        self.set_physics_order(5);
-        self.unit_next_waypoint();
-    }
     /// a random side to circle (`gPhysics->GetRandom() < 0.5f`: order 0, else 1)
     fn random_side(&mut self) {
         let draw = self.random();
@@ -1065,14 +1060,8 @@ fn landable(u: &mut ActionReads<'_>) {
         | ACTION_CONTINUE_TO_BRAKE
         | ACTION_CONTINUE_TO_WAIT_FOR_LANDING_CLEARANCE => u.continue_flying(),
         ACTION_TAXI | ACTION_CLIMB | ACTION_DESCEND => u.moving(0),
-        ACTION_FLY | ACTION_CONTINUE_TO_FLY => {
-            if command == ACTION_FLY {
-                u.moving(0);
-            } else {
-                u.continue_flying();
-            }
-            u.fly_check_path();
-        }
+        ACTION_FLY => u.begin_flight_path(),
+        ACTION_CONTINUE_TO_FLY => u.continue_flight_path(),
         ACTION_EMERGENCY_TAKEOFF => {
             u.set_physics_action(0);
             let airport = u.find_nearest_airport();
@@ -2023,6 +2012,24 @@ mod tests {
             vec![ActionNote::SetPhysicsOrder, ActionNote::UnitNextWaypoint]
         );
         assert_eq!(ops(&run(ActionSequence::AirAnimal, &mut unit(ACTION_KILL)))[0], ActionNote::ReleaseHealEffect);
+    }
+
+    #[test]
+    fn landing_probes_follow_the_flight_order_and_only_advance_on_continuation() {
+        assert_eq!(
+            ops(&run(ActionSequence::Landable, &mut unit(ACTION_FLY))),
+            [
+                ActionNote::SetPhysicsAction,
+                ActionNote::SetPhysicsOrder,
+                ActionNote::ClearArrived,
+                ActionNote::ClearF220,
+                ActionNote::FlyCheckPath
+            ]
+        );
+        assert_eq!(
+            ops(&run(ActionSequence::Landable, &mut unit(ACTION_CONTINUE_TO_FLY))),
+            [ActionNote::SetPhysicsOrder, ActionNote::UnitNextWaypoint, ActionNote::FlyCheckPath]
+        );
     }
 
     #[test]
