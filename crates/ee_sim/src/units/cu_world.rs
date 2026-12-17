@@ -307,7 +307,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
 /// Classify the reach test before any continent, attachment or ray query.
 #[derive(Debug, PartialEq)]
 enum TileReach {
-    Melee,
+    Melee(bool),
     Ballistic([f32; 3]),
     Ranged { range: f32, distance_squared: f32 },
 }
@@ -322,19 +322,26 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
 impl TileReach {
     fn plan(self, continent: impl FnOnce() -> Continent) -> (Self, Continent) {
         let check = match self {
-            Self::Melee => Continent::Different(false),
+            Self::Melee(_) => Continent::Different(false),
             Self::Ranged { range, distance_squared } if distance_squared > range * range => Continent::Different(true),
             _ => continent(),
         };
         (self, check)
     }
 
-    fn read(source: &super::unit_queries::Target<'_>, [x, y]: super::uu_tiles::Tile) -> Self {
+    fn read(source: &super::unit_queries::Target<'_>, [x, y]: [i64; 2]) -> Self {
         let world = source.world;
-        let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
-        if class.is_some_and(|c| c.fields.mIsMelee) {
-            return Self::Melee;
+        let unit = source.unit();
+        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
+        if let (Some(actor), Some(melee)) = (unit, class.filter(|c| c.fields.mIsMelee)) {
+            return Self::Melee(next_to_tile(
+                world,
+                [actor.rts.mTileX, actor.rts.mTileY],
+                melee.fields.mTileSize,
+                [x, y],
+            ));
         }
+        let (x, y) = (x as i32, y as i32);
         let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
         if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
             let point = world
@@ -344,14 +351,14 @@ impl TileReach {
             return Self::Ballistic(point);
         }
         let range = source.stats().map_or(0., |stats| stats.mRange);
-        let from = super::unit_geom::physical_xy(source.unit());
+        let from = super::unit_geom::physical_xy(unit);
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
     fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2]) -> Self {
         use super::cu_records::Trace;
         if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
-            return Self::Melee;
+            return Self::Melee(is_next_to_tile(h, unit, x, y));
         }
         if ballistic(|q| h.read_record(unit, q)) {
             let mut to = [0.; 4];
@@ -370,7 +377,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
     #[cfg(not(test))]
     let (reach, continent) =
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
-            let reach = TileReach::read(&source, [x as i32, y as i32]);
+            let reach = TileReach::read(&source, [x, y]);
             reach.plan(|| Continent::read(source.world, unit, (x, y)))
         });
     #[cfg(test)]
@@ -384,7 +391,7 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
         return false;
     }
     match reach {
-        TileReach::Melee => is_next_to_tile(h, unit, x, y),
+        TileReach::Melee(adjacent) => adjacent,
         TileReach::Ranged { .. } => true,
         TileReach::Ballistic(to) => {
             h.approach_attach(unit);

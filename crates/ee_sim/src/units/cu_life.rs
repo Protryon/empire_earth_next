@@ -208,6 +208,7 @@ const ACTION_IDLE: i64 = 5000;
 const ACTION_WAIT_FOR_OPEN_POSITION: i64 = 4026;
 const ACTION_GATHER_RESOURCE: i64 = 4004;
 const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
+#[cfg(test)]
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kUnitFamilyAnimal`
 const FAMILY_ANIMAL: i64 = 0x11;
@@ -1153,17 +1154,93 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     s.h.refresh_goals(s.unit);
 }
 
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-struct StepAsideFootprint(u64);
+enum Aside<G> {
+    Gather(G),
+    Move { size: i64, gathering: bool },
+}
+
+/// Resolve the worker's eligibility and the current goal in the same generation.
+/// The gather callback and the shuffle both run after this read ends.
+trait AsideRecords {
+    type Gather;
+    fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value;
+    fn gather(&mut self) -> Option<Self::Gather>;
+
+    fn plan(&mut self, player: u64, class: u64, force: bool) -> Option<Aside<Self::Gather>> {
+        let command = i64::from(self.query(CurrentCommand::ForMovement));
+        let unarmed =
+            self.query(Query::Class(ClassField::Family)) == FAMILY_ANIMAL && self.query(FloatField::Attack) == 0.0;
+        if !(matches!(command, ACTION_IDLE | ACTION_WAIT_FOR_OPEN_POSITION | ACTION_GATHER_RESOURCE)
+            && self.query(FloatField::MaxVelocity) > 0.0
+            && player != 0
+            && (self.query(Query::Friend(player)) != 0 || unarmed || force))
+        {
+            return None;
+        }
+        if command == ACTION_WAIT_FOR_OPEN_POSITION {
+            return self.gather().map(Aside::Gather);
+        }
+        Some(Aside::Move {
+            size: self.query(Query::SelectedClass(class, ClassField::TileSize)),
+            gathering: command == ACTION_GATHER_RESOURCE,
+        })
+    }
+}
+
+impl AsideRecords for super::unit_queries::Target<'_> {
+    type Gather = super::goal_obj::GoalCall;
+    fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
+        query.resolve(self.world, self.handle)
+    }
+    fn gather(&mut self) -> Option<Self::Gather> {
+        let goal = self.current_goal();
+        goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather).then(|| {
+            super::goal_obj::GoalCall::from_record(
+                goal.handle,
+                super::rust_goal::GoalAction::GatherFindSpot,
+                goal.record,
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+impl<H: CuHost + ?Sized> AsideRecords for S<'_, H> {
+    type Gather = u64;
+    fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
+        self.h.read_record(self.unit, query)
+    }
+    fn gather(&mut self) -> Option<Self::Gather> {
+        let goal = self.h.gather_goal(self.unit);
+        (goal != 0).then_some(goal)
+    }
+}
 
 #[cfg(not(test))]
-impl super::cu_records::RecordQuery for StepAsideFootprint {
-    type Value = (i64, std::sync::Arc<ee_base::random::RandomStream>);
+struct AsideTiles<'a> {
+    unit: u64,
+    tiles: &'a [[i32; 2]],
+}
 
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let size = Query::SelectedClass(self.0, ClassField::TileSize).get(world, unit);
-        (size, world.shared.random.clone())
+#[cfg(not(test))]
+impl super::goal_obj::GoalMutation for AsideTiles<'_> {
+    type Pending = Option<u64>;
+
+    fn prepare_in(self, world: &mut crate::World) -> Option<u64> {
+        use super::uu::PlacementReader;
+        let mut reader = super::uu_cases::View(world);
+        let map = reader.map_handle();
+        let &[x, y] = self.tiles.iter().rev().find(|&&at| {
+            let tile = reader.tile_handle(map, at);
+            super::uu_ffi::stand_check(&mut reader, at, self.unit, tile)
+        })?;
+        super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
+            location: [x as f32 + 0.5, y as f32 + 0.5, 0.],
+            forced_move: true,
+            group_movement: false,
+            ..Default::default()
+        })
+        .insert_in(world, false)
     }
 }
 
@@ -1178,30 +1255,28 @@ pub fn step_aside<H: CuHost + ?Sized>(
     y: i64,
     force: bool,
 ) -> bool {
-    let s = &mut S { h, unit };
-    let command = i64::from(s.h.read_record(s.unit, super::cu_body::CurrentCommand::ForMovement));
-    let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
-        && s.h.read_record(s.unit, FloatField::Attack) == 0.0;
-    if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
-        && s.h.read_record(s.unit, FloatField::MaxVelocity) > 0.0
-        && player != 0
-        && (s.h.read_record(s.unit, Query::Friend(player)) != 0 || unarmed || force))
-    {
-        return false;
-    }
-    if command == ACTION_WAIT_FOR_OPEN_POSITION {
-        // (the port: a waiting unit whose goal is no longer a gather - the original dereferenced the null cast)
-        let gather = s.h.gather_goal(s.unit);
-        if gather != 0 && s.h.find_gather_spot(s.unit, gather) {
-            s.h.start_action(s.unit, ACTION_MOVE_TO_WAITING_AREA);
-            s.h.action_changed(s.unit);
-        }
-        return false;
-    }
     #[cfg(not(test))]
-    let (size, random) = s.h.read_record(s.unit, StepAsideFootprint(class));
+    let (plan, random) = super::unit_queries::UnitQueries { unit, class: 0 }
+        .inspect_target_for(h.world_owner(), |mut target| {
+            (target.plan(player, class, force), target.world.shared.random.clone())
+        });
     #[cfg(test)]
-    let size = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize));
+    let plan = S { h, unit }.plan(player, class, force);
+    let (size, gathering) = match plan {
+        None => return false,
+        Some(Aside::Gather(goal)) => {
+            #[cfg(not(test))]
+            let found = goal.invoke_in(h.world_owner(), (unit, 0)) != 0;
+            #[cfg(test)]
+            let found = h.find_gather_spot(unit, goal);
+            if found {
+                h.start_action(unit, ACTION_MOVE_TO_WAITING_AREA);
+                h.action_changed(unit);
+            }
+            return false;
+        }
+        Some(Aside::Move { size, gathering }) => (size, gathering),
+    };
     let (min_x, max_x) = (x - size - 1, x + size + 1);
     let (min_y, max_y) = (y - size - 1, y + size + 1);
     // the original's local tile vector (units round 14: the body's, was a C++ scratch static)
@@ -1217,29 +1292,43 @@ pub fn step_aside<H: CuHost + ?Sized>(
         }
     }
     #[cfg(not(test))]
-    crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
+    let goal = {
+        use super::goal_obj::GoalMutation;
+        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
+        let Some(goal) = (AsideTiles { unit, tiles: &tiles }).commit_for(h.world_owner()) else { return false };
+        goal
+    };
     #[cfg(test)]
-    s.h.shuffle_tiles(s.unit, &mut tiles);
-    let mut found = false;
-    let (mut fx, mut fy) = (0i64, 0i64);
-    while let Some(tile) = tiles.pop() {
-        (fx, fy) = (tile[0] as i64, tile[1] as i64);
-        found = s.h.can_stand_on(s.unit, (fx, fy));
-        if found {
-            break;
-        }
+    let goal = {
+        h.shuffle_tiles(unit, &mut tiles);
+        let Some([fx, fy]) = tiles.into_iter().rev().find(|&[x, y]| h.can_stand_on(unit, (x.into(), y.into()))) else {
+            return false;
+        };
+        h.new_location_goal([fx as f32 + 0.5, fy as f32 + 0.5])
+    };
+    h.set_goal(unit, goal, (gathering, 0));
+    #[cfg(not(test))]
+    super::cu_body::prepare_to_move_in(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        h.start_action(unit, ACTION_PREPARE_TO_MOVE);
+        h.action_changed(unit);
     }
-    if !found {
-        return false;
-    }
-    let goal = s.h.new_location_goal([fx as i32 as f32 + 0.5, fy as i32 as f32 + 0.5]);
-    s.h.set_goal(s.unit, goal, (command == ACTION_GATHER_RESOURCE, 0));
-    s.h.start_action(s.unit, ACTION_PREPARE_TO_MOVE);
-    s.h.action_changed(s.unit);
     true
 }
 
+/// Keep the original side-before-corner capture order.
+pub(super) fn next_to_tile(world: &crate::World, [x, y]: [i32; 2], size: i32, tile: [i64; 2]) -> bool {
+    if [x, y].map(i64::from) == tile {
+        return true;
+    }
+    let matches = |p: &[i32; 2]| p.map(i64::from) == tile;
+    super::uu_direct::square_ring(&world.shared.recording, x, y, size, size, true).iter().any(matches)
+        || super::uu_direct::corners_in(world, 0, [x, y], [size, size], true).iter().any(matches)
+}
+
 /// `IsNextToTile(x, y)`: the unit's tile, or one of the side or corner tiles around its footprint.
+#[cfg(test)]
 pub fn is_next_to_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
     let tx = s.h.read_record(s.unit, Query::TileX);
