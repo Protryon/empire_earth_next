@@ -69,9 +69,25 @@ The standalone driver emits ordered camera commands only for the local
 recipient. A move supplies saved unit IDs for tracked targets and points
 at the center of area tiles with the installed terrain height. A path
 supplies saved IDs and durations in selection order. The game reads the
-camera offset and unit transforms when presenting each key. Camera path
-progress for capture and the cinematic save and restore still use game
-services.
+camera offset and unit transforms when presenting each key. The game consumes synchronous camera save and restore requests
+and supplies path progress when recording a capture.
+
+## Scripted graphics
+
+The 80 linked graphics actions in 13 scenarios use 25 rows of
+`data/db/dbgfxeffects.csv`. Of the 31 rectangle placements, 17 request
+rain or snow and consume the original tile order. The other 14 shuffle
+the tiles before picking a placement. The 49 object placements evaluate
+a scenario selection before projecting effects on individual units.
+
+Standalone runs need the graphic effect catalog to choose the correct
+path, even when no presentation sink is connected. An absent row in an
+installed catalog skips the action. A missing catalog, unavailable map
+for an active area, missing continent manager for a continent area, or
+unsupported selection rejects the action before loading media or drawing.
+The standalone store keeps the same tile cache and random stream as a
+connected run. Session-local graphic and unit handles are delivered only
+to a synchronous sink.
 
 ## Dispatch snapshot at `21fd7d6a66`
 
@@ -201,8 +217,21 @@ def gap(e):
 with open("data/db/dbobjects.csv") as table:
     classes = {int(row["row"]): row for row in csv.DictReader(line for line in table if not line.startswith("#"))}
 
+with open("data/db/dbgfxeffects.csv") as table:
+    graphic_kinds = {int(r["row"]): int(r["mKind"]) for r in csv.DictReader(line for line in table if not line.startswith("#"))}
+
+graphic_rows = set()
 def candidates(sm, linked):
     for e in linked:
+        if e["mType"] == 5 and e["mGameAction"] == 3:
+            graphic_rows.add(e["mPlacedEffect"])
+            kind = graphic_kinds[e["mPlacedEffect"]]
+            if e["mUsesPlaceArea"]:
+                assert 2 <= e["mPlaceArea"] < len(sm["areas"]) + 2
+                assert not sm["areas"][e["mPlaceArea"] - 2]["mSelectMode"]
+                yield "weather graphic" if kind in (42, 61) else "placed graphic"
+            else:
+                yield "pair graphic" if kind in (0x21, 0x26, 0x16, 0x14, 0x2d) else "unit graphic"
         if e["mType"] == 2 and e["mPlayerAction"] == 1:
             yield "camera"
             areas = int(e["mUsesLocationArea"]) + int(e["mUsesTargetArea"])
@@ -264,5 +293,5 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         for label, records in (("defined", definitions), ("linked", linked)):
             counts.update((label, e["mType"], gap(e)) for e in records)
 print(sorted(counts.items()), files)
-print(eligible, scenarios)
+print(eligible, scenarios, len(graphic_rows))
 ```
