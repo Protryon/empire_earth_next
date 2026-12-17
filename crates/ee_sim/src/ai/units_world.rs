@@ -139,14 +139,19 @@ pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnits
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
-pub(in crate::ai) fn enemy_near_all(
-    world: &crate::World,
-    g: &Game<'_>,
-    map: &crate::world::MapView<'_>,
-    x: i32,
-    y: i32,
-) -> i32 {
-    let Some((table, size)) = g.world.influence_table() else { return 0 };
+pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &Seat<'_>, x: i32, y: i32) -> i32 {
+    let published = g.t.view();
+    let (map, table, size) = if let Some(view) = published {
+        let Some((map, (table, size))) = view.map().zip(view.influence_table()) else { return 0 };
+        (map, table, size)
+    } else {
+        if crate::cp::influence::EeCpInfluence::ensure_installed(world).is_none() {
+            return 0;
+        }
+        let Some(map) = world.map() else { return 0 };
+        let Some(table) = map.standalone_influence.as_deref() else { return 0 };
+        (crate::world::MapView::from_map(map), table, table.region_size())
+    };
     let flags: u32 = map.as_map().fields.mMapCharacteristics;
     let height: i32 = map.as_map().rts.mL195610;
     let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
@@ -159,7 +164,10 @@ pub(in crate::ai) fn enemy_near_all(
         bottom: bottom / size,
     };
     let pid = g.me.id();
-    let count = crate::cp::ffi::influence_enemies(table, &g.world, pid, regions, true, true);
+    let count = match published {
+        Some(view) => crate::cp::ffi::influence_enemies(table, &view, pid, regions, true, true),
+        None => table.installed_enemy_sum(world, pid, regions),
+    };
     if count <= 0 {
         return count;
     }

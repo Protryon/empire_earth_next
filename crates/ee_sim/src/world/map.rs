@@ -229,6 +229,8 @@ pub struct Map {
     words_per_tile: usize,
     /// Owned unit spatial regions (`EEMap::mUnitRegions`).
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
+    /// Derived from placed units on first use after standalone setup or restore.
+    pub(crate) standalone_influence: Option<Box<crate::cp::influence::EeCpInfluence>>,
     /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
     effect_regions: usize,
     /// The terrain height field, tiles and colours used by the simulation.
@@ -264,6 +266,7 @@ impl Map {
             grid: Vec::new(),
             words_per_tile: 0,
             unit_regions: None,
+            standalone_influence: None,
             effect_regions: 0,
             terrain: crate::terrain::TerrainField::default(),
             colored_rectangles: std::sync::Mutex::default(),
@@ -373,6 +376,7 @@ impl Map {
 
     /// Clears all tile unit lists and drops the tile array and grid.
     pub fn clear_tiles(&mut self) {
+        self.standalone_influence = None;
         debug_assert!(self.tiles.iter().all(Tile::is_units_empty), "release tile holders before clearing the grid");
         self.tiles.clear();
         self.grid.clear();
@@ -392,6 +396,7 @@ impl Map {
 
     /// Allocates a cleared `size * size` tile grid (`None` everywhere).
     pub fn reset_grid(&mut self, count: usize) {
+        self.standalone_influence = None;
         self.grid = vec![None; count];
     }
 
@@ -456,12 +461,14 @@ impl Map {
     /// Allocates a fresh unit regions table of `side * side` regions of `size` tiles, dropping any previous table.
     #[inline]
     pub fn init_unit_regions(&mut self, side: u32, size: i32) {
+        self.standalone_influence = None;
         self.unit_regions = Some(Box::new(crate::combat::regions::EeCombatUnitRegions::new(side, size)));
     }
 
     /// Drops the owned unit spatial regions table, if any.
     #[inline]
     pub fn clear_unit_regions(&mut self) {
+        self.standalone_influence = None;
         self.unit_regions = None;
     }
 

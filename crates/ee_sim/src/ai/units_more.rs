@@ -1313,16 +1313,16 @@ pub(super) fn lua_can_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let state = StateRef::charged(l, me_ptr, COST_CALL + 20 * COST_SCAN);
-    let Some(g) = input.game() else {
+    let Some(g) = input.command_seat(l) else {
         l.push_boolean(false);
         return 1;
     };
-    let Some(map) = g.world.map().filter(|_| is_int(l, 1) && is_int(l, 2)) else {
+    if !is_int(l, 1) || !is_int(l, 2) {
         l.push_boolean(false);
         return 1;
-    };
+    }
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = state.notify(crate::ai::next_game::NearbyEnemy(&g, map, [x, y]));
+    let near = state.notify(crate::ai::next_game::NearbyEnemy(&g, [x, y]));
     l.push_boolean(near);
     1
 }
