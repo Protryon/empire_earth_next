@@ -111,7 +111,7 @@ impl super::world_views::ScenarioContext<'_> {
     pub(super) fn change_speed(self, speed: f32) {
         let view = self.view.expect("active scenario");
         let clock = &self.session().shared.clock;
-        let rate = base_tick_rate(self.ticks_per_second, clock, view.game_speed());
+        let rate = base_tick_rate(self.physics.map(|p| p.ticks_per_second), clock, view.game_speed());
         super::world_views::put_rec(view.rts(), |rts| rts.mGameSpeed = speed);
         if rate != 0 {
             clock.set_rate(rate, speed);

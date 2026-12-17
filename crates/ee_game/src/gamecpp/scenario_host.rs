@@ -13,7 +13,6 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{g_physics_saved, g_player, g_rts, rts};
 use crate::gamecpp::{wstr, P};
-use crate::physics::ee_physics_out_of_synch_checksum;
 
 pub(crate) fn camera_move_to(
     unit_a: usize,
@@ -122,24 +121,6 @@ fn window_size(height: bool) -> u32 {
 use ee_sim::scenario::entry::ScenarioSession;
 pub(crate) struct Game;
 impl ee_sim::scenario::entry::ScenarioGame for Game {
-    fn last_checksum() -> u32 {
-        let physics = g::get!(gPhysics);
-        if physics.is_null() {
-            return 0;
-        }
-        crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum
-    }
-    fn checksum(flags: u32) -> u32 {
-        ee_physics_out_of_synch_checksum(g::get!(gPhysics), false, flags)
-    }
-    fn restore_checksum(value: u32) -> u32 {
-        let physics = g::get!(gPhysics);
-        if physics.is_null() {
-            return 0;
-        }
-        crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum = value;
-        value
-    }
     fn save_camera(session: ScenarioSession<'_>, manager: ee_sim::ids::ScenarioManagerId) {
         if let Some(camera) = camera_io::scenario_controls(session) {
             camera.save_camera(manager);
@@ -297,7 +278,7 @@ pub(crate) fn update_manager(
         view.game_speed(),
         g_physics_saved().mTickSeconds,
     )
-    .with_tick_rate(tick_rate())
+    .with_physics(scenario_physics())
     .with_sound_prefix(&prefix);
     loop {
         match round.run() {
@@ -324,12 +305,15 @@ pub(crate) fn release_media(
     }
 }
 
-pub(crate) fn tick_rate() -> u32 {
+pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
     let physics = g::get!(gPhysics) as P;
     if physics == 0 {
-        0
-    } else {
-        super::records::physics_rts(physics).mTicksPerSecond
+        return Default::default();
+    }
+    let object = super::records::physics_obj(physics);
+    ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: object.rts.mTicksPerSecond,
+        processed: object.members.mInputMessagesProcessed as u32,
     }
 }
 
@@ -341,7 +325,7 @@ pub(crate) fn prepare_and_apply_pending(
 ) {
     let prefix = sound_prefix(view);
     let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
-        .with_tick_rate(tick_rate())
+        .with_physics(scenario_physics())
         .with_sound_prefix(&prefix);
     if prepare {
         release_media(owner, startup.prepare_media());

@@ -12,6 +12,14 @@
 
 use std::ffi::c_void;
 
+/// Frequency and input count remain fixed during a scenario round. The
+/// processed count contributes to the SMEW diagnostic checksum.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScenarioPhysics {
+    pub ticks_per_second: u32,
+    pub processed: u32,
+}
+
 /// Records and preference inputs for one scenario operation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -142,9 +150,6 @@ pub mod game {
     pub trait ScenarioGame:
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
     {
-        fn last_checksum() -> u32;
-        fn checksum(flags: u32) -> u32;
-        fn restore_checksum(value: u32) -> u32;
         fn save_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
         fn restore_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
         fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32);
@@ -171,12 +176,12 @@ pub mod game {
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
         view: crate::world::WorldView<'w>,
-        ticks_per_second: u32,
+        physics: ScenarioPhysics,
     ) -> EeScenarioRoundHost<'w, G> {
         let scene = v::ScenarioContext {
             owner: Some(owner),
             shared: Some(shared),
-            ticks_per_second: Some(ticks_per_second),
+            physics: Some(physics),
             ..v::ScenarioContext::from(view)
         };
         scene.round()
@@ -510,8 +515,8 @@ pub mod game {
         }
 
         /// Preserve the host frequency independently of scenario speed changes.
-        pub fn with_tick_rate(mut self, ticks_per_second: u32) -> Self {
-            self.host.scene.ticks_per_second = Some(ticks_per_second);
+        pub fn with_physics(mut self, physics: ScenarioPhysics) -> Self {
+            self.host.scene.physics = Some(physics);
             self
         }
 
@@ -867,8 +872,8 @@ pub mod game {
         }
 
         /// Preserve the host frequency independently of scenario speed changes.
-        pub fn with_tick_rate(mut self, ticks_per_second: u32) -> Self {
-            self.scene.ticks_per_second = Some(ticks_per_second);
+        pub fn with_physics(mut self, physics: ScenarioPhysics) -> Self {
+            self.scene.physics = Some(physics);
             self
         }
         /// Pin the original manager before releasing its previous media.

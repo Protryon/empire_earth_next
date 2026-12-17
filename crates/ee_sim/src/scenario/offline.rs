@@ -42,16 +42,6 @@ impl EffectBindings for Offline {
 }
 
 impl ScenarioGame for Offline {
-    // Only the game supplies its diagnostic checksum for scenario capture.
-    fn last_checksum() -> u32 {
-        0
-    }
-    fn checksum(_: u32) -> u32 {
-        0
-    }
-    fn restore_checksum(value: u32) -> u32 {
-        value
-    }
     fn save_camera(_: ScenarioSession<'_>, _: ScenarioManagerId) {}
     fn restore_camera(_: ScenarioSession<'_>, _: ScenarioManagerId) {}
     fn camera_path_progress(_: ScenarioSession<'_>) -> (u32, u32) {

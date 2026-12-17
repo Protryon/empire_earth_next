@@ -89,9 +89,6 @@ pub(super) trait CaptureWorld {
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
     fn player(&mut self, index: usize) -> u64;
-    fn last_checksum(&mut self) -> u32;
-    fn checksum(&mut self, flags: u32) -> u32;
-    fn restore_checksum(&mut self, sum: u32);
     fn clock(&mut self) -> CaptureClock;
 }
 
@@ -631,16 +628,11 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     let effect = ScenarioElementId::from_raw(effect).expect("live captured effect");
     let mut r = R::new(w, b"SMEW");
     let e = r.serialize(version, |archive| archive.effect(effect));
-    // the world's out-of-synch sums as EE-SIM's --checksum-trace reads them (reads only)
-    let saved = r.w.last_checksum();
-    let sum = r.w.checksum(0x1 | 0x2 | 0x10 | 0x40 | 0x100);
-    r.u32(sum as u32);
-    r.w.restore_checksum(saved);
     // Collect only the published handles before borrowing the live records.
     let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
     // the manager, the world and the camera
     let (scene, _) = r.w.source();
-    scene.records(|records| records.capture_effect(m, &mut r.r, &e, &players));
+    scene.records(|records| records.capture_effect(m, &mut r.r, &e, &players, scene.physics));
     let clock = r.w.clock();
     r.f32(clock.time);
     r.f32(clock.speed);

@@ -1495,7 +1495,7 @@ pub(crate) mod direct {
                 owner,
                 &shared,
                 view,
-                crate::gamecpp::scenario_host::tick_rate(),
+                crate::gamecpp::scenario_host::scenario_physics(),
             );
             ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });

@@ -12,8 +12,8 @@ use super::world_views::ScenarioContext;
 use crate::scenario::entry::ScenarioGame;
 use std::marker::PhantomData;
 
-/// A record may sample the live world repeatedly, including after checksum
-/// callbacks. Carry the view, never cached fields or a player reference.
+/// A record may sample the live world repeatedly, including after
+/// scenario callbacks. Carry the view, never cached fields or a player reference.
 struct Game<'w, T> {
     scene: ScenarioContext<'w>,
     source: PhantomData<T>,
@@ -75,15 +75,6 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     }
     fn player(&mut self, index: usize) -> u64 {
         self.scene.player(index).unwrap_or(0)
-    }
-    fn last_checksum(&mut self) -> u32 {
-        G::last_checksum()
-    }
-    fn checksum(&mut self, flags: u32) -> u32 {
-        G::checksum(flags)
-    }
-    fn restore_checksum(&mut self, sum: u32) {
-        G::restore_checksum(sum);
     }
     fn clock(&mut self) -> sm_capture::CaptureClock {
         let mut clock = super::world_views::capture_clock(self.scene);

@@ -858,7 +858,15 @@ impl<'a> ScenarioRecords<'a> {
         record: &mut crate::app::capture_record::Record,
         effect: &super::fields::EeScenarioEffectFields,
         players: &[u64],
+        physics: Option<super::entry::ScenarioPhysics>,
     ) {
+        // SMEW excludes the rolling map window. Read the lockstep inputs
+        // directly without publishing a temporary network checksum.
+        let sum = physics.map_or(0, |input| {
+            crate::units::sync_checksum::ChecksumParts::read(self.world, 0x153, input.processed)
+                .finish_in(self.world, 0)
+        });
+        record.u32(sum);
         super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
     }
 
@@ -1564,8 +1572,7 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) offline_speed: Option<f32>,
     /// The live physics driver supplies this at scenario admission. Legacy
     /// standalone saves reconstruct it from tick duration and speed.
-    #[cfg(not(test))]
-    pub(super) ticks_per_second: Option<u32>,
+    pub(super) physics: Option<super::entry::ScenarioPhysics>,
     #[cfg(not(test))]
     pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
