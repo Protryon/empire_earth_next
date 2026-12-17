@@ -497,7 +497,17 @@ pub(in crate::scenario) struct TimedEffect {
     pub(in crate::scenario) id: ScenarioElementId,
     #[cfg(not(test))]
     cinematic: bool,
+    #[cfg(not(test))]
+    entrance: Option<Entrance>,
     players: Option<Players>,
+}
+
+#[cfg(not(test))]
+struct Entrance {
+    previous: f32,
+    speed: f32,
+    next_slot: usize,
+    copy: bool,
 }
 
 struct Players {
@@ -513,6 +523,12 @@ pub(in crate::scenario) struct EffectCall(Call);
 enum Call {
     Select(TimedEffect, PlayerChoice),
     Resource(TimedEffect, PlayerId, SetAttribute),
+    #[cfg(not(test))]
+    Selection {
+        effect: TimedEffect,
+        player: u64,
+        copy: bool,
+    },
     #[cfg(not(test))]
     Gameplay {
         effect: Box<crate::scenario::manager_compose::ScheduledEffect>,
@@ -532,8 +548,39 @@ impl TimedEffect {
             id,
             #[cfg(not(test))]
             cinematic: _cinematic,
+            #[cfg(not(test))]
+            entrance: None,
             players: None,
         }
+    }
+
+    /// Selection callbacks can release units or replace a seat. Resolve
+    /// each selection against the installed roster after the previous call.
+    #[cfg(not(test))]
+    fn enter(
+        mut self,
+        world: &mut crate::World,
+        manager: crate::ids::ScenarioManagerId,
+        speed: Option<&mut f32>,
+    ) -> Result<Option<EffectCall>, EffectError> {
+        use crate::scenario::cinematic;
+        let pending = self.entrance.as_mut().expect("pending cinematic");
+        world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
+        for (slot, player) in world.players() {
+            if slot.index() < pending.next_slot || player.objects.mActiveGroup.raw() == 0 {
+                continue;
+            }
+            let copy = pending.copy && slot.index() == pending.next_slot;
+            pending.next_slot = slot.index() + usize::from(copy);
+            pending.copy = !copy;
+            return Ok(Some(EffectCall(Call::Selection { effect: self, player: player.as_handle(), copy })));
+        }
+        cinematic::finish_entry(world, manager);
+        cinematic::change_speed(world, pending.previous, pending.speed);
+        if let Some(speed) = speed {
+            *speed = pending.speed;
+        }
+        Ok(None)
     }
 
     pub(in crate::scenario) fn advance(
@@ -542,8 +589,12 @@ impl TimedEffect {
         victory: &mut OfflineVictory,
         time_of_day: &mut f32,
         inputs: crate::scenario::round::OfflineInputs<'_>,
-        round: Option<(i32, f32)>,
+        round: Option<(i32, &mut f32)>,
     ) -> Result<Option<EffectCall>, EffectError> {
+        #[cfg(not(test))]
+        if self.entrance.is_some() {
+            return self.enter(world, victory.manager, round.map(|(_, speed)| speed));
+        }
         if self.players.is_some() {
             return self.apply_players(world, victory);
         }
@@ -552,8 +603,9 @@ impl TimedEffect {
         // Snapshot the match options alongside the effect. Its RNG draws can
         // reenter the session and install different options for a later action.
         let options = inputs.game_options.copied().or(world.standalone_options);
-        let difficulty =
-            round.map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| difficulty);
+        let difficulty = round
+            .as_ref()
+            .map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| *difficulty);
         let trigger = OfflineTrigger { manager, difficulty, time_of_day: *time_of_day, cinematic: victory.cinematic };
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
@@ -675,7 +727,7 @@ impl TimedEffect {
                     shared: world.shared.clone(),
                     trigger,
                     options: options.map(Box::new),
-                    speed: round.map(|(_, speed)| speed),
+                    speed: round.map(|(_, speed)| *speed),
                     local: victory.local,
                     population: inputs.population.or(world.population_rules),
                     cinematic: self.cinematic,
@@ -721,6 +773,42 @@ impl TimedEffect {
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
             5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
+            #[cfg(not(test))]
+            5 if e.mGameAction == 4 => {
+                let unsupported = EffectError::Unsupported { kind: 5, action: 4 };
+                let speed = round.map(|(_, speed)| speed);
+                let previous = speed
+                    .as_deref()
+                    .copied()
+                    .or_else(|| world.shared.clock.standalone_speed())
+                    .filter(|s| s.is_finite() && *s > 0.)
+                    .ok_or(unsupported)?;
+                let next = super::cinematic_speed(&e);
+                if !victory.cinematic {
+                    // A player with no installed selection groups and no
+                    // viewed unit is already clear. Partial pairs are invalid.
+                    for (_, p) in world.players().filter(|(slot, _)| slot.index() != 0) {
+                        let active = p.objects.mActiveGroup.raw() as u64;
+                        let selected = p.objects.mSelectedGroup.raw() as u64;
+                        if active == 0 && selected == 0 && p.objects.mViewedUnit.raw() == 0 {
+                            continue;
+                        }
+                        if world.groups().get_raw(active).is_none() || world.groups().get_raw(selected).is_none() {
+                            return Err(unsupported);
+                        }
+                    }
+                    crate::scenario::cinematic::enter_offline(world, manager, previous);
+                    victory.cinematic = true;
+                    self.entrance = Some(Entrance { previous, speed: next, next_slot: 1, copy: false });
+                    return self.enter(world, manager, speed);
+                }
+                // StartCinematic itself is idempotent. The speed instruction
+                // following it still applies on repeated requests.
+                crate::scenario::cinematic::change_speed(world, previous, next);
+                if let Some(speed) = speed {
+                    *speed = next;
+                }
+            }
             5 if e.mGameAction == 5 => {
                 crate::scenario::cinematic::end_offline_after_dialogue(world, manager, id, victory.cinematic)
             }
@@ -806,6 +894,16 @@ impl EffectCall {
                 let players = effect.players.as_mut().expect("resource draw");
                 players.drawn =
                     Some((slot, SetAttribute { attribute: players.random.generate_int(2, 6) as u32, ..request }));
+                Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::Selection { effect, player, copy } => {
+                let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
+                if copy {
+                    crate::units::group_obj::copy_player_selection(&mut groups, player);
+                } else {
+                    crate::units::player_body::unselect_all_units(&mut groups, player);
+                }
                 Some(effect)
             }
             #[cfg(not(test))]
