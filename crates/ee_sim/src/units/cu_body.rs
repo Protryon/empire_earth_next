@@ -175,6 +175,7 @@ pub trait UnitProperties {
     fn relink_inactive_part(&mut self, unit: u64, part: u64);
     fn add_build_target_unit(&mut self, unit: u64, target: u64);
     fn release_cargo(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn take_off_map(&mut self, unit: u64, other: u64);
     fn set_animation_state(&mut self, unit: u64, animation: i64);
     #[cfg(test)]
@@ -299,6 +300,7 @@ pub trait UnitServices {
     fn unit_remove(&mut self, unit: u64);
     fn remove_cloak_effect(&mut self, unit: u64);
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
+    #[cfg(test)]
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
     #[cfg(test)]
@@ -601,24 +603,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
                 Trace::DeactivateUnit
             };
             self.record(event, _unit, cargo, 0, 0, &mut [0.; 4]);
-        }
-    }
-
-    /// The move away must finish before deactivating this part and
-    /// following the next link, which can change during the move.
-    fn suspend_part(&mut self, _unit: u64, part: u64) -> u64 {
-        self.part_set_away(part);
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(self.world_owner(), part, |step| {
-                crate::app::active_ffi::queue_unit_in(step.world, part, false);
-                Query::NextPart.get(step.world, part) as u64
-            })
-        }
-        #[cfg(test)]
-        {
-            self.record(crate::units::cu_records::Trace::DeactivateUnit, _unit, part, 0, 0, &mut [0.; 4]);
-            self.read_peer(_unit, part, Query::NextPart) as u64
         }
     }
 

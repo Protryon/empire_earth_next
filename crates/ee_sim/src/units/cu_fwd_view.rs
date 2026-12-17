@@ -209,13 +209,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         point[1] = out[1];
         r
     }
-    fn part_set_away(&mut self, part: u64) {
-        let z = super::step::UnitStep::for_owner(self.world_owner(), part, |step| {
-            super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
-            step.key.and_then(|id| step.world.units().get(id)).map_or(0., |u| u.complex.mLastMapPosition.z)
-        });
-        crate::units::u12a_small::game::cu_set_location(self.world_owner(), part, -10000.0, -10000.0, z, true);
-    }
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
