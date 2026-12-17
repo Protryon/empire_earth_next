@@ -234,6 +234,7 @@ fn the_earthquake_fill() {
     let mut m = media(3, [3000, 250, 0, 0]);
     m.size[0] = 9.0;
     let mut f = EeCalamityClassFields::default();
+    initialize_base(&mut f, &d);
     fill(&mut f, &d, &m);
     assert_eq!(f.mRadius, 9.0);
     assert_eq!(f.mSourceSpeed, 250.0f32 * 0.01f32);
@@ -243,6 +244,72 @@ fn the_earthquake_fill() {
     assert_eq!(f.mSpeed, 9.0f32 / (3000.0f32 * 0.001f32));
     assert_eq!((f.mDamage, f.mShake, f.mTickTime, f.mCrackCount), (11, 12, 500, 6));
     assert_eq!((f.mMinimumFactor, f.mVolume, f.mQuakeMinimumFactor, f.mQuakeVolume), (0.25, 0.5, 0.75, 1.0));
+    let class = ClassSnapshot::read(17, &f);
+    let p = run(&f, &m, Phase::Update { elapsed: 1.0 }).params;
+    assert_eq!(class.crack_count, 6);
+    assert_eq!(class.quake_source_speed, run(&f, &m, Phase::Start).params.quake_source_speed);
+    assert_eq!(
+        (class.damage, class.quake_tick_time, class.quake_shake),
+        (p.quake_damage, p.quake_tick_time, p.quake_shake)
+    );
+    assert_eq!(
+        (class.quake_duration, class.radius, class.quake_shake_interval),
+        (p.quake_duration, p.quake_radius, p.quake_shake_interval)
+    );
+    assert_eq!((class.quake_volume, class.quake_quake_volume), (p.quake_volume, p.quake_quake_volume));
+    assert_eq!(
+        (class.quake_minimum_factor, class.quake_quake_minimum_factor),
+        (p.quake_minimum_factor, p.quake_quake_minimum_factor)
+    );
+    assert_eq!((class.quake_speed, class.quake_falloff), (p.quake_speed, p.quake_falloff));
+}
+
+#[test]
+fn disaster_snapshots_keep_the_class_media_values_used_by_start_and_update() {
+    for kind in [kind::HURRICANE, kind::METEOR_STORM, kind::VOLCANO] {
+        let data = EeCalamityData {
+            mUnitClassIndex: 71,
+            mIntParam1: 13,
+            mIntParam2: 750,
+            mIntParam3: 1300,
+            mFloatParam1: 4.25,
+            ..data(kind)
+        };
+        for present in [0, 1, 2, 3] {
+            let mut media = media(present, [2200, 300, 0, 0]);
+            media.size = [3.5, 7.25, 0., 0.];
+            media.time1 = [400, 120, 0, 0];
+            let mut fields = EeCalamityClassFields::default();
+            initialize_base(&mut fields, &data);
+            fill(&mut fields, &data, &media);
+            let class = ClassSnapshot::read(93, &fields);
+            let start = run(&fields, &media, Phase::Start).params;
+            let update = run(&fields, &media, Phase::Update { elapsed: 1.0 }).params;
+            assert_eq!(class.unit_class, 71);
+            assert_eq!(class.start_size, start.start_size);
+            match kind {
+                kind::HURRICANE => {
+                    assert_eq!(class.storm_delay, update.storm_delay);
+                    assert_eq!(
+                        (class.damage, class.storm_tick_time, class.radius),
+                        (update.storm_damage, update.storm_tick_time, update.storm_radius)
+                    );
+                }
+                kind::METEOR_STORM => {
+                    assert_eq!(class.radius, 4.25);
+                    assert_eq!(
+                        (class.meteor_minimum_interval, class.meteor_maximum_interval),
+                        (update.meteor_minimum_interval, update.meteor_maximum_interval)
+                    );
+                }
+                kind::VOLCANO => {
+                    assert_eq!(class.volcano_delay, update.volcano_delay);
+                    assert_eq!(class.lifetime, 2600.);
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
 }
 
 #[test]
