@@ -251,24 +251,6 @@ pub mod game {
     // names them, on the thread that owns the object; no Rust reference lives across a call back into the C++.
 
     // --------------------------------------------------------------------------------------- the condition
-    /// `EESMCondition::Evaluate` (with the SMCE record).
-    pub(crate) fn evaluate_condition(scene: v::ScenarioContext<'_>, index: u32, difficulty: i32) -> Option<bool> {
-        let (id, seed, evaluation) = scene.records(|records| {
-            let lists = records.current_lists();
-            let (id, test) = lists.condition_test(index as usize)?;
-            let seed = scene.capturing().then(|| scene.seed());
-            let day = if test.kind == crate::scenario::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour
-            {
-                scene.time_of_day()
-            } else {
-                0.
-            };
-            let evaluation = crate::scenario::condition::Evaluation::prepare(&lists, id, test, day, difficulty);
-            Some((id, seed, evaluation))
-        })?;
-        Some(resolve_condition(scene, difficulty, id, seed, evaluation))
-    }
-
     pub(in crate::scenario) fn resolve_condition(
         scene: v::ScenarioContext<'_>,
         difficulty: i32,
@@ -515,11 +497,8 @@ pub mod game {
                     Work::Dialog => return Boundary::Present(RoundAction::Dialog),
                     Work::Camera if offline => {}
                     Work::Camera => return Boundary::Present(RoundAction::Camera),
-                    Work::Trigger(trigger) => {
-                        let mut ctx =
-                            EeScenarioHostContext { difficulty: self.host.difficulty(), ..Default::default() };
-                        self.schedule.evaluate(trigger, &mut host(&mut ctx, scene), scene);
-                    }
+                    Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
+                    Work::TriggerCall(call) => self.schedule.resume_trigger(scene, self.host.difficulty(), call),
                     Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
                     Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
