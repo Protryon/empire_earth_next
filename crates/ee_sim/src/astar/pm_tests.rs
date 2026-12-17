@@ -643,22 +643,29 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
             }),
         );
     }
+    let mut file = vec![Item::U32(2)];
     for (id, count) in [(3, 9), (7, 10)] {
-        let request = request::new(owner.as_ref(), id, 0, [1, 2], [3, 4], &[false; 17]);
         let mut search = SavedGraph {
             unit: -1,
-            request_object: request,
-            request: Some(request::record(owner.as_ref(), request)),
+            request: Some(RequestRecord { r: EePathRequestRecord { id, ..Default::default() }, ..Default::default() }),
             ..Default::default()
         };
         search.g.goal[14..].fill(-1);
         search.g.machine[7] = count;
-        manager.loaded_graphs.push(search);
+        search.write(&mut file);
     }
-    let stale = manager.loaded_graphs[0].request_object;
-    let live = manager.loaded_graphs[1].request_object;
-    let waiting = host.session().update(request::begin_resolve);
-    manager.resolve_graphs(&mut host, waiting);
+    assert_eq!(manager.load_graph_searches(&mut VecDeque::from(file.clone())), 0);
+    let staged = manager.loaded_graphs.clone();
+    file.pop();
+    assert_ne!(manager.load_graph_searches(&mut VecDeque::from(file)), 0);
+    assert_eq!(manager.loaded_graphs, staged);
+    let batch = host.session().update(|world| GraphRestore::take(world, &mut manager));
+    assert!(manager.loaded_graphs.is_empty());
+    let stale = batch.searches[0].1;
+    let live = batch.searches[1].1;
+    assert_eq!(request::references(owner.as_ref(), stale), Some(1));
+    assert_eq!(request::references(owner.as_ref(), live), Some(1));
+    manager.resolve_graphs(&mut host, batch);
     assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
     assert_eq!(request::references(owner.as_ref(), stale), None);
     assert_eq!(manager.auto_paths.len(), 1);
@@ -714,7 +721,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
             call(owner, PathCall::AddPending { unit: 3, tile: (1, 2) });
         }
     };
-    request::queue_resolve(owner, [], None);
+    fixups.queue_graphs();
     fixups.restore(RestoreRecord::Dump("before resolution".into()));
     crate::astar::request::await_request(
         owner,

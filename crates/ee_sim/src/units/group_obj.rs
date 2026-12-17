@@ -3373,11 +3373,12 @@ enum RestorePhase {
     Start,
     Members { group: u64, next: usize, rejoin: Option<u64> },
     Requests { group: u64, next: usize },
+    Register { group: u64, next: usize, id: i64, key: i64 },
 }
 
 pub(crate) enum RestorePause {
     Destroy(ClearGroup),
-    Wait { id: i64, group: u64, key: i64 },
+    Displaced(request::Attach),
 }
 
 #[cfg(not(test))]
@@ -3385,9 +3386,7 @@ impl RestorePause {
     pub(crate) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         match self {
             Self::Destroy(clear) => destroy(&mut super::group_host::GameGroups::for_owner(owner), clear),
-            Self::Wait { id, group, key } => {
-                request::await_request(owner, id, request::Attach { group: group as usize, key })
-            }
+            Self::Displaced(previous) => request::resolve(owner, previous, 0),
         }
     }
 }
@@ -3442,6 +3441,12 @@ impl GroupRestore {
                     GroupSetup::Restore { group, saved }.apply_in(world);
                     self.phase = RestorePhase::Requests { group, next: 0 };
                 }
+                RestorePhase::Register { group, next, id, key } => {
+                    // The original incoming group wins over any registration
+                    // made during the displaced group's callback.
+                    request::register(world, id, request::Attach::Group { group, key });
+                    self.phase = RestorePhase::Requests { group, next };
+                }
                 RestorePhase::Requests { group, mut next } => {
                     while let Some(r) = saved.requests.get_mut(next) {
                         next += 1;
@@ -3459,8 +3464,11 @@ impl GroupRestore {
                         InstallRequest { group: group as G, key, request, restoring: true }.apply_in(world);
                         if let Some(id) = pending {
                             HoldGroup { group: group as G, finished: false }.apply_in(world);
-                            self.phase = RestorePhase::Requests { group, next };
-                            return Some(RestorePause::Wait { id, group, key });
+                            if let Some(previous) = request::displace(world, id) {
+                                self.phase = RestorePhase::Register { group, next, id, key };
+                                return Some(RestorePause::Displaced(previous));
+                            }
+                            request::register(world, id, request::Attach::Group { group, key });
                         }
                     }
                     let kind = SAVED_LISTS[self.list % SAVED_LISTS.len()];
