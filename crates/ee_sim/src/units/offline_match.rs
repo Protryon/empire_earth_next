@@ -61,12 +61,7 @@ impl<'a> MatchArchive<'a> {
             if sections.round.and_then(|r| r.victory.local).is_some_and(|id| world.player(id).is_none()) {
                 return Err("missing local player");
             }
-            let units = match sections.units {
-                MatchUnits::Roster => Some(UnitArchive::capture_roster(world)?),
-                MatchUnits::All => Some(UnitArchive::capture(world)?),
-                MatchUnits::Player(id) => Some(UnitArchive::capture_player(world, id)?),
-                MatchUnits::External => None,
-            };
+            let units = UnitArchive::capture_for_match(world, sections.units)?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;

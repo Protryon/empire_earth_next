@@ -118,7 +118,7 @@ impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), false)
+        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new())
     }
 
     /// A placed seat must cover the entire placement chain. Independent
@@ -126,7 +126,7 @@ impl UnitArchive {
     /// Update order and pending step queues require a full archive if they
     /// contain a unit owned by this seat.
     pub fn capture_player(world: &World, player: PlayerId) -> Result<Self, &'static str> {
-        Self::capture_scope(world, Some(player), &UnitsById::read(world), false)
+        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new())
     }
 
     pub fn player(&self) -> Option<PlayerId> {
@@ -146,11 +146,31 @@ impl UnitArchive {
         Ok(())
     }
 
+    /// The accompanying server turn restores its own projectile holds
+    /// after unit installation. Independent unit snapshots must still
+    /// reject these references because they carry no projectile section.
+    pub(super) fn capture_for_match(world: &World, scope: super::MatchUnits) -> Result<Option<Self>, &'static str> {
+        use super::MatchUnits;
+        let (player, roster_only) = match scope {
+            MatchUnits::All => (None, false),
+            MatchUnits::Roster => (None, true),
+            MatchUnits::Player(player) => (Some(player), false),
+            MatchUnits::External => return Ok(None),
+        };
+        let mut projectiles = BTreeMap::new();
+        for key in world.projectile_holders() {
+            let count = projectiles.entry(key).or_insert(0u32);
+            *count = count.checked_add(1).ok_or("too many projectile holders")?;
+        }
+        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles).map(Some)
+    }
+
     fn capture_scope(
         world: &World,
         player: Option<PlayerId>,
         ids: &UnitsById,
         roster_only: bool,
+        projectiles: &BTreeMap<UnitId, u32>,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -201,7 +221,9 @@ impl UnitArchive {
             } else {
                 return Err("unattached unit node");
             };
-            let holders = holders + retained.get(&id).copied().unwrap_or_default();
+            let holders = (holders + retained.get(&id).copied().unwrap_or_default())
+                .checked_add(projectiles.get(&key).copied().unwrap_or_default())
+                .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
                 || entry.pooled
                 || entry.holders < holders
@@ -381,7 +403,7 @@ impl UnitArchive {
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
-        let current = Self::capture_scope(world, self.player, &ids, self.roster_only)?;
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new())?;
         if !self.queued.accepts(&current.queued)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
