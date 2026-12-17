@@ -25,6 +25,7 @@ pub mod offline;
 pub struct TickDriver<'a> {
     owner: &'a dyn GameWorld,
     timing: PhysicsTick,
+    civilization_enabled: bool,
     data: Arc<SimulationData>,
     clock: &'a super::physics_save::SessionClock,
     random: &'a ee_base::random::RandomStream,
@@ -138,30 +139,31 @@ pub struct TickCompletion<'a> {
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
-        Self::admit(owner, start_ms, None, None).map(|(tick, _)| tick)
+        Self::admit(owner, start_ms, None, active::TurnSetup::Live).map(|(tick, _)| tick)
     }
 
     fn admit(
         owner: &'a dyn GameWorld,
         start_ms: u32,
         local: Option<crate::ids::PlayerId>,
-        round_speed: Option<&mut f32>,
+        setup: active::TurnSetup<'_>,
     ) -> Option<(Self, bool)> {
         // Snapshot the installed table before the draw. Its trace sink may reenter.
         let session = owner.tick_session()?;
         let data = session.data();
-        let (timing, pending) = active::activate_for_turn(owner, session, start_ms, local, round_speed)?;
+        let (timing, choice) = active::activate_for_turn(owner, session, start_ms, local, setup)?;
         Some((
             Self {
                 owner,
                 timing,
+                civilization_enabled: choice.enabled,
                 data,
                 clock: &session.clock,
                 random: &session.random,
                 recording: &session.recording,
                 calamities: &session.environment.calamities,
             },
-            pending,
+            choice.pending,
         ))
     }
 
@@ -181,8 +183,10 @@ impl<'a> TickDriver<'a> {
         })
     }
 
-    pub fn civilization_pending(&self) -> bool {
-        self.clock.saved().mCivTimerRuns
+    /// Immediately after activation, decide whether to query the UI and
+    /// network role. The timer itself checks the live state again on commit.
+    pub fn needs_civilization_inputs(&self) -> bool {
+        self.civilization_enabled
     }
 
     pub fn civilization(self, inputs: CivilizationInputs) -> (ResourceCheck<'a>, CivTimer) {

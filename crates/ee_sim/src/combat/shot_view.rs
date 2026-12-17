@@ -251,14 +251,14 @@ impl Shot<'_> {
     /// Each callback may replace the shot or its goal before we continue.
     pub(super) fn settle_projectile(&self) -> i32 {
         let mut phase = PostFire::Fired;
-        let session = self.owner.tick_session();
+        let installed = self.owner.gameplay_random();
         loop {
             // A VM only has a weak link to its world. Pin its draw source
             // for an admitted roll, never across a sight, UI or cast callback.
             let mut pinned = None;
             let next = UnitStep::for_owner(self.owner, self.unit, |mut step| {
                 let next = phase.advance(&mut step);
-                if matches!(next, Resume::Draw) && session.is_none() {
+                if matches!(next, Resume::Draw) && installed.is_none() {
                     pinned = Some(step.world.shared.random.clone());
                 }
                 next
@@ -282,8 +282,7 @@ impl Shot<'_> {
                     }
                 }
                 Resume::Draw => {
-                    let random =
-                        session.map(|s| s.random.as_ref()).or(pinned.as_deref()).expect("admitted ignition stream");
+                    let random = installed.or(pinned.as_deref()).expect("admitted ignition stream");
                     PostFire::Roll(IgnitionRoll::from_draw(random.generate()))
                 }
                 Resume::Cast(admission) => {

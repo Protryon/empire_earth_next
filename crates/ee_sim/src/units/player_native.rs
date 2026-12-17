@@ -217,7 +217,7 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
         use std::ops::ControlFlow::{Break, Continue};
-        let installed = self.owner.tick_session().map(|s| s.random.as_ref());
+        let installed = self.owner.gameplay_random();
         match self.roster(|r| {
             r.plan_member(kind, unit, pending)
                 .map_continue(|tie| (tie, installed.is_none().then(|| r.world.shared.random.clone())))

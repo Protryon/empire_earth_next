@@ -309,7 +309,7 @@ pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64
 /// but reread its kind and the current motion after the observer returns.
 pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     let query = super::unit_queries::UnitQueries { unit, class: 0 };
-    let installed = owner.tick_session().map(|s| s.random.as_ref());
+    let installed = owner.gameplay_random();
     let pending = query.inspect_target_for(owner, |target| {
         let record = target.unit();
         if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {

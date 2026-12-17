@@ -661,6 +661,33 @@ pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
     }
 }
 
+/// One live marching or square icon may consume one pending retirement.
+/// The connected effects manager still determines when these steps run.
+/// Keep the signed test used by the original icon step, including on load.
+#[must_use]
+pub struct PendingAreaIcon {
+    unit: crate::ids::UnitId,
+    count: u32,
+}
+
+impl PendingAreaIcon {
+    pub fn read(world: &crate::World, unit: crate::ids::UnitId) -> Option<Self> {
+        let count = world.units().get(unit)?.complex.mNumAreaEffects;
+        ((count as i32) > 0).then_some(Self { unit, count })
+    }
+
+    /// Commit immediately after the read. A stale decision may never write
+    /// another unit's counter or undo a subsequent change.
+    pub fn consume(self, world: &mut crate::World) {
+        if let Some(unit) = world.units_mut().get_mut(self.unit) {
+            let count = &mut unit.complex.mNumAreaEffects;
+            if *count == self.count {
+                *count -= 1;
+            }
+        }
+    }
+}
+
 /// One transaction runs until the next effect installation. Never carry
 /// an upgrade or a unit reference across the installation callbacks.
 fn count_effect(first: bool) -> Change {

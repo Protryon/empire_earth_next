@@ -1009,7 +1009,7 @@ pub mod game {
             use std::ops::ControlFlow::{Break, Continue};
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
             // The final warning callback may change the timer or the priest.
-            let installed = self.records.owner.tick_session().map(|s| s.random.as_ref());
+            let installed = self.records.owner.gameplay_random();
             let mut events = None;
             loop {
                 let result = self.records.records(|world| {

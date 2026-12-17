@@ -725,25 +725,48 @@ pub(super) enum Callback {
     TryStart { suits: goal_obj::GoalCall, goal: u64 },
 }
 
+enum AfterQueue {
+    Done,
+    Flight(u32),
+    Passenger { building: u64, refresh: bool, rally: Option<super::ucb_release::Rally> },
+}
+
 pub(super) struct QueuePass {
     index: usize,
     phase: Phase,
     remove: Option<End>,
     released: Option<u64>,
-    flight_command: Option<u32>,
+    after: AfterQueue,
 }
 
 impl QueuePass {
     fn new(index: usize, phase: Phase) -> Self {
-        Self { index, phase, remove: None, released: None, flight_command: None }
+        Self { index, phase, remove: None, released: None, after: AfterQueue::Done }
     }
 
     pub(super) fn flight(goal: u64) -> Self {
-        Self { flight_command: Some(0), ..Self::new(0, Phase::Set { goal, keep: false }) }
+        Self { after: AfterQueue::Flight(0), ..Self::new(0, Phase::Set { goal, keep: false }) }
     }
 
     pub(super) fn command(&self) -> u32 {
-        self.flight_command.expect("flight order")
+        let AfterQueue::Flight(command) = self.after else { unreachable!("flight order") };
+        command
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn clear_passenger(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        cargo: u64,
+        building: u64,
+        refresh: bool,
+        rally: Option<super::ucb_release::Rally>,
+    ) -> Option<super::ucb_release::Rally> {
+        if !refresh && rally.is_none() {
+            return None;
+        }
+        let pass = Self { after: AfterQueue::Passenger { building, refresh, rally }, ..Self::new(0, Phase::Clear) };
+        let AfterQueue::Passenger { rally, .. } = pass.run(owner, cargo).after else { unreachable!("passenger order") };
+        rally
     }
 
     pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: impl UnitAddress) -> Self {
@@ -997,12 +1020,33 @@ impl QueuePass {
 impl RecordUpdate for &mut QueuePass {
     type Output = Option<Callback>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
-        let pending = self.advance(world, unit);
-        if pending.is_none() && self.flight_command.is_some() {
-            self.flight_command =
-                Some(crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()));
+        loop {
+            if let Some(callback) = self.advance(world, unit) {
+                return Some(callback);
+            }
+            match &mut self.after {
+                AfterQueue::Done => {}
+                AfterQueue::Flight(command) => {
+                    *command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                }
+                AfterQueue::Passenger { building, refresh, rally } => {
+                    if std::mem::take(refresh) {
+                        refresh_both_in(world, unit);
+                        *rally = super::ucb_release::RallyOrder::first(world, unit);
+                        // A rally triggers a second main-queue clear. Let every
+                        // destructor finish before sampling the exiting ID.
+                        if rally.is_some() {
+                            self.phase = Phase::Clear;
+                            continue;
+                        }
+                    } else {
+                        let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+                        super::uc_body::UnitEdit::ExitingUnit(id as i32).apply_in(world, *building);
+                    }
+                }
+            }
+            return None;
         }
-        pending
     }
 }
 
@@ -1471,7 +1515,7 @@ mod tests {
         let mut pass = QueuePass::flight(goal);
         // Mark the output to distinguish an untouched slot from a sampled
         // command of zero (the unit has no script command installed).
-        pass.flight_command = Some(u32::MAX);
+        pass.after = AfterQueue::Flight(u32::MAX);
         assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Bind { .. })));
         assert_eq!(pass.command(), u32::MAX);
         assert!(pass.apply(&mut world, unit).is_none());
@@ -1846,6 +1890,41 @@ mod tests {
         assert!(world.goals().get_raw(replacement).is_none());
         assert!(world.goals().get_raw(appended).is_some());
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(unit, &[])));
+    }
+
+    #[test]
+    fn passenger_departure_checks_the_rally_and_id_after_deletion() {
+        use crate::units::ucb_release::Rally;
+        let mut world = crate::World::new();
+        let (building_id, building) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id, cargo) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let goals = world.goals_mut();
+        goals.enable_fixture_orders();
+        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0);
+        let location = goals.alloc(crate::units::location::GOAL_LOCATION, false, 0);
+        let passenger = world.units_mut().get_mut(id).unwrap();
+        passenger.rts.mUnitID = 7;
+        passenger.push_owned_goal_queue(Box::new(queue(cargo, &[combat.to_raw()])));
+        passenger.push_owned_goal_queue(Box::new(queue(cargo, &[])));
+        passenger.complex.mGoalState = Some(combat);
+        passenger.complex.mActiveGoal = Some(combat);
+        let mut pass = QueuePass {
+            after: AfterQueue::Passenger { building, refresh: true, rally: None },
+            ..QueuePass::new(0, Phase::Clear)
+        };
+        assert!(matches!(pass.apply(&mut world, cargo), Some(Callback::Delete(_))));
+        assert_ne!(world.units().get(building_id).unwrap().complex.mExitingUnitID, 7);
+        // Simulate the destructor assigning a new ID and setting a rally.
+        let passenger = world.units_mut().get_mut(id).unwrap();
+        passenger.rts.mUnitID = 41;
+        passenger.owned_goal_queue_mut(1).unwrap().goals.push(location.to_raw());
+        pass.released = Some(combat.to_raw());
+        assert!(pass.apply(&mut world, cargo).is_none());
+        assert!(matches!(pass.after, AfterQueue::Passenger { rally: Some(Rally::Location), .. }));
+        assert_eq!(world.units().get(building_id).unwrap().complex.mExitingUnitID, 41);
+        let passenger = world.units().get(id).unwrap();
+        assert!(passenger.complex.mGoalState.is_none() && passenger.complex.mActiveGoal.is_none());
+        assert_eq!(passenger.owned_goal_queue(1).unwrap().goal(0), Some(location.to_raw()));
     }
 
     #[test]

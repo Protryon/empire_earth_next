@@ -362,6 +362,38 @@ pub mod game {
     }
 
     impl ClassRows {
+        /// The game can omit an unregistered link during startup. Standalone
+        /// staging requires all positive gameplay links to resolve before the
+        /// class table becomes available to any player.
+        pub(in crate::units) fn validate_installed(&self, world: &crate::World) -> Result<(), &'static str> {
+            let classes = world.unit_classes();
+            let tree = world.tech().existing_global_tree().ok_or("missing class technology tree")?;
+            for spec in &self.specs {
+                let id = u16::try_from(spec.kind).map_err(|_| "invalid native class ID")?;
+                let class = classes.get(crate::ids::ClassId::new(id)).ok_or("unresolved native class")?;
+                if class.fields.mFamily as usize >= classes.damage.rows() {
+                    return Err("unresolved class damage family");
+                }
+                if class.links.mBehavior.is_none() {
+                    return Err("unresolved class behavior");
+                }
+                let upgrade = spec.row.integer(offset_of!(D, mUpgradeTableIndex));
+                if upgrade > 0 && world.data().upgrade_handle(upgrade as usize) == 0 {
+                    return Err("unresolved class upgrade");
+                }
+                let technology = spec.row.technology();
+                if technology != crate::tech::tree::TECH_NONE && world.tech().tree_get(tree, technology).is_none() {
+                    return Err("unresolved class technology");
+                }
+                for (kind, link) in spec.related.into_iter().zip(class.related_ids) {
+                    if kind > 0 && link.is_none_or(|id| id.index() != kind as usize) {
+                        return Err("unresolved related unit class");
+                    }
+                }
+            }
+            Ok(())
+        }
+
         pub fn begin(&self) -> LoadClasses<'_> {
             LoadClasses {
                 specs: &self.specs,

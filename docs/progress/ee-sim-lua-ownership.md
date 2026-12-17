@@ -24,8 +24,9 @@ field. All source paths below are relative to `crates/ee_sim/src`.
 4. `with_bindings` obtains the owner and read token from this interpreter's
    allocator. `ai/units_bind.rs` constructs `BindingWorld` for the player.
    `world/view.rs` and `world/game_hooks.rs` still resolve weak access at
-   individual reads and writes. Keeping the store alive leaves the world
-   free for reentrant commands. No arena borrow spans script execution.
+   individual reads and writes outside the order program below. Keeping
+   the store alive leaves the world free for reentrant commands. No arena
+   borrow spans script execution.
 
 ## Random draws and remaining work
 
@@ -43,15 +44,33 @@ handle only when a draw is needed and no stream was supplied. It releases
 the world before drawing. In `combat/shot_view.rs`, only `Resume::Draw`
 needs that handle, which expires before the next callback.
 
-A call-local strong reference cannot safely yield a Rust borrow through
-the interpreter's long-lived allocator. To remove individual stream
-clones, first isolate a command after argument parsing and budget checks
-in `ai/units_bind.rs`. In a Rust-only section that cannot raise a Lua
-error, upgrade the original store and lend the command its random stream.
-Drop that guard before touching the Lua API again. Preserve each draw's
-admission condition, command ordering and callback boundaries. Keep tick
-admission separate so a script cannot consume a physics tick. Do not
-retain a stream on the VM or extend a reference through a raw pointer.
+### Lua group orders
+
+After argument parsing and budget checks, `ai/units_cases.rs::exec` runs
+the entire selection, order and slot restoration program in Rust.
+`WorldRead::script_command` checks that the token and mutation owner
+refer to the same weak store and upgrades it once. The command owns
+only that store until the program returns. Its access descriptor can
+read and edit the arena but `tick_session` always returns `None`.
+Connected commands use the existing game owner and output sink.
+
+Three group draw sites in `units/host.rs` and `units/ag_host.rs` borrow
+the session stream through `gameplay_random`. For example,
+`ai.attack_ground` picks an attacker after filtering the group and
+`ai.heal` draws an acknowledgement after issuing the order. Both
+release the arena before drawing. Commands through the weak VM outside
+this program and test fixtures still have the local fallback.
+
+The command scope must end before pushing results or otherwise calling
+Lua. Do not move it into `with_bindings`, where a Lua error can bypass
+destructors. A future conversion of another draw site must preserve
+admission and observer ordering. All 27 stream selections and availability checks
+in units and combat now request only `gameplay_random`. An admitted Rust
+command borrows the stream for nested unit and combat orders too. Only
+the tick driver requests `tick_session` in those directories. Weak VM
+access outside a command and fixtures retain the draw-specific fallback.
+The number of static stream checks remains 27. This separation grants no
+new physics permission and removes no World acquisitions.
 
 ## Regression coverage
 
@@ -63,3 +82,9 @@ retain a stream on the VM or extend a reference through a raw pointer.
 - `map_seed_selects_the_player_stream_and_saved_memory_resumes_it` covers
   script RNG continuity. `tests/physics_replay.rs` covers tick refusal in
   `weak_script_access_cannot_consume_a_physics_tick`.
+- `a_script_command_lends_the_original_stream_without_tick_authority`
+  and `script_commands_reject_another_arenas_player_binding` cover
+  command lifetime, authority and identity.
+- `lua_group_orders_borrow_the_stream_only_after_admission` checks
+  rejection and success for both group operations. Its draw observer
+  reenters the store and checks that the stream has no extra owner.

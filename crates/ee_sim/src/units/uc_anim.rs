@@ -255,7 +255,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
     let (i, pinned) = {
         // Installed stores keep the same session across animation edits.
         // A weak owner must retain the first sample's stream through retries.
-        let needs_pin = h.action_owner().tick_session().is_none();
+        let needs_pin = h.action_owner().gameplay_random().is_none();
         let mut pinned = None;
         let i = AnimationSnapshot::for_tick(|| {
             h.map_records(|w| {
@@ -289,7 +289,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         #[cfg(not(test))]
         let random = pinned
             .as_deref()
-            .unwrap_or_else(|| h.action_owner().tick_session().expect("animation session").random.as_ref())
+            .unwrap_or_else(|| h.action_owner().gameplay_random().expect("animation session"))
             .generate();
         #[cfg(test)]
         let random = h.idle_draw();

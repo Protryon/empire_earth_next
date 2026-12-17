@@ -448,13 +448,6 @@ pub mod game {
             })
         }
     }
-
-    pub(crate) fn set_land_planet(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u16> {
-        if unit == 0 {
-            return None;
-        }
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| assign_planet(step.world, step.key?))
-    }
 }
 
 #[cfg(test)]

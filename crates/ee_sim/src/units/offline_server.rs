@@ -134,7 +134,8 @@ impl Server {
                 .map_err(ServerError::Input)?;
         }
         let speed = turn.round.as_mut().map(|round| &mut round.speed);
-        let admitted = super::TickDriver::admit(store.as_ref(), 0, turn.local, speed);
+        let setup = crate::app::active::TurnSetup::Server(speed);
+        let admitted = super::TickDriver::admit(store.as_ref(), 0, turn.local, setup);
         let inputs = Inputs {
             authority: true,
             local: turn.local,

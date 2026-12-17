@@ -94,6 +94,12 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
         assert_eq!(r.marching.location, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         // a pending area effect ends it, counted down
         h.pending = 2;
+        let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
+        assert_eq!(
+            x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &dead, &mut h, l)),
+            7
+        );
+        assert_eq!(h.pending, 2);
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             7

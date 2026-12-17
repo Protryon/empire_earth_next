@@ -871,15 +871,8 @@ pub trait UcHost {
     fn centre_move(&mut self, unit: u64) -> super::uc_create::CentreMove {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
     }
+    #[cfg(test)]
     fn initialize_health(&mut self, class: u64, unit: u64) {
-        #[cfg(not(test))]
-        if let Some(panel) = super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
-            UnitEdit::HealDelayFrom(class).apply_in(step.world, step.handle);
-            restore_health_in(step.world, step.handle)
-        }) {
-            panel.deliver();
-        }
-        #[cfg(test)]
         panic!("unexpected health restoration for {class} {unit}");
     }
     #[cfg(test)]
@@ -1479,12 +1472,8 @@ pub trait UnitActionHost: UcHost {
         }
     }
 
+    #[cfg(test)]
     fn set_land_planet(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_cloak::game::set_land_planet(self.action_owner(), unit);
-        }
-        #[cfg(test)]
         panic!("unexpected planet assignment for unit {unit}");
     }
 
@@ -1647,18 +1636,19 @@ impl super::step::UnitStep<'_> {
         crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
     }
 
+    /// Heal delay and health precede the loadout. A selected unit may
+    /// need its panel refreshed before the next class lookup.
+    pub(super) fn initialize_health(&mut self, class: u64) -> Option<crate::world::ui_posts::IconRefresh> {
+        UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
+        let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
+        super::eu_body::set_points_in(self.world, self.handle, maximum)
+    }
+
     pub(super) fn initialize_loadout(&mut self, class: u64) {
         for edit in [UnitEdit::RememberMaxHitPoints, UnitEdit::Velocity(0.), UnitEdit::LoadoutFrom(class)] {
             edit.apply_in(self.world, self.handle);
         }
     }
-}
-
-/// Resolve maximum health and the resulting activation and selection in
-/// one edit. The caller notifies the selected panel after this borrow.
-fn restore_health_in(world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
-    let maximum = crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points();
-    super::eu_body::set_points_in(world, unit, maximum)
 }
 
 /// Staged players can have a gameplay ID different from their table slot.

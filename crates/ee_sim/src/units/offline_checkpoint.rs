@@ -161,11 +161,11 @@ impl Server {
         if !input.0.is_empty() {
             return Err("invalid weather configuration");
         }
-        let (phase, loads) = store.update(|world| -> Result<_, &'static str> {
+        let loads = store.update(|world| -> Result<_, &'static str> {
             if let Some(archive) = saved {
                 archive.check_installed(world)?;
             }
-            world.restore_clock(clock)?;
+            world.restore_turn_clock(clock, Some(areas.elapsed_ms()))?;
             if let Some((settings, period)) = collision {
                 world.restore_collision(settings, period);
             }
@@ -174,14 +174,9 @@ impl Server {
             }
             world.restore_projectiles(shots).map_err(|_| "invalid projectile archive")?;
             casts.restore(world).map_err(|_| "invalid cast links")?;
-            let phase = world.saved_physics().mAreaEffectsClock.to_bits();
-            let loads = areas.restore(world).map_err(|_| "invalid area links")?;
-            Ok((phase, loads))
+            areas.restore(world).map_err(|_| "invalid area links")
         })?;
         loads.deliver(store);
-        if store.shared().clock.saved().mAreaEffectsClock.to_bits() != phase {
-            return Err("inconsistent area clock");
-        }
         let weather = if let Some((manager, limit)) = weather {
             let schedule = if let Some(groups) = groups {
                 StormSchedule::restore_with_groups(store, manager, limit, routes, groups)

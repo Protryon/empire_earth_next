@@ -1366,7 +1366,7 @@ impl Product {
     #[cfg(not(test))]
     fn start(h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> Option<(f32, bool)> {
         let owner = h.world_owner();
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let (item, pinned) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |t| {
             let world = t.world;
             let item = Self::admit(t, node)?;
@@ -1793,6 +1793,14 @@ impl CommandChange {
         use super::step::{StepUnit, UnitStep};
         use super::uh_body::OrderAction;
         use std::ops::ControlFlow;
+        enum Pause {
+            Health(crate::world::ui_posts::IconRefresh),
+            Camouflage(crate::app::minimap::live::UnitDot),
+        }
+        let mut health = match self {
+            Self::Created { class, .. } => Some(class),
+            _ => None,
+        };
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
@@ -1807,6 +1815,11 @@ impl CommandChange {
         let mut install = None;
         loop {
             let result = UnitStep::for_owner(owner, source, |mut step| {
+                // Take the health phase only once. If it posts a panel
+                // refresh, keep the creation request for a fresh step.
+                if let Some(panel) = health.take().and_then(|class| step.initialize_health(class)) {
+                    return ControlFlow::Continue((step.handle, Pause::Health(panel)));
+                }
                 let mut actor = step.handle;
                 let command = match request.take() {
                     Some(Self::Order { id, request }) => {
@@ -1883,7 +1896,7 @@ impl CommandChange {
                         }
                     }
                     if let Some(dot) = step.adjust_camouflage(command) {
-                        return ControlFlow::Continue((actor, dot));
+                        return ControlFlow::Continue((actor, Pause::Camouflage(dot)));
                     }
                 } else {
                     // The minimap notification ran first. The original actor
@@ -1896,8 +1909,11 @@ impl CommandChange {
                 ControlFlow::Break(recipient.and_then(|r| r.change(step.world)))
             });
             match result {
-                ControlFlow::Continue((actor, dot)) => {
-                    dot.apply(crate::app::minimap::live::Movement::Show);
+                ControlFlow::Continue((actor, pause)) => {
+                    match pause {
+                        Pause::Health(panel) => panel.deliver(),
+                        Pause::Camouflage(dot) => dot.apply(crate::app::minimap::live::Movement::Show),
+                    }
                     source = StepUnit::Handle(actor);
                 }
                 ControlFlow::Break(change) => {

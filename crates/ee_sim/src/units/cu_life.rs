@@ -858,7 +858,7 @@ impl UnitReset {
         identity: Option<(u64, u64)>,
     ) -> u64 {
         use super::{eu_more::UnitRecords, goals::ScopedGoals};
-        let installed = owner.tick_session().map(|s| s.random.as_ref());
+        let installed = owner.gameplay_random();
         let mut stage = ResetStage::Start { identity };
         let mut records = super::eu_more::Game::for_owner(owner);
         loop {
@@ -1326,7 +1326,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     #[cfg(not(test))]
-    let installed = h.world_owner().tick_session().map(|s| s.random.as_ref());
+    let installed = h.world_owner().gameplay_random();
     #[cfg(not(test))]
     let (plan, pinned) =
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |mut target| {

@@ -11,7 +11,7 @@ use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -82,7 +82,7 @@ impl ClassProfile {
         self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
     }
 
-    fn reaches_planet(self) -> bool {
+    pub(super) fn reaches_planet(self) -> bool {
         reaches_planet(i64::from(self.domains), self.unit_type)
     }
 }
@@ -97,6 +97,12 @@ pub enum Placement {
 pub enum CreationEvent {
     ComplexCreated(u64),
     Publish(Publication),
+    Settle {
+        complex: u64,
+        orientation: Option<GeOrientation>,
+        check_player: Option<u64>,
+    },
+    #[cfg(test)]
     ClassMedia {
         player: u64,
         buttons: bool,
@@ -203,12 +209,17 @@ impl CreationEvent {
                     host.attach_effect(unit, effect, keep);
                 }
             }
-            Self::ClassMedia { player, buttons } => {
+            Self::Settle { complex, orientation, check_player } => {
                 records.records(|world| {
-                    let Some(source) = world.unit_classes().by_handle(class) else { return };
-                    let unit_type = source.fields.mUnitType as i32;
-                    if !buttons || !world.shared.camera.free() {
-                        crate::units::player_rest::media_check(world, player, unit_type, buttons);
+                    // UnitCreated can replace the class. Re-read it before assigning
+                    // the planet, applying tile orientation and checking preload.
+                    if complex != 0 {
+                        settle_complex(world, class, complex, orientation);
+                    }
+                    if let Some(player) = check_player {
+                        let Some(source) = world.unit_classes().by_handle(class) else { return };
+                        let unit_type = source.fields.mUnitType as i32;
+                        crate::units::player_rest::media_check(world, player, unit_type, false);
                     }
                 });
             }
@@ -407,8 +418,24 @@ fn orient<H: UcHost + ?Sized>(
     (pitch, roll)
 }
 
-/// The tail both creations share: the media, the pending entry, the world entry, an airport's runways and the
-/// attached effect (`keep` its keeps-unit argument)
+fn settle_complex(world: &mut crate::World, class: u64, unit: u64, orientation: Option<GeOrientation>) {
+    if ClassProfile::in_world(world, class).is_some_and(ClassProfile::reaches_planet) {
+        if let Some(id) = world.units().id_of_handle(unit) {
+            super::uu_cloak::assign_planet(world, id);
+        }
+    }
+    if let Some(orientation) = orientation {
+        UnitEdit::Orientation(orientation).apply_in(world, unit);
+    }
+}
+
+enum CreatedAt {
+    Matrix,
+    Tile(GeOrientation),
+}
+
+/// Matrix placement retains the unit for its attached effect. Tile
+/// placement supplies its own orientation before requesting media.
 #[allow(clippy::too_many_arguments)]
 fn add_created<H: PlacementHost + ?Sized>(
     h: &mut H,
@@ -418,10 +445,14 @@ fn add_created<H: PlacementHost + ?Sized>(
     complex: u64,
     foundation: bool,
     creator: u64,
-    keep: bool,
+    site: CreatedAt,
 ) {
-    if !foundation {
-        h.created(class, CreationEvent::ClassMedia { player, buttons: false });
+    let (orientation, keep) = match site {
+        CreatedAt::Matrix => (None, true),
+        CreatedAt::Tile(angles) => (Some(angles), false),
+    };
+    if complex != 0 || !foundation {
+        h.created(class, CreationEvent::Settle { complex, orientation, check_player: (!foundation).then_some(player) });
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation });
     h.created(class, CreationEvent::Publish(Publication::Place { player, unit, creator, complex, foundation, keep }));
@@ -468,11 +499,8 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
         complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id });
         unit = complex;
         h.created(class, CreationEvent::ComplexCreated(complex));
-        if h.class_profile(class).reaches_planet() {
-            h.set_land_planet(complex);
-        }
     }
-    add_created(h, class, player, unit, complex, foundation, creator, true);
+    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Matrix);
     h.created(class, CreationEvent::Publish(Publication::Count { unlisted: None }));
     h.created(class, CreationEvent::Release(unit));
     unit
@@ -491,6 +519,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
+    let mut orientation = GeOrientation { yaw: YAW_PI, ..Default::default() };
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
@@ -505,10 +534,8 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
-        let mut pitch = 0.0f32;
-        let mut roll = 0.0f32;
         if !is_building_category(kind.category) {
-            (pitch, roll) = orient(h, kind, &mut t, map, YAW_PI);
+            (orientation.pitch, orientation.roll) = orient(h, kind, &mut t, map, YAW_PI);
         }
         let goal_count = if kind.pitch || kind.roll { h.class_profile(class).goal_queues } else { kind.goal_queues };
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
@@ -517,12 +544,8 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
         unit = complex;
         h.created(class, CreationEvent::ComplexCreated(complex));
-        if h.class_profile(class).reaches_planet() {
-            h.set_land_planet(complex);
-        }
-        h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
-    add_created(h, class, player, unit, complex, foundation, creator, false);
+    add_created(h, class, player, unit, complex, foundation, creator, CreatedAt::Tile(orientation));
     h.created(class, CreationEvent::Publish(Publication::Count { unlisted: Some(unit) }));
     h.created(class, CreationEvent::Release(unit));
     unit
@@ -1263,11 +1286,11 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.initialize_health(class, unit);
     #[cfg(not(test))]
     super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner());
     #[cfg(test)]
     {
+        h.initialize_health(class, unit);
         h.initialize_loadout(class, unit);
         h.start_unit_action(unit, ACTION_IDLE);
     }

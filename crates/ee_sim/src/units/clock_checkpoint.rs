@@ -48,7 +48,16 @@ impl World {
     /// Restore after session setup, before any new draws or queued repairs.
     /// Reject the entire image before changing either timing or randomness.
     pub fn restore_clock(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        self.restore_turn_clock(bytes, None)
+    }
+
+    /// A turn carries the area timer twice. Compare both saved words before
+    /// installing seeds, creating holders or delivering any template loads.
+    pub(crate) fn restore_turn_clock(&mut self, bytes: &[u8], area_ms: Option<f32>) -> Result<(), &'static str> {
         let image = ClockImage::decode(bytes)?;
+        if area_ms.is_some_and(|phase| phase.to_bits() != image.timing.saved.mAreaEffectsClock.to_bits()) {
+            return Err("inconsistent area clock");
+        }
         self.check_pending_load()?;
         self.try_update_timing(|state, published| state.restore_timing(published, image.timing))?;
         self.shared.random.set_seed(image.seed);

@@ -443,7 +443,7 @@ impl DamageRoll {
 
 /// Tracer impacts have no hit settlement phase.
 pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: crate::ids::UnitId) {
-    let installed = owner.tick_session().map(|s| s.random.as_ref());
+    let installed = owner.gameplay_random();
     let mut roll: Option<DamageRoll> = None;
     loop {
         let recoil = UnitStep::for_owner(owner, step::StepUnit::Retained(victim), |step| {
