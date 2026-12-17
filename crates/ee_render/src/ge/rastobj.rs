@@ -1,7 +1,7 @@
-//! Rasterizer base state, drawing lock, per-screen state, visibility tests and activation.
-//! Each rasterizer owns a name, a drawing lock and its per-screen records; what it makes and releases around it (the
-//! name, the lock, the plug-in's activation, the screens' surfaces and texture) are its [`RasterizerHost`]'s, which
-//! the tests record to check resource lifetime and activation order.
+//! Rasterizer base state, per-screen state, visibility tests and activation.
+//! Each rasterizer owns a name and its per-screen records; what it reaches around it (the plug-in's activation, the
+//! screens' surfaces and texture) are its [`RasterizerHost`]'s, which the tests record to check resource lifetime
+//! and activation order. (The original's drawing lock, `mDrawingAccess`, was made and never taken: it is gone.)
 //!
 //! A screen's record (`EeGeRastScreen`) is `GERScreenState`'s layout: the plug-in reads and writes its device-side
 //! fields through `GERasterizer::GetScreenState`, a pointer into the record, as it read the C++ struct (GERasterizer.cpp
@@ -133,12 +133,8 @@ impl EeGeRastScreen {
     }
 }
 
-/// The calls a rasterizer makes on the objects around it (its name, drawing lock, plug-in and screens' resources).
+/// The calls a rasterizer makes on the objects around it (its plug-in and screens' resources).
 pub trait RasterizerHost: Sync {
-    /// `TSScheduler::CreateCriticalSection` (always `kErrorOK`): the drawing lock.
-    fn lock_create(&self) -> usize;
-    /// `TSScheduler::DestroyCriticalSection(lock)`.
-    fn lock_destroy(&self, lock: usize);
     /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status and the screens it found valid
     /// (`AddValidScreen`'s), in their order, as fresh screen records.
     fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>);
@@ -170,15 +166,6 @@ pub struct GameRasterizerHost;
 
 #[cfg(not(test))]
 impl RasterizerHost for GameRasterizerHost {
-    fn lock_create(&self) -> usize {
-        Box::into_raw(Box::new(ee_base::ts::ReentrantMutex::new())) as usize
-    }
-    fn lock_destroy(&self, lock: usize) {
-        // SAFETY: the lock `lock_create` made, at its last use
-        if lock != 0 {
-            drop(unsafe { Box::from_raw(lock as *mut ee_base::ts::ReentrantMutex) });
-        }
-    }
     fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
             return (0, Vec::new());
@@ -241,7 +228,6 @@ pub struct EeGeRasterizer {
     /// `mScreenStates`: each record boxed, its address handed to the plug-in.
     #[allow(clippy::vec_box)] // the plug-in retains screen addresses across vector growth
     screens: Vec<Box<EeGeRastScreen>>,
-    drawing_access: usize,
     ambient_intensity: f32,
     culling: u32,
     is_poly_area_profiling: bool,
@@ -257,16 +243,14 @@ static RASTERIZERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
 impl EeGeRasterizer {
-    /// `GERasterizer(inName)`: the name and drawing lock, initially inactive, culling counter-clockwise, screen 1;
+    /// `GERasterizer(inName)`: the name, initially inactive, culling counter-clockwise, screen 1;
     /// `owner` is its `GERasterizer*`.
     pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: &str) -> Box<Self> {
         let name = UString::from_str_bytes(name);
-        let drawing_access = host.lock_create();
         Box::new(EeGeRasterizer {
             host,
             owner,
             screens: Vec::new(),
-            drawing_access,
             ambient_intensity: 0.0,
             culling: CULL_CCW,
             is_poly_area_profiling: false,
@@ -351,11 +335,6 @@ impl EeGeRasterizer {
         self.screen_id = id;
     }
 
-    /// The drawing lock (`mDrawingAccess`).
-    pub fn drawing_access(&self) -> usize {
-        self.drawing_access
-    }
-
     /// Borrow a screen for the current operation. The records remain at
     /// stable addresses until deactivation, even when new screens are added.
     pub fn screen(&self, screen: u32) -> &EeGeRastScreen {
@@ -364,14 +343,6 @@ impl EeGeRasterizer {
 
     pub fn screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
         &mut self.screens[screen as usize]
-    }
-}
-
-impl Drop for EeGeRasterizer {
-    /// `~GERasterizer()`: the drawing lock released (the name drops after it). The screen records are freed without
-    /// releasing their surfaces (the original's vector freed only its array).
-    fn drop(&mut self) {
-        self.host.lock_destroy(self.drawing_access);
     }
 }
 
