@@ -47,9 +47,8 @@ pub struct EeScenarioManagerFields {
     pub mShowDebugIDs: bool,
     /// In-flight presentation, transient like the original showing flag.
     pub mShowingDialog: Option<super::round::DialogId>,
-    /// Deadline on mTime in milliseconds. Like the former ending flag and
-    /// mCinematicStartTime, this is transient and cleared on reset before load.
-    pub mCinematicExitTime: Option<f32>,
+    /// Transient request consumed after the round capture, cleared on reset.
+    pub mIsEndingCinematic: bool,
 }
 
 /// The manager's element lists (once its six `std::vector`s of C++ objects): by `ScenarioElementKind`
@@ -174,7 +173,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     q.entries.clear();
     f.mShowDebugIDs = false;
     f.mShowingDialog = None;
-    f.mCinematicExitTime = None;
+    f.mIsEndingCinematic = false;
     f.mB234 = true;
 }
 
@@ -430,7 +429,7 @@ mod tests {
             mSavedCameraMode: 4,
             mNextAreaID: 8,
             mShowingDialog: Some(super::super::round::DialogId(1)),
-            mCinematicExitTime: Some(3009.),
+            mIsEndingCinematic: true,
             ..Default::default()
         };
         let mut q = EeScenarioTimedQueue { entries: vec![entry(1, 1, false, false)] };
@@ -478,7 +477,7 @@ mod tests {
         let (mut f, timed, mut baseline) = sample();
         let (_, _, mut pending) = sample();
         assert_eq!(save(&mut baseline, &f, &timed, 0x14), 0);
-        f.mCinematicExitTime = Some(f.mTime + 3000.);
+        f.mIsEndingCinematic = true;
         assert_eq!(save(&mut pending, &f, &timed, 0x14), 0);
         assert_eq!(baseline.data, pending.data);
     }

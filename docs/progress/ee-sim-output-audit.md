@@ -16,10 +16,12 @@ affect what a standalone runner must still supply.
 * `ab512e45f9` makes `GroupMarker` carry the decided placement and queue
   index. Stale attachments use a generation check. Compare goal state with
   delayed delivery and no consumer.
-* `5de1e0e348` replaces the zoom check with a 3,000 ms scenario deadline.
-  A headless run that previously saw neutral zoom immediately can now exit
-  later. Treat changed scenario digests as a compatibility failure to
-  investigate. The pending exit is still transient across legacy saves.
+* The 3,000 ms scenario deadline in `5de1e0e348` changed seed 2 from
+  3,330 SMUP records to 3,326. Rounds 191–197 kept the ending flag set.
+  EE-SIM skips render frames, so the old zoom test passed on the first
+  request. The compatibility fix consumes that flag after capture on the
+  issuing update for every host. The trigger delay and letterbox animation
+  retain the original 3,000 ms duration. Recheck against the scenario golden.
 * `bb2df0c7a0` preserves storm geometry through graphics filtering.
   Verify both an absent visual and an invalid original archive. Only the
   latter should fail restoration.

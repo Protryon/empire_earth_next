@@ -137,13 +137,12 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
             .collect::<Vec<_>>(),
         vec![100 + 8_500 + 3_000, 100, 100]
     );
-    assert_eq!(l.manager().fields.mCinematicExitTime, Some(13_500.));
+    assert!(l.manager().fields.mIsEndingCinematic);
     assert_eq!(l.manager().fields.mCinematicStartTime, 0.0);
     assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5)]);
-    // A repeated end while the display is catching up cannot restart the timer.
-    l.manager().fields.mTime = 11_500.;
+    // A second request in the same round cannot shift timers again.
     end_cinematic(&mut l);
-    assert_eq!(l.manager().fields.mCinematicExitTime, Some(13_500.));
+    assert!(l.manager().fields.mIsEndingCinematic);
     assert_eq!(l.log, [Check, Latency(100), Restore(2, 0.5), Check]);
 }
 #[test]
