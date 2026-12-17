@@ -320,6 +320,13 @@ impl UnitArchive {
             {
                 return Err("ambient action on wrong unit class");
             }
+            // count_request records every accepted search, including completed ones.
+            // A pending walker still needs its machine and additional unit holds.
+            if row.idle.as_ref().is_some_and(|cx| {
+                !cx.orders.path_done && cx.worker.as_ref().is_some_and(|worker| worker.path_requests != 0)
+            }) {
+                return Err("unfinished worker path request");
+            }
             if row.idle.as_ref().is_some_and(|cx| cx.worker.is_some())
                 && b.class.as_ref().is_none_or(|class| class.category != worker::CITIZEN)
             {

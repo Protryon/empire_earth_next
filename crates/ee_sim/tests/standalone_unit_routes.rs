@@ -409,3 +409,28 @@ fn worker_keeps_cleared_effect_sentinels_but_rejects_live_handles() {
         assert!(UnitArchive::capture(&source).is_err());
     }
 }
+
+#[test]
+fn completed_requests_keep_the_lifetime_counter_even_after_arrival() {
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+    cx.mNumPathRequests = 1;
+    cx.mIsPathDone = false;
+    assert_eq!(UnitArchive::capture(&source).unwrap_err(), "unfinished worker path request");
+    for (requests, arrived) in [(1, false), (7, true), (i32::MIN, true)] {
+        let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
+        cx.mNumPathRequests = requests;
+        cx.mIsPathDone = true;
+        cx.mHasArrived = arrived;
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let mut dest = prepared();
+        worker_content(&mut dest, true);
+        UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+        let cx = &dest.units().get_by_saved(saved()).unwrap().complex;
+        assert_eq!(cx.mNumPathRequests, requests);
+        assert!(cx.mIsPathDone);
+        assert_eq!(cx.mHasArrived, arrived);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+}
