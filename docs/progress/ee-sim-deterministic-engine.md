@@ -6,13 +6,13 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 198
+## Current implementation through round 201
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. Active area effects live in World. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group orders. | Support remaining unit states, live group path requests, nested transports and wider terrain. Test full retail saves independently. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, nested transports and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
@@ -35,6 +35,12 @@ campaign and retail save checks in the release run.
 Both two-seat comparisons require `MatchUnits::All`. Only the independent
 physics fixture constructs detached fire actors. The server comparison
 checks transient outcomes and ordered storm changes including expiry.
+Two dialogs span the saves at ticks 8 and 12. Completions at ticks 9
+and 13 carry the posted IDs. Replaying the first receipt at tick 10
+must leave the second dialog intact. EEIB version 2 carries the optional
+receipt before frame processing, including paused batches. EERN version 2
+saves the dialog sequence and outstanding ID. Sessions that never post
+a dialog retain the original encoding.
 Archive mismatch reports include the tick, section, byte and both RNG seeds.
 
 The server comparison exercises matching script catalogs, roster definitions
@@ -110,7 +116,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 198
+### Standalone restoration through round 201
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -139,7 +145,10 @@ before restoring RNG and clock values. Standalone unit tests also cover
 ambient script actions, completed waypoint paths and empty goal queue timers.
 Full unit archives also support independent location goal queues,
 including current and active aliases and the goal ID counter. They reject
-foreign links and unfinished group searches. Attack orders
+foreign links. Only a full match can restore unfinished group searches.
+EETR version 3 restores their request keys in manager order together
+with any land and weather requests. Validate the group owner and bind
+each result to the restored group before resuming the search. Attack orders
 between saved complex units use the EEU7 format. Verify target holds
 and both player and target combat counts across replacement and repeated
 restoration. [Order tests](../../crates/ee_sim/tests/standalone_unit_routes.rs)
@@ -162,6 +171,8 @@ hold. Finishing takes an additional reference until removal. Restore the
 aliases and reference counts before resuming list traversal.
 
 MatchArchive::resume restores the server, scenario and AI controllers.
+EEAI version 2 restores the archived AI seed before Lua module startup.
+Older archives use the configured destination seed.
 Install content and unit identities first. The loader checks the ledger,
 seats and recaptured units before replacing the clock or RNG. A failure
 in a later section can still leave a partial match. Discard that destination.
