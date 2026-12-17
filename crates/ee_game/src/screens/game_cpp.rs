@@ -332,7 +332,6 @@ impl ShimRet for bool {
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Fake {
-    pub areas: std::sync::Arc<AreaRecords>,
     pub log: Vec<String>,
     pub answers: std::collections::BTreeMap<&'static str, Vec<i64>>,
     pub texts: std::collections::BTreeMap<&'static str, Vec<Vec<u8>>>,
@@ -579,27 +578,9 @@ use crate::screens::uit_sound;
 #[cfg(not(test))]
 use crate::screens::uit_world;
 
-use ee_sim::tech::area_records::AreaRecords;
-
 #[cfg(not(test))]
 pub(crate) struct AreaFfi<'a> {
     pub owner: Option<&'a crate::sim_world::WorldCell>,
-    pub records: &'a AreaRecords,
-}
-pub(crate) trait AreaSource {
-    fn records(&self) -> &AreaRecords;
-}
-#[cfg(not(test))]
-impl AreaSource for AreaFfi<'_> {
-    fn records(&self) -> &AreaRecords {
-        self.records
-    }
-}
-#[cfg(test)]
-impl AreaSource for Fake {
-    fn records(&self) -> &AreaRecords {
-        &self.areas
-    }
 }
 
 macro_rules! shims {
@@ -2075,7 +2056,7 @@ shims! {
 }
 
 shims! {
-    AreaCpp: AreaSource for AreaFfi<'_>;
+    AreaCpp for AreaFfi<'_>;
     fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
     fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
@@ -2089,7 +2070,6 @@ shims! {
     fn aeh_unit_type(t: usize) -> u64 = civ_direct::aeh_unit_type;
     fn aeh_planet(carrier: usize) -> i32 = civ_direct::aeh_planet;
     fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
-    fn aeh_owner(effect: usize) -> usize = [records] civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
@@ -2099,12 +2079,9 @@ shims! {
     fn aes_affecting_count(unit: usize) -> usize = [owner] ae_direct::aes_affecting_count;
     fn aes_affecting_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_affecting_at;
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
-    fn aes_effect_x(effect: usize) -> f32 = [records] civ_direct::aes_effect_x;
-    fn aes_effect_y(effect: usize) -> f32 = [records] civ_direct::aes_effect_y;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
-    fn aec_checksum(effect: usize) -> i64 = [records] civ_direct::aec_checksum;
     fn aec_media_count() -> u64 = ae_direct::aec_media_count;
     fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
 }
