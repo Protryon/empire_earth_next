@@ -8,7 +8,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_reads::EffectScope;
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_data::tables::EeDataGraphicEffectFields;
@@ -49,7 +49,7 @@ fn call(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg
     obj::call_op(token, e, op, arg);
 }
 
-fn attach(token: EffectScope<'_>, e: EffectId, unit: u64, g: u64, slot: i32, keeps_unit: bool) {
+fn attach(token: EffectScope<'_>, e: EffectId, unit: u64, g: Option<GraphicEffectId>, slot: i32, keeps_unit: bool) {
     e.attach(token, unit, g, slot, keeps_unit);
 }
 
@@ -138,7 +138,7 @@ fn weapon_point(e: EffectId, unit: u64, site: i32, test_list: bool) -> (Ge3DPoin
 fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     e.set_position(at);
     let now = (world().tick)().game_clock;
-    let duration = token.graphic(obj::graphic_effect_of(e) as usize).fields().mDuration as f32;
+    let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;
         if let Some(v) = velocity {
@@ -158,7 +158,7 @@ fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint) {
         return;
     }
     if kind == DECAL {
-        let f = token.graphic(obj::graphic_effect_of(e) as usize).fields();
+        let f = token.graphic(obj::graphic_effect_of(e)).fields();
         let n = EeGfxAmbientNew {
             start_size: f.mStartSize,
             size: f.mSize,

@@ -274,7 +274,7 @@ pub fn ee_gamecpp_fx_volcano_build(
     heights_slice: &mut [f32],
 ) -> i32 {
     let e = ask;
-    let height_scale = token.graphic(head(e).graphic_effect as P).fields().mSize;
+    let height_scale = token.graphic(head(e).graphic_effect).fields().mSize;
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
@@ -447,7 +447,7 @@ pub fn ee_gamecpp_fx_emitter_sound(
     first: bool,
 ) {
     let e = ask;
-    let object = token.graphic(head(e).graphic_effect as P).object().map_or(0, |g| g.0);
+    let object = token.graphic(head(e).graphic_effect).object().map_or(0, |g| g.0);
     if object != 0 {
         let node = play_animation_sound(location, object, head(e).sound, 0, first);
         keep_sound(e, node);
@@ -561,14 +561,15 @@ pub fn ee_gamecpp_fx_glow_area(ask: &EeGfxEffectAsk) -> EeGfxGlowArea {
 pub fn ee_gamecpp_fx_damaged_tick(
     owner: &dyn GameWorld,
     token: ee_render::gfx::effect_reads::EffectScope<'_>,
-    graphic_effect: u64,
+    geff: Option<ee_render::gfx::effect_reads::GraphicEffectId>,
     unit: u64,
     finished: bool,
 ) -> EeGfxDamagedTick {
-    let mut tick = EeGfxDamagedTick::default();
-    let geff = graphic_effect as P;
-    tick.has_linked2 = token.graphic(geff).linked(1) != 0;
-    tick.param2 = token.graphic(geff).fields().mParam2;
+    let mut tick = EeGfxDamagedTick {
+        has_linked2: token.graphic(geff).linked(1).is_some(),
+        param2: token.graphic(geff).fields().mParam2,
+        ..Default::default()
+    };
     let target = unit as P;
     if target != 0 && !finished {
         tick.has_unit = true;
@@ -597,7 +598,7 @@ pub fn ee_gamecpp_fx_damaged_tick(
             })
             .expect("live damaged unit");
         let model = crate::gamecpp::gameops_direct::unit_model_in(owner, unit);
-        let kind = token.graphic(token.graphic(geff).linked(0) as usize).fields().mTagPointKind as i64;
+        let kind = token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind as i64;
         let list = ee_render::gfx::effect_reads::Gobj(model)
             .tag_points(animation as usize, kind as i32)
             .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
