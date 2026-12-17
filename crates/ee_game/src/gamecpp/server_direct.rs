@@ -127,10 +127,10 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
     }
 }
 
-/// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
+/// `EEGetLocalAddress(protocol, the network adapter)`: the protocol's local address.
 pub(crate) fn local_address(protocol: P) -> P {
     let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    ee_won_lobby::eeglue::local_address(protocol, adapter)
+    crate::lobby::launch::local_address(protocol, adapter)
 }
 
 // ---- the user interface
@@ -233,7 +233,8 @@ pub(crate) fn lobby_connect_status(connected: bool) {
     // a lobby game's launch (Internet or LAN) waits for it too
     #[cfg(not(test))]
     crate::iced_ui::lobby_connect_status(connected);
-    ee_won_lobby::eeglue::post_connect_status(connected);
+    #[cfg(test)]
+    let _ = connected;
 }
 
 /// `sprintf(out, format, arguments)` (c_format's conversions).

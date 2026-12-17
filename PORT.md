@@ -43,7 +43,9 @@ this fork no longer keeps: after a merge, run `python -I tools/strip_markers.py`
 6. **A plain link** (2026-11-05): every symbol the exe uses is defined in source (member aliases are references to
    the members, the ICF/vtable-slot aliases are bodies); the exe is one lld-link with no stubs and no link tables
    (PORT_LEARNINGS.md "Plain link"). Since 2026-11-08 the WON library is built from upstream's source as well (module
-   `won`; PORT_LEARNINGS.md "The WON library from source"), replacing the stand-ins it had.
+   `won`; PORT_LEARNINGS.md "The WON library from source"), replacing the stand-ins it had. That library, ported
+   to Rust (ee_won_net, ee_won_core, ee_won_lobby), was deleted in 2026-12 once the Internet, LAN and Direct
+   Connect pages ran on the lobby protocol (docs/progress/lan-on-lobby-protocol-plan.md L6).
 7. **Self-contained data and settings** (2026-11-05, branch nossa): the game reads one loose `Data` folder in its own
    directory (`tools/open_data.py`: both retail archives and the original game's loose data merged, db tables as
    text, models glTF, textures PNG; packed as a private bundle), needs neither a `data.ssa` nor the original Empire

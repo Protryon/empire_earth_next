@@ -1183,11 +1183,11 @@
       "form_id": 31,
       "view": "WON Internet — Terms of Use Screen",
       "fixture_reach": "lan_game.py --lobby-only: WON LoginScreen -> Terms of Use modal dialog (woninternet 3)",
-      "milestone": "host-internet-tou",
-      "exercise": "won",
+      "milestone": null,
+      "exercise": null,
       "golden": "won_internet_tou_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null,
+      "exclusion_reason": "The Terms of Use come from a lobby server's info (sign-up). Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server.",
       "code": [
         "won_sub_view:TermsOfUse"
       ]
@@ -1198,11 +1198,11 @@
       "form_id": 32,
       "view": "WON Internet — Lobby & Rooms Screen",
       "fixture_reach": "lan_game.py --lobby-only: WON InternetScreen Lobby & Rooms (woninternet 5)",
-      "milestone": "host-internet-lobby",
-      "exercise": "won",
+      "milestone": null,
+      "exercise": null,
       "golden": "won_internet_lobby_1024x768",
       "simulator_test": "won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768",
-      "exclusion_reason": null,
+      "exclusion_reason": "Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server.",
       "code": [
         "won_sub_view:InternetLobby"
       ]
@@ -1358,19 +1358,13 @@
       "form_id": null,
       "view": "WON Dialog — Connect Wait Modal",
       "fixture_reach": "lan_game.py --lobby-only --launch-holds: the host's Start with the test profile's connect hold on both ends (eeglue hold_connect_status: the players' connection statuses wait): the lobby's EELobbyConnectDialog as listed (the host ready, the joiner searching), drawn by the lobby or by iced WonDialogs (ConnectWait, its lines read from the lobby's list, its button ending the lobby's dialog); then let go on",
-      "milestone": "host-connect-wait",
-      "exercise": "won",
+      "milestone": null,
+      "exercise": null,
       "golden": "won_dialog_connect_wait",
       "simulator_test": "won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes",
-      "exclusion_reason": null,
+      "exclusion_reason": "No longer opened: the lobby protocol's launch waits for the connections without a dialog (lobby_launch.rs); the WON LAN room that opened it is deleted.",
       "code": [
         "won_dialog:ConnectWait"
-      ],
-      "extra_milestones": [
-        {
-          "exercise": "won",
-          "milestone": "joiner-connect-wait"
-        }
       ]
     },
     {
@@ -1379,11 +1373,11 @@
       "form_id": null,
       "view": "WON Dialog — Lobby File Picker",
       "fixture_reach": "lan_game.py --lobby-only: the host's game room -> Game Type -> Saved Game (the lobby's ChangeGameType, the fixture's wongametype on both runs; the iced room's Game Type takes the same path): the lobby's EELobbyFileDialog listing the stage's two fixture saved games, drawn by the lobby or by iced WonDialogs (LobbyFile, its Load / Delete pressing the lobby's own); cancelled",
-      "milestone": "host-dialog-file",
-      "exercise": "won",
+      "milestone": null,
+      "exercise": null,
       "golden": "won_dialog_lobby_file",
       "simulator_test": "won_dialogs_tests::simulator_lobby_file_and_probes",
-      "exclusion_reason": null,
+      "exclusion_reason": "Opened from the LAN staging room's Game Type -> Saved Game; the WON fixture command that chose it (wongametype) is deleted with the WON LAN room and the iced combo has no fixture key for its rows.",
       "code": [
         "won_dialog:LobbyFile"
       ]
@@ -1439,11 +1433,11 @@
       "form_id": null,
       "view": "WON Dialog — Password / Add Friend Prompts",
       "fixture_reach": "lan_game.py --lobby-only: Internet Lobby -> Add Friend dialog (woninternet 6)",
-      "milestone": "host-dialog-add-friend",
-      "exercise": "won",
+      "milestone": null,
+      "exercise": null,
       "golden": "won_dialog_add_friend",
       "simulator_test": "won_dialogs_tests::simulator_password_and_add_friend_and_probes",
-      "exclusion_reason": null,
+      "exclusion_reason": "Needs a signed-in account on a lobby server: internet_game.py drives the Internet screens with one; the LAN capture run (lan_game.py --lobby-only) has no server.",
       "code": [
         "won_dialog:Password",
         "won_dialog:AddFriend"
@@ -1485,11 +1479,11 @@
       "form_id": null,
       "view": "WON Dialog — Confirm (Yes / No)",
       "fixture_reach": "lan_game.py --lobby-only: the host presses Leave in the staging room with a client in the game: the lobby asks to dissolve it (stagingobj leave_game: lobbyops YesNo, DissolveGame), drawn by the lobby or by iced WonDialogs (Confirm); answered No",
-      "milestone": "host-dialog-confirm",
-      "exercise": "won",
+      "milestone": null,
+      "exercise": null,
       "golden": "won_dialog_confirm",
       "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
-      "exclusion_reason": null,
+      "exclusion_reason": "No longer opened: leaving a lobby protocol staging room asks no question (the WON LAN room's dissolve question is deleted).",
       "code": [
         "won_dialog:Confirm"
       ]

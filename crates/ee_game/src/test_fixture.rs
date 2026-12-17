@@ -306,7 +306,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 .map_or(0, |id| rec::unit_handle_opt(Some(id)) as i64)
         }
 
-        Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
+        Op::FxLobbyOpen => i64::from(crate::lobby::shell::is_open()),
         _ => return None,
     };
     Some(r)

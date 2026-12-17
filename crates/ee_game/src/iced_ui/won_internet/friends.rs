@@ -1,6 +1,6 @@
 //! Shared Friends tab for the main and room browser layouts.
 use super::*;
-use ee_won_lobby::lanview::{FriendStatus, InternetFriendAction as Action};
+use crate::lobby::types::{FriendStatus, InternetFriendAction as Action};
 use iced_widget::column;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
