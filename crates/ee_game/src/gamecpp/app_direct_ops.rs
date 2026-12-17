@@ -306,7 +306,7 @@ mod imp {
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(full, format) => {
-                    let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
+                    let (base, dx7) = crate::gamecpp::rast::rasterizer_objects();
                     let window = made_game_window();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
@@ -316,6 +316,7 @@ mod imp {
                         ee_render::ge::cppobj::ManagerShell::from_handle(manager.address().expose_provenance());
                     (*dx7).activate_screen(
                         &mut ee_render::dx7::gx::RawGx,
+                        &mut *base,
                         sid,
                         manager.expect("the texture manager's slot"),
                         window,
