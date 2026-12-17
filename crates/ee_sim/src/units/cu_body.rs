@@ -1481,6 +1481,7 @@ impl super::step::UnitStep<'_> {
 
 #[derive(Clone, Copy)]
 enum PartPhase {
+    ResolveComplex,
     Clear,
     Inspect,
     Build(u64),
@@ -1518,6 +1519,15 @@ impl Completion {
     fn advance(&mut self, mut step: super::step::UnitStep<'_>) -> PartAction {
         loop {
             match self.phase {
+                PartPhase::ResolveComplex => {
+                    let Some(key) = step.key.and_then(|id| step.world.units().get(id)?.unit.mComplexUnit) else {
+                        return PartAction::Done;
+                    };
+                    step = super::step::UnitStep::retained(step.world, key);
+                    self.part = step.handle;
+                    self.phase = PartPhase::Inspect;
+                    continue;
+                }
                 PartPhase::Clear => {
                     step.clear_built_parts();
                     return PartAction::Done;
@@ -2415,6 +2425,13 @@ pub mod game {
     /// Removing the built flag does not update sight, load buttons or send local input.
     pub fn clear_built(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         Completion { part: unit, phase: PartPhase::Clear, update_sight: false, load_buttons: false }.run(owner, None);
+    }
+
+    /// The creation or launch visual can replace the complex link. Resolve
+    /// that link when starting completion, then follow the built parts list.
+    pub(crate) fn complete_spawned(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        Completion { part: unit, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true }
+            .run(owner, None);
     }
 
     pub(crate) fn complete_building(

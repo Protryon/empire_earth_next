@@ -363,6 +363,26 @@ impl Completion {
 }
 
 #[test]
+fn spawned_completion_resolves_the_current_complex_generation_before_building() {
+    let mut world = crate::World::new();
+    let (part, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (head, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(head);
+    let begin =
+        || Completion { part: handle, phase: PartPhase::ResolveComplex, update_sight: false, load_buttons: true };
+    world.units_mut().remove(head);
+    let (replacement, live) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(replacement).unwrap().complex.mIsBuilt = false;
+    assert_eq!(begin().resume(&mut world), PartAction::Done);
+    assert!(!world.units().get(replacement).unwrap().complex.mIsBuilt);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(replacement);
+    let mut completion = begin();
+    assert_eq!(completion.resume(&mut world), PartAction::Refresh);
+    assert_eq!(completion.part, live);
+    assert!(world.units().get(replacement).unwrap().complex.mIsBuilt);
+}
+
+#[test]
 fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before_payment() {
     use crate::world::outputs::Output;
     let mut world = crate::World::new();
