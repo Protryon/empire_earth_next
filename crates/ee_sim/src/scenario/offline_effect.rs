@@ -235,10 +235,10 @@ pub fn apply_offline(
     owner: &dyn GameWorld,
     victory: &mut OfflineVictory,
     id: ScenarioElementId,
-    _cinematic: bool,
+    cinematic: bool,
     time_of_day: &mut f32,
 ) -> Result<(), EffectError> {
-    apply_offline_with_inputs(owner, victory, id, _cinematic, time_of_day, Default::default())
+    apply_offline_with_inputs(owner, victory, id, cinematic, time_of_day, Default::default())
 }
 
 /// Apply a due effect with the same scenario data as its trigger.
@@ -246,41 +246,80 @@ pub fn apply_offline_with_inputs(
     owner: &dyn GameWorld,
     victory: &mut OfflineVictory,
     id: ScenarioElementId,
-    _cinematic: bool,
+    cinematic: bool,
     time_of_day: &mut f32,
     inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
-    apply_timed(owner, victory, id, _cinematic, time_of_day, inputs, None)
+    let mut effect = TimedEffect::new(id, cinematic);
+    loop {
+        let next = owner.update(|world| effect.advance(world, victory, time_of_day, inputs, None))?;
+        let Some(more) = next.and_then(|call| call.run(owner, inputs)) else { return Ok(()) };
+        effect = more;
+    }
 }
 
-pub(in crate::scenario) fn apply_timed(
-    owner: &dyn GameWorld,
-    victory: &mut OfflineVictory,
-    id: ScenarioElementId,
-    _cinematic: bool,
-    time_of_day: &mut f32,
-    inputs: crate::scenario::round::OfflineInputs<'_>,
-    round: Option<(i32, f32)>,
-) -> Result<(), EffectError> {
-    enum Work {
-        Finished,
-        Players(PlayerChoice, PlayerAction, std::sync::Arc<ee_base::random::RandomStream>),
-        #[cfg(not(test))]
-        Gameplay(
-            Box<crate::scenario::manager_compose::ScheduledEffect>,
-            std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-        ),
+/// A timer can run to completion under the scheduler's borrow, or yield
+/// a call with the exact inputs sampled before releasing that borrow.
+pub(in crate::scenario) struct TimedEffect {
+    pub(in crate::scenario) id: ScenarioElementId,
+    #[cfg(not(test))]
+    cinematic: bool,
+    players: Option<Players>,
+}
+
+struct Players {
+    action: PlayerAction,
+    trigger: OfflineTrigger,
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+    targets: std::vec::IntoIter<i32>,
+    drawn: Option<(PlayerId, SetAttribute)>,
+}
+
+pub(in crate::scenario) struct EffectCall(Call);
+
+enum Call {
+    Select(TimedEffect, PlayerChoice),
+    Resource(TimedEffect, PlayerId, SetAttribute),
+    #[cfg(not(test))]
+    Gameplay {
+        effect: Box<crate::scenario::manager_compose::ScheduledEffect>,
+        shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+        trigger: OfflineTrigger,
+        options: Option<Box<crate::app::options_fields::EeAppOptionsFields>>,
+        speed: Option<f32>,
+        cinematic: bool,
+    },
+}
+
+impl TimedEffect {
+    pub(in crate::scenario) fn new(id: ScenarioElementId, _cinematic: bool) -> Self {
+        Self {
+            id,
+            #[cfg(not(test))]
+            cinematic: _cinematic,
+            players: None,
+        }
     }
-    let manager = victory.manager;
-    // Snapshot the match options alongside the effect. Its RNG draws can
-    // reenter the session and install different options for a later action.
-    let mut options = inputs.game_options.copied();
-    let mut trigger =
-        OfflineTrigger { manager, difficulty: 0, time_of_day: *time_of_day, cinematic: victory.cinematic };
-    let work = owner.update(|world| {
-        options = options.or(world.standalone_options);
-        trigger.difficulty =
+
+    pub(in crate::scenario) fn advance(
+        mut self,
+        world: &mut crate::World,
+        victory: &mut OfflineVictory,
+        time_of_day: &mut f32,
+        inputs: crate::scenario::round::OfflineInputs<'_>,
+        round: Option<(i32, f32)>,
+    ) -> Result<Option<EffectCall>, EffectError> {
+        if self.players.is_some() {
+            return self.apply_players(world, victory);
+        }
+        let id = self.id;
+        let manager = victory.manager;
+        // Snapshot the match options alongside the effect. Its RNG draws can
+        // reenter the session and install different options for a later action.
+        let options = inputs.game_options.copied().or(world.standalone_options);
+        let difficulty =
             round.map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| difficulty);
+        let trigger = OfflineTrigger { manager, difficulty, time_of_day: *time_of_day, cinematic: victory.cinematic };
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
         if !lists.list(Effects).contains(&id) {
@@ -331,7 +370,14 @@ pub(in crate::scenario) fn apply_timed(
                 if e.mType == 2 && e.mPlayerAction == 3 && world.population_rules.is_none() {
                     world.population_rules = inputs.population;
                 }
-                return Ok(Work::Gameplay(Box::new(effect), world.shared.clone()));
+                return Ok(Some(EffectCall(Call::Gameplay {
+                    effect: Box::new(effect),
+                    shared: world.shared.clone(),
+                    trigger,
+                    options: options.map(Box::new),
+                    speed: round.map(|(_, speed)| speed),
+                    cinematic: self.cinematic,
+                })));
             }
             2 => {
                 let action = PlayerAction::read(&e, inputs.population.or(world.population_rules))?;
@@ -345,7 +391,20 @@ pub(in crate::scenario) fn apply_timed(
                         }
                     })
                 });
-                return Ok(Work::Players(choice, action, world.shared.random.clone()));
+                self.players = Some(Players {
+                    action,
+                    trigger,
+                    random: world.shared.random.clone(),
+                    targets: Vec::new().into_iter(),
+                    drawn: None,
+                });
+                match choice.fixed() {
+                    Ok(slots) => {
+                        self.players.as_mut().unwrap().targets = slots.into_iter();
+                        return self.apply_players(world, victory);
+                    }
+                    Err(choice) => return Ok(Some(EffectCall(Call::Select(self, choice)))),
+                }
             }
             3 if !trigger_changes(e.mTriggerState).is_empty() => {
                 lists
@@ -372,75 +431,96 @@ pub(in crate::scenario) fn apply_timed(
                 return Err(EffectError::Unsupported { kind, action });
             }
         }
-        Ok(Work::Finished)
-    })?;
-    let (choice, action, random) = match work {
-        Work::Finished => return Ok(()),
-        Work::Players(choice, action, random) => (choice, action, random),
-        #[cfg(not(test))]
-        Work::Gameplay(effect, shared) => {
-            use crate::scenario::{
-                entry::{execute_effect, Offline},
-                world_views::ScenarioContext,
-            };
-            let scene = ScenarioContext {
-                inputs: crate::scenario::round::OfflineInputs { game_options: options.as_ref(), ..inputs },
-                offline_speed: round.map(|(_, speed)| speed),
-                offline: Some(trigger),
-                owner: Some(owner),
-                shared: Some(&shared),
-                random: Some(&shared.random),
-                recording: Some(&shared.recording),
-                ..Default::default()
-            };
-            execute_effect::<Offline>(scene, *effect, _cinematic);
-            return Ok(());
+        Ok(None)
+    }
+
+    fn apply_players(
+        mut self,
+        world: &mut crate::World,
+        victory: &mut OfflineVictory,
+    ) -> Result<Option<EffectCall>, EffectError> {
+        let id = self.id;
+        let manager = victory.manager;
+        let Players { action, trigger, targets, drawn, .. } = self.players.as_mut().expect("player effect");
+        let trigger = *trigger;
+        world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
+        if let Some((slot, request)) = drawn.take() {
+            let _ = attribute(world, slot, request, 0, trigger, id);
         }
-    };
-    let (_, players) = choice.resolve(true, |low, high| random.generate_int(low, high));
-    let mut targets = players.into_iter().filter_map(|index| PlayerId::from_index(index as usize));
-    let mut drawn = None;
-    loop {
-        let pending = owner.update(|world| {
-            world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
-            if let Some((slot, request)) = drawn.take() {
-                let _ = attribute(world, slot, request, 0, trigger, id);
-            }
-            for slot in targets.by_ref() {
-                match action {
-                    PlayerAction::Attribute(request, limit) => {
-                        if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
-                            return Ok(Some((slot, draw)));
-                        }
+        for slot in targets.by_ref().filter_map(|index| PlayerId::from_index(index as usize)) {
+            match *action {
+                PlayerAction::Attribute(request, limit) => {
+                    if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
+                        return Ok(Some(EffectCall(Call::Resource(self, slot, draw))));
                     }
-                    PlayerAction::Result(won) => {
-                        if slot.raw() == 0 {
-                            continue;
-                        }
-                        if victory.player_result(world, slot, won) && victory.cinematic {
-                            crate::scenario::cinematic::end_offline(world, manager);
-                        }
-                        if let Some(p) = world.player(slot).filter(|p| p.computer().is_some()) {
-                            let handle = p.as_handle();
-                            crate::cp::player_ops::set_active_in(world, handle, false);
-                        }
+                }
+                PlayerAction::Result(won) => {
+                    if slot.raw() == 0 {
+                        continue;
                     }
-                    PlayerAction::Points(points) => {
-                        if let Some(p) = world.player_mut(slot) {
-                            add_points(p, points);
-                        }
+                    if victory.player_result(world, slot, won) && victory.cinematic {
+                        crate::scenario::cinematic::end_offline(world, manager);
                     }
-                    PlayerAction::Visibility(enabled) => {
-                        if let Some(p) = world.player_mut(slot) {
-                            p.rts.mSeesAll = enabled;
-                        }
+                    if let Some(p) = world.player(slot).filter(|p| p.computer().is_some()) {
+                        let handle = p.as_handle();
+                        crate::cp::player_ops::set_active_in(world, handle, false);
+                    }
+                }
+                PlayerAction::Points(points) => {
+                    if let Some(p) = world.player_mut(slot) {
+                        add_points(p, points);
+                    }
+                }
+                PlayerAction::Visibility(enabled) => {
+                    if let Some(p) = world.player_mut(slot) {
+                        p.rts.mSeesAll = enabled;
                     }
                 }
             }
-            Ok::<_, EffectError>(None)
-        })?;
-        let Some((slot, request)) = pending else { return Ok(()) };
-        drawn = Some((slot, SetAttribute { attribute: random.generate_int(2, 6) as u32, ..request }));
+        }
+        Ok(None)
+    }
+}
+
+impl EffectCall {
+    pub(in crate::scenario) fn run(
+        self,
+        _owner: &dyn GameWorld,
+        _inputs: crate::scenario::round::OfflineInputs<'_>,
+    ) -> Option<TimedEffect> {
+        match self.0 {
+            Call::Select(mut effect, choice) => {
+                let players = effect.players.as_mut().expect("player selector");
+                let (_, targets) = choice.resolve(true, |low, high| players.random.generate_int(low, high));
+                players.targets = targets.into_iter();
+                Some(effect)
+            }
+            Call::Resource(mut effect, slot, request) => {
+                let players = effect.players.as_mut().expect("resource draw");
+                players.drawn =
+                    Some((slot, SetAttribute { attribute: players.random.generate_int(2, 6) as u32, ..request }));
+                Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::Gameplay { effect, shared, trigger, options, speed, cinematic } => {
+                use crate::scenario::{
+                    entry::{execute_effect, Offline},
+                    world_views::ScenarioContext,
+                };
+                let scene = ScenarioContext {
+                    inputs: crate::scenario::round::OfflineInputs { game_options: options.as_deref(), .._inputs },
+                    offline_speed: speed,
+                    offline: Some(trigger),
+                    owner: Some(_owner),
+                    shared: Some(&shared),
+                    random: Some(&shared.random),
+                    recording: Some(&shared.recording),
+                    ..Default::default()
+                };
+                execute_effect::<Offline>(scene, *effect, cinematic);
+                None
+            }
+        }
     }
 }
 

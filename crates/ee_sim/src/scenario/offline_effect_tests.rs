@@ -217,3 +217,43 @@ fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
         assert_eq!((phase, clock.mTimeOfDayStep), (0.25, 0.125));
     }
 }
+
+#[test]
+fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_by_seat() {
+    let (owner, mut victory, id) =
+        fixture(EeScenarioEffectFields { mType: 2, mPlayer: 3, mPlayerAction: 9, ..Default::default() });
+    let mut day = 0.;
+    let inputs = Default::default();
+    let random = &owner.shared().random;
+    random.set_seed(41);
+    let mut call = owner.update(|world| {
+        let effect = TimedEffect::new(id, false);
+        assert!(effect.advance(world, &mut victory, &mut day, inputs, None).unwrap().is_none());
+        assert!(world.players().all(|(_, player)| player.rts.mSeesAll));
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mPlayerAction = 4;
+        fields.mPlayerAttribute = 0;
+        fields.mPlayerAttributeAmount = 21;
+        TimedEffect::new(id, false).advance(world, &mut victory, &mut day, inputs, None).unwrap().unwrap()
+    });
+    assert_eq!(random.seed(), 41);
+    let mut rng = ee_base::random::URandom::new(41);
+    for slot in [1, 5] {
+        let resource = [4, 5, 3, 2, 6][rng.generate_int(2, 6) as usize - 2];
+        let effect = call.run(&owner, inputs).unwrap();
+        assert_eq!(random.seed(), rng.seed);
+        let next = owner.update(|world| {
+            let next = effect.advance(world, &mut victory, &mut day, inputs, None).unwrap();
+            let mut expected = [0; 7];
+            expected[resource] = 21;
+            assert_eq!(world.player(PlayerId::new(slot).unwrap()).unwrap().saved.mResourceCaps, expected);
+            next
+        });
+        if slot == 5 {
+            assert!(next.is_none());
+            break;
+        }
+        call = next.unwrap();
+    }
+    assert_eq!(random.seed(), rng.seed);
+}
