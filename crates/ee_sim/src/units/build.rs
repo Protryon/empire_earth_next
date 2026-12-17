@@ -274,16 +274,6 @@ impl Build {
     }
 }
 
-pub(super) struct NextWork(pub u64);
-impl super::goal_obj::GoalMutation for NextWork {
-    type Pending = Option<(u64, EeUnitsBuildUnit, u32)>;
-    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let Held::Object(unit) = state_in(world, self.0).target else { return None };
-        let (fields, users) = ResourceSite(unit).prepare_in(world);
-        Some((unit, fields, users))
-    }
-}
-
 pub(super) struct ResourceSite(pub u64);
 impl super::goal_obj::GoalMutation for ResourceSite {
     type Pending = (EeUnitsBuildUnit, u32);
@@ -396,10 +386,10 @@ pub trait BuildHost: GoalHost {
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool;
     fn footprint_clear(&mut self, target: u64, player: u64, target_type: i32) -> bool;
     fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool;
-    /// whether another goal than `goal` that is no automatic waypoint is queued in the unit's queue 0
-    fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool;
-    /// The target and, only for farms, its current worker count.
-    fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)>;
+    fn prepare_step(&mut self, step: BuildStep) -> Option<BuildAction> {
+        use super::goal_obj::GoalMutation;
+        step.commit_for(self.world_owner())
+    }
     /// Replace the worker's front order with a fresh gather goal.
     fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64);
     /// the unit's `SetGoal(goal, queue, flag)`
@@ -728,6 +718,11 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// Reads and writes within one construction phase. Production uses the
 /// borrowed World. The test fixture logs the same timer writes in order.
 trait Construction {
+    fn command(&mut self, worker: u64) -> i64;
+    fn reset_physics(&mut self, worker: u64);
+    fn build(&self, goal: u64) -> Build;
+    fn other_goal_queued(&self, worker: u64, goal: u64) -> bool;
+    fn farm_users(&mut self, farm: u64) -> u32;
     #[cfg(not(test))]
     fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect;
     #[cfg(test)]
@@ -747,6 +742,23 @@ trait Construction {
 }
 
 impl Construction for crate::World {
+    fn command(&mut self, worker: u64) -> i64 {
+        i64::from(crate::world::UnitView::from_world_handle(self, worker).expect("a unit handle").command_type())
+    }
+    fn reset_physics(&mut self, worker: u64) {
+        if let Some(u) = self.units_mut().get_by_handle_mut(worker) {
+            u.complex.mCurrentPhysicsAction = 0;
+        }
+    }
+    fn build(&self, goal: u64) -> Build {
+        state_in(self, goal)
+    }
+    fn other_goal_queued(&self, worker: u64, goal: u64) -> bool {
+        other_goal_queued(self, worker, goal)
+    }
+    fn farm_users(&mut self, farm: u64) -> u32 {
+        self.units_mut().resource_users(farm)
+    }
     #[cfg(not(test))]
     fn prepare_part(&mut self, part: Foundation, receipt: &WorkReceipt) -> WorkEffect {
         WorkEffect::Foundation(part.prepare(self, receipt.outer, receipt.node))
@@ -937,29 +949,6 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn BuildHost) {
     put_for(host, goal, b);
 }
 
-/// `RetargetGatePart`: a gate's target becomes the part the unit should work on.
-fn retarget_gate(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let t = state(host, goal).target.object();
-    let u = host.build_unit(t);
-    if u.category == CATEGORY_GATE {
-        let part = host.attack_part(unit, u.complex);
-        replace_unit(goal, u.complex, part, host);
-    }
-}
-
-/// `CancelFoundation`: a living foundation is killed and refunded; the unit moves to the site.
-fn cancel_foundation(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let b = state(host, goal);
-    let complex = host.build_unit(b.target.object()).complex;
-    let outer = outermost(complex, host);
-    let o = host.build_unit(outer);
-    if o.foundation && o.hit_points > 0 {
-        host.cancel_foundation(outer, unit, b.node);
-    }
-    let point = if b.location[0] <= 0.0 { host.build_unit(outer).location } else { b.location };
-    host.location_goal(unit, point);
-}
-
 /// `IsGateClosed`: the target is a gate's middle part whose gate is not closed (despite the name).
 fn gate_open(b: &Build, host: &mut dyn BuildHost) -> bool {
     let u = host.build_unit(b.target.object());
@@ -969,101 +958,193 @@ fn gate_open(b: &Build, host: &mut dyn BuildHost) -> bool {
     !host.gate_side_part(u.complex) && host.build_unit(u.complex).command != ACTION_CLOSED
 }
 
-/// `IsShiftQueueNext` (port): a human's shift queue, not a smart task, decides the citizen's next job.
-fn shift_queue_next(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
-    if host.other_goal_queued(unit, goal) {
-        return true;
-    }
-    if !host.build_unit(unit).shift_queued_build {
-        return false;
-    }
-    match state(host, goal).target {
-        Held::Object(t) => host.build_unit(t).unit_type != UNIT_TYPE_FARM,
-        _ => true,
+/// The citizen's own order and automatic waypoints do not block the next job.
+pub(super) fn other_goal_queued(world: &crate::World, worker: u64, goal: u64) -> bool {
+    super::rec::unit_in(world, worker).and_then(|u| u.owned_goal_queue(0)).is_some_and(|queue| {
+        queue.goals.iter().any(|&other| other != goal && !super::goals::auto_waypoint_in(world.goals(), other))
+    })
+}
+
+pub enum BuildStep {
+    Command(WorkTick),
+    ClearSite(u64),
+    Animated { worker: u64, target: u64, complex: u64, node: u64 },
+}
+
+pub enum BuildAction {
+    Gate(u64),
+    Resources,
+    Wait,
+    Clear(u64),
+    Begin { target: u64, complex: u64, node: u64, effect: i32 },
+    Deposit { complex: u64, schedule: BuildSchedule },
+    Location { outer: u64, cancel: Option<u64>, point: [f32; 3] },
+    Gather(u64),
+    Tend { target: u64, deposit: bool },
+    Wall,
+    Drop(u64),
+    Help(u64),
+}
+
+impl super::goal_obj::GoalMutation for BuildStep {
+    type Pending = Option<BuildAction>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        self.advance(world)
     }
 }
 
-/// `FindNextWork`: the citizen's next job after the building (work the farm or the next free one, drop off at a
-/// granary and tend a farm, build the nearest site after a wall, drop off and gather at a drop site, else help
-/// build nearby).
-fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let Some((t, u, users)) = host.work_target(goal) else { return };
-    let target = u.complex;
-    if u.unit_type == UNIT_TYPE_FARM {
-        if (users as i32) < 1 {
-            host.assign_gather(unit, t, 0);
-            host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
-        } else {
-            host.tend_next_farm(unit, target);
+impl BuildStep {
+    /// A shift-queued build only falls through to the smart task for a farm.
+    /// Count users after queue checks, since the lookup can insert a zero entry.
+    fn next_work(records: &mut impl Construction, tick: WorkTick) -> Option<BuildAction> {
+        let worker = records.fields(tick.worker);
+        if !worker.human || records.other_goal_queued(tick.worker, tick.goal) {
+            return None;
         }
-    } else if u.unit_type == UNIT_TYPE_GRANARY_IMPROVED
-        || u.unit_type == UNIT_TYPE_GRANARY
-        || u.unit_type == UNIT_TYPE_ROBOTIC_FARM
-    {
-        host.deposit(unit, target);
-        host.tend_next_farm(unit, target);
-    } else if u.wall && !u.tower {
-        let next = host.nearest_site(unit);
-        if next != 0 {
-            let player = host.build_unit(next).player;
-            let copy = host.new_goal(GOAL_BUILD_REPAIR, false);
-            create(copy, player, next, host);
-            host.set_goal(unit, copy, 0, 0);
-            host.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
-        }
-    } else if u.drop_site && target != 0 {
-        host.deposit(unit, target);
-        if host.goal_arg(goal) {
-            host.gather_near(unit, target);
-        }
-    } else {
-        host.help_build_nearby(unit, t);
-    }
-}
-
-/// `BeginBuilding`: a work cycle (the effect, facing, the work animation, a load dropped, the work timer, the
-/// remaining production time, the unit stopped).
-fn begin_building(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let b = state(host, goal);
-    let t = b.target.object();
-    let u = host.build_unit(t);
-    let target = u.complex;
-    host.play_effect(unit, b.technology);
-    host.face_target(unit, t);
-    host.set_animation(unit, 1);
-    let tc = host.build_unit(target);
-    if target != 0 && tc.hit_points > 0 && tc.built {
-        host.deposit(unit, target);
-    }
-    host.schedule(unit, BuildSchedule::Begin { target: t, complex: target, node: b.node });
-}
-
-/// `BeginRepair`: the unit waits for the site (animation 7) and, but at farms, units are moved off the site.
-fn begin_repair(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    host.schedule(unit, BuildSchedule::WaitForSite);
-    host.set_animation(unit, 7);
-    let t = state(host, goal).target.object();
-    let u = host.build_unit(t);
-    if u.unit_type != UNIT_TYPE_FARM && u.unit_type != UNIT_TYPE_ROBOTIC_FARM && u.tile && u.valid {
-        host.clear_site(t);
-    }
-}
-
-/// `Step`: the current command's handler.
-pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    match host.unit_command(unit) {
-        ACTION_MOVE_TO_REPAIR_SITE => host.set_physics_action(unit, 0),
-        ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => retarget_gate(goal, unit, host),
-        ACTION_INSUFFICIENT_RESOURCES => host.build_event(goal),
-        ACTION_TASK_SMART_CITIZEN => {
-            if host.build_unit(unit).human && !shift_queue_next(goal, unit, host) {
-                find_next_work(goal, unit, host);
+        let Held::Object(unit) = records.build(tick.goal).target else { return None };
+        let site = records.fields(unit);
+        let target = site.complex;
+        if site.unit_type == UNIT_TYPE_FARM {
+            if (records.farm_users(unit) as i32) < 1 {
+                Some(BuildAction::Gather(unit))
+            } else {
+                Some(BuildAction::Tend { target, deposit: false })
             }
+        } else if worker.shift_queued_build {
+            None
+        } else if matches!(site.unit_type, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY | UNIT_TYPE_ROBOTIC_FARM) {
+            Some(BuildAction::Tend { target, deposit: true })
+        } else if site.wall && !site.tower {
+            Some(BuildAction::Wall)
+        } else if site.drop_site && target != 0 {
+            Some(BuildAction::Drop(target))
+        } else {
+            Some(BuildAction::Help(unit))
         }
-        ACTION_CONVERT_TO_LOCATION_GOAL => cancel_foundation(goal, unit, host),
-        ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR => begin_repair(goal, unit, host),
-        ACTION_REPAIR_BUILDING => begin_building(goal, unit, host),
-        _ => {}
+    }
+
+    fn advance(self, records: &mut impl Construction) -> Option<BuildAction> {
+        let tick = match self {
+            Self::Command(tick) => tick,
+            Self::ClearSite(goal) => {
+                let target = records.build(goal).target.object();
+                let u = records.fields(target);
+                return (!matches!(u.unit_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) && u.tile && u.valid)
+                    .then_some(BuildAction::Clear(target));
+            }
+            Self::Animated { worker, target, complex, node } => {
+                let site = records.fields(complex);
+                let schedule = BuildSchedule::Begin { target, complex, node };
+                if complex != 0 && site.hit_points > 0 && site.built {
+                    return Some(BuildAction::Deposit { complex, schedule });
+                }
+                schedule.apply(worker, records);
+                return None;
+            }
+        };
+        match records.command(tick.worker) {
+            ACTION_MOVE_TO_REPAIR_SITE => {
+                records.reset_physics(tick.worker);
+                None
+            }
+            ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => {
+                let target = records.build(tick.goal).target.object();
+                let u = records.fields(target);
+                (u.category == CATEGORY_GATE).then_some(BuildAction::Gate(u.complex))
+            }
+            ACTION_INSUFFICIENT_RESOURCES => Some(BuildAction::Resources),
+            ACTION_TASK_SMART_CITIZEN => Self::next_work(records, tick),
+            ACTION_CONVERT_TO_LOCATION_GOAL => {
+                let b = records.build(tick.goal);
+                let complex = records.fields(b.target.object()).complex;
+                let c = records.fields(complex);
+                let outer = if c.first == 0 { complex } else { c.first };
+                let site = if outer == complex { c } else { records.fields(outer) };
+                let cancel = (site.foundation && site.hit_points > 0).then_some(b.node);
+                let point = if cancel.is_none() && b.location[0] <= 0.0 { site.location } else { b.location };
+                Some(BuildAction::Location { outer, cancel, point })
+            }
+            ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR => {
+                BuildSchedule::WaitForSite.apply(tick.worker, records);
+                Some(BuildAction::Wait)
+            }
+            ACTION_REPAIR_BUILDING => {
+                let b = records.build(tick.goal);
+                let target = b.target.object();
+                let complex = records.fields(target).complex;
+                Some(BuildAction::Begin { target, complex, node: b.node, effect: b.technology })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Only callbacks run outside the build step. Recheck the site after animation
+/// and compute the production time from the post-deposit records.
+pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
+    let mut next = BuildStep::Command(WorkTick { goal, worker: unit });
+    while let Some(action) = host.prepare_step(next) {
+        match action {
+            BuildAction::Gate(complex) => {
+                let part = host.attack_part(unit, complex);
+                replace_unit(goal, complex, part, host);
+            }
+            BuildAction::Resources => host.build_event(goal),
+            BuildAction::Wait => {
+                host.set_animation(unit, 7);
+                next = BuildStep::ClearSite(goal);
+                continue;
+            }
+            BuildAction::Clear(target) => host.clear_site(target),
+            BuildAction::Begin { target, complex, node, effect } => {
+                host.play_effect(unit, effect);
+                host.face_target(unit, target);
+                host.set_animation(unit, 1);
+                next = BuildStep::Animated { worker: unit, target, complex, node };
+                continue;
+            }
+            BuildAction::Deposit { complex, schedule } => {
+                host.deposit(unit, complex);
+                host.schedule(unit, schedule);
+            }
+            BuildAction::Location { outer, cancel, mut point } => {
+                if let Some(node) = cancel {
+                    host.cancel_foundation(outer, unit, node);
+                    if point[0] <= 0.0 {
+                        point = host.build_unit(outer).location;
+                    }
+                }
+                host.location_goal(unit, point);
+            }
+            BuildAction::Gather(resource) => {
+                host.assign_gather(unit, resource, 0);
+                host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
+            }
+            BuildAction::Tend { target, deposit } => {
+                if deposit {
+                    host.deposit(unit, target);
+                }
+                host.tend_next_farm(unit, target);
+            }
+            BuildAction::Wall => {
+                let site = host.nearest_site(unit);
+                if site != 0 {
+                    let player = host.build_unit(site).player;
+                    let copy = host.new_goal(GOAL_BUILD_REPAIR, false);
+                    create(copy, player, site, host);
+                    host.set_goal(unit, copy, 0, 0);
+                    host.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
+                }
+            }
+            BuildAction::Drop(target) => {
+                host.deposit(unit, target);
+                if host.goal_arg(goal) {
+                    host.gather_near(unit, target);
+                }
+            }
+            BuildAction::Help(target) => host.help_build_nearby(unit, target),
+        }
+        break;
     }
 }
 
@@ -1796,6 +1877,21 @@ pub(crate) mod tests {
     }
 
     impl Construction for World {
+        fn command(&mut self, worker: u64) -> i64 {
+            self.unit_command(worker)
+        }
+        fn reset_physics(&mut self, worker: u64) {
+            self.set_physics_action(worker, 0);
+        }
+        fn build(&self, goal: u64) -> Build {
+            get(goal)
+        }
+        fn other_goal_queued(&self, _worker: u64, _goal: u64) -> bool {
+            self.queued
+        }
+        fn farm_users(&mut self, _farm: u64) -> u32 {
+            self.users as u32
+        }
         fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork> {
             let WorkTick { goal, worker } = tick;
             let initial = get(goal);
@@ -1993,12 +2089,8 @@ pub(crate) mod tests {
         fn site_free(&mut self, _t: u64, _p: u64, _k: i32) -> bool {
             self.clear
         }
-        fn other_goal_queued(&mut self, _u: u64, _g: u64) -> bool {
-            self.queued
-        }
-        fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
-            let Held::Object(unit) = get(goal).target else { return None };
-            Some((unit, self.build_unit(unit), self.users as u32))
+        fn prepare_step(&mut self, step: BuildStep) -> Option<BuildAction> {
+            step.advance(self)
         }
         fn assign_gather(&mut self, worker: u64, r: u64, s: u64) {
             self.log.push(format!("new gather {r:x} {s:x} false"));
@@ -2512,6 +2604,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn animation_can_complete_a_site_and_deposit_can_change_the_remaining_work() {
+        let mut w = world();
+        let g = goal(&mut w);
+        w.commands.insert(W, ACTION_REPAIR_BUILDING);
+        let command = BuildStep::Command(WorkTick { goal: g, worker: W });
+        let Some(BuildAction::Begin { target, complex, node, .. }) = w.prepare_step(command) else {
+            panic!("expected building animation");
+        };
+        assert!(w.log.is_empty());
+        w.unit(B).built = true;
+        let animated = BuildStep::Animated { worker: W, target, complex, node };
+        let Some(BuildAction::Deposit { complex, schedule }) = w.prepare_step(animated) else {
+            panic!("a completed building must accept the worker's load before scheduling");
+        };
+        assert_eq!(complex, B);
+        assert!(w.log.is_empty());
+        w.unit(B).hit_points = 300;
+        w.schedule(W, schedule);
+        assert_eq!(w.log, ["timer 200 1000", "production 200 10", "drop path 200", "halt 200 6"]);
+        destroy(g, &mut w);
+    }
+
+    #[test]
     fn steps_and_triggers() {
         let mut w = world();
         let g = goal(&mut w);
@@ -2586,6 +2701,11 @@ pub(crate) mod tests {
         w.unit(B).unit_type = UNIT_TYPE_FARM;
         let g = goal(&mut w);
         w.commands.insert(W, ACTION_TASK_SMART_CITIZEN);
+        w.unit(W).shift_queued_build = true;
+        w.queued = true;
+        step(g, W, &mut w);
+        assert!(w.log.is_empty());
+        w.queued = false;
         step(g, W, &mut w);
         assert_eq!(w.log, ["new gather 100 0 false", "set goal 200 7777 0 0", "start 200 8008"]);
         destroy(g, &mut w);
