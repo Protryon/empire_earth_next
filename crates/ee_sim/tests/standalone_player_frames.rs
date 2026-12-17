@@ -139,3 +139,39 @@ fn scenario_chat_and_cinematic_end_commit_at_their_stream_positions() {
         assert_eq!(mgr.data.mLastChatText.bytes(), b"last");
     });
 }
+
+#[test]
+fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() {
+    const UPGRADES: &[u8] = &[2, 0, 0, 0, 1, 0, 0, 0];
+    let store = session();
+    store.update(|world| world.player_mut(player(2)).unwrap().civilization.mAvailablePoints = 8);
+    let mut cursor = Cursor::default();
+    let mut request = frame(EEMessageID::kMessageCivUpgradesRequested);
+    request.fields[record_member(request.kind, 1).offset as usize] = 2;
+    ee_sim::netmsg::bodies::Record::new(request.kind, &mut request.fields).set_i32(2, 42);
+    request.list = UPGRADES;
+    let approval = Message { kind: EEMessageID::kMessageCivUpgradesPurchased as u8, ..request };
+    let grant =
+        |resource, name: &'static [u8]| Supplement::Civilization { name, resource, can_buy: true, allow_custom: true };
+    let local = LocalInputs { player: Some(player(1)), fields: &[Supplement::None, grant(41, b"Wrong")] };
+    assert_eq!(
+        cursor.play_with_local(&store, RULES, header(2), &mut [request, approval], local),
+        Err(Error::Unsupported { index: 1, kind: approval.kind })
+    );
+    store.inspect(|world| {
+        let p = world.player(player(2)).unwrap();
+        assert!(!p.saved.mCivUpgradesPurchased);
+        assert!(p.civilization.mPurchasedUpgrades.as_slice().is_empty());
+    });
+    let fields = [grant(42, b"Rome\0tail"), grant(42, b"Duplicate")];
+    cursor
+        .play_with_local(&store, RULES, header(2), &mut [approval, approval], LocalInputs { fields: &fields, ..local })
+        .unwrap();
+    store.inspect(|world| {
+        assert!(!world.player(player(1)).unwrap().saved.mCivUpgradesPurchased);
+        let p = world.player(player(2)).unwrap();
+        assert!(p.saved.mCivUpgradesPurchased && p.saved.mCivilizationLocked && p.saved.mCivilizationChosen);
+        assert_eq!(p.civilization.mName.bytes_vec(), b"Rome");
+        assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
+    });
+}

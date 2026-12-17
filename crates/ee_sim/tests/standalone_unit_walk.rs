@@ -124,11 +124,12 @@ fn empty_unit_orders_are_recognized_before_the_next_input() {
         kMessageSelfDestruct,
         kMessageKillUnit,
         kMessagePackUnpack,
+        kMessageResearchTechnology,
         kMessageRemoveTechnology,
     ]
     .map(message);
     let mut cursor = Cursor::default();
     let header = TickHeader { inputs: orders.len() as u32, ticks: 1, speed_divisor: 1 };
     cursor.play(&store, RULES, header, &mut orders).unwrap();
-    assert_eq!(cursor.processed, 9);
+    assert_eq!(cursor.processed, 10);
 }
