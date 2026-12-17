@@ -545,10 +545,10 @@ impl ee_sim::units::save_prim::SaveIo for SaveFile {
 }
 impl ee_sim::units::physics_save::PhysicsSave for SaveFile {
     fn load_rts(&mut self) -> i32 {
-        sys::physics_load(self.physics, self.file.0)
+        sys::physics_load(self.physics, self.file.0.raw())
     }
     fn save_rts(&mut self) -> i32 {
-        sys::physics_save(self.physics, self.file.0)
+        sys::physics_save(self.physics, self.file.0.raw())
     }
 }
 
@@ -811,7 +811,7 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         frame
             .owner
             .inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units()))
-            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file.raw() as u64);
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;

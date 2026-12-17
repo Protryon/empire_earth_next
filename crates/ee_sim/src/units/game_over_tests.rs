@@ -145,7 +145,13 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     data.rules.game_options.defeat_without_recovery = true;
     world.install_data(data.into());
     assert_eq!(finish(&mut VictoryCheck::new(VictoryInput { scenario: true, ..input() }), &mut world), (0, vec![]));
-    assert_eq!(finish(&mut VictoryCheck::new(input()), &mut world), (0, vec![1, 2]));
+    // Removing the last member retains one empty team. The original
+    // sole-team check ends the match even when no player can win.
+    assert_eq!(finish(&mut VictoryCheck::new(input()), &mut world), (2, vec![1, 2]));
+    assert_eq!(teams_ffi::all_in(&world), &[Vec::<u32>::new()]);
+    for slot in [1, 2] {
+        assert_eq!(seat(&mut world, slot).saved.mGameResult, LOST as u32);
+    }
 }
 
 #[test]

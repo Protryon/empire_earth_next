@@ -459,7 +459,7 @@ impl PlayerEdit<'_> {
 mod payment;
 
 /// Resolve the pre-decision technology ID before evaluating either price path.
-pub(super) struct AffordQuote {
+pub(crate) struct AffordQuote {
     pub node: u64,
     pub unit_class: i32,
     pub count: i32,

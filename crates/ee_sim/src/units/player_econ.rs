@@ -425,9 +425,9 @@ pub mod game {
         decision.finish(Trace::Afford, &[id, unit_type, count], ok)
     }
 
-    pub(in crate::units) struct Purchase {
-        pub(in crate::units) query: AffordQuery,
-        pub(in crate::units) base: bool,
+    pub(crate) struct Purchase {
+        pub(crate) query: AffordQuery,
+        pub(crate) base: bool,
     }
     impl PlayerQuery for Purchase {
         type Output = bool;

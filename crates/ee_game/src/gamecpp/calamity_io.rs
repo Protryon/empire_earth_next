@@ -227,6 +227,18 @@ pub fn class_run(
     sounds: [P; 2],
 ) -> i32 {
     use ee_sim::tech::calamity_class::Phase;
+    use ee_sim::tech::calamity_orders::OrderPhase;
+    if let Some(order) = OrderPhase::select(params.class_enum, phase) {
+        let links = *super::records::cal_links(calamity);
+        let at = links.mTargetLocation;
+        let units = [links.mCasterUnit as u64, links.mTargetUnit as u64];
+        let prepared =
+            owner.inspect(std::panic::Location::caller(), |world| order.prepare(world, units, [at.x, at.y, at.z]));
+        if let Some(observation) = prepared.observation() {
+            super::calamity::capture_order(observation);
+        }
+        return prepared.execute(owner);
+    }
     let host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
@@ -273,14 +285,14 @@ impl ContagionIo for GameContagion {
         let class = super::records::cal_links(calamity as P).mClass as P;
         super::records::kl_mut(class).mFunctor as P as u64
     }
-    fn calamity_dump(&mut self, calamity: u64, file: u64) {
-        super::calamity_objects::calamity_dump(calamity as P, FileHandle::from_raw(file as P));
+    fn calamity_dump(&mut self, calamity: u64, file: FileHandle) {
+        super::calamity_objects::calamity_dump(calamity as P, file);
     }
-    fn text(&mut self, file: u64, text: &str) {
-        super::write_dump_text(FileHandle::from_raw(file as P), text);
+    fn text(&mut self, file: FileHandle, text: &str) {
+        super::write_dump_text(file, text);
     }
-    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32 {
-        let f = Pf(FileHandle::from_raw(file as P));
+    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32 {
+        let f = Pf(file);
         (match number {
             ContagionNumber::ReadUlong(v) => f.read_ulong(v),
             ContagionNumber::ReadLong(v) => f.read_long(v),

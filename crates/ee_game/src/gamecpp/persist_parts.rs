@@ -245,7 +245,7 @@ fn load_player(
     minor: u32,
 ) -> Result<StagedPlayer, i64> {
     let owner = destination.owner;
-    let archive = ee_sim::units::player_save::SaveFile { file: file.0.raw(), major, minor, source: destination.source };
+    let archive = ee_sim::units::player_save::SaveFile { file: file.0, major, minor, source: destination.source };
     let mut kind: i32 = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
@@ -365,7 +365,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 owner,
                 pl as u64,
                 ee_sim::units::player_save::SaveFile {
-                    file: file.0.raw(),
+                    file: file.0,
                     major,
                     minor,
                     source: ee_sim::save_versions::LoadSource::SavedGame,
@@ -879,7 +879,7 @@ pub fn pch_load(
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     pch(helper).contagion_manager().load(
         &mut crate::gamecpp::calamity_io::contagion(owner),
-        file.0.raw() as u64,
+        file.0,
         major,
         minor,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
@@ -980,7 +980,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     // Resolve the held IDs before any file operation can reenter the world.
     source.inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units())).save(
         &mut crate::gamecpp::calamity_io::GameContagion,
-        file.0.raw() as u64,
+        file.0,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         &list,
     )
