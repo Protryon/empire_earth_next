@@ -106,9 +106,7 @@ pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::G
     apply_civilization_file(owner, &name, player);
 }
 
-use super::area_effect_lists::EffectList;
 use crate::screens::game_cpp::AreaFfi;
-use ee_sim::tech::area_effect::UnitEffectList;
 use ee_sim::tech::area_records::AreaRecords;
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
@@ -141,12 +139,6 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
     }
 }
 
-/// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: ee_base::fs::FileHandle) -> i32 {
-    let ffi = &mut AreaFfi { owner: None, records };
-    crate::screens::area_effect_running::load_templates(ffi, crate::screens::ae_direct::aem_manager(records), file)
-}
-
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
 pub(crate) fn ee_screens_aes_save(
     owner: &crate::sim_world::WorldCell,
@@ -171,19 +163,6 @@ pub(crate) fn restore_areas(
         &mut AreaFfi { owner: Some(owner), records: &owner.shared().areas },
         state,
     );
-}
-
-pub(crate) fn ee_screens_ael_remove(
-    owner: &crate::sim_world::WorldCell,
-    records: &AreaRecords,
-    unit: usize,
-    kind: i32,
-) -> bool {
-    crate::screens::area_effect_lists::remove(
-        &mut AreaFfi { owner: Some(owner), records },
-        EffectList(unit, UnitEffectList::Generated),
-        kind as i64,
-    )
 }
 
 // ---- the builder's entry points

@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 135. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 143. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -16,8 +16,14 @@ or applying a second sight bonus. Morale uses the saved delay, duration, sign an
 Logic bomb uses independent unsigned mark and disable thresholds and saved
 completion flags. Its placement reads the terrain height at the cast point
 and the live target position and model radius at disable. Restore must
-preserve the disabled state without replaying a completed action. Legacy
-capture addresses are meaningful only inside one live session.
+preserve the disabled state without replaying a completed action. Cloak, drop, teleport and
+time warp need terrain, region membership, unit occupancy and stored
+positions. Area updates consume loaded templates. The six contagion
+orders use saved infection links, tile order and immunity flags. Disasters
+need the live variant, class delays and speeds, ordered victims and the
+same session RNG as weather. Camera motion and asset setup are local.
+AI startup obtains the map seed from the world. Legacy capture addresses
+are meaningful only inside one live session.
 
 ## Intended boundary
 

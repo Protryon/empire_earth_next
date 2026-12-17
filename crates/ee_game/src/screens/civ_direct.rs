@@ -10,7 +10,6 @@ use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
-use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
@@ -38,12 +37,6 @@ pub(crate) fn current_form_is_main_game() -> bool {
 
 // ---- the world's players and units through ee_sim's views (the builder's, the civilization capture's, the area
 // effects' hosts: the simulation or UI thread inside a call from C++, which holds the world)
-
-/// The published player at this index, including players staged for loading.
-fn player_handle(index: i64) -> usize {
-    let Ok(index) = usize::try_from(index) else { return 0 };
-    dispatch(|screen| screen.live.and_then(|w| w.player(index)).map_or(0, |p| p.handle() as usize))
-}
 
 fn current_player_handle() -> usize {
     dispatch(|screen| screen.live.and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize))
@@ -103,16 +96,6 @@ pub(crate) fn cbh_set_civ_locked(value: bool) {
     edit_current_saved(|saved| saved.mCivilizationLocked = value);
 }
 
-/// `gWorld.mNumPlayers` (the area effects' capture).
-pub(crate) fn aec_num_players() -> u64 {
-    cbh_num_players() as u64
-}
-
-/// `gWorld.mPlayers[index]`.
-pub(crate) fn aec_player(index: u64) -> usize {
-    player_handle(index as i64)
-}
-
 /// `unit->mNext`.
 pub(crate) fn aec_next_unit(unit: usize) -> usize {
     crate::gamecpp::records::unit_next(unit)
@@ -153,11 +136,6 @@ pub(crate) fn civh_next_unit(unit: usize) -> usize {
 }
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
-
-/// `gWorld.mInCinematic`.
-pub(crate) fn aeh_in_cinematic() -> bool {
-    dispatch(|screen| screen.in_cinematic())
-}
 
 /// Resolve both published slots together. Allied and enemy flags can be
 /// independent, including while a game is being loaded.
@@ -210,16 +188,6 @@ pub(crate) fn aeh_hit_points(t: usize) -> i32 {
     with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.unit.mHitPoints as i32)).unwrap_or(0)
 }
 
-/// `t->mStats->mMaxHitPoints`.
-pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
-    with_screen_owner(|owner| {
-        read_unit_in(owner, UnitKey::Handle(t), |w, u| {
-            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32)
-        })
-    })
-    .unwrap_or(0)
-}
-
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
     with_screen_owner(|cell| {
@@ -267,11 +235,6 @@ pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
     records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
-/// `effect->mTemplate->mKind`.
-pub(crate) fn aem_effect_kind(records: &AreaRecords, effect: usize) -> i64 {
-    records.templates.read(ae_template(records, effect), |template| template.fields.mKind as i64)
-}
-
 /// `effect->mLocation.mX`.
 pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
     records.effects.read(effect, |e| e.fields.mLocation.x)
@@ -290,11 +253,6 @@ pub(crate) fn aes_set_x(records: &AreaRecords, effect: usize, v: f32) {
 /// `effect->mLocation.mY = v`.
 pub(crate) fn aes_set_y(records: &AreaRecords, effect: usize, v: f32) {
     records.effects.update(effect, |e| e.fields.mLocation.y = v);
-}
-
-/// `effect->mLocation = GE2DPoint(x, y)`.
-pub(crate) fn ael_set_location(records: &AreaRecords, effect: usize, x: f32, y: f32) {
-    records.effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
 }
 
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).

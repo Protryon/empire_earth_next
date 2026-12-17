@@ -168,11 +168,8 @@ impl PlayerUnitScan for SweepUnits {
 /// so the driver cannot pass a stale manager from a previous game.
 pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let w = mgr::mworld();
-    let m = (w.current)();
-    if m.is_null() {
-        return;
-    }
-    let session = mgr::session(m);
+    let Some(m) = (w.current)() else { return };
+    let session = m.session();
     let token = EffectScope { world, session: &session };
     let tags = [EFSW, EFST, EFMU];
     let recording = &session.recording;
@@ -184,7 +181,7 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
-        let model = graphic(mgr::manager_units(m), source.handle);
+        let model = graphic(m.units(), source.handle);
         if model == 0 {
             continue;
         }
@@ -229,7 +226,7 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
 /// One case's creation, steps, save, copy, destruction and record.
 fn sweep_case(
     token: EffectScope<'_>,
-    m: *mut EeGfxEffectManager,
+    m: &EeGfxEffectManager,
     kind: i32,
     entry: Entry,
     g: u64,
@@ -279,12 +276,15 @@ fn sweep_case(
             args.to = to;
         }
     }
-    let result = mgr::create_with(token, m, &args, &mut handle);
+    let (result, made) = m.create_in(token, &args, None);
+    if let Some(made) = made {
+        handle = made;
+    }
     token.graphic(g as usize).set_kind(own_kind);
     for _ in 0..3 {
-        mgr::ee_gfx_manager_update(token.world, m, (obj::world().tick)());
+        m.update(token.world, (obj::world().tick)());
     }
-    let made = mgr::ee_gfx_manager_find(m, handle);
+    let made = m.find(handle);
     let (mut load, mut repair) = (-1, -1);
     let mut lengths = [0u32; 2];
     let mut hashes = [mgr::FNV_START; 2];
@@ -313,12 +313,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(token.world, m, (obj::world().tick)());
+        m.update(token.world, (obj::world().tick)());
     }
     if handle != 0 {
-        mgr::ee_gfx_manager_destroy(m, handle);
+        m.destroy(handle);
     }
-    mgr::ee_gfx_manager_update(token.world, m, (obj::world().tick)());
+    m.update(token.world, (obj::world().tick)());
     let mut words = vec![
         kind as u32,
         row,

@@ -1295,7 +1295,7 @@ impl DrawnHost for DrawnAsk<'_> {
         match volumes {
             Some(volumes) => {
                 let viewport = super::rast::game_viewport();
-                ee_render::ge::physical::volumes_visible(
+                ee_sim::geom::visibility::volumes_visible(
                     &placed.location,
                     placed.scale,
                     volumes,

@@ -168,7 +168,7 @@ fn world_once() {
                 wall_gate_posts: unused(),
                 wall_piece: unused(),
                 volcano_build: unused(),
-                farm_terrain: unused(),
+                farm_terrain: &crate::gfx::effect_farm::FlatTerrain,
                 farm_drop_site: unused(),
                 farm_set_variant: unused(),
                 farm_doppelganger_any: unused(),

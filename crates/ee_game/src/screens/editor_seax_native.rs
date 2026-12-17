@@ -19,7 +19,6 @@ use ee_base::math::types::GeTransformation;
 mod sys {
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
-    pub(crate) use ee_render::gfx::manager_obj::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::units::cls_level::LevelSite;
     pub(crate) use ee_sim::units::player_rest::CloakChange;
     pub(crate) use ee_sim::units::ucn_noted::facing_quarter_in;
@@ -404,17 +403,11 @@ pub(crate) fn native(
             0
         }
         SEA_ELEV => {
-            let rust = crate::gamecpp::fx_world::current();
-            crate::sim_world::WorldScope::with_current(|scope| {
-                sys::ee_gfx_manager_elevation_changed(
-                    scope.token(),
-                    rust,
-                    l(0).into(),
-                    l(1).into(),
-                    l(2).into(),
-                    l(3).into(),
-                )
-            });
+            if let Some(rust) = crate::gamecpp::fx_world::current() {
+                crate::sim_world::WorldScope::with_current(|scope| {
+                    rust.elevation_changed(scope.token(), l(0).into(), l(1).into(), l(2).into(), l(3).into())
+                });
+            }
             0
         }
         SEW_CAM => {

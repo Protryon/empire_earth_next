@@ -34,12 +34,21 @@ fn building_update_reads_its_own_calamities_after_dispatch() {
     class.fields.mCategory = 2;
     let step = ClassUpdate::read(&world, &unit, &class);
     assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
-    other.shared.environment.calamities.add_active(9, 0x17);
-    assert!(!step.calamities.is_active(0x17));
-    world.shared.environment.calamities.add_active(7, 0x17);
-    assert!(step.calamities.is_active(0x17));
+    use crate::tech::{calamity_class::ClassSnapshot, calamity_update::kind};
+    use crate::world::heads::CalamityHead;
+    let activate = |world: &crate::World| {
+        let class = ClassSnapshot { handle: 1, kind: kind::CLOAKING, ..Default::default() };
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = class.handle as usize;
+        world.shared.environment.calamities.activate_order(head, &class);
+    };
+    activate(&other);
+    assert!(!step.calamities.is_active(kind::CLOAKING));
+    activate(&world);
+    assert!(step.calamities.is_active(kind::CLOAKING));
     world.shared.environment.calamities.remove_active(0);
-    assert!(!step.calamities.is_active(0x17));
+    assert!(!step.calamities.is_active(kind::CLOAKING));
+    assert!(other.shared.environment.calamities.is_active(kind::CLOAKING));
 }
 
 #[test]

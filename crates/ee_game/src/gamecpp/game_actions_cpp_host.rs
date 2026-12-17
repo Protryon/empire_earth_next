@@ -484,9 +484,11 @@ pub(crate) fn ga(
             {
                 let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
                 let mut handle = i[1] as u32;
-                crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::manager_obj::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
-                });
+                if let Some(made) = crate::sim_world::WorldScope::with_current(|scope| {
+                    ee_render::gfx::manager_obj::target_marker(scope.token(), p as u64, pt, i[0] as u32)
+                }) {
+                    handle = made;
+                }
                 i[1] = i64::from(handle);
             }
             0

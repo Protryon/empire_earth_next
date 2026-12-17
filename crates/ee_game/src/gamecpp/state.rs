@@ -286,12 +286,10 @@ pub fn ee_gamecpp_state_repair_restorables(
     while let Some(r) = shared.restorables.at(i) {
         match r {
             Restorable::Effects(m) => {
-                // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
-                let rust =
-                    *super::records::at_head_mut::<*mut ee_render::gfx::manager_obj::EeGfxEffectManager>(m as usize, 0);
-                crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::manager_obj::ee_gfx_manager_repair(scope.token(), rust)
-                });
+                // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
+                if let Some(rust) = super::fx_world::manager_in(m as usize) {
+                    crate::sim_world::WorldScope::with_current(|scope| rust.repair(scope.token()));
+                }
             }
             Restorable::Environment(m) => {
                 super::weather::ee_gamecpp_env_repair(owner, m as *mut c_void);

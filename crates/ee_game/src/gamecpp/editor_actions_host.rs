@@ -175,11 +175,8 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER => {
-            let effects = super::fx_world::current();
-            if effects.is_null() {
-                return 0;
-            }
-            let environment = rec::ref_of(effects).environment();
+            let Some(effects) = super::fx_world::current() else { return 0 };
+            let environment = effects.environment();
             let old = rec::world_fields().mEnvironmentManager as P;
             let manager = super::weather::new_manager(environment);
             rec::with_world_fields_mut(|f| f.mEnvironmentManager = manager as *mut _);

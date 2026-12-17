@@ -181,7 +181,7 @@ mod sys {
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
-    pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
+    pub(super) use crate::screens::area_effect_ffi::record_area_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
@@ -296,7 +296,7 @@ mod sys {
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
+    pub fn record_area_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -991,8 +991,8 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
 }
 
 /// The world's live effect manager (its Rust object is the first member).
-fn effect_manager() -> *mut ee_render::gfx::manager_obj::EeGfxEffectManager {
-    *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::world_fields().mEffectManager as usize, 0)
+fn effect_manager() -> Option<&'static ee_render::gfx::manager_obj::EeGfxEffectManager> {
+    crate::gamecpp::fx_world::current()
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
@@ -1057,7 +1057,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     }
     let area = update_weather(p, weather).after_weather();
     if area.area_due {
-        sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
+        sys::record_area_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
     let players = area.after_area();
     if players.shift_due {
@@ -1066,13 +1066,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     let shared = object(p).shared.clone();
     let (units, result) = frame.owner.defer_outputs(|| players.update_units(Some(view)));
     crate::sim_world::check_capture(&shared.recording, result);
-    crate::sim_world::WorldScope::with_current(|scope| {
-        ee_render::gfx::manager_obj::ee_gfx_manager_update(
-            scope.token(),
-            effect_manager(),
-            crate::gamecpp::fx_world::tick(),
-        )
-    });
+    if let Some(m) = effect_manager() {
+        crate::sim_world::WorldScope::with_current(|scope| m.update(scope.token(), crate::gamecpp::fx_world::tick()));
+    }
     let log = crate::gamecpp::calamity_objects::calamity_update_all(object(p).owner, units.after_effects());
     finish_tick(p, frame, log);
 }
@@ -1094,12 +1090,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
             ee_base::error::debug_out(line);
         }
         frame.owner.defer_outputs(|| {
-            let scripts = ee_sim::ai::next_game::ScriptInputs::new(
-                object(p).owner,
-                frame.token,
-                crate::screens::ui_objects::ui().map(|ui| ui.seed()),
-                crate::cp_engine::ais(),
-            );
+            let scripts =
+                ee_sim::ai::next_game::ScriptInputs::new(object(p).owner, frame.token, crate::cp_engine::ais());
             use ee_sim::units::tick_driver::ai::Request;
             let reply = frame.owner.llm.take_response(tick.input_tick());
             let Some(mut decisions) = tick.start(reply) else { return };
@@ -1363,7 +1355,9 @@ pub(crate) fn swap_camera(owner: &crate::sim_world::WorldCell, pair: ee_sim::wor
 pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::world::outputs::UnitSwap) {
     let [old, new] =
         owner.inspect(std::panic::Location::caller(), |world| pair.handles(world)).expect("held swap units");
-    ee_render::gfx::manager_obj::ee_gfx_manager_replace_unit(effect_manager(), old, new);
+    if let Some(m) = effect_manager() {
+        m.replace_unit(old, new);
+    }
 }
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
