@@ -15,11 +15,14 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::Player;
 use ee_data::generated::rules_gen::CivApply;
 
+#[path = "civ_replay.rs"]
+mod replay;
+pub use replay::{Replay, ReplayKind};
+
 /// File application and adaptation fund each price before checking affordability. Reapplying a
 /// previously purchased effect to another slot leaves the budget untouched.
 enum Charge {
     Free,
-    Purchase { allow_custom: bool },
     Accepted { fallback_custom: bool },
     Funded { allow_custom: Option<bool> },
 }
@@ -31,7 +34,6 @@ impl Charge {
                 let id = world.player_by_handle(player)?.rts.mPlayerID;
                 return Some(id);
             }
-            Self::Purchase { allow_custom } => allow_custom,
             Self::Accepted { fallback_custom } => crate::world::WorldView::from_world(world)
                 .map_or(fallback_custom, |w| w.lobby_options().get().mAllowCustomCivs),
             Self::Funded { allow_custom } => allow_custom.unwrap_or_else(|| {
@@ -56,17 +58,9 @@ impl Charge {
     }
 }
 
-/// A committed purchase or a replay of a previously purchased upgrade.
-/// The game can record its premade files before the first effect runs.
-#[must_use]
-pub struct Upgrade<'a> {
-    owner: &'a dyn GameWorld,
-    ready: PreparedUpgrade,
-}
-
 /// All inputs to the effect walk, sampled after charging the buyer. No
 /// session access is needed to price, commit or capture this snapshot.
-struct PreparedUpgrade {
+pub(crate) struct PreparedUpgrade {
     buyer: Option<u64>,
     target: i32,
     plan: UpgradePlan,
@@ -88,62 +82,26 @@ impl PreparedUpgrade {
             assets: world.shared.clone(),
         }
     }
-}
 
-impl<'a> Upgrade<'a> {
-    pub fn replay(owner: &'a dyn GameWorld, upgrade: u32, target: i32) -> Self {
-        let ready = super::store::with_in(owner, |_, world| PreparedUpgrade::snapshot(world, None, target, upgrade));
-        Self { owner, ready }
+    fn capture(&self) -> Option<&CivilizationFiles> {
+        self.plan.capture.as_ref()
     }
 
-    /// Only charged purchases change the budget. Even an invalid effect
-    /// still counts as a purchase once its cost has been committed.
-    pub fn purchase(
-        owner: &'a dyn GameWorld,
-        player: u64,
-        upgrade: u32,
-        target: Option<i32>,
-        purchase_rules: Option<bool>,
-    ) -> Option<Self> {
-        let charge = purchase_rules.map_or(Charge::Free, |allow_custom| Charge::Purchase { allow_custom });
-        Self::prepare(owner, player, upgrade, target, charge)
-    }
-
-    fn prepare(
-        owner: &'a dyn GameWorld,
-        player: u64,
-        upgrade: u32,
-        target: Option<i32>,
-        charge: Charge,
-    ) -> Option<Self> {
+    /// Adaptation binds the display name and funds its exact live price
+    /// in the conversion phase. Effects run after releasing the borrow.
+    pub(crate) fn adaptation(world: &mut crate::World, player: u64, upgrade: u32) -> Option<Self> {
         if player == 0 {
             return None;
         }
-        let ready =
-            super::store::edit_in(owner, |edit| edit.civilization(player.into()).purchase(upgrade, target, charge))?;
-        Some(Self { owner, ready })
-    }
-
-    pub fn capture(&self) -> Option<&CivilizationFiles> {
-        self.ready.plan.capture.as_ref()
-    }
-
-    #[cfg(not(test))]
-    pub fn apply(self) -> bool {
-        let owner = self.owner;
-        let (result, buyer) = self.apply_effects();
-        if let Some(player) = buyer {
-            super::store::edit_in(owner, |edit| edit.civilization(player.into()).finish_purchase());
-        }
-        result
+        CivilizationEdit::new(world, player.into()).purchase(upgrade, None, Charge::Funded { allow_custom: None })
     }
 
     /// Return only after media and capture have seen the effects. A file or
     /// grant can then settle this purchase while preparing its successor.
     #[cfg(not(test))]
-    fn apply_effects(self) -> (bool, Option<u64>) {
-        let PreparedUpgrade { target, plan, before, assets, buyer } = self.ready;
-        let mut session = Session { owner: self.owner, assets };
+    pub(crate) fn apply_effects(self, owner: &dyn GameWorld) -> (bool, Option<u64>) {
+        let PreparedUpgrade { target, plan, before, assets, buyer } = self;
+        let mut session = Session { owner, assets };
         let result = plan.apply(&mut session, target);
         if let Some((files, before)) = plan.capture.as_ref().zip(before) {
             let bytes = session.finish_record(target, before, result);
@@ -186,7 +144,7 @@ pub struct Application<'a> {
     owner: &'a dyn GameWorld,
     player: u64,
     funding: Funding,
-    pending: Option<Upgrade<'a>>,
+    pending: Option<PreparedUpgrade>,
     remaining: std::slice::Iter<'a, u32>,
 }
 
@@ -252,7 +210,7 @@ impl Application<'_> {
                 )
             }),
         };
-        self.pending = ready.map(|ready| Upgrade { owner: self.owner, ready });
+        self.pending = ready;
     }
 
     pub fn capture(&self) -> Option<&CivilizationFiles> {
@@ -262,7 +220,7 @@ impl Application<'_> {
     #[cfg(not(test))]
     pub fn finish(mut self) {
         loop {
-            let buyer = self.pending.take().and_then(|upgrade| upgrade.apply_effects().1);
+            let buyer = self.pending.take().and_then(|upgrade| upgrade.apply_effects(self.owner).1);
             self.advance(ChoiceStep::AfterEffects(buyer)).expect("accepted choice");
             if self.pending.is_none() {
                 break;
@@ -335,19 +293,6 @@ impl Application<'_> {
                 }
             }
         }
-    }
-}
-
-/// Adaptation temporarily tops up the buyer before the normal purchase.
-/// The conversion restores the previous available balance after effects run.
-fn adaptation(owner: &dyn GameWorld, player: u64, upgrade: u32) -> Option<Upgrade<'_>> {
-    Upgrade::prepare(owner, player, upgrade, None, Charge::Funded { allow_custom: None })
-}
-
-#[cfg(not(test))]
-pub(crate) fn grant(owner: &dyn GameWorld, player: u64, upgrade: u32) {
-    if let Some(purchase) = adaptation(owner, player, upgrade) {
-        purchase.apply();
     }
 }
 
@@ -438,7 +383,7 @@ impl<'a> CivilizationEdit<'a> {
         Self { world, player }
     }
 
-    fn finish_purchase(self) {
+    fn finish_purchase(&mut self) {
         if let Some(player) = self.world.player_by_handle_mut(self.player) {
             player.civilization.mUnchanged = false;
         }
@@ -708,21 +653,35 @@ mod tests {
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
+        header.lobby.mAllowCustomCivs = true;
         let player = install(owner, &mut header);
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 25, ..Default::default() });
             tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
         });
-        assert!(Upgrade::purchase(owner, player, 1, None, Some(true)).is_none());
-        let free = Upgrade::purchase(owner, player, 1, Some(7), None).unwrap();
-        assert_eq!((free.ready.target, free.ready.buyer), (7, Some(player)));
+        assert!(owner
+            .update(|w| CivilizationEdit::new(w, player.into()).purchase(
+                1,
+                None,
+                Charge::Accepted { fallback_custom: true }
+            ))
+            .is_none());
+        let free = owner
+            .update(|world| CivilizationEdit::new(world, player.into()).purchase(1, Some(7), Charge::Free))
+            .unwrap();
+        assert_eq!((free.target, free.buyer), (7, Some(player)));
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
             assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (90, 5));
             assert!(civ.mPurchasedUpgrades.as_slice().is_empty());
         });
-        assert!(Upgrade::purchase(owner, player, 1, None, Some(false)).is_some());
+        assert!(owner
+            .update(|w| {
+                header.lobby.mAllowCustomCivs = false;
+                CivilizationEdit::new(w, player.into()).purchase(1, None, Charge::Accepted { fallback_custom: true })
+            })
+            .is_some());
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
             assert_eq!(civ.mAvailablePoints, 5u32.wrapping_sub(25));
@@ -739,7 +698,7 @@ mod tests {
         player.lists = Some(Box::default());
         let buyer = world.register_unplaced_player(player);
         let ready = CivilizationEdit::new(&mut world, buyer.into())
-            .purchase(1, None, Charge::Purchase { allow_custom: true })
+            .purchase(1, None, Charge::Accepted { fallback_custom: true })
             .unwrap();
         assert_eq!((ready.target, ready.buyer), (4, Some(buyer)));
         CivilizationEdit::new(&mut world, Roster::Slot(4)).add_media(3);
@@ -755,12 +714,11 @@ mod tests {
     fn replay_holds_the_before_record_only_while_capturing() {
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        assert!(Upgrade::replay(owner, 0x10002, 20).ready.before.is_none());
+        assert!(owner.inspect(|world| PreparedUpgrade::snapshot(world, None, 20, 0x10002)).before.is_none());
         owner.inspect(|w| w.shared.recording.attach(Vec::<u8>::new(), &[]).unwrap());
-        let pending = Upgrade::replay(owner, 0x10002, 20);
+        let pending = owner.inspect(|world| PreparedUpgrade::snapshot(world, None, 20, 0x10002));
         assert!(pending.capture().is_some());
-        let bytes =
-            Session { owner: pending.owner }.finish_record(pending.ready.target, pending.ready.before.unwrap(), true);
+        let bytes = Session { owner }.finish_record(pending.target, pending.before.unwrap(), true);
         assert_eq!(&bytes[..8], &[2, 0, 1, 0, 20, 0, 0, 0]);
     }
 
@@ -785,9 +743,9 @@ mod tests {
         let grant = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1, 0] };
         let mut app = grant.accept(owner, slot, rules).unwrap();
         let first = app.pending.take().unwrap();
-        assert_eq!((first.ready.target, first.ready.buyer), (2, Some(player)));
+        assert_eq!((first.target, first.buyer), (2, Some(player)));
         assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.mCivUpgradesPurchased));
-        app.advance(ChoiceStep::AfterEffects(first.ready.buyer)).unwrap();
+        app.advance(ChoiceStep::AfterEffects(first.buyer)).unwrap();
         assert!(app.pending.is_none());
         let duplicate = Civilization { name: b"Other".to_vec(), upgrades: vec![] };
         assert!(duplicate.accept(owner, slot, rules).is_none());
@@ -838,7 +796,7 @@ mod tests {
             civ.mUnchanged = true;
             header.lobby.mAllowCustomCivs = false;
         });
-        accepted.advance(ChoiceStep::AfterEffects(first.ready.buyer)).unwrap();
+        accepted.advance(ChoiceStep::AfterEffects(first.buyer)).unwrap();
         let second = accepted.pending.take().unwrap();
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
@@ -846,7 +804,7 @@ mod tests {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
             assert_eq!(civ.mAvailablePoints, 0u32.wrapping_sub(29));
         });
-        accepted.advance(ChoiceStep::AfterEffects(second.ready.buyer)).unwrap();
+        accepted.advance(ChoiceStep::AfterEffects(second.buyer)).unwrap();
         assert!(accepted.pending.is_none());
     }
 
@@ -891,7 +849,7 @@ mod tests {
         let file = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1] };
         let mut app = file.begin(owner, player, Some(true));
         let first = app.pending.take().unwrap();
-        assert_eq!((first.ready.target, first.ready.buyer), (2, Some(player)));
+        assert_eq!((first.target, first.buyer), (2, Some(player)));
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
             assert_eq!(civ.mName.bytes_vec(), b"Rome");
@@ -899,14 +857,14 @@ mod tests {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 25));
         });
-        app.advance(ChoiceStep::AfterEffects(first.ready.buyer)).unwrap();
+        app.advance(ChoiceStep::AfterEffects(first.buyer)).unwrap();
         let second = app.pending.take().unwrap();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (25, 54));
         });
-        app.advance(ChoiceStep::AfterEffects(second.ready.buyer)).unwrap();
+        app.advance(ChoiceStep::AfterEffects(second.buyer)).unwrap();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 54));
@@ -926,16 +884,22 @@ mod tests {
             tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
             w.player_by_handle_mut(player).unwrap().civilization.mPurchasedUpgrades.push(1);
         });
-        assert!(Upgrade::purchase(owner, player, 1, None, Some(true)).is_none());
-        let pending = adaptation(owner, player, 1).unwrap();
-        assert_eq!((pending.ready.target, pending.ready.buyer, pending.ready.plan.index), (2, Some(player), 1));
-        pending.owner.inspect(|world| {
+        assert!(owner
+            .update(|w| CivilizationEdit::new(w, player.into()).purchase(
+                1,
+                None,
+                Charge::Accepted { fallback_custom: true }
+            ))
+            .is_none());
+        let pending = owner.update(|world| PreparedUpgrade::adaptation(world, player, 1)).unwrap();
+        assert_eq!((pending.target, pending.buyer, pending.plan.index), (2, Some(player), 1));
+        owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
             assert_eq!(civ.mMaxPoints, 119);
             assert_eq!(civ.mAvailablePoints, 90);
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
         });
-        assert!(adaptation(&TestOwner::default(), player, 1).is_none());
+        assert!(PreparedUpgrade::adaptation(&mut crate::World::new(), player, 1).is_none());
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Mutable properties of ordinary, ambient and idle complex units in an installed match.
 //! Empty seats can rebuild rosters on matching terrain. The destination supplies classes and upgrades. Validate
 //! them by saved IDs before changing any unit. Complex units must be self-linked,
-//! classed and idle or running a supported ambient or land movement action. Completed routes and owned queue timers are portable.
-//! Full archives support location orders and attack orders between saved complex units.
+//! classed and idle or running a supported ambient or land citizen action.
+//! Completed routes and owned queue timers are portable.
+//! Full archives support movement, attack-ground, attack-unit and healing orders.
 //! Pending searches, groups and attached effects remain unsupported.
 
 #[path = "offline_units/attacks.rs"]
@@ -63,10 +64,13 @@ const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
 // EEU6 appends the logical goal counter and queue contents without arena keys.
 const LOCATIONS: u32 = u32::from_le_bytes(*b"EEU6");
-// EEU7 adds per-order kind tags only for rosters with attack orders.
-const ATTACKS: u32 = u32::from_le_bytes(*b"EEU7");
+// EEU7 adds per-order kind tags for queues containing more than location orders.
+const TAGGED_GOALS: u32 = u32::from_le_bytes(*b"EEU7");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
+// Optional tail of a complex record. Space units accumulate recoil after
+// each eligible shot. Preserve all existing zero-roll encodings.
+const WITH_ROLL: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -118,7 +122,7 @@ impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), false)
+        Self::capture_scope(world, None, &UnitsById::read(world), false, &BTreeMap::new())
     }
 
     /// A placed seat must cover the entire placement chain. Independent
@@ -126,7 +130,7 @@ impl UnitArchive {
     /// Update order and pending step queues require a full archive if they
     /// contain a unit owned by this seat.
     pub fn capture_player(world: &World, player: PlayerId) -> Result<Self, &'static str> {
-        Self::capture_scope(world, Some(player), &UnitsById::read(world), false)
+        Self::capture_scope(world, Some(player), &UnitsById::read(world), false, &BTreeMap::new())
     }
 
     pub fn player(&self) -> Option<PlayerId> {
@@ -146,11 +150,31 @@ impl UnitArchive {
         Ok(())
     }
 
+    /// The accompanying server turn restores its own projectile holds
+    /// after unit installation. Independent unit snapshots must still
+    /// reject these references because they carry no projectile section.
+    pub(super) fn capture_for_match(world: &World, scope: super::MatchUnits) -> Result<Option<Self>, &'static str> {
+        use super::MatchUnits;
+        let (player, roster_only) = match scope {
+            MatchUnits::All => (None, false),
+            MatchUnits::Roster => (None, true),
+            MatchUnits::Player(player) => (Some(player), false),
+            MatchUnits::External => return Ok(None),
+        };
+        let mut projectiles = BTreeMap::new();
+        for key in world.projectile_holders() {
+            let count = projectiles.entry(key).or_insert(0u32);
+            *count = count.checked_add(1).ok_or("too many projectile holders")?;
+        }
+        Self::capture_scope(world, player, &UnitsById::read(world), roster_only, &projectiles).map(Some)
+    }
+
     fn capture_scope(
         world: &World,
         player: Option<PlayerId>,
         ids: &UnitsById,
         roster_only: bool,
+        projectiles: &BTreeMap<UnitId, u32>,
     ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
@@ -201,7 +225,9 @@ impl UnitArchive {
             } else {
                 return Err("unattached unit node");
             };
-            let holders = holders + retained.get(&id).copied().unwrap_or_default();
+            let holders = (holders + retained.get(&id).copied().unwrap_or_default())
+                .checked_add(projectiles.get(&key).copied().unwrap_or_default())
+                .ok_or("too many unit holders")?;
             if entry.life != UnitLife::Live
                 || entry.pooled
                 || entry.holders < holders
@@ -381,7 +407,7 @@ impl UnitArchive {
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
-        let current = Self::capture_scope(world, self.player, &ids, self.roster_only)?;
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only, &BTreeMap::new())?;
         if !self.queued.accepts(&current.queued)
             || current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
@@ -530,7 +556,7 @@ impl UnitArchive {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
         if self.queued.present() {
-            file.write_u32(if self.queued.has_attacks() { ATTACKS } else { LOCATIONS })
+            file.write_u32(if self.queued.tagged() { TAGGED_GOALS } else { LOCATIONS })
                 .map_err(|_| "cannot write goal header")?;
         }
         if !self.activity.is_empty() {
@@ -553,7 +579,8 @@ impl UnitArchive {
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
             if mixed {
-                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1)
+                let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
+                file.write_u8(u8::from(row.idle.is_some()) | u8::from(row.binding.stored) << 1 | roll)
                     .map_err(|_| "cannot write unit kind")?;
                 if let Some(idle) = &row.idle {
                     idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
@@ -575,7 +602,7 @@ impl UnitArchive {
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
         let first = file.read_u32().map_err(|_| "missing unit archive header")?;
-        let header = if matches!(first, LOCATIONS | ATTACKS) {
+        let header = if matches!(first, LOCATIONS | TAGGED_GOALS) {
             file.read_u32().map_err(|_| "missing goal payload")?
         } else {
             first
@@ -599,12 +626,13 @@ impl UnitArchive {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
             if mixed {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
-                if flags > 3 {
+                let has_roll = flags & WITH_ROLL != 0;
+                if flags > 7 || (has_roll && flags & 1 == 0) {
                     return Err("invalid unit kind");
                 }
                 row.binding.stored = flags & 2 != 0;
                 if flags & 1 != 0 {
-                    row.idle = Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?);
+                    row.idle = Some(Idle::read(&mut file, has_roll).map_err(|_| "invalid idle unit")?);
                 }
             }
             if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {
@@ -621,8 +649,8 @@ impl UnitArchive {
             return Err("missing extended unit in mixed archive");
         }
         let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
-        let queued = if matches!(first, LOCATIONS | ATTACKS) {
-            QueuedGoals::read(&mut file, first == ATTACKS).map_err(|_| "invalid queued goals")?
+        let queued = if matches!(first, LOCATIONS | TAGGED_GOALS) {
+            QueuedGoals::read(&mut file, first == TAGGED_GOALS).map_err(|_| "invalid queued goals")?
         } else {
             QueuedGoals::default()
         };

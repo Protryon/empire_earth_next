@@ -156,14 +156,14 @@ fn check_walk(world: &ee_sim::World, tick: u32) {
 pub(super) fn resume(
     driver: Driver,
     saved: MatchArchive<'_>,
-    fixture: super::Archive,
+    reservations: u32,
     weather: (usize, i32),
 ) -> io::Result<(Driver, Match)> {
     let ai = saved.ai.as_ref().ok_or(io::ErrorKind::InvalidData)?;
     let opponent = Opponent::install(&driver.store, Some(ai))?;
     let (server, round) = saved.resume(&driver.store, Some(weather), None).map_err(io::Error::other)?;
     let round = round.ok_or(io::ErrorKind::InvalidData)?;
-    let driver = driver.restore_state(fixture, Some(&server));
+    let driver = driver.restore_match(reservations, &server)?;
     let climate = Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? };
     Ok((driver, Match { round, opponent, climate, cursor: server.cursor }))
 }
@@ -337,4 +337,82 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         assert_eq!(other.saved.mGameResult, if terminal { 2 } else { 0 }, "opponent at tick {tick}");
         assert_eq!(other.saved.mResourceCaps[3], if tick >= 16 { 17 } else { 0 }, "wood at tick {tick}");
     });
+}
+
+/// A second comparison uses only admitted command batches. There are no
+/// harness purchases, unit list edits, or auxiliary words between steps.
+struct MatchRun {
+    driver: Driver,
+    state: Match,
+}
+
+impl MatchRun {
+    fn new() -> io::Result<Self> {
+        let driver = Driver::with_ticks(123, 0);
+        let state = setup(&driver)?;
+        Ok(Self { driver, state })
+    }
+
+    fn load(bytes: &[u8]) -> io::Result<Self> {
+        let mut saved = MatchArchive::decode(bytes).map_err(io::Error::other)?;
+        let driver = Driver::build(0, 0, Some(&mut saved)).map_err(io::Error::other)?;
+        let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
+        let (driver, state) = resume(driver, saved, 0, weather)?;
+        Ok(Self { driver, state })
+    }
+
+    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<Vec<u8>> {
+        use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
+        let Self { driver, state } = self;
+        let mut server = Server {
+            cursor: std::mem::take(&mut state.cursor),
+            weather: Some(state.climate.manager()),
+            time_of_day: driver.time_of_day,
+            yaw: driver.yaw,
+        };
+        let mut saved = RestoredBatch::restore(bytes).map_err(io::Error::other)?;
+        let turn =
+            Turn { scripts: Some(state.opponent.scripts()), round: Some(&mut state.round), ..Default::default() };
+        let (batch, turn) = saved.resume(turn);
+        let step = server.step(&driver.store, Some(batch), turn);
+        assert!(step.skipped_dumps.is_empty());
+        assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
+        step.tick.expect("admitted server turn").expect("one tick");
+        state.cursor = server.cursor;
+        state.climate.manager = server.weather.unwrap();
+        driver.time_of_day = server.time_of_day;
+        driver.yaw = server.yaw;
+        check_tick(driver, tick, state);
+        save(driver, state)
+    }
+}
+
+/// Compare every byte of every checkpoint, including the terminal state.
+/// Rebuild one of the two interleaved sessions from its own previous save.
+pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
+    let mut reference = MatchRun::new()?;
+    let mut replay = MatchRun::new()?;
+    for tick in 1..=ticks {
+        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick));
+        let expected = reference.step(&bytes, tick)?;
+        let actual = replay.step(&bytes, tick)?;
+        assert_eq!(expected.len(), actual.len(), "server save length at tick {tick}");
+        if let Some(at) = actual.iter().zip(&expected).position(|(a, b)| a != b) {
+            panic!(
+                "server save at tick {tick}, byte {at}: restored {} != reference {}, RNG {:08x}",
+                actual[at],
+                expected[at],
+                replay.driver.store.shared().random.seed()
+            );
+        }
+        if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
+            replay = MatchRun::load(&actual)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn admitted_batches_alone_restore_the_moving_worker_and_opponent_trade() {
+    verify_server(40).unwrap();
 }

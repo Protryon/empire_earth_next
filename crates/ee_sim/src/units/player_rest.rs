@@ -502,13 +502,6 @@ pub enum ResultChange {
     Announced(GameResult),
 }
 impl ResultChange {
-    #[cfg(not(test))]
-    pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        while let Some(message) = owner.update(|world| self.advance(world)) {
-            self = Self::Announced(message);
-        }
-    }
-
     pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
         match self {
             Self::Request { player, state } => {
@@ -1057,7 +1050,7 @@ pub mod game {
             );
         }
         fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups::for_owner(self.0), p);
+            crate::units::selection::refresh_upgrades(self.0, p);
         }
     }
 

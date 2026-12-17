@@ -145,12 +145,12 @@ impl Cursor {
         frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
     ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
-        let mut pending = None;
+        let mut pending: Option<(_, Option<super::UnitPass>)> = None;
         let mut frames = frames.peekable();
         while pending.is_some() || frames.peek().is_some() {
             let next = store.update(|world| loop {
-                let mut current = if let Some(selection) = pending.take() {
-                    selection
+                let (mut current, resume) = if let Some(continuation) = pending.take() {
+                    continuation
                 } else {
                     let Some((admission, message)) = frames.next() else { return Ok(None) };
                     let (index, frame) = match admission {
@@ -169,19 +169,24 @@ impl Cursor {
                         }
                     };
                     let Some(current) = Execution::begin(world, index, frame, message)? else { continue };
-                    current
+                    (current, None)
                 };
+                if let Some(pass) = resume {
+                    if let Some(work) = pass.advance(world) {
+                        return Ok(Some((current, Work::Unit(work))));
+                    }
+                }
                 let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
                 if let Some(work) = current.advance(world, self, rules, player, extra)? {
                     return Ok(Some((current, work)));
                 }
             })?;
             let Some((current, work)) = next else { break };
-            work.finish(store, current.message);
-            // Only selection records have work after the command. Keep
-            // the original actor even if a callback changed its slot.
-            if current.frame == Framing::Selection {
-                pending = Some(current);
+            let resume = work.finish(store, current.message);
+            // Preserve the original actor across callbacks, including the
+            // final fast-selection bookkeeping after the command completes.
+            if resume.is_some() || current.frame == Framing::Selection {
+                pending = Some((current, resume));
             }
         }
         Ok(())
@@ -275,9 +280,7 @@ fn local_handle(world: &crate::World, local: Option<crate::ids::PlayerId>) -> Op
 enum Work {
     Reset(u64),
     Player(PlayerStep),
-    Replant(super::AcceptedReplant),
-    Unload(super::AcceptedUnload),
-    Selection(super::AcceptedSelection),
+    Unit(super::UnitWork),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
     Members(super::unit_walk::Members),
@@ -285,7 +288,7 @@ enum Work {
 }
 
 impl Work {
-    fn finish(self, store: &WorldStore, message: &mut Message<'_>) {
+    fn finish(self, store: &WorldStore, message: &mut Message<'_>) -> Option<super::UnitPass> {
         match self {
             Self::Reset(sender) => FastSelection::reset(store, sender),
             Self::Player(PlayerStep::Notice(_)) => {}
@@ -294,9 +297,7 @@ impl Work {
             }
             Self::Player(PlayerStep::Epoch(epoch)) => epoch.finish(store),
             Self::Player(PlayerStep::Improve(order)) => order.purchase(store),
-            Self::Replant(order) => order.apply(store),
-            Self::Unload(order) => order.apply(store),
-            Self::Selection(order) => order.apply(store),
+            Self::Unit(work) => return work.deliver(store),
             Self::Cheat(mut plan) => while plan.advance(store).is_some() {},
             Self::Grant(seat, choice, grant) => {
                 if let Some(application) = choice.accept(store, seat, grant) {
@@ -309,6 +310,7 @@ impl Work {
                 crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
             }
         }
+        None
     }
 }
 
@@ -325,15 +327,19 @@ impl Message<'_> {
         let record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
             Some(AcceptedEdit::Speed(speed)) => speed.apply(&world.shared.clock, rules.ticks_per_second, None),
-            Some(AcceptedEdit::Replant(order)) => return Ok(Some(Work::Replant(order))),
-            Some(AcceptedEdit::Unload(order)) => return Ok(Some(Work::Unload(order))),
-            Some(AcceptedEdit::Selection(order)) => return Ok(Some(Work::Selection(order))),
+            Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Unload(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
+            Some(AcceptedEdit::Selection(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Player(order)) => return Ok(order.apply_in(world).map(Work::Player)),
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
             Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
             Some(AcceptedEdit::Resign(order)) => {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
+            }
+            None if self.kind == t::MIGRATION_SLOT_INFO => {
+                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+                migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
             // Only a recorded server approval commits the upgrades.
             None if self.kind == t::CIV_UPGRADES_REQUESTED => {}

@@ -146,6 +146,10 @@ fn worker_content(world: &mut World, arrival: bool) {
     if arrival {
         transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint");
     }
+    for name in [b"CheckRange".as_slice(), b"InitialAttackState", b"TurnToFaceHealee"] {
+        let action = script::action_id(name);
+        script.actions.insert(action, Box::new(script::Action::new(action as u32)));
+    }
     script::link(&mut script);
     let installed = script.install(world, b"worker");
     let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
@@ -606,4 +610,106 @@ fn human_attack_on_an_animal_retains_the_target_without_incrementing_either_coun
     assert_eq!(target.complex.mNumAttackers, 0);
     assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 0);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+}
+
+#[test]
+fn active_ground_attack_rebinds_script_and_target_point() {
+    use ee_sim::{
+        units::{
+            goal_calls, goal_obj,
+            goals::{unit_set_goal_in, QueueEntry},
+            rust_goal::GoalAction,
+            script,
+        },
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let actor = source.units_mut().get_mut(key).unwrap();
+    grow_unit_goal_queues(actor, 1);
+    actor.complex.mHealEffect.mValue = u32::MAX;
+    actor.complex.mConversionEffect.mValue = u32::MAX;
+    let unit = actor.as_handle();
+    let store = WorldStore::new(source);
+    let target = [10.5, 12.25, -0.0];
+    let goal = goal_calls::attack_ground_in(&store, true, target);
+    unit_set_goal_in(&store, unit, QueueEntry { index: 0, goal }, false);
+    goal_obj::invoke_in(&store, goal, GoalAction::Start, (unit, 0));
+    let bytes = store.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let goal = actor.complex.mGoalState.unwrap();
+    let GoalKind::AttackGround(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
+    assert_eq!(g.target, target.map(f32::to_bits));
+    assert_eq!(
+        script::registered_command(&dest, actor.complex.mCommand),
+        Some(script::action_id(b"InitialAttackState") as u32)
+    );
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let mut bad = bytes;
+    *bad.last_mut().unwrap() &= !64;
+    assert!(UnitArchive::decode(&bad).is_err());
+}
+
+#[test]
+fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
+    use ee_sim::{
+        ids::ActionHandle,
+        units::{
+            goal_calls,
+            goals::{unit_set_goal_in, QueueEntry},
+            script,
+            sweep_game::UnitSweepHost,
+            unit_sweep::Order,
+        },
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let source = attack_order(|w| worker_content(w, true));
+    let (healer, patient) = source.update(|w| {
+        let patient = w.units().id_by_saved(victim_id()).unwrap();
+        let u = w.units_mut().get_mut(patient).unwrap();
+        u.physical_model.location.m[0][3] = 8.5;
+        u.complex.mHealEffect.mValue = u32::MAX;
+        let handle = u.as_handle();
+        (w.units().get_by_saved(saved()).unwrap().as_handle(), handle)
+    });
+    let heal = goal_calls::heal_in(&source, false, patient);
+    unit_set_goal_in(&source, healer, QueueEntry { index: 0, goal: heal }, false);
+    let bytes = source.update(|w| {
+        let GoalKind::Heal(g) = &mut w.goals_mut().get_raw_mut(heal).unwrap().state else { unreachable!() };
+        g.elapsed = 230;
+        let command =
+            script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"TurnToFaceHealee"));
+        w.units_mut().get_by_handle_mut(healer).unwrap().complex.mCommand = ActionHandle::from_u64(command);
+        w.units_mut().get_by_handle_mut(patient).unwrap().physical_model.location.m[0][3] = 11.;
+        UnitArchive::capture(w).unwrap().encode().unwrap()
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    add_enemy_seat(&mut dest);
+    worker_content(&mut dest, true);
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let goal = actor.complex.mActiveGoal.unwrap();
+    let healer = actor.as_handle();
+    let patient = dest.units().id_by_saved(victim_id()).unwrap();
+    let GoalKind::Heal(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
+    assert_eq!(g.target, dest.units().handle_of(patient).unwrap());
+    assert_eq!(g.elapsed, 230);
+    assert_eq!(g.location[0], 8.5f32.to_bits());
+    assert_eq!(dest.units().holders(patient), Some(2));
+    assert_eq!(dest.units().get(patient).unwrap().complex.mNumAttackers, 0);
+    assert_eq!(dest.player(owner()).unwrap().fields.mNumAttacks, 0);
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(healer, Order::Move([1., 2., 0.]));
+    restored.inspect(|w| {
+        assert!(w.goals().get(goal).is_none());
+        assert_eq!(w.units().holders(patient), Some(1));
+        assert!(UnitArchive::capture(w).is_err(), "stale healing action on a movement order");
+    });
 }

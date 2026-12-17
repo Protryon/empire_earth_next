@@ -457,66 +457,6 @@ mod live {
         }
     }
 
-    #[cfg(not(test))]
-    impl crate::units::selection::UpgradesHost for OwnedGroups<'_> {
-        fn refresh_next(
-            &mut self,
-            player: u64,
-            cursor: &mut crate::units::selection::UpgradeCursor,
-        ) -> Option<crate::units::selection::UpgradeBatch> {
-            loop {
-                let next =
-                    self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
-                let before = next.before;
-                let Some(media) = next.media else {
-                    continue;
-                };
-                for (slot, value) in media {
-                    crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
-                }
-                let batch = self.update_world(|world| {
-                    let after = next.finish(world);
-                    crate::units::selection::UpgradeBatch::prepare(world, player, before, after)
-                });
-                if batch.is_some() {
-                    return batch;
-                }
-            }
-        }
-        fn upgrade_member(
-            &mut self,
-            unit: u64,
-            before: crate::units::selection::UpgradeValues,
-            after: crate::units::selection::UpgradeValues,
-        ) -> Option<u64> {
-            use crate::units::{selection::MemberUpgrade, step::UnitStep};
-            // Without a hit-point callback the class match and flight update
-            // use the same unit generation.
-            let plan = self.update_world(|world| {
-                let plan = MemberUpgrade::plan(world, unit, before, after)?;
-                if plan.hit_points.is_none() && plan.complex != 0 && before.flight != after.flight {
-                    UnitStep::for_tick(world, plan.complex).rescale_flight_time(before.flight, after.flight);
-                }
-                Some(plan)
-            })?;
-            if let Some(hp) = plan.hit_points {
-                crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(hp));
-                if plan.complex != 0 && before.flight != after.flight {
-                    UnitStep::for_owner(self.world_owner(), plan.complex, |step| {
-                        step.rescale_flight_time(before.flight, after.flight)
-                    });
-                }
-            }
-            (plan.complex != 0).then_some(plan.complex)
-        }
-        fn make_area_effects(&mut self, complex: u64) {
-            crate::units::cu_world::make_area_effects(
-                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
-                complex,
-            );
-        }
-    }
-
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
 
@@ -526,17 +466,16 @@ mod live {
 
         /// The saved game's file (the player save's primitives, `EESaveFilePrimitive` over the `FSFile`) and its path
         /// requests.
-        struct SaveFile<'a> {
-            owner: &'a dyn crate::world::game_hooks::GameWorld,
+        struct SaveFile {
             file: ee_base::fs::FileHandle,
         }
-        impl SaveIo for SaveFile<'_> {
+        impl SaveIo for SaveFile {
             fn transfer(&mut self, field: Primitive<'_>) -> i32 {
                 crate::units::player_save::SaveCtx::of(self.file).transfer(field)
             }
         }
 
-        impl FileOut for SaveFile<'_> {
+        impl FileOut for SaveFile {
             fn put(&mut self, item: Item) {
                 match item {
                     Item::I32(v) => self.write_long(v),
@@ -546,7 +485,7 @@ mod live {
                 };
             }
         }
-        impl FileIn for SaveFile<'_> {
+        impl FileIn for SaveFile {
             fn u32(&mut self) -> Result<u32, i32> {
                 let mut v = Default::default();
                 match self.read_ulong(&mut v) {
@@ -579,16 +518,12 @@ mod live {
             }
         }
 
-        impl SavedPaths for SaveFile<'_> {
+        impl SavedPaths for SaveFile {
             fn save_path(&mut self, path: &RequestRecord) {
                 path.write(self);
             }
-            fn load_path(&mut self) -> (i32, u64) {
-                // `EELoadAutoPathRequest`: a new request (one reference, the caller's), none on an error
-                match RequestRecord::read(self) {
-                    Ok(rr) => (0, request::from_record(self.owner, &rr)),
-                    Err(e) => (e, 0),
-                }
+            fn load_path(&mut self) -> Result<RequestRecord, i32> {
+                RequestRecord::read(self)
             }
         }
 
@@ -599,17 +534,16 @@ mod live {
             owner: &dyn crate::world::game_hooks::GameWorld,
             file: ee_base::fs::FileHandle,
         ) {
-            go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file })
+            go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { file })
         }
 
         /// `EELoadActiveGroups(file)`: the first read error; the groups come back at the loaded game's first tick.
         pub fn ee_units_groups_load_active(
-            owner: &dyn crate::world::game_hooks::GameWorld,
             file: ee_base::fs::FileHandle,
             fixups: &crate::world::game_hooks::LoadQueue,
         ) -> i32 {
-            match go::load_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file }) {
-                Err(e) => e as i32,
+            match go::load_all(&mut SaveFile { file }) {
+                Err(e) => e,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
                     fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));

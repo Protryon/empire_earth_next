@@ -260,7 +260,7 @@ impl<'a> CreationView<'a> {
         }
     }
 
-    fn is_wall(&self, owner: u64, class: u64) -> bool {
+    pub(super) fn is_wall(&self, owner: u64, class: u64) -> bool {
         use crate::units::player::PlayerQuery;
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
@@ -741,14 +741,14 @@ mod live {
         units::cu_body::game::complete_building(owner, unit, false, true);
     }
 
-    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, player: i32) -> u64 {
+    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, owner: u64) -> u64 {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
         units::uu_ffi::plan_wall_in(
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
-            (class, scene.player(player as usize).unwrap_or_default()),
+            (class, owner),
             units::uu_world::WallPlacement::Complete(&mut |u| finish_building(scene.owner(), u)),
             true,
             &mut run.wall_pieces,
@@ -774,9 +774,11 @@ mod live {
         if !entry::find_placement::<G>(host.scene, search, unit_type as u32, point) {
             return;
         }
-        let owner = host.scene.player(player as usize).unwrap_or_default();
-        let unit = if host.scene.records(|records| records.creation().is_wall(owner, class)) {
-            create_wall(host.scene, run, class, player)
+        // Placement can reenter. Resolve the owner and its technology
+        // together afterwards, then release the borrow before creating.
+        let wall = host.scene.records(|records| records.wall_owner(player, class));
+        let unit = if let Some(owner) = wall {
+            create_wall(host.scene, run, class, owner)
         } else {
             units::uck_dispatch::game::create_unit(
                 host.scene.owner(),

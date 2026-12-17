@@ -44,7 +44,6 @@ struct World {
     sees_all: bool,
     hidden: Option<u64>,
     acks: (i32, i32),
-    upgrade_values: crate::units::selection::UpgradeValues,
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<&'static str, VecDeque<i64>>,
     complex_order: Vec<u64>,
@@ -54,7 +53,7 @@ struct World {
 impl World {
     fn store_path(&self, id: i32, done: bool, path: Vec<[i32; 2]>) -> u64 {
         let record = RequestRecord { r: EePathRequestRecord { id, done, ..Default::default() }, path };
-        self.update_world(|world| request::from_record_in(world, &record))
+        self.update_world(|world| request::from_record_in(world, record))
     }
     fn path_refs(&self, path: u64) -> u32 {
         self.inspect(|world, _| request::get_in(world, path).map_or(0, request::PathRequest::references))
@@ -611,7 +610,7 @@ fn the_selection_sorter_follows_its_rules() {
 struct File {
     values: VecDeque<(i32, i64, f32)>,
     paths: Vec<RequestRecord>,
-    loaded: VecDeque<u64>,
+    loaded: VecDeque<RequestRecord>,
 }
 
 impl SaveIo for File {
@@ -640,8 +639,8 @@ impl SavedPaths for File {
     fn save_path(&mut self, path: &RequestRecord) {
         self.paths.push(path.clone());
     }
-    fn load_path(&mut self) -> (i32, u64) {
-        (0, self.loaded.pop_front().unwrap_or(0))
+    fn load_path(&mut self) -> Result<RequestRecord, i32> {
+        self.loaded.pop_front().ok_or(-92)
     }
 }
 
@@ -993,11 +992,13 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
     });
     let mut saved = SavedGroup { units: vec![(1, true), (2, true)], ..Default::default() };
     for (key, done) in [(10, true), (11, false), (12, true), (13, false)] {
-        saved.requests.push(SavedRequest { key, request: w.store_path(key + 100, done, vec![]), ..Default::default() });
+        let request = RequestRecord {
+            r: EePathRequestRecord { id: key + 100, done, ..Default::default() },
+            ..Default::default()
+        };
+        saved.requests.push(SavedRequest { key, request, ..Default::default() });
     }
-    let missing = w.store_path(700, false, vec![]);
-    let gone =
-        SavedGroup { requests: vec![SavedRequest { request: missing, ..Default::default() }], ..Default::default() };
+    let gone = SavedGroup { requests: vec![SavedRequest::default()], ..Default::default() };
     let mut restore = GroupRestore::new(vec![vec![saved], vec![SavedGroup::default()], vec![gone]]);
     let Some(RestorePause::Destroy(clear)) = w.update_world(|world| restore.advance(world)) else {
         panic!("last old reference")
@@ -1010,18 +1011,29 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert!(world.groups().get_raw(old).is_none());
         world.player_by_handle_mut(player).unwrap().buckets[2].count = 0;
         assert!(world.units().get_by_handle(second).is_some());
-        for (expected, count) in [(11, 2), (13, 4)] {
-            let Some(RestorePause::Wait { id, group, key }) = restore.advance(world) else { panic!("unfinished path") };
-            assert_eq!((id, key), (expected + 100, expected));
-            assert_eq!(requests(world, group as G).len(), count);
-            assert_eq!(units(world, group as G), vec![unit]);
-            assert_eq!(world.snapshot(unit).active_group, group);
-            assert!(world.player_groups(player, GroupList::Running).is_empty());
-        }
+        // The first pending owner needs no pause. The second one must
+        // displace an earlier waiter before publishing this group.
+        request::register(world, 113, request::Attach::Group { group: 901, key: 7 });
+        let Some(RestorePause::Displaced(request::Attach::Group { group: 901, key: 7 })) = restore.advance(world)
+        else {
+            panic!("expected the previous owner of 113")
+        };
+        let mut waiting = request::begin_resolve(world);
+        let Some(request::Attach::Group { group, key: 11 }) = waiting.remove(&111) else {
+            panic!("first owner was not registered")
+        };
+        assert!(waiting.is_empty(), "displaced owner must see 113 absent");
+        assert_eq!(requests(world, group as G).len(), 4);
+        assert_eq!(units(world, group as G), vec![unit]);
+        assert_eq!(world.snapshot(unit).active_group, group);
+        assert!(world.player_groups(player, GroupList::Running).is_empty());
+        request::register(world, 113, request::Attach::Group { group: 902, key: 8 });
         assert!(restore.advance(world).is_none());
+        assert!(matches!(request::begin_resolve(world).remove(&113),
+            Some(request::Attach::Group { group: owner, key: 13 }) if owner == group));
         assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
         assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
-        assert!(request::get_in(world, missing).is_none());
+        assert_eq!(world.path_requests.len(), 4, "missing players never allocate paths");
     });
 }
 
@@ -1065,10 +1077,12 @@ fn active_groups_save_load_and_restore() {
         w.update_world(|world| free_detached(world, saved));
         let path = w.inspect(|world, _| requests(world, g))[0].1.path;
         assert_eq!(f.paths, vec![w.inspect(|world, _| request::get_in(world, path).unwrap().record())]);
-        // the loaded request is a new one with one reference
-        let loaded = w.store_path(99, false, vec![]);
-        f.loaded.push_back(loaded);
-        let lists = load_all(&mut w, &mut f).expect("loaded");
+        let mut record = f.paths[0].clone();
+        record.r.id = 99;
+        f.loaded.push_back(record.clone());
+        let before_load = w.inspect(|world, _| world.path_requests.len());
+        let lists = load_all(&mut f).expect("loaded");
+        assert_eq!(w.inspect(|world, _| world.path_requests.len()), before_load);
         assert!(f.values.is_empty(), "every value read back");
         assert_eq!(lists.len(), 4, "two players' running and pending lists");
         assert_eq!(lists[0].len(), 1);
@@ -1086,7 +1100,10 @@ fn active_groups_save_load_and_restore() {
         let (header, player, [first, second]) = restore_roster(&w);
         publish_roster(&w, &header);
         let mut restore = GroupRestore::new(lists);
-        let Some(RestorePause::Wait { id: 99, group, key: 41 }) = w.update_world(|world| restore.advance(world)) else {
+        let Some(request::Attach::Group { group, key: 41 }) = w.update_world(|world| {
+            assert!(restore.advance(world).is_none());
+            request::begin_resolve(world).remove(&99)
+        }) else {
             panic!("request 99 must wait")
         };
         let r = group as G;
@@ -1110,7 +1127,9 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mAction, 77);
         assert!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mIsQueued);
         assert_eq!(w.inspect(|world, _| destinations(world, r)), vec![(2, [4.0, 5.0, 6.0])]);
-        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, loaded);
+        let loaded = w.inspect(|world, _| requests(world, r))[0].1.path;
+        assert_ne!(loaded, path);
+        assert_eq!(w.inspect(|world, _| request::get_in(world, loaded).unwrap().record()), record);
         assert_eq!(w.path_refs(loaded), 1, "the group request's reference");
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
         let rebuilt = w.store_path(99, false, vec![]);
@@ -1376,44 +1395,6 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
     }
 }
 
-impl crate::units::selection::UpgradesHost for World {
-    fn refresh_next(
-        &mut self,
-        player: u64,
-        cursor: &mut crate::units::selection::UpgradeCursor,
-    ) -> Option<crate::units::selection::UpgradeBatch> {
-        cursor.advance(2, &[0, 0x900])?;
-        let old = self.upgrade_values;
-        self.upgrade_values =
-            crate::units::selection::UpgradeValues { flight: 20, hit_points: 30, kind: 0, unit_type: 7 };
-        crate::units::selection::UpgradeBatch::prepare(self, player, old, self.upgrade_values)
-    }
-    fn upgrade_member(
-        &mut self,
-        unit: u64,
-        before: crate::units::selection::UpgradeValues,
-        after: crate::units::selection::UpgradeValues,
-    ) -> Option<u64> {
-        let plan = crate::units::selection::MemberUpgrade::plan(self, unit, before, after)?;
-        if let Some(value) = plan.hit_points {
-            self.log.push(format!("hp {unit:#x} {value}"));
-        }
-        let complex = plan.complex;
-        if complex == 0 {
-            return None;
-        }
-        if before.flight != after.flight {
-            if let Some(value) = crate::units::selection::scaled_flight(5, before.flight, after.flight) {
-                self.log.push(format!("flight {complex:#x} {value}"));
-            }
-        }
-        Some(complex)
-    }
-    fn make_area_effects(&mut self, complex: u64) {
-        self.log.push(format!("effects {complex:#x}"));
-    }
-}
-
 #[test]
 fn a_unit_type_only_change_does_not_refresh_members() {
     use crate::units::selection::{UpgradeBatch, UpgradeValues};
@@ -1422,30 +1403,6 @@ fn a_unit_type_only_change_does_not_refresh_members() {
     let after = UpgradeValues { unit_type: 7, ..before };
     assert!(UpgradeBatch::prepare(&w, PLAYER, before, after).is_none());
     assert!(UpgradeBatch::prepare(&w, PLAYER, before, UpgradeValues { kind: 1, ..after }).is_some());
-}
-
-#[test]
-fn refreshed_upgrades_rescale_the_classes_units() {
-    let mut w = World::default();
-    let a = w.unit(0x10, 1, 7, 0);
-    w.u(a).built = true;
-    w.u(a).hit_points = 7;
-    let other = w.unit(0x20, 2, 9, 0);
-    let _ = other;
-    // hit points 10 -> 30, flight time 10 -> 20: 7 / 10 * 30 = 21, 5 / 10 * 20 = 10
-    w.upgrade_values = crate::units::selection::UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
-    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
-    // Without a hit-point callback, flight changes still precede area effects.
-    w.log.clear();
-    w.upgrade_values.flight = 10;
-    w.upgrade_values.kind = 1;
-    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert_eq!(w.log, vec!["flight 0x10 10", "effects 0x10"]);
-    // Unchanged class values need no rescaling.
-    w.log.clear();
-    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
-    assert!(w.log.is_empty());
 }
 
 #[test]

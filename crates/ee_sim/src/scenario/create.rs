@@ -61,6 +61,105 @@ fn creates(f: &EeScenarioObjectFields, count: usize) -> bool {
     !f.mIsSelectOnMap && (count == 0 || f.mIsDynamic)
 }
 
+/// Both the cached tiles and a refresh after a draw must be safe for
+/// ground projection. A partial restore can have a grid without its mesh.
+#[cfg(not(test))]
+fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea) -> bool {
+    use crate::world::unit_arrays::VecMember;
+    let a = &area.mFields;
+    if a.is_unset() || a.is_off_map() || a.mSelectMode != 0 || map.terrain.tile_row_count() == 0 {
+        return false;
+    }
+    let rect = &a.mRect;
+    if ![rect.mLeft, rect.mTop, rect.mRight, rect.mBottom].into_iter().all(|v| (0.0..=map.size() as f32).contains(&v)) {
+        return false;
+    }
+    let valid = |x: i32, y: i32| {
+        map.tile(i64::from(x), i64::from(y)).is_none() || map.terrain.is_valid_tile(x as u32, y as u32)
+    };
+    area.mTiles.as_slice().iter().all(|p| valid(p.mX, p.mY))
+        && (super::ftol(rect.mLeft)..=super::ftol(rect.mRight))
+            .all(|x| (super::ftol(rect.mTop)..=super::ftol(rect.mBottom)).all(|y| valid(x, y)))
+}
+
+/// The count draw precedes placement. Validate the full construction path
+/// before consuming it, including the owner's upgrade and roster tables.
+/// Restrict the installed path to new land units inside a rectangle. Copies,
+/// walls and proximity searches have additional placement dependencies.
+#[cfg(not(test))]
+pub(super) fn installed_area_creation(
+    world: &crate::World,
+    lists: &super::store::ScenarioLists<'_>,
+    object: &super::elements::EESMObject,
+) -> bool {
+    use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
+    use crate::units::player_lists::PlayerList;
+    let f = &object.mFields;
+    if !creates(f, object.mUnits.items.len())
+        || f.mParent != 0
+        || f.mClass == 0
+        || f.mInAreaCheck != 1
+        || f.mNearCheck != 0
+        || f.mHasAttributeCheck != 0
+        || f.mMinCount > f.mMaxCount
+        || !crate::units::rec::standalone_orders(world)
+    {
+        return false;
+    }
+    let Some(map) = world.map() else { return false };
+    let Some(area) = lists.area(f.mArea as usize) else { return false };
+    if !installed_rectangle(map, area) {
+        return false;
+    }
+    let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
+    let c = &class.fields;
+    if c.mUnitType != f.mClass
+        || c.mCategory != kUnitCategoryLand as u32
+        || c.mTileSize != 1
+        || c.mIsComplex != 1
+        || c.mDomains != kMovementLand as u8
+    {
+        return false;
+    }
+    let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
+    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+    let Some(player) = world.player(id) else { return false };
+    let Some(pending) = player.lists.as_deref() else { return false };
+    if player.rts.mPlayerID != slot as u32
+        || player.group_lists.is_none()
+        || !pending[PlayerList::Pending].is_empty()
+        || super::placement_effects::CreationView::new(world).is_wall(player.as_handle(), class.as_handle())
+    {
+        return false;
+    }
+    let Some(upgrade) = player.objects.upgrades.get(f.mClass as usize).and_then(|&key| world.upgrade(key)) else {
+        return false;
+    };
+    if upgrade.class_id() != Some(class.id()) {
+        return false;
+    }
+    // Registering a pending unit checks capitol permissions even when
+    // the unit itself is not a citizen.
+    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    if player
+        .objects
+        .mTechnologies
+        .and_then(|tree| world.tech().tree_get(tree, citizen))
+        .and_then(|node| world.tech().node_data(node))
+        .is_none()
+    {
+        return false;
+    }
+    // Registration consumes the low 24 bits of the saved unit ID. Reject
+    // an incomplete restore rather than overwriting an existing bucket.
+    let start = player.rts.mNextUniqueID;
+    let Some(end) = start.checked_add(f.mMaxCount).filter(|&end| end <= 0x100_0000) else { return false };
+    (start..end).all(|next| {
+        let saved = crate::ids::SavedUnitId::from_parts(id, next);
+        crate::units::player_units::player_unit_in(world, player.as_handle(), saved.raw()).is_none()
+    })
+}
+
 impl Creation {
     pub(super) fn new(effect: crate::ids::ScenarioElementId) -> Self {
         Self { effect, source: None }

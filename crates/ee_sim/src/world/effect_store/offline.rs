@@ -100,6 +100,15 @@ impl QueuedEndpoints {
 }
 
 impl crate::World {
+    /// Each flight owns one attachment and optionally one target. A beam
+    /// aimed at its own source holds that generation twice. Include pending
+    /// cancellations until the stepping pass actually releases the units.
+    pub(crate) fn projectile_holders(&self) -> impl Iterator<Item = UnitId> + '_ {
+        self.offline_projectiles.iter().flat_map(|session| {
+            session.holders.values().flat_map(|held| std::iter::once(held.attachment).chain(held.target))
+        })
+    }
+
     /// Pending setup commands precede the first server step. Leave their
     /// presentation outputs intact and never scan them again on an idle step.
     pub fn start_offline_projectiles(&mut self) {
