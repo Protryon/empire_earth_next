@@ -286,6 +286,16 @@ fn path_tiles(world: &World, terrain: &EeAStarCmRecord, map: &Map) -> Result<()>
                 && tiles.set.contains(point)
         }) != Some(true)
         {
+            if let Some(sub) = areas.sub(handle) {
+                eprintln!("invalid sub ({},{}) id={id} kind={} sub_cont={} tile_cont={} path={} center=({}, {}) stale={}",point.x,point.y,sub.kind,sub.continent_id,continent_id,sub.path_area_id,sub.location.x,sub.location.y,sub.is_stale);
+                for &path in &areas.sector(sub.sector).unwrap().lists.path_area_ids {
+                    if let Some(p)=areas.path_area(terrain.table_at(EeAStarCmTable::PathAreas,path as usize)){
+                        if p.rec.id == sub.path_area_id || p.base.tiles.set.contains(point) {
+                            eprintln!("path={path} owner={} n={} kind={} unit={} continent={} land={} water={} space={} surface={}",p.base.tiles.set.contains(point),p.base.tiles.set.size(),p.rec.kind,p.rec.unit_id,p.rec.continent_id,p.rec.land_mass,p.rec.water_body,p.rec.space_region,p.rec.surface_region);
+                        }
+                    }
+                }
+            }
             return Err("invalid sub-sector tile");
         }
         counts[usize::from(id)] += 1;
