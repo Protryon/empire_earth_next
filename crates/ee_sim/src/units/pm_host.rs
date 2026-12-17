@@ -4,8 +4,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::unit_ids::EEUnitGoalKind;
-use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -107,20 +105,6 @@ impl SurfaceImpact {
             });
         }
     }
-}
-
-/// Copy a prepared call from the same generation as the unit's goal link.
-/// Its handler can replace or release the goal, so invoke it after the read.
-fn current_call(
-    owner: &dyn GameWorld,
-    unit: u64,
-    kind: Option<EEUnitGoalKind>,
-    action: GoalAction,
-) -> Option<crate::units::goal_obj::GoalCall> {
-    UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-        let goal = target.current_goal();
-        (goal.handle != 0 && kind.is_none_or(|kind| goal.is_kind(kind))).then(|| goal.prepare(action))
-    })
 }
 
 /// Missing swim support differs from an available animation on dry ground.
@@ -364,22 +348,15 @@ impl PmHost for Game<'_> {
             })
             .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
     }
-    fn motion_goal(&mut self, unit: u64) -> MotionGoal {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, MotionGoal::read)
-    }
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        let [x, y, z] = current_call(self.owner, obj, None, GoalAction::Location)
-            .map_or([0.; 3], |call| call.location_for_owner(self.owner));
-        Ge3DPoint::new(x, y, z)
-    }
-    fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint {
-        let [x, y, z] =
-            current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
-                .map_or([0.; 3], |call| call.location_for_owner(self.owner));
-        Ge3DPoint::new(x, y, z)
-    }
-    fn resource_type(&mut self, unit: u64) -> u32 {
-        with_unit(self.owner, unit, |u| u.resource_type() as u32)
+    fn sample_goal(&mut self, unit: u64, aim: super::pm::MotionAim) -> MotionGoal {
+        let (mut goal, call) =
+            UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| MotionGoal::read(target, aim));
+        // The handler can replace the goal or release its unit.
+        if let Some(call) = call {
+            let [x, y, z] = call.location_for_owner(self.owner);
+            goal.location = Ge3DPoint::new(x, y, z);
+        }
+        goal
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         with_unit_and_class(self.owner, unit, CollisionCandidate::read).flatten()

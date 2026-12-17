@@ -382,6 +382,16 @@ impl AttackTarget {
     }
 }
 
+/// A location callback is needed only for turns without a direct target
+/// and for melee pushes against another attacker.
+#[derive(Clone, Copy)]
+pub enum MotionAim {
+    Inspect,
+    Turn { with_tile: bool, calamity: bool },
+    Melee,
+    AfterClear,
+}
+
 /// One goal generation supplies both the kind and its linked target.
 /// Location handlers that can reenter still run after the read.
 #[derive(Clone, Copy, Default)]
@@ -391,13 +401,44 @@ pub struct MotionGoal {
     pub heal: Option<Ge3DPoint>,
     pub facing: Option<(f32, f32)>,
     pub work_target: u64,
+    pub location: Ge3DPoint,
+    pub wood: bool,
 }
 
 impl MotionGoal {
-    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+    pub(super) fn location_action(&self, aim: MotionAim) -> Option<super::rust_goal::GoalAction> {
+        use super::rust_goal::GoalAction;
+        match aim {
+            MotionAim::Turn { with_tile, calamity } => {
+                if self.attack.unit != 0 && (self.attack.complex || with_tile) {
+                    None
+                } else if calamity && self.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
+                    Some(GoalAction::CalamityTargetLocation)
+                } else {
+                    self.heal.is_none().then_some(GoalAction::Location)
+                }
+            }
+            MotionAim::Melee if self.kind == GOAL_ATTACK_UNIT => Some(GoalAction::Location),
+            _ => None,
+        }
+    }
+
+    pub(super) fn read(
+        target: super::unit_queries::Target<'_>,
+        aim: MotionAim,
+    ) -> (Self, Option<super::goal_obj::GoalCall>) {
+        let link = target.current_goal();
+        let mut goal = Self::linked(&target, &link);
+        if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target != 0 {
+            goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
+                .is_some_and(|u| u.resource_type() as u32 == RESOURCE_WOOD);
+        }
+        let call = goal.location_action(aim).filter(|_| link.handle != 0).map(|action| link.prepare(action));
+        (goal, call)
+    }
+    fn linked(target: &super::unit_queries::Target<'_>, goal: &super::goal_obj::GoalLink<'_>) -> Self {
         use crate::unit_ids::EEUnitGoalKind;
         use crate::world::GoalKind;
-        let goal = target.current_goal();
         let Some(record) = goal.record else { return Self::default() };
         let mut out = Self { kind: record.kind, ..Self::default() };
         match &record.state {
@@ -666,12 +707,10 @@ pub trait PmHost {
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
-    fn motion_goal(&mut self, obj: u64) -> MotionGoal;
-    /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
-    fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
-    fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint;
-    /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
-    fn resource_type(&mut self, unit: u64) -> u32;
+    fn sample_goal(&mut self, obj: u64, aim: MotionAim) -> MotionGoal;
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+        self.sample_goal(obj, MotionAim::Inspect)
+    }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
@@ -2034,12 +2073,7 @@ pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
     if rd!(c, u, mCollisionState) != 0 {
         wr!(c, u, mCollisionState, 0);
     }
-    let mut wood = false;
-    let goal = c.h.motion_goal(u.obj);
-    if goal.kind == GOAL_GATHER {
-        let resource = goal.work_target;
-        wood = resource != 0 && c.h.resource_type(resource) == RESOURCE_WOOD;
-    }
+    let wood = c.h.sample_goal(u.obj, MotionAim::AfterClear).wood;
     c.h.start_action(u.obj, if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 });
     c.h.action_changed(u.obj);
 }
@@ -2087,15 +2121,16 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         }
     }
     if !(other_radius > radius) && other.max_velocity > 0.0 {
-        if other_radius == radius
+        let melee = other_radius == radius
             && own.melee
             && friendly
             && rd!(c, u, mVelocity) > 0.0
             && rd!(c, o, mReloadTimer) != 0
-            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT
-            && c.h.motion_goal(u.obj).kind == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT;
+        if let Some(goal) =
+            melee.then(|| c.h.sample_goal(u.obj, MotionAim::Melee)).filter(|g| g.kind == GOAL_ATTACK_UNIT)
         {
-            let goal = c.h.goal_location(u.obj);
+            let goal = goal.location;
             let location = c.h.location(u.obj);
             let here = position(&location);
             if here.distance_to_squared(goal) < radius + radius + 4.0 {
