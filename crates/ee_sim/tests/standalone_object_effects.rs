@@ -1043,6 +1043,68 @@ fn space_placement_registers_campaign_ships_transports_and_planet_fighters() {
 }
 
 #[test]
+fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
+    let slot = PlayerId::new(1).unwrap();
+    let source = SavedUnitId::from_parts(slot, 6).raw();
+    for (mode, stored) in [(0, true), (2, true), (2, false)] {
+        let mut s = assert_created_unit(31, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand);
+        let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+        let seed = s.owner.shared().random.seed();
+        let anchor = s.owner.update(|world| {
+            let upgrade = world.player(slot).unwrap().objects.upgrades[31];
+            world.upgrade_mut(upgrade).unwrap().fields.mLineOfSight = 1.25;
+            let store = world.scenario_mut();
+            let anchor = store.new_element(Objects);
+            store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Objects).push(anchor);
+            let obj = store.element_mut(anchor).unwrap().as_object_mut().unwrap();
+            obj.mFields.mIsSelectOnMap = stored;
+            obj.mFields.mIsDynamic = true;
+            if stored {
+                obj.mUnits.items.push(source);
+            } else {
+                obj.mFields.mInAreaCheck = 1;
+                obj.mFields.mArea = 0;
+                obj.mFields.mOwner = 7;
+                obj.mFields.mClass = 31;
+                obj.mFields.mMinCount = 1;
+                obj.mFields.mMaxCount = 1;
+            }
+            let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+            obj.mUnits.items.clear();
+            obj.mFields.mArea = u32::MAX;
+            obj.mFields.mInAreaCheck = 0;
+            obj.mFields.mNearCheck = 1;
+            obj.mFields.mNearMode = mode;
+            obj.mFields.mNearObject = 0; // self reference
+            anchor
+        });
+        let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 7);
+            world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mNearObject = 1;
+        });
+        apply(&mut s).unwrap();
+        s.owner.inspect(|world| {
+            let player = world.player(slot).unwrap();
+            let saved = SavedUnitId::from_parts(slot, 7).raw();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+            let tile = unit.rts.mTile.unwrap();
+            if mode == 2 {
+                assert_eq!(tile.x.abs_diff(3).max(tile.y.abs_diff(4)), 1);
+            } else {
+                let mut tiles = Vec::new();
+                ee_sim::units::uu_tiles::tiles_near_point(3., 4., 1.25, &mut tiles);
+                assert!(tiles.contains(&[i32::from(tile.x), i32::from(tile.y)]));
+            }
+            assert_eq!(world.scenario().element(anchor).unwrap().as_object().unwrap().mUnits.items, [source]);
+            assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
+        });
+    }
+}
+
+#[test]
 fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
     use ee_sim::{
         astar::{

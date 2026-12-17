@@ -222,7 +222,7 @@ fn check_object(
     let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
     if e.mObjectAction == 0 {
-        return crate::scenario::create::installed_area_creation(world, &lists, object, inputs.continents)
+        return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents)
             .then_some(())
             .ok_or(unsupported);
     }

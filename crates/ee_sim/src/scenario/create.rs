@@ -122,14 +122,76 @@ fn installed_continent(
     points.into_iter().all(|p| valid(p.x, p.y))
 }
 
+/// Rebuilding a dynamic selector can shuffle its results. Check the entire
+/// candidate set without consuming the draw. Multiple spawns may only use
+/// a fixed selection, so a newly created unit cannot extend the search.
+#[cfg(not(test))]
+fn installed_near(
+    world: &crate::World,
+    map: &crate::world::Map,
+    records: &super::world_views::ScenarioRecords<'_>,
+    f: &EeScenarioObjectFields,
+) -> bool {
+    let lists = records.lists();
+    let Some(source) = lists.object(f.mNearObject as usize) else { return false };
+    let anchor = &source.mFields;
+    if !matches!(f.mNearMode, 0 | 2)
+        || anchor.mNearCheck != 0
+        || anchor.mParent != 0
+        || (!anchor.mIsSelectOnMap && f.mMaxCount > 1)
+        || map.terrain.tile_row_count() == 0
+    {
+        return false;
+    }
+    let mut geometry = super::area::Geography::new(world, None);
+    geometry.capture = crate::astar::area_ops::GeometryCapture::Suppressed;
+    if !super::trigger_members::supported_object(&lists, &geometry, f.mNearObject) {
+        return false;
+    }
+    let members = if anchor.mSelectedByCheck != 0 && !source.mUnits.items.is_empty() {
+        source.mUnits.items.clone()
+    } else {
+        let Some(candidates) = records.rebuild_candidates(f.mNearObject, &mut geometry) else { return false };
+        candidates.members
+    };
+    members.into_iter().all(|id| valid_source(map, super::world_views::placement_source(world, None, id, f.mNearMode)))
+}
+
+#[cfg(not(test))]
+fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSource) -> bool {
+    use super::placement::PlacementSource;
+    let valid = |x: i32, y: i32| {
+        map.tile(i64::from(x), i64::from(y)).is_none() || map.terrain.is_valid_tile(x as u32, y as u32)
+    };
+    let inside = |v: i32| (0..map.size()).contains(&i64::from(v));
+    match source {
+        PlacementSource::Reuse => true,
+        PlacementSource::Radius(x, y, radius)
+            if inside(x) && inside(y) && (0.0..=map.size() as f32).contains(&radius) =>
+        {
+            let mut tiles = Vec::new();
+            crate::units::uu_tiles::tiles_near_point(x as f32, y as f32, radius, &mut tiles);
+            tiles.into_iter().all(|[x, y]| valid(x, y))
+        }
+        PlacementSource::Adjacent(x, y, size)
+            if inside(x) && inside(y) && size > 0 && i64::from(size) <= map.size() =>
+        {
+            // Corners can be closed by walls. Include all four, since the
+            // actual wall check happens later in the recorded placement pass.
+            (x - 1..=x + size).all(|i| valid(i, y - 1) && valid(i, y + size))
+                && (y..y + size).all(|j| valid(x - 1, j) && valid(x + size, j))
+        }
+        _ => false,
+    }
+}
+
 /// The count draw precedes placement. Validate the full construction path
 /// before consuming it, including the owner's upgrade and roster tables.
-/// Accept new units in rectangles and land units on continents. Copies,
-/// walls and proximity searches have additional placement dependencies.
+/// Land units may also use a continent or an existing object as the search region.
 #[cfg(not(test))]
-pub(super) fn installed_area_creation(
+pub(super) fn installed_creation(
     world: &crate::World,
-    lists: &super::store::ScenarioLists<'_>,
+    trigger: super::trigger_members::OfflineTrigger,
     object: &super::elements::EESMObject,
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
 ) -> bool {
@@ -143,8 +205,6 @@ pub(super) fn installed_area_creation(
     if !creates(f, object.mUnits.items.len())
         || f.mParent != 0
         || f.mClass == 0
-        || f.mInAreaCheck != 1
-        || f.mNearCheck != 0
         || f.mHasAttributeCheck != 0
         || f.mMinCount > f.mMaxCount
         || !crate::units::rec::standalone_orders(world)
@@ -152,7 +212,9 @@ pub(super) fn installed_area_creation(
         return false;
     }
     let Some(map) = world.map() else { return false };
-    let Some(area) = lists.area(f.mArea as usize) else { return false };
+    let records = super::world_views::ScenarioRecords::installed(world, trigger);
+    let lists = records.lists();
+    let area = lists.area(f.mArea as usize);
     let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
     let c = &class.fields;
     // Flags and flares are stationary ambient buildings. They go through
@@ -170,11 +232,13 @@ pub(super) fn installed_area_creation(
         ]
         .iter()
         .any(|category| *category as u32 == c.mCategory);
-    if area.mFields.mSelectMode == 1 {
-        if !land || !installed_continent(world, map, area, continents) {
-            return false;
-        }
-    } else if !installed_rectangle(map, area) {
+    let supported = match (f.mInAreaCheck, f.mNearCheck, area) {
+        (1, 0, Some(a)) if a.mFields.mSelectMode == 1 => land && installed_continent(world, map, a, continents),
+        (1, 0, Some(a)) => installed_rectangle(map, a),
+        (0, 1, _) => land && installed_near(world, map, &records, f),
+        _ => false,
+    };
+    if !supported {
         return false;
     }
     // Surface ships use the existing water-plane constructor. Submarines
@@ -191,8 +255,11 @@ pub(super) fn installed_area_creation(
             || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
     if air
         && map.terrain.is_space_map()
-        && !rectangle_tiles(area, |x, y| {
-            map.tile(i64::from(x), i64::from(y)).is_none() || crate::units::uu_cloak::planet_available(world, [x, y])
+        && !area.is_some_and(|a| {
+            rectangle_tiles(a, |x, y| {
+                map.tile(i64::from(x), i64::from(y)).is_none()
+                    || crate::units::uu_cloak::planet_available(world, [x, y])
+            })
         })
     {
         return false;
@@ -211,7 +278,7 @@ pub(super) fn installed_area_creation(
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
     if c.mCategory == Category::kUnitCategoryBuilding as u32 && !marker {
-        if !installed_building(world, player, class, area) {
+        if !area.is_some_and(|a| installed_building(world, player, class, a)) {
             return false;
         }
     } else if c.mTileSize != 1 || !(land || marker || ship || air || space) {
