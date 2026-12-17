@@ -3097,24 +3097,19 @@ pub fn destinations(world: &World, g: G) -> Vec<(u32, [f32; 3])> {
     gr.destinations.iter().map(|(&k, &p)| (k, p)).collect()
 }
 
-/// A path request's resolution after a load (`EEAwaitAutoPathRequest`'s attach): the rebuilt request takes the
-/// loaded copy's place, else the group request is dropped; the group's reference released.
-pub fn path_resolved<H: GroupHost>(h: &mut H, g: G, key: i64, request: u64) {
-    let retired = h.update_world(|world| {
-        let requests = &mut live_group(world, g).requests;
-        let release = if request == 0 {
-            requests.remove(&key).map_or(0, |old| old.path)
-        } else if let Some(old) = requests.get_mut(&key) {
-            std::mem::replace(&mut old.path, request)
-        } else {
-            request
-        };
-        request::release_in(world, release);
-        ReleaseGroup(g).apply_in(world)
-    });
-    if let Some(clear) = retired {
-        destroy(h, clear);
-    }
+/// Transfer the rebuilt path to its waiting group, or remove a failed
+/// request. Only destruction of the group's final reference can reenter.
+pub(crate) fn path_resolved(world: &mut World, g: G, key: i64, request: u64) -> Option<RestorePause> {
+    let requests = &mut live_group(world, g).requests;
+    let release = if request == 0 {
+        requests.remove(&key).map_or(0, |old| old.path)
+    } else if let Some(old) = requests.get_mut(&key) {
+        std::mem::replace(&mut old.path, request)
+    } else {
+        request
+    };
+    request::release_in(world, release);
+    ReleaseGroup(g).apply_in(world).map(RestorePause::Destroy)
 }
 
 // ---- the active groups in a saved game (save 0.279, EESaveHasActiveGroups)
@@ -3457,15 +3452,16 @@ enum RestorePhase {
 
 pub(crate) enum RestorePause {
     Destroy(ClearGroup),
-    Displaced(request::Attach),
+    #[cfg(test)]
+    Observe(request::Observer, u64),
 }
 
-#[cfg(not(test))]
 impl RestorePause {
     pub(crate) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         match self {
             Self::Destroy(clear) => destroy(&mut super::group_host::GameGroups::for_owner(owner), clear),
-            Self::Displaced(previous) => request::resolve(owner, previous, 0),
+            #[cfg(test)]
+            Self::Observe(observer, request) => observer(owner, request),
         }
     }
 }
@@ -3541,9 +3537,11 @@ impl GroupRestore {
                         InstallRequest { group: group as G, key, request, restoring: true }.apply_in(world);
                         if let Some(id) = pending {
                             HoldGroup { group: group as G, finished: false }.apply_in(world);
-                            if let Some(previous) = request::displace(world, id) {
+                            if let Some(pause) =
+                                request::displace(world, id).and_then(|previous| previous.resolve_in(world, 0))
+                            {
                                 self.phase = RestorePhase::Register { group, next, id, key };
-                                return Some(RestorePause::Displaced(previous));
+                                return Some(pause);
                             }
                             request::register(world, id, request::Attach::Group { group, key });
                         }

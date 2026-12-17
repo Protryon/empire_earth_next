@@ -1880,6 +1880,33 @@ impl PathManager {
         }
     }
 
+    /// Consume owners in order until a final group release requires the
+    /// live queues. The remaining waits are local to this restore, so
+    /// registrations made during a destructor belong to the next tick.
+    fn attach_paths(&mut self, host: &mut dyn PathHost, owners: impl Iterator<Item = request::Attach>, request: u64) {
+        #[cfg(test)]
+        if self.installation.is_none() {
+            for attach in owners {
+                request::resolve(host.session(), attach, request);
+            }
+            return;
+        }
+        let mut owners = owners.peekable();
+        while owners.peek().is_some() {
+            let generation = self.installation.clone().expect("installed restore");
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            let pause = self.publish(host.session(), destination, |world, _| {
+                owners.find_map(|owner| owner.resolve_in(world, request))
+            });
+            let Some(pause) = pause else { return };
+            self.resume_after(host, generation, saved, |host| pause.run(host.session()));
+            if self.retired() {
+                return;
+            }
+        }
+    }
+
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
     /// front, its request given to the owner that waited for it; the owners whose search could not be rebuilt ask
     /// again.
@@ -1930,7 +1957,10 @@ impl PathManager {
             if request != 0 {
                 if let Some(attach) = ok.then(|| waiting.remove(&i64::from(request_id))).flatten() {
                     // Transfer the load's reference to the waiting owner.
-                    self.during_callback(host, |host| request::resolve(host.session(), attach, request));
+                    self.attach_paths(host, std::iter::once(attach), request);
+                    if self.retired() {
+                        return;
+                    }
                 } else {
                     request::dereference(host.session(), request);
                 }
@@ -1939,14 +1969,7 @@ impl PathManager {
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
         }
-        if waiting.is_empty() {
-            return;
-        }
-        self.during_callback(host, |host| {
-            for attach in waiting.into_values() {
-                request::resolve(host.session(), attach, 0);
-            }
-        });
+        self.attach_paths(host, waiting.into_values(), 0);
     }
 }
 

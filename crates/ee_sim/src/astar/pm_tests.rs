@@ -1060,6 +1060,53 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
 }
 
 #[test]
+fn unmatched_groups_share_an_edit_and_yield_only_for_a_final_release() {
+    use crate::units::group_obj::PathRequest;
+    use crate::world::group::Group;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe(Arc<TestOwner>, AtomicUsize);
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.write(caller, edit);
+        }
+    }
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let probe = Probe(cell.clone(), AtomicUsize::new(0));
+    let [first, second, last] = owner.update(|world| {
+        [2, 2, 1].map(|references| {
+            let path = request::from_record_in(world, RequestRecord::default());
+            world.groups_mut().alloc(Group {
+                references,
+                requests: [(7, PathRequest { path, ..Default::default() })].into(),
+                ..Default::default()
+            })
+        })
+    });
+    let attach = |id: crate::ids::GroupId| request::Attach::Group { group: id.to_raw(), key: 7 };
+    with_manager(&probe, |manager, host| {
+        probe.1.store(0, Ordering::Relaxed);
+        manager.attach_paths(host, [attach(first), attach(second)].into_iter(), 0);
+        assert_eq!(probe.1.load(Ordering::Relaxed), 1);
+        owner.inspect(|world| {
+            for id in [first, second] {
+                let g = world.groups().get(id).unwrap();
+                assert_eq!(g.references, 1);
+                assert!(g.requests.is_empty());
+            }
+            assert_eq!(world.path_requests.len(), 1);
+        });
+        manager.attach_paths(host, std::iter::once(attach(last)), 0);
+        owner.inspect(|world| {
+            assert!(world.groups().get(last).is_none());
+            assert_eq!(world.path_requests.len(), 0);
+        });
+    })
+    .unwrap();
+}
+
+#[test]
 fn graph_restore_leaves_waiters_in_place_until_a_manager_is_available() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let called = Arc::new(Mutex::new(false));

@@ -206,18 +206,27 @@ pub(crate) enum Attach {
 }
 
 #[cfg(test)]
-type Observer = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
+pub(crate) type Observer = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
 
-pub(crate) fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
-    match waiting {
-        Attach::Group { group, key } => crate::units::group_obj::path_resolved(
-            &mut crate::units::group_host::GameGroups::for_owner(owner),
-            group as crate::units::group_obj::G,
-            key,
-            request,
-        ),
-        #[cfg(test)]
-        Attach::Observe(observer) => observer(owner, request),
+impl Attach {
+    pub(crate) fn resolve_in(
+        self,
+        world: &mut crate::World,
+        request: u64,
+    ) -> Option<crate::units::group_obj::RestorePause> {
+        use crate::units::group_obj;
+        match self {
+            Self::Group { group, key } => group_obj::path_resolved(world, group as group_obj::G, key, request),
+            #[cfg(test)]
+            Self::Observe(observer) => Some(group_obj::RestorePause::Observe(observer, request)),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) fn resolve(owner: &dyn GameWorld, attach: Attach, request: u64) {
+    if let Some(pause) = owner.update(|world| attach.resolve_in(world, request)) {
+        pause.run(owner);
     }
 }
 
@@ -245,9 +254,9 @@ pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
 
 #[cfg(test)]
 pub(super) fn await_request(owner: &dyn GameWorld, id: i64, attach: Observer) {
-    let previous = owner.update(|world| displace(world, id));
-    if let Some(previous) = previous {
-        resolve(owner, previous, 0);
+    let pause = owner.update(|world| displace(world, id).and_then(|previous| previous.resolve_in(world, 0)));
+    if let Some(pause) = pause {
+        pause.run(owner);
     }
     owner.update(|world| register(world, id, Attach::Observe(attach)));
 }
