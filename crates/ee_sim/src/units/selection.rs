@@ -646,13 +646,11 @@ impl UpgradeRefresh {
     }
 }
 
-/// `EEPlayer::RefreshUpgrades` precedes civilization upgrades. Media
-/// replacements run in slot order outside the player's arena borrow.
+/// Media replacements run in slot order outside the player's arena borrow.
 #[cfg(not(test))]
-pub(super) fn refresh_upgrades(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let mut refresh = UpgradeRefresh::default();
-    while let Some(action) = owner.update(|world| refresh.advance(world, player)) {
-        match action {
+impl UpgradeAction {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        match self {
             UpgradeAction::Media(handle, slots) => {
                 for (slot, value) in slots {
                     super::upgrade_media::game::set_slot(owner, handle, slot, value as u64);
