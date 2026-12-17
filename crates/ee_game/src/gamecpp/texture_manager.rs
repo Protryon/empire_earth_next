@@ -71,7 +71,8 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = lend(|gx| manager.load(gx, name.to_bytes(), desc)).unwrap_or(0);
+                // the old UI holds the texture by its `GETexture*`
+                *texture = lend(|gx| manager.load(gx, name.to_bytes(), desc)).map_or(0, |t| t.shared().handle());
                 0
             }
             Update::Reload(name, desc) => code(lend(|gx| manager.reload(gx, name.to_bytes(), desc))),

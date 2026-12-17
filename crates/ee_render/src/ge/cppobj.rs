@@ -380,7 +380,7 @@ pub mod made {
         TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
             CountedObject::Texture(NonNull::from(Box::leak(EeGeTexture::new(
                 &GameTextureHost,
-                owner.handle(),
+                TextureShell(owner),
                 manager,
             ))))
         }))

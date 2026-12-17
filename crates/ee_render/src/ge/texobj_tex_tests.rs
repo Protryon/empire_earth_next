@@ -442,7 +442,7 @@ fn state_line(t: usize) -> String {
             x.frames.clone(),
             num(x.surface()),
             screen_num(x.screen()),
-            x.frame_texture(),
+            x.frame_texture().unwrap_or(0),
             x.frame_format(),
         )
     });
@@ -488,7 +488,7 @@ fn state_line(t: usize) -> String {
     if format == 0 {
         if let Some(f) = &frames {
             for &x in f.iter().take(count as usize) {
-                l += &format!(" {}", name(x));
+                l += &format!(" {}", name(x.unwrap_or(0)));
             }
         }
     }
@@ -506,7 +506,7 @@ fn state_line(t: usize) -> String {
         l += &format!(" w{} h{}", s.desc.width >> s.shift, s.desc.height >> s.shift);
     }
     if frames.is_some() {
-        let first = view(t, |x| x.frame_texture_at(0));
+        let first = view(t, |x| x.frame_texture_at(0)).unwrap_or(0);
         l += &format!(" gft{} st{}", name(first), name(stage.texture));
     }
     l
@@ -757,12 +757,12 @@ fn a_new_texture_is_one_frame_with_point_filtering_and_clamped_addressing() {
         assert_eq!(stage.texture, t);
         assert_eq!((stage.color_mode, stage.alpha_mode), (STAGE_OP_TEXTURE, STAGE_OP_TEXTURE));
         assert_eq!((stage.min_filter_mode, stage.mag_filter_mode, stage.mip_filter_mode), (0, 0, 1));
-        assert_eq!(x.frame_texture(), t);
+        assert_eq!(x.frame_texture(), Some(t));
         assert_eq!((x.frame_format(), x.frame_count()), (1, 1));
         assert!(x.has_changed());
         assert_eq!(x.manager(), MANAGER_BASE + 1);
         assert!(x.frames.is_none());
-        assert_eq!(x.frame_texture_at(3), 0);
+        assert_eq!(x.frame_texture_at(3), None);
         assert_eq!(x.frame_uv_size(), 1.0);
     });
 }
@@ -797,7 +797,7 @@ fn two_frames() -> (usize, usize) {
     unsafe {
         (*tex(t)).frame_format = 0;
         (*tex(t)).frame_count = 2;
-        (*tex(t)).frames = Some(vec![t, f]);
+        (*tex(t)).frames = Some(vec![Some(t), Some(f)]);
     }
     (t, f)
 }
@@ -874,7 +874,7 @@ fn the_renderers_frame_loads_are_the_loaded_textures_facts() {
         let count = view(t, |x| x.frame_count());
         let facts = (0..count)
             .map(|i| {
-                let f = view(t, |x| x.frame_texture_at(i));
+                let f = view(t, |x| x.frame_texture_at(i)).unwrap_or(0);
                 let file = if i == 0 { "textures\\x".to_owned() } else { format!("textures\\x@{i}") };
                 (file, view(if f != 0 { f } else { t }, load))
             })

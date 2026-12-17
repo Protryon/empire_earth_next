@@ -551,6 +551,7 @@ fn stage_index(setting: StageSetting) -> (usize, u32) {
 
 impl ManagerHost for Mock {
     type Manager = usize;
+    type Texture = usize;
 
     type Lock = usize;
     type File = usize;
@@ -670,13 +671,10 @@ impl ManagerHost for Mock {
             b" -1",
         ]));
     }
-    fn texture_frame(&self, texture: usize, frame: u32) -> usize {
+    fn texture_frame(&self, texture: usize, frame: u32) -> Option<usize> {
         let x = replay().t(texture).clone();
-        if x.frame_format == 0 {
-            x.frames[frame as usize]
-        } else {
-            x.frames[0]
-        }
+        let frame = if x.frame_format == 0 { x.frames[frame as usize] } else { x.frames[0] };
+        (frame != 0).then_some(frame)
     }
     fn texture_surface_description(&self, texture: usize, d: &mut EeGeSurfaceDescription) {
         let r = replay();

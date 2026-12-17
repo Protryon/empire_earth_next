@@ -25,6 +25,24 @@ pub type ManagerRef = crate::ge::cppobj::ManagerShell;
 #[cfg(test)]
 pub type ManagerRef = usize;
 
+/// A texture (`GETexture*`): the game's texture shell; under `cargo test`, the fakes' numbers.
+#[cfg(not(test))]
+pub type TextureRef = crate::ge::cppobj::TextureShell;
+/// A texture: the fakes' numbers.
+#[cfg(test)]
+pub type TextureRef = usize;
+
+/// The address a texture stage names `texture` by (its `GETexture*`).
+#[cfg(not(test))]
+fn stage_address(texture: TextureRef) -> usize {
+    texture.shared().handle()
+}
+/// The address a texture stage names `texture` by: its number.
+#[cfg(test)]
+fn stage_address(texture: TextureRef) -> usize {
+    texture
+}
+
 /// A decoded texture file's size and frame count (`FileInfo`'s answer).
 pub struct EeOfTextureInfo {
     pub width: u32,
@@ -127,8 +145,8 @@ pub fn ge_rect(r: &EeGeTexRect) -> GeRectangle {
     GeRectangle { bottom: r[3], left: r[0], right: r[2], top: r[1] }
 }
 
-/// The calls a texture makes on the objects around it. Surfaces, screens, textures and managers are their `GE...*`
-/// addresses (`usize`, 0 for none); a texture's are the ones it holds referenced. (A decoded file is a
+/// The calls a texture makes on the objects around it. Surfaces, screens, textures and managers are their shells
+/// ([`TextureRef`], [`ManagerRef`]); a texture's are the ones it holds referenced. (A decoded file is a
 /// [`TextureFile`] the load borrows.)
 pub trait TextureHost: Sync {
     /// `surface->Reference()`.
@@ -168,32 +186,32 @@ pub trait TextureHost: Sync {
         description: &mut EeGeSurfaceDescription,
     ) -> Result<SurfaceShell, i32>;
     /// `new GETexture(manager)`: a frame's texture.
-    fn texture_new(&self, manager: ManagerRef) -> usize;
+    fn texture_new(&self, manager: ManagerRef) -> TextureRef;
     /// The object of the texture `texture`: a live texture other than the caller, borrowed for the caller's
     /// statement (as a texture shell's [`crate::ge::cppobj::TextureShell::get`]).
-    fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture;
+    fn texture<'a>(&self, texture: TextureRef) -> &'a mut EeGeTexture;
     /// `texture->mReferenceCount`.
-    fn texture_reference_count(&self, texture: usize) -> u32;
+    fn texture_reference_count(&self, texture: TextureRef) -> u32;
     /// `texture->UReferenceCounter::Dereference()` (the last reference destroys it).
-    fn texture_release(&self, gx: &mut dyn Gx, texture: usize);
+    fn texture_release(&self, gx: &mut dyn Gx, texture: TextureRef);
     /// `manager->RemoveTexture(texture)`: its status.
-    fn manager_remove(&self, gx: &mut dyn Gx, manager: ManagerRef, texture: usize) -> i32;
+    fn manager_remove(&self, gx: &mut dyn Gx, manager: ManagerRef, texture: TextureRef) -> i32;
     /// `manager->PromoteTexture(texture)`: its status.
-    fn manager_promote(&self, manager: ManagerRef, texture: usize) -> i32;
+    fn manager_promote(&self, manager: ManagerRef, texture: TextureRef) -> i32;
     /// The rasterizer's `CreateTextureHandle(texture)` over `surface` (the game's needs none).
-    fn handle_created(&self, _texture: usize, _surface: SurfaceShell) {}
+    fn handle_created(&self, _texture: TextureRef, _surface: SurfaceShell) {}
     /// The rasterizer's `DestroyTextureHandle(texture)` over `surface` (the game's needs none).
-    fn handle_destroyed(&self, _texture: usize, _surface: Option<SurfaceShell>) {}
+    fn handle_destroyed(&self, _texture: TextureRef, _surface: Option<SurfaceShell>) {}
 }
 
 /// A texture's handles and flags, read out of it ([`EeGeTexture::handles`]) for the calls that may write or free it.
 #[derive(Clone, Copy)]
 pub struct TextureHandles {
     host: &'static dyn TextureHost,
-    owner: usize,
+    owner: TextureRef,
     manager: ManagerRef,
     is_managed: bool,
-    frame_texture: usize,
+    frame_texture: Option<TextureRef>,
     is_promoted: bool,
 }
 
@@ -203,7 +221,8 @@ impl TextureHandles {
         if self.is_promoted {
             return Ok(());
         }
-        match self.host.manager_promote(self.manager, self.frame_texture) {
+        let frame = self.frame_texture.expect("the current frame's texture");
+        match self.host.manager_promote(self.manager, frame) {
             OK => Ok(()),
             e => Err(e),
         }
@@ -229,17 +248,17 @@ impl TextureHandles {
 pub struct EeGeTexture {
     host: &'static dyn TextureHost,
     /// The `GETexture*` of this object (`this`).
-    owner: usize,
+    owner: TextureRef,
     stage: TextureStage,
     /// `mFrameTopLeftCorner`.
     corner: EeGeTexCoord,
     is_managed: bool,
     screen: Option<ScreenShell>,
     surface: Option<SurfaceShell>,
-    /// `mFrameTexture`: the current frame's texture (the texture itself when unframed).
-    frame_texture: usize,
-    /// `mFrames` (`new GETexture*[count]`, `None` for NULL); frame format 0 only.
-    frames: Option<Vec<usize>>,
+    /// `mFrameTexture`: the current frame's texture (the texture itself when unframed; None for NULL).
+    frame_texture: Option<TextureRef>,
+    /// `mFrames` (`new GETexture*[count]`, `None` for NULL; an entry None for NULL); frame format 0 only.
+    frames: Option<Vec<Option<TextureRef>>>,
     manager: ManagerRef,
     data: usize,
     frame_uv_size: f32,
@@ -269,14 +288,7 @@ mod game_host {
     use super::*;
     use crate::dx7::api::SurfaceDescription;
     use crate::dx7::gx::RawHost;
-    use crate::ge::cppobj::{self, TextureShell};
-    // The texture and manager handles are the live objects a texture holds referenced or was handed by its manager
-    // (the trait's contract), each of the kind the method names: these make their typed handles.
-
-    fn texture_shell(t: usize) -> TextureShell {
-        // SAFETY: a live texture (the trait's contract)
-        unsafe { TextureShell::from_handle(t) }.expect("a texture")
-    }
+    use crate::ge::cppobj;
 
     impl TextureHost for GameTextureHost {
         fn surface_reference(&self, s: SurfaceShell) {
@@ -341,25 +353,25 @@ mod game_host {
                 Err(result)
             }
         }
-        fn texture_new(&self, manager: ManagerRef) -> usize {
-            cppobj::made::texture_make(manager).shared().handle()
+        fn texture_new(&self, manager: ManagerRef) -> TextureRef {
+            cppobj::made::texture_make(manager)
         }
-        fn texture<'a>(&self, texture: usize) -> &'a mut EeGeTexture {
-            texture_shell(texture).get()
+        fn texture<'a>(&self, texture: TextureRef) -> &'a mut EeGeTexture {
+            texture.get()
         }
-        fn texture_reference_count(&self, texture: usize) -> u32 {
-            texture_shell(texture).shared().count()
+        fn texture_reference_count(&self, texture: TextureRef) -> u32 {
+            texture.shared().count()
         }
-        fn texture_release(&self, gx: &mut dyn Gx, texture: usize) {
-            texture_shell(texture).shared().release(gx);
+        fn texture_release(&self, gx: &mut dyn Gx, texture: TextureRef) {
+            texture.shared().release(gx);
         }
-        fn manager_remove(&self, gx: &mut dyn Gx, m: ManagerRef, texture: usize) -> i32 {
+        fn manager_remove(&self, gx: &mut dyn Gx, m: ManagerRef, texture: TextureRef) -> i32 {
             match m.get().remove(gx, texture) {
                 Ok(()) => OK,
                 Err(e) => e,
             }
         }
-        fn manager_promote(&self, m: ManagerRef, texture: usize) -> i32 {
+        fn manager_promote(&self, m: ManagerRef, texture: TextureRef) -> i32 {
             m.get().promote(texture);
             OK
         }
@@ -369,12 +381,12 @@ mod game_host {
 impl EeGeTexture {
     /// `GETexture(manager)`: an empty single-frame texture, point filtering, clamped addressing; `owner` is its
     /// `GETexture*`.
-    pub fn new(host: &'static dyn TextureHost, owner: usize, manager: ManagerRef) -> Box<Self> {
+    pub fn new(host: &'static dyn TextureHost, owner: TextureRef, manager: ManagerRef) -> Box<Self> {
         Box::new(Self {
             host,
             owner,
             stage: TextureStage {
-                texture: owner,
+                texture: stage_address(owner),
                 color_mode: STAGE_OP_TEXTURE,
                 alpha_mode: STAGE_OP_TEXTURE,
                 texture_addressing_mode: ADDRESSING_CLAMP,
@@ -387,7 +399,7 @@ impl EeGeTexture {
             is_managed: false,
             screen: None,
             surface: None,
-            frame_texture: owner,
+            frame_texture: Some(owner),
             frames: None,
             manager,
             data: 0,
@@ -421,8 +433,7 @@ impl EeGeTexture {
     pub fn destroy(mut self, gx: &mut dyn Gx) {
         if self.frame_format == 0 {
             for i in 1..self.frame_count {
-                let frame = self.frame_at(i);
-                if frame != 0 {
+                if let Some(frame) = self.frame_at(i) {
                     self.host.texture_release(gx, frame);
                 }
             }
@@ -436,19 +447,19 @@ impl EeGeTexture {
     }
 
     /// `mFrames[i]` (NULL past the array or without one: the original read past it).
-    fn frame_at(&self, i: u32) -> usize {
-        self.frames.as_ref().and_then(|f| f.get(i as usize).copied()).unwrap_or(0)
+    fn frame_at(&self, i: u32) -> Option<TextureRef> {
+        self.frames.as_ref().and_then(|f| f.get(i as usize).copied()).flatten()
     }
 
     /// `mFrames[i] = texture`.
-    fn set_frame_entry(&mut self, i: usize, texture: usize) {
+    fn set_frame_entry(&mut self, i: usize, texture: TextureRef) {
         if let Some(entry) = self.frames.as_mut().and_then(|f| f.get_mut(i)) {
-            *entry = texture;
+            *entry = Some(texture);
         }
     }
 
     /// Calls `f` on the object of `texture`, one of this texture's frames: this texture itself for its own handle.
-    fn with_frame<R>(&mut self, texture: usize, f: impl FnOnce(&mut EeGeTexture) -> R) -> R {
+    fn with_frame<R>(&mut self, texture: TextureRef, f: impl FnOnce(&mut EeGeTexture) -> R) -> R {
         if texture == self.owner {
             return f(self);
         }
@@ -458,11 +469,12 @@ impl EeGeTexture {
 
     /// Reads the current frame's texture (this texture when unframed).
     fn current_frame<R>(&self, f: impl FnOnce(&EeGeTexture) -> R) -> R {
-        if self.frame_texture == self.owner {
+        let frame = self.frame_texture.expect("the current frame's texture");
+        if frame == self.owner {
             return f(self);
         }
         // the current frame's texture is one of this texture's frames (referenced while it holds them)
-        f(self.host.texture(self.frame_texture))
+        f(self.host.texture(frame))
     }
 
     /// `GEStoreFrame(surface, frame)`: frame `frame` of the decoded file `file` stored into `surface` as the
@@ -559,8 +571,7 @@ impl EeGeTexture {
         }
         if self.frame_format == 0 && self.frames.is_some() {
             for i in 1..self.frame_count {
-                let frame = self.frame_at(i);
-                if frame != 0 {
+                if let Some(frame) = self.frame_at(i) {
                     if let Some(frame_surface) = self.with_frame(frame, |t| t.surface) {
                         host.set_surface_logical_shift(frame_surface, shift);
                     }
@@ -589,8 +600,7 @@ impl EeGeTexture {
         };
         if self.frame_format == 0 {
             for i in 0..self.frame_count {
-                let texture = self.frame_at(i);
-                if texture != 0 {
+                if let Some(texture) = self.frame_at(i) {
                     self.with_frame(texture, |t| t.apply_stage(setting));
                 }
             }
@@ -634,8 +644,7 @@ impl EeGeTexture {
         };
         if self.frame_format == 0 {
             for i in 0..self.frame_count {
-                let frame = self.frame_at(i);
-                if frame != 0 {
+                if let Some(frame) = self.frame_at(i) {
                     self.with_frame(frame, mark);
                 }
             }
@@ -708,8 +717,7 @@ impl EeGeTexture {
         }
         if self.frame_format == 0 {
             for i in 1..self.frame_count {
-                let frame = self.frame_at(i);
-                if frame != 0 {
+                if let Some(frame) = self.frame_at(i) {
                     // GETexture's own Dereference
                     // a frame this texture holds referenced, distinct from it; the borrow ends with the read
                     host.texture(frame).handles().dereference(gx);
@@ -725,9 +733,9 @@ impl EeGeTexture {
         if frame_format == 0 {
             let owner = self.owner;
             self.frame_format = 0;
-            self.frames = Some(vec![0; count as usize]);
+            self.frames = Some(vec![None; count as usize]);
             self.set_frame_entry(0, owner);
-            self.frame_texture = owner;
+            self.frame_texture = Some(owner);
             for i in 1..count as usize {
                 let frame = host.texture_new(self.manager);
                 self.set_frame_entry(i, frame);
@@ -800,7 +808,7 @@ impl EeGeTexture {
                         surface = drop_surface;
                     }
                 }
-                let texture = self.frame_at(frame);
+                let texture = self.frame_at(frame).expect("a frame's texture");
                 result = match self.with_frame(texture, |t| t.set_surface(gx, surface)) {
                     Ok(()) => {
                         host.surface_release(gx, surface);
@@ -813,7 +821,7 @@ impl EeGeTexture {
             let grid = texture::grid_plan(count);
             self.frames_per_row = grid.frames_per_row;
             self.frame_uv_size = grid.uv_size;
-            self.frame_texture = self.owner;
+            self.frame_texture = Some(self.owner);
             self.frame_format = 1;
             self.frame_count = count;
             self.corner = EeGeTexCoord { u: 0.0, v: 0.0 };
@@ -1015,7 +1023,7 @@ impl EeGeTexture {
     }
 
     /// The current frame's texture (`mFrameTexture`; this texture when unframed).
-    pub fn frame_texture(&self) -> usize {
+    pub fn frame_texture(&self) -> Option<TextureRef> {
         self.frame_texture
     }
 
@@ -1036,7 +1044,7 @@ impl EeGeTexture {
 
     /// `SetFrameData(data)`: the current frame's texture's data.
     pub fn set_frame_data(&mut self, data: usize) {
-        self.with_frame(self.frame_texture, |t| t.data = data);
+        self.with_frame(self.frame_texture.expect("the current frame's texture"), |t| t.data = data);
     }
 
     /// Whether the surface has no alpha (a 32-bit surface loaded without it: its file's alpha ignored).
@@ -1046,7 +1054,7 @@ impl EeGeTexture {
 
     /// `GetFrameTexture(frame)`: frame `frame`'s texture in format 0, else the array's first (NULL without an array or
     /// past it: the original read past it).
-    pub fn frame_texture_at(&self, frame: u32) -> usize {
+    pub fn frame_texture_at(&self, frame: u32) -> Option<TextureRef> {
         self.frame_at(if self.frame_format == 0 { frame } else { 0 })
     }
 }
