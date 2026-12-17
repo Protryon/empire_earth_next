@@ -847,24 +847,6 @@ impl DamageTaken {
         Some(Self { ctx, scope, unit, attacker, building, complex, steps: ops::damage_steps(category, attacker) })
     }
 
-    fn enemy(
-        world: &crate::World,
-        me: crate::ai::CpHandle,
-        attacker: i32,
-    ) -> Option<(crate::world::view::WorldPublication, bool)> {
-        let owner = world.player_by_handle(me.0)?;
-        let view = WorldView::from_world(world)?;
-        if attacker <= 0 || attacker as u64 >= view.num_players() {
-            return None;
-        }
-        let other = view.player(attacker as usize)?;
-        if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
-            return None;
-        }
-        let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
-        Some((publication, other.player().is_human()))
-    }
-
     pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
         let me = crate::ai::CpHandle(self.ctx.player);
         let id = self.ctx.player_id as u64;
@@ -874,7 +856,9 @@ impl DamageTaken {
                     if !self.ctx.session.switches().naval_flee_on(id) || self.building || self.complex == 0 {
                         continue;
                     }
-                    let Some((publication, _)) = Self::enemy(world, me, self.attacker) else { continue };
+                    let Some((publication, _)) = crate::ai::next_game::reflex::enemy(world, me, self.attacker) else {
+                        continue;
+                    };
                     if me.units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
                         continue;
                     }
@@ -892,7 +876,10 @@ impl DamageTaken {
                     }
                 }
                 ops::DamageStep::Danger => {
-                    let Some((publication, human)) = Self::enemy(world, me, self.attacker) else { continue };
+                    let Some((publication, human)) = crate::ai::next_game::reflex::enemy(world, me, self.attacker)
+                    else {
+                        continue;
+                    };
                     let unit_id = UnitView::from_world_handle(world, self.complex).map(|u| u.id() as i32);
                     let Some(militia) = me.danger_response(world, unit_id) else { continue };
                     if human
