@@ -56,8 +56,10 @@ pub enum Output {
     Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
     ObserveCalamity(crate::tech::calamity_record::CastObservation),
-    Replant {
-        unit_id: u32,
+    /// A transport proposal only. Applying it locally would bypass server
+    /// validation and duplicate the order when its accepted frame arrives.
+    ProposeReplant {
+        unit_id: crate::ids::SavedUnitId,
     },
     SwapCamera(UnitSwap),
     SwapEffects(UnitSwap),
@@ -247,7 +249,7 @@ impl crate::World {
     }
 
     pub fn request_replant(&mut self, unit_id: u32) {
-        self.outputs.push(Output::Replant { unit_id });
+        self.outputs.push(Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(unit_id) });
     }
 
     pub(crate) fn refresh_group(&mut self) {
@@ -401,10 +403,10 @@ mod tests {
         assert_eq!(
             first.take_outputs().unwrap(),
             [
-                Output::Replant { unit_id: 17 },
+                Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(17) },
                 Output::GroupMarker(marker),
                 Output::RefreshGroup,
-                Output::Replant { unit_id: 0x8000_0001 },
+                Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(0x8000_0001) },
                 Output::ImprovementRejected(vec![123]),
             ]
         );

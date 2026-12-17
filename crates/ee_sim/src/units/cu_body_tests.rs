@@ -397,7 +397,9 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
         assert!(world.take_outputs().is_none());
         assert_eq!(walk.resume(&mut world), PartAction::Refresh);
-        assert!(matches!(world.take_outputs().unwrap().as_slice(),[Output::Replant{unit_id}] if *unit_id==id));
+        assert!(
+            matches!(world.take_outputs().unwrap().as_slice(),[Output::ProposeReplant{unit_id}] if unit_id.raw()==id)
+        );
         assert!(!world.units().get(key).unwrap().complex.mIsPaidFor);
     }
     assert_eq!(walk.resume(&mut world), PartAction::Done);
@@ -437,7 +439,7 @@ fn completion_resolves_the_live_granary_id_after_notification_even_without_butto
     assert_eq!(walk.resume(&mut world), PartAction::Refresh);
     assert!(matches!(
         world.take_outputs().unwrap().as_slice(),
-        [crate::world::outputs::Output::Replant { unit_id: 89 }]
+        [crate::world::outputs::Output::ProposeReplant { unit_id }] if unit_id.raw()==89
     ));
     assert!(!world.units().get(key).unwrap().complex.mIsPaidFor);
     assert_eq!(walk.resume(&mut world), PartAction::Done);

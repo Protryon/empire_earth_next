@@ -951,7 +951,6 @@ pub fn msg_world_act(
             format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(player as P)]);
             chat_game_line(text.0);
         }
-        WorldCommand::Flush => ee_sim::app::active::flush_world(owner),
     }
 }
 
@@ -1054,9 +1053,6 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 technology as i32 as i64,
                 0,
             );
-        }
-        UnitCommand::Replant { player } => {
-            ee_sim::units::uc_create::game::replant(owner, u as u64, player);
         }
         UnitCommand::HomeBase { base } => {
             ee_sim::units::cu_world::set_home_base(

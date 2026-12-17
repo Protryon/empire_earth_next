@@ -46,7 +46,6 @@ pub enum UnitCommand {
     Jit,
     JitToggle,
     RemoveResearch { technology: i64 },
-    Replant { player: u64 },
     HomeBase { base: u64 },
     Land,
     Scramble { x: i64, y: i64 },
@@ -112,7 +111,6 @@ pub enum WorldCommand {
     LastChat,
     TributeText { from: u64, to_player: u64, viewer: i64, order: Vec<u8>, amounts: [u32; 7] },
     ResignText { player: u64 },
-    Flush,
 }
 /// Localized message labels. The game owns the translated string IDs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -521,7 +519,7 @@ fn is_aircraft(category: u32) -> bool {
 
 /// Run callbacks on the caller's private copy of the record and list.
 /// A final simulation-only edit must complete before leaving the message frame.
-#[must_use = "commit the pending player edit before leaving the message frame"]
+#[must_use = "commit the accepted edit before leaving the message frame"]
 pub fn execute<'r>(
     h: &mut impl MsgHost,
     message: u64,
@@ -529,13 +527,16 @@ pub fn execute<'r>(
     slot: u8,
     record: &'r mut [u8],
     list: &'r [u8],
-) -> Option<PlayerEdit<'r>> {
+) -> Option<AcceptedEdit<'r>> {
     let mut b = Body { h, message, slot, m: Record::new(message_type, record), list };
+    if message_type == t::REPLANT_FARMS {
+        return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, b.m.u32(1))));
+    }
     if selection(&mut b, message_type) || orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
         return None;
     }
     let order = players(&mut b, message_type)?;
-    Some(PlayerEdit { order, record: b.m })
+    Some(AcceptedEdit::Player(PlayerEdit { order, record: b.m }))
 }
 
 /// The selection's messages.
@@ -1091,7 +1092,6 @@ enum SelectionOrder {
     Kill,
     Pack { pack: bool, id: i64 },
     Research { kind: u32, change: Research },
-    Replant,
     Single,
 }
 
@@ -1105,12 +1105,11 @@ pub(super) enum SelectedAction {
     Delete(u64, Option<DeleteRefund>),
     Replace(Replacement, Option<Footprint>),
     Research(u64, Research),
-    Replant { farm: u64, player: u64 },
 }
 
 impl SelectedOrders {
     /// Validate the clicked unit, selection and first actionable member
-    /// under the same view. A specific farm ignores the sender's selection.
+    /// under the same view.
     pub(super) fn start(
         v: &mut dyn Simulation,
         m: &Record<'_>,
@@ -1147,25 +1146,6 @@ impl SelectedOrders {
                 };
                 SelectionOrder::Research { kind, change }
             }
-            t::REPLANT_FARMS => {
-                let id = m.i32(1);
-                if id != -1 {
-                    let u = v.unit_by_id(id as u32);
-                    if u == 0 || !v.has_tile(u) {
-                        return None;
-                    }
-                    let farm = v.complex(u);
-                    if !is_granary(v.unit_type(farm)) {
-                        return None;
-                    }
-                    return single(SelectedAction::Replant { farm, player: v.owner(farm) });
-                }
-                let first = v.group_unit(group, 0);
-                if first == 0 || !is_granary(v.unit_type(first)) {
-                    return None;
-                }
-                SelectionOrder::Replant
-            }
             _ => unreachable!("not a selection order"),
         };
         let mut orders = Self { player, group, members: 0..v.group_count(group), order };
@@ -1175,9 +1155,6 @@ impl SelectedOrders {
 
     pub(super) fn pending(&self) -> bool {
         !self.members.is_empty()
-    }
-    pub(super) fn flush(&self) -> bool {
-        matches!(self.order, SelectionOrder::Replant)
     }
     pub(super) fn next(&mut self, v: &mut dyn Simulation) -> Option<SelectedAction> {
         for i in self.members.by_ref() {
@@ -1205,9 +1182,6 @@ impl SelectedOrders {
                     if v.hp(u) > 0 && v.unit_type(u) == kind && c != 0 {
                         return Some(SelectedAction::Research(c, change));
                     }
-                }
-                SelectionOrder::Replant if is_granary(v.unit_type(u)) => {
-                    return Some(SelectedAction::Replant { farm: u, player: self.player })
                 }
                 _ => {}
             }
@@ -1269,8 +1243,7 @@ fn delete_quote(v: &mut dyn Simulation, u: u64) -> Option<DeleteRefund> {
 
 fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
     let selection = match message_type {
-        t::REPLANT_FARMS if b.m.i32(1) != -1 => (0, 0),
-        t::REPLANT_FARMS | t::PACK_UNPACK | t::KILL_UNIT | t::REMOVE_TECHNOLOGY => b.selection(),
+        t::PACK_UNPACK | t::KILL_UNIT | t::REMOVE_TECHNOLOGY => b.selection(),
         _ => return false,
     };
     let Some((mut orders, mut action)) = b.h.inspect(|v| SelectedOrders::start(v, &b.m, selection)) else {
@@ -1278,7 +1251,6 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
     };
     let p = orders.player;
     let mut no_room = false;
-    let mut flush = orders.flush();
     while let Some(step) = action {
         match step {
             SelectedAction::Delete(u, quote) => {
@@ -1309,10 +1281,6 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
                 }
                 b.h.player_command(p, PlayerCommand::UpdateJit);
             }
-            SelectedAction::Replant { farm, player } => {
-                b.h.unit_command(farm, UnitCommand::Replant { player });
-                flush = true;
-            }
         }
         if !orders.pending() {
             break;
@@ -1321,9 +1289,6 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
     }
     if no_room && p == b.current() {
         b.chat_text(ChatText::MayNotUnpack, true);
-    }
-    if flush {
-        b.h.world_command(b.message, WorldCommand::Flush);
     }
     true
 }
@@ -1483,6 +1448,19 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
     };
     Some(order)
 }
+
+/// A validated message is already in its accepted position in the command stream.
+/// Finish this edit and any resulting callbacks before consuming the next one.
+pub enum AcceptedEdit<'r> {
+    Player(PlayerEdit<'r>),
+    Replant(AcceptedReplant),
+}
+
+#[path = "replant.rs"]
+mod replant;
+pub use replant::AcceptedReplant;
+#[cfg(not(test))]
+pub(super) use replant::ReplantOrders;
 
 pub struct PlayerEdit<'r> {
     order: PlayerOrder,
@@ -2369,7 +2347,7 @@ mod tests {
     }
 
     fn run(h: &mut Script, message_type: u8, r: &mut [u8; EE_NETMSG_RECORD_BYTES], list: &[u8]) {
-        if let Some(edit) = execute(h, 0x1000, message_type, 3, r, list) {
+        if let Some(AcceptedEdit::Player(edit)) = execute(h, 0x1000, message_type, 3, r, list) {
             if let Some(notice) = h.simulation_owner().update(|world| edit.apply_in(world)) {
                 notice.deliver(h);
             }
@@ -2549,7 +2527,9 @@ mod tests {
                 (6, &[2]),
             ],
         );
-        let edit = execute(&mut h, 0x1000, t::PAY_TRIBUTE, 3, &mut r, &[]).unwrap();
+        let AcceptedEdit::Player(edit) = execute(&mut h, 0x1000, t::PAY_TRIBUTE, 3, &mut r, &[]).unwrap() else {
+            panic!("player edit")
+        };
         let notice = h.simulation_owner().update(|world| edit.apply_in(world)).unwrap();
         assert!(!h.reads.contains(&Question::Current));
         assert!(h.world.is_empty());
@@ -2764,7 +2744,10 @@ mod tests {
             run(&mut h, kind, &mut record(kind, &[]), &[]);
         }
         let mut jit = record(t::JIT_MANUFACTURING, &[]);
-        let edit = execute(&mut h, 0x1000, t::JIT_MANUFACTURING, 3, &mut jit, &[]).unwrap();
+        let AcceptedEdit::Player(edit) = execute(&mut h, 0x1000, t::JIT_MANUFACTURING, 3, &mut jit, &[]).unwrap()
+        else {
+            panic!("player edit")
+        };
         assert_eq!(h.commands, [(13, UnitCommand::Jit)]);
         let notice = h.simulation_owner().update(|world| {
             let player = world.player_by_handle(sender).unwrap();
@@ -2894,6 +2877,20 @@ mod tests {
     }
 
     #[test]
+    fn accepted_replant_preserves_the_wire_id_without_dispatching_a_proposal() {
+        for target in [0x8000_0001u32, u32::MAX] {
+            let kind = t::REPLANT_FARMS;
+            let mut r = record(kind, &[(1, &target.to_le_bytes())]);
+            let mut h = Script::default();
+            let Some(AcceptedEdit::Replant(input)) = execute(&mut h, 1, kind, 7, &mut r, &[]) else {
+                panic!("missing accepted replant")
+            };
+            assert_eq!(input, AcceptedReplant::new(7, target));
+            assert!(h.reads.is_empty() && h.commands.is_empty() && h.world.is_empty());
+        }
+    }
+
+    #[test]
     fn removing_five_technologies_takes_precedence_over_jit() {
         let mut h = selected_pair()
             .on(Question::FindUnit, 0x11)
@@ -2903,37 +2900,6 @@ mod tests {
             record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (2, &42i32.to_le_bytes()), (3, &[1]), (4, &[1])]);
         run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[]);
         assert_eq!(h.commands, [(0x22, UnitCommand::RemoveResearch { technology: 42 }); 5]);
-    }
-
-    #[test]
-    fn selected_granaries_flush_once_after_the_group() {
-        let mut h = selected_pair().on(Question::Unit(UnitField::Type), i64::from(UNIT_TYPE_GRANARY));
-        let mut r = record(t::REPLANT_FARMS, &[(1, &(-1i32).to_le_bytes())]);
-        run(&mut h, t::REPLANT_FARMS, &mut r, &[]);
-        assert_eq!(
-            h.commands,
-            [(0x11, UnitCommand::Replant { player: 0x50 }), (0x22, UnitCommand::Replant { player: 0x50 })]
-        );
-        assert_eq!(h.world, [WorldCommand::Flush]);
-    }
-
-    #[test]
-    fn replant_resolves_the_linked_unit_and_owner_in_one_read() {
-        let mut r = record(t::REPLANT_FARMS, &[(1, &7u32.to_le_bytes())]);
-        let mut h = Script::default()
-            .on(Question::FindUnit, 0x11)
-            .on(Question::Unit(UnitField::TileNode), 1)
-            .on(Question::Unit(UnitField::Complex), 0x22)
-            .on(Question::Unit(UnitField::Type), i64::from(UNIT_TYPE_GRANARY))
-            .on(Question::Unit(UnitField::Owner), 0x33);
-        run(&mut h, t::REPLANT_FARMS, &mut r, &[]);
-        assert_eq!(h.inspections, 1);
-        assert_eq!(h.commands, [(0x22, UnitCommand::Replant { player: 0x33 })]);
-        assert_eq!(h.world, [WorldCommand::Flush]);
-        let mut missing = Script::default();
-        run(&mut missing, t::REPLANT_FARMS, &mut r, &[]);
-        assert_eq!(missing.reads, [Question::FindUnit]);
-        assert!(missing.commands.is_empty() && missing.world.is_empty());
     }
 
     #[test]
