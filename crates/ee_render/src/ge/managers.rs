@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::gestate::PixelFormatId;
+
 /// `kErrorOK`.
 pub const OK: i32 = 0;
 /// The managers' "not managed here" result.
@@ -19,19 +21,14 @@ pub const NOT_FOUND: i32 = 3;
 /// The managers' "still in use" result.
 pub const IN_USE: i32 = 5;
 
-/// `GESurface`'s A8R8G8B8, A4R4G4B4 and R5G6B5 format numbers.
-pub const FORMAT_A8R8G8B8: u32 = 0;
-pub const FORMAT_A4R4G4B4: u32 = 2;
-pub const FORMAT_R5G6B5: u32 = 7;
-
 /// The surface description a texture description's depth and alpha ask for (`LoadTexture`, `ReloadTexture`):
 /// (pixel depth, pixel format, no alpha). 16 bits: A4R4G4B4 with alpha, else R5G6B5; otherwise 32-bit A8R8G8B8 whose
 /// `mNoAlpha` is the description's lack of alpha.
-pub fn surface_format(pixel_depth: u32, has_alpha: bool) -> (u32, u32, bool) {
+pub fn surface_format(pixel_depth: u32, has_alpha: bool) -> (u32, PixelFormatId, bool) {
     if pixel_depth == 16 {
-        (16, if has_alpha { FORMAT_A4R4G4B4 } else { FORMAT_R5G6B5 }, false)
+        (16, if has_alpha { PixelFormatId::A4R4G4B4 } else { PixelFormatId::R5G6B5 }, false)
     } else {
-        (32, FORMAT_A8R8G8B8, !has_alpha)
+        (32, PixelFormatId::A8R8G8B8, !has_alpha)
     }
 }
 
@@ -98,11 +95,12 @@ mod tests {
 
     #[test]
     fn surface_formats_follow_the_depth_and_alpha() {
-        assert_eq!(surface_format(16, true), (16, FORMAT_A4R4G4B4, false));
-        assert_eq!(surface_format(16, false), (16, FORMAT_R5G6B5, false));
-        assert_eq!(surface_format(32, true), (32, FORMAT_A8R8G8B8, false));
-        assert_eq!(surface_format(32, false), (32, FORMAT_A8R8G8B8, true));
-        assert_eq!(surface_format(24, false), (32, FORMAT_A8R8G8B8, true)); // anything but 16 is 32
+        assert_eq!(surface_format(16, true), (16, PixelFormatId::A4R4G4B4, false));
+        assert_eq!(surface_format(16, false), (16, PixelFormatId::R5G6B5, false));
+        assert_eq!(surface_format(32, true), (32, PixelFormatId::A8R8G8B8, false));
+        assert_eq!(surface_format(32, false), (32, PixelFormatId::A8R8G8B8, true));
+        assert_eq!(surface_format(24, false), (32, PixelFormatId::A8R8G8B8, true));
+        // anything but 16 is 32
     }
 
     #[test]

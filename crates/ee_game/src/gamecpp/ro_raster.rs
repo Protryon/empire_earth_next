@@ -25,7 +25,7 @@ fn frame_view() -> (ee_render::geval::viewport::GeViewport, bool) {
 fn depth_range(near: f32, far: f32) {
     let viewport = crate::sim_world::shared().camera.frame.set_depth_range(near, far);
     rast::rast().set_viewport(&viewport);
-    rast::scene_viewport(&viewport);
+    ee_render::renderer::system::with_renderer(|r| rast::scene_viewport(r, &viewport));
 }
 
 /// Goal text uses Tahoma 10 and the scene viewport.
@@ -85,7 +85,7 @@ fn can_modulate_alpha() -> bool {
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
 static RASTER: EeGfxRaster = EeGfxRaster {
-    lighting: super::render_object::apply_lighting,
+    lighting: super::render_object::apply_lighting_kind,
     model_draw,
     camera,
     depth_range,

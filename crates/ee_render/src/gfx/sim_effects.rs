@@ -2,7 +2,7 @@
 //! requests already carry their session handle. Other effects receive one
 //! from the same sequence during registration, after their setup runs.
 
-use crate::gfx::effect_reads::EffectScope;
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
 use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
@@ -10,7 +10,10 @@ use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
 pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
-    let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
+    let mut a = EeGfxEffectArgs {
+        graphic_effect: GraphicEffectId::from_handle(request.graphic_effect as usize),
+        ..EeGfxEffectArgs::default()
+    };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
             a.entry = EffectEntry::Unit;
@@ -61,10 +64,10 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
     use crate::gfx::effect_obj;
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
-    if !visibility.battlefield || request.graphic_effect == 0 {
+    let Some(effect) = GraphicEffectId::from_handle(request.graphic_effect as usize) else { return };
+    if !visibility.battlefield {
         return;
     }
-    let effect = request.graphic_effect;
     match request.place {
         EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at),
         EffectPlace::TrackDecal { at, unit_type, heading: [x, y] } if visibility.blood => {

@@ -48236,3 +48236,12 @@ reset came before the joiner's connection). The reset now empties each slot and 
 - Worktrees share their remote-tracking refs. A ratchet against `origin/rust` taken minutes after a merge can compare
   against a newer rust that another lane fetched, and report every crate's unmerged differences. Merge again before
   reading a ratchet failure.
+
+## R4 gfx lane round 5: out-params as returned state (r4-gfx, 2026-12-17)
+
+- An in-out pair of plain integers, such as the mouse's smallest moves, becomes a small `Copy` struct. Pass it in
+  by value and return it updated inside the result the function already returns. The caller stores it back. The
+  caller's static stays where it was, and the function stays pure.
+- A closure that counted misses through `&mut u32` could not simply capture the counter: other code in the loop
+  bumps the same counter. Return `Option` from the lookup, collect the four lookups into an array first, and count
+  the `None`s. The order of the increments does not matter for a count.

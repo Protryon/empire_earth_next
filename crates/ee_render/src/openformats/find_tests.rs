@@ -72,7 +72,8 @@ fn a_frame_that_does_not_decode_is_reported_with_the_first_files_name() {
     let host = TestHost::new(&[("t\\x.png", &a), ("t\\x@1.png", b"not a png")]);
     let error = find_texture(&host, b"t\\x").err().unwrap();
     assert_eq!(error.message().unwrap(), b"t\\x.png: not a PNG file");
-    assert_eq!((error.status(), FindError::NotFound.status(), FindError::NotFound.message()), (9, 3, None));
+    assert!(matches!(error, FindError::Invalid { .. }));
+    assert_eq!(FindError::NotFound.message(), None);
     // an empty file is refused by the decoder
     let host = TestHost::new(&[("t\\e.png", b"")]);
     assert!(matches!(find_texture(&host, b"t\\e"), Err(FindError::Invalid { .. })));

@@ -80,8 +80,8 @@ pub(crate) fn cu_load_texture() -> u64 {
         use_pack: false,
         has_alpha: true,
         mip_maps: true,
-        alpha_mode: STAGE_OP_TEXTURE,
-        color_mode: STAGE_OP_TEXTURE,
+        alpha_mode: ee_render::gestate::StageOperation::Texture,
+        color_mode: ee_render::gestate::StageOperation::Texture,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: MIP_FILTER_POINT,
@@ -149,7 +149,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
 /// `kStageOpTexture`, `kMipFilterPoint`, `kAddressingClamp` (gestate.h).
-const STAGE_OP_TEXTURE: u32 = ee_render::gestate::StageOperation::Texture as u32;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 

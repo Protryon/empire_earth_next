@@ -2,7 +2,7 @@
 //! the bounds, the right and bottom edges excluded) and `Update`'s move (the raw mouse axes scaled by the bounds over
 //! the desktop, the sensitivity and the smallest raw move seen so far). The C++ class keeps its members, locks,
 //! surfaces and the input entities; it hands these functions plain values. The smallest moves are the unit's two
-//! file statics (`sMinXValue`/`sMinYValue`), passed in and out; the C++ prints the "MinXValue now" debug lines when
+//! file statics (`sMinXValue`/`sMinYValue`): a [`SmallestMove`] passed in and returned updated; the C++ prints the "MinXValue now" debug lines when
 //! the result says a minimum changed.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
@@ -23,13 +23,28 @@ pub fn clamp_position(position: Ge2DPoint, bounds: &GeRectangle) -> Ge2DPoint {
     p
 }
 
-/// What `Update`'s move did: the new position (clamped) when the mouse moved, and whether each smallest move
-/// changed (the C++'s debug lines).
+/// The smallest raw moves seen on each axis (`sMinXValue`, `sMinYValue`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SmallestMove {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Default for SmallestMove {
+    /// 100 on each axis, the statics' start
+    fn default() -> Self {
+        SmallestMove { x: 100, y: 100 }
+    }
+}
+
+/// What `Update`'s move did: the new position (clamped) when the mouse moved, the smallest moves after it, and
+/// whether each changed (the C++'s debug lines).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxMouseMove {
     pub position: Ge2DPoint,
     /// the mouse moved: `position` is the new one (else it is the old one, unclamped as before)
     pub moved: bool,
+    pub smallest: SmallestMove,
     pub min_x_changed: bool,
     pub min_y_changed: bool,
 }
@@ -57,13 +72,14 @@ fn magnitude(v: i32) -> i32 {
     }
 }
 
-/// `Update`'s move unless frozen (the caller tests `mIsFrozen`): `min_x`/`min_y` are `sMinXValue`/`sMinYValue`.
-pub fn update_move(input: &EeGfxMouseInput, min_x: &mut i32, min_y: &mut i32) -> EeGfxMouseMove {
+/// `Update`'s move unless frozen (the caller tests `mIsFrozen`), from the smallest moves seen so far.
+pub fn update_move(input: &EeGfxMouseInput, smallest: SmallestMove) -> EeGfxMouseMove {
     let b = &input.bounds;
     // (right - left) / (float)desktop * sensitivity, in that order
     let scale_x = (b.right - b.left) / input.desktop_width as f32 * input.sensitivity;
     let scale_y = (b.bottom - b.top) / input.desktop_height as f32 * input.sensitivity;
-    let mut out = EeGfxMouseMove { position: input.position, ..Default::default() };
+    let mut out = EeGfxMouseMove { position: input.position, smallest, ..Default::default() };
+    let (min_x, min_y) = (&mut out.smallest.x, &mut out.smallest.y);
     let (mx, my) = (input.move_x, input.move_y);
     if mx == 0 && my == 0 {
         return out;
@@ -119,16 +135,15 @@ mod tests {
             move_x: 3,
             move_y: -6,
         };
-        let (mut mx, mut my) = (100, 100);
-        let out = update_move(&input, &mut mx, &mut my);
-        assert_eq!((mx, my), (3, 6));
+        let out = update_move(&input, SmallestMove::default());
+        assert_eq!(out.smallest, SmallestMove { x: 3, y: 6 });
         assert!(out.moved && out.min_x_changed && out.min_y_changed);
         // (0.5 + 0.0625) * 3 * 4 / 3 = 2.25; (0.5 + 0.0625) * -6 * 4 / 6 = -2.25
         assert_eq!(out.position, Ge2DPoint { x: 402.25, y: 297.75 });
-        let still = update_move(&EeGfxMouseInput { move_x: 0, move_y: 0, ..input }, &mut mx, &mut my);
-        assert_eq!(still, EeGfxMouseMove { position: input.position, ..Default::default() });
-        let far = update_move(&EeGfxMouseInput { move_x: 30000, move_y: i32::MIN, ..input }, &mut mx, &mut my);
-        assert_eq!((mx, my), (3, i32::MIN));
+        let still = update_move(&EeGfxMouseInput { move_x: 0, move_y: 0, ..input }, out.smallest);
+        assert_eq!(still, EeGfxMouseMove { position: input.position, smallest: out.smallest, ..Default::default() });
+        let far = update_move(&EeGfxMouseInput { move_x: 30000, move_y: i32::MIN, ..input }, out.smallest);
+        assert_eq!(far.smallest, SmallestMove { x: 3, y: i32::MIN });
         assert_eq!(far.position.x, 799.0);
         assert!(!far.min_x_changed && far.min_y_changed);
     }

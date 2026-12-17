@@ -2,7 +2,7 @@
 //! tracking and presentation. Everything that talks to a GPU goes through [`Backend`], so all of this runs against a fake
 //! in `cargo test`; the real backend is thin (`gpu.rs`).
 
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::gx::abi::*;
@@ -209,12 +209,15 @@ pub struct PendingText {
     pub gpu: bool,
 }
 
-/// The display settings (`GXSetRenderPercent` and the others): the game's settings code writes them, without GX's lock.
+/// The display settings (`GXSetRenderPercent` and the others) and the requests the game's other threads leave for the
+/// graphics thread: the settings code and the map's teardown write them, without GX's lock; the frame reads them.
 #[derive(Debug)]
 pub struct DisplaySettings {
     render_percent: AtomicU32,
     frame_limit: AtomicI64,
     brightness_bits: AtomicU32,
+    stats_every: AtomicU64,
+    map_released: AtomicBool,
 }
 
 impl Default for DisplaySettings {
@@ -223,6 +226,8 @@ impl Default for DisplaySettings {
             render_percent: AtomicU32::new(100),
             frame_limit: AtomicI64::new(0),
             brightness_bits: AtomicU32::new(1.0f32.to_bits()),
+            stats_every: AtomicU64::new(0),
+            map_released: AtomicBool::new(false),
         }
     }
 }
@@ -251,6 +256,25 @@ impl DisplaySettings {
 
     pub fn brightness(&self) -> f32 {
         f32::from_bits(self.brightness_bits.load(Ordering::Relaxed))
+    }
+
+    /// The renderer's stats line every `frames` frames (0: none; `EE_RENDER_STATS`).
+    pub fn set_stats_every(&self, frames: u64) {
+        self.stats_every.store(frames, Ordering::Relaxed);
+    }
+
+    pub fn stats_every(&self) -> u64 {
+        self.stats_every.load(Ordering::Relaxed)
+    }
+
+    /// The active map was destroyed: the next frame drops the dynamic meshes it made.
+    pub fn release_map(&self) {
+        self.map_released.store(true, Ordering::Release);
+    }
+
+    /// Whether a map was destroyed since the last call (the request taken).
+    pub fn take_map_released(&self) -> bool {
+        self.map_released.swap(false, Ordering::Acquire)
     }
 }
 

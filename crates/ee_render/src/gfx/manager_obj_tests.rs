@@ -71,12 +71,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert!(std::sync::Arc::ptr_eq(&session, &m.session()));
     CURRENT.store(std::ptr::from_ref(&*m).cast_mut(), Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made
-    token.graphic(g.0).set_kind(0x50);
-    let args = EeGfxEffectArgs { graphic_effect: g.0 as u64, ..EeGfxEffectArgs::default() };
+    token.graphic(g.id()).set_kind(0x50);
+    let args = EeGfxEffectArgs { graphic_effect: g.id(), ..EeGfxEffectArgs::default() };
     assert_eq!(m.create_in(token, &args, None), (10, None));
     assert_eq!(m.count(false), 0);
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
-    token.graphic(g.0).set_kind(4);
+    token.graphic(g.id()).set_kind(4);
     assert_eq!(m.create_in(token, &args, None), (0, Some(1)));
     assert_eq!(m.create_in(token, &args, None), (0, Some(2)));
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());

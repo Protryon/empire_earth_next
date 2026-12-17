@@ -63,8 +63,6 @@ const ADDRESSING_CLAMP: u32 = 0;
 const MIN_FILTER_POINT: u32 = 0;
 const MAG_FILTER_POINT: u32 = 0;
 const MIP_FILTER_POINT: u32 = 1;
-/// `kSurfaceTexture` (a file has one MIP level: frame format 1's surfaces are never `kSurfaceMipMappedTexture`).
-const SURFACE_TEXTURE: u32 = 5;
 
 /// `GETStage`: how a texture is sampled and combined.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -823,8 +821,8 @@ impl EeGeTexture {
             description.width = width;
             description.height = height;
             description.m14 = 0;
-            // the file has one MIP level
-            description.kind = SURFACE_TEXTURE;
+            // the file has one MIP level: frame format 1's surfaces are never MIP-mapped
+            description.kind = crate::gestate::SurfaceType::Texture;
             description.mip_level_count = 1;
             match host.create_surface(screen, description) {
                 Err(e) => result = e,
