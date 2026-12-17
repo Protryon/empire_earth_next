@@ -1217,7 +1217,7 @@ impl TileUpdate {
         if on_map {
             return (Self { note, tile }, TileMove::Transform);
         }
-        let map = MapSource::terrain(0).select(world).expect("terrain map");
+        let map = MapSource::Order.select(world).expect("terrain map");
         let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
         let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
         let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);

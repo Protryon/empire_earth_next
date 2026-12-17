@@ -679,13 +679,13 @@ pub(super) fn placement_tile(
     Some((map, map.tile(x.into(), y.into())?))
 }
 
-/// Check the computed launch tile before consulting the published terrain.
+/// Check the computed launch tile before consulting the order terrain.
 /// A valid tile from the installed map works even before publication.
 fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
     if placement_tile(world, tile).is_some() {
         return tile;
     }
-    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let map = super::rec::MapSource::Order.select(world).expect("terrain map");
     let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
     [x, y]
 }
@@ -2006,15 +2006,10 @@ pub(crate) mod game {
         }
         fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
             self.records.records(|world| {
-                let mesh = if map == 0 {
-                    crate::units::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())
-                } else {
-                    map
-                };
                 crate::units::cls_level::level_ground(
                     world,
                     class,
-                    mesh,
+                    map,
                     xy[0] as u32 as u64,
                     xy[1] as u32 as u64,
                     height,

@@ -468,7 +468,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
     }
     fn mesh_elevation(&mut self, map: u64, [x, y]: Tile) -> f32 {
         use super::rec::MapSource;
-        let source = if map == 0 { MapSource::Order } else { MapSource::Installed(map) };
+        let source = MapSource::order_terrain(map);
         source.select(self.0).expect("terrain map").terrain.z(x as u32, y as u32)
     }
     fn hostile(&mut self, player: u64, other_id: i32) -> bool {

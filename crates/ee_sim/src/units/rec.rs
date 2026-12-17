@@ -314,9 +314,10 @@ pub(super) fn order_player(world: &crate::World, slot: usize) -> Option<crate::w
 }
 
 impl MapSource {
-    pub(crate) fn terrain(handle: u64) -> Self {
+    /// Keep explicit meshes authoritative, including inactive editor terrain.
+    pub(crate) fn order_terrain(handle: u64) -> Self {
         if handle == 0 {
-            Self::Published
+            Self::Order
         } else {
             Self::Installed(handle)
         }
@@ -588,8 +589,8 @@ mod terrain_tests {
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
         // No RTS world has been published. A terrain request without a
         // specific handle must not silently use the last installed map.
-        assert!(MapSource::terrain(0).select(&w).is_none());
-        let named = MapSource::terrain(first);
+        assert!(MapSource::order_terrain(0).select(&w).is_none());
+        let named = MapSource::order_terrain(first);
         assert_eq!(named.select(&w).unwrap().as_handle(), first);
         assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
         assert!(MapSource::Active(first).select(&w).is_none());
