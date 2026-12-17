@@ -209,7 +209,7 @@ impl EeDx7Rasterizer {
         let g = base.screen_mut(screen);
         objects::join_texture_manager(g.screen, manager);
         g.primary_surface = Some(primary);
-        g.texture = NULL;
+        g.texture = core::ptr::null_mut();
         g.render_target = None;
         g.secondary_surface = Some(secondary);
         g.window = Some(window);

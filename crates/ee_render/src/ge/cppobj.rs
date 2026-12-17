@@ -329,7 +329,7 @@ impl<T> Slot<T> {
     }
 }
 
-/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`).
+/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::create_game_window`).
 ///
 /// [`GameWindow`]: crate::ge::smallobj::GameWindow
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

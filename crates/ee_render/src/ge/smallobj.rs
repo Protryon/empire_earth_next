@@ -1,7 +1,7 @@
 //! `GEWindow`: the game window's platform window, its client size and origin. (`GEFont` and `GEText` went: nothing
 //! made one since the old UI's text moved to the platform's fonts; `GEMaterial` went with the models' materials.)
 //!
-//! The game holds a window as a `GEWindow*`, the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`),
+//! The game holds a window as a `GEWindow*`, the address of its boxed [`GameWindow`] (`game_hosts::create_game_window`),
 //! which the DX7 plug-in and the game's glue read through a `cppobj::WindowShell`. Its platform calls are
 //! [`WindowPlatform`]'s.
 

@@ -206,12 +206,13 @@ pub trait ScreenHost: SurfaceHost {
     fn set_current_mode(&mut self, index: u32);
 
     // the 32-bit probe (calls that go through the class's virtuals)
-    /// A `GEWindow`.
-    type Window: Copy;
-    fn create_probe_window(&mut self) -> (i32, Option<Self::Window>);
-    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: Self::Window) -> i32;
-    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: Self::Window) -> i32;
-    fn delete_window(&mut self, window: Self::Window);
+    /// The probe window (a `GEWindow`), owned: [`ScreenHost::delete_window`] takes it back.
+    type Probe;
+    /// The probe window, none when the platform refused.
+    fn create_probe_window(&mut self) -> Option<Self::Probe>;
+    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: &Self::Probe) -> i32;
+    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: &Self::Probe) -> i32;
+    fn delete_window(&mut self, window: Self::Probe);
     fn dispatch_window_events(&mut self);
     fn mode_count(&mut self) -> u32;
     fn mode(&mut self, index: u32) -> VideoMode;
@@ -452,9 +453,8 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
 pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut O, screen: &mut S, dd: GxDisplay) {
     let mut device32 = false;
     let mut texture32 = false;
-    let (window_result, window) = screen.create_probe_window();
-    if let (K_OK, Some(window)) = (window_result, window) {
-        if screen.capture_window(gx, host, window) == K_OK {
+    if let Some(window) = screen.create_probe_window() {
+        if screen.capture_window(gx, host, &window) == K_OK {
             let count = screen.mode_count();
             let mut i = 0;
             while i < count {
@@ -526,7 +526,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                 }
                 screen.surface_dereference(gx, surface);
             }
-            screen.release_window(gx, host, window);
+            screen.release_window(gx, host, &window);
         }
         screen.delete_window(window);
         // the activation the probe's destruction gives back to the game window (Win32 sent it during DestroyWindow)
@@ -628,19 +628,19 @@ mod tests {
     }
 
     impl SurfaceHost for Fake {
-        type Surface = H;
-        fn new_surface(&mut self, gx: Option<GxSurface>, _d: &SurfaceDescription) -> H {
-            surface_h(gx)
+        type Surface = Option<GxSurface>;
+        fn new_surface(&mut self, gx: Option<GxSurface>, _d: &SurfaceDescription) -> Option<GxSurface> {
+            gx
         }
-        fn push_attached(&mut self, _parent: H, _child: H) {}
+        fn push_attached(&mut self, _parent: Option<GxSurface>, _child: Option<GxSurface>) {}
     }
     impl ScreenHost for Fake {
-        type Window = H;
-        fn surface_gx(&mut self, s: H) -> Option<GxSurface> {
-            GxSurface::of(s)
+        type Probe = usize;
+        fn surface_gx(&mut self, s: Option<GxSurface>) -> Option<GxSurface> {
+            s
         }
-        fn surface_dereference(&mut self, _gx: &mut dyn Gx, s: H) {
-            self.log.borrow_mut().push(format!("surface_release {}", s as usize));
+        fn surface_dereference(&mut self, _gx: &mut dyn Gx, s: Option<GxSurface>) {
+            self.log.borrow_mut().push(format!("surface_release {}", s.map_or(0, GxSurface::get)));
         }
         fn set_filter_caps(&mut self, min: bool, mag: bool) {
             self.min_filter = min;
@@ -652,43 +652,34 @@ mod tests {
         fn set_current_mode(&mut self, index: u32) {
             self.current = Some(index);
         }
-        fn create_probe_window(&mut self) -> (i32, Option<H>) {
+        fn create_probe_window(&mut self) -> Option<usize> {
             self.log.borrow_mut().push("plat_create_window 16 16 14".to_string());
             if self.window_ok {
                 self.log.borrow_mut().push("plat_cursor 0".to_string());
                 self.log.borrow_mut().push("dispatch_events".to_string());
-                (K_OK, Some(33 as H))
+                Some(33)
             } else {
                 self.log.borrow_mut().push("native_error 5".to_string());
-                (K_NATIVE, None)
+                None
             }
         }
-        fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
+        fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, &window: &usize) -> i32 {
             let mut state = self.captured;
             let mut full = self.full;
-            let r = capture(
-                gx,
-                host,
-                DD,
-                GameWindow::from_raw(window as usize),
-                false,
-                self.attached,
-                &mut state,
-                &mut full,
-            );
+            let r = capture(gx, host, DD, GameWindow::from_raw(window), false, self.attached, &mut state, &mut full);
             self.captured = state;
             self.full = full;
             r
         }
-        fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
+        fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, &window: &usize) -> i32 {
             let mut state = self.captured;
             let mut full = self.full;
-            let r = release(gx, host, DD, GameWindow::from_raw(window as usize), &mut state, &mut full);
+            let r = release(gx, host, DD, GameWindow::from_raw(window), &mut state, &mut full);
             self.captured = state;
             self.full = full;
             r
         }
-        fn delete_window(&mut self, _window: H) {
+        fn delete_window(&mut self, _window: usize) {
             self.log.borrow_mut().push("window_delete".to_string());
         }
         fn dispatch_window_events(&mut self) {
@@ -959,7 +950,7 @@ mod tests {
                     d.mType as u32,
                     d.mPixelFormat as u32,
                     d.mPixelDepth,
-                    if out.is_none_or(|s| s.is_null()) { "0000000000000000" } else { "0000000000000001" }
+                    if out.flatten().is_none() { "0000000000000000" } else { "0000000000000001" }
                 )];
             } else if let Some((clip, coop, captured, first, attached, full)) = cap_case(&section.name) {
                 gx.queue("coop", &coop);
