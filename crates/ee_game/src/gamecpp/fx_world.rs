@@ -77,7 +77,7 @@ pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         viewer,
-        speed: crate::gamecpp::records::g_physics_rts().mSpeed,
+        speed: crate::gamecpp::records::with_g_physics(|o| o.rts.mSpeed.get()),
         world_speed: crate::gamecpp::records::world_rts().mGameSpeed,
         wind,
         ..timing

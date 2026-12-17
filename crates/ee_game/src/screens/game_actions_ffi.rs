@@ -104,7 +104,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             return Some(0);
         }
         EE_SCREENS_GAH_E_NO_OWED => {
-            crate::gamecpp::records::g_physics_rts().clear_ticks_owed();
+            crate::gamecpp::records::with_g_physics(|o| o.rts.clear_ticks_owed());
             return Some(0);
         }
         _ => {}

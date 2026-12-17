@@ -299,11 +299,10 @@ pub(crate) fn scenario_physics() -> ee_sim::scenario::entry::ScenarioPhysics {
     if physics == 0 {
         return Default::default();
     }
-    let object = super::records::physics_obj(physics);
-    ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: object.rts.mTicksPerSecond,
-        processed: object.members.mInputMessagesProcessed as u32,
-    }
+    super::records::with_physics(physics, |o| ee_sim::scenario::entry::ScenarioPhysics {
+        ticks_per_second: o.rts.mTicksPerSecond.get(),
+        processed: o.members.mInputMessagesProcessed.get() as u32,
+    })
 }
 
 pub(crate) fn prepare_and_apply_pending(

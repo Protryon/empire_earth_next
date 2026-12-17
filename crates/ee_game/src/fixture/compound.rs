@@ -267,7 +267,7 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
                 // the pace: the average physics tick's work in ms (what the server's CPU tuning reads) and the
                 // PTs a second the server's ticks run the physics at (its timer)
                 3 => i64::from(r.mAveragePhysicsUpdateTime),
-                _ => i64::from(gc::records::physics_rts(physics).mTicksPerSecond),
+                _ => i64::from(gc::records::with_physics(physics, |o| o.rts.mTicksPerSecond.get())),
             }
         }
         Op::FxCommsValue => {

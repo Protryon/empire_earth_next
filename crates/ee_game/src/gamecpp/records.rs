@@ -5,7 +5,6 @@
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each). A player's records
 //! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
-use crate::rts::physics::EeRtsPhysicsFields;
 use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -713,28 +712,29 @@ pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
-/// A live `EePhysicsObject` by address.
-pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
-    at_head_mut(physics, 0)
+/// Run `f` with a live physics object, by shared reference.
+pub fn with_physics<R>(physics: P, f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
+    assert_ne!(physics, 0, "a live physics");
+    // SAFETY: `physics` is the address `new_physics` published (`gPhysics`, or the worker's parameter): a boxed
+    // `EePhysicsObject` freed only by `destroy`, after its thread has stopped and the global is cleared. Only shared
+    // references to it are ever made, and every member the UI and the worker change is an atomic or behind a lock
+    // (`Plain`, `Slot`, `Mutex`), so this borrow, nested or on two threads at once, aliases no `&mut`; it cannot
+    // outlive `f`.
+    f(unsafe { &*core::ptr::with_exposed_provenance::<crate::physics::EePhysicsObject>(physics) })
+}
+
+/// [`with_physics`] on `gPhysics`.
+pub fn with_g_physics<R>(f: impl FnOnce(&crate::physics::EePhysicsObject) -> R) -> R {
+    with_physics(super::globals::get!(gPhysics) as P, f)
 }
 
 /// Copy the record before any call that can reenter the physics worker.
 pub fn physics_saved(physics: P) -> EeUnitsPhysicsSaved {
-    physics_obj(physics).shared.clock.saved()
+    with_physics(physics, |o| o.shared.clock.saved())
 }
 
 pub fn g_physics_saved() -> EeUnitsPhysicsSaved {
     physics_saved(super::globals::get!(gPhysics) as P)
-}
-
-/// `gPhysics`' `RTSPhysics` record.
-pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
-    physics_rts(super::globals::get!(gPhysics) as P)
-}
-
-/// A physics' `RTSPhysics` record.
-pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    &mut physics_obj(physics).rts
 }
 
 /// Access the current HUD only for the duration of the field operation.

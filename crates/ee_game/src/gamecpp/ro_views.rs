@@ -699,7 +699,7 @@ pub(super) fn rc_fill(
         return;
     }
     let ticks = if super::globals::have!(gPhysics) {
-        (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
+        (crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32
     } else {
         0
     };

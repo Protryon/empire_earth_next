@@ -1465,7 +1465,7 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
         let ticks = if super::globals::get!(gB529065) {
             None
         } else {
-            Some((crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32)
+            Some((crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32)
         };
         let mut counter = FRAME_COUNTER.lock().unwrap();
         *counter = ticks.unwrap_or(*counter).wrapping_add(1);

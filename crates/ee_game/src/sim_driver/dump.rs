@@ -76,11 +76,12 @@ pub(super) fn checksum() -> Option<Checksum> {
     // The driver holds the game lock. Retain the session, but never hold a
     // physics object borrow across any of the engine checksum callbacks.
     let (owner, session, saved) = {
-        let object = gc::records::physics_obj(handle as usize);
-        (object.owner, object.shared.clone(), object.members.mLastOutOfSynchChecksum)
+        gc::records::with_physics(handle as usize, |o| {
+            (o.owner, o.shared.clone(), o.members.mLastOutOfSynchChecksum.get())
+        })
     };
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
-    gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
+    gc::records::with_physics(handle as usize, |o| o.members.mLastOutOfSynchChecksum.set(saved));
     let (units, count) = owner.inspect(std::panic::Location::caller(), |world| {
         let mut sum = 0u32;
         let mut count = 0u32;
@@ -104,7 +105,7 @@ pub(super) fn checksum() -> Option<Checksum> {
         x8(i64::from(units)),
         // SAFETY: the simulation thread's read (the CT's line)
         x8(i64::from(owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum))),
-        gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
+        gc::records::with_physics(handle as usize, |o| o.members.mInputMessagesProcessed.get()),
     );
     Some(Checksum { owner, text, session })
 }

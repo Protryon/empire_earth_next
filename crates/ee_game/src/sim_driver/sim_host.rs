@@ -134,17 +134,17 @@ fn sample_physics<R>(
     if handle == 0 {
         return absent;
     }
-    let object = gc::records::physics_obj(handle);
-    let saved = object.shared.clock.saved();
+    let (shared, timer_running) = gc::records::with_physics(handle, |o| (o.shared.clone(), o.rts.timer_running()));
+    let saved = shared.clock.saved();
     sample(
         EeSimDriverPhysics {
             present: true,
-            timer_running: object.rts.timer_running(),
+            timer_running,
             game_over: saved.mGameOver as i64 != 0,
             game_ms: saved.mGameTime as i32,
             pt: saved.mNumTicksDone,
         },
-        &object.shared,
+        &shared,
     )
 }
 
