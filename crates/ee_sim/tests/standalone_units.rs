@@ -1,4 +1,4 @@
-//! A preinstalled match owns the roster and the units. Only ordinary unit
+//! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
@@ -16,12 +16,17 @@ fn seat() -> PlayerId {
 }
 
 fn installed(reverse: bool) -> (World, [UnitId; 2]) {
+    roster(reverse, false)
+}
+
+fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
     let mut world = World::new();
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;
     let class_id = ClassId::new(5);
     let mut class = UnitClass::new();
     class.fields.mUnitType = 91;
+    class.fields.mIsComplex = i32::from(complex);
     world.unit_classes_mut().insert(class_id, class);
     let mut stats = UnitClassUpgrade::new(Some(class_id));
     stats.fields.mMaxHitPoints = 100_000_000;
@@ -31,8 +36,9 @@ fn installed(reverse: bool) -> (World, [UnitId; 2]) {
         order.reverse();
     }
     let mut keys = order.map(|seq| {
-        let mut u = Box::new(Unit::new(false));
-        u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        let idle = complex && seq == 2;
+        let mut u = Box::new(Unit::new(idle));
+        u.rts.mObjectKind.mValue = if idle { EE_OBJECT_COMPLEX_UNIT } else { EE_OBJECT_UNIT };
         let id = SavedUnitId::from_parts(seat(), seq);
         u.rts.mUnitID = id.raw();
         u.rts.mPlayer = Some(seat());
@@ -42,6 +48,9 @@ fn installed(reverse: bool) -> (World, [UnitId; 2]) {
             u.unit.mStats = upgrade;
         }
         let (key, h) = world.units_mut().insert(u, false);
+        if idle {
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        }
         player.buckets[seq as usize].first = h as usize;
         player.buckets[seq as usize].count = 1;
         if seq == 2 {
@@ -79,6 +88,7 @@ fn properties_rebind_by_saved_id_without_moving_the_destination_roster() {
     actor.physical_model.scale = 1.5;
     actor.physical_model.frame = 55;
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU1");
     let saved = UnitArchive::decode(&bytes).unwrap();
     let (mut target, [a, b]) = installed(true);
     assert_ne!(second, b);
@@ -156,4 +166,73 @@ fn unsupported_links_and_nonfinite_transforms_are_rejected() {
     u.physical_model.location.m[2][3] = 0.;
     u.tile_node = Some(Default::default());
     assert!(UnitArchive::capture(&world).is_err());
+}
+
+#[test]
+fn idle_timers_and_registration_resume_on_new_complex_handles() {
+    use ee_sim::units::step::{countdown, heal_countdown};
+    let (mut source, [_, old]) = roster(false, true);
+    let u = source.units_mut().get_mut(old).unwrap();
+    u.unit.mHitPoints = 67_108_865;
+    u.complex.mLastHitPoints = 67_108_866;
+    u.complex.mPower = 9;
+    u.complex.mRegenerationTimer = 42;
+    u.complex.mPowerRegenTimer = 43;
+    u.complex.mReloadTimer = 120;
+    u.complex.mTargetSearchTimer = 40;
+    u.complex.mHealSearchTimer = 0.25;
+    u.complex.mWakeTimer = -1;
+    u.complex.mWorkTimer = 13;
+    u.complex.mNextTriggerTime = u32::MAX;
+    u.complex.mTimesUpdated = 92;
+    u.complex.mIsBuilt = true;
+    u.complex.mIsCommandable = true;
+    u.complex.mIsPaidFor = true;
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EEU2");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut target, [first, new]) = roster(true, true);
+    assert_ne!(old, new);
+    archive.restore(&mut target).unwrap();
+    let unit = target.units().get(new).unwrap();
+    assert_eq!(unit.unit.mComplexUnit, Some(new));
+    assert_eq!(unit.rts.mPrevious, Some(first));
+    assert_eq!(unit.rts.mPlayer, Some(seat()));
+    assert_eq!(unit.unit.mHitPoints, 67_108_865);
+    assert_eq!(target.units().id_by_saved(SavedUnitId::from_parts(seat(), 2)), Some(new));
+    assert_eq!(unit.complex, source.units().get(old).unwrap().complex);
+    assert_eq!(countdown(i64::from(unit.complex.mReloadTimer), 50), Some(70));
+    assert_eq!(heal_countdown(unit.complex.mHealSearchTimer, 125.), Some(0.125));
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let mut damaged = bytes;
+    *damaged.last_mut().unwrap() |= 0x80;
+    assert!(UnitArchive::decode(&damaged).is_err());
+    damaged.pop();
+    assert!(UnitArchive::decode(&damaged).is_err());
+}
+
+#[test]
+fn active_state_and_changed_registration_reject_the_whole_restore() {
+    let (source, _) = roster(false, true);
+    let archive = UnitArchive::capture_player(&source, seat()).unwrap();
+    let (mut ordinary, _) = installed(false);
+    assert!(archive.restore(&mut ordinary).is_err());
+    let (mut target, [first, key]) = roster(true, true);
+    target.units_mut().get_mut(first).unwrap().unit.mHitPoints = 3;
+    let goal = target.goals_mut().alloc(4, true, 123);
+    target.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
+    assert!(UnitArchive::capture(&target).is_err());
+    assert!(archive.restore(&mut target).is_err());
+    let cx = &mut target.units_mut().get_mut(key).unwrap().complex;
+    cx.mActiveGoal = None;
+    cx.mNumPathRequests = 1;
+    assert!(UnitArchive::capture(&target).is_err());
+    let cx = &mut target.units_mut().get_mut(key).unwrap().complex;
+    cx.mNumPathRequests = 0;
+    cx.mHealSearchTimer = f32::INFINITY;
+    assert!(UnitArchive::capture(&target).is_err());
+    target.units_mut().get_mut(key).unwrap().complex.mHealSearchTimer = 0.;
+    target.units_mut().unregister_saved_id(SavedUnitId::from_parts(seat(), 2), key);
+    assert!(archive.restore(&mut target).is_err());
+    assert_eq!(target.units().get(first).unwrap().unit.mHitPoints, 3);
 }

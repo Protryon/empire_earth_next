@@ -1,11 +1,15 @@
-//! Mutable properties of ordinary, unplaced EEUnits in an installed match.
+//! Mutable properties of ordinary and idle complex units off the map in an installed match.
 //! Roster links, classes and upgrades belong to the destination. Validate
-//! them by saved IDs before changing any unit. Complex units require their
-//! own orders, paths, timers and repair phases and cannot use this section.
+//! them by saved IDs before changing any unit. Complex units must be self-linked,
+//! classed and idle, without queued orders, paths or attached effects.
+
+#[path = "offline_idle.rs"]
+mod idle;
+use idle::Idle;
 
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
-    units::kinds::EE_OBJECT_UNIT,
+    units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
     world::{
         unit::{UnitLife, UnitsById},
         WorldView,
@@ -20,6 +24,7 @@ use ee_data::value_codecs::{transform_load, transform_save};
 use std::collections::BTreeMap;
 
 const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
+const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
 const ALL: u8 = u8::MAX;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +49,7 @@ struct Binding {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
+    idle: Option<Idle>,
     binding: Binding,
     tile: [i32; 2],
     valid: bool,
@@ -64,7 +70,7 @@ pub struct UnitArchive {
 
 impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
-    /// ordinary seat in a match with other kinds of units.
+    /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
         Self::capture_scope(world, None, &UnitsById::read(world))
     }
@@ -82,7 +88,7 @@ impl UnitArchive {
             return Err("expected an unpublished world without pending repairs");
         }
         if player.is_some_and(|id| world.player(id).is_none_or(|p| p.raw_id() != u32::from(id.raw()))) {
-            return Err("missing ordinary unit seat");
+            return Err("missing unit seat");
         }
         let mut rows = BTreeMap::new();
         for (key, entry) in world.units().entries() {
@@ -100,15 +106,12 @@ impl UnitArchive {
                 || entry.saved_id.is_some_and(|s| s != id)
                 || world.units().id_by_saved(id) != entry.saved_id.map(|_| key)
             {
-                return Err("inconsistent ordinary unit ID");
+                return Err("inconsistent unit ID");
             }
             if entry.life != UnitLife::Live
                 || entry.pooled
                 || entry.holders != 1
                 || u.reference_count != 1
-                || r.mObjectKind.mValue != EE_OBJECT_UNIT
-                || u.is_complex_alloc()
-                || u.unit.mComplexUnit.is_some()
                 || r.mIsQueuedForDelete
                 || r.mIsEditorSelected
                 || r.mInUnitStore
@@ -119,17 +122,28 @@ impl UnitArchive {
                 || u.waypoints.is_some()
                 || !u.contacts().is_empty()
                 || !u.goal_queues().is_empty()
-                || u.complex != Default::default()
             {
-                return Err("unsupported ordinary unit state");
+                return Err("unsupported unit state");
             }
+            let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
+                (EE_OBJECT_UNIT, false, None) if u.complex == Default::default() => None,
+                (EE_OBJECT_COMPLEX_UNIT, true, Some(root))
+                    if root == key && u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) == 0 =>
+                {
+                    Some(Idle::capture(&u.complex)?)
+                }
+                _ => return Err("unsupported unit allocation or links"),
+            };
             let model = &u.physical_model;
             if model.model.is_some() || !model.collision_model.is_null() || model.built_volumes.is_some() {
-                return Err("unsupported ordinary unit model");
+                return Err("unsupported unit model");
             }
             let class = match u.unit.mUnitClass {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
+                    if idle.is_some() && data.mIsComplex == 0 {
+                        return Err("wrong class for complex unit");
+                    }
                     let max_hp = if let Some(stats) = u.unit.mStats {
                         let upgrade = world.upgrade(stats.raw_u64()).ok_or("unknown unit stats")?;
                         if upgrade.links.mUnitClass != Some(id) {
@@ -163,6 +177,7 @@ impl UnitArchive {
             rows.insert(
                 id,
                 Row {
+                    idle,
                     binding,
                     tile: [r.mTileX, r.mTileY],
                     valid: r.mIsValid,
@@ -184,23 +199,26 @@ impl UnitArchive {
     fn validate(&self) -> Result<(), &'static str> {
         for (&id, row) in &self.rows {
             let b = &row.binding;
+            if row.idle.is_some() && b.class.is_none() {
+                return Err("missing complex unit class");
+            }
             if id.player() != Some(b.owner) || self.player.is_some_and(|p| p != b.owner) {
-                return Err("wrong ordinary unit owner");
+                return Err("wrong unit owner");
             }
             if (b.first && b.previous.is_some()) || (b.last && b.next.is_some()) {
-                return Err("invalid ordinary unit endpoint");
+                return Err("invalid unit endpoint");
             }
             for (link, forward) in [(b.previous, false), (b.next, true)] {
                 if let Some(other) = link {
-                    let peer = &self.rows.get(&other).ok_or("missing ordinary unit link")?.binding;
+                    let peer = &self.rows.get(&other).ok_or("missing unit link")?.binding;
                     let back = if forward { peer.previous } else { peer.next };
                     if other == id || peer.owner != b.owner || back != Some(id) {
-                        return Err("inconsistent ordinary unit list");
+                        return Err("inconsistent unit list");
                     }
                 }
             }
             if !row.scale.is_finite() || !row.location.m.as_flattened().iter().all(|f| f.is_finite()) {
-                return Err("nonfinite ordinary unit transform");
+                return Err("nonfinite unit transform");
             }
         }
         // Reciprocal links give each row at most one predecessor. A cycle
@@ -211,7 +229,7 @@ impl UnitArchive {
                 std::iter::successors(Some(head), |row| row.binding.next.and_then(|id| self.rows.get(&id))).count();
         }
         if visited != self.rows.len() {
-            return Err("cycle in ordinary unit list");
+            return Err("cycle in unit list");
         }
         Ok(())
     }
@@ -221,9 +239,14 @@ impl UnitArchive {
         let ids = UnitsById::read(world);
         let current = Self::capture_scope(world, self.player, &ids)?;
         if current.rows.len() != self.rows.len()
-            || self.rows.iter().any(|(id, row)| current.rows.get(id).is_none_or(|other| other.binding != row.binding))
+            || self.rows.iter().any(|(id, row)| {
+                current
+                    .rows
+                    .get(id)
+                    .is_none_or(|other| other.binding != row.binding || other.idle.is_some() != row.idle.is_some())
+            })
         {
-            return Err("ordinary unit roster mismatch");
+            return Err("unit roster mismatch");
         }
         for (&id, row) in &self.rows {
             let key = ids.resolve(id).expect("validated unit identity");
@@ -237,6 +260,9 @@ impl UnitArchive {
             u.physical_model.location = row.location;
             u.physical_model.scale = row.scale;
             u.physical_model.frame = row.frame;
+            if let Some(idle) = &row.idle {
+                u.complex = idle.fields();
+            }
         }
         Ok(())
     }
@@ -312,6 +338,7 @@ impl Row {
             id,
             Self {
                 binding,
+                idle: None,
                 tile: [file.read_i32()?, file.read_i32()?],
                 valid: bits & 16 != 0,
                 node_freed: bits & 32 != 0,
@@ -329,36 +356,56 @@ impl Row {
 impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
-        let count = u32::try_from(self.rows.len()).map_err(|_| "too many ordinary units")?;
-        file.write_u32(MAGIC)
+        let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        // Preserve the original format byte for byte on ordinary rosters.
+        let mixed = self.rows.values().any(|row| row.idle.is_some());
+        file.write_u32(if mixed { MIXED } else { MAGIC })
             .and_then(|_| file.write_u8(self.player.map_or(ALL, PlayerId::raw)))
             .and_then(|_| file.write_u32(count))
             .map_err(|_| "cannot write unit header")?;
         for (&id, row) in &self.rows {
-            row.write(id, &mut file).map_err(|_| "cannot write ordinary unit")?;
+            row.write(id, &mut file).map_err(|_| "cannot write unit")?;
+            if mixed {
+                file.write_u8(u8::from(row.idle.is_some())).map_err(|_| "cannot write unit kind")?;
+                if let Some(idle) = &row.idle {
+                    idle.write(&mut file).map_err(|_| "cannot write idle unit")?;
+                }
+            }
         }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        if file.read_u32().ok() != Some(MAGIC) {
-            return Err("unknown ordinary unit archive");
-        }
+        let mixed = match file.read_u32() {
+            Ok(MAGIC) => false,
+            Ok(MIXED) => true,
+            _ => return Err("unknown unit archive"),
+        };
         let player = match file.read_u8().map_err(|_| "missing unit scope")? {
             ALL => None,
             slot => Some(PlayerId::new(slot).ok_or("invalid unit seat")?),
         };
         let mut rows = BTreeMap::new();
         for _ in 0..file.read_u32().map_err(|_| "missing unit count")? {
-            let (id, row) = Row::read(&mut file).map_err(|_| "invalid ordinary unit record")?;
+            let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
+            if mixed {
+                row.idle = match file.read_u8() {
+                    Ok(0) => None,
+                    Ok(1) => Some(Idle::read(&mut file).map_err(|_| "invalid idle unit")?),
+                    _ => return Err("invalid unit kind"),
+                };
+            }
             if rows.last_key_value().is_some_and(|(&previous, _)| previous >= id) {
-                return Err("unordered ordinary unit IDs");
+                return Err("unordered unit IDs");
             }
             rows.insert(id, row);
         }
+        if mixed && !rows.values().any(|row| row.idle.is_some()) {
+            return Err("missing idle unit in mixed archive");
+        }
         if file.position() as usize != bytes.len() {
-            return Err("trailing ordinary unit bytes");
+            return Err("trailing unit bytes");
         }
         let archive = Self { player, rows };
         archive.validate()?;
