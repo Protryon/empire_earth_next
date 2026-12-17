@@ -216,14 +216,17 @@ fn fresh_rosters_resume_at_the_tick_nine_reactivation() {
     }
     let frame = reference.step_round(false, inputs(8), Some(state.inputs()), None);
     let snapshot = match_replay::save(&reference, &state).unwrap();
-    let request = encode(reference.checkpoint_state(&frame, None), 8, 9, &snapshot);
+    let request = encode(reference.checkpoint_state(&frame, None), 8, 40, &snapshot);
     let mut actual = Vec::new();
     run(request.as_slice(), &mut actual).unwrap();
 
-    let frame = reference.step_round(false, inputs(9), Some(state.inputs()), None);
     let mut expected = Vec::new();
-    frame_words(&frame, |word| expected.extend(word.to_le_bytes()));
-    match_replay::observe(&reference, &state, |_, word| expected.extend(word.to_le_bytes()));
+    for tick in 9..=40 {
+        let frame = reference.step_round(false, inputs(tick), Some(state.inputs()), None);
+        match_replay::check_tick(&reference, tick, &state);
+        frame_words(&frame, |word| expected.extend(word.to_le_bytes()));
+        match_replay::observe(&reference, &state, |_, word| expected.extend(word.to_le_bytes()));
+    }
     expected.extend(match_replay::save(&reference, &state).unwrap());
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);

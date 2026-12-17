@@ -46,6 +46,77 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
+const WORKER: SavedUnitId = SavedUnitId::new(0x0100_0067);
+
+/// Start with a completed route so the original actor crosses several
+/// checkpoints in flight. Replaying a saved turn must never reissue it.
+fn start_walk(driver: &Driver) {
+    use ee_sim::{
+        ids::{TileNodeHandle, TilePos},
+        units::{
+            goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player, waypoints::EeUnitsWaypoints,
+        },
+        world::Unit,
+    };
+    let (player, worker) = driver.store.update(|world| {
+        let owner = WORKER.player().unwrap();
+        let (class, stats, command) = super::physics::worker_definition(world, owner);
+        let mut route = Box::<EeUnitsWaypoints>::default();
+        route.add([10.5, 9.5, 0.], [10.5, 1.5, 0.]);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(owner);
+        unit.rts.mUnitID = WORKER.raw();
+        unit.rts.mIsValid = true;
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 10;
+        unit.rts.mTileY = 1;
+        unit.rts.mTile = Some(TilePos::new(10, 1));
+        unit.unit.mUnitClass = Some(class);
+        unit.unit.mStats = Some(stats);
+        unit.unit.mHitPoints = 50;
+        unit.complex.mIsBuilt = true;
+        unit.complex.mIsCommandable = true;
+        unit.complex.mCommand = Some(command);
+        unit.physical_model.location.m[0][3] = 10.5;
+        unit.physical_model.location.m[1][3] = 1.5;
+        unit.waypoints = Some(route);
+        grow_unit_goal_queues(&mut unit, 1);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let actor = world.units_mut().get_mut(key).unwrap();
+        actor.unit.mComplexUnit = Some(key);
+        actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+        actor.tile_node = Some(Default::default());
+        let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().as_handle();
+        placement::link_in(world, handle, after as usize);
+        // Transfer the initial arena hold to the starting tile. The
+        // roster and active queues acquire their own holds on registration.
+        let map = world.map_mut().unwrap();
+        map.terrain.create_flat_mesh(6, 6);
+        map.tile_mut(10, 1).unwrap().add_unit_raw(handle);
+        (world.player_handle(owner), handle)
+    });
+    let refs = player::refs_of(driver.store.as_ref(), player).unwrap();
+    player::with_ref(&refs, |p| p.add_unit(driver.store.as_ref(), worker, true));
+}
+
+fn check_walk(world: &ee_sim::World, tick: u32) {
+    let actor = world.units().get_by_saved(WORKER).expect("registered worker");
+    let tile = actor.rts.mTile.expect("worker on terrain");
+    let map = world.map().unwrap();
+    assert_eq!(map.tile_at_pos(tile).unwrap().units(), &[actor.as_handle()]);
+    assert_eq!(tile.x, 10);
+    let y = actor.physical_model.location.m[1][3];
+    assert_eq!(tile.y, y.floor() as u16, "worker tile at tick {tick}");
+    if matches!(tick, 8 | 12 | 24) {
+        assert!(actor.complex.mVelocity > 0. && y > 1.5 && y < 9.5, "worker stalled at tick {tick}, y={y}");
+        assert!(map.tile(10, 1).unwrap().is_units_empty());
+    }
+    if tick >= 40 {
+        assert_eq!(tile.y, 9, "worker destination at tick {tick}");
+        assert!(actor.complex.mHasArrived, "worker arrival at tick {tick}");
+    }
+}
+
 pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) -> io::Result<Match> {
     let (saved, restored) = if let Some((archive, server)) = saved {
         if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
@@ -147,7 +218,9 @@ pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) 
     let (climate, cursor) = if let Some(server) = restored {
         (Climate { manager: server.weather.ok_or(io::ErrorKind::InvalidData)? }, server.cursor)
     } else {
-        (Climate::install(&driver.store, None)?, Cursor::default())
+        let climate = Climate::install(&driver.store, None)?;
+        start_walk(driver);
+        (climate, Cursor::default())
     };
     let ai = saved.map(|archive| archive.ai.ok_or(io::ErrorKind::InvalidData)).transpose()?;
     let opponent = Opponent::install(&driver.store, ai)?;
@@ -226,6 +299,7 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
     }
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
+        check_walk(world, tick);
         let terminal = tick == END;
         assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
