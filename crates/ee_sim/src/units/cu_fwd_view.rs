@@ -100,7 +100,7 @@ pub(super) fn finish_release<R>(
                 pending,
             );
         }
-        Release::Simple => eu_more::last_dereference(&mut Simple::for_owner(owner), unit),
+        Release::Simple => super::unit_calls::game::free_node(owner, unit, true),
     }
     None
 }
