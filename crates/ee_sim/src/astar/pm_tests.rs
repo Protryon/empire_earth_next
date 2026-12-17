@@ -537,7 +537,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         });
         world.set_player(player, ai);
         assert_eq!(crate::astar::pm_host::stranded_unit(world, ids[0]), 0);
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         keys
     });
     let mut tick = PathUpdate::begin(owner).unwrap();
@@ -2672,19 +2672,28 @@ impl crate::astar::graph_search::GraphMachines for Fake {
 
 #[test]
 fn offline_region_deadlines_follow_the_admitted_clock_only() {
-    let world = crate::World::new();
-    let staged = crate::World::new();
-    for w in [&world, &staged] {
-        w.shared.clock.update(|s| s.mGameTime = 42_000);
+    let mut world = crate::World::new();
+    let mut staged = crate::World::new();
+    for w in [&mut world, &mut staged] {
+        w.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 42_000,
+            ..w.shared.clock.saved()
+        });
     }
-    staged.shared.clock.set_rate(4, 1.5);
-    world.shared.clock.set_standalone_rate(4, 1.5);
+    staged.set_physics_rate(4, 1.5);
+    world.set_standalone_rate(4, 1.5);
     let mut manager = PathManager::default();
     manager.set_region_updates(PathClock::read(&world), true, false);
     assert_eq!(manager.next_region_time, 57_000);
-    world.shared.clock.update(|s| s.mGameTime = 56_999);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 56_999,
+        ..world.shared.clock.saved()
+    });
     assert!(Work::first(&manager, PathClock::read(&world).time).is_none());
-    world.shared.clock.update(|s| s.mGameTime = 57_000);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 57_000,
+        ..world.shared.clock.saved()
+    });
     assert!(matches!(Work::first(&manager, PathClock::read(&world).time), Some(Work::Rebuild(57_000))));
     assert_eq!(PathClock::read(&staged).time, 0);
 }

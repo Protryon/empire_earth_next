@@ -571,7 +571,7 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
             }
         }
         world.install_map(map);
-        world.shared.clock.set_standalone_rate(1, 1.);
+        world.set_standalone_rate(1, 1.);
         let random = world.shared.random.clone();
         let mut moving = StormState {
             fields: new_fields(STORM_RAIN),
@@ -592,14 +592,14 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         random.set_seed(6000);
         let probe = owner.clone();
         random.set_trace(Some(Arc::new(move |_, _| {
-            let world = probe.0.try_lock().expect("release storm world for draw");
+            let mut world = probe.0.try_lock().expect("release storm world for draw");
             let weather = &world.storms;
             assert_eq!(weather.storm_state(1, 3).unwrap().fields.mState, 3);
             assert_eq!(weather.storm_state(1, 1).unwrap().fields.mState, 2);
             let moving = weather.storm_state(1, 2).unwrap();
             assert_eq!(moving.center, [3, 2]);
             assert_eq!(moving.fields.mNextMoveTime, 0);
-            world.shared.clock.set_standalone_rate(3, 1.5);
+            world.set_standalone_rate(3, 1.5);
         })));
         let changes = Storms::step_storms(owner.as_ref(), 1, 100, recording, &random, None);
         random.set_trace(None);
@@ -635,7 +635,7 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     }
 
     let mut world = crate::World::new();
-    world.shared.clock.set_standalone_rate(1, 1.);
+    world.set_standalone_rate(1, 1.);
     let random = world.shared.random.clone();
     let recording = world.shared.recording.clone();
     world.storms.install_manager(1);
@@ -659,9 +659,9 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     }
     let probe = owner.clone();
     random.set_trace(Some(Arc::new(move |_, _| {
-        let world = probe.owner.0.try_lock().expect("rain observer runs after retirement");
+        let mut world = probe.owner.0.try_lock().expect("rain observer runs after retirement");
         assert!(world.storms.storm_handles(1).is_empty());
-        world.shared.clock.set_standalone_rate(2, 1.5);
+        world.set_standalone_rate(2, 1.5);
     })));
     let changes = Storms::advance_storms(owner.as_ref(), 1, 200, &recording, &random, &mut schedule);
     assert!(changes[0].expired);
@@ -708,7 +708,7 @@ fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
         ..Default::default()
     });
     other.shared.random.set_seed(123);
-    world.shared.clock.set_standalone_rate(1, 1.);
+    world.set_standalone_rate(1, 1.);
     let random = world.shared.random.clone();
     let recording = world.shared.recording.clone();
     world.storms.install_manager(1);
@@ -720,8 +720,8 @@ fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
     let probe = owner.clone();
     random.set_trace(Some(Arc::new(move |_, _| {
         assert_eq!(probe.writes.load(Ordering::Relaxed), 0);
-        let world = probe.owner.0.try_lock().unwrap();
-        world.shared.clock.set_standalone_rate(2, 1.5);
+        let mut world = probe.owner.0.try_lock().unwrap();
+        world.set_standalone_rate(2, 1.5);
     })));
     let changes = Storms::step_storms(owner.as_ref(), 1, 100, &recording, &random, None);
     random.set_trace(None);

@@ -991,7 +991,10 @@ fn a_concrete_read_token_still_checks_each_leaf_borrow() {
 fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     let header = FakeWorld::default();
     let mut world = crate::World::new();
-    world.shared.clock.update(|clock| clock.mGameTime = 37_500);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 37_500,
+        ..world.shared.clock.saved()
+    });
     assert_eq!(world.game_time_ms(), 0);
     assert_eq!(world.simulation_time_ms(), 0);
     assert!(!world.standalone_match());
@@ -999,9 +1002,9 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
     assert!(!world.standalone_match());
-    world.shared.clock.retire();
+    world.retire_clock();
     assert_eq!(world.simulation_time_ms(), 0);
-    world.shared.clock.set_standalone_rate(4, 1.);
+    world.set_standalone_rate(4, 1.);
     assert_eq!(world.game_time_ms(), 37_500);
     assert!(world.standalone_match());
     world.published_rts = Some(WorldView::fixture(&header).fixture_records());
@@ -1009,6 +1012,9 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
     world.published_rts = None;
-    world.shared.clock.update(|clock| clock.mGameTime = 37_750);
+    world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 37_750,
+        ..world.shared.clock.saved()
+    });
     assert_eq!(world.game_time_ms(), 37_750);
 }

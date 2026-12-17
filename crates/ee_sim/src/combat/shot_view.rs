@@ -651,12 +651,11 @@ mod tests {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        let shared = owner.inspect(|w| w.shared.clone());
-        shared.clock.set_rate(16, 1.);
+        owner.update(|w| w.set_physics_rate(16, 1.));
         // Live load has a clock but has not published an RTS header.
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 16);
-        shared.clock.set_standalone_rate(20, 1.);
+        owner.update(|w| w.set_standalone_rate(20, 1.));
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 66);
         assert!(shot.finish_motion(FlightTimer::Missile).is_none());
@@ -671,20 +670,20 @@ mod tests {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
         let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
-        let live = crate::world::game_hooks::SharedWorld::default();
+        let mut live = crate::World::new();
         let records = crate::world::WorldView::fixture(&header).fixture_records().records;
-        let published = crate::world::view::PublishedWorld::new(records, &live);
+        let published = crate::world::view::PublishedWorld::new(records, &live.shared);
         owner.update(|w| {
-            w.shared.clock.set_standalone_rate(20, 1.);
+            w.set_standalone_rate(20, 1.);
             crate::world::game_hooks::GameSession::publish(w, published);
         });
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 16);
-        live.clock.set_rate(10, 1.);
-        live.clock.publish();
+        live.set_physics_rate(10, 1.);
+        live.shared.clock.publish();
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 116);
-        live.clock.retire();
+        live.retire_clock();
         assert!(shot.finish_motion(FlightTimer::Projectile).is_none());
         assert_eq!(shot.flight().flight_time, 117);
     }
