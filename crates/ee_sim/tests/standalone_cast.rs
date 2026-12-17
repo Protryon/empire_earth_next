@@ -13,6 +13,7 @@ use ee_sim::World;
 const MORALE: i32 = 13;
 const CONSCRIPTION: i32 = 20;
 const LOGIC_BOMB: i32 = 21;
+const DROP_OBJECT: i32 = 22;
 const CLOAKING: i32 = 23;
 const LINE_OF_SIGHT: i32 = 25;
 const CASTER: u32 = 0x0100_0001;
@@ -102,6 +103,17 @@ impl Session {
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == DROP_OBJECT {
+            let effects = &world.shared.graphic_effects;
+            effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
+                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x30, ..Default::default() },
+                object: 0,
+                linked: [0; 3],
+            })]);
+            spell.mGraphicEffect1 = effects.get(0) as *mut _;
+            spell.mLifeTime = 10.;
+            spell.mUnitClassIndex = 1;
         }
         if kind == CLOAKING {
             spell.mLifeTime = 10.;
@@ -673,4 +685,71 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     session.check_cloaking(true);
     session.advance_casts(1.);
     session.check_cloaking(false);
+}
+
+impl Session {
+    fn check_drop(&self, active: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(db.is_active(DROP_OBJECT), active);
+            assert_eq!(world.units().len(), self.ids.len());
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, if active { [2, 1, 2] } else { [1; 3] });
+        });
+    }
+}
+
+#[test]
+fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
+    use ee_base::math::types::Ge3DPoint;
+    use ee_sim::world::effects::{EffectPlace, EffectRequest};
+    use ee_sim::world::outputs::Output;
+
+    let session = Session::with_class(0, true, DROP_OBJECT);
+    let [caster, parent, part] = session.ids;
+    let unit = session.store.update(|world| {
+        let complex = world.units_mut().get_mut(parent).unwrap();
+        complex.rts.mTileX = 14;
+        complex.rts.mTileY = 23;
+        let target = world.units_mut().get_mut(part).unwrap();
+        target.rts.mTileX = 5;
+        target.rts.mTileY = 7;
+        world.units().handle_of(caster).unwrap()
+    });
+    session.issue(PART, true);
+    session.check_drop(true);
+    // Leave presentation queued until after retirement. Movement must not change
+    // the launch point, and the caster dying in flight must prevent the drop.
+    session.store.update(|world| {
+        world.units_mut().get_mut(part).unwrap().rts.mTileX = 8;
+        world.units_mut().get_mut(caster).unwrap().unit.mHitPoints = 0;
+    });
+    session.advance_casts(9.);
+    session.check_drop(true);
+    session.advance_casts(1.);
+    session.check_drop(false);
+    assert_eq!(
+        session.store.update(World::take_outputs).unwrap(),
+        [Output::Effect {
+            request: EffectRequest {
+                graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
+                place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
+            },
+            reserved: None,
+        }]
+    );
+}
+
+#[test]
+fn restored_drop_object_resumes_its_age_without_relaunching() {
+    let session = Session::with_class(0, true, DROP_OBJECT);
+    session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 0);
+    restore_cast(&session, 0, 7., [false; 2]);
+    session.check_drop(true);
+    session.advance_casts(2.);
+    session.check_drop(true);
+    session.advance_casts(1.);
+    session.check_drop(false);
+    assert!(session.store.update(World::take_outputs).is_none());
 }
