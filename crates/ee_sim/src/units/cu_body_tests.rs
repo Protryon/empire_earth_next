@@ -685,9 +685,14 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let mut unit = crate::world::Unit::new(true);
     unit.unit.mUnitClass = Some(id);
     let handle = world.units_mut().insert(Box::new(unit), true).1;
-    assert!(!Product::citizen(&world, 0, 4));
-    assert!(Product::citizen(&world, handle, 3));
-    assert!(Product::citizen(&world, handle, 4));
+    let citizen = |unit, slot| {
+        let target = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(&world);
+        let class = Query::LookupClass(slot).get(&world, unit) as u64;
+        Product::admit_class(target, class, 1.).unwrap().citizen
+    };
+    assert!(!citizen(0, 4));
+    assert!(citizen(handle, 3));
+    assert!(citizen(handle, 4));
     let query = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
     let ordinary = Product::admit(query.resolve(&world), 0).unwrap();
     assert_eq!(ordinary.scale, 1.);

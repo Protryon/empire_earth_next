@@ -1325,12 +1325,16 @@ struct Product {
 
 impl Product {
     fn admit(t: super::unit_queries::Target<'_>, node: u64) -> Option<Self> {
+        let Some((_, class, scale)) = super::tech_cases::ProductStats(node).resolve(t.world, t.handle) else {
+            return Some(Self { scale: 1., citizen: false });
+        };
+        Self::admit_class(t, class, scale)
+    }
+
+    fn admit_class(t: super::unit_queries::Target<'_>, class: u64, scale: f32) -> Option<Self> {
         use super::rec::ClassRef;
         let world = t.world;
         let unit = t.handle;
-        let Some((_, class, scale)) = super::tech_cases::ProductStats(node).resolve(world, unit) else {
-            return Some(Self { scale: 1., citizen: false });
-        };
         let selected = if class != 0 {
             Some(ClassRef::Handle(class))
         } else {
