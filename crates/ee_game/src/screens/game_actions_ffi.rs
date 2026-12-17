@@ -769,12 +769,7 @@ fn direct_case(
                         &owned_session
                     }
                 };
-                sys::order_at_cursor(
-                    owner,
-                    session,
-                    &pt,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize),
-                );
+                sys::order_at_cursor(owner, session, &pt, i[1] as usize);
                 0
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_CAN_CAST) => {

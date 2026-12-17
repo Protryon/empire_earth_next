@@ -305,7 +305,7 @@ pub fn order_at_cursor(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: &Ge2DPoint,
-    unit: *mut c_void,
+    unit: P,
 ) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
     let mut tile = core::ptr::null_mut();
@@ -318,9 +318,8 @@ pub fn make_click_effect(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
-    unit: *mut c_void,
+    u: P,
 ) {
-    let u = unit as P;
     let mut at = *location;
     let graphic = if u == 0 {
         let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
