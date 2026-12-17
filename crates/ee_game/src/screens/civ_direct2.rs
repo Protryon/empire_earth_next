@@ -1,6 +1,5 @@
 //! Civilization builder and database file operations.
 
-use core::ffi::c_void;
 use std::ffi::CString;
 use std::sync::{Mutex, OnceLock};
 
@@ -343,10 +342,10 @@ pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
 // map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
 
-/// `ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &EEScratch<UWideString>(kScratchCBString))`.
+/// `campaign_map_name(&gWorld.mGameOptions, &EEScratch<UWideString>(kScratchCBString))`.
 pub(crate) fn cbh_campaign_name() -> bool {
-    let name = crate::screens::str_direct::cbh_string_at() as *mut c_void;
-    crate::gamecpp::options::ee_gamecpp_options_campaign_map_name(crate::screens::civ_direct::game_options(), name)
+    let name = crate::screens::str_direct::cbh_string_at();
+    crate::gamecpp::options::campaign_map_name(crate::screens::civ_direct::game_options(), name)
 }
 
 // ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)

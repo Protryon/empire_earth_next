@@ -4,7 +4,7 @@
 //! class keeps its vtable (the game calls it through `GEScreen`), `CreateAWindow` (the platform window calls) and one
 //! member, the object; every call on another object (the surfaces, the probe window) is a typed call on its
 //! [`DxObjects`].
-#![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
+#![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 #[cfg(test)]
 use std::sync::Mutex;
@@ -136,18 +136,20 @@ impl<D: DxObjects> ScreenHost for Probe<'_, D> {
     fn set_current_mode(&mut self, index: u32) {
         self.screen.current_mode = index as u32;
     }
-    type Window = D::Window;
-    fn create_probe_window(&mut self) -> (i32, Option<D::Window>) {
+    type Probe = D::Probe;
+    fn create_probe_window(&mut self) -> Option<D::Probe> {
         self.screen.objects.probe_window()
     }
-    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
-        self.screen.capture(gx, host, window, false)
+    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: &D::Probe) -> i32 {
+        let os = self.screen.objects.probe_os(window);
+        self.screen.capture_os(gx, host, os, false)
     }
-    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
-        self.screen.release(gx, host, window)
+    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: &D::Probe) -> i32 {
+        let os = self.screen.objects.probe_os(window);
+        self.screen.release_os(gx, host, os)
     }
-    fn delete_window(&mut self, window: D::Window) {
-        self.screen.objects.window_delete(window);
+    fn delete_window(&mut self, window: D::Probe) {
+        self.screen.objects.probe_delete(window);
     }
     fn dispatch_window_events(&mut self) {
         self.screen.objects.dispatch_events();
@@ -228,6 +230,11 @@ impl<D: DxObjects> EeDx7Screen<D> {
     /// `Capture`: takes the screen for `window`, full-screen exclusive or windowed.
     pub fn capture<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window, exclusive: bool) -> i32 {
         let os = self.objects.window_os(window);
+        self.capture_os(gx, host, os, exclusive)
+    }
+
+    /// `Capture` of a platform window.
+    fn capture_os<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, os: Option<GameWindow>, exclusive: bool) -> i32 {
         let mut state = gx.capture_state();
         let (dd, attached) = (self.display(), self.attached_to_desktop);
         let result = screen::capture(gx, host, dd, os, exclusive, attached, &mut state, &mut self.full_screen);
@@ -238,6 +245,11 @@ impl<D: DxObjects> EeDx7Screen<D> {
     /// `Release`: back to the normal cooperative level; uncounts the capture.
     pub fn release<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: D::Window) -> i32 {
         let os = self.objects.window_os(window);
+        self.release_os(gx, host, os)
+    }
+
+    /// `Release` of a platform window.
+    fn release_os<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, os: Option<GameWindow>) -> i32 {
         let mut state = gx.capture_state();
         let result = screen::release(gx, host, self.display(), os, &mut state, &mut self.full_screen);
         let first_attached = gx.capture_state().first_attached; // release counts down only
@@ -293,6 +305,8 @@ impl<D: DxObjects> EeDx7Screen<D> {
 /// The calls `DX7Screen::CreateAWindow` makes (the platform's, the error record's, the thread system's and the C++
 /// window's constructor).
 pub trait WindowCalls {
+    /// The window the game holds over the platform window (a `GEWindow`).
+    type Window;
     /// `PlatWindowGetDisplayLogicalSize(NULL)` (the sizes stay 0 when it fails).
     fn display_size(&mut self) -> (i32, i32);
     /// `PlatWindowCreateAt` (`at`) or `PlatWindowCreate`: the window, none when the platform refuses.
@@ -303,11 +317,11 @@ pub trait WindowCalls {
     /// `PlatCursorShow(0); TSThread::DispatchWindowEvents()`.
     fn shown(&mut self);
     /// `new GEWindow(window, width, height, style, true)`.
-    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> H;
+    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> Self::Window;
 }
 
 /// `DX7Screen::CreateAWindow`: the platform window at the origin (or centred, or full screen: [`screen::window_params`])
-/// and its C++ `GEWindow`; kErrorNativeError (1) when the platform refuses.
+/// and its `GEWindow`; none (kErrorNativeError) when the platform refuses.
 #[allow(clippy::too_many_arguments)]
 pub fn create_window<C: WindowCalls>(
     c: &mut C,
@@ -317,18 +331,16 @@ pub fn create_window<C: WindowCalls>(
     width: u32,
     height: u32,
     style: u32,
-    out_window: &mut H,
-) -> i32 {
+) -> Option<C::Window> {
     let (display_width, display_height) = c.display_size();
     let params =
         screen::window_params(sim, style as u32, width as i32, height as i32, display_width, display_height, x, y);
     let Some(window) = c.create(&params) else {
         c.failed();
-        return 1;
+        return None;
     };
     c.shown();
-    *out_window = c.new_window(window, width, height, style);
-    0
+    Some(c.new_window(window, width, height, style))
 }
 
 #[cfg(not(test))]
@@ -337,21 +349,20 @@ pub use platform::*;
 #[cfg(not(test))]
 mod platform {
     use super::*;
-    /// The game's side of `CreateAWindow`: the window's constructor (a `GEWindow` over the platform window) and the
-    /// failure's debug line (the platform's error).
-    pub type NewWindowFn = fn(window: H, width: u32, height: u32, style: u32) -> H;
+    /// The failure's debug line of `CreateAWindow` (the platform's error).
     pub type WindowErrorFn = fn(error: &str);
 
     use ee_base::plat_winit::{self as plat, GameWindow};
 
-    struct PlatWindowCalls<'a> {
+    struct PlatWindowCalls<'a, W> {
         title: &'a str,
-        new_window: NewWindowFn,
+        new_window: &'a mut dyn FnMut(GameWindow, u32, u32, u32) -> W,
         error: WindowErrorFn,
         last_error: String,
     }
 
-    impl WindowCalls for PlatWindowCalls<'_> {
+    impl<W> WindowCalls for PlatWindowCalls<'_, W> {
+        type Window = W;
         fn display_size(&mut self) -> (i32, i32) {
             plat::primary_display_logical_size().unwrap_or_default()
         }
@@ -374,15 +385,16 @@ mod platform {
             plat::show_cursor(false);
             ee_base::ts::dispatch_window_events();
         }
-        fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> H {
-            (self.new_window)(core::ptr::without_provenance_mut(window.to_raw()), width, height, style)
+        fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> W {
+            (self.new_window)(window, width, height, style)
         }
     }
 
     /// `DX7Screen::CreateAWindow(inOrigin, inWidth, inHeight, inClassName, inTitle, outWindow, inStyle, inParent)` (the
-    /// class name and the parent are unused, as they were).
+    /// class name and the parent are unused, as they were): the window `new_window` makes over the platform window
+    /// (a `GEWindow`), none when the platform refuses.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_platform_window(
+    pub fn create_platform_window<W>(
         sim: bool,
         x: f32,
         y: f32,
@@ -390,12 +402,11 @@ mod platform {
         height: u32,
         title: &str,
         style: u32,
-        out_window: &mut H,
-        new_window: NewWindowFn,
+        mut new_window: impl FnMut(GameWindow, u32, u32, u32) -> W,
         error: WindowErrorFn,
-    ) -> i32 {
-        let mut calls = PlatWindowCalls { title, new_window, error, last_error: String::new() };
-        create_window(&mut calls, sim, x, y, width, height, style, out_window)
+    ) -> Option<W> {
+        let mut calls = PlatWindowCalls { title, new_window: &mut new_window, error, last_error: String::new() };
+        create_window(&mut calls, sim, x, y, width, height, style)
     }
 }
 

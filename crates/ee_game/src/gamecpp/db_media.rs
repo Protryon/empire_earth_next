@@ -579,7 +579,7 @@ pub(crate) fn terrain_preview_name(t: P) -> Option<String> {
     if class == 0 {
         return None;
     }
-    let button = super::records::uc_links(class).mButton.raw();
+    let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton).raw();
     if button == 0 {
         return None;
     }
@@ -873,8 +873,6 @@ pub fn animal_unload() {
 
 use ee_render::dx7::api::SurfaceDescription;
 
-/// `kPixelFormatA8R8G8B8`, for `ee_data::pixel`.
-const DC_A8R8G8B8: u32 = ee_render::gestate::PixelFormatId::A8R8G8B8 as u32;
 /// The colour palette's components to 0..1 (the original's constant 1/255).
 const DC_COLOR_SCALE: f32 = 1.0 / 255.0;
 
@@ -919,9 +917,12 @@ pub fn colors_load() -> i32 {
         for (i, pixel) in pixels.into_iter().enumerate() {
             let color = Box::new(EeGameTerrainColor {
                 mColor: GeColor {
-                    red: ee_data::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
-                    green: ee_data::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
-                    blue: ee_data::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
+                    red: ee_data::pixel::unpack_red(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
+                        * DC_COLOR_SCALE,
+                    green: ee_data::pixel::unpack_green(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
+                        * DC_COLOR_SCALE,
+                    blue: ee_data::pixel::unpack_blue(ee_data::pixel::PixelFormatId::A8R8G8B8, pixel) as f32
+                        * DC_COLOR_SCALE,
                 },
             });
             terrain_colors().set(i, Box::into_raw(color) as *mut c_void);

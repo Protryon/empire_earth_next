@@ -116,9 +116,10 @@ pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
 }
 
 /// Supply the worker's real-time tick rate and the published world header.
-pub(crate) fn set_game_speed(w: P, speed: ee_sim::netmsg::bodies::GameSpeed) {
+pub(crate) fn set_game_speed(speed: ee_sim::netmsg::bodies::GameSpeed) {
     let physics = rec::physics_obj(super::globals::get!(gPhysics) as P);
-    speed.apply(&physics.shared.clock, physics.rts.mTicksPerSecond, Some(rec::world_rts(w)));
+    let ticks = physics.rts.mTicksPerSecond;
+    rec::with_world_rts_mut(|r| speed.apply(&physics.shared.clock, ticks, Some(r)));
 }
 
 /// Retain the current data path for subsequent texture lookups.

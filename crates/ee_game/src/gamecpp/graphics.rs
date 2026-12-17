@@ -14,14 +14,15 @@ use crate::rts::graphics::signals;
 use std::sync::atomic::Ordering;
 
 use super::P;
+use crate::rts::render_objects::RenderPass;
 
 /// The graphics thread reads only the shared frame lock mode.
 fn lock_mode(g: P) -> i32 {
     signals(g).map_or(0, |state| state.lock_mode.load(Ordering::Acquire))
 }
 
-/// The engine's render objects' pass `which` (RTSGraphics::FrameStarting 0, FrameDone 3).
-fn engine_pass(g: P, which: u32) {
+/// The engine's render objects' pass `which` (RTSGraphics::FrameStarting, FrameDone).
+fn engine_pass(g: P, which: RenderPass) {
     #[cfg(not(test))]
     crate::rts::graphics::objects_pass_direct(g, which);
     #[cfg(test)]
@@ -50,7 +51,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     super::globals::set!(gB529066, false);
     super::globals::set!(gB529068, false);
     super::ro_views::take_render_snapshot();
-    engine_pass(g, 0);
+    engine_pass(g, RenderPass::FrameStarting);
     let mode = lock_mode(g);
     if mode == 0 {
         super::world_read_lock(false);
@@ -63,7 +64,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
 /// EEGraphics::FrameDone: the frame finished and the lock kept since FrameStarting released (modes 1 and 3).
 pub fn ee_gamecpp_gfx_frame_done(g: *mut c_void) {
     let g = g as P;
-    engine_pass(g, 3);
+    engine_pass(g, RenderPass::FrameDone);
     let mode = lock_mode(g);
     if mode == 1 {
         super::world_read_lock(false);

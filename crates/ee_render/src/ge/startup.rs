@@ -61,7 +61,7 @@ impl GeStart for GameStart<'_> {
             let owner = core::ptr::from_mut(record);
             record.rust =
                 Box::into_raw(EeGeRasterizer::new(&GameRasterizerHost, owner as usize, "Direct3D Hardware TnL"));
-            record.dx7 = crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, record.rust, true);
+            record.dx7 = crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, true);
             owner as usize
         });
         game_rasterizer(record).expect("the T&L rasterizer's record")
@@ -78,8 +78,8 @@ impl GeStart for GameStart<'_> {
     }
 
     fn deactivate(&mut self, rasterizer: &RasterizerRecord) {
-        // SAFETY: the record's live plug-in
-        unsafe { (*rasterizer.dx7).deactivate(&mut self.0) };
+        // SAFETY: the record's live plug-in and its live base, two objects, neither borrowed elsewhere
+        unsafe { (*rasterizer.dx7).deactivate(&mut self.0, &mut *rasterizer.rust) };
     }
 
     fn register_shutdown(&mut self, function: fn(bool)) {

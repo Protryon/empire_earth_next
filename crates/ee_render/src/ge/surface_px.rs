@@ -44,7 +44,14 @@ fn write(row: &mut [u8], depth32: bool, x: usize, value: u32) {
 
 /// `SaveAsBMP`'s, `SaveAsJPG`'s and `SaveAsJPG2`'s row: `width` pixels of `row` (`depth` 32, else 16 bits) as 3
 /// bytes each into `out`.
-pub fn row_out(format: u32, depth: u32, row: &[u8], width: u32, order: RowOrder, out: &mut [u8]) {
+pub fn row_out(
+    format: crate::gestate::PixelFormatId,
+    depth: u32,
+    row: &[u8],
+    width: u32,
+    order: RowOrder,
+    out: &mut [u8],
+) {
     let depth32 = depth == 32;
     for x in 0..width as usize {
         let p = read(row, depth32, x);
@@ -74,7 +81,7 @@ pub fn row_out(format: u32, depth: u32, row: &[u8], width: u32, order: RowOrder,
 /// the locked surface's top left (`depth` 32, else 16 bits; `no_alpha`: opaque).
 #[allow(clippy::too_many_arguments)]
 pub fn store_png(
-    format: u32,
+    format: crate::gestate::PixelFormatId,
     depth: u32,
     no_alpha: bool,
     src: &[u8],

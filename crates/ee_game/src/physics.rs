@@ -396,11 +396,6 @@ impl<'t> PhysicsFrame<'t> {
     }
 }
 
-/// `gWorld.mGameOptions`' plain members (the world's options record).
-fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
-    crate::gamecpp::records::world_options_mut(world())
-}
-
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
     gc::session_objs::with_client_tail(gc::globals::get!(gCommunications) as P, |t| t.mHasLeftGame)
@@ -501,7 +496,7 @@ fn campaign_name_length() -> i64 {
 /// EndGame's won campaign scenario: the user's progress loaded, the scenario saved as completed.
 fn campaign_win() {
     let (user, campaign, scenario) = (campaign_text(0), campaign_text(1), campaign_text(2));
-    let checksum = options().mCampaignChecksum;
+    let checksum = crate::gamecpp::records::world_options(world()).mCampaignChecksum;
     let mut progress = crate::campaign::EeCampaignProgress::default();
     if progress.load(&user, &campaign, checksum, true) == 0 {
         progress.save_completed_scenario(&user, &campaign, &scenario, checksum);
@@ -729,7 +724,10 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck) {
 }
 
 fn show_local_result(frame: PhysicsFrame<'_>) {
-    if campaign_name_length() > 0 && options().mCampaignChecksum > 0 && frame.current_result() == 1 {
+    if campaign_name_length() > 0
+        && crate::gamecpp::records::world_options(world()).mCampaignChecksum > 0
+        && frame.current_result() == 1
+    {
         campaign_win();
     }
     if frame.current_result() != 0 {
@@ -819,7 +817,7 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         put(file, &pm_dump);
     }
     if flags & 4 != 0 {
-        crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::g_rts().mMap as P, file);
+        crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::world_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
@@ -937,7 +935,7 @@ pub(crate) fn post_daylight(command: DaylightCommand) {
 fn apply_daylight(p: P, command: DaylightCommand) {
     if let Some(hour) = command.apply(&object(p).shared.clock) {
         gc::world_write_lock(true);
-        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, hour);
+        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(hour);
         gc::world_write_lock(false);
     }
 }
@@ -1053,7 +1051,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
         CivilizationInputs {
             server: gc::net::present() && gc::net::global().is_server(),
             scenario_editor: crate::screens::ui_objects::in_scenario_editor(),
-            scenario_game: options().mIsScenarioGame,
+            scenario_game: crate::gamecpp::records::world_options(world()).mIsScenarioGame,
             local: view.current_player().map(|p| p.player()),
         }
     } else {
@@ -1063,7 +1061,10 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, tick: TickDriver<'_>) {
     deliver_civ_timer(timer);
     let weather = resources.after_civilization();
     if weather.resources_due
-        && weather.manufacturing_notice(options().mResources, view.current_player().map(|p| p.player()))
+        && weather.manufacturing_notice(
+            crate::gamecpp::records::world_options(world()).mResources,
+            view.current_player().map(|p| p.player()),
+        )
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
@@ -1143,7 +1144,9 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
     completion.finish(end_ms);
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
-        if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
+        if (campaign_name_length() > 0 && crate::gamecpp::records::world_options(world()).mCampaignChecksum > 0)
+            || crate::gamecpp::records::world_options(world()).mIsScenarioGame
+        {
             if view.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0) {
                 sys::ee_screens_cb_set_blinking(true);
             }
@@ -1447,21 +1450,24 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 
 /// Publish the weather before the environment manager advances its storms.
 fn update_weather(step: WeatherStep<'_>) -> PathStep<'_> {
-    let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
+    let manager = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
     let input = if manager == 0 {
         None
     } else {
-        let env = crate::gamecpp::records::env_mut(manager);
-        Some(WeatherManager::Installed { manager, schedule: ee_sim::app::storm::StormSchedule::from(&*env) })
+        let schedule =
+            crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
+        Some(WeatherManager::Installed { manager, schedule })
     };
-    let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
-    let yaw = crate::gamecpp::records::world(world()).mWindYaw;
+    let time_of_day = crate::gamecpp::records::world_fields().mTimeOfDay;
+    let yaw = crate::gamecpp::records::world_fields().mWindYaw;
     let (storms, weather) = step.weather(time_of_day, yaw, input);
     if let Some(next) = weather.daylight {
-        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
+        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(next);
     }
-    crate::gamecpp::records::world(world()).mWindYaw = weather.yaw;
-    crate::gamecpp::records::g_fields().mWindDirection = weather.wind;
+    crate::gamecpp::records::with_world_fields_mut(|r| {
+        r.mWindYaw = weather.yaw;
+        r.mWindDirection = weather.wind;
+    });
     let (paths, update) = storms.advance_storms();
     if let Some(update) = update {
         crate::gamecpp::weather::publish_storms(update);

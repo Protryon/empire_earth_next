@@ -179,9 +179,10 @@ pub fn ee_gamecpp_minimap_recolor() {
     let mut colors = [0u16; 17];
     let world = PublishedWorld::capture();
     for i in 0..world.count as usize {
-        let player = super::pobj(world.at(i as i64));
-        units[i] = pack_a4r4g4b4(player.mColor);
-        colors[i] = pack_a4r4g4b4(player.mShadeColor);
+        let (color, shade) =
+            super::records::with_player(world.at(i as i64), |p| (p.objects.mColor, p.objects.mShadeColor));
+        units[i] = pack_a4r4g4b4(color);
+        colors[i] = pack_a4r4g4b4(shade);
     }
     with_map_mut(|map, _| map.layers.recolor(&units, &colors));
 }

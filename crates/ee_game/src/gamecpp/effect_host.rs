@@ -61,7 +61,7 @@ fn head(ask: &EeGfxEffectAsk) -> std::cell::RefMut<'_, EeGfxEffectHead> {
     ask.head()
 }
 
-use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, unit_id_in, with_unit_in, with_unit_mut_in};
+use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, with_unit_in, with_unit_mut_in};
 
 use super::records::{complex_of_in, unit_class_in, unit_player_in};
 
@@ -199,7 +199,7 @@ impl ee_render::gfx::farm::FarmTerrain for FarmWorldTerrain {
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
 pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool) {
     let e = ask;
-    let cx = complex_of_in(ask.owner, head(e).unit as P);
+    let cx = complex_of_in(ask.owner, head(e).unit.handle() as P);
     let at = position(&cx_location(cx));
     let (object, sound) = {
         let effect = head(e);
@@ -211,7 +211,7 @@ pub fn ee_gamecpp_fx_animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: 
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
 pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk) -> Option<(Ge3DPoint, Ge3DPoint)> {
-    let cx = complex_of_in(ask.owner, head(ask).unit as P);
+    let cx = complex_of_in(ask.owner, head(ask).unit.handle() as P);
     let class = unit_class_in(ask.owner, cx);
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
         return None;
@@ -224,7 +224,7 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk) -> Option<(Ge3DPoint,
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32) -> Option<f32> {
-    let source = head(ask).unit as P;
+    let source = head(ask).unit.handle() as P;
     let height = ask.owner.inspect(|world| {
         let units = world.units();
         let wall = units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
@@ -349,7 +349,7 @@ pub fn ee_gamecpp_fx_volcano_build(
 
 /// The farm's drop site: the first drop site's tile.
 pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk) -> Option<(i32, i32)> {
-    let source = head(ask).unit as P;
+    let source = head(ask).unit.handle() as P;
     ask.owner.inspect(|world| {
         let units = world.units();
         let farm = units.handle_of_opt(units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit));
@@ -363,8 +363,8 @@ pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk) -> Option<(i32, i32)> 
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
 /// everything).
 pub fn ee_gamecpp_fx_farm_doppelganger(ask: &EeGfxEffectAsk) -> i32 {
-    let unit = head(ask).unit as P;
-    read_unit_in(ask.owner, super::records::UnitKey::Handle(unit), ee_sim::units::dm_body::remembered_built)
+    let Some(unit) = head(ask).unit.id() else { return -1 };
+    read_unit_in(ask.owner, super::records::UnitKey::Id(unit), ee_sim::units::dm_body::remembered_built)
         .map_or(-1, i32::from)
 }
 
@@ -375,12 +375,16 @@ pub fn ee_gamecpp_fx_farm_opacity(
     opacity: f32,
 ) -> f32 {
     let mut o = opacity;
-    let key = super::records::UnitKey::Handle(head(ask).unit as P);
-    let appearance = read_unit_in(ask.owner, key, |world, unit| {
-        let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
-        Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
-    })
-    .unwrap_or_default();
+    let appearance = head(ask)
+        .unit
+        .id()
+        .and_then(|id| {
+            read_unit_in(ask.owner, super::records::UnitKey::Id(id), |world, unit| {
+                let cx = ee_sim::world::UnitView::from_world_id(world, unit.unit.mComplexUnit?)?;
+                Some(ee_sim::units::uu_cloak::Appearance::read(world, cx, false))
+            })
+        })
+        .unwrap_or_default();
     appearance.apply(false, &mut o, || token.session.camera.free());
     o
 }
@@ -450,7 +454,7 @@ pub fn ee_gamecpp_fx_emitter_sound(
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
 pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty: i32) -> EeGfxConfirmGoal {
-    let unit = head(ask).unit as P;
+    let unit = head(ask).unit.handle() as P;
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
@@ -503,15 +507,15 @@ pub fn ee_gamecpp_fx_part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32,
 /// The unit's area effects count set (`FnE123D` at 0).
 pub fn ee_gamecpp_fx_set_area_effects(ask: &EeGfxEffectAsk, count: i32) {
     let owner = ask.owner;
-    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask).unit as P);
+    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask).unit.handle() as P);
     with_unit_mut_in(owner, cx, |unit| unit.complex.mNumAreaEffects = count as u32);
 }
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
 pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
     use super::records::{read_unit_in, UnitKey};
-    let key = UnitKey::Handle(head(ask).unit as P);
-    read_unit_in(ask.owner, key, |world, unit| {
+    let Some(id) = head(ask).unit.id() else { return false };
+    read_unit_in(ask.owner, UnitKey::Id(id), |world, unit| {
         let complex = world.units().get(unit.unit.mComplexUnit?)?;
         let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
         let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
@@ -539,7 +543,7 @@ pub fn ee_gamecpp_fx_ground_at(at: Ge3DPoint) -> EeGfx2DPoint {
 pub fn ee_gamecpp_fx_glow_area(ask: &EeGfxEffectAsk) -> EeGfxGlowArea {
     let (x, y) = super::gfxops_direct::visible_rect(false);
     let (w, ht) = super::gfxops_direct::visible_rect(true);
-    let unit = head(ask).unit as P;
+    let unit = head(ask).unit.handle() as P;
     let (tile_x, tile_y) = with_unit_in(ask.owner, unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32));
     EeGfxGlowArea { x: x as u32, y: y as u32, width: w as u32, height: ht as u32, tile_x, tile_y }
 }
@@ -552,7 +556,7 @@ pub fn ee_gamecpp_fx_damaged_tick(
     owner: &dyn GameWorld,
     token: ee_render::gfx::effect_reads::EffectScope<'_>,
     geff: Option<ee_render::gfx::effect_reads::GraphicEffectId>,
-    unit: u64,
+    unit: Option<ee_sim::ids::UnitId>,
     finished: bool,
 ) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick {
@@ -560,33 +564,31 @@ pub fn ee_gamecpp_fx_damaged_tick(
         param2: token.graphic(geff).fields().mParam2,
         ..Default::default()
     };
-    let target = unit as P;
-    if target != 0 && !finished {
+    if let (Some(id), false) = (unit, finished) {
         tick.has_unit = true;
         // Follow a placed part to its carrier before sampling damage and animation.
         // Resolve graphics and alliances after the arena borrow ends.
-        let (unit, animation, cloaked_owner) =
-            read_unit_in(owner, super::records::UnitKey::Handle(target), |world, u| {
-                let units = world.units();
-                let (handle, damaged) = if u.rts.mTileNode.is_some() {
-                    let id = unit_id_in(units, target as u64)?;
-                    let (handle, outer) = outer_part_with_id_in(units, id, target);
-                    (handle, units.get(outer)?)
-                } else {
-                    (target, u)
-                };
-                tick.hit_points = damaged.unit.mHitPoints;
-                let stats = ee_sim::ids::StatsHandle::opt_raw(damaged.unit.mStats);
-                tick.max_hit_points = world.upgrade(stats as u64)?.fields.mMaxHitPoints;
-                if damaged.rts.mTileNode.is_none() {
-                    return Some((handle, 0, None));
-                }
-                let complex = units.get(damaged.unit.mComplexUnit?)?;
-                let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
-                    .then(|| complex.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P));
-                Some((handle, complex.complex.mAnimation, owner))
-            })
-            .expect("live damaged unit");
+        let (unit, animation, cloaked_owner) = read_unit_in(owner, super::records::UnitKey::Id(id), |world, u| {
+            let units = world.units();
+            let target = u.as_handle() as P;
+            let (handle, damaged) = if u.rts.mTileNode.is_some() {
+                let (handle, outer) = outer_part_with_id_in(units, id, target);
+                (handle, units.get(outer)?)
+            } else {
+                (target, u)
+            };
+            tick.hit_points = damaged.unit.mHitPoints;
+            let stats = ee_sim::ids::StatsHandle::opt_raw(damaged.unit.mStats);
+            tick.max_hit_points = world.upgrade(stats as u64)?.fields.mMaxHitPoints;
+            if damaged.rts.mTileNode.is_none() {
+                return Some((handle, 0, None));
+            }
+            let complex = units.get(damaged.unit.mComplexUnit?)?;
+            let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
+                .then(|| complex.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P));
+            Some((handle, complex.complex.mAnimation, owner))
+        })
+        .expect("live damaged unit");
         let model = crate::gamecpp::gameops_direct::unit_model_in(owner, unit);
         let kind = token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind as i64;
         let list = ee_render::gfx::effect_reads::Gobj(model)

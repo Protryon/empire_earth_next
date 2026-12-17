@@ -21,7 +21,7 @@ fn pl_wall_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: i32, 
 
 fn pl_gate_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: i32, unit_class: usize, load: bool) {
     let p = crate::gamecpp::records::g_player(player as usize);
-    let unit_type = crate::gamecpp::records::uc(unit_class).mUnitType as i64;
+    let unit_type = crate::gamecpp::records::with_class(unit_class, |rec| rec.fields.mUnitType) as i64;
     if load {
         crate::preload::set_unit_class_media(owner, p, unit_type);
     } else {

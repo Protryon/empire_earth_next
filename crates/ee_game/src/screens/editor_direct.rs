@@ -33,7 +33,7 @@ pub fn seet(
             if c == 0 {
                 return Some(0);
             }
-            crate::gamecpp::records::uc(c).mNameStringID as i32
+            crate::gamecpp::records::with_class(c, |rec| rec.fields.mNameStringID) as i32
         }
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT | EE_SCREENS_SEET_OP_OBJECT if !condition => {
@@ -65,7 +65,7 @@ pub(crate) fn sepl(
     f: &mut [f32; 4],
 ) -> i32 {
     if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_MAX_PLAYERS {
-        return crate::gamecpp::records::g_fields().mMaxPlayers as i32;
+        return crate::gamecpp::records::world_fields().mMaxPlayers as i32;
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {

@@ -988,7 +988,7 @@ pub fn record(kind: i64, id: Option<u32>) -> usize {
 
 /// The scenario manager.
 pub fn sm() -> usize {
-    gc::records::g_fields().mScenarioManager as usize
+    crate::gamecpp::records::world_fields().mScenarioManager as usize
 }
 
 /// The scenario manager's name list `which` (GetNames).

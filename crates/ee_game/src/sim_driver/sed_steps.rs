@@ -306,7 +306,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &crate::sim_world::WorldCell, word: &str) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if gc::records::g_rts().mMap.is_null() {
+    if crate::gamecpp::records::world_rts().mMap.is_null() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
@@ -612,14 +612,14 @@ fn with_command(
                 if p == 0 {
                     continue;
                 }
-                let mut u = gc::pobj(p).mFirstUnit.raw();
+                let mut u = crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit).raw();
                 while u != 0 {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u) as u32,
                         super::dump::unit_type_raw(u) as i32,
-                        (crate::gamecpp::records::rts(u).mTileX as i64) as i32,
-                        (crate::gamecpp::records::rts(u).mTileY as i64) as i32
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX) as i64) as i32,
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY) as i64) as i32
                     ));
                     u = crate::gamecpp::records::unit_next(u);
                 }
@@ -1043,7 +1043,7 @@ fn with_command(
             if w1 == "c" {
                 for caption in x::editor_snapshot().trigger_draft.condition_captions.items {
                     if let Some(value) = caption.alignment {
-                        s += &format!(" {value}");
+                        s += &format!(" {}", value as i32);
                     } else {
                         s += " -";
                     }
@@ -1054,7 +1054,7 @@ fn with_command(
             }
             for caption in &x::editor_snapshot().trigger_draft.effect_captions {
                 if let Some(value) = caption.alignment {
-                    s += &format!(" {value}");
+                    s += &format!(" {}", value as i32);
                 } else {
                     s += " -";
                 }
