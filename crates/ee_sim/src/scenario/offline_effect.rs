@@ -565,6 +565,7 @@ pub fn apply_offline_with_inputs(
 /// a call with the exact inputs sampled before releasing that borrow.
 pub(in crate::scenario) struct TimedEffect {
     pub(in crate::scenario) id: ScenarioElementId,
+    source: crate::scenario::lists::ScenarioElementKind,
     #[cfg(not(test))]
     cinematic: bool,
     #[cfg(not(test))]
@@ -614,12 +615,18 @@ impl TimedEffect {
     pub(in crate::scenario) fn new(id: ScenarioElementId, _cinematic: bool) -> Self {
         Self {
             id,
+            source: Effects,
             #[cfg(not(test))]
             cinematic: _cinematic,
             #[cfg(not(test))]
             entrance: None,
             players: None,
         }
+    }
+
+    #[cfg(not(test))]
+    pub(in crate::scenario) fn pending(id: ScenarioElementId) -> Self {
+        Self { source: crate::scenario::lists::ScenarioElementKind::Pending, ..Self::new(id, false) }
     }
 
     /// Selection callbacks can release units or replace a seat. Resolve
@@ -677,7 +684,7 @@ impl TimedEffect {
         let trigger = OfflineTrigger { manager, difficulty, time_of_day: *time_of_day, cinematic: victory.cinematic };
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
-        if !lists.list(Effects).contains(&id) {
+        if !lists.list(self.source).contains(&id) {
             return Err(EffectError::MissingEffect);
         }
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;

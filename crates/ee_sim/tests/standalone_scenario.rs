@@ -1142,3 +1142,56 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     }
     assert_eq!(round.time_of_day, 0.25);
 }
+
+#[test]
+fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
+    use ee_sim::{
+        save_versions::LoadSource,
+        scenario::{
+            round::OfflineRound,
+            stream::{manager_load_bytes, manager_save_bytes, new_offline_manager},
+        },
+        units::game_over::OfflineVictory,
+    };
+    for with_pending in [false, true] {
+        let mut original = World::new();
+        let store = original.scenario_mut();
+        let id = new_offline_manager(store);
+        for (kind, hour) in [(Effects, 12), (Pending, 0)] {
+            if kind == Pending && !with_pending {
+                continue;
+            }
+            let entry = store.new_element(kind);
+            let fields = &mut store.element_mut(entry).unwrap().as_effect_mut().unwrap().mFields;
+            fields.mType = 5;
+            fields.mGameAction = 0;
+            fields.mDaylightHour = hour;
+            store.manager_mut(id).unwrap().lists.list_mut(kind).push(entry);
+        }
+        let saved = store.manager_mut(id).unwrap();
+        saved.fields.mTime = 1234.;
+        saved.fields.mTriggerTimer = 127.;
+        saved.timed.add(1, 1500, false);
+        let bytes = manager_save_bytes(store, id).unwrap();
+        let mut restored = World::new();
+        let manager = manager_load_bytes(restored.scenario_mut(), &bytes, LoadSource::SavedGame).unwrap();
+        let victory =
+            OfflineVictory { manager, enabled: true, cinematic: false, scenario: true, local: None, wonders: 1 };
+        let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0.5 };
+        let owner = WorldStore::new(restored);
+        round.start_saved(&owner, Default::default()).unwrap();
+        assert_eq!(round.time_of_day, if with_pending { 0.75 } else { 0.5 });
+        owner.update(|world| {
+            let state = world.scenario_mut().manager_mut(manager).unwrap();
+            assert_eq!((state.fields.mTime, state.fields.mTriggerTimer), (1234., TRIGGER_INTERVAL));
+            assert!(!state.fields.mB234);
+            assert_eq!(state.lists.list(Pending).len(), usize::from(with_pending));
+            assert_eq!(state.timed.entries[0].mTime, 1500);
+            state.fields.mTriggerTimer = 4.;
+        });
+        round.time_of_day = 0.125;
+        round.start_saved(&owner, Default::default()).unwrap();
+        assert_eq!(round.time_of_day, 0.125);
+        assert_eq!(owner.inspect(|w| w.scenario().manager(manager).unwrap().fields.mTriggerTimer), 4.);
+    }
+}
