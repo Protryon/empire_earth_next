@@ -9,6 +9,7 @@
 use ee_base::math::types::GeTransformation;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeVector};
 use ee_base::math::um::lrintf;
+use ee_data::pixel::PixelFormatId::{A4R4G4B4, R5G6B5};
 
 /// The cells per side and in all.
 pub(crate) const SIDE: i32 = 0x40;
@@ -19,8 +20,6 @@ const PIXELS: f32 = 128.0;
 pub(crate) const OFF_MAP: i32 = -10000;
 /// `gMiniMapAmbient`: the terrain colours' ambient term.
 const AMBIENT: [f32; 3] = [0.102745101, 0.132549018, 0.188235298];
-/// `kPixelFormatR5G6B5`.
-const R5G6B5: u32 = 7;
 
 /// A building's dot (`MMPlayerUnit`: compared by player and colour).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -583,7 +582,7 @@ const MM_RESOURCE_GOLD: i32 = 5;
 const MM_RESOURCE_IRON: i32 = 6;
 
 pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
-    ee_data::pixel::pack_float(2, c.red, c.green, c.blue, 1.0) as u16
+    ee_data::pixel::pack_float(A4R4G4B4, c.red, c.green, c.blue, 1.0) as u16
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
@@ -651,7 +650,7 @@ impl EeAppMiniMapItem {
             item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
             item.color = if item.player == 0 {
                 let [r, g, b] = world.data.minimap_color(class.mMiniMapColor as u32 as usize, item.unit);
-                ee_data::pixel::pack_float(2, r, g, b, 1.0) as u16
+                ee_data::pixel::pack_float(A4R4G4B4, r, g, b, 1.0) as u16
             } else {
                 pack_a4r4g4b4(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
             };
