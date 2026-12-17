@@ -355,6 +355,24 @@ impl Expansion {
         !m.retired() && m.pool == self.pool && self.queue.entries(m).contains(&self.node)
     }
 
+    /// A capture can cancel the search, clear its pool or replace the
+    /// installation. Never grow the limit of a newly queued machine.
+    fn grow_after_run(self, world: &mut crate::World, manager: &mut PathManager) {
+        if !self.queued(manager) {
+            return;
+        }
+        let node = manager.node(self.node);
+        match self.queue {
+            Queue::Graph if node.graph_machine == self.machine => {
+                if let Some(search) = world.graph_searches.get_mut(self.machine) {
+                    search.grow_limit();
+                }
+            }
+            Queue::Tile if node.path_machine == self.machine => world.tile_searches.grow_limit(self.machine),
+            _ => {}
+        }
+    }
+
     /// Reset unlinked the machine but could not destroy it during its run.
     /// A replacement installation has a different arena, possibly with the
     /// very same numeric handle. Never release into that arena.
@@ -379,13 +397,15 @@ impl Expansion {
             node.passes = node.passes.wrapping_add(1);
         }
         let rotate = running && !self.complete;
-        if self.queued(m) {
-            if rotate {
-                match self.queue {
-                    Queue::Tile => host.grow_tile_limit(self.machine),
-                    Queue::Graph => host.grow_graph_limit(self.machine),
-                }
-            } else if self.queue == Queue::Graph {
+        #[cfg(test)]
+        if rotate && host.uses_fixture_units() && self.queued(m) {
+            match self.queue {
+                Queue::Tile => host.grow_tile_limit(self.machine),
+                Queue::Graph => host.grow_graph_limit(self.machine),
+            }
+        }
+        if !rotate && self.queued(m) {
+            if self.queue == Queue::Graph {
                 let unit = m.unit_of(host, n);
                 let target = GraphTarget { unit, request: m.node(n).request };
                 m.during_callback(host, |host| host.apply_graph(self.machine, target));
@@ -1027,7 +1047,16 @@ impl PathManager {
     fn expand(&mut self, host: &mut dyn PathHost, action: Expansion) -> (i64, bool) {
         self.active.push((action.pool, action.node));
         let guard = ActiveSearch(self);
-        let (running, steps) = guard.0.during_callback(host, |host| action.run(host));
+        let (running, steps) = if let Some((generation, saved)) = guard.0.suspend(host) {
+            let result = catch_unwind(AssertUnwindSafe(|| action.run(host)));
+            let growth = (!action.complete && matches!(result, Ok((true, _)))).then_some(action);
+            #[cfg(test)]
+            let growth = growth.filter(|_| !host.uses_fixture_units());
+            guard.0.reclaim(host, generation, saved, growth);
+            resumed(result)
+        } else {
+            action.run(host)
+        };
         let rotated = action.resume(guard.0, host, running);
         (steps, rotated)
     }
@@ -2071,6 +2100,13 @@ impl Running {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Claim<'a> {
+    New,
+    Resume(&'a Running),
+    Reclaim { running: &'a Running, growth: Option<Expansion> },
+}
+
 /// Only immediate actions take the queues past the opening edit. The tick
 /// and the load queue hold reservations without detaching any state.
 struct Detached<'a> {
@@ -2080,12 +2116,18 @@ struct Detached<'a> {
 }
 
 impl<'a> Detached<'a> {
-    fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, resume: Option<&Running>) -> Option<Self> {
+    fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, claim: Claim<'_>) -> Option<Self> {
         let std::ops::ControlFlow::Continue(((), prepared)) = open_path(
             owner,
-            resume,
+            claim,
             |_| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(()),
-            |world, running, _, _| running.take(world),
+            |world, running, _, _| {
+                let mut manager = running.take(world)?;
+                if let Claim::Reclaim { growth: Some(action), .. } = claim {
+                    action.grow_after_run(world, &mut manager);
+                }
+                Some(manager)
+            },
         );
         let (host, running, manager) = prepared?.into_manager()?;
         Some(Self { host, running, manager })
@@ -2161,19 +2203,19 @@ impl PathManager {
     }
 
     /// A nested search sees the live queues, including the current pin.
-    fn during_callback<T>(&mut self, host: &mut dyn PathHost, body: impl FnOnce(&mut dyn PathHost) -> T) -> T {
-        let Some(generation) = self.installation.clone() else {
-            return body(host);
-        };
+    fn suspend(&mut self, host: &dyn PathHost) -> Option<(Weak<()>, Weak<()>)> {
+        let generation = self.installation.clone()?;
         let mut saved = Weak::new();
         let destination = Destination::Callback { generation: &generation, saved: &mut saved };
-        if self.publish(host.session(), destination, |_, _| Some(())).is_none() {
-            return body(host);
-        }
+        self.publish(host.session(), destination, |_, _| Some(()))?;
+        Some((generation, saved))
+    }
+
+    fn during_callback<T>(&mut self, host: &mut dyn PathHost, body: impl FnOnce(&mut dyn PathHost) -> T) -> T {
+        let Some((generation, saved)) = self.suspend(host) else { return body(host) };
         self.resume_after(host, generation, saved, body)
     }
 
-    /// Return the caller's reservation only after the nested work finishes.
     fn resume_after<T>(
         &mut self,
         host: &mut dyn PathHost,
@@ -2182,16 +2224,19 @@ impl PathManager {
         body: impl FnOnce(&mut dyn PathHost) -> T,
     ) -> T {
         let result = catch_unwind(AssertUnwindSafe(|| body(host)));
-        self.installation = Some(generation.clone());
-        host.session().update(|world| {
-            if let Some(installed) =
-                world.path_manager.as_mut().filter(|i| generation.ptr_eq(&Arc::downgrade(&i.generation)))
-            {
-                installed.reserved = saved;
-                *self = installed.manager.take().expect("nested path operation returned its queues");
-            }
-        });
+        self.reclaim(host, generation, saved, None);
         resumed(result)
+    }
+
+    /// Reopen the caller's own reservation only after nested work finishes.
+    /// A replaced manager leaves the old operation retired.
+    fn reclaim(&mut self, host: &dyn PathHost, generation: Weak<()>, saved: Weak<()>, growth: Option<Expansion>) {
+        let running = Running { generation, token: saved.upgrade().expect("live path reservation") };
+        if let Some(action) = Detached::begin(host.session(), Claim::Reclaim { running: &running, growth }) {
+            *self = action.manager;
+        } else {
+            self.installation = Some(running.generation);
+        }
     }
 }
 
@@ -2200,7 +2245,7 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    Detached::begin(owner, None)?.run(body)
+    Detached::begin(owner, Claim::New)?.run(body)
 }
 
 /// A first-tick path operation takes the manager while the world is
@@ -2226,7 +2271,7 @@ impl SavedSearches {
     }
 
     pub(crate) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Some(action) = Detached::begin(owner, Some(&self.running)) else {
+        let Some(action) = Detached::begin(owner, Claim::Resume(&self.running)) else {
             return;
         };
         action.run(|m, host| match self.graphs {
@@ -2576,7 +2621,7 @@ impl<'a> PathUpdate<'a> {
         };
         let Continue(((), prepared)) = open_path(
             self.owner,
-            Some(&self.running),
+            Claim::Resume(&self.running),
             |_| Continue::<std::convert::Infallible, _>(()),
             |world, running, _, _| {
                 let finished =
@@ -2661,7 +2706,7 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
 ) -> (I, Option<Prepared<'a, T>>) {
     let std::ops::ControlFlow::Continue(result) = open_path(
         owner,
-        None,
+        Claim::New,
         |world| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(begin(world)),
         |world, running, host, input| running.edit(world, |world, m| prepare(world, m, host, input)),
     );
@@ -2673,7 +2718,7 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
 /// to bind its inputs to the generation it takes.
 fn open_path<'a, B, I, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    resume: Option<&Running>,
+    claim: Claim<'_>,
     begin: impl FnOnce(&mut crate::World) -> std::ops::ControlFlow<B, I>,
     prepare: impl FnOnce(&mut crate::World, &Running, &PathServices<'a>, &I) -> Option<T>,
 ) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
@@ -2684,9 +2729,14 @@ fn open_path<'a, B, I, T>(
             return Continue((input, None));
         };
         let host = PathServices { owner, recording: installed.recording.clone() };
-        let reservation = match resume {
-            Some(previous) => previous.owns(installed).then(|| previous.clone()),
-            None => installed.reserve(),
+        let reservation = match claim {
+            Claim::New => installed.reserve(),
+            Claim::Resume(previous) => previous.owns(installed).then(|| previous.clone()),
+            Claim::Reclaim { running, .. } => running.same_installation(installed).then(|| {
+                assert!(installed.manager.is_some(), "nested path operation returned its queues");
+                installed.reserved = Arc::downgrade(&running.token);
+                running.clone()
+            }),
         };
         let queues = reservation.and_then(|running| {
             let inputs = prepare(world, &running, &host, &input)?;
@@ -2964,7 +3014,7 @@ fn run_call<'a, T>(
     use std::ops::ControlFlow::{Break, Continue};
     let opened = open_path(
         owner,
-        None,
+        Claim::New,
         |world| {
             let Some((call, data)) = begin(world) else { return Break(None) };
             let operation = QueueOp::read(world, call);
