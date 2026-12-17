@@ -1941,21 +1941,11 @@ pub mod game {
         }
         fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
             use crate::units::uu_search;
-            let (publication, (target, [x, y], radius, goal)) = self.read_site(|world| {
-                (Some(uu_search::game::SearchSource::read(world)), site.search(world, unit, target))
+            let (search, target, goal) = self.read_site(|world| {
+                let (target, [x, y], radius, goal) = site.search(world, unit, target);
+                (uu_search::game::ScreenedSearch::around(world, (x, y), i32::from(radius)), target, goal)
             });
-            uu_search::game::find_new_target_screened(
-                self.owner,
-                publication,
-                &uu_search::TargetScreen::NearOld { target, range: 25.0 },
-                goal,
-                unit,
-                x,
-                y,
-                i32::from(radius),
-                1,
-                0,
-            );
+            search.run(self.owner, uu_search::TargetScreen::NearOld { target, range: 25.0 }, goal, unit, true);
         }
         fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small};

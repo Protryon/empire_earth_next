@@ -499,6 +499,10 @@ impl<H: SrHost + ?Sized> TargetCallbacks for NewTarget<'_, H> {
 /// The new target walk: ee_combat's `units_in_area` then `choose_target` (the candidates, the index chosen).
 pub type TargetWalk<'w> = dyn FnMut(&EeCombatFindTargetIn, &mut dyn TargetCallbacks) -> (Vec<u64>, Option<usize>) + 'w;
 
+fn target_bounds((x, y): (i32, i32), radius: i32) -> [i32; 4] {
+    [x.wrapping_sub(radius), y.wrapping_sub(radius), x.wrapping_add(radius), y.wrapping_add(radius)]
+}
+
 /// `EEFindNewTarget(screen, goal, unit, tile, radius, arg6, arg7)`: gives the unit's goal the first enemy near the
 /// tile that passes the screen (`EERetargetAttack`); false when none. CBFT records it.
 #[allow(clippy::too_many_arguments)]
@@ -513,13 +517,8 @@ pub fn find_new_target<H: SrHost + ?Sized>(
     ignore_argument: i64,
     walk: &mut TargetWalk<'_>,
 ) -> bool {
-    let i = EeCombatFindTargetIn {
-        left: tile.0.wrapping_sub(radius),
-        top: tile.1.wrapping_sub(radius),
-        right: tile.0.wrapping_add(radius),
-        bottom: tile.1.wrapping_add(radius),
-        skip_kind: i32::from(skip_kind),
-    };
+    let [left, top, right, bottom] = target_bounds(tile, radius);
+    let i = EeCombatFindTargetIn { left, top, right, bottom, skip_kind: i32::from(skip_kind) };
     let (units, choice) = walk(&i, &mut NewTarget { h, screen, unit, ignore_argument });
     if let Some(n) = choice {
         h.retarget(unit, goal, units[n]);
@@ -547,6 +546,41 @@ pub fn find_new_target<H: SrHost + ?Sized>(
     choice.is_some()
 }
 
+/// Live searches retain their publication. An installed map has no such
+/// lifetime guarantee, so detach just the search rectangle before callbacks.
+enum SearchGrid {
+    Published(crate::world::WorldRead<'static>),
+    Installed { regions: Option<crate::combat::regions::EeCombatUnitRegions>, tick_random: i32 },
+}
+
+impl SearchGrid {
+    fn read(world: &crate::World, area: [i32; 4]) -> Self {
+        let publication = crate::world::view::WorldPublication::from_world(world).read();
+        let standalone = publication.view().is_none().then(|| world.shared.clock.standalone_snapshot()).flatten();
+        if let Some(physics) = standalone {
+            let regions =
+                world.map().and_then(|m| m.unit_regions_ref()).filter(|r| r.size() > 0).map(|r| r.search_window(area));
+            Self::Installed { regions, tick_random: physics.mTickRandom }
+        } else {
+            Self::Published(publication)
+        }
+    }
+
+    fn regions(&self) -> Option<&crate::combat::regions::EeCombatUnitRegions> {
+        match self {
+            Self::Published(publication) => super::rec::published_map(publication).and_then(|m| m.unit_regions_ref()),
+            Self::Installed { regions, .. } => regions.as_ref(),
+        }
+    }
+
+    fn tick_random(&self) -> i32 {
+        match self {
+            Self::Published(publication) => publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom),
+            Self::Installed { tick_random, .. } => *tick_random,
+        }
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -557,17 +591,47 @@ pub mod game {
     use std::sync::Arc;
 
     /// Keep the map and recorder from the same session while scoring runs outside the world read.
-    pub(crate) struct SearchSource {
-        publication: crate::world::WorldRead<'static>,
+    pub(in crate::units) struct SearchSource {
+        grid: SearchGrid,
         recording: Arc<Recording>,
     }
 
     impl SearchSource {
-        pub(crate) fn read(world: &crate::World) -> Self {
-            Self {
-                publication: crate::world::view::WorldPublication::from_world(world).read(),
-                recording: world.shared.recording.clone(),
-            }
+        fn read(world: &crate::World, area: [i32; 4]) -> Self {
+            Self { grid: SearchGrid::read(world, area), recording: world.shared.recording.clone() }
+        }
+    }
+
+    /// Bind the target screen to the same rectangle saved for candidate callbacks.
+    pub(crate) struct ScreenedSearch {
+        source: SearchSource,
+        tile: (i32, i32),
+        radius: i32,
+    }
+
+    impl ScreenedSearch {
+        pub(crate) fn around(world: &crate::World, tile: (i32, i32), radius: i32) -> Self {
+            Self { source: SearchSource::read(world, target_bounds(tile, radius)), tile, radius }
+        }
+
+        pub(crate) fn run(
+            self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            screen: TargetScreen,
+            goal: u64,
+            unit: u64,
+            skip_kind: bool,
+        ) -> bool {
+            let Self { source, tile, radius } = self;
+            let mut game = Game { owner, screen: Some(screen), recording: Some(source.recording) };
+            let ignore_argument = i64::from(matches!(screen, TargetScreen::Melee { .. }));
+            find_new_target(&mut game, 0, goal, unit, tile, radius, skip_kind, ignore_argument, &mut |i, calls| {
+                let Some(unit_regions) = source.grid.regions() else { return Default::default() };
+                let mut w = TargetWorld { unit_regions, calls };
+                let units = crate::combat::walks::units_in_area(i, &mut w);
+                let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
+                (units, choice)
+            })
         }
     }
 
@@ -756,13 +820,13 @@ pub mod game {
                     Self::List { tile, recording: world.shared.recording.clone(), stats }
                 }
                 uu_body::TargetSearch::Regions { tile, area: [bottom, left, right, top], scale } => {
-                    let source = SearchSource::read(world);
+                    let area = [left, top, right, bottom];
+                    let source = SearchSource::read(world, area);
                     let m = &u.physical_model.location.m;
                     stats.position_x = m[0][3];
                     stats.position_y = m[1][3];
-                    stats.tick_random =
-                        source.publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
-                    Self::Regions { tile, area: [left, top, right, bottom], scale, source, stats }
+                    stats.tick_random = source.grid.tick_random();
+                    Self::Regions { tile, area, scale, source, stats }
                 }
             }
         }
@@ -779,7 +843,7 @@ pub mod game {
                     })
                 }
                 Self::Regions { tile, area, scale, source, stats } => {
-                    let regions = rec::published_map(&source.publication).and_then(|m| m.unit_regions_ref());
+                    let regions = source.grid.regions();
                     let mut game = Game { owner, screen: None, recording: Some(source.recording) };
                     search_target(&mut game, unit, area, tile, regions, stats, scale, &mut |i, table, calls| {
                         let Some(table) = table else { return EeCombatSearchOut::default() };
@@ -805,48 +869,6 @@ pub mod game {
     pub fn pursuer_of_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
         let mut game = Game { owner, screen: None, recording: None };
         pursuer_of(&mut game, unit)
-    }
-
-    /// `EEFindNewTarget(screen, goal, unit, (x, y), radius, skip_kind, ignore_argument)` (units round 19: its C++
-    /// callers and their screens are Rust's)
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn find_new_target_screened(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        source: Option<SearchSource>,
-        screen: &TargetScreen,
-        goal: u64,
-        unit: u64,
-        x: i32,
-        y: i32,
-        radius: i32,
-        skip_kind: u8,
-        ignore_argument: i32,
-    ) -> u8 {
-        let tile = (x, y);
-        let publication = source.as_ref().map(|s| &s.publication);
-        let mut game = Game { owner, screen: Some(*screen), recording: source.as_ref().map(|s| s.recording.clone()) };
-        u8::from(find_new_target(
-            &mut game,
-            0,
-            goal,
-            unit,
-            tile,
-            radius,
-            skip_kind != 0,
-            i64::from(ignore_argument),
-            &mut |i, calls| {
-                publication
-                    .and_then(rec::published_map)
-                    .and_then(|m| m.unit_regions_ref())
-                    .map(|unit_regions| {
-                        let mut w = TargetWorld { unit_regions, calls };
-                        let units = crate::combat::walks::units_in_area(i, &mut w);
-                        let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
-                        (units, choice)
-                    })
-                    .unwrap_or_default()
-            },
-        ))
     }
 }
 
