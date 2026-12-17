@@ -95,7 +95,7 @@ pub(super) fn installed_area_creation(
     use crate::unit_ids::{
         EEUnitCategory as Category,
         EEUnitFamily::kUnitFamilyAmbient,
-        EEUnitMovementFlag::{kMovementLand, kMovementSea},
+        EEUnitMovementFlag::{kMovementAir, kMovementLand, kMovementSea},
     };
 
     let f = &object.mFields;
@@ -137,12 +137,29 @@ pub(super) fn installed_area_creation(
     let ship = c.mDomains == kMovementSea as u8
         && (c.mCategory == Category::kUnitCategoryNaval as u32
             || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
-    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship) {
+    // Earth maps assign planet 1. On space maps the aircraft initializer
+    // also needs the continent grid for the destination.
+    let plane = c.mCategory == Category::kUnitCategoryAirplane as u32;
+    let air = c.mDomains == kMovementAir as u8
+        && !map.terrain.is_space_map()
+        && (plane
+            || c.mCategory == Category::kUnitCategoryHelicopter as u32
+            || c.mCategory == Category::kUnitCategoryHelicopterTransport as u32);
+    if c.mUnitType != f.mClass || c.mTileSize != 1 || c.mIsComplex != 1 || !(land || marker || ship || air) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
+    // Landable aircraft debit their owner's matching air traffic controller
+    // during initialization. Reject missing or stale controllers before RNG.
+    if plane {
+        let Some(index) = usize::try_from(c.mAirTrafficType).ok().and_then(|n| n.checked_sub(1)) else { return false };
+        let Some(&Some(control)) = player.objects.mAirTraffic.get(index) else { return false };
+        if world.atcs().get(control).is_none() {
+            return false;
+        }
+    }
     installed_roster(world, id, player, f.mMaxCount) && installed_class(world, player, class)
 }
 
