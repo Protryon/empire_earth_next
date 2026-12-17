@@ -19,6 +19,8 @@ use crate::{
 
 #[path = "native_areas.rs"]
 mod native_areas;
+#[path = "native_images.rs"]
+mod native_images;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 #[path = "native_units.rs"]
