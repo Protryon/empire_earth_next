@@ -486,6 +486,16 @@ fn centered_placement(at: ee_base::math::types::Ge3DPoint, size: i32) -> ee_base
     transform
 }
 
+/// An explicit attack point and creator selected before unit creation can
+/// run callbacks. Preserve the exact point for the projectile launch.
+pub(crate) struct DropSite {
+    pub creator: u64,
+    pub target: u64,
+    pub at: ee_base::math::types::Ge3DPoint,
+    pub class: super::rec::ClassRef,
+    pub player: i32,
+}
+
 enum CreationPlayer {
     Gaia,
     Explicit(i64),
@@ -687,6 +697,48 @@ pub mod game {
         Ground([f32; 2]),
     }
 
+    struct UnitSpawn {
+        class: crate::units::rec::ClassRef,
+        creator: u64,
+        placement: Placement,
+        player: CreationPlayer,
+        found: i64,
+    }
+
+    enum Spawn<'a> {
+        Unit(UnitSpawn),
+        Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
+    }
+
+    impl Spawn<'_> {
+        fn resolve(self, world: &crate::World) -> Option<(UnitSpawn, Option<DropSite>)> {
+            match self {
+                Self::Unit(spawn) => Some((spawn, None)),
+                Self::Drop { links, index } => {
+                    let drop = links.drop_site(world, index)?;
+                    let tile = [drop.at.x, drop.at.y].map(ee_base::math::um::floor);
+                    let spawn = UnitSpawn {
+                        class: drop.class,
+                        creator: drop.creator,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(drop.player)),
+                        found: 0,
+                    };
+                    Some((spawn, Some(drop)))
+                }
+            }
+        }
+    }
+
+    pub(crate) fn create_drop(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        links: &crate::tech::calamity_record::EeCalamityLinks,
+        index: i32,
+    ) -> Option<(Created, DropSite)> {
+        let (created, drop) = spawn(owner, Spawn::Drop { links, index })?;
+        Some((created, drop?))
+    }
+
     /// Resolve the placement and class in one session, then release the lookup before
     /// creation can re-enter the table. A missing slot can be reported to the caller.
     fn create_resolved(
@@ -697,18 +749,28 @@ pub mod game {
         player: CreationPlayer,
         found: i64,
     ) -> Option<Created> {
+        let request = UnitSpawn { class, creator, placement, player, found };
+        spawn(owner, Spawn::Unit(request)).map(|(created, _)| created)
+    }
+
+    fn spawn(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        request: Spawn<'_>,
+    ) -> Option<(Created, Option<DropSite>)> {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         use ee_base::math::types::GeTransformation;
 
         let h = &mut Game::for_owner(owner);
-        let (site, player, (class, kind, z)) = h.map_records(|world| {
+        let (site, player, (class, kind, z), (creator, found, drop)) = h.map_records(|world| {
+            let (UnitSpawn { class, creator, placement, player, found }, drop) = request.resolve(world)?;
+            let pending = (creator, found, drop);
             let site = match placement {
                 Placement::Exact(site) => site,
                 Placement::Centered(at) => {
                     let row = class.resolve(world)?;
                     let (handle, kind) = creation_for_class(row);
                     let site = Site::Matrix(centered_placement(at, row.fields.mTileSize).m);
-                    return Some((site, player.resolve(world, creator)?, (handle, kind, 0.)));
+                    return Some((site, player.resolve(world, creator)?, (handle, kind, 0.), pending));
                 }
                 Placement::Ground([x, y]) => {
                     let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
@@ -724,7 +786,7 @@ pub mod game {
                 Site::Matrix(_) => None,
             };
             let slot = player.resolve(world, creator)?;
-            Some((site, slot, creation_at(world, class, tile)?))
+            Some((site, slot, creation_at(world, class, tile)?, pending))
         })?;
         let foundation = found != 0;
         let unit = match site {
@@ -762,7 +824,7 @@ pub mod game {
                 }
             },
         };
-        Some(Created { class, unit })
+        Some((Created { class, unit }, drop))
     }
 
     /// Resolve size and creation category from the same class row.
