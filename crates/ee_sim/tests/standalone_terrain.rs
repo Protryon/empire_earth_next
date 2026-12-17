@@ -246,3 +246,31 @@ fn empty_combat_regions_survive_terrain_only_but_orphan_entries_are_rejected() {
     target.map_mut().unwrap().init_unit_regions(2, 5);
     assert!(TerrainArchive::save(&target).is_err());
 }
+
+#[test]
+fn malformed_sub_sector_links_leave_the_destination_reusable() {
+    let original = generated().inspect(TerrainArchive::save).unwrap();
+    let start = original.windows(4).position(|b| b == b"CMRG").unwrap();
+    // First weather node has one neighbor (#2), zero links, location
+    // (2,6), no native geometry or area IDs, ID 1 and kind 1.
+    let fields: Vec<_> = [1i32, 2, 0, 2, 6, 0, 0, 0, 1, 1].into_iter().flat_map(i32::to_le_bytes).collect();
+    let at = start + original[start..].windows(fields.len()).position(|row| row == fields).unwrap();
+    let mut wrong_parent = original.clone();
+    // Before its neighbor list are the sector index and an empty sparse set.
+    wrong_parent[at - 16..at - 12].copy_from_slice(&2i32.to_le_bytes());
+
+    let mut bad_corner = original.clone();
+    bad_corner[at + 8..at + 12].copy_from_slice(&1u32.to_le_bytes());
+    // Reference an unknown sub-sector in a corner of a valid link to #2.
+    bad_corner.splice(at + 12..at + 12, [2u32, u32::MAX, 0].into_iter().flat_map(u32::to_le_bytes));
+    let len = (bad_corner.len() - start) as u32;
+    bad_corner[start - 4..start].copy_from_slice(&len.to_le_bytes());
+
+    let mut target = World::new();
+    for bytes in [wrong_parent, bad_corner] {
+        assert!(TerrainArchive::decode(&bytes).unwrap().install(&mut target).is_err());
+        assert!(target.map().is_none() && target.areas().is_empty());
+    }
+    TerrainArchive::decode(&original).unwrap().install(&mut target).unwrap();
+    assert_eq!(TerrainArchive::save(&target).unwrap(), original);
+}
