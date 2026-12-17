@@ -961,8 +961,7 @@ fn helicopter(u: &mut ActionReads<'_>, variant: Helicopter) {
             return;
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.set_physics_action(6);
-            u.drop_path();
+            u.prepare_helicopter_route();
             u.helicopter_path(variant);
         }
         _ => {
@@ -1020,8 +1019,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
             return;
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.reset_flight_motion();
-            u.drop_path();
+            u.prepare_air_route();
             u.air_animal_path();
         }
         _ => {
@@ -1133,8 +1131,7 @@ fn landable(u: &mut ActionReads<'_>) {
             }
         }
         ACTION_PREPARE_TO_MOVE => {
-            u.reset_flight_motion();
-            u.drop_path();
+            u.prepare_air_route();
             if u.host.no_heading() {
                 u.contact_here(true);
             }
@@ -1159,11 +1156,7 @@ fn landable(u: &mut ActionReads<'_>) {
 fn airplane(u: &mut ActionReads<'_>) {
     match u.command() {
         ACTION_CIRCLE => {
-            u.set_physics_action(0);
-            u.arrived_cleared();
-            if u.host.waypoints() > 0 {
-                u.drop_path();
-            }
+            u.start_circle();
             u.circle_side();
             u.set_height(compound::Height::HereAndClearHeading);
             u.drop_unless_exploring();
@@ -1189,11 +1182,7 @@ fn airplane(u: &mut ActionReads<'_>) {
 fn planet_spaceship(u: &mut ActionReads<'_>) {
     match u.command() {
         ACTION_CIRCLE => {
-            u.set_physics_action(0);
-            u.arrived_cleared();
-            if u.host.waypoints() > 0 {
-                u.drop_path();
-            }
+            u.start_circle();
             u.random_side();
             u.set_height(compound::Height::HereAndClearHeading);
             u.drop_unless_exploring();
@@ -2143,7 +2132,22 @@ mod tests {
         );
         let mut m = unit(ACTION_CIRCLE);
         m.random = 0.25;
-        assert!(run(ActionSequence::PlanetSpaceship, &mut m).contains(&(ActionNote::SetPhysicsOrder, 0, 0)));
+        let actions = run(ActionSequence::PlanetSpaceship, &mut m);
+        assert!(actions.contains(&(ActionNote::SetPhysicsOrder, 0, 0)));
+        assert!(!ops(&actions).contains(&ActionNote::DropPath));
+        m.log.clear();
+        m.waypoints = 1;
+        let actions = ops(&run(ActionSequence::PlanetSpaceship, &mut m));
+        assert_eq!(
+            &actions[..5],
+            &[
+                ActionNote::SetPhysicsAction,
+                ActionNote::ClearArrived,
+                ActionNote::ClearF220,
+                ActionNote::DropPath,
+                ActionNote::SetPhysicsOrder
+            ]
+        );
         assert_eq!(
             run(ActionSequence::Airplane, &mut unit(ACTION_HOLDING_PATTERN)),
             vec![(ActionNote::SetPhysicsAction, 0, 0), (ActionNote::HoldingPattern, 0, 0)]
