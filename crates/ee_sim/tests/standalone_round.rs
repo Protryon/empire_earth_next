@@ -71,6 +71,8 @@ fn active_and_paused_dialogs_keep_their_acknowledgment_order_after_restore() {
     assert!(OfflineRound::restore(&mut dest, &corrupt).is_err());
     let copy = OfflineRound::restore(&mut dest, &image).unwrap();
     assert_eq!(copy.checkpoint(&mut dest).unwrap(), image);
+    assert_eq!(copy.victory.manager, manager, "invalid receipt allocated a manager slot");
+    assert!(OfflineRound::restore(&mut dest, &image).is_err());
     assert!(copy.complete_dialog(&mut dest, first, true));
     assert!(!copy.complete_dialog(&mut dest, first, false));
     let paused = copy.checkpoint(&mut dest).unwrap();

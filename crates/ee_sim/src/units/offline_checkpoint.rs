@@ -216,11 +216,7 @@ impl Server {
 
 use crate::{
     ids::PlayerId,
-    save_versions::LoadSource,
-    scenario::{
-        round::OfflineRound,
-        stream::{manager_load_bytes, manager_save_bytes},
-    },
+    scenario::{round::OfflineRound, stream::manager_save_bytes},
     units::game_over::OfflineVictory,
     World,
 };
@@ -287,12 +283,7 @@ impl OfflineRound {
         {
             return Err("invalid round checkpoint");
         }
-        let manager = manager_load_bytes(world.scenario_mut(), payload, LoadSource::SavedGame)
-            .map_err(|_| "invalid round manager")?;
-        if !world.scenario_mut().install_dialog_checkpoint(manager, dialog) {
-            world.scenario_mut().remove_manager(manager);
-            return Err("invalid round dialog sequence");
-        }
+        let manager = world.scenario_mut().restore_round_manager(payload, dialog)?;
         let victory = OfflineVictory {
             manager,
             enabled: enabled != 0,

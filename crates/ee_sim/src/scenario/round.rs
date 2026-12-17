@@ -484,20 +484,21 @@ impl super::store::ScenarioStore {
         Some([self.dialog_serial, active])
     }
 
-    pub(crate) fn install_dialog_checkpoint(
+    pub(crate) fn restore_round_manager(
         &mut self,
-        manager: crate::ids::ScenarioManagerId,
+        payload: &[u8],
         [serial, active]: [u64; 2],
-    ) -> bool {
+    ) -> Result<crate::ids::ScenarioManagerId, &'static str> {
         // Reusing a serial in a running session could acknowledge a different
-        // message. A restore always starts with a fresh dialog sequence.
+        // message. Reject a conflicting sequence before allocating any slots.
         if self.dialog_serial != 0 || active > serial || serial == u64::MAX {
-            return false;
+            return Err("invalid round dialog sequence");
         }
-        let Some(m) = self.manager_mut(manager) else { return false };
-        m.fields.mShowingDialog = (active != 0).then_some(DialogId(active));
+        let manager = super::stream::manager_load_bytes(self, payload, crate::save_versions::LoadSource::SavedGame)
+            .map_err(|_| "invalid round manager")?;
+        self.manager_mut(manager).expect("restored manager").fields.mShowingDialog = DialogId::from_serial(active);
         self.dialog_serial = serial;
-        true
+        Ok(manager)
     }
 }
 
