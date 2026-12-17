@@ -65,10 +65,6 @@ mod stubs {
         unreachable!("the gather goal's units: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_transformation(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetTransformation: no C++ in the tests")
-    }
-
     pub(crate) fn cx_num_goal_queues(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxNumGoalQueues: no C++ in the tests")
     }
@@ -81,32 +77,12 @@ mod stubs {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetGoal: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_velocity(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetVelocity: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_projectile_start(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetProjectileStart: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_location(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetLocation: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_height(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetHeight: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_flight_time(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetFlightTime: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_orientation(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetOrientation: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_is_deletable(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -127,14 +103,6 @@ mod stubs {
 
     pub(crate) fn uc_is_land_building(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcIsLandBuilding: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_create_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcCreateUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_play_creation_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcPlayCreationEffect: no C++ in the tests")
     }
 
     pub(crate) fn pl_deselect(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
@@ -185,10 +153,6 @@ mod stubs {
         unreachable!("EffAt: no C++ in the tests")
     }
 
-    pub(crate) fn eff_placed(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffPlaced: no C++ in the tests")
-    }
-
     pub(crate) fn eff_between(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("EffBetween: no C++ in the tests")
     }
@@ -233,10 +197,6 @@ mod stubs {
         unreachable!("NodeDereference: no C++ in the tests")
     }
 
-    pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("CxMaxVelocity: no C++ in the tests")
-    }
-
     pub(crate) fn tile_height_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("TileHeight: no C++ in the tests")
     }
@@ -263,7 +223,7 @@ mod stubs {
 mod imp {
     use std::ffi::c_void;
 
-    use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+    use ee_base::math::types::{Ge3DPoint, GeTransformation};
     use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
 
     use super::super::records as rec;
@@ -452,25 +412,6 @@ mod imp {
         (resource as P, storage as P)
     }
 
-    /// `CxSetTransformation`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_transformation(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                let t = *at::<GeTransformation>(a[0]);
-                ee_sim::units::u12a_small::game::set_transformation_of(
-                    crate::sim_world::cell(),
-                    p as u64,
-                    &t.m,
-                    b(a[1]),
-                );
-                0
-            }
-        }
-    }
-
     /// Count live queues without copying their handles.
     pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32]) -> i64 {
         rec::try_with_unit_in(crate::sim_world::cell(), p, |unit| {
@@ -496,25 +437,6 @@ mod imp {
         rec::cx(unit).mLauncherClass = id;
     }
 
-    /// `CxSetGoal`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_goal(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                if let Ok(index) = usize::try_from(l(a[2]) as i32) {
-                    ee_sim::units::goals::unit_set_goal_in(
-                        owner,
-                        p as u64,
-                        ee_sim::units::goals::QueueEntry { index, goal: a[0] as u64 },
-                        b(a[1]),
-                    );
-                }
-                0
-            }
-        }
-    }
-
     /// `CxSetVelocity`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -522,40 +444,6 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         ee_units_cu_set_velocity(rec::at_head_mut(rec::un_fields(p) as P, 0), rec::cx(p), f[0]);
         0
-    }
-
-    /// `CxSetProjectileStart`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_projectile_start(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mProjectileStart = *at::<Ge3DPoint>(a[0]);
-                0
-            }
-        }
-    }
-
-    /// `CxSetLocation`.
-    pub(crate) fn cx_set_location(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, _) = pad(a, f);
-        let at = *at::<Ge3DPoint>(a[0]);
-        ee_sim::units::u12a_small::game::cu_set_location(crate::sim_world::cell(), p as u64, at.x, at.y, at.z, b(a[1]));
-        0
-    }
-
-    /// `CxSetHeight`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_height(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mHeight = f[0];
-                0
-            }
-        }
     }
 
     /// `CxSetFlightTime`.
@@ -566,19 +454,6 @@ mod imp {
         {
             {
                 cx().mFlightTime = l(a[0]);
-                0
-            }
-        }
-    }
-
-    /// `CxSetOrientation`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_orientation(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mOrientation = GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] };
                 0
             }
         }
@@ -640,43 +515,6 @@ mod imp {
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_sim::units::cls_dispatch::class_is_land_building(p as u64) as i64
-    }
-
-    /// `UcCreateUnit`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_create_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_sim::units::uck_dispatch::game::create_unit(
-            crate::sim_world::cell(),
-            p as u64,
-            a[4] as u64,
-            [l(a[0]), l(a[1])],
-            l(a[2]),
-            b(a[3]),
-        )
-    }
-
-    /// `UcPlayCreationEffect`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_play_creation_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let effect = rec::uc_links(p).mCreationEffect.raw();
-                if effect != 0 {
-                    super::super::fx_world::ee_gamecpp_fw_unit_effect(
-                        effects(),
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                        v(effect),
-                        std::ptr::null_mut(),
-                        false,
-                        0,
-                        0,
-                    );
-                }
-                0
-            }
-        }
     }
 
     /// `PlDeselect`.
@@ -802,20 +640,6 @@ mod imp {
         }
     }
 
-    /// `EffPlaced`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_placed(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            super::super::fx_world::ee_gamecpp_fw_placed(
-                effects(),
-                core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                core::ptr::with_exposed_provenance_mut::<u32>(a[2] as usize),
-            ) as i64
-        }
-    }
-
     /// `EffBetween`.
     #[allow(unused_variables)]
     pub(crate) fn eff_between(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -913,22 +737,6 @@ mod imp {
         let (a, f) = pad(a, f);
         ee_audio::sound::objects::node_dereference(p);
         0
-    }
-
-    /// `CxMaxVelocity`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(p), |world, unit| {
-            if let Some(group) = unit.complex.mActiveGroup.and_then(|id| world.groups().get(id)) {
-                if group.fields.mMovesTogether {
-                    return Some(f64::from(group.fields.mSpeed));
-                }
-            }
-            let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
-            Some(f64::from(stats.fields.mMaxVelocity))
-        })
-        .expect("live unit velocity")
     }
 
     /// `TileHeight`.

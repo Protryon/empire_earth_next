@@ -1,4 +1,4 @@
-//! World steps for the remaining disasters. Infection spells run in ee_sim.
+//! World steps for earthquakes and hurricanes. The other disaster classes run in ee_sim.
 //! The host synchronizes numeric state around each call and records effects in call order.
 
 // the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64), literals, products and
@@ -17,9 +17,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
-use ee_base::math::um::{floor, um_arctan2, um_cos};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
@@ -32,12 +30,10 @@ use super::{cptr, pa, position, ptr, set_position, P};
 mod kind {
     pub(crate) const CAL_K_EARTHQUAKE: i32 = 3;
     pub(crate) const CAL_K_HURRICANE: i32 = 4;
-    pub(crate) const CAL_K_VOLCANO: i32 = 9;
 }
 
 /// The C++ constants the steps pass (EEGameOps.cpp `static_assert`s each).
 mod k {
-    pub(crate) const CAL_C_ACTION_IDLE: i64 = 5000;
     pub(crate) const CAL_C_EFFECT_2D_LIGHTNING: i64 = 0x8;
 }
 
@@ -140,10 +136,6 @@ fn location(cx: P) -> GeTransformation {
     crate::gamecpp::gameops_direct::cx_location(cx)
 }
 
-fn set_transformation(cx: P, t: &GeTransformation) {
-    crate::gamecpp::gameops_direct::cx_set_transformation(cx, &[cptr(t), 1], &[]);
-}
-
 fn effect(kl: P, n: u32) -> P {
     let k = klass(kl);
     (match n {
@@ -207,21 +199,8 @@ fn eff_at(u: P, at: &Ge3DPoint, effect: P) -> i64 {
     crate::gamecpp::gameops_direct::eff_at(u, &[cptr(at), pa(effect), 0, 0], &[])
 }
 
-fn eff_placed(at: &Ge3DPoint, effect: P) -> i64 {
-    crate::gamecpp::gameops_direct::eff_placed(0, &[cptr(at), pa(effect), 0], &[])
-}
-
 fn eff_between(from: &Ge3DPoint, to: &Ge3DPoint, effect: P) -> i64 {
     crate::gamecpp::gameops_direct::eff_between(0, &[cptr(from), cptr(to), pa(effect), 0], &[])
-}
-
-fn start_action(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, action: i64) {
-    ee_sim::units::cu_body::start_action(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        cx as u64,
-        action as i32 as i64,
-    );
-    crate::gamecpp::gameops_direct::uc_action_changed(unit_class(cx), &[pa(cx)], &[]);
 }
 
 fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
@@ -232,13 +211,6 @@ fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
 fn ch<'a>(host: P) -> &'a mut super::calamity_io::CalHost {
     // SAFETY: the live run's host (class_run's), used on the run's thread
     super::records::at_head_mut(host, 0)
-}
-
-/// The host's unit list for a step's own search, emptied.
-fn host_scratch<'a>(host: P) -> &'a mut Vec<u64> {
-    let u = &mut ch(host).scratch;
-    u.clear();
-    u
 }
 
 // ---- the state around each call
@@ -321,140 +293,9 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
     true
 }
 
-/// EECCVolcano::ClearArea 0xb46bc: movable units off the volcano's footprint, to their next waypoint outside it, else
-/// onto the first free ring tile (nearest the sort corner), their path dropped.
-fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
-    let host = run.host;
-    let v = host_scratch(host);
-    let site = run.owner.inspect(std::panic::Location::caller(), |world| {
-        let class = world.unit_classes().by_handle(uc as u64).expect("live volcano class");
-        let site = ee_sim::units::uu_reads::VolcanoSite::new([x, y], class.fields.mTileSize);
-        site.collect_units(world, run.recording, v);
-        site
-    });
-    for part in v.clone() {
-        let tiles = &mut ch(host).tiles;
-        let Some(displacement) =
-            run.owner.update(std::panic::Location::caller(), |world| site.displacement(world, part, tiles))
-        else {
-            continue;
-        };
-        let cx = displacement.unit as P;
-        let [x, y, z] = displacement.point;
-        let mut transform = location(cx);
-        set_position(&mut transform, x, y, z);
-        set_transformation(cx, &transform);
-        if displacement.reset_path {
-            ee_sim::units::waypoints::drop_path(run.owner, displacement.unit);
-            start_action(run.owner, cx, k::CAL_C_ACTION_IDLE);
-        }
-    }
-}
-
-/// The Windows `max(a, b)`: `(a > b) ? a : b`.
-fn wmax(a: f32, b: f32) -> f32 {
-    if a > b {
-        a
-    } else {
-        b
-    }
-}
-
-/// EECCVolcano::GetMaximumHeight 0xb4b62: the highest terrain mesh height in the 7 by 7 tile block around the
-/// location.
-fn volcano_maximum_height(at: &Ge3DPoint) -> f32 {
-    let z = |x: i32, y: i32| crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32;
-    let mut maximum = -3.4028235e38f32;
-    let radius = floor(3.5);
-    let end_x = floor(at.x).wrapping_add(radius);
-    let start_y = floor(at.y).wrapping_sub(radius);
-    let end_y = floor(at.y).wrapping_add(radius);
-    let mut y = end_y;
-    while y > start_y {
-        let mut x = floor(at.x).wrapping_sub(radius);
-        while x < end_x {
-            maximum = wmax(maximum, z(x, y + 1));
-            maximum = wmax(maximum, z(x + 1, y + 1));
-            maximum = wmax(maximum, z(x + 1, y));
-            maximum = wmax(maximum, z(x, y));
-            x += 1;
-        }
-        y -= 1;
-    }
-    maximum
-}
-
-/// EECCVolcano::CreateVolcano 0xb4d19: the volcano unit for the calamity's player centred on the target, units cleared
-/// off its footprint, as the calamity's target.
-fn create_volcano(run: &Run<'_>) {
-    let (kl, c) = (run.kl, run.c);
-    let mut t = GeTransformation::IDENTITY;
-    let at = target_location(c);
-    let index = klass(kl).mUnitClassIndex as i64;
-    let uc = crate::tech_tree::objects::class_at(index);
-    let half = ucf(uc).mTileSize as f32 * 0.5;
-    set_position(&mut t, at.x - half, at.y - half, cal(c).mHeight - 0.9);
-    let u = super::calamity_objects::create_unit(run.owner, c, index as i32, t.m, cal(c).mPlayerNumber as i32);
-    if u != 0 {
-        crate::gamecpp::gameops_direct::cx_set_built(run.owner, complex(u), &[1, 0, 1], &[]);
-        volcano_clear_area(run, uc, floor(at.x - 0.5) as i32, floor(at.y - 0.5) as i32);
-        set_target(run.owner, c, u);
-    }
-}
-
-/// EECCMeteorStorm::LaunchMeteor 0xb2795: a nature-owned meteor 7 tiles north of and above a random point near the
-/// target, diving onto that point.
-fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::RandomStream, kl: P, c: P) {
-    let at = target_location(c);
-    let offset_x = (0.5 - random.generate()) * klass(kl).mRadius;
-    let offset_y = (0.5 - random.generate()) * klass(kl).mRadius;
-    let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
-    let start = Ge3DPoint::new(at.x + offset_x, offset_y + (at.y + 7.0), at.z + 7.0);
-    let goal_at = Ge3DPoint::new(start.x, at.y + offset_y, at.z);
-    let gaia = crate::gamecpp::records::g_player(0);
-    let u = crate::gamecpp::gameops_direct::uc_create_unit(
-        class,
-        &[floor(start.x) as i64, floor(start.y) as i64, player_id(gaia) as i64, 0, pa(caster(c))],
-        &[],
-    ) as usize;
-    let meteor = complex(u);
-    crate::gamecpp::gameops_direct::uc_play_creation_effect(class, &[pa(meteor)], &[]);
-    crate::gamecpp::gameops_direct::cx_set_launcher_class(meteor, class);
-    ee_sim::units::u12a_small::set_owner(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        meteor as u64,
-        meteor as u64,
-    );
-    let goal = crate::gamecpp::gameops_direct::new_attack_ground(owner, 0, &[cptr(&goal_at), 0], &[]) as usize;
-    crate::gamecpp::gameops_direct::cx_set_goal(owner, meteor, &[pa(goal), 0, 0], &[]);
-    crate::gamecpp::gameops_direct::cx_set_velocity(
-        meteor,
-        &[],
-        &[crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
-    );
-    crate::gamecpp::gameops_direct::cx_set_projectile_start(meteor, &[cptr(&start)], &[]);
-    crate::gamecpp::gameops_direct::cx_set_location(meteor, &[cptr(&start), 1], &[]);
-    crate::gamecpp::gameops_direct::cx_set_height(meteor, &[], &[start.z]);
-    let mut t = location(meteor);
-    let p = position(&t);
-    let direction = t.apply_vector(GeVector::new(0.0, 1.0, 0.0));
-    let yaw = um_arctan2(-direction.x, direction.y);
-    crate::gamecpp::gameops_direct::cx_set_flight_time(meteor, &[0], &[]);
-    crate::gamecpp::gameops_direct::cx_set_orientation(meteor, &[], &[yaw, -0.707, 0.0]);
-    crate::gamecpp::gameops_direct::cx_set_projectile_start(meteor, &[cptr(&p)], &[]);
-    crate::gamecpp::gameops_direct::cx_set_velocity(
-        meteor,
-        &[],
-        &[um_cos(-0.707) * crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
-    );
-    t.set_orientation(RotationOrder::Ypr, yaw, -0.707, 0.0);
-    ee_sim::units::uu_body::game::update_tile(owner, meteor as u64, &t.m);
-}
-
 /// The run's objects.
 struct Run<'a> {
     owner: &'a crate::sim_world::WorldCell,
-    recording: &'a ee_sim::app::capture::Recording,
     random: &'a ee_base::random::RandomStream,
     table: &'a ee_sim::world::graphic_effects::GraphicEffects,
     host: P,
@@ -484,12 +325,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let at = Ge3DPoint::new(call.x, call.y, call.z);
         start_point(&at);
         eff_at(caster_unit, &at, effect(kl, 1));
-    } else if is(kind::CAL_K_VOLCANO, 1) {
-        // the placed effect at the volcano, then the highest ground around it
-        let at = Ge3DPoint::new(call.x, call.y, call.z);
-        start_point(&at);
-        eff_placed(&at, effect(kl, 1));
-        out.x = volcano_maximum_height(&at);
     } else {
         return false;
     }
@@ -611,16 +446,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             capture(cap::CAL_W_RANDOM, 0, 0, x, 0.0);
             out.x = x;
         }
-        C::RandomGenerate => {
-            let x = r.random.generate();
-            capture(cap::CAL_W_RANDOM, 0, 0, x, 0.0);
-            out.x = x;
-        }
-        C::RandomRange => {
-            let x = r.random.generate() * (call.y - call.x) + call.x;
-            capture(cap::CAL_W_RANDOM, 1, 0, x, 0.0);
-            out.x = x;
-        }
         C::PlayClassSound => {
             super::calamity_objects::calamity_class_play_sound(r.owner, kl, c);
         }
@@ -693,18 +518,6 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 eff_between_units(storm_unit, u, e);
             }
         }
-        C::LaunchMeteor => {
-            capture(cap::CAL_W_LAUNCH_METEOR, 0, 0, 0.0, 0.0);
-            launch_meteor(r.owner, r.random, kl, c);
-        }
-        C::CreateVolcano => {
-            create_volcano(r);
-            let volcano = target(c);
-            eff_unit(volcano, effect(kl, 3));
-            let result = eff_unit(volcano, effect(kl, 2));
-            capture(cap::CAL_W_CREATE_VOLCANO, result, 0, 0.0, 0.0);
-            out.value = result as i32;
-        }
         _ => return false,
     }
     true
@@ -722,7 +535,6 @@ pub fn calamity_call(
     let host_p = core::ptr::from_mut(host) as P;
     let r = Run {
         owner,
-        recording: &env.calamities.recording,
         random: &env.random,
         table: env.graphic_effects(),
         host: host_p,
@@ -757,18 +569,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_windows_max_keeps_the_first_on_a_tie_and_takes_the_second_against_nan() {
-        assert_eq!(wmax(1.0, 2.0), 2.0);
-        assert_eq!(wmax(2.0, 1.0), 2.0);
-        assert!(wmax(f32::NAN, 1.0) == 1.0);
-        assert!(wmax(1.0, f32::NAN).is_nan());
-        assert_eq!(wmax(-0.0, 0.0).to_bits(), 0.0f32.to_bits());
-    }
-
-    #[test]
     fn the_class_steps_are_keyed_as_the_cpp_switch() {
         // ClassStep's `mClassEnum * 8 + index`: no two keys of the classes collide
-        let keys = [kind::CAL_K_EARTHQUAKE * 8 + 1, kind::CAL_K_HURRICANE * 8 + 1, kind::CAL_K_VOLCANO * 8 + 1];
+        let keys = [kind::CAL_K_EARTHQUAKE * 8 + 1, kind::CAL_K_HURRICANE * 8 + 1];
         let mut sorted = keys.to_vec();
         sorted.sort();
         sorted.dedup();
