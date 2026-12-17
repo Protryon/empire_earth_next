@@ -1646,21 +1646,34 @@ pub(crate) struct Installed {
 
 impl Installed {
     /// Queue order is part of the next update's shared expansion budget.
-    pub(crate) fn graph_passes(&self) -> Option<Vec<(u64, i32)>> {
+    pub(crate) fn checkpoint_graphs(&self, world: &crate::World, external: &[(u32, u64)]) -> Option<Vec<Node>> {
         let slot = self.slot.lock().unwrap();
         let m = slot.as_ref()?;
-        if !m.active.is_empty() {
+        if !m.active.is_empty()
+            || !m.paths.is_empty()
+            || !m.pending.is_empty()
+            || m.updating_regions
+            || m.loaded_running.is_some()
+            || !m.loaded_graphs.is_empty()
+            || !m.loaded_searches.is_empty()
+        {
             return None;
         }
-        Some(
-            m.auto_paths
-                .iter()
-                .map(|&n| {
-                    let node = m.node(n);
-                    (node.request, node.passes)
-                })
-                .collect(),
-        )
+        // Recycled nodes retain a reference until reuse. A completed
+        // result can therefore have one caller and one pool reference.
+        for &(_, handle) in external {
+            let held = m.nodes.iter().any(|node| node.request == handle);
+            if request::get_in(world, handle)?.references() != 1 + u32::from(held) {
+                return None;
+            }
+        }
+        m.auto_paths
+            .iter()
+            .map(|&n| {
+                let node = *m.node(n);
+                (node.unit == EE_PATH_NO_UNIT && node.request != 0).then_some(node)
+            })
+            .collect()
     }
 }
 

@@ -855,3 +855,69 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     assert_eq!(results.len(), 2);
     assert!(results.iter().all(|p| p.state.fields.mState == 3 && p.state.request == 0 && p.state.path.len() > 90));
 }
+
+fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> u64 {
+    use ee_sim::astar::{pm, request::EePathAsgFlags};
+    pm::call(
+        store,
+        pm::PathCall::RequestPath {
+            from: (0, 0),
+            to: goal,
+            player: 1,
+            flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+            kind: 1,
+            revs: 500,
+            modifier: None,
+            unlimited: false,
+        },
+    )
+    .request()
+}
+
+#[test]
+fn mixed_graph_checkpoint_preserves_owners_completed_results_and_rotation() {
+    use ee_sim::astar::request::take_completed;
+    let live = extended_route(false);
+    let shared = live.store.shared();
+    shared.environment.install_manager(7);
+    let long = independent_graph(&live.store, (11, 11));
+    let mut rain = StormState {
+        fields: new_fields(STORM_RAIN),
+        route: StormRoute { start: [0, 0], goal: [11, 11] },
+        ..Default::default()
+    };
+    rain.begin(&live.store, vec![[0, 0]]);
+    shared.environment.add_state(7, 11, rain);
+    let short = independent_graph(&live.store, (0, 1));
+    let schedule = StormSchedule::default();
+    advance_paths(&live);
+    assert!(schedule.checkpoint(&live.store, 7).is_err());
+    assert!(schedule.checkpoint_with_requests(&live.store, 7, &[(10, short)]).is_err());
+    assert!(schedule.checkpoint_with_requests(&live.store, 7, &[(10, long), (10, short)]).is_err());
+    assert!(schedule.checkpoint_with_requests(&live.store, 7, &[(10, long), (11, long)]).is_err());
+
+    // Keys are scoped to external owners and can coincide with effect IDs.
+    let owners = [(45, short), (11, long)];
+    let bytes = schedule.checkpoint_with_requests(&live.store, 7, &owners).unwrap();
+    let other = extended_route(false);
+    assert!(StormSchedule::restore_checkpoint(&other.store, 1, 3, &bytes).is_err());
+    let (loaded, handles) = StormSchedule::restore_checkpoint_with_requests(&other.store, 1, 3, &bytes).unwrap();
+    assert_eq!(handles.len(), 2);
+    let restored = [(11, handles[&11]), (45, handles[&45])];
+    assert_eq!(bytes, loaded.checkpoint_with_requests(&other.store, 1, &restored).unwrap());
+    for _ in 0..16 {
+        advance_paths(&live);
+        advance_paths(&other);
+        assert_eq!(
+            schedule.checkpoint_with_requests(&live.store, 7, &owners).unwrap(),
+            loaded.checkpoint_with_requests(&other.store, 1, &restored).unwrap()
+        );
+    }
+    for (key, handle) in owners {
+        let a = live.store.update(|world| take_completed(world, handle)).unwrap();
+        let b = other.store.update(|world| take_completed(world, handles[&key])).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.len() > 90, key == 11);
+    }
+    assert_eq!(schedule.checkpoint(&live.store, 7).unwrap(), loaded.checkpoint(&other.store, 1).unwrap());
+}
