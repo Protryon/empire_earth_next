@@ -6,7 +6,19 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 191
+## Current implementation through round 196
+
+| Work | Implemented | Remaining |
+| --- | --- | --- |
+| Session ownership | Production scans report zero mutable globals and zero implicit World access. Active area effects live in World. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
+| Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction and cargo. | Support remaining unit states, group orders, nested transports and wider terrain. Test full retail saves independently. |
+| Output | Chat, screen fades and local flares produce ordered data. Storm initialization shares footprint and route sequencing. | Separate remaining presentation work and validate headless campaign execution. |
+| Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
+
+Count static acquisition sites by family. A change to a helper can affect
+many callers. Neither a zero global scan nor a smaller helper count proves
+that a session can advance from a single mutable borrow.
 
 The game and [standalone runner](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared tick driver](../../crates/ee_sim/src/units/tick_driver.rs).
@@ -19,6 +31,11 @@ campaign and retail save checks in the release run.
 | Physics fixture | Collision settings, purchase and refund requests, fire initiation | Compare the ledger, fire spread, clock, physics draws and ordered events every tick. Consume presentation immediately, up to 13 ticks late or never. Resume in fresh processes. |
 | Two-seat scenario | Serialized command batches plus scripted purchases and active-list changes | Compare lower-level advance with a fresh server process. Check worker motion, AI, weather, delayed scenario actions and victory. Compare full saves at process boundaries. |
 | Two interleaved servers | Identical recorded batches only, after setup | Compare every byte of both match archives after every tick. Restore one session five times from its own bytes. Reject unexpected presentation and diagnostic records. |
+
+Both two-seat comparisons require `MatchUnits::All`. Only the independent
+physics fixture constructs detached fire actors. The server comparison
+checks transient outcomes and ordered storm changes including expiry.
+Archive mismatch reports include the tick, section, byte and both RNG seeds.
 
 The server comparison exercises matching script catalogs, roster definitions
 and a fixed terrain setup. It does not prove that every live field is captured.
@@ -93,7 +110,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 191
+### Standalone restoration through round 196
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -127,6 +144,15 @@ between saved complex units use the EEU7 format. Verify target holds
 and both player and target combat counts across replacement and repeated
 restoration. [Order tests](../../crates/ee_sim/tests/standalone_unit_routes.rs)
 include mixed queues and an animal target.
+
+[Worker orders](../../crates/ee_sim/tests/standalone_unit_routes.rs)
+rebind active gather claims, site references and building technology. The
+installed definitions must match before resuming construction. Boarding
+orders preserve passenger order before pickup. The optional EEU8 block
+retains occupied slots and the off-map list after pickup. Check reciprocal
+links, capacity and holder counts before release. Reject nested cargo and
+empty slots. The [activity test](../../crates/ee_sim/tests/standalone_activity.rs)
+boards a registered unit and restores its pending deactivation.
 
 MatchArchive::resume restores the server, scenario and AI controllers.
 Install content and unit identities first. The loader checks the ledger,
@@ -192,7 +218,9 @@ piece is the ability to complete the same work from saved state and inputs.
   [Area queries](../../crates/ee_sim/tests/standalone_scenario.rs) can
   use the installed roster, terrain and clock directly. The headerless runner handles
   triggers, delayed player and selected object effects, dialog completion,
-  cinematic exit and victory. Unsupported cases produce errors. Keep the
+  cinematic exit and victory. The [coverage audit](ee-sim-scenario-coverage.md)
+  distinguishes linked records from playable missions. Chat, flares and
+  fades can run without a graphics device. Unsupported cases produce errors. Keep the
   distinction between a missing live header and an explicit offline roster. Keep transport
   admission and local options mirrors outside the engine.
 * **Orders and replay.** [Tick batches](../../crates/ee_sim/src/netmsg/batch.rs)
