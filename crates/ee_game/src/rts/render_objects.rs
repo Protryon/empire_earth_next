@@ -72,8 +72,12 @@ pub fn pass(
         (UNITS, 2) => ro_units::ee_gamecpp_ru_draw(session, false),
         (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(session),
         (WATER, 0) => {
-            // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`)
-            crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::current_time())
+            // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
+            // water clock (read and written back: no lock is held across the other)
+            let mut clock = crate::gamecpp::rast::scene(|s| s.terrain_water);
+            let now = ee_base::time::current_time();
+            crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(&mut clock, now);
+            crate::gamecpp::rast::scene(|s| s.terrain_water = clock);
         }
         (WATER, 2) => ro_views::water_render_scene(owner),
         (USER_INTERFACE, 0) => ro_views::ui_frame_starting(owner),
