@@ -4,7 +4,7 @@ use super::graphic::{GraphicPart, Tags, TurretPart};
 use super::model_handle::ModelHandle;
 use crate::world::unit_fields::EeUnitsWheel;
 use ee_base::render_ids::AnimatedTextureId;
-use ee_data::media::EeDataMediaUse;
+use ee_data::media::MediaUse;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -87,7 +87,7 @@ impl Default for EeGameGraphicObject {
 pub struct GraphicRow {
     /// The model registry belongs to the session that published this row.
     pub collision: super::collision::CollisionStore,
-    pub usage: EeDataMediaUse,
+    pub usage: MediaUse,
     pub storage: Box<Mutex<GraphicAllocation>>,
 }
 
@@ -129,7 +129,7 @@ impl GraphicTable {
             return 0;
         }
         let row = Arc::new(GraphicRow {
-            usage: EeDataMediaUse::default(),
+            usage: MediaUse::default(),
             storage: Box::new(Mutex::new(owner)),
             collision: collision.shared(),
         });

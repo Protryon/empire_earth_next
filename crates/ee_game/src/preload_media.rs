@@ -12,7 +12,7 @@ use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::UString;
 use ee_data::db_tables::media;
-use ee_data::media::{EeDataMediaUse, MediaLock};
+use ee_data::media::{MediaLock, MediaUse};
 use ee_sim::ids::SoundInstanceHandle;
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
@@ -42,7 +42,7 @@ use ee_sim::geom::graphic_store::{
 pub(crate) struct EeGameMusicObject {
     media_kind: usize,
     pub(crate) fields: ee_data::tables::EeDataMusicFields,
-    usage: EeDataMediaUse,
+    usage: MediaUse,
     filename: Box<[u8]>,
     score_id: AtomicI32,
 }
@@ -53,7 +53,11 @@ use ee_sim::geom::collision::CollisionStore;
 /// entire operation, including callbacks which replace the active table.
 fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
     if load {
-        ee_data::media::acquire(&row.usage, &RustMediaLock, || graphic_load_step(row, &row.collision), || {}, false)
+        let load = || match graphic_load_step(row, &row.collision) {
+            0 => Ok(()),
+            status => Err(status),
+        };
+        ee_data::media::acquire(&row.usage, &RustMediaLock, load, || {}, false).err().unwrap_or(0)
     } else {
         ee_data::media::release(&row.usage, &RustMediaLock, || graphic_unload_step(row));
         0
@@ -118,7 +122,7 @@ impl EeGameMusicObject {
         Arc::new(Self {
             media_kind: EE_MEDIA_KIND_MUSIC,
             fields,
-            usage: EeDataMediaUse::default(),
+            usage: MediaUse::default(),
             filename: name.into_boxed_slice(),
             score_id: AtomicI32::new(-1),
         })
@@ -134,25 +138,13 @@ impl EeGameMusicObject {
 
     /// The first use loads the score (`load` answers its id); a failed load leaves the song unused.
     fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
-        let mut failure = None;
-        // the media table's use count reads only the code (0: loaded)
         ee_data::media::acquire(
             &self.usage,
             &RustMediaLock,
-            || match load(&self.filename) {
-                Ok(id) => {
-                    self.score_id.store(id, Ordering::Release);
-                    0
-                }
-                Err(e) => {
-                    failure = Some(e);
-                    e.code()
-                }
-            },
+            || load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)),
             || {},
             true,
-        );
-        failure.map_or(Ok(()), Err)
+        )
     }
 
     pub(crate) fn load(&self) -> Result<(), ConductorError> {
@@ -338,7 +330,7 @@ pub(crate) struct Sound {
     filename: Box<[u8]>,
     record: Arc<SoundRecord>,
     sample: AtomicU32,
-    usage: EeDataMediaUse,
+    usage: MediaUse,
 }
 
 impl Sound {
@@ -347,7 +339,7 @@ impl Sound {
             filename,
             record: Arc::new(SoundRecord::new(fields)),
             sample: AtomicU32::new(0),
-            usage: EeDataMediaUse::default(),
+            usage: MediaUse::default(),
         }
     }
 
@@ -371,13 +363,9 @@ impl Sound {
     }
 
     fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> i32 {
-        ee_data::media::acquire(
-            &self.usage,
-            &RustMediaLock,
-            || if self.load_sample(load).is_some() { 0 } else { 9 },
-            || {},
-            false,
-        )
+        ee_data::media::acquire(&self.usage, &RustMediaLock, || self.load_sample(load).map(drop).ok_or(9), || {}, false)
+            .err()
+            .unwrap_or(0)
     }
 
     fn unload_with(&self, unload: impl FnOnce(u32)) {

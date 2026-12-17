@@ -20,7 +20,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
-use ee_data::media::{self, EeDataMediaUse, MediaLock};
+use ee_data::media::{self, MediaLock, MediaUse};
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
@@ -79,7 +79,7 @@ pub struct EeGameTerrainMembers {
 #[repr(C)]
 pub struct EeGameTerrain {
     pub fields: EeDataTerrainFields,
-    pub usage: EeDataMediaUse,
+    pub usage: MediaUse,
     pub members: EeGameTerrainMembers,
 }
 
@@ -100,7 +100,7 @@ pub struct EeGameCliff {
 /// A command image owns one texture reference while loaded.
 pub struct EeGameButton {
     fields: EeDataButtonFields,
-    usage: EeDataMediaUse,
+    usage: MediaUse,
     name: CString,
     texture: AtomicUsize,
 }
@@ -187,7 +187,7 @@ fn print(file: FileHandle, text: &[u8]) {
     super::fwrite_bytes(file, &text[..end]);
 }
 
-fn use_count(usage: &EeDataMediaUse) -> u32 {
+fn use_count(usage: &MediaUse) -> u32 {
     usage.count()
 }
 
@@ -365,7 +365,7 @@ fn terrain_new() -> P {
     let fields = terrain_default();
     let t = Box::new(EeGameTerrain {
         fields,
-        usage: EeDataMediaUse::default(),
+        usage: MediaUse::default(),
         members: EeGameTerrainMembers {
             mName: new_string(),
             mTextureName: new_string(),
@@ -504,14 +504,14 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRend
     if load {
         let load_step = || {
             ee_gamecpp_db_terrain_textures(t as *mut c_void);
-            0
+            Ok::<(), std::convert::Infallible>(())
         };
         let after = || {
             if let Some(set) = render.texture_set_mut(id) {
                 attach(t, set);
             }
         };
-        media::acquire(usage, &lock, load_step, after, false);
+        let Ok(()) = media::acquire(usage, &lock, load_step, after, false);
     } else {
         let unload = || {
             let f = *terrain_fields(t);
@@ -677,7 +677,7 @@ fn new_button(record: &[u8]) -> EeGameButton {
     let (fields, name) = (ee_data::tables::button_fields(&record), button_file_name(&record));
     EeGameButton {
         fields,
-        usage: EeDataMediaUse::default(),
+        usage: MediaUse::default(),
         name: CString::new(name.as_bytes()).expect("database names end at the first NUL"),
         texture: AtomicUsize::new(0),
     }
@@ -752,7 +752,7 @@ impl ee_data::db_tables::Button for EeGameButton {
     fn load_media(&self, load: bool) -> i32 {
         let lock = TablesLock;
         if load {
-            media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true)
+            media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true).map_or(DB_NO_TEXTURE, |()| 0)
         } else {
             media::release(&self.usage, &lock, || {
                 tex_dereference(self.texture.swap(0, Ordering::Relaxed));
@@ -764,8 +764,7 @@ impl ee_data::db_tables::Button for EeGameButton {
 }
 
 /// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50).
-/// Returns 3 when the texture is missing.
-fn button_load_texture(b: &EeGameButton) -> i32 {
+fn button_load_texture(b: &EeGameButton) -> Result<(), MissingTexture> {
     let pixel_depth = pixel_depth();
     let mip_levels_to_drop = button_mip_drop();
     let fields = b.fields;
@@ -783,7 +782,7 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
     let texture = super::texture_manager::load(&b.name, &description);
     b.texture.store(texture, Ordering::Relaxed);
     if texture == 0 {
-        return DB_NO_TEXTURE;
+        return Err(MissingTexture);
     }
     tex_reference(texture);
     set_texture_stages(
@@ -795,8 +794,11 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
             StageSetting::MipMapBias(0.0),
         ],
     );
-    DB_OK as i32
+    Ok(())
 }
+
+/// The button's texture is not in the data (the table's status 3).
+struct MissingTexture;
 
 /// Reload referenced button textures under the table lock and return the first error.
 pub fn ee_gamecpp_db_button_reload() -> i32 {
@@ -994,10 +996,10 @@ mod tests {
     #[test]
     fn a_failed_button_load_reports_its_status_and_releases_its_use() {
         let mut runs = 0;
-        let usage = EeDataMediaUse::default();
+        let usage = MediaUse::default();
         let load = || {
             runs += 1;
-            7
+            Err(7)
         };
         struct NoLock;
         impl MediaLock for NoLock {
@@ -1005,7 +1007,7 @@ mod tests {
             fn leave(&self) {}
             fn sleep(&self) {}
         }
-        assert_eq!(media::acquire(&usage, &NoLock, load, || {}, true), 7);
+        assert_eq!(media::acquire(&usage, &NoLock, load, || {}, true), Err(7));
         assert_eq!((runs, usage.count()), (1, 0));
     }
 
