@@ -1210,10 +1210,12 @@ mod tests {
         let mut fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
         let class = std::ptr::from_mut(&mut fields).expose_provenance();
         let snapshot = ClassSnapshot { handle: class as u64, kind: 4, ..Default::default() };
-        let mut world = ee_sim::World::new();
+        // The save reads the target's ID from the game's World, its owner.
+        let world = crate::sim_world::cell();
+        let caller = std::panic::Location::caller();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
-        let (key, target) = world.units_mut().insert(unit, false);
+        let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
         let db = ee_sim::tech::calamity_record::Calamities::default();
         db.replace_classes(vec![Some(snapshot)]);
         let mut storm = Box::new(CalamityHead::empty());
@@ -1222,7 +1224,7 @@ mod tests {
         storm.fields.mHasTargetUnit = true;
         let (handle, _) = db.activate_order(storm, &snapshot);
         // The roster assigns an ID after the pending storm is bound.
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037;
+        world.update(caller, |world| world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037);
         let checksum = crate::gamecpp::calamity_objects::calamity_checksum_all(&db);
         let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = Pf(memory.handle());
