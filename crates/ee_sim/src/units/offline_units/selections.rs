@@ -2,7 +2,7 @@
 //! Running then pending groups follow in command order. Every active member
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
-use super::{group_order::GroupOrder, UnitArchive};
+use super::{group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
     ids::{GroupId, PlayerId, SavedUnitId},
@@ -57,11 +57,14 @@ struct Slot {
 #[derive(Clone, Debug, PartialEq)]
 struct Selection {
     views: [Option<SavedUnitId>; 2],
-    running: usize,
+    lists: GroupLists,
     slots: Vec<Slot>,
 }
 
 impl Selection {
+    fn extended(&self) -> bool {
+        self.lists.extended() || self.slots.iter().any(|s| s.order.as_ref().is_some_and(|o| !o.destinations.is_empty()))
+    }
     fn pristine(&self) -> bool {
         self.slots.len() == SLOTS
             && self.views == [None; 2]
@@ -80,19 +83,11 @@ impl Selection {
     }
 
     fn capture(w: &World, p: &Player, ids: &UnitsById) -> Result<Option<Self>, &'static str> {
-        if p.group_lists.as_ref().is_some_and(|l| !l.finished.is_empty()) {
-            return Err("unsupported finished groups");
-        }
         let saved = |h| ids.saved(w, h).map_err(|_| "unresolved selection member");
         let view = |h| if h == 0 { Ok(None) } else { saved(h).map(Some) };
         let views = [view(p.objects.mViewedUnit.raw() as u64)?, view(p.objects.mSelectedViewedUnit.raw() as u64)?];
         let mut keys = handles(p).to_vec();
-        let mut running = 0;
-        if let Some(l) = &p.group_lists {
-            running = l.running.len();
-            keys.extend_from_slice(&l.running);
-            keys.extend_from_slice(&l.pending);
-        }
+        let lists = p.group_lists.as_ref().map(|l| GroupLists::capture(l, &mut keys)).transpose()?.unwrap_or_default();
         // Two one-byte tags distinguish new and absent formations.
         if keys.len() > OWNED as usize {
             return Err("too many active groups");
@@ -116,13 +111,13 @@ impl Selection {
             if !seen.insert(key)
                 || group.player != p.as_handle()
                 || (group.kind, group.index) != expected
-                || group.references as usize != 1 + if active { group.units.len() } else { 0 }
-                || (!active && group.goal != 0)
-                || !group.destinations.is_empty()
+                || group.references as usize
+                    != 1 + if active { group.units.len() + usize::from(lists.finished(i - SLOTS)) } else { 0 }
+                || (!active
+                    && (group.goal != 0 || !group.destinations.is_empty() || group.fields != Default::default()))
                 || !group.requests.is_empty()
                 || !group.u48.is_empty()
                 || !group.u58.is_empty()
-                || (!active && group.fields != Default::default())
             {
                 return Err("unsupported selection group");
             }
@@ -167,7 +162,7 @@ impl Selection {
             if group.type_counts != counts || flags != group.kind_flags {
                 return Err("stale selection cache");
             }
-            let order = active.then(|| GroupOrder::capture(w, group.fields, group.goal)).transpose()?;
+            let order = active.then(|| GroupOrder::capture(w, group)).transpose()?;
             slots.push(Slot {
                 order,
                 members,
@@ -181,7 +176,7 @@ impl Selection {
         if shapes.values().any(|&(_, left)| left != 0) {
             return Err("external formation references");
         }
-        let selection = Self { views, running, slots };
+        let selection = Self { views, lists, slots };
         Ok((!selection.pristine()).then_some(selection))
     }
 }
@@ -252,7 +247,7 @@ impl Selections {
             }
             let mut joined = BTreeSet::new();
             for (i, g) in selection.slots.iter().enumerate() {
-                if g.order.as_ref().is_some_and(|o| !o.valid()) {
+                if g.order.as_ref().is_some_and(|o| !o.valid(&g.members, selection.lists.finished(i - SLOTS))) {
                     return Err("invalid active order");
                 }
                 if g.saved != NONE && (i >= 2 || !(2..SLOTS).contains(&(g.saved as usize))) {
@@ -343,15 +338,11 @@ impl Selections {
                     let group = w.groups_mut().get_raw_mut(key).unwrap();
                     group.fields = order.fields;
                     group.goal = goal;
-                    group.references += slot.members.len() as u32;
-                    let lists = w.player_mut(seat).unwrap().group_lists.as_mut().unwrap();
-                    if i < selection.running {
-                        lists.running.push(key);
-                    } else {
-                        lists.pending.push(key);
-                    }
+                    group.references += slot.members.len() as u32 + u32::from(selection.lists.finished(i));
+                    group.destinations.clone_from(&order.destinations);
                     keys.push(key);
                 }
+                selection.lists.restore(w.player_mut(seat).unwrap().group_lists.as_mut().unwrap(), &keys[SLOTS..]);
             }
             let mut retain = |member| {
                 let key = ids.resolve(member).unwrap();
@@ -412,13 +403,13 @@ impl Selections {
             for view in s.views {
                 f.write_u32(view.map_or(u32::MAX, SavedUnitId::raw))?;
             }
+            let extended = s.extended();
             if orders {
-                f.write_u8(s.running as u8)?;
-                f.write_u8((s.slots.len() - SLOTS - s.running) as u8)?;
+                s.lists.write(f, s.slots.len() - SLOTS, extended)?;
             }
             for slot in &s.slots {
                 if let Some(order) = &slot.order {
-                    order.write(f)?;
+                    order.write(f, extended)?;
                 }
                 f.write_u8(slot.saved)?;
                 f.write_i32(slot.time)?;
@@ -467,14 +458,15 @@ impl Selections {
                 return Err(Error::Failed);
             }
             let views = [f.read_u32()?, f.read_u32()?].map(|id| (id != u32::MAX).then_some(SavedUnitId::new(id)));
-            let (running, pending) = if orders { (f.read_u8()? as usize, f.read_u8()? as usize) } else { (0, 0) };
-            let count = SLOTS + running + pending;
+            let (lists, active, extended) =
+                if orders { GroupLists::read(f)? } else { (GroupLists::default(), 0, false) };
+            let count = SLOTS + active;
             if count > OWNED as usize {
                 return Err(Error::Failed);
             }
             let mut slots = Vec::with_capacity(count);
             for index in 0..count {
-                let order = (index >= SLOTS).then(|| GroupOrder::read(f)).transpose()?;
+                let order = (index >= SLOTS).then(|| GroupOrder::read(f, extended, rows)).transpose()?;
                 let saved = f.read_u8()?;
                 let time = f.read_i32()?;
                 let flags = f.read_i32()?;
@@ -507,7 +499,11 @@ impl Selections {
                 }
                 slots.push(Slot { order, shape, members, saved, time, flags, sort });
             }
-            result.0.insert(seat, Selection { views, running, slots });
+            let selection = Selection { views, lists, slots };
+            if selection.extended() != extended {
+                return Err(Error::Failed);
+            }
+            result.0.insert(seat, selection);
         }
         if result.has_orders() != orders {
             return Err(Error::Failed);

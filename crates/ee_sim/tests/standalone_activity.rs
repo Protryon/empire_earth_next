@@ -336,23 +336,18 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     assert_eq!(save(&restored), pristine.encode().unwrap());
 }
 
-#[test]
-fn movement_groups_keep_order_links_and_independent_goals_across_install() {
+fn issue_movement_groups(source: &WorldStore) {
     use ee_sim::{
         units::{
-            goal_calls::{goal_new_location_in, location_goal_of_in, set_group_movement_for},
-            goal_obj::goal_base_in,
+            goal_calls::{goal_new_location_in, set_group_movement_for},
             group_host::GameGroups,
             group_obj::{self, GroupHost, GroupList},
             location::EeUnitsLocationGoal,
         },
         world::group::GroupKind,
     };
-    let source = registered();
-    update_active_units(&source);
-    let before = UnitArchive::decode(&save(&source)).unwrap();
     let owner = source.inspect(|w| w.player_handle(slot()));
-    let mut host = GameGroups::for_owner(&source);
+    let mut host = GameGroups::for_owner(source);
     // Allocate the pending group first so restore must rebind both goals
     // and memberships by identity, even with the same initial arena size.
     for (id, list, x) in [(B, GroupList::Pending, 4.), (A, GroupList::Running, 7.)] {
@@ -360,7 +355,7 @@ fn movement_groups_keep_order_links_and_independent_goals_across_install() {
         let group = group_obj::new(&mut host, GroupKind::Active, owner, 0);
         group_obj::add_member(&mut host, group, unit, false);
         let goal = goal_new_location_in(
-            &source,
+            source,
             true,
             EeUnitsLocationGoal {
                 location: [x, 9., 0.],
@@ -370,10 +365,19 @@ fn movement_groups_keep_order_links_and_independent_goals_across_install() {
                 ..Default::default()
             },
         );
-        set_group_movement_for(&source, goal, true);
+        set_group_movement_for(source, goal, true);
         group_obj::set_goal(&mut host, group, goal, id == B);
         host.player_groups_push(owner, list, group as u64);
     }
+}
+
+#[test]
+fn movement_groups_keep_order_links_and_independent_goals_across_install() {
+    use ee_sim::units::{goal_calls::location_goal_of_in, goal_obj::goal_base_in, group_host::GameGroups, group_obj};
+    let source = registered();
+    update_active_units(&source);
+    let before = UnitArchive::decode(&save(&source)).unwrap();
+    issue_movement_groups(&source);
     let bytes = save(&source);
     assert!(bytes.starts_with(b"EEUA"));
     let snapshot = UnitArchive::decode(&bytes).unwrap();
@@ -417,4 +421,78 @@ fn movement_groups_keep_order_links_and_independent_goals_across_install() {
         w.units_mut().get_mut(id).unwrap().complex.mActiveGroup = None;
         assert_eq!(UnitArchive::capture(w).unwrap_err(), "unlinked active member");
     });
+}
+
+#[test]
+fn finished_groups_retain_once_until_promoted_members_are_released() {
+    use ee_sim::units::{
+        group_host::GameGroups,
+        group_obj::{self, G},
+        player_roster::remove_killed_units,
+        player_units::{add_pending_units, release_pending_units},
+    };
+    let source = registered();
+    update_active_units(&source);
+    issue_movement_groups(&source);
+    let owner = source.inspect(|w| w.player_handle(slot()));
+    add_pending_units(&source, owner, false, false);
+    let [first, second] = source.update(|w| {
+        let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
+        let [a, b] = [lists.running[0], lists.running[1]];
+        w.player_mut(slot()).unwrap().group_lists.as_mut().unwrap().pending[0] = a;
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "inconsistent pending group promotion");
+        w.player_mut(slot()).unwrap().group_lists.as_mut().unwrap().pending[0] = b;
+        w.groups_mut().get_raw_mut(b).unwrap().destinations.insert(A, [1., 2., 3.]);
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "invalid active order");
+        let reserved = &mut w.groups_mut().get_raw_mut(b).unwrap().destinations;
+        reserved.remove(&A);
+        reserved.insert(B, [3., 5., 7.]);
+        [a, b]
+    });
+    for key in [second, first] {
+        group_obj::finish(&mut GameGroups::for_owner(&source), key as G);
+    }
+    let bytes = save(&source);
+    let snapshot = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = empty();
+    snapshot.install(&mut dest).unwrap();
+    let installed = WorldStore::new(dest);
+    let restored = registered();
+    for store in [&source, &installed, &restored] {
+        store.update(|w| snapshot.restore(w)).unwrap();
+        assert_eq!(save(store), bytes);
+        check(store, [vec![A, B], vec![], vec![]], [4, 4]);
+        let (owner, keys) = store.inspect(|w| {
+            let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
+            let [a, b] = [lists.running[0], lists.running[1]];
+            assert_eq!(lists.pending, [b]);
+            assert_eq!(lists.finished, [b, a]);
+            assert_eq!(group_obj::destinations(w, b as G), [(B, [3., 5., 7.])]);
+            for key in [a, b] {
+                let g = w.groups().get_raw(key).unwrap();
+                assert_eq!(g.references, 3);
+                assert!(g.fields.mIsFinished);
+                assert_eq!(g.goal, 0);
+            }
+            (w.player_handle(slot()), [a, b])
+        });
+        release_pending_units(store, owner);
+        remove_killed_units(store, owner);
+        store.inspect(|w| {
+            let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
+            assert!(lists.pending.is_empty() && lists.running.is_empty() && lists.finished.is_empty());
+            for key in keys {
+                assert!(w.groups().get_raw(key).is_none());
+            }
+            for id in [A, B] {
+                assert!(w.units().get_by_saved(SavedUnitId::new(id)).unwrap().complex.mActiveGroup.is_none());
+            }
+            assert!(w.goals().is_empty());
+        });
+        check(store, [vec![A, B], vec![], vec![]], [3, 3]);
+        // Retirement does not rewind the goal sequence.
+        store.inspect(|w| assert_eq!(w.goal_counter(), 2));
+    }
+    assert_eq!(save(&source), save(&installed));
+    assert_eq!(save(&source), save(&restored));
 }
