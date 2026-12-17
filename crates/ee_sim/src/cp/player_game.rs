@@ -1287,8 +1287,8 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     }
 }
 
-struct CivilizationChoice {
-    scope: Scope<'static>,
+struct CivilizationChoice<'t> {
+    scope: Scope<'t>,
     file: Option<&'static [u8]>,
 }
 
@@ -1363,7 +1363,7 @@ pub(crate) struct Update<'t> {
     cp: Cp<'t>,
     saved: &'static str,
     start: ops::Start,
-    choice: Option<CivilizationChoice>,
+    choice: Option<CivilizationChoice<'t>>,
     cursor: ops::TurnCursor,
     strategy_scope: Option<&'static str>,
 }
@@ -1471,7 +1471,7 @@ impl<'t> Update<'t> {
             ops::TurnAction::InitialRegroup => regroup(cp),
             ops::TurnAction::ChooseCivilization(map) => {
                 let map = map?;
-                let scope = cp.scope_in(scripts.owner, cpev::CHOOSE_CIVILIZATION);
+                let scope = cp.scope_in(cp.owner, cpev::CHOOSE_CIVILIZATION);
                 let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
                 self.choice = Some(CivilizationChoice { scope, file });
                 return file;
