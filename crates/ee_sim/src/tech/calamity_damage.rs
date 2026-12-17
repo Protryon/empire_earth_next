@@ -149,29 +149,7 @@ mod live {
         calamity_storm,
     };
     use crate::units::{eu_hit, uu_ffi};
-    use crate::world::{
-        effects::{EffectPlace, EffectRequest},
-        outputs::MediaRequest,
-    };
-
-    fn nearby(step: &DisasterStep<'_>, radius: f32) -> Vec<u64> {
-        let at = step.links.mTargetLocation;
-        let units = step.owner.inspect(|w| uu_ffi::units_near_in(w, [at.x, at.y, at.z], radius));
-        if step.capture {
-            OrderObservation::UnitsNear(units.len() as u32).emit(step.owner);
-        }
-        units
-    }
-
-    fn show_immunity(step: &DisasterStep<'_>, Victim { unit, id }: Victim, graphic: u64) {
-        if step.capture {
-            OrderObservation::Immune(id).emit(step.owner);
-        }
-        if graphic != 0 {
-            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
-            MediaRequest::effect(EffectRequest { graphic_effect: graphic, place }).submit(step.owner);
-        }
-    }
+    use crate::world::effects::{EffectPlace, EffectRequest};
 
     fn hit(step: &DisasterStep<'_>, Victim { unit, id }: Victim, attacker: usize, damage: i32) {
         let mode = if step.class.cast.blocked_by_immunity { 2 } else { 3 };
@@ -182,20 +160,8 @@ mod live {
         eu_hit::game::run_take_hit(step.owner, (unit, attacker as u64), i64::from(damage), player, i64::from(mode));
     }
 
-    pub(in crate::tech) fn earthquake(step: &DisasterStep<'_>, continent: i32, radius: f32, damage: i32) {
-        let mut hits = QuakeHits { units: nearby(step, radius), ..Default::default() };
-        while let Some(outcome) =
-            step.owner.inspect(|world| hits.next(world, continent, step.class.cast.blocked_by_immunity, step.capture))
-        {
-            match outcome {
-                Impact::Damage(victim) => hit(step, victim, step.links.mCasterUnit, damage),
-                Impact::Immune { victim, graphic } => show_immunity(step, victim, graphic),
-            }
-        }
-    }
-
     #[derive(Debug, PartialEq)]
-    enum StormAction {
+    enum Strike {
         Lightning { id: u32, request: EffectRequest<'static> },
         Impact(Impact),
     }
@@ -206,12 +172,12 @@ mod live {
     }
 
     impl StormHits {
-        fn next(&mut self, world: &World, storm: u64, class: &ClassSnapshot) -> Option<StormAction> {
+        fn next(&mut self, world: &World, storm: u64, class: &ClassSnapshot) -> Option<Strike> {
             // The strike can remove the victim or change its immunity. If it
             // disappeared we can scan directly for the next strike.
             if let Some(unit) = self.after_lightning.take() {
                 if let Some(outcome) = impact(world, unit, class.cast.blocked_by_immunity) {
-                    return Some(StormAction::Impact(outcome));
+                    return Some(Strike::Impact(outcome));
                 }
             }
             while let Some(unit) = self.units.pop() {
@@ -222,28 +188,97 @@ mod live {
                 if StormTarget::in_reach(distance, radius, class.radius) {
                     self.after_lightning = (!target.nature).then_some(unit);
                     let request = calamity_storm::lightning(world, [target.complex, unit], class.effects[2]);
-                    return Some(StormAction::Lightning { id: target.id, request });
+                    return Some(Strike::Lightning { id: target.id, request });
                 }
             }
             None
         }
     }
 
-    pub(in crate::tech) fn hurricane(step: &DisasterStep<'_>, damage: i32) {
-        let storm = step.links.mTargetUnit;
-        let mut hits = StormHits { units: nearby(step, step.class.radius), after_lightning: None };
-        while let Some(action) = step.owner.inspect(|world| hits.next(world, storm as u64, step.class)) {
-            match action {
-                StormAction::Lightning { id, request } => {
-                    if step.capture {
-                        OrderObservation::Strike(id).emit(step.owner);
-                    }
-                    MediaRequest::effect(request).submit(step.owner);
+    enum Sweep {
+        Quake { continent: i32, hits: QuakeHits },
+        Storm(StormHits),
+    }
+
+    enum Callback {
+        Observe(OrderObservation),
+        Graphic,
+        Hit(Victim),
+    }
+
+    impl Sweep {
+        fn next(&mut self, world: &World, step: &DisasterStep<'_>) -> Option<Strike> {
+            match self {
+                Self::Quake { continent, hits } => {
+                    hits.next(world, *continent, step.class.cast.blocked_by_immunity, step.capture).map(Strike::Impact)
                 }
-                StormAction::Impact(Impact::Immune { victim, graphic }) => show_immunity(step, victim, graphic),
-                StormAction::Impact(Impact::Damage(victim)) => hit(step, victim, storm, damage),
+                Self::Storm(hits) => hits.next(world, step.links.mTargetUnit as u64, step.class),
             }
         }
+    }
+
+    /// Keep the original candidates, but sample live state after each hit or
+    /// graphic. A capture must run before its graphic, even when unreserved.
+    fn damage(step: &DisasterStep<'_>, mut sweep: Sweep, radius: f32, amount: i32) {
+        let attacker = match &sweep {
+            Sweep::Quake { .. } => step.links.mCasterUnit,
+            Sweep::Storm(_) => step.links.mTargetUnit,
+        };
+        let mut first = true;
+        let mut graphic = None;
+        while let Some(callback) = step.owner.update(|world| {
+            if std::mem::take(&mut first) {
+                let at = step.links.mTargetLocation;
+                let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
+                let count = units.len() as u32;
+                match &mut sweep {
+                    Sweep::Quake { hits, .. } => hits.units = units,
+                    Sweep::Storm(hits) => hits.units = units,
+                }
+                if step.capture {
+                    return Some(Callback::Observe(OrderObservation::UnitsNear(count)));
+                }
+            }
+            loop {
+                if let Some(request) = graphic.take() {
+                    world.emit_effect(request);
+                    return Some(Callback::Graphic);
+                }
+                let observation = match sweep.next(world, step)? {
+                    Strike::Impact(Impact::Damage(victim)) => return Some(Callback::Hit(victim)),
+                    Strike::Lightning { id, request } => {
+                        graphic = Some(request);
+                        OrderObservation::Strike(id)
+                    }
+                    Strike::Impact(Impact::Immune { victim, graphic: effect }) => {
+                        if effect != 0 {
+                            let place =
+                                EffectPlace::Unit { unit: victim.unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+                            graphic = Some(EffectRequest { graphic_effect: effect, place });
+                        }
+                        OrderObservation::Immune(victim.id)
+                    }
+                };
+                if step.capture {
+                    return Some(Callback::Observe(observation));
+                }
+            }
+        }) {
+            match callback {
+                Callback::Observe(event) => event.emit(step.owner),
+                Callback::Graphic => {}
+                Callback::Hit(victim) => hit(step, victim, attacker, amount),
+            }
+        }
+    }
+
+    pub(in crate::tech) fn earthquake(step: &DisasterStep<'_>, continent: i32, radius: f32, amount: i32) {
+        damage(step, Sweep::Quake { continent, hits: QuakeHits::default() }, radius, amount);
+    }
+
+    pub(in crate::tech) fn hurricane(step: &DisasterStep<'_>, amount: i32) {
+        let storm = StormHits { units: Vec::new(), after_lightning: None };
+        damage(step, Sweep::Storm(storm), step.class.radius, amount);
     }
 }
 
