@@ -47,7 +47,9 @@ impl<'w> AiTick<'w> {
     /// Profiling is diagnostic only and consumes no wall clock during replay.
     /// Before strategy collection, a restored micro script can query installed
     /// players, units, memory, visibility, time and replies without a published
-    /// RTS header. Strategy and game-dependent commands require publication.
+    /// RTS header. For a started match, restore the installed strategy roster
+    /// with [`crate::ai::next_game::schedule::restore_installed_players`].
+    /// Commands that need game-only services still require publication.
     pub fn replay(
         self,
         store: &Arc<WorldStore>,

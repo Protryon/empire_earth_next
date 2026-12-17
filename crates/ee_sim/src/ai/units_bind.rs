@@ -220,41 +220,58 @@ impl<'t> BindingWorld<'t> {
         crate::ai::player_view(self.token, self.player)
     }
 
+    pub(super) fn seat(self) -> Option<Seat<'t>> {
+        Some(Seat { owner: self.owner, t: self.token, me: self.player_view()?, me_ptr: self.player })
+    }
+
     pub(super) fn game(self) -> Option<Game<'t>> {
-        let world = self.world?;
-        let me = self.player_view()?;
-        Some(Game { owner: self.owner, t: self.token, world, me, me_ptr: self.player })
+        Some(Game { world: self.world?, seat: self.seat()? })
     }
 }
 
-pub(super) struct Game<'t> {
+/// A live computer player and its validated read context. Borrow the arena
+/// for roster and map queries when no game header has been published.
+pub(super) struct Seat<'t> {
     owner: &'t dyn crate::world::game_hooks::GameWorld,
     pub(super) t: &'t WorldRead<'t>,
-    pub(super) world: WorldView<'t>,
     pub(super) me: PlayerView<'t>,
     pub(super) me_ptr: CpHandle,
 }
 
-impl<'t> Game<'t> {
+impl<'t> Seat<'t> {
     pub(super) fn world_owner(&self) -> &'t dyn crate::world::game_hooks::GameWorld {
         self.owner
-    }
-
-    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        UnitView::of(self.t, id)
     }
 
     pub(super) fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
         UnitView::of(self.t, handle)
     }
 
-    fn gaia(&self) -> u64 {
-        self.world.player(0).map_or(0, |p| p.handle())
-    }
-
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
     pub(super) fn is_ally(&self, other: &PlayerView<'_>) -> bool {
         allied(&self.me, other)
+    }
+}
+
+pub(super) struct Game<'t> {
+    seat: Seat<'t>,
+    pub(super) world: WorldView<'t>,
+}
+
+impl<'t> std::ops::Deref for Game<'t> {
+    type Target = Seat<'t>;
+    fn deref(&self) -> &Self::Target {
+        &self.seat
+    }
+}
+
+impl<'t> Game<'t> {
+    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
+        UnitView::of(self.t, id)
+    }
+
+    fn gaia(&self) -> u64 {
+        self.world.player(0).map_or(0, |p| p.handle())
     }
 
     fn on_map(u: &UnitView<'_>) -> bool {
