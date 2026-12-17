@@ -38,11 +38,10 @@ thread_local! {
     static HELD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The game's textures: the renderer's, and its loaders' on any thread without the system. Made at first use; the
-/// session is to own it with the model cache (plan "the model cache as owned state"), the frame handing it down.
+/// The game's textures: the renderer's, and its loaders' on any thread without the system (the session's media,
+/// [`crate::media::current`], until the frame hands it down).
 pub fn texture_library() -> &'static Arc<TextureLibrary> {
-    static TEXTURES: OnceLock<Arc<TextureLibrary>> = OnceLock::new();
-    TEXTURES.get_or_init(Arc::default)
+    &crate::media::current().textures
 }
 
 /// The system, locked by this thread.

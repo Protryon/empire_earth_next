@@ -733,20 +733,10 @@ impl PlacedModel {
     }
 }
 
-/// The game's model cache (was `gModelManager`: the one manager the game made at its start-up). The tests' threads
-/// each have their own.
-#[cfg(not(test))]
+/// The game's model cache (was `gModelManager`): the session's media's ([`crate::media::current`]), until its callers
+/// are handed it. The tests' threads each have their own.
 pub fn cache() -> &'static ModelCache {
-    static CACHE: ModelCache = ModelCache::new();
-    &CACHE
-}
-
-#[cfg(test)]
-pub fn cache() -> &'static ModelCache {
-    thread_local! {
-        static CACHE: &'static ModelCache = Box::leak(Box::new(ModelCache::new()));
-    }
-    CACHE.with(|c| *c)
+    &crate::media::current().models
 }
 
 #[cfg(test)]
