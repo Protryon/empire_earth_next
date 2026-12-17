@@ -116,15 +116,15 @@ struct Sampler {
 
 impl Sampler {
     // gltf.py _Sampler.at
-    fn at(&self, time: f64, nc: usize) -> Result<Vec<f64>, Failure> {
+    fn at<const N: usize>(&self, time: f64) -> Result<[f64; N], Failure> {
         let cubic = self.mode == Interpolation::CubicSpline;
-        let step = if cubic { 3 * nc } else { nc };
-        let offset = if cubic { nc } else { 0 };
+        let step = if cubic { 3 * N } else { N };
+        let offset = if cubic { N } else { 0 };
         let t = &self.times;
         if t.is_empty() || self.values.len() < t.len() * step {
             return fail("animation sampler output shorter than its input");
         }
-        let key = |i: usize| -> Vec<f64> { (0..nc).map(|c| self.values[i * step + offset + c] as f64).collect() };
+        let key = |i: usize| -> [f64; N] { std::array::from_fn(|c| self.values[i * step + offset + c] as f64) };
         if time <= t[0] as f64 || t.len() == 1 {
             return Ok(key(0));
         }
@@ -140,7 +140,7 @@ impl Sampler {
         }
         let (a, b) = (key(i), key(i + 1));
         let u = (time - t[i] as f64) / (t[i + 1] as f64 - t[i] as f64);
-        Ok((0..nc).map(|c| a[c] + (b[c] - a[c]) * u).collect())
+        Ok(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * u))
     }
 }
 
@@ -597,8 +597,8 @@ impl Importer<'_, '_> {
             let channel = self.channels.get(&(t, TargetPath::Translation));
             for f in 0..fc {
                 let p = match channel {
-                    Some(s) => s.at(times[f], 3)?,
-                    None => rest[12..15].to_vec(),
+                    Some(s) => s.at::<3>(times[f])?,
+                    None => [rest[12], rest[13], rest[14]],
                 };
                 m.tags[f].push([f32r(p[0]), f32r(p[1]), f32r(p[2])]);
             }
@@ -632,15 +632,15 @@ impl Importer<'_, '_> {
                 let (t0, r0q, s0) = trs(node);
                 for f in 0..fc {
                     let t = match ts {
-                        Some(s) => to3(s.at(times[f], 3)?),
+                        Some(s) => s.at::<3>(times[f])?,
                         None => t0,
                     };
                     let r = match rs {
-                        Some(s) => to4(s.at(times[f], 4)?),
+                        Some(s) => s.at::<4>(times[f])?,
                         None => r0q,
                     };
                     let s = match ss {
-                        Some(s) => to3(s.at(times[f], 3)?),
+                        Some(s) => s.at::<3>(times[f])?,
                         None => s0,
                     };
                     tf.push(compose(t, r, s));
@@ -713,14 +713,6 @@ impl Importer<'_, '_> {
         }
         Ok(m)
     }
-}
-
-fn to3(v: Vec<f64>) -> [f64; 3] {
-    [v[0], v[1], v[2]]
-}
-
-fn to4(v: Vec<f64>) -> [f64; 4] {
-    [v[0], v[1], v[2], v[3]]
 }
 
 /// Reads an external buffer a glTF names (its uri, percent-decoded): the bytes, or `None` when it cannot be found.
@@ -1022,14 +1014,14 @@ mod tests {
     #[test]
     fn sampler_interpolation_matches_the_python() {
         let linear = Sampler { times: vec![0.0, 1.0], values: vec![0.0, 2.0], mode: Interpolation::Linear };
-        assert_eq!(linear.at(0.5, 1).unwrap(), vec![1.0]);
+        assert_eq!(linear.at::<1>(0.5).unwrap(), [1.0]);
         let step = Sampler { times: vec![0.0, 1.0], values: vec![0.0, 2.0], mode: Interpolation::Step };
-        assert_eq!(step.at(0.5, 1).unwrap(), vec![0.0]);
-        assert_eq!(step.at(1.5, 1).unwrap(), vec![2.0]);
+        assert_eq!(step.at::<1>(0.5).unwrap(), [0.0]);
+        assert_eq!(step.at::<1>(1.5).unwrap(), [2.0]);
         let cubic = Sampler { times: vec![0.0], values: vec![9.0, 5.0, 8.0], mode: Interpolation::CubicSpline };
-        assert_eq!(cubic.at(0.2, 1).unwrap(), vec![5.0]);
+        assert_eq!(cubic.at::<1>(0.2).unwrap(), [5.0]);
         let short = Sampler { times: vec![0.0, 1.0], values: vec![1.0], mode: Interpolation::Linear };
-        assert!(short.at(0.0, 1).is_err());
+        assert!(short.at::<1>(0.0).is_err());
     }
 
     #[test]
