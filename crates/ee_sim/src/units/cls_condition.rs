@@ -149,14 +149,10 @@ impl CondUnit {
 
 /// Active goals can answer a trigger directly. Otherwise the base trigger
 /// uses the flags captured before the goal ran, if it requested those flags.
-pub enum GoalAnswer {
-    Resolved(bool),
+enum GoalAnswer {
     Matched(i32),
     Fallback(Goal),
-    /// No goal body ran, so the first trigger read still describes the unit.
-    Inactive {
-        last_attacker: u64,
-    },
+    Idle(BasePredicate),
 }
 
 /// Which linked records the trigger needs in addition to the unit's own state.
@@ -851,12 +847,8 @@ fn prepare_goal(r: &mut impl TriggerRecords, x: &Condition, base: bool) -> Pendi
     if let Some(goal) = state.goal {
         return Continue((goal, state));
     }
-    if base {
-        if let Some(answer) = read_base(r, x.unit, x.event, &x.cls, None, Some(&state)) {
-            return Break(GoalAnswer::Resolved(answer));
-        }
-    }
-    Break(GoalAnswer::Inactive { last_attacker: state.last_attacker })
+    let predicate = if base { read_base(r, x, None, Some(&state)) } else { BasePredicate::Known(false) };
+    Break(GoalAnswer::Idle(predicate))
 }
 
 fn finish_goal<H: CondHost + ?Sized>(h: &mut H, x: &Condition, pending: PendingGoal) -> GoalAnswer {
@@ -1194,27 +1186,73 @@ fn naval_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     Check::Known(flag)
 }
 
-/// A trigger with no callbacks completes in the active-goal read when
-/// idle, or against freshly borrowed records after a goal declined it.
+/// Resolve every record needed before the next callback. After a goal
+/// declines the trigger, repeat this phase against the new live records.
+enum BasePredicate {
+    Known(bool),
+    CheckTarget,
+    CanReach(u64),
+    InWeaponRange(u64),
+    OutOfReach(u64),
+    Retaliate,
+    Flee,
+}
+
+impl BasePredicate {
+    fn finish<H: CondHost + ?Sized>(self, h: &mut H, u: u64, g: Option<Goal>) -> bool {
+        match self {
+            Self::Known(answer) => answer,
+            Self::CheckTarget => h.condition_target(u) != 0,
+            Self::CanReach(attacker) => h.can_reach(u, attacker),
+            Self::InWeaponRange(attacker) => h.in_reach(u, attacker) && h.assess(|r| r.unit_snap(u).built),
+            Self::OutOfReach(target) => !h.in_reach(u, target),
+            Self::Retaliate => should_retaliate(h, u, g),
+            Self::Flee => h.condition_target(u) != 0 && g.is_none_or(|goal| !goal.b1c),
+        }
+    }
+}
+
 fn read_base<T: TriggerRecords>(
     r: &mut T,
-    u: u64,
-    event: u32,
-    this: &EeUnitsUnitClassFields,
+    x: &Condition,
     g: Option<Goal>,
     idle: Option<&TriggerState>,
-) -> Option<bool> {
+) -> BasePredicate {
+    let Condition { unit: u, event, ref cls, .. } = *x;
+    let last_attacker = |r: &mut T| idle.map_or_else(|| r.state(u, Focus::Unit).last_attacker, |x| x.last_attacker);
     let elapsed = |r: &mut T, ms: u32| g.is_some_and(|g| r.goal_elapsed(u, g.obj, ms));
-    Some(match event {
+    BasePredicate::Known(match event {
+        TRIGGER_AM_I_UNDER_ATTACK
+        | TRIGGER_ATTACKER_IS_REACHABLE
+        | TRIGGER_ATTACKER_IN_WEAPON_RANGE
+        | TRIGGER_SHOULD_I_RETALIATE => {
+            let attacker = last_attacker(r);
+            if attacker != 0 {
+                return match event {
+                    TRIGGER_AM_I_UNDER_ATTACK => BasePredicate::CheckTarget,
+                    TRIGGER_ATTACKER_IS_REACHABLE => BasePredicate::CanReach(attacker),
+                    TRIGGER_ATTACKER_IN_WEAPON_RANGE => BasePredicate::InWeaponRange(attacker),
+                    _ => BasePredicate::Retaliate,
+                };
+            }
+            false
+        }
+        TRIGGER_SHOULD_I_RUN => {
+            if r.permits(u, OrderRule::Flee) && last_attacker(r) != 0 {
+                return BasePredicate::Flee;
+            }
+            false
+        }
+        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => return idle_or_defenseless(r, u, g),
         TRIGGER_CAN_I_TARGET_ENEMIES => r.permits(u, OrderRule::Target),
         TRIGGER_AMMO_EXHAUSTED => r.unit_snap(u).empty_ammo,
         TRIGGER_RELOADED => r.unit_snap(u).reloaded,
         TRIGGER_ATTACKER_IS_NOT_BUILDING => {
-            let attacker = idle.map_or_else(|| r.state(u, Focus::Unit).last_attacker, |x| x.last_attacker);
+            let attacker = last_attacker(r);
             attacker != 0 && r.combatant(attacker).family != FAMILY_BUILDING
         }
         TRIGGER_CAN_DAMAGE_ATTACKER => {
-            let attacker = idle.map_or_else(|| r.state(u, Focus::Unit).last_attacker, |x| x.last_attacker);
+            let attacker = last_attacker(r);
             attacker != 0 && can_damage_attacker(r, u, attacker)
         }
         TRIGGER_CAN_FLEE => r.permits(u, OrderRule::Flee),
@@ -1252,7 +1290,7 @@ fn read_base<T: TriggerRecords>(
         TRIGGER_NEXT_PATROL_POINT_RETRIEVED => r.path_ready(u, false),
         TRIGGER_IS_ADULT => r.unit_snap(u).growth >= 1.0,
         TRIGGER_IS_BABY => r.unit_snap(u).growth < 1.0,
-        TRIGGER_HEAL_SEARCH_TIME_ELAPSED => this.mHealDelay != 0.0 && r.unit_snap(u).can_heal,
+        TRIGGER_HEAL_SEARCH_TIME_ELAPSED => cls.mHealDelay != 0.0 && r.unit_snap(u).can_heal,
         TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
             r.state(u, Focus::Herd).herd.is_some_and(|herd| match event {
                 TRIGGER_HAS_GROUP_ATTACK => herd.group_attack,
@@ -1260,7 +1298,7 @@ fn read_base<T: TriggerRecords>(
                 _ => herd.vengeance,
             })
         }
-        _ => return None,
+        _ => false,
     })
 }
 
@@ -1271,12 +1309,8 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -
     let (g, idle) = match result {
         GoalAnswer::Matched(answer) => return answer,
         GoalAnswer::Fallback(info) => (Some(info), None),
-        GoalAnswer::Inactive { last_attacker } => (None, Some(last_attacker)),
-        GoalAnswer::Resolved(answer) => return i32::from(answer),
+        GoalAnswer::Idle(predicate) => (None, Some(predicate)),
     };
-    // Only reuse the initial read at the start of a branch. After any host
-    // operation we must resolve the unit and its links again.
-    let initial_attacker = |h: &mut H| idle.unwrap_or_else(|| h.assess(|r| r.state(u, Focus::Unit).last_attacker));
     let kind = g.map_or(0, |g| g.kind);
     let b1c = g.is_some_and(|g| g.b1c);
     let flag = match event {
@@ -1297,11 +1331,6 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -
         TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
         TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
         TRIGGER_ALWAYS_TRUE => true,
-        TRIGGER_AM_I_UNDER_ATTACK => initial_attacker(h) != 0 && h.condition_target(u) != 0,
-        TRIGGER_ATTACKER_IS_REACHABLE => {
-            let attacker = initial_attacker(h);
-            attacker != 0 && h.can_reach(u, attacker)
-        }
         TRIGGER_CAN_I_MOVE_FREELY => {
             h.move_freely(u)
                 || h.assess(|r| {
@@ -1343,11 +1372,7 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -
                 distance < range * range
             }
         }
-        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
-        TRIGGER_ATTACKER_IN_WEAPON_RANGE => {
-            let attacker = initial_attacker(h);
-            attacker != 0 && h.in_reach(u, attacker) && h.assess(|r| r.unit_snap(u)).built
-        }
+        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING if kind != GOAL_ATTACK_UNIT => g.is_none(),
         TRIGGER_ENEMY_UNIT_IN_LOS => h.enemy_in_range(u),
         TRIGGER_OBSTACLE_DETECTED => h.obstacle(u),
         TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT => g.is_some() && h.auto_waypoint(u),
@@ -1360,14 +1385,10 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -
             class,
             NearbyRequest { goal: g.map_or(0, |g| g.obj), check_targeting: event == TRIGGER_CAN_I_SEE_ENEMY },
         ),
-        TRIGGER_SHOULD_I_RETALIATE => should_retaliate(h, u, g),
-        TRIGGER_SHOULD_I_RUN => {
-            h.assess(|r| r.permits(u, OrderRule::Flee) && r.state(u, Focus::Unit).last_attacker != 0)
-                && h.condition_target(u) != 0
-                && !b1c
+        _ => {
+            let predicate = idle.unwrap_or_else(|| h.assess(|r| read_base(r, x, g, None)));
+            predicate.finish(h, u, g)
         }
-        // Idle units already tried the pure cases in prepare_goal.
-        _ => g.is_some() && h.assess(|r| read_base(r, u, event, this, g, None).unwrap_or(false)),
     };
     i32::from(flag)
 }
@@ -1388,37 +1409,27 @@ fn defenseless(r: &mut impl TriggerRecords, unit: u64, building: &Combatant) -> 
 
 /// A unit may switch away from an unarmed building, or from an unreachable
 /// unit when another attacker hits it. Reach is tested after releasing the read.
-fn idle_or_defenseless<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) -> bool {
-    let Some(g) = g else { return true };
+fn idle_or_defenseless(r: &mut impl TriggerRecords, u: u64, g: Option<Goal>) -> BasePredicate {
+    let Some(g) = g else { return BasePredicate::Known(true) };
     if g.kind != GOAL_ATTACK_UNIT {
-        return false;
+        return BasePredicate::Known(false);
     }
-    use std::ops::ControlFlow::{Break, Continue};
-    let range = h.assess(|r| {
-        let target = r.goal_target(u, g.obj);
-        let t = r.combatant(target);
-        if t.building {
-            return Break(defenseless(r, u, &t));
-        }
-        let attacker = r.state(u, Focus::Unit).last_attacker;
-        if attacker != 0 && attacker != target {
-            Continue(target)
-        } else {
-            Break(false)
-        }
-    });
-    match range {
-        Continue(target) => !h.in_reach(u, target),
-        Break(answer) => answer,
+    let target = r.goal_target(u, g.obj);
+    let t = r.combatant(target);
+    if t.building {
+        return BasePredicate::Known(defenseless(r, u, &t));
+    }
+    let attacker = r.state(u, Focus::Unit).last_attacker;
+    if attacker != 0 && attacker != target {
+        BasePredicate::OutOfReach(target)
+    } else {
+        BasePredicate::Known(false)
     }
 }
 
 /// The target callback can change unit orders. Read the live permission,
 /// attack goal, weapon compatibility and range only after it returns.
 fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) -> bool {
-    if h.assess(|r| r.state(u, Focus::Unit)).last_attacker == 0 {
-        return false;
-    }
     let attacker = h.condition_target(u);
     attacker != 0
         && h.assess(|r| {
