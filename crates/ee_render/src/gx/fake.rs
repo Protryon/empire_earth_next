@@ -36,11 +36,8 @@ impl Platform for FakePlatform {
         DisplayInfo { logical: self.logical, pixels: self.pixels }
     }
     fn native_window(&self, _window: *mut c_void) -> NativeWindow {
-        NativeWindow {
-            kind: crate::gx::abi::NativeKind::Win32,
-            display: std::ptr::dangling_mut(),
-            window: 2 as *mut c_void,
-        }
+        let window = raw_window_handle::Win32WindowHandle::new(std::num::NonZeroIsize::new(2).unwrap());
+        NativeWindow::from_raw(raw_window_handle::WindowsDisplayHandle::new().into(), window.into()).unwrap()
     }
     fn now_ms(&self) -> u64 {
         self.now_ms.get()

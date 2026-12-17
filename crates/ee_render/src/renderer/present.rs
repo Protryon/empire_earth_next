@@ -312,9 +312,9 @@ impl Presenter {
         }
     }
 
-    /// The window (its platform handle, [`NativeWindow::window`]) is gone: its swap chain goes with it.
+    /// The window ([`NativeWindow::id`]) is gone: its swap chain goes with it.
     pub fn forget(&mut self, window: &NativeWindow) {
-        self.swaps.remove(&window.window.addr());
+        self.swaps.remove(&window.id());
     }
 
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
@@ -322,7 +322,7 @@ impl Presenter {
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
         let unthrottled = !present.wait || present.frame_limit != 0 || no_vsync;
-        let swap = match self.swaps.entry(present.window.window.addr()) {
+        let swap = match self.swaps.entry(present.window.id()) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let Some(surface) = create_swap_surface(&gpu.instance, &present.window) else { return false };
@@ -453,21 +453,13 @@ impl Presenter {
 }
 
 fn create_swap_surface(instance: &wgpu::Instance, native: &NativeWindow) -> Option<wgpu::Surface<'static>> {
-    if native.kind == NativeKind::AppKit {
+    if native.kind() == NativeKind::AppKit {
         // wgpu attaches a CAMetalLayer to the NSView. AppKit requires that work on the main thread even when the
         // first present comes from the graphics thread. The synchronous call completes before the window can be
         // released.
         let instance = instance.clone();
-        let view = native.window.expose_provenance();
-        return ee_base::plat_winit::dispatch_main(move || {
-            let native = NativeWindow {
-                kind: NativeKind::AppKit,
-                window: std::ptr::with_exposed_provenance_mut(view),
-                ..Default::default()
-            };
-            surface_of(&instance, &native)
-        })
-        .flatten();
+        let native = *native;
+        return ee_base::plat_winit::dispatch_main(move || surface_of(&instance, &native)).flatten();
     }
     surface_of(instance, native)
 }
@@ -479,36 +471,10 @@ fn surface_of(instance: &wgpu::Instance, native: &NativeWindow) -> Option<wgpu::
     unsafe { instance.create_surface_unsafe(target) }.ok()
 }
 
-/// Convert the platform window into a matching display and window pair.
+/// The platform window as a matching display and window pair.
 fn surface_target(native: &NativeWindow) -> Option<SurfaceTargetUnsafe> {
-    use raw_window_handle::*;
-    use std::ptr::NonNull;
-    let window = NonNull::new(native.window)?;
-    let handles = |display: RawDisplayHandle, window: RawWindowHandle| {
-        Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle: display, raw_window_handle: window })
-    };
-    match native.kind {
-        NativeKind::Win32 => {
-            let mut window = Win32WindowHandle::new(std::num::NonZeroIsize::new(native.window as isize)?);
-            window.hinstance = std::num::NonZeroIsize::new(native.display as isize);
-            handles(RawDisplayHandle::Windows(WindowsDisplayHandle::new()), RawWindowHandle::Win32(window))
-        }
-        NativeKind::X11 => {
-            let window = XlibWindowHandle::new(window.as_ptr() as usize as std::ffi::c_ulong);
-            let display = XlibDisplayHandle::new(Some(NonNull::new(native.display)?), 0);
-            handles(RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(window))
-        }
-        NativeKind::Wayland => {
-            let window = WaylandWindowHandle::new(window);
-            let display = WaylandDisplayHandle::new(NonNull::new(native.display)?);
-            handles(RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(window))
-        }
-        NativeKind::AppKit => handles(
-            RawDisplayHandle::AppKit(AppKitDisplayHandle::new()),
-            RawWindowHandle::AppKit(AppKitWindowHandle::new(window)),
-        ),
-        NativeKind::Absent => None,
-    }
+    let (raw_display_handle, raw_window_handle) = native.raw_handles()?;
+    Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle, raw_window_handle })
 }
 
 #[cfg(test)]
@@ -616,48 +582,24 @@ mod tests {
     }
 
     #[test]
-    fn native_kinds_without_a_surface_are_refused() {
+    fn a_window_without_handles_has_no_surface() {
         assert!(surface_target(&NativeWindow::default()).is_none());
-        for kind in [NativeKind::Win32, NativeKind::X11, NativeKind::Wayland, NativeKind::AppKit] {
-            assert!(surface_target(&NativeWindow { kind, ..Default::default() }).is_none());
-        }
-        // No display for Xlib or Wayland.
-        for kind in [NativeKind::X11, NativeKind::Wayland] {
-            let n = NativeWindow { kind, window: std::ptr::dangling_mut(), ..Default::default() };
-            assert!(surface_target(&n).is_none());
-        }
     }
 
     #[test]
-    fn native_handles_keep_their_platform_and_identity() {
+    fn native_handles_pass_through_to_the_surface() {
         use raw_window_handle::{RawDisplayHandle as Display, RawWindowHandle as Window};
-        let mut tokens = [0u8; 2];
-        let [display, window] = tokens.each_mut().map(|v| std::ptr::from_mut(v).cast());
-        let pair = |kind| {
-            let native = NativeWindow { kind, display, window };
-            let Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle, raw_window_handle }) =
-                surface_target(&native)
-            else {
-                panic!("missing raw handles for kind {kind:?}")
-            };
-            (raw_display_handle, raw_window_handle)
+        use raw_window_handle::{Win32WindowHandle, WindowsDisplayHandle};
+        let mut window = Win32WindowHandle::new(std::num::NonZeroIsize::new(99).unwrap());
+        window.hinstance = std::num::NonZeroIsize::new(37);
+        let native = NativeWindow::from_raw(WindowsDisplayHandle::new().into(), window.into()).unwrap();
+        let Some(SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Display::Windows(_),
+            raw_window_handle: Window::Win32(win),
+        }) = surface_target(&native)
+        else {
+            panic!("expected Win32")
         };
-
-        let (Display::Windows(_), Window::Win32(win)) = pair(NativeKind::Win32) else { panic!("expected Win32") };
-        assert_eq!(win.hwnd.get(), window as isize);
-        assert_eq!(win.hinstance.unwrap().get(), display as isize);
-
-        let (Display::Xlib(x), Window::Xlib(win)) = pair(NativeKind::X11) else { panic!("expected Xlib") };
-        assert_eq!(x.display.unwrap().as_ptr(), display);
-        assert_eq!(win.window, window as usize as std::ffi::c_ulong);
-
-        let (Display::Wayland(wl), Window::Wayland(win)) = pair(NativeKind::Wayland) else {
-            panic!("expected Wayland")
-        };
-        assert_eq!(wl.display.as_ptr(), display);
-        assert_eq!(win.surface.as_ptr(), window);
-
-        let (Display::AppKit(_), Window::AppKit(view)) = pair(NativeKind::AppKit) else { panic!("expected AppKit") };
-        assert_eq!(view.ns_view.as_ptr(), window);
+        assert_eq!((win.hwnd.get(), win.hinstance.unwrap().get()), (99, 37));
     }
 }

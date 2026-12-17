@@ -287,7 +287,7 @@ pub fn surface_release(surface: SurfaceId) -> u32 {
     let mut display = guard.display.borrow_mut();
     let window = display.gx.s(surface).is_primary.then_some(display.gx.s(surface).native);
     let left = display.gx.release(surface);
-    if let Some(window) = window.filter(|w| left == 0 && !w.window.is_null()) {
+    if let Some(window) = window.filter(|w| left == 0 && w.id() != 0) {
         guard.presenter.borrow_mut().forget(&window);
     }
     left
