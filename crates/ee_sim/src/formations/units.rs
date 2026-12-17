@@ -552,6 +552,19 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_counts_live_owners_and_rejects_retired_handles() {
+        let mut w = crate::World::new();
+        let id = formation_new_in(&mut w, 3);
+        formation_reference_in(&mut w, id);
+        let (fields, refs) = w.formations.snapshot(id).unwrap();
+        assert_eq!((fields.mType, refs), (3, 2));
+        formation_dereference_in(&mut w, id);
+        assert_eq!(w.formations.snapshot(id).unwrap().1, 1);
+        formation_dereference_in(&mut w, id);
+        assert!(w.formations.snapshot(id).is_none());
+    }
+
+    #[test]
     fn transferring_a_formation_preserves_the_shared_owner() {
         let mut w = crate::World::new();
         let first = replace_in(&mut w, 0, FormationSource::New(3));
