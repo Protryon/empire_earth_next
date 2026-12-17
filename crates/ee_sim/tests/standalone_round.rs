@@ -425,6 +425,15 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     let mut invalid = canceled.clone();
     invalid[10] = 2;
     assert_eq!(OfflineRound::restore(&mut roster(0.5), &invalid).err(), Some("invalid round timer flags"));
+    // Version 3 carried the pending exit but omitted timer flags. Its ordinary
+    // timers have already been shifted, so recovery only needs to mark entries.
+    let mut legacy = canceled.clone();
+    legacy[4] = 3;
+    let count = u32::from_le_bytes(canceled[6..10].try_into().unwrap()) as usize;
+    legacy.drain(5..10 + count);
+    let mut older = roster(0.5);
+    let past = OfflineRound::restore(&mut older, &legacy).unwrap();
+    assert_eq!(past.checkpoint(&mut older).unwrap(), canceled);
     let (resume, mut resumed) = restore(&canceled);
     resume.inspect(|world| {
         let m = world.scenario().manager(resumed.victory.manager).unwrap();
@@ -438,4 +447,31 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     }
     assert_eq!(resumed.run(&resume), Ok(0));
     assert_eq!(resumed.time_of_day, 0.25);
+}
+
+#[test]
+fn partially_consumed_duplicate_timers_keep_their_queue_positions() {
+    let mut world = World::new();
+    let manager = new_offline_manager(world.scenario_mut());
+    let round = OfflineRound {
+        victory: OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: None, wonders: 0 },
+        difficulty: 1,
+        time_of_day: 0.,
+        speed: 1.,
+    };
+    let timers = &mut world.scenario_mut().manager_mut(manager).unwrap().timed;
+    timers.add(0, 500, false);
+    timers.add(0, 500, false);
+    timers.entries[0].mHasRun = true;
+    let expected = timers.entries.clone();
+    let bytes = round.checkpoint(&mut world).unwrap();
+    // Keep a valid inner manager but truncate the supplement to one flag.
+    let mut invalid = bytes.clone();
+    invalid[6..10].copy_from_slice(&1u32.to_le_bytes());
+    invalid.remove(11);
+    let mut dest = World::new();
+    assert_eq!(OfflineRound::restore(&mut dest, &invalid).err(), Some("invalid round timer count"));
+    let copy = OfflineRound::restore(&mut dest, &bytes).unwrap();
+    assert_eq!(dest.scenario().manager(copy.victory.manager).unwrap().timed.entries, expected);
+    assert_eq!(copy.checkpoint(&mut dest).unwrap(), bytes);
 }
