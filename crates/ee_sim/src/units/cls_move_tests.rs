@@ -198,6 +198,17 @@ impl MoveHost for Mock {
         let r = &self.u(obj).rts;
         [r.mTileX as i32, r.mTileY as i32]
     }
+    fn location(&mut self, unit: u64) -> GeTransformation {
+        let l = self.u(unit).location;
+        let mut t = GeTransformation::default();
+        for i in 0..4 {
+            t.m[i][i] = 1.0;
+        }
+        t.m[0][3] = l[0];
+        t.m[1][3] = l[1];
+        t.m[2][3] = l[2];
+        t
+    }
     fn occupants(&mut self, [x, y]: Tile) -> Option<Vec<u64>> {
         self.tiles.contains_key(&(x, y)).then(|| self.on_tile.get(&(x, y)).cloned().unwrap_or_default())
     }
@@ -406,17 +417,6 @@ impl MoveHost for Mock {
 }
 
 impl Mock {
-    fn location(&mut self, unit: u64) -> GeTransformation {
-        let l = self.u(unit).location;
-        let mut t = GeTransformation::default();
-        for i in 0..4 {
-            t.m[i][i] = 1.0;
-        }
-        t.m[0][3] = l[0];
-        t.m[1][3] = l[1];
-        t.m[2][3] = l[2];
-        t
-    }
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         if set_first_contact(&mut self.u(unit).cx, location) {
             self.say(format!("contact {} {}", location.x(), location.y()));

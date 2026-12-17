@@ -9,7 +9,9 @@
 
 use crate::ids::BehaviorId;
 use crate::units::cu_body::*;
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
+#[cfg(test)]
+use crate::units::cu_records::Field;
+use crate::units::cu_records::{Change, ClassField, FloatField, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 

@@ -246,6 +246,8 @@ pub trait MoveHost {
     }
     fn path_input(&mut self, unit: u64) -> PathInput;
     fn unit_tile(&mut self, obj: u64) -> Tile;
+    /// the unit's `mPhysicalModel.GetLocation()`
+    fn location(&mut self, unit: u64) -> GeTransformation;
     /// None denotes an off-map tile. A valid tile may have no occupants.
     fn occupants(&mut self, tile: Tile) -> Option<Vec<u64>>;
     /// `obj->IsPassableBy(by)`
