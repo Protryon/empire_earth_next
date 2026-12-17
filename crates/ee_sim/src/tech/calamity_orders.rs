@@ -297,7 +297,9 @@ impl PreparedOrder {
     pub fn execute(self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
         use crate::units::{
             cu_body::{self, game::Game},
-            cu_life, cu_misc, goal_calls, goals, player_kind, ucp_people,
+            cu_life, cu_misc,
+            goals::CombatOrder,
+            player_kind, ucp_people,
         };
         match self.0 {
             Order::Conscription(spell) => {
@@ -311,22 +313,11 @@ impl PreparedOrder {
             Order::Expired => 7,
             Order::Special { actor, order } => {
                 cu_life::clear_goals(&mut Game::for_owner(owner), actor, 0);
-                let (goal, attack) = match order {
-                    Special::Attack { target, .. } => (goal_calls::attack_in(owner, true, actor, target, false), true),
-                    Special::Location(location) => (
-                        goal_calls::goal_new_location_in(
-                            owner,
-                            true,
-                            crate::units::location::EeUnitsLocationGoal {
-                                location,
-                                forced_move: true,
-                                ..Default::default()
-                            },
-                        ),
-                        false,
-                    ),
+                let (command, attack) = match order {
+                    Special::Attack { target, .. } => (CombatOrder::Attack { target, flag: true }, true),
+                    Special::Location(point) => (CombatOrder::ForcedMove(point), false),
                 };
-                goals::unit_set_goal_in(owner, actor, goals::QueueEntry { index: 0, goal }, false);
+                command.assign(owner, actor);
                 cu_body::special_order_action(owner, actor, attack);
                 7
             }

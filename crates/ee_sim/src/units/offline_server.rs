@@ -88,6 +88,16 @@ impl Server {
     /// Recover from a checkpoint on command or simulation failure. Return
     /// queued outputs even after a partially committed turn.
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
+        self.step_at_speed(store, batch, turn, None)
+    }
+
+    pub(crate) fn step_at_speed(
+        &mut self,
+        store: &Arc<WorldStore>,
+        batch: Option<Batch<'_, '_>>,
+        turn: Turn<'_>,
+        speed: Option<f32>,
+    ) -> Step {
         let mut valid = Self::validate(batch.as_ref(), &turn);
         let admission = Admission { server: self, has_batch: batch.is_some(), valid: &mut valid };
         let skipped_dumps = crate::world::game_hooks::LoadQueue::server_records(
@@ -97,7 +107,7 @@ impl Server {
         )
         .map(|RestoreRecord::Dump(path)| path)
         .collect();
-        let tick = valid.and_then(|()| self.run(store, batch, turn));
+        let tick = valid.and_then(|()| self.run(store, batch, turn, speed));
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }
     }
@@ -121,6 +131,7 @@ impl Server {
         store: &Arc<WorldStore>,
         batch: Option<Batch<'_, '_>>,
         mut turn: Turn<'_>,
+        game_speed: Option<f32>,
     ) -> Result<Option<Outcome>, ServerError> {
         if let Some(input) = batch {
             let rules = Rules {
@@ -130,7 +141,7 @@ impl Server {
             };
             let local = replay::LocalInputs { player: turn.local, fields: turn.message_fields, dialog: turn.dialog };
             self.cursor
-                .play_with_local(store, rules, input.header, input.messages, local)
+                .play_at_speed(store, rules, input.header, input.messages, local, game_speed)
                 .map_err(ServerError::Input)?;
         }
         let speed = turn.round.as_mut().map(|round| &mut round.speed);

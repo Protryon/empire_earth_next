@@ -101,7 +101,6 @@ pub trait Queries {
     #[cfg(test)]
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
     fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
-    fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]);
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
     fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool;
@@ -450,11 +449,6 @@ mod game {
                 crate::combat::damage::ee_combat_compute_damage(call, unit, target, h)
             })
         }
-        fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]) {
-            with(self.world, (attacker, 0), 0, |h| {
-                crate::combat::leaves::host_attack_position(firing, attacker, target, h, point)
-            })
-        }
         fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64 {
             with(self.world, (unit, 0), 0, |h| crate::combat::leaves::host_find_drop_location(unit, target, h, point))
         }
@@ -496,16 +490,6 @@ pub fn cgq_compute_damage(
         friendly_factor,
         out_amount,
     )
-}
-
-#[cfg(not(test))]
-pub(crate) fn attack_position_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    firing: bool,
-    (attacker, target): (u64, u64),
-    point: &mut [f32; 3],
-) {
-    game::Game::for_owner(owner).attack_position(firing, attacker, target, point)
 }
 
 #[cfg(not(test))]
@@ -765,7 +749,6 @@ mod tests {
                 None => false,
             }
         }
-        fn attack_position(&mut self, _: bool, _: u64, _: u64, _: &mut [f32; 3]) {}
         fn find_drop_location(&mut self, _: u64, _: u64, _: &mut [f32; 3]) -> u64 {
             0
         }
