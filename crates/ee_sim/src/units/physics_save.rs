@@ -7,9 +7,10 @@
 
 #![allow(non_snake_case)]
 
+use crate::netmsg::bodies::DaylightCommand;
 use crate::units::save_prim::SaveIo;
 use std::sync::{
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicU32, AtomicU8, Ordering},
     Arc,
 };
 
@@ -107,12 +108,18 @@ pub struct SessionClock {
     // Milliseconds supplied by the game for UI sound throttling and media retirement.
     // This is not physics time and does not enter the save record.
     presentation_ms: AtomicU32,
+    daylight: AtomicU8,
     state: std::sync::Mutex<ClockState>,
     published_time: Arc<ee_base::random::PublishedTime>,
     capture_step: Arc<AtomicU32>,
 }
 
-#[derive(Debug, Default)]
+// A snap discards the prefix. After the last snap only toggle parity matters.
+// With no snap the same parity applies to the saved value.
+const SNAPPED: u8 = 2;
+const TOGGLED: u8 = 1;
+
+#[derive(Clone, Copy, Debug, Default)]
 struct ClockState {
     saved: EeUnitsPhysicsSaved,
     // The save stores the resulting tick length, which cannot reproduce
@@ -121,6 +128,15 @@ struct ClockState {
 }
 
 impl ClockState {
+    fn apply_pending_daylight(&mut self, pending: u8) {
+        if pending & SNAPPED != 0 {
+            self.saved.mTimeOfDayRuns = false;
+        }
+        if pending & TOGGLED != 0 {
+            self.saved.mTimeOfDayRuns = !self.saved.mTimeOfDayRuns;
+        }
+    }
+
     fn configure_rate(&mut self, ticks_per_second: u32, speed: f32, standalone: bool) {
         if standalone || self.standalone_speed.is_some() {
             self.standalone_speed = Some(speed);
@@ -184,21 +200,36 @@ impl SessionClock {
         self.publish_step(&state);
     }
 
+    /// The worker can be ahead of a network start acknowledgement. Accept
+    /// its ordered input without waiting on the frame gate or clock. Each
+    /// snap projects its hour immediately, even when its flag is superseded.
+    #[must_use]
+    pub fn deliver_daylight(&self, command: DaylightCommand) -> Option<f32> {
+        match command {
+            DaylightCommand::Toggle => {
+                self.daylight.fetch_xor(TOGGLED, Ordering::AcqRel);
+                None
+            }
+            DaylightCommand::Snap => {
+                self.daylight.store(SNAPPED, Ordering::Release);
+                Some(DaylightCommand::SNAP_HOUR)
+            }
+        }
+    }
+
     /// Initialization and save/load also access the record before publication.
     pub fn saved(&self) -> EeUnitsPhysicsSaved {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).saved
+        self.read_state(|state| state.saved)
     }
 
     pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        self.published_time.game_ms().is_some().then_some(state.saved)
+        self.read_state(|state| self.published_time.game_ms().is_some().then_some(state.saved))
     }
 
     /// Tick consumers can also run in a standalone match. Keep the
     /// public snapshot tied to publication for the game and renderer.
     pub(crate) fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.simulation_snapshot(self.published_time.game_ms().is_some())
+        self.read_state(|state| state.simulation_snapshot(self.published_time.game_ms().is_some()))
     }
 
     /// Only modify fields here. Compute values and call into the engine
@@ -210,8 +241,7 @@ impl SessionClock {
     /// Unlike simulation_snapshot, this cannot expose a staged game clock
     /// before its RTS header has been installed.
     pub(crate) fn standalone_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.standalone_speed.map(|_| state.saved)
+        self.read_state(|state| state.standalone_speed.map(|_| state.saved))
     }
 
     pub(crate) fn standalone_speed(&self) -> Option<f32> {
@@ -226,7 +256,10 @@ impl SessionClock {
 
     fn read_state<R>(&self, read: impl FnOnce(&ClockState) -> R) -> R {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        read(&state)
+        // Sample while commits are excluded. Readers never consume input.
+        let mut sample = *state;
+        sample.apply_pending_daylight(self.daylight.load(Ordering::Acquire));
+        read(&sample)
     }
 
     pub(super) fn configure_rate(&self, ticks_per_second: u32, speed: f32, standalone: bool) {
@@ -242,6 +275,12 @@ impl SessionClock {
     /// a timestamp or a capture step.
     fn try_update_state<R, E>(&self, edit: impl FnOnce(&mut ClockState) -> Result<R, E>) -> Result<R, E> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Order the edit at the empty read or the swap. Later deliveries
+        // apply to its result. Folding prior inputs preserves the effective
+        // flag even when validation rejects the requested edit.
+        if self.daylight.load(Ordering::Acquire) != 0 {
+            state.apply_pending_daylight(self.daylight.swap(0, Ordering::AcqRel));
+        }
         let result = edit(&mut state)?;
         if self.published_time.game_ms().is_some() {
             self.published_time.publish(state.saved.mGameTime);
@@ -515,6 +554,80 @@ pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
 mod tests {
     use super::*;
     use crate::units::save_prim::Primitive;
+    #[test]
+    fn live_daylight_prefixes_match_replay_without_consuming_the_input_on_read() {
+        use DaylightCommand::{Snap, Toggle};
+        let mut replay = crate::World::new();
+        let live = SessionClock::default();
+        live.publish();
+        for initial in [true, false] {
+            for sequence in 0u32..32 {
+                let seed = EeUnitsPhysicsSaved { mTimeOfDayRuns: initial, ..sample() };
+                live.update(|saved| *saved = seed);
+                replay.install_legacy_physics(seed);
+                for bit in 0..5 {
+                    let command = if sequence & (1 << bit) == 0 { Toggle } else { Snap };
+                    assert_eq!(live.deliver_daylight(command), replay.apply_daylight(&[command]));
+                    let expected = replay.physics_snapshot(None);
+                    assert_eq!(live.snapshot(), Some(expected));
+                    assert_eq!(live.simulation_snapshot(), Some(expected));
+                    assert_eq!(live.saved(), expected);
+                }
+                assert_eq!(live.update(|saved| *saved), replay.physics_snapshot(None));
+                assert_eq!(live.saved(), replay.physics_snapshot(None));
+            }
+        }
+    }
+
+    #[test]
+    fn daylight_delivery_during_a_clock_edit_follows_that_commit_without_waiting() {
+        let clock = SessionClock::default();
+        std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let receiver = &clock;
+            let ack = clock.update(|saved| {
+                scope.spawn(move || tx.send(receiver.deliver_daylight(DaylightCommand::Toggle)).unwrap());
+                let ack = rx.recv_timeout(std::time::Duration::from_secs(5));
+                saved.mTimeOfDayRuns = true;
+                ack
+            });
+            assert_eq!(ack.expect("delivery must not wait for clock access"), None);
+        });
+        assert!(!clock.saved().mTimeOfDayRuns);
+    }
+
+    #[test]
+    fn pending_daylight_survives_checkpoint_and_partial_legacy_transfer_in_order() {
+        use DaylightCommand::{Snap, Toggle};
+        let mut world = crate::World::new();
+        world.set_standalone_rate(4, 1.);
+        let clock = world.shared.clock.clone();
+        assert_eq!(clock.deliver_daylight(Toggle), None);
+        assert_eq!(clock.snapshot(), None);
+        assert!(clock.standalone_snapshot().unwrap().mTimeOfDayRuns);
+        let image = world.checkpoint_clock().unwrap();
+        let mut restored = crate::World::new();
+        restored.restore_clock(&image).unwrap();
+        assert!(restored.physics_snapshot(None).mTimeOfDayRuns);
+        assert_eq!(restored.checkpoint_clock().unwrap(), image);
+
+        let mut partial = world.physics_snapshot(None);
+        let mut file = File::default();
+        assert_eq!(save(&mut file, &sample()), 0);
+        file.primitives = 0;
+        file.fail_at = Some(3);
+        assert_eq!(clock.deliver_daylight(Snap), Some(0.35));
+        assert_eq!(load(&mut file, &mut partial, 0, 0x110), 7);
+        assert!(!clock.saved().mTimeOfDayRuns);
+        // The short read keeps the flag sampled before I/O. Its install
+        // supersedes a snap during transfer, but not a subsequent toggle.
+        world.install_legacy_physics(partial);
+        assert!(clock.saved().mTimeOfDayRuns);
+        assert_eq!(clock.deliver_daylight(Toggle), None);
+        assert!(!world.physics_snapshot(Some(17)).mTimeOfDayRuns);
+        assert!(restored.physics_snapshot(None).mTimeOfDayRuns);
+    }
+
     #[test]
     fn restart_and_legacy_install_preserve_staging_and_publish_only_the_committed_copy() {
         let mut world = crate::World::new();

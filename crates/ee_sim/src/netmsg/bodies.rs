@@ -96,6 +96,8 @@ pub enum DaylightCommand {
 }
 
 impl DaylightCommand {
+    pub(crate) const SNAP_HOUR: f32 = 0.35;
+
     pub fn decode(kind: u8) -> Option<Self> {
         match kind {
             t::TOGGLE_DAY_NIGHT => Some(Self::Toggle),
@@ -115,18 +117,9 @@ impl DaylightCommand {
             }
             Self::Snap => {
                 saved.mTimeOfDayRuns = false;
-                Some(0.35)
+                Some(Self::SNAP_HOUR)
             }
         }
-    }
-}
-
-impl crate::units::physics_save::SessionClock {
-    /// The live worker handles one ordered command before entering the
-    /// frame gate. A snap must stop the cycle before projecting its hour.
-    #[must_use]
-    pub fn deliver_daylight(&self, command: DaylightCommand) -> Option<f32> {
-        self.update(|saved| command.apply(saved))
     }
 }
 
