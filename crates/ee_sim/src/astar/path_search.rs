@@ -949,7 +949,6 @@ pub trait TileMachines {
     fn delete_tile(&mut self, h: u64);
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64);
     fn grow_tile_limit(&mut self, h: u64);
-    fn reset_tile(&mut self, h: u64);
     fn release_tile(&mut self, h: u64, keep: bool);
     fn start_tile(&mut self, h: u64, args: TileStart) -> bool;
     fn save_tile(&mut self, node: &super::pm::Node, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists)
@@ -1010,9 +1009,6 @@ impl<T: TileWorld> TileMachines for T {
                 goal.rev_limit += 1;
             }
         });
-    }
-    fn reset_tile(&mut self, h: u64) {
-        try_with_search(self, Some(h), |s, host| s.reset(host));
     }
     fn release_tile(&mut self, h: u64, keep: bool) {
         try_with_search(self, Some(h), |s, host| {

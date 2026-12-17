@@ -945,6 +945,28 @@ fn panicking_machine_unpins_the_node_before_the_next_pass() {
 }
 
 #[test]
+fn reset_during_the_first_tile_run_does_not_queue_a_reused_node_twice() {
+    for reinstall in [false, true] {
+        let owner = install_for_test();
+        let mut host = Fake { owner: owner.clone(), reset_on: Some((Event::TileRun, reinstall)), ..Fake::new(3, 1) };
+        let result = with_manager(owner.as_ref(), |manager, _| {
+            manager.request_unit_path(&mut host, unit(7), (0, 0), (3, 4), true, -1, false, None, false);
+        });
+        assert_eq!(result.is_none(), reinstall);
+        with_manager(owner.as_ref(), |manager, _| {
+            assert_eq!(manager.paths.len(), 1);
+            let replacement = manager.node(manager.paths[0]);
+            assert_eq!(replacement.tile, (5, 6));
+            assert!(!host.machines[&replacement.path_machine].deleted);
+            assert_eq!(host.machines[&0x101].deleted, !reinstall);
+            assert_eq!(host.refs[&unit(7)], 1);
+            assert!(manager.free.is_empty() && manager.spare_paths.is_empty());
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn reset_during_expansion_does_not_apply_or_release_the_replacement() {
     for trigger in [Event::TileRun, Event::GraphRun, Event::ApplyGraph, Event::TileRelease, Event::GraphRelease] {
         let owner = install_for_test();
@@ -1828,10 +1850,6 @@ impl crate::astar::path_search::TileMachines for Fake {
         if (m.rev_limit as u32) < STEP_BUDGET as u32 {
             m.rev_limit += 1;
         }
-    }
-    fn reset_tile(&mut self, h: u64) {
-        self.calls += 1;
-        self.reset(h);
     }
     fn release_tile(&mut self, h: u64, _: bool) {
         self.calls += 1;

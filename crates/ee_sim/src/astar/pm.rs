@@ -943,15 +943,24 @@ impl PathManager {
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = to;
-            if self.during_callback(host, |host| {
+            // The initial search has not joined the queue yet. A nested
+            // reset may reuse its node while a trace or path is delivered.
+            let Some(start) = Expansion::prepare(self, Queue::Tile, n, false) else { return };
+            let running = self.during_callback(host, |host| {
                 host.start_tile(machine, TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs })
-            }) {
+            });
+            if start.invalidated(self, host) {
+                return;
+            }
+            if running {
                 self.node_mut(n).passes = 1;
                 self.paths.push_back(n);
             } else {
                 self.finish_path(host, n);
-                self.during_callback(host, |host| host.reset_tile(machine));
-                self.retire_machine(host, Queue::Tile, machine, Some(n));
+                if !start.invalidated(self, host) {
+                    // Retirement already resets the machine before caching it.
+                    self.retire_machine(host, Queue::Tile, machine, Some(n));
+                }
             }
         }
     }
