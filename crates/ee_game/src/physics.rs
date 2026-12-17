@@ -1686,7 +1686,7 @@ mod tests {
         assert!(!input.pending());
         world.admit_live_batch(1);
         clock.begin_tick(&physics.shared.random, 13).unwrap();
-        clock.finish_tick(15);
+        world.finish_physics_tick(15);
         let after = physics.timing_snapshot_in(&mut world).unwrap();
         assert_eq!((after.mTickStartTime, after.mPreviousTickStartTime, after.mTickGapSum), (13, -1, 14));
         input.submit(0);
