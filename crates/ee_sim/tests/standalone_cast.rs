@@ -173,3 +173,40 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.store.shared().environment.calamities.destroy_orders(&second.store);
     second.check(0, true, [1; 3]);
 }
+
+#[test]
+fn restored_conscription_releases_repaired_links_without_repeating_start() {
+    use ee_sim::tech::calamity_class::ClassKey;
+    use ee_sim::world::heads::CalamityHead;
+
+    let session = Session::new(PRICE, true);
+    let db = session.store.shared().environment.calamities.clone();
+    let class = db.class(ClassKey::Index(0)).unwrap();
+
+    // Start after link repair, at the same ownership transfer as the game loader.
+    // Both references are already held. Restoring must not run payment or effects.
+    let mut head = Box::new(CalamityHead::empty());
+    head.fields.mInitialized = true;
+    head.fields.mHasTargetUnit = true;
+    head.fields.mTargetUnitID = PART;
+    head.fields.mOriginatingUnitID = CASTER;
+    head.fields.mPlayerNumber = 1;
+    head.links.mClass = class.handle as usize;
+    let [caster, _, part] = session.ids;
+    let [caster, part] = session.store.update(|world| {
+        [caster, part].map(|id| {
+            world.units_mut().add_holder(id).unwrap();
+            world.units().handle_of(id).unwrap() as usize
+        })
+    });
+    head.links.mCasterUnit = caster;
+    head.links.mTargetUnit = part;
+    let original = address(head.as_ref());
+    assert_eq!(db.activate_order(head, &class), (original, 0));
+    session.check(PRICE, false, [2, 1, 2]);
+
+    let mut tick = CalamityTick::begin(&db, 16.);
+    assert!(tick.advance(&session.store).is_none());
+    assert_eq!(db.active_count(), 0);
+    session.check(PRICE, false, [1; 3]);
+}
