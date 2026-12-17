@@ -4,7 +4,7 @@
 #[path = "replay_checkpoint.rs"]
 mod checkpoint;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
-use super::{t, DaylightCommand, PlayerOrder, PlayerStep, Simulation, UnitCommand, View};
+use super::{t, DaylightCommand, PlayerOrder, PlayerStep, View};
 use crate::netmsg::{
     batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
@@ -214,7 +214,6 @@ enum Work {
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
     Members(super::unit_walk::Members),
     Group(u64, u64, super::Order),
-    Jit(JitWalk, u64),
 }
 
 impl Work {
@@ -240,14 +239,6 @@ impl Work {
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
                 crate::units::ffi::unit_order(store, player, group, order).write_back(&mut record);
-            }
-            Self::Jit(mut walk, first) => {
-                let record = Record::new(message.kind, &mut message.fields);
-                let mut next = Some(first);
-                while let Some(target) = next {
-                    let _ = UnitCommand::Jit.apply(store, target);
-                    next = store.update(|world| walk.advance(world, &record));
-                }
             }
         }
     }
@@ -300,8 +291,7 @@ impl Message<'_> {
             }
             None if matches!(
                 self.kind,
-                t::JIT_MANUFACTURING
-                    | t::PAY_TRIBUTE
+                t::PAY_TRIBUTE
                     | t::SELECT_CUSTOM_PLAYER_FOR_CHAT
                     | t::SELECT_PLAYER_CHAT_TYPE
                     | t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE
@@ -392,27 +382,6 @@ fn apply_local(
     true
 }
 
-/// Keep the initial count. Each unit can alter the group before the next index.
-struct JitWalk {
-    sender: u64,
-    group: u64,
-    members: std::ops::Range<u32>,
-}
-
-impl JitWalk {
-    fn advance(&mut self, world: &mut crate::World, record: &Record<'_>) -> Option<u64> {
-        let mut view = View(world);
-        for index in self.members.by_ref() {
-            let unit = view.group_unit(self.group, index);
-            if let Some(target) = super::jit_target(&mut view, unit) {
-                return Some(target);
-            }
-        }
-        let _ = PlayerOrder::Jit { sender: self.sender }.apply_in(world, record);
-        None
-    }
-}
-
 fn apply_player(
     world: &mut crate::World,
     slot: u8,
@@ -421,10 +390,6 @@ fn apply_player(
 ) -> Result<Option<Work>, ()> {
     let Some((sender, group)) = OrderRoute::SenderGroup.resolve(world, slot) else { return Ok(None) };
     let order = match record.message_type {
-        t::JIT_MANUFACTURING => {
-            let mut walk = JitWalk { sender, group, members: 0..View(world).group_count(group) };
-            return Ok(walk.advance(world, record).map(|target| Work::Jit(walk, target)));
-        }
         t::PAY_TRIBUTE => {
             let amounts = super::tribute_amounts(record);
             let Some((to, _)) = OrderRoute::NamedGroup(record.u8(6).into()).resolve(world, slot) else {
