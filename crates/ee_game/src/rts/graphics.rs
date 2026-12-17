@@ -74,6 +74,8 @@ pub(crate) struct GraphicsSignals {
     done: Option<Event>,
     pub(crate) queue_done: Option<Event>,
     pub(crate) lock_mode: AtomicI32,
+    /// The GE releases other threads made while the graphics thread was live ([`release`]).
+    releases: Mutex<Vec<Release>>,
 }
 
 pub(crate) fn signals(graphics: usize) -> Option<Arc<GraphicsSignals>> {
@@ -115,6 +117,90 @@ static SENDER: Mutex<Option<GraphicsSender>> = Mutex::new(None);
 
 pub(crate) fn is_paused() -> bool {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.state.pause.paused())
+}
+
+// ---- the graphics system for the other threads
+//
+// The graphics thread's frames use the graphics system; another thread (the UI thread's display changes and
+// shutdown, the database's texture loads, the media's releases) may use it only while that thread is paused or not
+// running, when it is lent ([`with_lent_gx`]). A release made while the graphics thread is live waits in its queue
+// for the graphics thread ([`release`]). Until the frame owns the system (the design note "the graphics system
+// without a global", step (d)), the lent GX still locks the global system for each call.
+
+thread_local! {
+    /// Whether this thread is the graphics thread (set by [`main_start`]).
+    static ON_GRAPHICS_THREAD: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// The graphics thread's signals while it is live (drawing frames): None when it is paused, stopping or not made.
+fn live_signals() -> Option<Arc<GraphicsSignals>> {
+    let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
+    slot.as_ref().filter(|s| !s.stopping && !s.state.pause.paused()).map(|s| Arc::clone(&s.state))
+}
+
+/// `f` with the graphics system lent to a thread other than the graphics thread's frames: for the calls made while
+/// the graphics thread is paused or not running (a texture load while it is live is logged once: it is the case
+/// the lend does not cover yet).
+pub(crate) fn with_lent_gx<R>(f: impl FnOnce(&mut LentGx) -> R) -> R {
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    if !ON_GRAPHICS_THREAD.get() && live_signals().is_some() && !LOGGED.swap(true, Ordering::Relaxed) {
+        ee_render::gx::ffi::log_line("graphics: the graphics system lent while the graphics thread is live");
+    }
+    f(&mut ee_render::dx7::gx::RawGx)
+}
+
+/// The GX [`with_lent_gx`] lends (the system's, locked for each call until the frame owns it).
+pub(crate) type LentGx = ee_render::dx7::gx::RawGx;
+
+/// A GE object's reference given back from outside the graphics system: its last one destroys it, releasing its
+/// GX surfaces.
+pub(crate) enum Release {
+    /// `Release()` of a counted object (`GETexture*`, `GESurface*`).
+    Counted(usize),
+    /// `GETexture::Dereference()`: the texture manager's count.
+    Texture(usize),
+}
+
+impl Release {
+    fn run(self, gx: &mut dyn ee_render::dx7::api::Gx) {
+        // SAFETY: the handle was a live object when the release was made, and its reference is held until now
+        unsafe {
+            match self {
+                Release::Counted(handle) => {
+                    ee_render::ge::cppobj::Shared::from_handle(handle).expect("a reference-counted object").release(gx)
+                }
+                Release::Texture(handle) => {
+                    ee_render::ge::cppobj::TextureShell::from_handle(handle).expect("a texture").dereference(gx)
+                }
+            }
+        }
+    }
+}
+
+/// Gives `release` back: now on the graphics thread or with the graphics thread paused or not running; queued for
+/// the graphics thread's next pass while it is live.
+pub(crate) fn release(release: Release) {
+    if !ON_GRAPHICS_THREAD.get() {
+        if let Some(state) = live_signals() {
+            state.releases.lock().unwrap_or_else(|e| e.into_inner()).push(release);
+            return;
+        }
+    }
+    crate::gamecpp::texture_manager::serialized(|| release.run(&mut ee_render::ge::cppobj::outer_gx()));
+}
+
+/// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
+fn drain_releases(state: &GraphicsSignals) {
+    let pending = core::mem::take(&mut *state.releases.lock().unwrap_or_else(|e| e.into_inner()));
+    if pending.is_empty() {
+        return;
+    }
+    crate::gamecpp::texture_manager::serialized(|| {
+        let mut gx = ee_render::ge::cppobj::outer_gx();
+        for release in pending {
+            release.run(&mut gx);
+        }
+    });
 }
 
 impl GraphicsSender {
@@ -381,6 +467,7 @@ fn destruct<C: GraphicsCpp>(c: &mut C, graphics: usize, stop: impl FnOnce(Option
 
 /// `RTSGraphics::Main`'s start: the creation event set, single precision.
 pub fn main_start<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
+    ON_GRAPHICS_THREAD.set(true);
     let state = Arc::clone(&gf(c, graphics).signals);
     if let Some(created) = &state.created {
         created.set();
@@ -463,6 +550,9 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
     }
     // The message handler may have mutated the graphics record.
     let f = gf(c, graphics);
+    if !f.signals.pause.paused() {
+        drain_releases(&f.signals);
+    }
     match next_frame(c, f, &REDRAW) {
         None => {}
         Some(Frame::Game) => {
@@ -518,7 +608,12 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
             let r = c.rasterizer(graphics);
             c.raster_vsync(r, on, f.mScreen)
         }
-        0x402 => f.signals.pause.acknowledge(true),
+        0x402 => {
+            // the other threads' releases made before they asked for the pause, while the graphics thread holds the
+            // system
+            drain_releases(&f.signals);
+            f.signals.pause.acknowledge(true)
+        }
         0x403 => f.signals.pause.acknowledge(false),
         0x404 => c.objects_push(graphics, first),
         0x405 => c.objects_pop(graphics),
@@ -636,6 +731,8 @@ fn shutdown(graphics: usize) {
     if let Some(done) = &state.done {
         done.wait();
     }
+    // the releases queued behind the graphics thread's last pass
+    drain_releases(&state);
 }
 
 /// Select the render target. The pointer is composited by the renderer, so no secondary
