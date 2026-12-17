@@ -558,11 +558,6 @@ mod live {
 
         // ---- the entry points (the C++ names' members; `g` the group)
 
-        /// Record a reserved destination only while the unit belongs to an active group.
-        pub fn notify_group(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) {
-            crate::units::step::UnitStep::for_owner(owner, unit, |step| step.reserve_destination(point));
-        }
-
         /// `EESaveActiveGroups(file)` using the active save file.
         pub fn ee_units_groups_save_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
@@ -631,6 +626,35 @@ mod tests {
                 Err(std::sync::TryLockError::WouldBlock) => panic!("no nested group_host world borrow"),
             }
         }
+    }
+
+    #[test]
+    fn empty_slots_release_but_whole_selection_orders_survive() {
+        use super::super::host::Formation;
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (player, selection) = owner.update(|world| {
+            let mut pl = Box::new(Player::new());
+            pl.rts.mPlayerID = 1;
+            pl.group_lists = Some(Default::default());
+            let player = pl.as_handle();
+            world.set_player(PlayerId::new(1).unwrap(), pl);
+            (player, group_obj::new_in(world, GroupKind::Selected, player, 0))
+        });
+        let mut host = GameGroups::for_owner(owner);
+        let slot = Formation::Slot { slot: 1, by_speed: true };
+        assert_eq!(group_obj::form_group(&mut host, player, selection, slot), None);
+        owner.inspect(|w| assert_eq!(w.groups().len(), 1));
+        let attack = Formation::Attack { slot: 1, queued: true };
+        assert_eq!(group_obj::form_group(&mut host, player, selection, attack), None);
+        let (detached, _) = group_obj::form_group(&mut host, player, selection, Formation::Whole).unwrap();
+        let (pending, _) = group_obj::form_group(&mut host, player, selection, Formation::Pending).unwrap();
+        owner.inspect(|w| {
+            let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
+            assert_eq!(lists.pending, [pending as u64]);
+            assert_eq!(group_obj::references(w, detached), 1);
+            assert_eq!(group_obj::references(w, pending), 1);
+        });
     }
 
     #[test]
