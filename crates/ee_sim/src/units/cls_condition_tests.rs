@@ -127,23 +127,50 @@ impl Mock {
     }
 }
 
+impl Threats for Mock {
+    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
+        self.trigger_state(unit, focus)
+    }
+    fn combatant(&mut self, unit: u64) -> Combatant {
+        let u = &self.units[&unit];
+        Combatant {
+            class: u.class_obj,
+            family: u.class.mFamily as u32,
+            ammo: u.class.mAmmoType as i32,
+            building: u.land_building,
+            armed: u.stats_attack != 0.,
+            alive: u.unit.mHitPoints as i32 > 0,
+        }
+    }
+    fn goal_target(&mut self, unit: u64, goal: u64) -> u64 {
+        let key = (Trace::GoalTarget, unit, goal, 0);
+        self.log.push((key.0, key.3));
+        self.answers.get(&key).copied().unwrap_or_default() as u64
+    }
+    fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
+        let (class, family) = (target.class, target.family);
+        let key = (Trace::CanBeAttacked, 0, class, 0);
+        self.log.push((key.0, key.3));
+        if self.answers.get(&key).copied().unwrap_or_default() == 0 {
+            return false;
+        }
+        let key = (Trace::DamageFactor, u64::from(family), ammo as u64, 0);
+        self.log.push((key.0, key.3));
+        self.floats.get(&key).copied().unwrap_or_default() != 0.0
+    }
+    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
+        self.log.push((Trace::Behavior, 0));
+        rule.allows(self.behavior, || self.trigger_state(unit, Focus::Orders).location_queued)
+    }
+}
 impl CondHost for Mock {
+    type Threats<'w> = Mock;
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::Threats<'_>) -> R) -> R {
+        decision(self)
+    }
     fn unit_snap(&mut self, obj: u64) -> CondUnit {
         let u = self.units.get(&obj).unwrap();
-        CondUnit {
-            uu: EeUnitsUuUnit {
-                obj,
-                class_obj: u.class_obj,
-                complex: obj,
-                location: u.location,
-                land_building: u8::from(u.land_building),
-                stats_attack: u.stats_attack,
-                ..Default::default()
-            },
-            cx: (*u.cx).clone(),
-            unit: *u.unit,
-            class: *u.class,
-        }
+        CondUnit::read(&u.cx, &u.unit, Some(&u.class))
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
         **self.classes.get(&class).unwrap()
@@ -261,11 +288,6 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn goal_target(&mut self, unit: u64, goal: u64) -> u64 {
-        let key = (Trace::GoalTarget, unit, goal, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() as u64
-    }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
         let key = (Trace::AutoWaypoint, unit, 0, 0);
         self.log.push((key.0, key.3));
@@ -276,10 +298,13 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn waypoints(&mut self, unit: u64) -> usize {
+    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
+        if require_done && !self.units[&unit].cx.mIsPathDone {
+            return false;
+        }
         let key = (Trace::Waypoints, unit, 0, 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() as usize
+        self.answers.get(&key).copied().unwrap_or_default() != 0
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         let key = (Trace::InReach, unit, target, 0);
@@ -311,16 +336,6 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() as i32
     }
-    fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
-        let key = (Trace::CanBeAttacked, 0, class, 0);
-        self.log.push((key.0, key.3));
-        if self.answers.get(&key).copied().unwrap_or_default() == 0 {
-            return false;
-        }
-        let key = (Trace::DamageFactor, u64::from(family), ammo as u64, 0);
-        self.log.push((key.0, key.3));
-        self.floats.get(&key).copied().unwrap_or_default() != 0.0
-    }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
         let key = (Trace::HitDistance, unit, target, 0);
         self.log.push((key.0, key.3));
@@ -340,10 +355,6 @@ impl CondHost for Mock {
         let key = (Trace::SunkTopZ, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
-    }
-    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
-        self.log.push((Trace::Behavior, 0));
-        rule.allows(self.behavior, || queued(self, unit))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         let key = (Trace::DropLocation, unit, 0, 0);
@@ -496,6 +507,38 @@ fn the_records_answer_in_place() {
     assert_eq!(answer(&mut m, TRIGGER_HEAL_SEARCH_TIME_ELAPSED), 1);
     // an unknown trigger is false
     assert_eq!(answer(&mut m, 1), 0);
+}
+
+#[test]
+fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
+    let mut world = crate::World::new();
+    let source = crate::ids::ClassId::new(1);
+    let target = crate::ids::ClassId::new(2);
+    let mut shooter = crate::world::UnitClass::new();
+    shooter.fields.mAmmoType = 4;
+    world.unit_classes_mut().insert(source, shooter);
+    let mut victim = crate::world::UnitClass::new();
+    victim.fields.mFamily = 1;
+    world.unit_classes_mut().insert(target, victim);
+    let mut rows = [[0; crate::combat::DAMAGE_COLUMNS]; 2];
+    rows[1][4] = 100;
+    world.unit_classes_mut().damage = crate::combat::damage_table::DamageTables::build(&rows, 1., 1., 1.);
+    let mut add = |id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        world.units_mut().insert(unit, true)
+    };
+    let (_, u) = add(source);
+    let (key, enemy) = add(target);
+    assert!(can_damage_attacker(&mut &world, u, enemy));
+    world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = true;
+    assert!(!can_damage_attacker(&mut &world, u, enemy));
+    world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = false;
+    world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 3;
+    assert!(!can_damage_attacker(&mut &world, u, enemy));
+    world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 4;
+    world.units_mut().remove(key);
+    assert!(!can_damage_attacker(&mut &world, u, enemy));
 }
 
 #[test]

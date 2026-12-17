@@ -415,14 +415,16 @@ use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Me
 use crate::units::uai_cond;
 
 impl CondHost for ClsGame<'_> {
+    type Threats<'w> = &'w crate::World;
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::Threats<'_>) -> R) -> R {
+        super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0))
+    }
+
     fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
-        rec::with_unit_and_class_in(self.owner, obj, |world, u, cls| cond::CondUnit {
-            uu: crate::units::uu::unit_record(world, obj),
-            cx: u.complex.clone(),
-            unit: u.unit,
-            class: cls.map(|c| c.fields).unwrap_or_default(),
+        rec::with_unit_and_class_in(self.owner, obj, |_, u, c| {
+            cond::CondUnit::read(&u.complex, &u.unit, c.map(|c| &c.fields))
         })
-        .unwrap_or_default()
+        .unwrap_or_else(|| cond::CondUnit::read(&Default::default(), &Default::default(), None))
     }
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<cond::Goal> {
         let focus = if state { cond::Focus::CurrentGoal } else { cond::Focus::ActiveGoal };
@@ -456,9 +458,6 @@ impl CondHost for ClsGame<'_> {
     fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
         self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
     }
-    fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
-    }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
         self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
             && crate::units::waypoints::can_advance_auto_path(self.owner, unit)
@@ -466,9 +465,11 @@ impl CondHost for ClsGame<'_> {
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check)
     }
-    fn waypoints(&mut self, unit: u64) -> usize {
-        crate::units::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len()))
-            .unwrap_or(0)
+    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
+        rec::with_unit_in(self.owner, unit, |u| {
+            (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
+        })
+        .unwrap_or(false)
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::units::u12a_small::is_in_reach(
@@ -493,13 +494,6 @@ impl CondHost for ClsGame<'_> {
     fn conversion_cost(&mut self, unit: u64) -> i32 {
         crate::units::uc_host_fwd::conversion_cost_and_trace(self.owner, unit).0
     }
-    fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
-        UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |target| {
-            crate::units::rec::ClassRef::Handle(class).resolve(target.world).is_some_and(|c| {
-                !c.fields.mIsFlare && target.world.unit_classes().damage_factor(family as i32, ammo) != 0.0
-            })
-        })
-    }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0))
     }
@@ -513,9 +507,6 @@ impl CondHost for ClsGame<'_> {
         UnitQueries { unit, class: 0 }
             .inspect_target_for(self.owner, crate::units::uai_fwd_view::SinkingModel::read)
             .top_z()
-    }
-    fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
-        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
