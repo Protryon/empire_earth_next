@@ -292,6 +292,11 @@ impl TriggerRecords for Mock {
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default() != 0.0
     }
+    fn move_freely(&mut self, unit: u64) -> bool {
+        let key = (Trace::MoveFreely, unit, 0, 0);
+        self.log.push((key.0, key.3));
+        self.answers.get(&key).copied().unwrap_or_default() != 0
+    }
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
         self.log.push((Trace::Behavior, 0));
         rule.allows(self.behavior, || self.state(unit, Focus::Orders).location_queued)
@@ -341,11 +346,6 @@ impl CondHost for Mock {
         let key = (Trace::Distance3D, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
-    }
-    fn move_freely(&mut self, unit: u64) -> bool {
-        let key = (Trace::MoveFreely, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() != 0
     }
     fn conversion_cost(&mut self, unit: u64) -> i32 {
         let key = (Trace::ConversionCost, unit, 0, 0);
@@ -662,11 +662,14 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
     m.behavior.mCanTargetEnemies = true;
     m.behavior.mReturnsToInitialContactLocation = true;
     assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 0);
+    assert_eq!(m.reads, 1, "the idle guard reads orders and behavior together");
+    m.reads = 0;
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
     m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, attacker as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 1);
+    assert_eq!(m.reads, 2, "one active goal read and one live guard check after its callback");
     m.units.get_mut(&attacker).unwrap().unit.mHitPoints = 0;
     assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 0, "a dead attacker");
 }

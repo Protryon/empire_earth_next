@@ -130,6 +130,10 @@ fn first_part_in(world: &crate::World, mut unit: u64) -> u64 {
     unit
 }
 
+pub(crate) fn moves_freely_in(world: &crate::World, unit: &crate::world::Unit) -> bool {
+    super::retaliation::Behavior::read(world, unit).is_some_and(|behavior| behavior.moves_freely)
+}
+
 pub(crate) fn side_part_in(w: &crate::World, u: &UnitView<'_>) -> Option<bool> {
     let g = u.complex_unit_in(w)?;
     let (next, previous) = (g.next_part_id(), g.previous_part_id());
