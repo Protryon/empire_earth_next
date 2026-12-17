@@ -42,9 +42,40 @@ fn lists() -> std::sync::MutexGuard<'static, Lists> {
     LISTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The map of the units' (`objects` false) or the objects' map `k` (0..2).
-fn map_index(objects: bool, k: i64) -> usize {
-    k as usize + if objects { 3 } else { 0 }
+/// A render map's layer: the models drawn solid, those drawn see-through, the shadows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Solid = 0,
+    SeeThrough = 1,
+    Shadow = 2,
+}
+
+impl Layer {
+    /// The layer a model is drawn in.
+    pub fn drawn(see_through: bool) -> Self {
+        if see_through {
+            Self::SeeThrough
+        } else {
+            Self::Solid
+        }
+    }
+}
+
+/// One of the six render maps: the render units' (`mUnits0..2`) or the map objects' (`mShadows0..2`) of a layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderMap {
+    Units(Layer),
+    Objects(Layer),
+}
+
+impl RenderMap {
+    /// The map's place in the view's `maps` (the units' 0..2, the objects' 3..5).
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Units(layer) => layer as usize,
+            Self::Objects(layer) => 3 + layer as usize,
+        }
+    }
 }
 
 /// A multimap's order: by key, equal keys in insertion order (a stable sort).
@@ -68,9 +99,9 @@ pub fn clear() {
 }
 
 /// A map's insert by texture.
-pub fn insert(objects: bool, k: i64, texture: Option<AnimatedTextureId>, item: usize) {
+pub fn insert(map: RenderMap, texture: Option<AnimatedTextureId>, item: usize) {
     let mut l = lists();
-    let i = map_index(objects, k);
+    let i = map.index();
     std::sync::Arc::make_mut(&mut l.maps[i]).push(EeGfxRfilPair { key: texture_key(texture), value: item });
     l.sorted[i] = false;
 }
@@ -242,9 +273,12 @@ mod tests {
 
     #[test]
     fn the_objects_maps_follow_the_units() {
-        assert_eq!(map_index(false, 0), 0);
-        assert_eq!(map_index(false, 2), 2);
-        assert_eq!(map_index(true, 0), 3);
-        assert_eq!(map_index(true, 2), 5);
+        assert_eq!(RenderMap::Units(Layer::Solid).index(), 0);
+        assert_eq!(RenderMap::Units(Layer::Shadow).index(), 2);
+        assert_eq!(RenderMap::Objects(Layer::Solid).index(), 3);
+        assert_eq!(RenderMap::Objects(Layer::SeeThrough).index(), 4);
+        assert_eq!(RenderMap::Objects(Layer::Shadow).index(), 5);
+        assert_eq!(Layer::drawn(true), Layer::SeeThrough);
+        assert_eq!(Layer::drawn(false), Layer::Solid);
     }
 }
