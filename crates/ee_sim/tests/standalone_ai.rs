@@ -302,7 +302,13 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     early.finish().unwrap();
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].id.seq, id.seq + 1);
-    let checkpoint = live.inspect(ReplyCheckpoint::save).unwrap();
+    let bytes = live.inspect(ReplyCheckpoint::save).unwrap().encode().unwrap();
+    for private in [second[0].url.as_bytes(), second[0].body.as_slice()] {
+        assert!(!private.is_empty());
+        assert!(!bytes.windows(private.len()).any(|part| part == private));
+    }
+    let checkpoint = ReplyCheckpoint::decode(&bytes).unwrap();
+    assert_eq!(checkpoint.encode().unwrap(), bytes);
     let saved = script_save(&live, player);
     let clock = live.shared().clock.saved();
     let seed = live.shared().random.seed();
