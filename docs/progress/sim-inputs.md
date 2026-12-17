@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 234. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 236. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,13 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 234
+## Match inputs through round 236
+
+Daylight commands arrive as ordered session inputs without waiting for
+the frame lock. Read the latest committed clock with pending commands
+applied. Only World consumes them. Preserve the point of delivery of each
+snap even when a later toggle changes the flag. For tick admission reject
+a replacement session after a random observer returns.
 
 Use the receiving World to set physics rates. Keep the random stream
 from the admitting session across callbacks. Native path replay requires

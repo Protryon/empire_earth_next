@@ -6,12 +6,12 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 234
+## Current implementation through round 236
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
-| Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
+| Tick and input | Game and standalone use the same sequencing. World owns the authoritative clock. Retained readers sample a published copy. | Complete the live command, AI and scenario paths without game services. |
 | Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, town patrols and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
@@ -116,14 +116,22 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 234
+### Standalone restoration through round 236
 
 The native terrain probe restores the multiplayer clock and current RNG,
 the storm schedule and the path manager's running history. It replays a
 path on the saved diamond map. The eight oracle fixtures include a repair
 at 1,924,875 ms that crosses a small forest patch. Preserve a patch only
 if the entire patch belongs to the repaired subsector. Diagonal links
-retain their corner IDs. The probe cannot import a complete running match.
+retain their corner IDs. The probe also reads neutral
+player classes, unit bases, movement and attack actions against the installed
+content. It cannot yet restore a complete match.
+
+See [clock ownership](ee-sim-clock.md) for the timing handoff. The
+observation mutex still synchronizes retained readers with publication,
+retirement and commits. No reader can replace World timing with its copy.
+Count the five driver timer call sites separately from the direct edit in
+their shared helper.
 
 Short path searches may invoke a recorder before requesting a longer
 route. Save the original pool number before publishing the manager. A

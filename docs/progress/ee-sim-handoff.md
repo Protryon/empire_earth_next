@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 234, 2026-12-17. Simulation checkpoint `e60521ebff`. Fetch `origin/rust`
+Round 236, 2026-12-17. Simulation checkpoint `2d1b682e58`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -177,6 +177,7 @@ removed from the count before measuring round 65.
 | 229–230 (`d81069ae46`) | 0 | 0 | 0 | 0 | 0 |
 | 231–232 (`cd4de582b8`) | 0 | 0 | 0 | 0 | 0 |
 | 233–234 (`e60521ebff`) | 0 | 0 | 0 | 0 | 0 |
+| 235–236 (`2d1b682e58`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -652,6 +653,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 229–230 | 19 | 42 | 61 | 1,107 |
 | 231–232 | 19 | 42 | 61 | 1,106 |
 | 233–234 | 19 | 42 | 61 | 1,110 |
+| 235–236 | 18 | 43 | 61 | 1,111 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1720,6 +1722,20 @@ the short search moves its manager out. Save the pool before that move
 so a reset cannot silently cancel the continuation. The first corrected
 profiles were units and effects. No golden changed.
 
+## Rounds 235–236
+
+World owns the physics clock and exact standalone speed. Retained readers
+observe a copy. The four observation lock sites still serialize publication,
+retirement, reads and commits. The five timer calls in the driver share one
+direct update site. A retired session cannot spend debt in a replacement
+World. Activation publishes time, releases the borrow for the observed draw,
+then checks the session before continuing.
+
+The native reader stages class upgrades and neutral unit state including
+movement and attack orders. Full roster installation remains open. A new
+path regression requires ASRN 4 followed by 1 after resetting a live pool.
+The old publication order fails the assertion with only operation 4.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1780,6 +1796,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 235–236 evidence.** At `2d1b682e58` the Linux Rust gate passed
+9,763 tests with 8 ignored. The simulation suite passed 5,380 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
 
 **Rounds 233–234 evidence.** At `e60521ebff` the Linux Rust gate passed
 9,746 tests with 8 ignored. The simulation suite passed 5,363 with 1 ignored.
