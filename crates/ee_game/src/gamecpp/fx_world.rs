@@ -69,7 +69,7 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
             FwCmd::ManagerIo(m, f, major, minor, save) => {
                 if save {
                     crate::sim_world::WorldScope::with_current(|scope| {
-                        ee_gfx_manager_save(scope.token(), m, f, major, minor)
+                        ee_gfx_manager_save(scope.token(), m, f, major, minor, super::weather::missing_storms(m))
                     }) as i32
                 } else {
                     crate::sim_world::WorldScope::with_current(|scope| {
