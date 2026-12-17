@@ -661,7 +661,7 @@ fn restored_cloak_keeps_its_age_and_media_in_the_mixed_active_list() {
     db.remove_active(0);
     let (handle, kind, fields, links) = db.order(0).unwrap();
     assert_eq!(address, handle);
-    assert!(order_owns_media(kind));
+    assert!(MEDIA_ORDERS.contains(&kind));
     assert_eq!(links.mCasterUnit, 44);
     assert_eq!(links.mTargetLocation, Ge3DPoint::new(3., 4., 5.));
     assert_eq!(fields.mTimeAlive, 700.);
