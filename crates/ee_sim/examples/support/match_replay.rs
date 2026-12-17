@@ -101,6 +101,9 @@ pub(super) fn observe(driver: &Driver, round: &OfflineRound, mut emit: impl FnMu
         emit(manager.timed.entries.len() as u32);
         for entry in &manager.timed.entries {
             emit(entry.mTime);
+            emit(entry.mEffectIndex);
+            emit(entry.mIsInCinematic.into());
+            emit(entry.mHasRun.into());
         }
         for (_, player) in world.players() {
             emit(player.rts.mPlayerID);
@@ -113,13 +116,15 @@ pub(super) fn observe(driver: &Driver, round: &OfflineRound, mut emit: impl FnMu
     });
 }
 
-pub(super) fn check_result(driver: &Driver) {
+/// Independent expectations catch a regression common to both processes.
+pub(super) fn check_tick(driver: &Driver, tick: u32) {
     driver.store.inspect(|world| {
-        assert!(world.shared.clock.saved().mGameOver);
+        let terminal = tick == 40;
+        assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
-        assert_eq!(winner.saved.mGameResult, 1);
+        assert_eq!(winner.saved.mGameResult, u32::from(terminal), "winner at tick {tick}");
         let other = world.player(opponent()).unwrap();
-        assert_eq!(other.saved.mGameResult, 2);
-        assert_eq!(other.saved.mResourceCaps[3], 17);
+        assert_eq!(other.saved.mGameResult, if terminal { 2 } else { 0 }, "opponent at tick {tick}");
+        assert_eq!(other.saved.mResourceCaps[3], if tick >= 16 { 17 } else { 0 }, "wood at tick {tick}");
     });
 }

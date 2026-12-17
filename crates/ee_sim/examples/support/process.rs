@@ -98,6 +98,9 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
     let mut remaining: &[u8] = &[];
     for tick in 1..=ticks {
         let frame = reference.step_round(false, inputs(tick), round.as_mut());
+        if scenario {
+            match_replay::check_tick(&reference, tick);
+        }
         if tick > checkpoints[0] {
             let mut index = 0;
             let mut check = |word| {
@@ -128,9 +131,6 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
         }
     }
     assert!(remaining.is_empty(), "unexpected extra restored frames");
-    if scenario {
-        match_replay::check_result(&reference);
-    }
     Ok(())
 }
 
