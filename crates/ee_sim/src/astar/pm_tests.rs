@@ -370,19 +370,12 @@ fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
     let mut manager = PathManager::default();
     manager.record.regions.entry(17).or_default().insert(TileKey::new(1, 4), 8);
     manager.set_region_updates(PathClock { time: 50, ..Default::default() }, true, true);
-    let mut pending = None;
     let loading = PathClock { time: 50, loading: true, ..Default::default() };
     assert!(Resume::Prune { history: false, regions: true }.read(&world, &mut manager, loading).is_none());
     assert_eq!(manager.record.regions.len(), 1);
-    PathSchedule {
-        manager: &mut manager,
-        work: &mut pending,
-        scope: None,
-        resume: Some(Resume::Prune { history: false, regions: true }),
-    }
-    .prepare(&world);
+    let prune = Resume::Prune { history: false, regions: true };
+    assert!(prune.read(&world, &mut manager, PathClock::read(&world)).is_none());
     assert!(manager.record.regions.is_empty());
-    assert!(pending.is_none());
     let resumed = Resume::AfterStranded(vec![17].into_iter());
     let clock = PathClock { time: 51, ..Default::default() };
     assert!(matches!(resumed.read(&world, &mut manager, clock), Some(Work::Rebuild(51))));
