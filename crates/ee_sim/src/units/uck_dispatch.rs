@@ -563,6 +563,31 @@ pub mod game {
             }
         }
     }
+    fn begin_region(
+        world: &mut crate::World,
+        class: u64,
+        unit: u64,
+        add: bool,
+    ) -> Option<(crate::units::uu::UuView, FootprintNote)> {
+        let kinds = class_kinds(world, class);
+        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
+            if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+                crate::units::uc_anim::region(world, unit, add);
+            }
+            return None;
+        }
+        Some(FootprintNote::begin(world, unit, if add { 69 } else { 70 }))
+    }
+
+    /// Loading rebuilds spatial membership only. A fresh building's
+    /// ambient kills and influence changes have already happened.
+    pub(in crate::units) fn stage_region(world: &mut crate::World, class: u64, unit: u64) {
+        if let Some((record, note)) = begin_region(world, class, unit, true) {
+            crate::units::uu_world::BuildingClearance::register(world, record, true);
+            note.finish(world);
+        }
+    }
+
     pub(crate) fn region_membership(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
@@ -577,14 +602,7 @@ pub mod game {
             let mut state = None;
             let mut advance = |world: &mut crate::World| {
                 if state.is_none() {
-                    let kinds = class_kinds(world, class);
-                    if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
-                        if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-                            crate::units::uc_anim::region(world, unit, add);
-                        }
-                        return None;
-                    }
-                    let (record, note) = FootprintNote::begin(world, unit, if add { 69 } else { 70 });
+                    let (record, note) = begin_region(world, class, unit, add)?;
                     state = Some((note, BuildingClearance::begin(world, record, add)));
                 }
                 let (note, scan) = state.as_mut()?;

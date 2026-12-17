@@ -417,9 +417,9 @@ impl PendingPlacements {
         use crate::units::player_lists::PlayerList;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let unit = *lists[PlayerList::Pending].get(self.index)?;
-        let placement = update_tile_in(w, unit, map);
+        let linked = update_tile_in(w, unit, map);
         self.index += 1;
-        Some(placement)
+        Some(PendingPlacement { unit, linked })
     }
 }
 
@@ -446,7 +446,7 @@ pub fn place_editor_camera(world: &mut crate::World, unit: u64, map: u64, point:
     CameraPlacement { unit, map, point }.place(world);
 }
 
-fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement {
+pub(super) fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> bool {
     const OFF_MAP: i32 = -10000;
     let u = w.units().get_by_handle(unit).expect("live unit");
     let (x, y) = (u.rts.mTileX, u.rts.mTileY);
@@ -459,7 +459,7 @@ fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement
         fields.mTileX = OFF_MAP;
         fields.mTileY = OFF_MAP;
     }
-    PendingPlacement { unit, linked: crate::ids::TileNodeHandle::opt_raw(fields.mTileNode) as usize != 0 }
+    fields.mTileNode.is_some()
 }
 
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve

@@ -1,8 +1,8 @@
 //! Set EE_SIM_TERRAIN_SAVE to one or more current EE-SIM oracle saves
 //! separated by the platform path separator (as in PATH).
 //! This isolates the native mesh and graph from a running match. The graph
-//! request uses all saved terrain kinds. Texture rules, building images,
-//! unit placement and town installation are outside this fixture.
+//! request uses all saved terrain kinds. With a catalog, verify the saved
+//! tile and combat-region lists against newly allocated units.
 //! Set EE_SIM_DATA_ROOT to Data to compile dbobjects and dbtechtree
 //! and stage all players and computer controller records from the oracle saves.
 use ee_base::fs::{field_io::FileFieldIo, Chunk, FsFile, MemoryBuffer};
@@ -110,6 +110,30 @@ impl Catalog {
         assert_ne!(script::class_action(&world, citizen, script::action_id(b"Idle")), 0);
         assert_eq!(world.unit_classes().damage_factor(0, 3), 1.);
         world
+    }
+}
+
+fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeRoster) {
+    use world_save::Pending;
+    let map = setup.map().unwrap();
+    let table = map.unit_regions_ref().unwrap();
+    let handle = |&id: &u32| {
+        if id == u32::MAX {
+            0
+        } else {
+            setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
+        }
+    };
+    let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
+        panic!("unexpected native placement sections");
+    };
+    for (index, ids) in tiles {
+        let tile = map.tile_by_grid_index(*index as usize).unwrap();
+        assert!(tile.units().iter().copied().eq(ids.iter().map(handle)), "tile {index}");
+    }
+    for (index, ids) in regions {
+        let region = table.at(*index as usize).unwrap();
+        assert!(region.iter().copied().eq(ids.iter().map(handle)), "region {index}");
     }
 }
 
@@ -272,7 +296,7 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             .stage_units(&roster)
             .unwrap();
         assert_eq!(setup.map().unwrap().size(), side);
-        assert!(setup.map().unwrap().unit_regions_ref().is_some());
+        check_placement(&setup, &roster);
         assert_eq!(
             setup.transport_counters()[7],
             u32::from_le_bytes(physics.as_ref().unwrap().last_chunk().copied().unwrap())
