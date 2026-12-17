@@ -46,6 +46,7 @@ enum Phase {
 }
 
 pub struct NativeSetup {
+    pub(super) footprints: Vec<crate::app::storm::archive::SavedFootprint>,
     terrain: Option<native_terrain::TerrainInputs>,
     counters: [u32; 8],
     phase: Phase,
@@ -63,6 +64,16 @@ impl Drop for NativeSetup {
 }
 
 impl NativeSetup {
+    /// Install the saved effect counter before any repaired order creates
+    /// a new effect. Storm geometry belongs to the later weather pass.
+    pub fn stage_projectiles(mut self, bytes: &[u8]) -> Result<Self, &'static str> {
+        if self.phase != Phase::Units {
+            return Err("native effects require installed units");
+        }
+        self.footprints = self.world.restore_native_effects(bytes)?;
+        Ok(self)
+    }
+
     /// Restore references only after all saved owners are registered.
     /// Repairs acquire holders, so this pass cannot be repeated. An error
     /// drops the entire private candidate, including earlier acquisitions.
@@ -235,6 +246,7 @@ impl NativePlayers {
             world,
             pending: self,
             phase: Phase::Players,
+            footprints: Vec::new(),
             terrain: None,
             counters,
             version: header.version,

@@ -189,7 +189,7 @@ pub fn save_footprint(file: &mut impl EffectFile, tiles: &[[i32; 2]], center: [i
 
 /// Geometry extracted from a saved rain or snow effect before matching
 /// its handle to the separately saved environment manager.
-pub(crate) struct SavedFootprint {
+pub struct SavedFootprint {
     effect: u32,
     center: [i32; 2],
     tiles: Vec<[i32; 2]>,

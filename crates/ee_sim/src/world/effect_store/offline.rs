@@ -3,6 +3,8 @@
 //! The two releases correspond to the effect's index and list references.
 #[path = "projectile_checkpoint.rs"]
 mod checkpoint;
+#[path = "native_projectiles.rs"]
+mod native_projectiles;
 
 use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
 use crate::ids::UnitId;
