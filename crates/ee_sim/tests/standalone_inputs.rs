@@ -63,6 +63,11 @@ impl Session {
         player.lists = Some(Box::default());
         player.fields.mJITManufacturing = true;
         world.set_player(PlayerId::new(1).unwrap(), player);
+        let mut peer = Box::new(Player::new());
+        peer.rts.mPlayerID = 2;
+        peer.rts.mSlot = 2;
+        peer.rts.mObserverMode = false;
+        world.set_player(PlayerId::new(2).unwrap(), peer);
         Self { store: WorldStore::new(world), last_selection: 0, counted: 0, removed: None }
     }
 
@@ -173,7 +178,18 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
                     Step::Execute(frame) => session.execute(frame, kind, fast, fields, &[]),
                     Step::RemovePlayer => {
                         let flags: [u8; 4] = fields[..4].try_into().unwrap();
-                        session.removed = Some(Removal::from(flags));
+                        let removal = Removal::from(flags);
+                        session.store.update(|world| {
+                            let peer = PlayerId::new(2).unwrap();
+                            assert_eq!(world.player(peer).unwrap().rts.mSlot, 2);
+                            assert!(removal.apply_in(world));
+                            let departed = world.player(peer).unwrap();
+                            assert!(departed.saved.mDisconnected);
+                            assert!(departed.rts.mObserverMode);
+                            assert_eq!(departed.rts.mSlot, u8::MAX);
+                            assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().rts.mSlot, 1);
+                        });
+                        session.removed = Some(removal);
                         assert_eq!(session.collision_unit(), if lane == 1 { 99 } else { 16 });
                     }
                 }
