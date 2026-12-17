@@ -807,7 +807,7 @@ impl Session {
             // The cast and its generated area each hold a reference to the caster.
             let holders = self.ids.map(|id| world.units().holders(id).unwrap());
             assert_eq!(holders, if active { [3, 1, 1] } else { [1; 3] });
-            let areas = &world.shared.areas;
+            let areas = &world.area_effects;
             let template = world.area_template(CLOAK_TEMPLATE).unwrap();
             let references = std::sync::Arc::strong_count(template);
             assert_eq!(references, 1 + usize::from(active));
