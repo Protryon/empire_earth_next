@@ -23,6 +23,7 @@ mod native_areas;
 mod native_images;
 #[path = "native_terrain.rs"]
 mod native_terrain;
+pub use native_terrain::NativeTerrain;
 #[path = "native_units.rs"]
 mod native_units;
 
