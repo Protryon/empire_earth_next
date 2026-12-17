@@ -26,6 +26,9 @@ const MAGIC: &[u8] = b"EETM\x01";
 // Version 2 adds a region size and whether the unit archive owns placement.
 // Keep the original bytes when neither is present.
 const SPATIAL: &[u8] = b"EETM\x02";
+// The retail mesh omits sight references. Version 3 appends one count per
+// diamond tile in mesh order only if the map has live references.
+const SIGHT: &[u8] = b"EETM\x03";
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// The grid is decoded before installation. Region indices bind to new
@@ -342,8 +345,9 @@ impl<'a> TerrainArchive<'a> {
         } else {
             0
         };
-        let mut out = if occupied || region_size != 0 {
-            let mut header = SPATIAL.to_vec();
+        let sight = map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0);
+        let mut out = if sight || occupied || region_size != 0 {
+            let mut header = if sight { SIGHT } else { SPATIAL }.to_vec();
             header.extend(region_size.to_le_bytes());
             header.push(u8::from(occupied));
             header
@@ -382,7 +386,6 @@ impl<'a> TerrainArchive<'a> {
         if map.terrain.tile_row_count() != 0 {
             if map.terrain.tile_row_count() != r.mSize as usize
                 || map.terrain.point_rows().iter().flat_map(|row| &row.items).any(|p| !p.z.is_finite())
-                || map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0)
             {
                 return Err("unsupported terrain mesh");
             }
@@ -390,6 +393,11 @@ impl<'a> TerrainArchive<'a> {
         }
         put_bytes(&mut out, mesh.contents())?;
         put_bytes(&mut out, &cm_io::write_regions_in(world, terrain))?;
+        if sight {
+            for tile in map.terrain.tile_rows().iter().flat_map(|row| &row.items) {
+                out.extend(tile.reference_count.to_le_bytes());
+            }
+        }
         Ok(out)
     }
 
@@ -409,11 +417,12 @@ impl<'a> TerrainArchive<'a> {
     }
 
     fn decode_grid(bytes: &'a [u8], placement: Option<(usize, usize)>) -> Result<Self> {
-        let (mut input, region_size, occupied) = if let Some(payload) = bytes.strip_prefix(SPATIAL) {
+        let sight = bytes.strip_prefix(SIGHT);
+        let (mut input, region_size, occupied) = if let Some(payload) = sight.or_else(|| bytes.strip_prefix(SPATIAL)) {
             let mut input = Reader(payload);
             let size = i32::from_le_bytes(input.read()?);
             let occupied = match input.read()? {
-                [0] if size > 0 => false,
+                [0] if size > 0 || (size == 0 && sight.is_some()) => false,
                 [1] if size >= 0 => true,
                 _ => return Err("invalid terrain placement header"),
             };
@@ -473,7 +482,7 @@ impl<'a> TerrainArchive<'a> {
         }
         let mesh = input.bytes()?;
         let regions = input.bytes()?;
-        if !input.0.is_empty() || regions.is_empty() {
+        if regions.is_empty() {
             return Err("invalid terrain sections");
         }
         if !mesh.is_empty() {
@@ -491,6 +500,24 @@ impl<'a> TerrainArchive<'a> {
             {
                 return Err("invalid terrain mesh body");
             }
+        }
+        if sight.is_some() {
+            let mut any = false;
+            for y in 0..map.terrain.tile_row_count() {
+                let row = &map.terrain.tile_rows()[y];
+                let start = row.start;
+                for offset in 0..row.items.len() {
+                    let count = u16::from_le_bytes(input.read()?);
+                    any |= count != 0;
+                    map.terrain.set_tile_reference_count(start + offset as u32, y as u32, count);
+                }
+            }
+            if !any {
+                return Err("empty terrain sight references");
+            }
+        }
+        if !input.0.is_empty() {
+            return Err("trailing terrain bytes");
         }
         Ok(Self { map, regions })
     }
