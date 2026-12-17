@@ -156,11 +156,9 @@ pub trait GoalHost {
     fn path_attempts(&mut self, goal: u64) -> i32 {
         read_goal(self.session(), goal, |record| record.attempts)
     }
-    fn attack_position(&mut self, attacker: u64, target: u64, firing: bool, point: &mut [f32; 3]) {
-        #[cfg(not(test))]
-        crate::combat::cg_query::attack_position_for(self.session(), firing, (attacker, target), point);
-        #[cfg(test)]
-        panic!("unexpected attack position {attacker} {target} {firing} {point:?}")
+    #[cfg(test)]
+    fn firing_position(&mut self, attacker: u64, target: u64, point: &mut [f32; 3]) {
+        panic!("unexpected firing position {attacker} {target} {point:?}")
     }
     fn can_reach(&mut self, unit: u64, tile: [i32; 2]) -> bool {
         #[cfg(not(test))]
