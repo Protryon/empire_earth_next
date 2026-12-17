@@ -428,7 +428,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     let start = admission.pending.expect("warp starts in simulation");
     assert!(w.take_outputs().is_none());
     let media = start.begin(&mut w).unwrap();
-    assert_eq!((media.head.links.mClass, media.player), (17, w.player_handle(seat)));
+    assert_eq!((media.head.links.mClass, media.player), (17, Some(w.player_handle(seat))));
     assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
     let unit = w.units_mut().get_mut(target).unwrap();
     unit.rts.mTileX = 5;
@@ -444,13 +444,74 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
     assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
     assert!(fields.mHasTargetUnit);
     assert_eq!(fields.mPlayerNumber, 0);
-    cast.assign_player();
+    cast.head.fields.mPlayerNumber = start.order.player;
     activate_fixture(&db, kind::LEPROSY, 71);
     let (handle, slot) = db.activate_order(cast.head, cast.class);
     assert_eq!(slot, 1);
     assert_eq!(db.last_active(kind::TIME_WARP), Some(handle));
     assert_eq!(db.order(slot as usize).unwrap().2.mPlayerNumber, 4);
     start.finish(&db);
+}
+
+#[test]
+fn assetless_repair_holds_both_links_in_one_edit_of_the_issuing_session() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::{Player, Unit};
+    use std::sync::Mutex;
+
+    struct Session(Mutex<(crate::World, usize)>);
+    impl GameWorld for Session {
+        fn write(&self, _: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            let mut state = self.0.lock().unwrap();
+            state.1 += 1;
+            edit(&mut state.0);
+        }
+    }
+    let mut world = crate::World::new();
+    let seat = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    let keys = [1, 2].map(|n| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mUnitID = 0x0100_0000 + n as u32;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        player.buckets[n].first = handle as usize;
+        player.buckets[n].count = 1;
+        id
+    });
+    world.set_player(seat, player);
+    let shared = world.shared.clone();
+    let other = crate::world::game_hooks::SharedWorld::default();
+    for session in [&*shared, &other] {
+        session.environment.calamities.replace_classes(vec![Some(ClassSnapshot {
+            kind: kind::CONSCRIPTION,
+            handle: 27,
+            ..Default::default()
+        })]);
+    }
+    let saved = || {
+        let mut head = CalamityHead::empty();
+        head.links.mClass = 27;
+        head.fields.mOriginatingUnitID = 0x0100_0001;
+        head.fields.mHasTargetUnit = true;
+        head.fields.mTargetUnitID = 0x0100_0002;
+        head.fields.mTimeAlive = 91.;
+        vec![Some(head)]
+    };
+    let owner = Session(Mutex::new((world, 0)));
+    let mut rejected = RepairedCasts::repair(&owner, &other, saved());
+    assert_eq!(rejected.handles(), [0]);
+    owner.0.lock().unwrap().1 = 0;
+    let repaired = RepairedCasts::repair(&owner, &shared, saved());
+    let head = repaired.0[0].as_ref().unwrap();
+    let state = owner.0.lock().unwrap();
+    assert_eq!(state.1, 1);
+    assert_eq!(head.fields.mTimeAlive, 91.);
+    assert_eq!(keys.map(|id| state.0.units().holders(id)), [Some(2), Some(2)]);
+    assert_eq!(
+        keys.map(|id| state.0.units().handle_of(id).unwrap() as usize),
+        [head.links.mCasterUnit, head.links.mTargetUnit]
+    );
 }
 
 #[test]
