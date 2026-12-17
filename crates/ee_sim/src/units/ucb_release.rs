@@ -560,12 +560,12 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class
         h.position_passenger(unit, cargo_id, &mut t, &mut position);
         #[cfg(not(test))]
         if let Some((exit, model)) = passenger {
-            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-            if let Some(&tag) = part.points.first() {
+            let mounts = model.assets.graphics.weapons(model.handle, model.animation);
+            if let Some(tag) = mounts.chain(0, exit.frame) {
                 if let Some(scale) = exit.carrier_scale {
                     crate::geom::graphic::scale(&mut t, scale);
                 }
-                let point = t.apply_point(model.assets.models.tag_chain(tag, exit.frame).offset());
+                let point = t.apply_point(tag.offset());
                 position = [point.x, point.y, point.z];
             }
             if let Some((scale, cruise)) = exit.flight {

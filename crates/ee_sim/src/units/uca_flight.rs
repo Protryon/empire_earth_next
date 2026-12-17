@@ -322,13 +322,9 @@ impl BombLaunch {
         let mut launch = self;
         // Resolve graphic tags after releasing the arena borrow.
         let resources = &model.assets;
-        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.tag_count.is_some() && !part.points.is_empty() {
-            let pt = part
-                .points
-                .get(model.weapon_tag)
-                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
-                .unwrap_or_default();
+        let mounts = resources.graphics.weapons(model.handle, model.animation);
+        if !mounts.is_empty() {
+            let pt = mounts.chain(model.weapon_tag, model.frame).map(|chain| chain.offset()).unwrap_or_default();
             launch.offset = [pt.x, pt.y, pt.z];
         }
         launch

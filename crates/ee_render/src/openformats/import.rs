@@ -779,8 +779,7 @@ pub(super) fn declared_radius(d: &Data, root: usize) -> Option<f32> {
 }
 
 /// A .gltf or .glb -> the imported model (gltf.py `import_`).
-fn import(input: &[u8], mut resolve: Option<&mut Resolver>) -> Result<Model, Failure> {
-    let Ok(mut d) = document::parse(input) else { return fail("not a glTF 2.0 file") };
+fn import(mut d: Data, mut resolve: Option<&mut Resolver>) -> Result<Model, Failure> {
     for b in d.buffers.iter_mut() {
         let Some(uri) = b.uri.as_deref() else { continue };
         if b.data.is_some() || uri.starts_with(b"data:") {
@@ -850,7 +849,16 @@ fn import(input: &[u8], mut resolve: Option<&mut Resolver>) -> Result<Model, Fai
 /// A .gltf or .glb -> the model `GEModel::StoreLoaded` stores (MODEL_FORMATS.md 4.3), with the frames the game
 /// shares (`shared`: frame -> offset, sorted by frame) mapped as the `.cem` reader mapped them.
 pub fn gltf_to_model(input: &[u8], resolve: Option<&mut Resolver>, shared: SharedFrames) -> Result<CemModel, Failure> {
-    let model = import(input, resolve)?;
+    let Ok(doc) = document::parse(input) else { return fail("not a glTF 2.0 file") };
+    document_to_model(doc, resolve, shared)
+}
+
+pub(super) fn document_to_model(
+    doc: Data,
+    resolve: Option<&mut Resolver>,
+    shared: SharedFrames,
+) -> Result<CemModel, Failure> {
+    let model = import(doc, resolve)?;
     let mut poisoned = false;
     Ok(to_cem_model(&model, shared, &mut poisoned))
 }

@@ -100,6 +100,9 @@ impl TurretLayout {
     }
 }
 
+mod weapon;
+pub use weapon::WeaponMounts;
+
 /// Shared-model mounts and the first animation's frame-zero radius.
 /// A named animation replaces the shared radius even when its model is missing.
 #[derive(Clone, Default)]
@@ -109,19 +112,18 @@ pub struct GraphicGeometry {
     /// Number of weapon tags for each animation. An absent list leaves the
     /// saved weapon index unchanged during pointer repair.
     pub weapon_counts: [Option<u32>; ee_data::tables::EE_DATA_GRAPHIC_STATES],
+    pub weapons: [WeaponMounts; ee_data::tables::EE_DATA_GRAPHIC_STATES],
 }
 
 impl GraphicGeometry {
     pub fn from_model(root: &ModelInfo) -> Self {
-        fn count(node: &ModelInfo) -> u32 {
-            let local = node.tag_point_names.iter().filter(|name| super::tags::is_weapon_mount(name)).count() as u32;
-            local + node.sub_models.iter().flatten().map(|child| count(child)).sum::<u32>()
-        }
-        let weapons = count(root);
+        let mounts = WeaponMounts::from_model(root);
+        let count = (!mounts.is_empty()).then_some(mounts.len() as u32);
         Self {
+            weapons: std::array::from_fn(|_| mounts.clone()),
             layout: TurretLayout::from_model(root),
             initial_radius: Some(root.radius(0).unwrap_or_default()),
-            weapon_counts: [(weapons != 0).then_some(weapons); ee_data::tables::EE_DATA_GRAPHIC_STATES],
+            weapon_counts: [count; ee_data::tables::EE_DATA_GRAPHIC_STATES],
         }
     }
 }

@@ -588,14 +588,14 @@ impl PmHost for Game<'_> {
             let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
             (crate::units::host_fwd::UnitModel::linked(world, Some(unit)), unit.physical_model.location, scale)
         })?;
-        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
-        let count = part.tag_count?;
+        let mounts = m.assets.graphics.weapons(m.handle, m.animation);
+        if !mounts.list_present() {
+            return None;
+        }
         crate::geom::graphic::scale(&mut location, scale);
-        let point = |index: usize| {
-            let Some(&tag) = part.points.get(index) else { return Ge3DPoint::default() };
-            location.apply_point(m.assets.models.tag_chain(tag, m.frame).offset())
-        };
-        Some(CarrierDeck { deck: point(2), start: (count > 0).then(|| point(0)) })
+        let point =
+            |index| mounts.chain(index, m.frame).map(|tag| location.apply_point(tag.offset())).unwrap_or_default();
+        Some(CarrierDeck { deck: point(2), start: (!mounts.is_empty()).then(|| point(0)) })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));

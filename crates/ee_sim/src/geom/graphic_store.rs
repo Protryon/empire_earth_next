@@ -147,7 +147,7 @@ impl GraphicTable {
     ) -> usize {
         let weapon_counts =
             std::array::from_fn(|part| owner.record.mTags.as_ref()?.weapon(part).map(|list| list.len() as u32));
-        self.push_with_geometry(owner, collision, GraphicGeometry { layout, initial_radius: None, weapon_counts })
+        self.push_with_geometry(owner, collision, GraphicGeometry { layout, weapon_counts, ..Default::default() })
     }
 
     /// Install geometry alongside the graphic definition, before any output
@@ -272,6 +272,14 @@ impl GraphicLibrary {
 
     pub fn initial_radius(&self, handle: u64) -> Option<f32> {
         self.lookup(handle as usize)?.geometry.initial_radius
+    }
+
+    pub fn weapons(&self, handle: u64, animation: usize) -> super::graphic::WeaponMounts {
+        let Some(row) = self.lookup(handle as usize) else { return Default::default() };
+        let geometry = &row.geometry;
+        let mounts = geometry.weapons.get(animation).cloned().unwrap_or_default();
+        mounts
+            .for_row(geometry.layout.mounts().len(), geometry.weapon_counts.get(animation).is_some_and(Option::is_some))
     }
 
     pub fn weapon_count(&self, handle: u64, animation: usize) -> Option<u32> {

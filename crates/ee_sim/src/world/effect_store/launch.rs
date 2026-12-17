@@ -54,31 +54,20 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
         kind: EE_COMBAT_WEAPON_KIND_DEFAULT,
         ..Default::default()
     };
-    let tag = world.shared.graphics.lookup(model(world, unit)).and_then(|row| {
-        let storage = row.storage.lock().unwrap();
-        let graphic = &storage.record;
-        let point = graphic.mDefaultPoint;
-        input.top = [point.x, point.y, point.z];
-        let tags = graphic.mTags.as_ref()?.weapon(animation)?;
-        if tags.is_empty() {
-            return None;
-        }
-        let tag = tags.point(index);
-        // Tagged inputs leave the default-point slot zeroed in CBEW.
-        input.top = [0.; 3];
-        input.kind = if storage.parts.turrets.is_empty() {
+    let graphic = model(world, unit);
+    let mounts = world.shared.graphics.weapons(graphic as u64, animation);
+    let tagged = !mounts.is_empty();
+    let chain = if tagged {
+        let chain = mounts.chain(index, shooter.model_frame() as u32).expect("weapon tag for active animation");
+        input.kind = if mounts.turrets() == 0 {
             EE_COMBAT_WEAPON_KIND_POINT
         } else {
-            if let Some(part) = storage.parts.turrets.iter().position(|p| p.mModel == Some(tag.model)) {
+            if let Some(part) = mounts.turret_for(index) {
                 input.turret = 1;
-                input.yaw = fields.mTurretAngles[part];
+                input.yaw = fields.mTurretAngles[part as usize];
             }
             EE_COMBAT_WEAPON_KIND_TURRET
         };
-        Some((tag.model, tag.index))
-    });
-    let chain = if let Some(tag) = tag {
-        let chain = world.shared.models.tag_chain(tag, shooter.model_frame() as u32);
         input.chain = chain.transforms.len() as i32;
         input.point = chain.point;
         chain.transforms
@@ -87,11 +76,15 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
             !matches!(site, WeaponSite::MuzzleFlash | WeaponSite::BlastBetweenUnits | WeaponSite::BlastToPoint),
             "weapon tag for active animation"
         );
+        if let Some(row) = world.shared.graphics.lookup(graphic) {
+            let point = row.storage.lock().unwrap().record.mDefaultPoint;
+            input.top = [point.x, point.y, point.z];
+        }
         Vec::new()
     };
     let mut point = [0.; 3];
     effect_weapon_point(&world.shared.recording, site as i32, &input, &chain, &mut point);
-    (Ge3DPoint { x: point[0], y: point[1], z: point[2] }, tag.is_some())
+    (Ge3DPoint { x: point[0], y: point[1], z: point[2] }, tagged)
 }
 
 #[cfg(test)]
@@ -106,6 +99,39 @@ mod tests {
     use crate::world::graphic_effects::GraphicKind;
     use crate::world::{unit_class_fields::GraphicObjectHandle, Unit, UnitClassUpgrade};
     use ee_base::math::types::{Ge3DLine, GeTransformation, GeVector};
+
+    #[test]
+    fn muzzle_uses_the_installed_chain_without_render_models() {
+        use crate::geom::{
+            graphic::GraphicGeometry,
+            model_info::{self, ModelInfo},
+        };
+        let (asset, shared) = model_info::tests::sample();
+        let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&asset, &shared));
+        let mut world = crate::World::new();
+        let mut table = GraphicTable::default();
+        let mut row = GraphicAllocation {
+            record: Default::default(),
+            names: Box::new(std::array::from_fn(|_| Box::default())),
+            parts: Default::default(),
+        };
+        row.record.fields.mMediaIndex = 1;
+        let handle = table.push_with_geometry(row, &world.shared.collision, geometry);
+        drop(world.shared.graphics.replace(table, |_| {}));
+        let mut stats = UnitClassUpgrade::new(None);
+        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = 2;
+        unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.physical_model.location = GeTransformation::IDENTITY;
+        unit.physical_model.location.m[1][3] = 5.;
+        unit.physical_model.scale = 2.;
+        let (id, _) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let shooter = UnitView::from_world_id(&world, id).unwrap();
+        // x=1 plus two half-unit translations, scaled before the world offset.
+        assert_eq!(weapon_point(&world, &shooter, WeaponSite::MuzzleFlash), (Ge3DPoint::new(4., 5., 0.), true));
+    }
 
     #[test]
     fn unrendered_shot_uses_session_points_and_preserves_physics_seed() {
