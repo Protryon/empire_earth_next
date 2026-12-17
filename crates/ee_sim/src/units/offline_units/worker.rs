@@ -46,6 +46,10 @@ pub(super) struct Worker {
     paused: bool,
     citizen: bool,
     moved: bool,
+    // A cleared effect is -1. Zero-initialized actors still run the release
+    // path on their next order, so preserve these two states separately.
+    heal_cleared: bool,
+    conversion_cleared: bool,
     ai_state: i32,
     variables: Vec<i32>,
 }
@@ -135,6 +139,8 @@ impl Worker {
             next_frame: cx.mNextFrame,
             paused: cx.mIsAnimationPaused,
             citizen: cx.mIsCitizen,
+            heal_cleared: cx.mHealEffect.mValue == u32::MAX,
+            conversion_cleared: cx.mConversionEffect.mValue == u32::MAX,
             moved: u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
@@ -226,6 +232,12 @@ impl Worker {
         cx.mNextFrame = self.next_frame;
         cx.mIsAnimationPaused = self.paused;
         cx.mIsCitizen = self.citizen;
+        if self.heal_cleared {
+            cx.mHealEffect.mValue = u32::MAX;
+        }
+        if self.conversion_cleared {
+            cx.mConversionEffect.mValue = u32::MAX;
+        }
         cx.mAIState = self.ai_state;
         cx.mUnitVariables.clone_from(&self.variables);
     }
@@ -236,7 +248,9 @@ impl Worker {
                 | (u8::from(self.paused) << 1)
                 | (u8::from(self.citizen) << 2)
                 | (u8::from(self.moved) << 3)
-                | (u8::from(self.contact.is_some()) << 4),
+                | (u8::from(self.contact.is_some()) << 4)
+                | (u8::from(self.heal_cleared) << 5)
+                | (u8::from(self.conversion_cleared) << 6),
         )?;
         if let Some((kind, hash)) = self.command {
             f.write_u32(kind)?;
@@ -283,7 +297,7 @@ impl Worker {
 
     pub(super) fn read(f: &mut MemoryBuffer) -> Result<Self> {
         let flags = f.read_u8()?;
-        if flags > 31 {
+        if flags > 127 {
             return Err(Error::Failed);
         }
         let command = if flags & 1 != 0 {
@@ -329,6 +343,8 @@ impl Worker {
             paused: flags & 2 != 0,
             citizen: flags & 4 != 0,
             moved: flags & 8 != 0,
+            heal_cleared: flags & 32 != 0,
+            conversion_cleared: flags & 64 != 0,
             ai_state: f.read_i32()?,
             variables: (0..f.read_u8()?).map(|_| f.read_i32()).collect::<Result<_>>()?,
         };
