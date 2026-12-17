@@ -330,6 +330,13 @@ impl CastAdmission {
         }
         let links = &prepared.head.links;
         let started = match class.kind {
+            kind::DROP_OBJECT => {
+                let at = links.launch_drop(owner, class.effects[0], capture);
+                if class.sounds[0] != 0 {
+                    OrderMedia::StartAt { handle, at }.emit(owner);
+                }
+                true
+            }
             kind::CLOAKING => {
                 let caster = links.mCasterUnit as u64;
                 if let Some((at, area)) = super::calamity_cloak::install(owner, caster) {
@@ -397,6 +404,27 @@ impl CastAdmission {
         }
         start.finish(&db);
         true
+    }
+}
+
+impl EeCalamityLinks {
+    /// Only a launch sets the sound position. This effect is fire-and-forget,
+    /// so linked effects must receive their handles before the parent.
+    fn launch_drop(&self, owner: &dyn GameWorld, graphic_effect: u64, capture: bool) -> Ge3DPoint {
+        use crate::world::{
+            effects::{EffectPlace, EffectRequest},
+            outputs::MediaRequest,
+        };
+        if graphic_effect == 0 || self.mCasterUnit == 0 {
+            return Ge3DPoint::default();
+        }
+        let at = self.mTargetLocation;
+        let place = EffectPlace::UnitToPoint { unit: self.mCasterUnit as u64, at, goal_index: 0 };
+        if capture {
+            OrderObservation::StartPoint(at).emit(owner);
+        }
+        MediaRequest::effect(EffectRequest { graphic_effect, place }).submit(owner);
+        at
     }
 }
 
@@ -674,7 +702,7 @@ struct ActiveRecord {
 
 fn order_owns_media(kind: i32) -> bool {
     use super::calamity_update::kind;
-    matches!(kind, kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB)
+    matches!(kind, kind::CLOAKING | kind::MORALE | kind::LOGIC_BOMB | kind::DROP_OBJECT)
 }
 
 impl ClassSnapshot {
@@ -731,8 +759,11 @@ impl Calamities {
             super::calamity_cloak::remove(owner, caster);
             OrderMedia::StopPrimary { handle }.emit(owner);
             super::calamity_cloak::clear(owner, caster);
-        } else if kind == kind::LOGIC_BOMB {
-            if links.mTargetUnit != 0 {
+        } else if matches!(kind, kind::LOGIC_BOMB | kind::DROP_OBJECT) {
+            if kind == kind::DROP_OBJECT {
+                let class = self.class(ClassKey::Handle(links.mClass as u64)).expect("live drop class");
+                super::calamity_drop::perform(owner, &links, &class);
+            } else if links.mTargetUnit != 0 {
                 super::calamity_bomb::restore(owner, links.mTargetUnit as u64);
             }
             let effect = links.mEffectHandle.mValue;
@@ -926,7 +957,10 @@ impl CalamityTick {
             if capture {
                 OrderObservation::Updating { handle, elapsed }.emit(owner);
             }
-            let timed = matches!(kind, kind::LINE_OF_SIGHT | kind::MORALE | kind::LOGIC_BOMB | kind::CLOAKING);
+            let timed = matches!(
+                kind,
+                kind::LINE_OF_SIGHT | kind::MORALE | kind::LOGIC_BOMB | kind::CLOAKING | kind::DROP_OBJECT
+            );
             let class = (capture || timed)
                 .then(|| self.db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
@@ -936,7 +970,7 @@ impl CalamityTick {
                 self.db.edit_order(slot, handle, |head| head.fields.mTimeAlive = age.time_alive);
                 let class = class.as_ref().expect("timed order class");
                 let dead = match kind {
-                    kind::CLOAKING if class.sounds[0] != 0 => {
+                    kind::CLOAKING | kind::DROP_OBJECT if class.sounds[0] != 0 => {
                         OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
                         false
                     }

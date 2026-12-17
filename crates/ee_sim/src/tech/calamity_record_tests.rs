@@ -562,6 +562,32 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
 }
 
 #[test]
+fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
+    use crate::world::{
+        effects::{EffectPlace, EffectRequest},
+        game_hooks::TestOwner,
+        outputs::Output,
+        Unit,
+    };
+    let mut world = crate::World::new();
+    let (_, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    let at = Ge3DPoint::new(4., 7., 0.);
+    let mut links = CalamityHead::empty().links;
+    links.mTargetLocation = at;
+    // With no caster or no launch effect the positional sound still plays at the origin.
+    assert_eq!(links.launch_drop(owner, 151, false), Ge3DPoint::default());
+    links.mCasterUnit = caster as usize;
+    assert_eq!(links.launch_drop(owner, 0, false), Ge3DPoint::default());
+    assert!(owner.update(crate::World::take_outputs).is_none());
+    assert_eq!(links.launch_drop(owner, 151, false), at);
+    let place = EffectPlace::UnitToPoint { unit: caster, at, goal_index: 0 };
+    let request = EffectRequest { graphic_effect: 151, place };
+    assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
+    assert_eq!(links.mEffectHandle.mValue, 0);
+}
+
+#[test]
 fn restored_cloak_keeps_its_age_and_media_in_the_mixed_active_list() {
     use crate::tech::calamity_update::kind;
     let db = Calamities::default();
