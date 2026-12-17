@@ -166,7 +166,7 @@ struct FakeLobbyHost {
 
 impl LobbyHost for FakeLobbyHost {
     fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
-        ee_sim::tech::tech_ids::EpochTitles::from_ids((300..303).collect(), 303)
+        ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
     }
 
     fn call(&mut self, _form: u32, op: u32, a: u32, b: u32, _c: u32, _d: u32) -> u32 {
