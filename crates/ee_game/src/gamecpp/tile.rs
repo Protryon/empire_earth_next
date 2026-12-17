@@ -18,6 +18,7 @@ use ee_sim::world::game_hooks::GameWorld;
 
 use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
+use ee_base::fs::ResultCode as _;
 
 /// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
 #[cfg(not(test))]
@@ -76,7 +77,7 @@ pub fn tile_load(
 ) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
-    let result = file.read_u32(&mut count);
+    let result = file.read_u32().store_in(&mut count);
     if result == 0 && count != 0 {
         owner.update(std::panic::Location::caller(), |world| dm_body::load_tile(world, file, version, t as u64, count));
     }
@@ -104,7 +105,7 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, mut file: Fil
                 ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
             })
         };
-        result = ee_base::fs::FsWrite::write_i32(&mut file, kept.len() as u32 as i32) as i32;
+        result = ee_base::fs::FsWrite::write_i32(&mut file, kept.len() as u32 as i32).code();
         for image in kept {
             if result != 0 {
                 break;

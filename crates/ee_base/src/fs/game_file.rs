@@ -8,13 +8,9 @@ use std::ffi::CStr;
 
 use bytemuck::TransparentWrapper;
 
-use crate::fs::ffi::mem_copy_disk;
+use crate::fs::error::{status_code, Error, Result};
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec};
-use crate::fs::status;
-
-/// kErrorFailed, the memory file's answer to the disk-only members.
-const FAILED: i32 = crate::lle_enums::ErrorCode::Failed as i32;
 
 // ---- Safe by-kind methods on FsFileRef / FsFileMut (FSFile virtual dispatch) ----
 
@@ -27,25 +23,19 @@ impl<'a> FsFileRef<'a> {
         }
     }
 
-    /// `FSFile::GetLength(out)` by kind (a memory file: the written length).
-    pub fn length(&self, out: &mut u32) -> i32 {
+    /// `FSFile::GetLength()` by kind (a memory file: the written length).
+    pub fn length(&self) -> Result<u32> {
         match self {
-            FsFileRef::Mem(o) => {
-                *out = o.state().length() as u32;
-                status::OK
-            }
-            FsFileRef::Spec(s) => s.get_length(out),
+            FsFileRef::Mem(o) => Ok(o.state().length() as u32),
+            FsFileRef::Spec(s) => s.length(),
         }
     }
 
-    /// `FSFile::GetPosition(out)` by kind (a memory file: -1 closed or empty).
-    pub fn position(&self, out: &mut i32) -> i32 {
+    /// `FSFile::GetPosition()` by kind (a memory file: -1 closed or empty).
+    pub fn position(&self) -> Result<i32> {
         match self {
-            FsFileRef::Mem(o) => {
-                *out = o.state().position() as i32;
-                status::OK
-            }
-            FsFileRef::Spec(s) => s.get_position(out),
+            FsFileRef::Mem(o) => Ok(o.state().position() as i32),
+            FsFileRef::Spec(s) => s.position(),
         }
     }
 
@@ -56,65 +46,69 @@ impl<'a> FsFileRef<'a> {
 }
 
 impl FsFileMut<'_> {
-    /// `FSFile::Read(unsigned char*, length, outRead)` by kind.
-    pub fn read_bytes(&mut self, out: &mut [u8]) -> (i32, Option<u32>) {
+    /// `FSFile::Read(unsigned char*, length, outRead)` by kind: how many bytes were read.
+    pub fn read(&mut self, out: &mut [u8]) -> Result<usize> {
         match self {
-            FsFileMut::Mem(o) => {
-                let (result, got) = o.state_mut().read(out);
-                #[allow(clippy::unnecessary_cast)]
-                (result, got.map(|n| n as u32))
-            }
-            FsFileMut::Spec(s) => {
-                let (result, got) = s.read_bytes(out);
-                (result, Some(got))
-            }
+            FsFileMut::Mem(o) => o.state_mut().read(out),
+            FsFileMut::Spec(s) => s.read_bytes(out),
         }
     }
 
+    /// [`FsFileMut::read`] as a status and a count (`None`: the count the C++ left untouched), the form
+    /// `ee_render`'s surface file still calls.
+    pub fn read_bytes(&mut self, out: &mut [u8]) -> (i32, Option<u32>) {
+        let read = self.read(out);
+        let count = match (&read, &*self) {
+            (Ok(n), _) => Some(*n as u32),
+            (Err(Error::NotOpen), FsFileMut::Mem(_)) => None,
+            (Err(_), _) => Some(0),
+        };
+        (status_code(&read), count)
+    }
+
     /// Scalar `FSFile::ReadBytes` by kind (a short read is a failure).
-    pub fn read_value(&mut self, out: &mut [u8]) -> i32 {
+    pub fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().read(out).0,
+            FsFileMut::Mem(o) => o.state_mut().read(out).map(drop),
             FsFileMut::Spec(s) => s.read_value_bytes(out),
         }
     }
 
-    /// `FSFile::Write(const unsigned char*, length, outWritten)` by kind.
-    pub fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+    /// `FSFile::Write(const unsigned char*, length, outWritten)` by kind: how many bytes were written.
+    pub fn write(&mut self, data: &[u8]) -> Result<usize> {
         match self {
-            FsFileMut::Mem(o) => {
-                let (result, wrote) = o.state_mut().write(data);
-                #[allow(clippy::unnecessary_cast)]
-                (result, wrote as u32)
-            }
+            FsFileMut::Mem(o) => o.state_mut().write(data),
             FsFileMut::Spec(s) => s.write_bytes(data),
         }
     }
 
+    /// [`FsFileMut::write`] as a status and a count, the form `ee_render`'s surface file still calls.
+    pub fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+        let written = self.write(data);
+        (status_code(&written), written.map_or(0, |n| n as u32))
+    }
+
     /// Scalar `FSFile::WriteBytes` by kind.
-    pub fn write_value(&mut self, data: &[u8]) -> i32 {
+    pub fn write_value(&mut self, data: &[u8]) -> Result<()> {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().write(data).0,
+            FsFileMut::Mem(o) => o.state_mut().write(data).map(drop),
             FsFileMut::Spec(s) => s.write_value_bytes(data),
         }
     }
 
     /// `FSFile::Create()` by kind.
-    pub fn create(&mut self) -> i32 {
+    pub fn create(&mut self) -> Result<()> {
         match self {
-            FsFileMut::Mem(o) => {
-                if o.state().data().is_none() {
-                    FAILED
-                } else {
-                    status::OK
-                }
-            }
+            FsFileMut::Mem(o) => match o.state().data() {
+                None => Err(Error::Failed),
+                Some(_) => Ok(()),
+            },
             FsFileMut::Spec(s) => s.create(),
         }
     }
 
     /// `FSFile::Open(access)` by kind.
-    pub fn open(&mut self, access: u32) -> i32 {
+    pub fn open(&mut self, access: u32) -> Result<()> {
         match self {
             FsFileMut::Mem(o) => o.state_mut().open(),
             FsFileMut::Spec(s) => s.open(access),
@@ -122,7 +116,7 @@ impl FsFileMut<'_> {
     }
 
     /// `FSFile::Close()` by kind (a memory file's temporary disk copy closed too).
-    pub fn close(&mut self) -> i32 {
+    pub fn close(&mut self) -> Result<()> {
         match self {
             FsFileMut::Mem(o) => o.close_disk(),
             FsFileMut::Spec(s) => s.close(),
@@ -130,15 +124,18 @@ impl FsFileMut<'_> {
     }
 
     /// `FSFile::Delete()` by kind (a memory file: emptied and closed).
-    pub fn delete(&mut self) -> i32 {
+    pub fn delete(&mut self) -> Result<()> {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().delete(),
+            FsFileMut::Mem(o) => {
+                o.state_mut().delete();
+                Ok(())
+            }
             FsFileMut::Spec(s) => s.basic_delete(),
         }
     }
 
     /// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
-    pub fn set_position(&mut self, offset: i32, origin: u32, extend: bool) -> i32 {
+    pub fn set_position(&mut self, offset: i32, origin: u32, extend: bool) -> Result<()> {
         match self {
             FsFileMut::Mem(o) => o.state_mut().set_position(offset as i64, origin),
             FsFileMut::Spec(s) => s.set_position(offset, origin, extend),
@@ -146,39 +143,39 @@ impl FsFileMut<'_> {
     }
 
     /// `FSFile::Copy(destination, overwrite, keepTimes)` by kind.
-    pub fn copy(&mut self, destination: &CStr, overwrite: bool, keep_times: bool) -> i32 {
+    pub fn copy(&mut self, destination: &CStr, overwrite: bool, keep_times: bool) -> Result<()> {
         match self {
-            FsFileMut::Mem(o) => mem_copy_disk(o.state_mut(), destination, overwrite),
+            FsFileMut::Mem(o) => o.state_mut().copy_to_disk(destination, overwrite),
             FsFileMut::Spec(s) => s.copy_to(destination, overwrite, keep_times),
         }
     }
 
     /// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
-    pub fn fopen(&mut self, mode: &CStr) -> i32 {
+    pub fn fopen(&mut self, mode: &CStr) -> Result<()> {
         match self {
             FsFileMut::Mem(o) => o.fopen_disk(mode),
             FsFileMut::Spec(s) => s.fopen(mode),
         }
     }
 
-    /// `FSFile::GetFirstFile(pattern, out)` by kind (a memory file: kErrorFailed).
+    /// `FSFile::GetFirstFile(pattern, out)` by kind (a memory file: `Failed`).
     pub fn first_file(
         &mut self,
         pattern: &CStr,
         out: &mut EeFsSpec,
         startup_volume: &EeFsString,
         startup_directory: &EeFsString,
-    ) -> i32 {
+    ) -> Result<()> {
         match self {
-            FsFileMut::Mem(_) => FAILED,
+            FsFileMut::Mem(_) => Err(Error::Failed),
             FsFileMut::Spec(s) => s.first_file(pattern, out, startup_volume, startup_directory),
         }
     }
 
-    /// `FSFile::GetNextFile(out)` by kind (a memory file: kErrorFailed).
-    pub fn next_file(&mut self, out: &mut EeFsSpec) -> i32 {
+    /// `FSFile::GetNextFile(out)` by kind (a memory file: `Failed`).
+    pub fn next_file(&mut self, out: &mut EeFsSpec) -> Result<()> {
         match self {
-            FsFileMut::Mem(_) => FAILED,
+            FsFileMut::Mem(_) => Err(Error::Failed),
             FsFileMut::Spec(s) => s.next_file(out),
         }
     }
@@ -251,15 +248,14 @@ impl GameFile {
         self.0.as_file_mut()
     }
 
-    /// `Read(char*, length, read)`: the status and the count.
-    pub fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
-        let (status, got) = self.as_file_mut().read_bytes(out);
-        (status, got.unwrap_or(0))
+    /// `Read(char*, length, read)`: how many bytes were read.
+    pub fn read_text(&mut self, out: &mut [u8]) -> Result<usize> {
+        self.as_file_mut().read(out)
     }
 
-    /// `Write(const char*, length, written)`: the status and the count.
-    pub fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
-        self.as_file_mut().write_bytes(data)
+    /// `Write(const char*, length, written)`: how many bytes were written.
+    pub fn write_text(&mut self, data: &[u8]) -> Result<usize> {
+        self.as_file_mut().write(data)
     }
 
     /// `GetIsOpen()`.
@@ -267,39 +263,47 @@ impl GameFile {
         self.as_file().is_open()
     }
 
-    /// `Open(access)`.
+    /// `Open(access)` as a status, the form `ee_render`'s surface file still calls; the rest of the game calls
+    /// `as_file_mut().open(access)`.
     pub fn open(&mut self, access: u32) -> i32 {
-        self.as_file_mut().open(access)
+        status_code(&self.as_file_mut().open(access))
     }
 
-    /// `Close()`.
+    /// `Close()` as a status, the form `ee_render`'s surface file still calls; the rest of the game calls
+    /// `as_file_mut().close()`.
     pub fn close(&mut self) -> i32 {
-        self.as_file_mut().close()
+        status_code(&self.as_file_mut().close())
     }
 
     /// `Create()`.
-    pub fn create(&mut self) -> i32 {
+    pub fn create(&mut self) -> Result<()> {
         self.as_file_mut().create()
     }
 
     /// `Delete()`.
-    pub fn delete(&mut self) -> i32 {
+    pub fn delete(&mut self) -> Result<()> {
         self.as_file_mut().delete()
     }
 
-    /// `GetLength(out)`.
+    /// `GetLength(out)` as a status, the form `ee_render`'s surface file still calls; the rest of the game calls
+    /// `as_file().length()`.
     pub fn length(&self, out: &mut u32) -> i32 {
-        self.as_file().length(out)
+        let length = self.as_file().length();
+        if let Ok(n) = length {
+            *out = n;
+        }
+        status_code(&length)
     }
 
-    /// `GetPosition(out)`.
-    pub fn position(&self, out: &mut i32) -> i32 {
-        self.as_file().position(out)
+    /// `GetPosition()`.
+    pub fn position(&self) -> Result<i32> {
+        self.as_file().position()
     }
 
-    /// `SetPosition(offset, origin, extend)`.
+    /// `SetPosition(offset, origin, extend)` as a status, the form `ee_render`'s surface file still calls; the rest
+    /// of the game calls `as_file_mut().set_position(...)`.
     pub fn set_position(&mut self, offset: i32, origin: u32, extend: bool) -> i32 {
-        self.as_file_mut().set_position(offset, origin, extend)
+        status_code(&self.as_file_mut().set_position(offset, origin, extend))
     }
 
     /// `GetFile()`'s bytes.
@@ -316,19 +320,11 @@ impl FsFile for GameFile {
         }
     }
 
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
-        let mut bytes = value.to_le_bytes();
-        let status = self.read_value(&mut bytes);
-        *value = u32::from_le_bytes(bytes);
-        status
+    fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
+        self.as_file_mut().read(out)
     }
 
-    fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
-        let (status, got) = self.as_file_mut().read_bytes(out);
-        (status, got.unwrap_or(0))
-    }
-
-    fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
+    fn read_text(&mut self, out: &mut [u8]) -> Result<usize> {
         GameFile::read_text(self, out)
     }
 
@@ -336,25 +332,21 @@ impl FsFile for GameFile {
         GameFile::is_open(self)
     }
 
-    fn read_value(&mut self, out: &mut [u8]) -> i32 {
+    fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
         self.as_file_mut().read_value(out)
     }
 }
 
 impl FsWrite for GameFile {
-    fn write_u32(&mut self, value: u32) -> i32 {
-        self.write_value(&value.to_le_bytes())
+    fn write_bytes(&mut self, data: &[u8]) -> Result<usize> {
+        self.as_file_mut().write(data)
     }
 
-    fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
-        self.as_file_mut().write_bytes(data)
-    }
-
-    fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
+    fn write_text(&mut self, data: &[u8]) -> Result<usize> {
         GameFile::write_text(self, data)
     }
 
-    fn write_value(&mut self, data: &[u8]) -> i32 {
+    fn write_value(&mut self, data: &[u8]) -> Result<()> {
         self.as_file_mut().write_value(data)
     }
 }

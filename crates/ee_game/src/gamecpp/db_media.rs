@@ -427,7 +427,7 @@ pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             if m.mTextureName.is_allocated() {
-                m.mTextureName.load(&mut { file });
+                let _ = m.mTextureName.load(&mut { file });
             }
         },
         &mut |i, record| {

@@ -20,6 +20,8 @@ use ee_base::seam::Out;
 
 use crate::rts::EeCxxRtsGraphics;
 use crate::sim_world::WorldScope;
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 use ee_base::time::Timer;
 use ee_base::ts::ReentrantMutex;
 use ee_base::ts::{Event, MessageThread};
@@ -205,23 +207,23 @@ pub(crate) mod rust {
         FileHandle::from_raw(file as usize)
     }
     pub fn read_ulong(f: usize, out: Out<u32>) -> i32 {
-        file(f).read_u32(out.0)
+        file(f).read_u32().store_in(out.0)
     }
     pub fn read_bool(f: usize, out: Out<bool>) -> i32 {
-        file(f).read_bool(out.0) as i32
+        file(f).read_bool().store_in(out.0) as i32
     }
     pub fn read_float(f: usize, out: Out<f32>) -> i32 {
-        file(f).read_f32(out.0) as i32
+        file(f).read_f32().store_in(out.0) as i32
     }
     pub fn write_ulong(f: usize, value: u32) -> i32 {
         // `Write(const unsigned long&)` is `Write(uint32_t)`
-        file(f).write_u32(value as u32) as i32
+        file(f).write_u32(value as u32).code() as i32
     }
     pub fn write_bool(f: usize, value: bool) -> i32 {
-        file(f).write_bool(value) as i32
+        file(f).write_bool(value).code() as i32
     }
     pub fn write_float(f: usize, value: f32) -> i32 {
-        file(f).write_f32(value) as i32
+        file(f).write_f32(value).code() as i32
     }
 }
 

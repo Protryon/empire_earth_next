@@ -5,26 +5,75 @@ use std::ffi::{CStr, CString};
 use std::sync::{Arc, Mutex};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
+use crate::fs::error::{Result, ResultCode};
 use crate::fs::handle::FileHandle;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{
     startup_directory, startup_volume, EeFsSpec, EeFsString, FsFileMut, FsFileRef, MemoryFile, TempSpec,
 };
-use crate::fs::status;
 use crate::ustring::compare as ustring_compare;
 
 /// A file found on a path: its spec and, for an archive's member, the decompressed bytes. It owns them, so it stays
 /// usable after the path changes.
 pub struct FoundFile(TempSpec);
 
+/// [`FoundFile::file`]: the file's length as a status code.
+pub struct FoundRef<'a>(pub FsFileRef<'a>);
+
+impl FoundRef<'_> {
+    /// `GetLength(out)` as a status: `out` is set when it succeeded.
+    pub fn length(&self, out: &mut u32) -> i32 {
+        self.0.length().store_in(out)
+    }
+
+    /// `GetFile()`'s bytes.
+    pub fn file_name_bytes(&self) -> &[u8] {
+        self.0.as_spec().file_name_bytes()
+    }
+}
+
+/// [`FoundFile::file_mut`]: open, read and close as status codes.
+pub struct FoundMut<'a>(pub FsFileMut<'a>);
+
+impl FoundMut<'_> {
+    /// `Open(access)` as a status.
+    pub fn open(&mut self, access: u32) -> i32 {
+        self.0.open(access).code()
+    }
+
+    /// `Read(out)` as a status and a count (see [`FsFileMut::read_bytes`]).
+    pub fn read_bytes(&mut self, out: &mut [u8]) -> (i32, Option<u32>) {
+        self.0.read_bytes(out)
+    }
+
+    /// `Close()` as a status.
+    pub fn close(&mut self) -> i32 {
+        self.0.close().code()
+    }
+}
+
 impl FoundFile {
-    pub fn file(&self) -> FsFileRef<'_> {
+    /// The file.
+    pub fn as_file(&self) -> FsFileRef<'_> {
         self.0 .0.as_file()
     }
 
-    pub fn file_mut(&mut self) -> FsFileMut<'_> {
+    /// The file, mutably.
+    pub fn as_file_mut(&mut self) -> FsFileMut<'_> {
         self.0 .0.as_file_mut()
+    }
+
+    /// The file with status-code calls, the form `ee_render`'s open-format reader still calls; the rest of the game
+    /// calls [`FoundFile::as_file`].
+    pub fn file(&self) -> FoundRef<'_> {
+        FoundRef(self.as_file())
+    }
+
+    /// The file with status-code calls, the form `ee_render`'s open-format reader still calls; the rest of the game
+    /// calls [`FoundFile::as_file_mut`].
+    pub fn file_mut(&mut self) -> FoundMut<'_> {
+        FoundMut(self.as_file_mut())
     }
 
     /// The spec (borrowed).
@@ -107,7 +156,7 @@ impl FsPath {
             self.archives.insert(0, copy);
         }
         for a in &mut self.archives {
-            a.open();
+            let _ = a.open();
         }
     }
 
@@ -144,20 +193,20 @@ impl FsPath {
     /// `FindFile(inName, outFile, outDirectory)`: the directories first, then the archives; the file (a spec, or a
     /// memory file named after its archive), and its directory in `out_directory`; kErrorNotFound when neither has
     /// it.
-    pub fn find_file(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile, i32> {
+    pub fn find_file(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile> {
         self.lookup(name, out_directory)
     }
 
-    pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile, i32> {
+    pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile> {
         let name = crate::ustring::UString::from_bytes(name);
         self.lookup(&name, &mut TempSpec::startup().0)
     }
 
-    fn lookup(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile, i32> {
+    fn lookup(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile> {
         let mut file = TempSpec::startup();
         let mut member: Option<EeFsMemFile> = None;
         let mut archive = 0usize;
-        let result = path_find(
+        path_find(
             &self.directories,
             &self.archives,
             name,
@@ -167,10 +216,7 @@ impl FsPath {
             &mut archive,
             &startup_volume(),
             &startup_directory(),
-        );
-        if result != status::OK {
-            return Err(result);
-        }
+        )?;
         if let Some(member) = member {
             let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
             lowered.change_case(false);
@@ -181,7 +227,7 @@ impl FsPath {
     }
 
     /// `FindFile(inName)`: whether the path has the file (the found file deleted).
-    pub fn has_file(&self, name: &EeFsString) -> i32 {
+    pub fn has_file(&self, name: &EeFsString) -> bool {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
         let mut member: Option<EeFsMemFile> = None;
@@ -197,10 +243,11 @@ impl FsPath {
             &startup_volume(),
             &startup_directory(),
         )
+        .is_ok()
     }
 
     /// `FindFile(inName)` taking a Rust byte slice.
-    pub fn has_file_bytes(&self, name: &[u8]) -> i32 {
+    pub fn has_file_bytes(&self, name: &[u8]) -> bool {
         let text = crate::ustring::UString::from_bytes(name);
         self.has_file(&text)
     }
@@ -222,7 +269,8 @@ impl FsPath {
             &mut archive,
             &startup_volume(),
             &startup_directory(),
-        ) != status::OK
+        )
+        .is_err()
         {
             return false;
         }
@@ -244,8 +292,8 @@ impl FsPath {
 
     /// `ListFiles`' searches into `out` (the list already cleared): every archive's matching members, then the
     /// files of each directory; the directories' last search result (the archives' when there is no directory).
-    pub fn list_into(&self, pattern: &CStr, out: &mut FsNameList) -> i32 {
-        let mut result = status::OK;
+    pub fn list_into(&self, pattern: &CStr, out: &mut FsNameList) -> Result<()> {
+        let mut result = Ok(());
         let pat_bytes = pattern.to_bytes();
         for a in &self.archives {
             for name in a.list_matching(pat_bytes) {
@@ -253,7 +301,7 @@ impl FsPath {
                     out.insert(&c);
                 }
             }
-            result = status::OK;
+            result = Ok(());
         }
         path_list_directories(
             &self.directories,

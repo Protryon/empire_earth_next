@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
 use crate::gamecpp::pobj;
+use ee_base::fs::ResultCode as _;
 use std::ffi::{c_void, CStr};
 
 use ee_base::error::checksum::ErrorChecksum;
@@ -573,7 +574,7 @@ fn load_header_text(s: &mut UString, file: Pf) -> i64 {
     if !s.is_allocated() {
         return PF_FAILED;
     }
-    s.load(&mut { file.0 }) as i64
+    s.load(&mut { file.0 }).code() as i64
 }
 
 fn save_header_text(s: &UString, file: Pf) -> i64 {
@@ -584,7 +585,7 @@ fn save_header_text(s: &UString, file: Pf) -> i64 {
 }
 
 fn save_text(rec: &UString, file: Pf) -> i64 {
-    rec.save(&mut { file.0 }) as i64
+    rec.save(&mut { file.0 }).code() as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -1171,12 +1172,12 @@ mod tests {
             let mut memory = super::super::persistent::MemFile::new(64, 1);
             let text = [3, 0, 0, 0, 0xc3, 0xa9, 0];
             memory.with_state(|file| {
-                assert_eq!(file.write(&text), (0, 7));
-                assert_eq!(file.write(&text), (0, 7));
-                assert_eq!(file.write(&0_u32.to_le_bytes()), (0, 4));
-                assert_eq!(file.write(&minor.to_le_bytes()), (0, 4));
-                assert_eq!(file.write(&text), (0, 7));
-                assert_eq!(file.set_position(0, 0), 0);
+                assert_eq!(file.write(&text), Ok(7));
+                assert_eq!(file.write(&text), Ok(7));
+                assert_eq!(file.write(&0_u32.to_le_bytes()), Ok(4));
+                assert_eq!(file.write(&minor.to_le_bytes()), Ok(4));
+                assert_eq!(file.write(&text), Ok(7));
+                assert_eq!(file.set_position(0, 0), Ok(()));
                 file.set_text_decoding(TextDecoding::Windows1252);
             });
             // Stop before the date to exercise the failed header cleanup.

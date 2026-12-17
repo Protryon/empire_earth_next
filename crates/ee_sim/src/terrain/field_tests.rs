@@ -2,7 +2,8 @@
 //! class over the field and the renderer's mesh together).
 
 use super::*;
-use ee_base::fs::field_io::{BufferIo, END_OF_FILE};
+use ee_base::fs::field_io::BufferIo;
+const END_OF_FILE: i32 = ee_base::fs::Error::EndOfFile.code();
 
 fn field(w: i32, h: i32) -> TerrainField {
     let mut f = TerrainField::new(5000);

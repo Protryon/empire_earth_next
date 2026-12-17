@@ -13,6 +13,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
+use ee_base::fs::ResultCode as _;
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -508,7 +509,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 return Some(0);
             }
             let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
-            ee_base::fs::FileHandle::from_raw(p).with(|f| f.as_file_mut().fopen(&mode)) as i64
+            ee_base::fs::FileHandle::from_raw(p).with(|f| f.as_file_mut().fopen(&mode)).code() as i64
         }
         #[cfg(not(test))]
         O::PostAction => {
@@ -541,7 +542,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 {
                 0
             } else {
-                ee_base::fs::FileHandle::from_raw(p).open(2) as i64
+                ee_base::fs::FileHandle::from_raw(p).open(2).code() as i64
             }
         }
         O::MouseSetPosition => {

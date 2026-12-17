@@ -20,6 +20,7 @@ use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::state::EeGameStateTail;
 use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
+use ee_base::fs::ResultCode as _;
 
 /// The string ids (ee/EEStringIDs.h, ee/EESaveLoad.h; cpp_consts_tests.rs checks them).
 pub(super) const PS_IDS_FILE_COULDNT_BE_OPENED: i64 = 7152;
@@ -185,14 +186,14 @@ pub fn ee_gamecpp_ps_trim_auto_saves(pattern: &[u8], directory: &[u8], max: u32)
     let volume = startup_path(false);
     let start = startup_path(true);
     dir.0.directory.assign_bytes(directory);
-    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start) as i64;
+    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start).code() as i64;
     while r == PF_OK {
         files.push(TempSpec::clone_from(&file.0));
         if files.len() as u32 > max {
-            files[0].0.basic_delete();
+            let _ = files[0].0.basic_delete();
             files.remove(0);
         }
-        r = dir.0.next_file(&mut file.0) as i64;
+        r = dir.0.next_file(&mut file.0).code() as i64;
     }
     0
 }
@@ -222,12 +223,12 @@ impl Chunk {
         if result != PF_OK {
             return result;
         }
-        self.0.save_to_file(&mut file) as i64
+        self.0.save_to_file(&mut file).code() as i64
     }
 
     /// `LoadChunkFromFile(file)`.
     pub(crate) fn load_from_file(&mut self, mut file: FileHandle) -> i64 {
-        self.0.load_from_file(&mut file) as i64
+        self.0.load_from_file(&mut file).code() as i64
     }
 }
 
@@ -359,8 +360,8 @@ fn open_save_file(file: &mut ee_base::fs::spec::EeFsSpec, loading: bool, name: &
     file.file.assign_bytes(name);
     let access = if loading { PS_READ } else { PS_WRITE };
     if access == PS_WRITE {
-        file.basic_delete();
-        r = i64::from(file.create());
+        let _ = file.basic_delete();
+        r = i64::from(file.create().code());
         if r != PF_OK {
             if r == PF_FAILED {
                 super::wstr::resource(error_message(), PS_IDS_INVALID_FILE_NAME);
@@ -370,7 +371,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::EeFsSpec, loading: bool, name: &
         }
     }
     if r == PF_OK {
-        r = i64::from(file.open(access as u32));
+        r = i64::from(file.open(access as u32).code());
         if r != PF_OK {
             super::wstr::resource(error_message(), PS_IDS_FILE_COULDNT_BE_OPENED);
         }
@@ -701,11 +702,11 @@ fn check_header(header: P, message: P, mut file: FileHandle) -> bool {
                 let mut i = 0;
                 while i < tags.len() && err == PF_OK {
                     let mut chunk = Chunk::new();
-                    err = chunk.0.load_header(&mut file) as i64;
+                    err = chunk.0.load_header(&mut file).code() as i64;
                     if err == PF_OK {
                         if let Some(size) = chunk.0.size() {
                             if size as u64 <= 0x8000_0000 {
-                                err = chunk.0.skip(&mut file) as i64;
+                                err = chunk.0.skip(&mut file).code() as i64;
                             } else {
                                 err = 0xe;
                             }
@@ -997,8 +998,8 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let (mut r, found) = match super::startup::with_data_path(|path| path.find_file(&name, &mut directory.0)) {
         Some(Ok(found)) => (PF_OK, Some(found.into_handle())),
-        Some(Err(status)) => (i64::from(status), None),
-        None => (i64::from(ee_base::fs::status::NOT_FOUND), None),
+        Some(Err(error)) => (i64::from(error.code()), None),
+        None => (i64::from(ee_base::fs::Error::NotFound.code()), None),
     };
     let mut effects = None;
     if let Some(found) = found {
@@ -1019,12 +1020,12 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
                                 Err(err) => r = i64::from(err),
                             }
                         } else {
-                            r = i64::from(ee_base::fs::status::NOT_SUSPENDED);
+                            r = i64::from(ee_base::fs::Error::AlreadyExists.code());
                         }
                     }
                     break;
                 }
-                chunk.0.skip(&mut memory.handle());
+                let _ = chunk.0.skip(&mut memory.handle());
             }
         }
         super::file_spec_delete(found);
@@ -1084,7 +1085,7 @@ mod tests {
         {
             let chunks = SaveChunks(vec![persistent::new_seed(1), borrowed, owned]);
             let file = persistent::MemFile::new(32, 1);
-            assert_eq!(file.handle().delete(), 0);
+            assert_eq!(file.handle().delete(), Ok(()));
             assert_ne!(write_chunks(&chunks.0, file.handle()), PF_OK);
         }
         assert_eq!(Arc::strong_count(env), before);

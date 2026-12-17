@@ -179,10 +179,10 @@ mod imp {
                     let name = ee_base::ustring::UString::from_bytes(&wstr::bytes(name_h));
                     let mut dir = TempSpec::startup();
                     let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut dir.0))
-                        .unwrap_or(Err(ee_base::fs::status::NOT_FOUND));
+                        .unwrap_or(Err(ee_base::fs::Error::NotFound));
                     let (spec, r) = match found {
-                        Ok(found) => (found.into_handle(), ee_base::fs::status::OK),
-                        Err(status) => (FileHandle::NULL, status),
+                        Ok(found) => (found.into_handle(), 0),
+                        Err(error) => (FileHandle::NULL, error.code()),
                     };
                     *out = spec;
                     r as i64
@@ -332,7 +332,7 @@ mod imp {
                     let win_rust = game_window_rust();
                     let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
-                        return ee_base::fs::status::NOT_FOUND as i64;
+                        return ee_base::fs::Error::NotFound.code() as i64;
                     };
                     (*dx7).activate_screen(
                         sid,

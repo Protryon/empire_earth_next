@@ -233,7 +233,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
         d.extend_from_slice(b"Data\\Random Map Scripts\\");
         directory.0.directory.assign_bytes(&d);
         let mut status = directory.0.first_file(c"*.rmv", &mut file.0, &vol, &dir);
-        while status == 0 {
+        while status == Ok(()) {
             let mut path = file.0.volume.bytes().to_vec();
             path.extend_from_slice(file.0.directory.bytes());
             path.extend_from_slice(file.0.file.bytes());

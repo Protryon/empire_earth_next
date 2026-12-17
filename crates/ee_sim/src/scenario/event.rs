@@ -1604,12 +1604,13 @@ impl EventFile for ee_base::fs::GameFile {
         fallback
     }
     fn number(&mut self) -> (u32, i32) {
-        let mut n = 0;
-        let status = ee_base::fs::FsFile::read_i32(self, &mut n);
-        (n as u32, status)
+        match ee_base::fs::FsFile::read_i32(self) {
+            Ok(n) => (n as u32, 0),
+            Err(e) => (0, e.code()),
+        }
     }
     fn block(&mut self, out: &mut [u8]) -> i32 {
-        self.read_text(out).0
+        ee_base::fs::status_code(&self.read_text(out))
     }
 }
 

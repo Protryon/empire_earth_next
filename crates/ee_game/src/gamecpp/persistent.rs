@@ -22,6 +22,7 @@ use super::persist_save::{
     PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
 };
 use super::P;
+use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK`.
 pub(super) const PF_OK: i64 = 0;
@@ -42,80 +43,84 @@ impl Pf {
     }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: &mut u32) -> i64 {
-        self.f().read_u32(v) as i64
+        self.f().read_u32().store_in(v) as i64
     }
     /// `Read(long&)`
     pub fn read_long(self, v: &mut i32) -> i64 {
-        self.f().read_i32(v) as i64
+        self.f().read_i32().store_in(v) as i64
     }
     /// `Read(unsigned short&)`
     pub fn read_u16(self, v: &mut u16) -> i64 {
-        self.f().read_u16(v) as i64
+        self.f().read_u16().store_in(v) as i64
     }
     /// `Read(signed char&)`
     pub fn read_i8(self, v: &mut i8) -> i64 {
         let mut b = *v as u8;
-        let r = self.f().read_u8(&mut b);
+        let r = self.f().read_u8().store_in(&mut b);
         *v = b as i8;
         r as i64
     }
     /// `Read(unsigned char&)`
     pub fn read_u8(self, v: &mut u8) -> i64 {
-        self.f().read_u8(v) as i64
+        self.f().read_u8().store_in(v) as i64
     }
     /// `Read(float&)`
     pub fn read_f32(self, v: &mut f32) -> i64 {
-        self.f().read_f32(v) as i64
+        self.f().read_f32().store_in(v) as i64
     }
     /// `Read(bool&)`
     pub fn read_bool(self, v: &mut bool) -> i64 {
-        self.f().read_bool(v) as i64
+        self.f().read_bool().store_in(v) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
     pub fn read_chars(self, out: &mut [u8]) -> (i64, u32) {
-        let (r, n) = self.f().read_text(out);
-        (r as i64, n)
+        match self.f().read_text(out) {
+            Ok(n) => (0, n as u32),
+            Err(e) => (e.code() as i64, 0),
+        }
     }
     /// `Write(const unsigned long&)` (4 bytes)
     pub fn write_ulong(self, v: u32) -> i64 {
-        self.f().write_i32(v as u32 as i32) as i64
+        self.f().write_i32(v as u32 as i32).code() as i64
     }
     /// `Write(const long&)` (4 bytes)
     pub fn write_long(self, v: i32) -> i64 {
-        self.f().write_i32(v as i32) as i64
+        self.f().write_i32(v as i32).code() as i64
     }
     /// `Write(const unsigned short&)`
     pub fn write_u16(self, v: u16) -> i64 {
-        self.f().write_u16(v) as i64
+        self.f().write_u16(v).code() as i64
     }
     /// `Write(const signed char&)`
     pub fn write_i8(self, v: i8) -> i64 {
-        self.f().write_u8(v as u8) as i64
+        self.f().write_u8(v as u8).code() as i64
     }
     /// `Write(const unsigned char&)`
     pub fn write_u8(self, v: u8) -> i64 {
-        self.f().write_u8(v) as i64
+        self.f().write_u8(v).code() as i64
     }
     /// `Write(const float&)`
     pub fn write_f32(self, v: f32) -> i64 {
-        self.f().write_f32(v) as i64
+        self.f().write_f32(v).code() as i64
     }
     /// `Write(const bool&)`
     pub fn write_bool(self, v: bool) -> i64 {
-        self.f().write_bool(v) as i64
+        self.f().write_bool(v).code() as i64
     }
     /// `Write(const char*, length, written)`: the result and the count written
     pub fn write_chars_count(self, data: &[u8]) -> (i64, u32) {
-        let (r, n) = self.f().write_text(data);
-        (r as i64, n)
+        match self.f().write_text(data) {
+            Ok(n) => (0, n as u32),
+            Err(e) => (e.code() as i64, 0),
+        }
     }
     /// `Open(access)`
     pub fn open(self, access: i64) -> i64 {
-        self.f().open(access as u32) as i64
+        self.f().open(access as u32).code() as i64
     }
     /// `Close()`
     pub fn close(self) -> i64 {
-        self.f().close() as i64
+        self.f().close().code() as i64
     }
     /// `GetIsOpen()`
     pub fn is_open(self) -> bool {
@@ -439,9 +444,11 @@ fn persistent_io(
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file)),
         PS_TAG_SEED => seed_io(p, file, save),
         PS_TAG_CAMERA if save => {
-            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file })
+            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }).code()
         }
-        PS_TAG_CAMERA => point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }),
+        PS_TAG_CAMERA => {
+            point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, &mut { file }).code()
+        }
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
@@ -555,11 +562,11 @@ impl MemFile {
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&mut self, mut file: FileHandle) -> i64 {
-        self.with_state(|state| state.load_prefixed(&mut file)) as i64
+        self.with_state(|state| state.load_prefixed(&mut file)).code() as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&mut self, mut file: FileHandle) -> i64 {
-        self.with_state(|state| state.save_prefixed(&mut file)) as i64
+        self.with_state(|state| state.save_prefixed(&mut file)).code() as i64
     }
 
     /// The file, no longer freed here (its taker frees it: [`FileHandle::free`]).
@@ -602,15 +609,12 @@ impl Drop for ChunkFile<'_> {
 
 /// The borrowed file is always dropped before the chunk is finalized.
 pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: u32, item: P) -> i32 {
-    chunk.save_persistent(major, minor, |payload| {
+    (chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
         let status = file.lend(|file| persistent_io(item as *mut c_void, major, minor, file, None));
-        if status == 0 {
-            Ok(tag_of(item))
-        } else {
-            Err(status)
-        }
-    })
+        ee_base::fs::Error::check(status).map(|()| tag_of(item))
+    }))
+    .code()
 }
 
 pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P, destination: LoadDestination<'_>) -> i32 {
@@ -624,7 +628,7 @@ fn load_registered_chunk(
     destination: LoadDestination<'_>,
 ) -> i32 {
     *out = 0;
-    chunk.load_persistent(types, &mut None, |item, major, minor, payload| {
+    (chunk.load_persistent(types, &mut None, |item, major, minor, payload| {
         let handle = item.create(destination);
         let status = {
             let mut file = ChunkFile::new(payload);
@@ -637,8 +641,9 @@ fn load_registered_chunk(
         } else {
             delete_handle(handle);
         }
-        status
-    })
+        ee_base::fs::Error::check(status)
+    }))
+    .code()
 }
 
 #[cfg(test)]
@@ -656,8 +661,8 @@ mod tests {
         chunk.tag = PS_TAG_ENVIRONMENT as i32;
         // Zero storms, then a missing manager state.
         let payload = chunk.begin_save_mut().unwrap();
-        assert_eq!(payload.write(&0_u32.to_le_bytes()), (0, 4));
-        assert_eq!(payload.set_position(0, 0), 0);
+        assert_eq!(payload.write(&0_u32.to_le_bytes()), Ok(4));
+        assert_eq!(payload.set_position(0, 0), Ok(()));
         let mut out = 1;
         assert_eq!(
             load_registered_chunk(
@@ -670,7 +675,7 @@ mod tests {
                     session
                 }
             ),
-            ee_base::fs::status::END_OF_FILE
+            ee_base::fs::Error::EndOfFile.code()
         );
         assert_eq!(out, 0);
         assert_eq!(Arc::strong_count(&session.environment), before);
@@ -684,8 +689,8 @@ mod tests {
         let mut chunk = ee_base::fs::EeFsChunk::new();
         chunk.tag = PS_TAG_SEED as i32;
         let payload = chunk.begin_save_mut().unwrap();
-        assert_eq!(payload.write(&0x1234_5678u32.to_le_bytes()), (0, 4));
-        assert_eq!(payload.set_position(0, 0), 0);
+        assert_eq!(payload.write(&0x1234_5678u32.to_le_bytes()), Ok(4));
+        assert_eq!(payload.set_position(0, 0), Ok(()));
         let mut out = 0;
         assert_eq!(
             load_registered_chunk(
@@ -739,10 +744,10 @@ mod tests {
         let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
         {
             let mut wrapper = ChunkFile::new(&mut payload);
-            assert_eq!(wrapper.file.state_mut().write(b"chunk"), (0, 5));
+            assert_eq!(wrapper.file.state_mut().write(b"chunk"), Ok(5));
         }
         assert_eq!(payload.position(), 5);
-        assert_eq!(payload.write(b"!"), (0, 1));
+        assert_eq!(payload.write(b"!"), Ok(1));
         assert_eq!(payload.length(), 6);
     }
 
@@ -751,12 +756,12 @@ mod tests {
         let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut wrapper = ChunkFile::new(&mut payload);
-            wrapper.file.state_mut().write(b"partial");
+            let _ = wrapper.file.state_mut().write(b"partial");
             panic!("interrupted");
         }));
         assert!(result.is_err());
         assert_eq!(payload.contents(), b"partial");
-        assert_eq!(payload.write(b"!"), (0, 1));
+        assert_eq!(payload.write(b"!"), Ok(1));
         assert_eq!(payload.contents(), b"partial!");
     }
 
@@ -765,14 +770,14 @@ mod tests {
         let mut source = MemFile::new(16, 1);
         let mut packed = MemFile::new(16, 1);
         let mut dest = MemFile::new(16, 1);
-        assert_eq!(source.with_state(|s| s.write(b"abc")), (0, 3));
+        assert_eq!(source.with_state(|s| s.write(b"abc")), Ok(3));
         assert_eq!(source.save(packed.0), PF_OK);
-        assert_eq!(packed.with_state(|s| s.set_position(0, 0)), 0);
+        assert_eq!(packed.with_state(|s| s.set_position(0, 0)), Ok(()));
         assert_eq!(dest.load(packed.0), PF_OK);
-        assert_eq!(dest.with_state(|s| s.set_position(0, 0)), 0);
+        assert_eq!(dest.with_state(|s| s.set_position(0, 0)), Ok(()));
         let mut bytes = [0; 3];
         assert_eq!(dest.contents(), b"abc");
-        assert_eq!(dest.with_state(|s| s.read(&mut bytes)), (0, Some(3)));
+        assert_eq!(dest.with_state(|s| s.read(&mut bytes)), Ok(3));
         assert_eq!(bytes, *b"abc");
     }
 

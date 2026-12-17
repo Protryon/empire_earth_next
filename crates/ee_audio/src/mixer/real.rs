@@ -209,7 +209,7 @@ pub fn duplicate_sample(sample: usize, out: &mut usize) -> i32 {
 }
 
 pub fn load_wave_data(file: &ee_base::fs::path_obj::FoundFile, sample: usize) -> i32 {
-    let Some((name, bytes)) = ee_base::fs::spec::read_spec_bytes(file.file().as_spec()) else {
+    let Some((name, bytes)) = ee_base::fs::spec::read_spec_bytes(file.as_file().as_spec()) else {
         return plugin::SPIM_NATIVE_ERROR;
     };
     let Some(d) = crate::mixer::device::decode(&bytes) else {

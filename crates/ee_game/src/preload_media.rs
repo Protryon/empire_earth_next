@@ -20,6 +20,7 @@ use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
 
+use ee_base::fs::ResultCode as _;
 use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
 use ee_sim::geom::{graphic::Tags, graphic_store::part_snapshot};
@@ -777,16 +778,16 @@ pub fn read_new_music(out: &mut [u8]) -> i32 {
     // the original's "Data\Music\\" (sic: "\M" is an M)
     directory.0.directory.append_str("DataMusic\\");
     let mut result = directory.0.first_file(c"New Music.txt", &mut file.0, &startup.0.volume, &startup.0.directory);
-    if result == 0 {
+    if result == Ok(()) {
         result = file.0.fopen(c"r");
-        if result == 0 {
+        if result == Ok(()) {
             let (name, reverb) = scan_new_music(&file.0.read_stream());
             let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
             result = file.0.close();
         }
     }
-    result
+    result.code()
 }
 
 /// `fscanf(file, "%255s\n")` then four `fscanf(file, "%f\n")`: the score's name (at most 255 bytes, NUL-terminated)
@@ -832,11 +833,11 @@ fn read_prefixed<F: FsFile, T>(
 ) -> i32 {
     let mut record = vec![0u8; size];
     let mut count = 0u32;
-    let mut result = file.read_u32(&mut count);
+    let mut result = file.read_u32().store_in(&mut count);
     if result == 0 && begin(count) {
         for i in 0..count {
             let prefix = lead(file, i);
-            result = file.read_bytes(&mut record).0 as i32;
+            result = file.read_bytes(&mut record).code() as i32;
             each(i, &record, prefix);
         }
     }
@@ -882,7 +883,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
         },
         |file, _| {
             let mut name = UString::new();
-            name.load(file);
+            let _ = name.load(file);
             Box::<[u8]>::from(name.bytes())
         },
         |_, record, name| {
@@ -900,9 +901,9 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
 /// File, texture, fourteen pairs of part names, shadow model and texture.
 fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
     let mut name = UString::new();
-    name.load(file); // skipped name
+    let _ = name.load(file); // skipped name
     Box::new(std::array::from_fn(|_| {
-        name.load(file);
+        let _ = name.load(file);
         Box::<[u8]>::from(name.bytes())
     }))
 }
@@ -1345,19 +1346,23 @@ mod tests {
     struct Mem(Vec<u8>, usize);
 
     impl FsFile for Mem {
-        fn read_u32(&mut self, value: &mut u32) -> i32 {
+        fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
             if self.1 + 4 > self.0.len() {
-                return 1;
+                return Err(ee_base::fs::Error::Native);
             }
-            *value = u32::from_le_bytes(self.0[self.1..self.1 + 4].try_into().unwrap());
+            let value = u32::from_le_bytes(self.0[self.1..self.1 + 4].try_into().unwrap());
             self.1 += 4;
-            0
+            Ok(value)
         }
-        fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+        fn read_bytes(&mut self, out: &mut [u8]) -> ee_base::fs::Result<usize> {
             let n = out.len().min(self.0.len() - self.1);
             out[..n].copy_from_slice(&self.0[self.1..self.1 + n]);
             self.1 += n;
-            (if n == out.len() { 0 } else { 1 }, n as u32)
+            if n == out.len() {
+                Ok(n)
+            } else {
+                Err(ee_base::fs::Error::Native)
+            }
         }
     }
 

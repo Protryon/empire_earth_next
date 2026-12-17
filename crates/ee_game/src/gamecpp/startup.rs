@@ -174,7 +174,7 @@ fn ensure_directory(spec: FileHandle) {
     spec.with(|f| {
         let spec = f.spec_mut();
         if !spec.is_directory() {
-            spec.create_directory();
+            let _ = spec.create_directory();
         }
     });
 }

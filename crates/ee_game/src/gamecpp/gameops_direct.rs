@@ -1248,7 +1248,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_base::fs::FileHandle::from_raw(p as usize).close();
+        let _ = ee_base::fs::FileHandle::from_raw(p as usize).close();
         0
     }
 

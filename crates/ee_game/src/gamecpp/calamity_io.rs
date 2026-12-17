@@ -17,6 +17,7 @@ use ee_base::fs::FileHandle;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use super::P;
+use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK` (lle_enums.h).
 const ERROR_OK: i32 = 0;
@@ -67,9 +68,9 @@ impl CalamityFile for CalamityIoCtx<'_> {
         let r = &mut crate::gamecpp::records::cal_links(self.calamity).mRectangle;
         let mut file = self.file.0;
         if self.loading {
-            rect_load(r, &mut file)
+            rect_load(r, &mut file).code()
         } else {
-            rect_save(r, &mut file)
+            rect_save(r, &mut file).code()
         }
     }
     fn target_location(&mut self) -> i32 {
@@ -106,9 +107,9 @@ impl CalamityFile for CalamityIoCtx<'_> {
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
 fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loading: bool) -> i32 {
     if loading {
-        point_3d_load(p, &mut file)
+        point_3d_load(p, &mut file).code()
     } else {
-        point_3d_save(p, &mut file)
+        point_3d_save(p, &mut file).code()
     }
 }
 

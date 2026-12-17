@@ -440,7 +440,7 @@ pub fn elevation_heights(width: i32, height: i32) -> Vec<i16> {
 fn write_elevation_file(owner: &crate::sim_world::WorldCell, name: &str, width: i32, height: i32) {
     const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
     let dir = x::spec_in(owner, DIRECTORY);
-    ee_base::fs::FileHandle::from_raw(dir).with(|f| f.spec_mut().create_directory());
+    let _ = ee_base::fs::FileHandle::from_raw(dir).with(|f| f.spec_mut().create_directory());
     gc::h(gc::O::FxFileSpecDelete, dir, &[]);
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");

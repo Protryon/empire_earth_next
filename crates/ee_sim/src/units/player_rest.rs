@@ -748,7 +748,7 @@ impl TechTreeReload {
             }
             ReloadStep::Bind => {}
             ReloadStep::Load => {
-                self.file.state_mut().set_position(0, 0);
+                let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
                     let result = FileHandle::lend_memory(&mut self.file, |file| {
                         load_player_tree_in(world, tree, SaveCtx::of(file), crate::save_versions::CURRENT)
