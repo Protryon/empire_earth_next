@@ -277,13 +277,14 @@ pub(super) fn release_machine_holder(world: &mut crate::World, walker: u64) -> b
 
 enum MachineEnd {
     Release(Queue),
+    Discard(Queue),
     FinishRequest(u64),
 }
 
 impl MachineEnd {
     fn queue(&self) -> Queue {
         match self {
-            Self::Release(queue) => *queue,
+            Self::Release(queue) | Self::Discard(queue) => *queue,
             Self::FinishRequest(_) => Queue::Graph,
         }
     }
@@ -415,7 +416,7 @@ impl Expansion {
         if m.pool == self.pool {
             return false;
         }
-        m.during_callback(host, |host| self.queue.delete(host, self.machine));
+        m.retire_machine(host, MachineEnd::Discard(self.queue), self.machine, None);
         true
     }
 
@@ -721,7 +722,10 @@ impl PathManager {
     fn retire_machine(&mut self, host: &mut dyn PathHost, end: MachineEnd, machine: u64, node: Option<u32>) {
         let queue = end.queue();
         let pool = self.pool;
-        let keep = queue.room(self);
+        // An invalidated search belongs to the previous pool. Even free
+        // space in the current pool cannot make it a compatible spare.
+        let discard = matches!(end, MachineEnd::Discard(_));
+        let keep = !discard && queue.room(self);
         if let Some(generation) = self.live_generation(host) {
             let mut saved = Weak::new();
             let destination = Destination::Callback { generation: &generation, saved: &mut saved };
@@ -747,11 +751,14 @@ impl PathManager {
         } else {
             // A standalone manager outside an installation has no queues
             // to publish. Test hosts can still simulate nested callbacks.
-            #[cfg(test)]
-            self.during_callback(host, |host| queue.release(host, machine, keep));
-            #[cfg(not(test))]
-            queue.release(host, machine, keep);
-            if self.retired() {
+            self.during_callback(host, |host| {
+                if discard {
+                    queue.delete(host, machine);
+                } else {
+                    queue.release(host, machine, keep);
+                }
+            });
+            if discard || self.retired() {
                 return;
             }
             if keep && self.pool == pool {
