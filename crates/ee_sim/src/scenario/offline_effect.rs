@@ -178,7 +178,10 @@ fn check_object(
             5..=10 if crate::world::unit_fields::behavior_id_from_index(world, (e.mStance - 5) as usize).is_some() => {}
             _ => return Err(unsupported),
         },
-        8 | 12 if (super::ATTRIBUTE_CLASS_FIRST..=41).contains(&e.mAttribute) => {
+        // Carrier Strike uses NONE on an object attribute effect. The live
+        // unsigned comparison selects the class path. It retains the pending
+        // change for each selected class without modifying any statistic.
+        8 | 12 if (super::ATTRIBUTE_CLASS_FIRST..=41).contains(&e.mAttribute) || e.mAttribute == super::NONE => {
             if e.mAttributeUnitType != 0 || e.mAttributeUnit != super::NONE {
                 let player = usize::try_from(e.mAttributePlayer)
                     .ok()

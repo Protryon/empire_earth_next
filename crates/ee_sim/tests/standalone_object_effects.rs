@@ -364,6 +364,46 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
 }
 
 #[test]
+fn carrier_strike_unset_attribute_retains_one_pending_change_without_editing_health() {
+    use ee_sim::scenario::lists::ScenarioElementKind::Pending;
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.update(|w| {
+        let object = w.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items.push(s.saved);
+    });
+    s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 8,
+        mAttributeUnit: u32::MAX,
+        mAttributePlayer: -1,
+        mAttribute: u32::MAX,
+        mAttributeAmount: 200,
+        mAttributeMode: 2,
+        ..Default::default()
+    });
+    assert_eq!(s.round.run(&s.owner), Ok(0));
+    let replay = s.owner.inspect(|w| {
+        assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 120);
+        assert_eq!(w.units().get(s.key).unwrap().unit.mHitPoints, 42);
+        let store = w.scenario();
+        let list = store.manager(s.round.victory.manager).unwrap().lists.list(Pending);
+        assert_eq!(list.len(), 1);
+        let fields = store.element(list[0]).unwrap().as_effect().unwrap().mFields;
+        assert_eq!((fields.mAttributeUnitType, fields.mAttributePlayer), (3, 1));
+        assert_eq!((fields.mAttribute, fields.mAttributeMode, fields.mAttributeAmount), (u32::MAX, 2, 200));
+        fields
+    });
+    s.owner.update(|w| w.scenario_mut().manager_mut(s.round.victory.manager).unwrap().fields.mB234 = true);
+    let id = s.schedule(replay);
+    apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.).unwrap();
+    s.owner.inspect(|w| {
+        assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 120);
+        assert_eq!(w.scenario().manager(s.round.victory.manager).unwrap().lists.list(Pending).len(), 1);
+    });
+}
+
+#[test]
 fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback() {
     let mut s = Session::new();
     let stats = install_upgrades(&s);
