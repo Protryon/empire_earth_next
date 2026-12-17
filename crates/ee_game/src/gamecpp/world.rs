@@ -300,7 +300,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mShowCollisionSpheres = false;
     wf(w).mBB9D = true;
     wf(w).mMediaLoaded = false;
-    wf(w).mCollisionDetectionFlags = 15;
     super::stats_history::with(|s| s.reset());
 }
 
@@ -414,7 +413,6 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     reset_active(owner, ee_sim::app::active::ActiveReset::default());
-    super::globals::set!(gCollisionDetectionUnit, 2000);
     set_calamity_helper(owner, w, 0);
     super::app_direct_ops::w_delete_influence(w);
     wf(w).mInfluenceTable = core::ptr::null_mut();

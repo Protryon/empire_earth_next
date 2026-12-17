@@ -546,20 +546,31 @@ pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
 #[derive(Default)]
 pub struct ActiveReset {
     clear: ClearLists,
-    rebuild: bool,
+    finish: AfterClear,
+}
+
+#[derive(Default)]
+enum AfterClear {
+    #[default]
+    ResetBudget,
+    Rebuild,
+    Done,
 }
 
 impl ActiveReset {
     pub fn rebuild() -> Self {
-        Self { rebuild: true, ..Self::default() }
+        Self { finish: AfterClear::Rebuild, ..Self::default() }
     }
 
     pub fn advance(&mut self, world: &mut crate::World) -> Option<LastHolder> {
         if let Some(last) = self.clear.resume(world) {
             return Some(last);
         }
-        if std::mem::take(&mut self.rebuild) {
-            start_placed(world);
+        match std::mem::replace(&mut self.finish, AfterClear::Done) {
+            // Only a world clear resets the budget, after the last destructor.
+            AfterClear::ResetBudget => world.collision_settings.reset_unit(),
+            AfterClear::Rebuild => start_placed(world),
+            AfterClear::Done => {}
         }
         None
     }
@@ -722,6 +733,7 @@ mod swap_tests {
             next = handle as usize;
             keys.push(key);
         }
+        world.collision_settings.set_unit(7);
         let mut reset = ActiveReset::rebuild();
         let old = install(&mut world, 99, 1);
         world.active_lists.activate.push(99);
@@ -730,6 +742,7 @@ mod swap_tests {
         world.units_mut().remove(old).unwrap();
         assert!(reset.advance(&mut world).is_none());
         assert!(reset.advance(&mut world).is_none());
+        assert_eq!(world.collision_settings.unit(), 7);
         assert_eq!(StepList::Update.ids(&world.active_lists, &world.update_order), [6, 3, 1]);
         assert_eq!(world.active_lists.active, BTreeSet::from([1, 3, 6]));
         let holders: Vec<_> = keys.into_iter().map(|key| world.units().holders(key).unwrap()).collect();
@@ -823,14 +836,19 @@ mod swap_tests {
         world.active_lists.unborn.push(world.units().handle_of(keys[2]).unwrap());
         world.update_order.reset(&[20, 10]);
         world.active_lists.active.extend([10, 20]);
+        world.collision_settings.set_unit(42);
+        world.collision_settings.cycle_flags();
         let mut clear = ActiveReset::default();
         let mut log = vec![];
         while let Some(last) = clear.advance(&mut world) {
+            assert_eq!(world.collision_settings.unit(), 42);
             log.push(world.units().get(last.generation).unwrap().rts.mUnitID);
             if log.len() == 1 {
                 world.active_lists.deactivate.push(8);
             }
         }
+        assert_eq!(world.collision_settings.unit(), 2000);
+        assert_eq!(world.collision_settings.flags(), 0);
         assert_eq!(log, [5, 6, 7, 20, 10, 10, 20]);
         assert_eq!(world.active_lists.deactivate, [8]);
         assert!(world.active_lists.activate.is_empty());

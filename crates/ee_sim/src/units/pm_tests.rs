@@ -547,6 +547,7 @@ fn only_step_zero_captures_flight_contact_before_dispatch() {
     let step = UnitStep::new(&mut world, handle, false);
     let StepStart::Movement(tick) = StepStart::prepare(step, Kind::Missile, 2) else { panic!("unexpected launch") };
     assert_eq!(tick.collision_period, 7);
+    assert_eq!(tick.detection_flags, 15);
     assert_eq!(tick.trample_min, 0.5);
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
     let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
