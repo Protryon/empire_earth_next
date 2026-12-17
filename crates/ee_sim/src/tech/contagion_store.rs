@@ -356,6 +356,22 @@ pub struct EeContagionHelper {
     class_flags: u32,
 }
 
+/// Synchronous observation of a helper temporarily removed from its manager.
+/// The unit and calamity handles are valid only during delivery. Copy the
+/// ordered membership so observers have no access to the active helper.
+#[derive(Debug, PartialEq)]
+pub struct ContagionSnapshot {
+    pub fields: EeContagionHelperFields,
+    pub units: Box<[u64]>,
+    pub calamity: u64,
+}
+
+impl From<&EeContagionHelper> for ContagionSnapshot {
+    fn from(helper: &EeContagionHelper) -> Self {
+        Self { fields: helper.fields, units: helper.units.as_slice().into(), calamity: helper.calamity }
+    }
+}
+
 /// The contagion manager (`EEContagionManager`).
 #[derive(Clone, Debug, Default)]
 pub struct EeContagionManager {
