@@ -436,19 +436,18 @@ impl GroupTask {
         self,
         world: &mut crate::World,
         state: &mut EeScenarioRunState,
+        installed: bool,
     ) -> Option<crate::units::goal_spec::PendingGoal> {
         use crate::units::goal_spec::GoalPlan;
-        use crate::units::{
-            goal_obj::GoalSeed, group_host::GameGroups, location::EeUnitsLocationGoal, uu_cases::world_unit_in,
-        };
+        use crate::units::{goal_obj::GoalSeed, group_host::GameGroups, location::EeUnitsLocationGoal, uu_cases};
+        let resolve = if installed { uu_cases::scenario_unit_in } else { uu_cases::world_unit_in };
         let location = |[x, y]: [f32; 2], forced_move| {
             GoalSeed::Location(EeUnitsLocationGoal { location: [x, y, 0.], forced_move, ..Default::default() })
         };
         let (seed, action) = match self {
-            Self::Gather(id) => (
-                Some(GoalSeed::Gather { resource: world_unit_in(world, id), storage: 0 }),
-                Action::kActionGatherResource,
-            ),
+            Self::Gather(id) => {
+                (Some(GoalSeed::Gather { resource: resolve(world, id), storage: 0 }), Action::kActionGatherResource)
+            }
             Self::Dropoff(id) => {
                 let storage = super::world_views::ScenarioUnit::PlayerBucket(id)
                     .complex_in(world)
@@ -461,7 +460,7 @@ impl GroupTask {
             Self::Patrol => (None, Action::kActionMoveToNextPatrolPoint),
             Self::Attack(id) => {
                 let first = group_obj::unit_at(world, state.mGroup, 0);
-                let target = world_unit_in(world, id);
+                let target = resolve(world, id);
                 return Some(GoalPlan::attack(true, first, target, false).stage(world));
             }
             Self::PatrolPoint(id) => {
@@ -717,6 +716,32 @@ mod tests {
     }
 
     #[test]
+    fn installed_attack_and_gather_hold_the_bucket_target_without_a_header() {
+        use crate::world::{group::GroupKind, Player};
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let slot = crate::ids::PlayerId::new(1).unwrap();
+        let saved = crate::ids::SavedUnitId::from_parts(slot, 7).raw();
+        let mut target = Box::new(Unit::new(true));
+        target.rts.mUnitID = saved;
+        target.rts.mPlayer = Some(slot);
+        let (_, unit) = world.units_mut().insert(target, false);
+        let mut player = Box::new(Player::new());
+        player.buckets[7].first = unit as usize;
+        player.buckets[7].count = 1;
+        world.set_player(slot, player);
+        let owner = world.player_handle(slot);
+        let group = group_obj::new_in(&mut world, GroupKind::Active, owner, 0);
+        let mut state = EeScenarioRunState::default();
+        state.mGroup = group;
+        assert!(GroupTask::Gather(saved).install(&mut world, &mut state, true).is_none());
+        assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (unit, 0));
+        world.groups_mut().get_raw_mut(group as u64).unwrap().units.push(unit);
+        let (goal, _) = GroupTask::Attack(saved).install(&mut world, &mut state, true).unwrap();
+        assert_eq!(crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target, unit);
+    }
+
+    #[test]
     fn task_and_stance_register_at_opposite_sides_of_membership_changes() {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
         let mut header = FakeWorld::default();
@@ -786,7 +811,7 @@ mod tests {
 
         world.groups_mut().get_raw_mut(task).unwrap().units.push(unit);
         let holders = world.units().holders(id).unwrap();
-        let (goal, deferred) = GroupTask::Attack(saved).install(&mut world, &mut state).unwrap();
+        let (goal, deferred) = GroupTask::Attack(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
         let attack = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
         assert_eq!((attack.attacker, attack.target, attack.convert), (unit, unit, 0));
@@ -798,7 +823,7 @@ mod tests {
         let route = world.patrol_groups_mut().alloc(Default::default());
         world.units_mut().get_mut(id).unwrap().complex.mPatrolGroup = Some(route);
         let holders = world.units().holders(id).unwrap();
-        let (patrol, deferred) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state).unwrap();
+        let (patrol, deferred) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
         assert_eq!(crate::units::patrol::group_in(&world, patrol), route.to_raw());
         assert_eq!(world.units().holders(id), Some(holders + 1));

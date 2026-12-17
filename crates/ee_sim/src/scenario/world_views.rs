@@ -315,7 +315,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         state: &mut super::run_state::EeScenarioRunState,
         task: super::group_orders::GroupTask,
     ) -> Option<crate::units::goal_spec::PendingGoal> {
-        task.install(self.world, state)
+        task.install(self.world, state, self.offline.is_some())
     }
 
     pub(super) fn prepare_task(
