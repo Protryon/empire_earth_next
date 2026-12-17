@@ -26,13 +26,15 @@ unsafe fn dx7_window_error(error: *const std::ffi::c_char) {
     ee_base::error::debug_out(&line);
 }
 
+/// A new `GEWindow*` over the platform window `window`: a boxed slot holding the window, whose owner is the slot.
 #[cfg(not(test))]
-unsafe fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
+fn probe_new_window(window: *mut c_void, width: u32, height: u32, _style: u32) -> *mut c_void {
     use crate::ge::smallobj::{GameWindow, Platform};
-    let _ = style;
-    let b = Box::into_raw(Box::new(core::ptr::null_mut::<GameWindow>()));
-    *b = Box::into_raw(Box::new(GameWindow::new(&Platform, b as usize, window, width, height, true)));
-    b.cast()
+    let slot = Box::into_raw(Box::new(core::ptr::null_mut::<GameWindow>()));
+    let game_window = GameWindow::new(&Platform, slot.expose_provenance(), window, width, height, true);
+    // SAFETY: the slot was just made and is not shared yet
+    unsafe { slot.write(Box::into_raw(Box::new(game_window))) };
+    slot.cast()
 }
 
 /// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust
