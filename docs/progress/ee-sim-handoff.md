@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 212, 2026-12-17. Simulation checkpoint `fdeea00b33`. Fetch `origin/rust`
+Round 214, 2026-12-17. Simulation checkpoint `e47b6a0dcb`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -168,6 +168,7 @@ removed from the count before measuring round 65.
 | 199–201 (`674a0de3fd`) | 0 | 0 | 0 | 0 | 0 |
 | 202–204 (`bd0dd65d4d`) | 0 | 0 | 0 | 0 | 0 |
 | 205–212 (`fdeea00b33`) | 0 | 0 | 0 | 0 | 0 |
+| 213–214 (`e47b6a0dcb`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -634,6 +635,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 199–201 | 18 | 38 | 56 | 1,109 |
 | 202–204 | 17 | 38 | 55 | 1,109 |
 | 205–212 | 22 | 51 | 73 | 1,114 |
+| 213–214 | 22 | 50 | 72 | 1,112 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1547,6 +1549,26 @@ and AI coverage remains conditional on the installed roster, terrain,
 definitions and supported unit state. Static selector counts are an audit
 of available records, not end-to-end campaign results.
 
+## Rounds 213–214
+
+[Installed Lua commands](ee-sim-ai-commands.md) covers all twelve
+previously gated bindings. The command paths now use installed records for
+the supported classes. Keep permission checks for test-only spawning.
+Independent tick tests remain necessary for each command's full lifetime.
+
+[Scenario creation](ee-sim-scenario-coverage.md) accounts for all 598
+linked selectors, including the built-in empty selection and Off Map
+definitions. The static classification counts 591 possible spawns and
+seven no-spawn paths. It does not establish full mission playability.
+
+The World owns the seed pending first-tick repairs. The game decodes path
+sections before installing the records and scheduling their repairs in
+one edit. Mutating the installed path manager requires a mutable borrow.
+The manager still checks out its queues for callbacks. Follow the
+[path ownership plan](ee-sim-path-ownership.md) for the remaining work.
+The 72 direct calls and 1,112 owner mentions measure separate layers.
+The owner count excludes game-side save-block handling.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1608,12 +1630,23 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
+**Rounds 213–214 evidence.** The simulation suite passed 5,196 tests with one ignored.
+Windows x64 cross-target Clippy, source checks and three 4,096-tick
+replay comparisons passed. Linux passed 9,562 tests with eight ignored and
+strict Clippy. The gate stopped at one import order difference. After
+sorting the imports, workspace rustfmt passed separately. Release tour,
+two-AI, LAN, editor, all 28 scenarios, eight save/load comparisons and
+686-tick path continuation passed. Native Windows x64 and the complete main-merge
+sweep remain outstanding.
+
 **Rounds 205–212 evidence.** The Linux Rust gate passed 9,552 tests with eight ignored. The separate simulation suite passed 5,186 tests with one
 ignored. Windows x64 cross-target Clippy, the three 4,096-tick replay
 checks and the source checks passed. Release checks ran separately on
 round 211 at `00a1a5274b`. The tour, two-AI game, LAN, 9,358-line editor
 comparison, 28 scenarios, eight save/load comparisons and path continuation
-passed on that build. Native Windows x64 and the full main-merge sweep
+passed on that build. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed. Native Windows x64 and the full main-merge sweep
 remain outstanding.
 
 **Rounds 202–204 evidence.** Linux Rust gate passed with 9,501 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, path restore and eight save/load comparisons passed for round 204. All 12 seed-2 profiles passed, matching 662 C++
