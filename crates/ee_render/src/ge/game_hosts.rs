@@ -17,8 +17,7 @@ pub fn new_texture_manager(
 }
 
 #[cfg(not(test))]
-unsafe fn dx7_window_error(error: *const std::ffi::c_char) {
-    let msg = if error.is_null() { "" } else { std::ffi::CStr::from_ptr(error).to_str().unwrap_or("") };
+fn dx7_window_error(msg: &str) {
     let mut line = Vec::with_capacity(16 + msg.len() + 1);
     line.extend_from_slice(b"CreateAWindow: ");
     line.extend_from_slice(msg.as_bytes());
@@ -46,21 +45,18 @@ pub fn create_game_window(
     out_window: &mut *mut c_void,
 ) -> i32 {
     let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
-    // SAFETY: `out_window` is a live slot; the two callbacks are the game's window maker and error log
-    unsafe {
-        crate::dx7::scrobj::ee_dx7sc_create_window(
-            sim,
-            x,
-            y,
-            width,
-            height,
-            title,
-            style,
-            out_window,
-            probe_new_window,
-            dx7_window_error,
-        )
-    }
+    crate::dx7::scrobj::create_platform_window(
+        sim,
+        x,
+        y,
+        width,
+        height,
+        title,
+        style,
+        out_window,
+        probe_new_window,
+        dx7_window_error,
+    )
 }
 
 /// Deletes a Rust-allocated `GEWindow*` (from `create_game_window` / `probe_new_window`).

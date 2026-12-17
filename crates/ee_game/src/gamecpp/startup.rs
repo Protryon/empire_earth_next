@@ -1035,13 +1035,13 @@ fn load_table(k: usize, load: impl FnOnce(FileHandle) -> i32, line: i64) {
 fn db_load_list(file: FileHandle, list: ee_data::tables::EeDataList) -> i32 {
     super::db_media::read_records(
         file,
-        ee_data::tables::ee_data_list_record_size(list),
+        list.record_size(),
         &mut |count| {
-            ee_data::tables::ee_data_list_begin(list, count as usize);
+            list.begin(count as usize);
             true
         },
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_list_load(list, i as usize, rec),
+        &mut |i, rec| list.load(i as usize, rec),
         false,
     ) as i32
 }
@@ -1065,21 +1065,22 @@ fn load_game_variant(f: FileHandle) -> i32 {
     db_load_list(f, ee_data::tables::EeDataList::GameVariants)
 }
 fn load_world(f: FileHandle) -> i32 {
-    ee_data::tables::ee_data_world_clear();
+    ee_data::tables::world_clear();
     let res = super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_world_record_size(),
+        ee_data::tables::EeDataWorldEntry::SIZE,
         &mut |count| {
-            ee_data::tables::ee_data_world_begin(count as usize);
+            ee_data::tables::world_begin(count as usize);
             true
         },
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_world_load(i as usize, rec),
+        &mut |i, rec| ee_data::tables::world_load(i as usize, rec),
         true,
     );
-    let speed =
-        ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32)
-            .mFloatValue;
+    let speed = ee_data::tables::world_entry_or_default(
+        ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
+    )
+    .mFloatValue;
     super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
     res as i32
 }
@@ -1093,7 +1094,7 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
     }));
     let res = super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_damage_table_record_size(),
+        ee_data::tables::DbDamageTable::SIZE,
         &mut |count| {
             total_count = count as u32;
             counted = true;
@@ -1103,13 +1104,14 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
         &mut |_| {},
         &mut |i, rec| {
             let mut v = percents.borrow_mut();
-            ee_data::tables::ee_data_damage_table_from_record(rec, &mut v[i as usize * COLS..]);
+            let row = ee_data::tables::DbDamageTable::from_bytes(rec).mDamage;
+            v[i as usize * COLS..][..row.len()].copy_from_slice(&row);
         },
         false,
     );
     if counted {
         let v = percents.into_inner();
-        let dmg_scale = ee_data::tables::ee_data_world_entry(
+        let dmg_scale = ee_data::tables::world_entry_or_default(
             ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32,
         );
         let (rows, _) = v.as_chunks::<COLS>();
@@ -1128,20 +1130,20 @@ fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture:
 fn load_ai_targeting(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_ai_targeting_record_size(),
-        &mut |count| ee_data::tables::ee_data_ai_targeting_begin(count as usize),
+        ee_data::tables::DbAiTargeting::SIZE,
+        &mut |count| ee_data::tables::ai_targeting_begin(count as usize),
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_ai_targeting_load(i as usize, rec),
+        &mut |i, rec| ee_data::tables::ai_targeting_load(i as usize, rec),
         false,
     ) as i32
 }
 fn load_weapon_to_hit(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_to_hit_record_size(),
+        ee_data::tables::DbToHit::SIZE,
         &mut |count| count == 6,
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_to_hit_load(i as usize, rec),
+        &mut |i, rec| ee_data::tables::to_hit_load(i as usize, rec),
         false,
     ) as i32
 }
@@ -1211,10 +1213,10 @@ fn truncated_area_table_keeps_an_empty_slot_instead_of_repeating_the_last_record
 fn load_cp_behavior(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
-        ee_data::tables::ee_data_cp_behavior_record_size(),
+        ee_data::tables::EeDataCpBehavior::SIZE,
         &mut |_| true,
         &mut |_| {},
-        &mut |_, rec| ee_data::tables::ee_data_cp_behavior_load(rec),
+        &mut |_, rec| ee_data::tables::cp_behavior_load(rec),
         false,
     ) as i32
 }
@@ -1467,18 +1469,18 @@ fn ee_gamecpp_startup_delete_database(
     crate::preload_media::delete_media_table(&shared);
     crate::preload_media::clear_songs();
     crate::preload_media::unload_sounds(&shared);
-    use ee_data::tables::{ee_data_list_clear, EeDataList};
-    ee_data_list_clear(EeDataList::Colors);
-    ee_data::tables::ee_data_ai_targeting_unload();
+    use ee_data::tables::EeDataList;
+    EeDataList::Colors.clear();
+    ee_data::tables::ai_targeting_unload();
     super::db_media::terrain_unload();
     super::db_media::colors_unload();
-    ee_data_list_clear(EeDataList::TerrainTypes);
+    EeDataList::TerrainTypes.clear();
     super::db_media::cliff_unload();
-    ee_data_list_clear(EeDataList::Upgrades);
-    ee_data_list_clear(EeDataList::UnitBehaviors);
-    ee_data_list_clear(EeDataList::StartingResources);
-    ee_data_list_clear(EeDataList::GameVariants);
-    ee_data::tables::ee_data_world_clear();
+    EeDataList::Upgrades.clear();
+    EeDataList::UnitBehaviors.clear();
+    EeDataList::StartingResources.clear();
+    EeDataList::GameVariants.clear();
+    ee_data::tables::world_clear();
     cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool(cell);

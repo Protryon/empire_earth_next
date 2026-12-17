@@ -694,8 +694,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
     let mut i: u32 = 0;
     while (i as usize) < super::state::players_len() {
         for c in 0..=16usize {
-            let mut col = [0.0f32; 3];
-            ee_data::tables::ee_data_player_color(c as usize, 0, &mut col);
+            let col = ee_data::tables::player_color(c as usize, 0);
             let pl_c = super::pobj(player(w, i)).mColor;
             if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
@@ -1010,7 +1009,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         for i in 1..num_players(w) {
             let pl = super::records::g_player(i as usize);
             let color = super::pobj(pl).mColor;
-            let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as u32;
+            let idx = ee_data::tables::find_player_color(color.red, color.green, color.blue) as u32;
             let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
             super::records::at_head_mut::<crate::app::game_options::EeAppOptionsPlayerFields>(slot, 0).mColor = idx;
         }

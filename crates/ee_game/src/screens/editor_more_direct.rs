@@ -41,8 +41,7 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     match op {
         EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
-            let mut rgb = [0.0; 3];
-            ee_data::tables::ee_data_player_color(i[1] as usize, 0, &mut rgb);
+            let rgb = ee_data::tables::player_color(i[1] as usize, 0);
             let player = crate::gamecpp::records::g_player(i[0] as usize);
             if player == 0 {
                 return Some(0);

@@ -91,15 +91,13 @@ mod upgrade_level_tests {
     /// No second World borrow or database access is possible after staging.
     #[test]
     fn a_level_change_runs_inside_the_upgrade_borrow() {
-        use ee_data::tables::{
-            ee_data_list_clear, ee_data_list_load, ee_data_list_record_size, EeDataList, SimulationData,
-        };
+        use ee_data::tables::{EeDataList, SimulationData};
         use ee_sim::ids::ClassId;
         let list = EeDataList::Upgrades;
-        ee_data_list_load(list, 0, &vec![0; ee_data_list_record_size(list)]);
+        list.load(0, &vec![0; list.record_size()]);
         let mut world = ee_sim::World::new();
         world.install_data(std::sync::Arc::new(SimulationData::capture()));
-        ee_data_list_clear(list);
+        list.clear();
         let table = world.data().upgrade_handle(0);
         assert_ne!(table, 0);
         let mut shooter = UnitClass::new();

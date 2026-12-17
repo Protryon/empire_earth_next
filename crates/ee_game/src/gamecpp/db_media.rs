@@ -20,12 +20,11 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
-use ee_data::media::{self, EeDataMediaUse, MediaLock};
+use ee_data::media::{self, MediaLock, MediaUse};
 use ee_data::tables::{
-    ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_from_record, ee_data_button_record_size,
-    ee_data_cliff_terrain_from_record, ee_data_cliff_terrain_record_size, ee_data_terrain_from_record,
-    ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
-    EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
+    animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
+    terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
+    EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
 use ee_render::ge::cppobj::TextureShell;
 use ee_render::ge::texobj::EeGeTextureDescription;
@@ -78,7 +77,7 @@ pub struct EeGameTerrainMembers {
 /// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members.
 pub struct EeGameTerrain {
     pub fields: EeDataTerrainFields,
-    pub usage: EeDataMediaUse,
+    pub usage: MediaUse,
     pub members: EeGameTerrainMembers,
 }
 
@@ -97,7 +96,7 @@ pub struct EeGameCliff {
 /// A command image owns one texture reference while loaded.
 pub struct EeGameButton {
     fields: EeDataButtonFields,
-    usage: EeDataMediaUse,
+    usage: MediaUse,
     name: CString,
     texture: AtomicUsize,
 }
@@ -183,7 +182,7 @@ fn print(file: FileHandle, text: &[u8]) {
     super::fwrite_bytes(file, &text[..end]);
 }
 
-fn use_count(usage: &EeDataMediaUse) -> u32 {
+fn use_count(usage: &MediaUse) -> u32 {
     usage.count()
 }
 
@@ -361,7 +360,7 @@ fn terrain_new() -> P {
     let fields = terrain_default();
     let t = Box::new(EeGameTerrain {
         fields,
-        usage: EeDataMediaUse::default(),
+        usage: MediaUse::default(),
         members: EeGameTerrainMembers {
             mName: new_string(),
             mTextureName: new_string(),
@@ -400,7 +399,7 @@ pub fn terrain_load(file: FileHandle) -> i32 {
     let terrain = Cell::new(0 as P);
     read_records(
         file,
-        ee_data_terrain_record_size(),
+        ee_data::tables::DbTerrain::SIZE,
         &mut |count| {
             terrains().resize(count as usize);
             *TERRAIN_AMBIENT.write().unwrap() = vec![None; count as usize];
@@ -417,8 +416,9 @@ pub fn terrain_load(file: FileHandle) -> i32 {
         },
         &mut |i, record| {
             let t = terrain.get();
-            let mut extra = EeDataTerrainExtra::default();
-            ee_data_terrain_from_record(record, terrain_fields(t), &mut extra);
+            let record = DbTerrain::from_bytes(record);
+            *terrain_fields(t) = ee_data::tables::terrain_fields(&record);
+            let extra = terrain_extra(&record);
             let terrain = terrain_obj(t);
             let m = &mut terrain.members;
             copy_name(&mut m.mName, &extra.name);
@@ -499,14 +499,14 @@ pub fn terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool
     if load {
         let load_step = || {
             terrain_textures(t as *mut c_void);
-            0
+            Ok::<(), std::convert::Infallible>(())
         };
         let after = || {
             if let Some(set) = render.texture_set_mut(id) {
                 attach(t, set);
             }
         };
-        media::acquire(usage, &lock, load_step, after, false);
+        let Ok(()) = media::acquire(usage, &lock, load_step, after, false);
     } else {
         let unload = || {
             let f = *terrain_fields(t);
@@ -613,7 +613,7 @@ pub fn cliff_load(file: FileHandle) -> i32 {
     let mut found = false;
     read_records(
         file,
-        ee_data_cliff_terrain_record_size(),
+        ee_data::tables::DbCliffTerrain::SIZE,
         &mut |count| {
             cliff_terrains().resize(count as usize);
             true
@@ -624,9 +624,10 @@ pub fn cliff_load(file: FileHandle) -> i32 {
                 fields: EeDataCliffTerrainFields::default(),
                 members: EeGameCliffMembers { mName: new_string() },
             });
-            let mut name = EeDataName::default();
-            let p = if ee_data_cliff_terrain_from_record(record, &mut cliff.fields, &mut name) {
-                copy_name(&mut cliff.members.mName, &name);
+            let record = DbCliffTerrain::from_bytes(record);
+            let p = if let Some(fields) = cliff_terrain_fields(&record) {
+                cliff.fields = fields;
+                copy_name(&mut cliff.members.mName, &cliff_terrain_name(&record));
                 if !found {
                     super::globals::set!(gFirstCliffTerrain, i as i32);
                     found = true;
@@ -667,11 +668,11 @@ pub(crate) fn button_fields(button: P) -> Option<EeDataButtonFields> {
 }
 
 fn new_button(record: &[u8]) -> EeGameButton {
-    let mut fields = EeDataButtonFields::default();
-    let name = ee_data_button_from_record(record, &mut fields);
+    let record = DbButton::from_bytes(record);
+    let (fields, name) = (ee_data::tables::button_fields(&record), button_file_name(&record));
     EeGameButton {
         fields,
-        usage: EeDataMediaUse::default(),
+        usage: MediaUse::default(),
         name: CString::new(name.as_bytes()).expect("database names end at the first NUL"),
         texture: AtomicUsize::new(0),
     }
@@ -699,7 +700,7 @@ impl Drop for EeGameButton {
 pub fn button_load(file: FileHandle) -> i32 {
     read_records(
         file,
-        ee_data_button_record_size(),
+        ee_data::tables::DbButton::SIZE,
         &mut |count| {
             buttons().reset(count as usize);
             true
@@ -746,7 +747,7 @@ impl ee_data::db_tables::Button for EeGameButton {
     fn load_media(&self, load: bool) -> i32 {
         let lock = TablesLock;
         if load {
-            media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true)
+            media::acquire(&self.usage, &lock, || button_load_texture(self), || {}, true).map_or(DB_NO_TEXTURE, |()| 0)
         } else {
             media::release(&self.usage, &lock, || {
                 tex_dereference(self.texture.swap(0, Ordering::Relaxed));
@@ -758,8 +759,7 @@ impl ee_data::db_tables::Button for EeGameButton {
 }
 
 /// EEButtonObject::LoadTexture: the texture (a mip level dropped at 800 pixels wide or less, alpha for ids below 50).
-/// Returns 3 when the texture is missing.
-fn button_load_texture(b: &EeGameButton) -> i32 {
+fn button_load_texture(b: &EeGameButton) -> Result<(), MissingTexture> {
     let pixel_depth = pixel_depth();
     let mip_levels_to_drop = button_mip_drop();
     let fields = b.fields;
@@ -777,7 +777,7 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
     let texture = super::texture_manager::load(&b.name, &description);
     b.texture.store(texture, Ordering::Relaxed);
     if texture == 0 {
-        return DB_NO_TEXTURE;
+        return Err(MissingTexture);
     }
     tex_reference(texture);
     set_texture_stages(
@@ -789,8 +789,11 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
             StageSetting::MipMapBias(0.0),
         ],
     );
-    DB_OK as i32
+    Ok(())
 }
+
+/// The button's texture is not in the data (the table's status 3).
+struct MissingTexture;
 
 /// Reload referenced button textures under the table lock and return the first error.
 pub fn button_reload() -> i32 {
@@ -830,13 +833,13 @@ pub fn animal_load(file: FileHandle) -> i32 {
     animal_unload();
     read_records(
         file,
-        ee_data_animal_record_size(),
+        ee_data::tables::DbAnimal::SIZE,
         &mut |_| true,
         &mut |_| {},
         &mut |_, record| {
             let mut animal = Animal::default();
-            let mut m = EeDataAnimalMedia::default();
-            ee_data_animal_from_record(record, &mut animal.fields, &mut m);
+            let (fields, m) = animal_fields(&DbAnimal::from_bytes(record));
+            animal.fields = fields;
             if m.media >= 0 {
                 let media = crate::preload_media::media_get(m.media as u32 as u64);
                 animal.media = media;
@@ -967,7 +970,7 @@ mod tests {
     #[test]
     fn command_metadata_is_copied_before_its_texture_owner_retires() {
         use ee_data::tables::DbButton;
-        let mut row = vec![0; ee_data_button_record_size()];
+        let mut row = vec![0; ee_data::tables::DbButton::SIZE];
         let id = offset_of!(DbButton, mID);
         row[id..id + 4].copy_from_slice(&417i32.to_le_bytes());
         let table = ee_data::db_tables::ButtonTable::default();
@@ -988,10 +991,10 @@ mod tests {
     #[test]
     fn a_failed_button_load_reports_its_status_and_releases_its_use() {
         let mut runs = 0;
-        let usage = EeDataMediaUse::default();
+        let usage = MediaUse::default();
         let load = || {
             runs += 1;
-            7
+            Err(7)
         };
         struct NoLock;
         impl MediaLock for NoLock {
@@ -999,7 +1002,7 @@ mod tests {
             fn leave(&self) {}
             fn sleep(&self) {}
         }
-        assert_eq!(media::acquire(&usage, &NoLock, load, || {}, true), 7);
+        assert_eq!(media::acquire(&usage, &NoLock, load, || {}, true), Err(7));
         assert_eq!((runs, usage.count()), (1, 0));
     }
 

@@ -49,7 +49,7 @@ pub struct EeGeRastScreen {
     pub secondary_surface: Option<SurfaceShell>,
     pub render_target: Option<SurfaceShell>,
     pub texture: *mut c_void,
-    pub window: *mut c_void,
+    pub window: Option<crate::ge::cppobj::WindowShell>,
     pub alpha_testing_ref_value: f32,
     pub drawn_poly_area: f32,
     pub drawn_poly_area_per_frame: f32,
@@ -97,7 +97,7 @@ impl EeGeRastScreen {
             secondary_surface: None,
             render_target: None,
             texture: std::ptr::null_mut(),
-            window: std::ptr::null_mut(),
+            window: None,
             alpha_testing_ref_value: 0.0,
             drawn_poly_area: 0.0,
             drawn_poly_area_per_frame: 0.0,
@@ -171,7 +171,7 @@ impl RasterizerHost for GameRasterizerHost {
             return (0, Vec::new());
         };
         // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
-        let (status, screens) = unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(game.dx7) };
+        let (status, screens) = unsafe { (*game.dx7).activate_rasterizer() };
         (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
     fn surface_release(&self, surface: usize) {

@@ -22,8 +22,7 @@ fn map_types() -> Vec<String> {
 fn colors() -> Vec<[u8; 3]> {
     (0..PLAYER_COLORS)
         .map(|index| {
-            let mut color = [0.0f32; 3];
-            ee_data::tables::ee_data_player_color(index, 0, &mut color);
+            let color = ee_data::tables::player_color(index, 0);
             color.map(|v| ((v * 255.0) as i32).clamp(0, 255) as u8)
         })
         .collect()
