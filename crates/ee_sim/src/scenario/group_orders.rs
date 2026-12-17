@@ -49,6 +49,13 @@ impl Members<'_> {
         use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         use crate::units::{rec, uu_cases::world_unit_in};
         use crate::world::group::GroupKind;
+        let member = |world: &crate::World, id| {
+            if view.is_some() {
+                world_unit_in(world, id)
+            } else {
+                crate::units::uu_cases::scenario_unit_in(world, id)
+            }
+        };
         match *self {
             Self::Task { player, units, service_idle_aircraft } => {
                 if index == 0 {
@@ -59,11 +66,7 @@ impl Members<'_> {
                     queue_group(world, player, state.mGroup);
                 }
                 let id = *units.get(index)? as u32;
-                let handle = if view.is_some() {
-                    world_unit_in(world, id)
-                } else {
-                    crate::units::uu_cases::scenario_unit_in(world, id)
-                };
+                let handle = member(world, id);
                 let part = crate::world::UnitView::from_world_handle(world, handle);
                 let complex = part.and_then(|u| u.complex_unit_in(world));
                 let unit = complex.map_or(0, |u| u.handle());
@@ -78,7 +81,7 @@ impl Members<'_> {
                 Some(unit)
             }
             Self::Stance(id) => {
-                let unit = rec::complex_handle_in(world, world_unit_in(world, id));
+                let unit = rec::complex_handle_in(world, member(world, id));
                 let player = rec::unit_in(world, unit).map_or(0, |u| rec::player_handle_in(world, u.rts.mPlayer));
                 if index == 0 {
                     state.mGroup = group_obj::new_in(world, GroupKind::Active, player, 0);

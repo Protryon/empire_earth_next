@@ -107,7 +107,7 @@ fn task_permissions_resolve_the_root_again_after_enabling() {
     TaskPermissions { installed: false }.apply(&mut world, source);
 }
 
-fn can_face(target: super::effect::EffectUnit) -> bool {
+pub(super) fn can_face(target: super::effect::EffectUnit) -> bool {
     target.alive_complex()
         && (!target.has_goal || i64::from(target.command) == super::effect::EE_SCENARIO_K_ACTION_IDLE)
         && target.turns()
@@ -387,6 +387,27 @@ mod live {
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
     use ee_base::math::types::Ge3DPoint;
 
+    /// Clearing the previous goal can replace the root. Allocate from the
+    /// surviving unit's current pose without another lookup between the two.
+    struct TurnGoal(f32);
+
+    impl super::UnitMutation for TurnGoal {
+        type Output = Option<u64>;
+        fn apply(self, world: &mut crate::World, part: u64) -> Self::Output {
+            use crate::units::{goal_obj::GoalSeed, location::EeUnitsLocationGoal};
+            let root = world.units().get_by_handle(part)?.unit.mComplexUnit?;
+            let loc = world.units().get(root)?.physical_model.location;
+            GoalSeed::Location(EeUnitsLocationGoal {
+                location: [loc.m[0][3], loc.m[1][3], loc.m[2][3]],
+                forced_move: true,
+                should_face: true,
+                yaw: self.0,
+                ..Default::default()
+            })
+            .insert_in(world, true)
+        }
+    }
+
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
         let state = host.ctx.run_state_mut().expect("effect run");
         assemble_group(host.scene, state, Members::Stance(id));
@@ -481,22 +502,8 @@ mod live {
                 } else {
                     // Clearing goals can replace the unit. Use its current location afterwards.
                     crate::units::cu_life::clear_goals(&mut Game::for_owner(self.scene.owner()), complex, 0);
-                    if let Some(loc) = self
-                        .scene
-                        .records(|records| records.complex(PlayerBucket(id)).map(|(_, u)| u.physical_model.location))
-                    {
-                        self.ctx.run_state_mut().expect("effect run").mUnitGoal =
-                            crate::units::goal_calls::goal_new_location_in(
-                                self.scene.owner(),
-                                true,
-                                crate::units::location::EeUnitsLocationGoal {
-                                    location: [loc.m[0][3], loc.m[1][3], loc.m[2][3]],
-                                    forced_move: true,
-                                    should_face: true,
-                                    yaw,
-                                    ..Default::default()
-                                },
-                            );
+                    if let Some(goal) = self.scene.edit_unit(PlayerBucket(id), TurnGoal(yaw)) {
+                        self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
                     }
                     self.apply_unit_goal(id);
                     self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE);
