@@ -80,6 +80,61 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
 }
 
 #[test]
+fn ordered_collision_inputs_change_scheduling_even_when_the_lockstep_sum_matches() {
+    use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
+    let mut live = Driver::new(123);
+    let mut standalone = Driver::new(123);
+    let mut reversed = Driver::new(123);
+    let mut untouched = Driver::new(123);
+    let one = CollisionCommand { unit: 1, mode: -1 };
+    let eight = CollisionCommand { unit: 8, mode: -1 };
+    let cycle = CollisionCommand { unit: 0, mode: -1 };
+    let ignored = CollisionCommand { unit: 4, mode: 0 };
+    let commands = [eight, one, cycle, ignored];
+    let expected = live.step_with_commands(true, &commands);
+    let other = reversed.step_with_commands(false, &[one, eight, cycle, ignored]);
+    let baseline = untouched.step(false);
+    let actual = standalone.step_with_commands(false, &commands);
+    assert_eq!(expected, actual);
+    assert_eq!(actual.processed, 4);
+    assert_eq!((actual.collision.unit(), actual.collision.flags(), actual.period), (1, 0, 2));
+    assert_eq!((other.collision.unit(), other.collision.flags(), other.period), (8, 0, 1));
+    assert_eq!((baseline.collision.unit(), baseline.collision.flags(), baseline.period), (16, 15, 1));
+    // The network sum includes the input count but does not hash their contents.
+    assert_eq!(actual.checksum, baseline.checksum.wrapping_add(4));
+    assert_eq!(actual.checksum, other.checksum);
+    assert_ne!(actual, other);
+    assert!(CollisionSettings::from_saved(16, 16).is_none());
+
+    let mut restored = Driver::restore(standalone.checkpoint(&actual));
+    for n in 2..=10 {
+        let commands: &[CollisionCommand] = if n == 5 { std::slice::from_ref(&cycle) } else { &[] };
+        let expected = live.step_with_commands(true, commands);
+        let frame = restored.step_with_commands(false, commands);
+        assert_eq!(frame, expected, "tick {n}");
+        assert_eq!(frame.period, if (6..9).contains(&n) { 1 } else { 2 });
+        assert_eq!(frame.collision.flags(), u32::from(n >= 5));
+    }
+}
+
+#[test]
+fn lockstep_uses_the_linked_actors_live_fields_without_drawing_randomness() {
+    use ee_sim::app::active_ffi::active_handles_in;
+    use ee_sim::units::sync_checksum::SyncChecksum;
+    let mut driver = Driver::new(123);
+    let frame = driver.step(false);
+    driver.store.update(|world| {
+        let handles = active_handles_in(world, StepList::Update);
+        assert_eq!(handles.len(), 2);
+        assert_eq!(world.checksum_inputs(1).0, 4); // two actors at (1,1), zero HP
+        world.units_mut().get_by_handle_mut(handles[0]).unwrap().unit.mHitPoints += 7;
+        let sum = SyncChecksum::begin(world, 1).finish_units(world, frame.processed).finish(0, 0, 0);
+        assert_eq!(sum, frame.checksum.wrapping_add(7));
+        assert_eq!(world.shared.random.seed(), frame.seed);
+    });
+}
+
+#[test]
 fn restored_units_step_backwards_through_the_saved_order() {
     use std::fs::{self, File};
     use std::io::BufWriter;
