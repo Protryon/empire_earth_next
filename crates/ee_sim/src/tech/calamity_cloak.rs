@@ -34,11 +34,11 @@ impl Cloak {
         if unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world) })
+        Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world, CLOAK_TEMPLATE) })
     }
 
     pub(super) fn install(self, owner: &dyn GameWorld) -> Option<(Ge3DPoint, AreaEffectHandle)> {
-        self.records.install_at(owner, CLOAK_TEMPLATE, StepUnit::Retained(self.caster), self.variant)
+        self.records.install_at(owner, StepUnit::Retained(self.caster), self.variant)
     }
 }
 
@@ -130,7 +130,8 @@ mod tests {
         world::{game_hooks::TestOwner, heads::AreaEffectTemplateHead, outputs::Output, Unit},
     };
 
-    fn add_template(records: &AreaRecords) {
+    fn add_template(world: &mut crate::World) {
+        let records = &world.shared.areas;
         let template = records.templates.insert(AreaEffectTemplateHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, ..Default::default() },
@@ -138,7 +139,7 @@ mod tests {
         });
         let mut slots = vec![None; CLOAK_TEMPLATE as usize + 1];
         slots[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
-        records.manager.lock().unwrap().mTemplates = slots;
+        world.area_templates = slots;
     }
 
     #[test]
@@ -170,7 +171,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mCloaked = 1;
         let (key, caster) = world.units_mut().insert(unit, false);
-        add_template(&world.shared.areas);
+        add_template(&mut world);
         let launch = Cloak::prepare(&world, caster).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
         launch.install(&owner).unwrap();
@@ -192,7 +193,7 @@ mod tests {
         });
         let install = || owner.inspect(|world| Cloak::prepare(world, caster))?.install(owner);
         assert!(install().is_none());
-        add_template(&records);
+        owner.update(add_template);
         let (point, first) = install().unwrap();
         assert_eq!(point, at);
         let (_, second) = install().unwrap();

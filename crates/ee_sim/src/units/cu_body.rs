@@ -66,6 +66,7 @@ impl AnimationModel {
 /// No arena borrow survives the media callbacks made during construction.
 pub struct AreaTemplate {
     pub(super) variant: crate::tech::area_records::AreaVariant,
+    #[cfg(test)]
     pub(super) index: u32,
     pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
 }
@@ -74,7 +75,8 @@ impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
         (index > 0).then(|| Self {
-            variant: crate::tech::area_records::AreaVariant::capture(world),
+            variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),
+            #[cfg(test)]
             index: index as u32,
             records: world.shared.areas.clone(),
         })

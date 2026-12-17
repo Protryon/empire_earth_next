@@ -98,7 +98,6 @@ impl AreaCheckpoint {
             }
         }
         let mut checkpoint = Self { elapsed_ms: world.shared.clock.saved().mAreaEffectsClock, ..Self::default() };
-        let manager = records.manager.lock().unwrap();
         let mut slots = BTreeMap::new();
         let mut collect = |items: &[AreaEffectHandle]| -> Result<Vec<u32>, Error> {
             items
@@ -111,7 +110,7 @@ impl AreaCheckpoint {
                     let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?.raw_u64())?;
                     let template = f.mTemplate.ok_or(Error::InvalidTemplate)?;
                     let index =
-                        manager.mTemplates.iter().position(|&t| t == Some(template)).ok_or(Error::InvalidTemplate)?;
+                        world.area_templates.iter().position(|&t| t == Some(template)).ok_or(Error::InvalidTemplate)?;
                     let template_id = records.templates.read(template.raw(), |t| t.fields.mID);
                     let slot = length(checkpoint.effects.len())?;
                     slots.insert(handle, slot);
@@ -138,7 +137,6 @@ impl AreaCheckpoint {
             );
         }
         checkpoint.active = collect(world.active_area_effects.items())?;
-        drop(manager);
         if slots.len() != records.effects.objects.lock().unwrap().len() {
             return Err(Error::InvalidReference);
         }
@@ -230,7 +228,7 @@ impl AreaCheckpoint {
             let count = counts.entry(key).or_insert_with(|| world.units().holders(key).unwrap());
             *count = count.checked_add(1).ok_or(Error::HolderOverflow)?;
             owners.push(key);
-            let template = records.template_at(e.template).ok_or(Error::InvalidTemplate)?;
+            let template = world.area_template(e.template).ok_or(Error::InvalidTemplate)?;
             let (fields, start) = records.templates.read(template.raw(), |t| (t.fields, t.count.mReferenceCount));
             if fields.mKind != e.kind || fields.mID != e.template_id || start == 0 {
                 return Err(Error::InvalidTemplate);
@@ -241,8 +239,9 @@ impl AreaCheckpoint {
         let mut media = Vec::new();
         let mut handles = Vec::new();
         for ((e, owner), count) in self.effects.iter().zip(owners).zip(refs) {
-            let handle =
-                records.construct(e.template, || 0, |asset| media.push(asset)).expect("validated area template");
+            let handle = records
+                .construct(world.area_template(e.template), || 0, |asset| media.push(asset))
+                .expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
             records.effects.update(handle.raw(), |r| {
                 r.count.mReferenceCount = count;

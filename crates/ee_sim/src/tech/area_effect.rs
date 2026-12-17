@@ -281,12 +281,6 @@ pub struct EeAreaEffectTemplateLinks {
     pub mMedia: Option<AreaMediaHandle>,
 }
 
-/// Shared template slots. Each World owns its active area effects.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EeAreaEffectManagerFields {
-    pub mTemplates: EeAreaEffectTemplateList,
-}
-
 /// The host calls. "Target" is the unit the slot was given (the covered, cloaked unit), "owner" the
 /// effect's own unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

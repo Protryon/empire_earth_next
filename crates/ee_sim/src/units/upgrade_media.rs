@@ -290,6 +290,7 @@ enum Stage {
     Destroy,
     Begin(Request),
     Members { scan: Members, load: bool, destroying: bool },
+    Templates { indices: std::array::IntoIter<i32, 4>, load: bool },
     Class { kind: LoadKind, load: bool },
     AfterPriest { class: u64, load: bool },
     Research { buttons: super::uc_media::ResearchButtons, load: bool },
@@ -313,7 +314,7 @@ enum Work {
     Join(LoadKind),
     Relock,
     Member { kind: Media, object: u64, load: bool },
-    Templates { indices: [i32; 4], load: bool },
+    Template { template: crate::ids::AreaTemplateHandle, load: bool },
     Class { assets: super::uc_media::ClassMedia, load: bool },
     Research { asset: super::uc_media::ResearchAsset, data: Arc<ee_data::tables::SimulationData>, load: bool },
     Removed(Option<Box<crate::world::UnitClassUpgrade>>),
@@ -400,10 +401,21 @@ impl MediaCursor {
                         self.stage = Stage::Remove;
                         continue;
                     }
-                    self.stage = Stage::Class { kind: LoadKind::Media, load };
-                    if let Some(upgrade) = current {
-                        return Work::Templates { indices: upgrade.fields.mAreaEffectTemplates, load };
+                    self.stage = match current {
+                        Some(upgrade) => {
+                            Stage::Templates { indices: upgrade.fields.mAreaEffectTemplates.into_iter(), load }
+                        }
+                        None => Stage::Class { kind: LoadKind::Media, load },
+                    };
+                }
+                Stage::Templates { mut indices, load } => {
+                    // The slot numbers are fixed for this upgrade, but a media
+                    // callback can change the catalog before the next lookup.
+                    if let Some(template) = indices.find_map(|index| world.area_template(index as u32)) {
+                        self.stage = Stage::Templates { indices, load };
+                        return Work::Template { template, load };
                     }
+                    self.stage = Stage::Class { kind: LoadKind::Media, load };
                 }
                 Stage::Class { kind, load } => {
                     if load {
@@ -924,11 +936,7 @@ pub mod game {
                 Work::Relock => job.enter(),
                 Work::SoundQueued => {}
                 Work::Member { kind, object, load } => kind.apply(owner, assets, object, load),
-                Work::Templates { indices, load } => {
-                    for index in indices {
-                        assets.areas.template_media(owner, index as u32, load);
-                    }
-                }
+                Work::Template { template, load } => assets.areas.template_media(owner, template, load),
                 Work::Class { assets: class, load } => {
                     if let Some(buttons) = class.apply(owner, assets, cursor.player, load) {
                         cursor.stage = Stage::Research { buttons, load };
@@ -1417,7 +1425,15 @@ mod tests {
         assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 77, load: true }));
         assert!(matches!(cursor.advance(&mut world), Work::Member { kind: Media::Button, object: 1, load: true }));
         world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates = [4, 3, 2, 1];
-        assert!(matches!(cursor.advance(&mut world), Work::Templates { indices: [4, 3, 2, 1], load: true }));
+        world.area_templates = (0..5).map(crate::ids::AreaTemplateHandle::from_raw).collect();
+        for expected in [4, 9, 2, 1] {
+            assert!(
+                matches!(cursor.advance(&mut world), Work::Template { template, load:true } if template.raw()==expected)
+            );
+            if expected == 4 {
+                world.area_templates[3] = crate::ids::AreaTemplateHandle::from_raw(9);
+            }
+        }
         assert!(matches!(cursor.advance(&mut world), Work::Class { load: true, .. }));
         assert!(matches!(cursor.advance(&mut world), Work::Relock));
         assert!(matches!(cursor.advance(&mut world), Work::Done));
@@ -1438,7 +1454,11 @@ mod tests {
                 matches!(cursor.advance(&mut world), Work::Member { object, load: false, .. } if object == expected)
             );
         }
-        assert!(matches!(cursor.advance(&mut world), Work::Templates { load: false, .. }));
+        for expected in [4, 9, 2, 1] {
+            assert!(
+                matches!(cursor.advance(&mut world), Work::Template { template, load:false } if template.raw()==expected)
+            );
+        }
         assert!(matches!(cursor.advance(&mut world), Work::Class { load: false, .. }));
         assert!(matches!(cursor.advance(&mut world), Work::Done));
         assert_eq!(world.upgrade(key).unwrap().fields.mMediaCount, 0);

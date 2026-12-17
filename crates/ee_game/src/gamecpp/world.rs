@@ -377,7 +377,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
         super::app_direct::clear_effects(effects);
     }
     world_remove_all_units(w, owner);
-    crate::gamecpp::sim_calls::ae_clear(owner, &session.areas, true);
+    crate::gamecpp::sim_calls::ae_clear(owner, true);
     super::app_direct_ops::w_delete_scenario(owner, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);

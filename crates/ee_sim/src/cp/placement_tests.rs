@@ -331,15 +331,8 @@ impl PlaceHost for Fake {
     fn morale_recount(&mut self, _unit: u64) -> Option<(i32, i32, f32)> {
         self.morale
     }
-    fn effect_templates(&mut self, _class: i32) -> [u32; 4] {
-        [0, 7, 0, 9]
-    }
-    fn template_radius(&mut self, template: u32) -> f32 {
-        if template == 7 {
-            6.4
-        } else {
-            3.6
-        }
+    fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
+        [None, Some(6.4), None, Some(3.6)]
     }
 }
 

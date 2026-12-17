@@ -43,14 +43,17 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
     }
     let areas = &store.shared().areas;
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
-        let index = areas.manager.lock().unwrap().mTemplates.len() as u32;
         let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
-        areas.append_template(
+        let template = areas.make_template(
             &EeAreaEffectData { mID: 1, mKind: kind, mGraphicEffect: graphic, ..Default::default() },
             None,
         );
-        let variant = store.inspect(AreaVariant::capture);
-        areas.install_generated(&store, index, handle, variant).unwrap()
+        let variant = store.update(|world| {
+            let index = world.area_templates.len() as u32;
+            world.area_templates.push(template);
+            AreaVariant::capture(world, index)
+        });
+        areas.install_generated(&store, handle, variant).unwrap()
     });
     // A repeated generated effect must resolve to its last index.
     areas.effects.retain(effects[1].raw());
@@ -401,7 +404,7 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     target.retire();
     let shared = target.store.shared();
     shared.clock.update(|clock| clock.mAreaEffectsClock = 875.);
-    let second = shared.areas.manager.lock().unwrap().mTemplates[1].unwrap();
+    let second = target.store.inspect(|world| world.area_template(1).unwrap());
     shared.areas.templates.update(second.raw(), |t| t.fields.mID += 1);
     assert_eq!(
         target.store.update(|world| checkpoint.restore(world)).unwrap_err(),

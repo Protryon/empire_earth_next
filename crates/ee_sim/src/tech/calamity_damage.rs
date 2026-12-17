@@ -394,11 +394,11 @@ mod tests {
         let (head, carrier) = insert(&mut world, 0, 1);
         let (part, unit) = insert(&mut world, 0, 2);
         let records = &world.shared.areas;
-        records.append_template(
+        let template = records.make_template(
             &EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
             None,
         );
-        let template = records.manager.lock().unwrap().mTemplates[0].unwrap();
+        let template = template.unwrap();
         let effect = records.effects.insert(AreaEffectHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mTemplate: Some(template), ..Default::default() },
