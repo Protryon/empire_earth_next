@@ -904,7 +904,7 @@ const LUA_TNONE: i32 = -1;
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let player = input.game().map_or(0, |g| g.me.id() as i32);
+    let player = input.actor(l).map_or(0, |me| me.id() as i32);
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
