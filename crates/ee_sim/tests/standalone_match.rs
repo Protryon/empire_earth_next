@@ -244,3 +244,33 @@ fn requested_terrain_cannot_be_omitted_on_a_mapless_match() {
     let sections = MatchSections { units: MatchUnits::All, round: None, ai: false, terrain: true };
     assert!(MatchArchive::save(&source, &server, sections).is_err());
 }
+
+#[test]
+fn a_matching_off_map_seat_requires_its_saved_ledger_and_units_before_time_advances() {
+    let (source, server, _) = source();
+    let sections = MatchSections { terrain: false, units: MatchUnits::Player(human()), round: None, ai: false };
+    let bytes = MatchArchive::save(&source, &server, sections).unwrap();
+    let archive = MatchArchive::decode(&bytes).unwrap();
+    let target = WorldStore::default();
+    let shared = target.shared();
+    shared.random.set_seed(91);
+    let before = shared.clock.saved();
+    let reject = || {
+        assert!(archive.restore_turn(&target, None).is_err());
+        assert_eq!(shared.clock.saved(), before);
+        assert_eq!(shared.random.seed(), 91);
+    };
+    reject();
+    target.update(|world| archive.roster.install(world).unwrap());
+    reject();
+    let key = target.update(install_unit);
+    reject();
+    target.update(|world| {
+        world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 37;
+        world.player_mut(human()).unwrap().saved.mResourceCaps[3] -= 1;
+    });
+    reject();
+    target.update(|world| world.player_mut(human()).unwrap().saved.mResourceCaps[3] += 1);
+    archive.restore_turn(&target, None).unwrap();
+    assert_eq!(shared.random.seed(), 741);
+}

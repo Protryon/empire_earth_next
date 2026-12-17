@@ -152,8 +152,22 @@ impl<'a> MatchArchive<'a> {
         if self.terrain.is_some() {
             return Err("install terrain before restoring the server turn");
         }
-        let placed = self.units.as_ref().filter(|units| units.placement_dimensions().is_some());
-        Server::restore_turn_with_placement(store, self.turn, weather, placed)
+        Server::restore_turn_for_match(store, self.turn, weather, Some(self))
+    }
+
+    /// A matching map alone cannot identify a match. Check the ledger,
+    /// seat order and all saved units before changing the clock or RNG.
+    /// A seat-only archive leaves other seats' units to the caller.
+    pub(super) fn check_installed(&self, world: &World) -> Result<(), &'static str> {
+        if Roster::capture(world)? != self.roster {
+            return Err("restore the roster before the server turn");
+        }
+        if let Some(units) = &self.units {
+            if &units.recapture(world)? != units {
+                return Err("restore the unit archive before the server turn");
+            }
+        }
+        Ok(())
     }
 
     pub fn restore_round(&self, world: &mut World) -> Result<Option<OfflineRound>, &'static str> {
