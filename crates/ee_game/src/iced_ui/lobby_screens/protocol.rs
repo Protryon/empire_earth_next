@@ -8,6 +8,7 @@
 //! the form, then the terms of use ask for acceptance, then the account is created; a refusal shows the lobby's
 //! message box with the [`problem`](super::problem) table's text.
 
+use crate::lobby::game_files;
 use crate::lobby::types::{
     ClientId, FriendStatus, GameWhisper, InternetFriend, InternetFriendAction, PlayerCommand, PlayerOptions, RoomId,
     WhisperTarget,
@@ -52,6 +53,26 @@ pub enum Dialog {
     CreateGame,
     /// Add Friend by name.
     AddFriend,
+    /// The host's scenarios or saved games to play (their file names, extension included), one selected.
+    GameFiles { mode: ApiMode, files: Vec<String>, selected: Option<usize> },
+}
+
+/// What the live host does after a staging room action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StagingCommand {
+    /// Done here.
+    None,
+    /// List the files of this game type for the host to choose from ([`ProtocolLobby::show_game_files`]).
+    ListFiles(ApiMode),
+}
+
+/// What the live host does after a dialog's action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DialogCommand {
+    /// Done here.
+    None,
+    /// Play this file (its name in the game type's folder): read it and share it ([`ProtocolLobby::share_file`]).
+    ShareFile { mode: ApiMode, name: String },
 }
 
 /// What a password is asked for.
@@ -88,6 +109,11 @@ pub struct ProtocolLobby<B> {
     /// chat lines numbered ([`Chat::seq`]) below these are cleared (`/clear`)
     chat_cleared: u64,
     staging_chat_cleared: u64,
+    /// The game type whose files the host last listed, shown as the room's until a file is shared or another type
+    /// chosen (the Game Type combo cycles from it: Random Map, Saved Game, Scenario).
+    picking: Option<ApiMode>,
+    /// The scenario this host shared and its players (the start refuses more people: an observer may join after).
+    scenario: Option<(String, usize)>,
 }
 
 impl<B: LobbyBackend> ProtocolLobby<B> {
@@ -104,6 +130,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             games: Ids::default(),
             chat_cleared: 0,
             staging_chat_cleared: 0,
+            picking: None,
+            scenario: None,
         }
     }
 
@@ -454,7 +482,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     // ---- the message boxes and prompts (`lobby_dialogs`)
 
     /// The dialog screen's model while a dialog is open.
-    pub fn dialogs_snapshot(&self, texts: lobby_dialogs::Texts) -> Option<lobby_dialogs::Snapshot> {
+    pub fn dialogs_snapshot(&self, mut texts: lobby_dialogs::Texts) -> Option<lobby_dialogs::Snapshot> {
         let dialog = match self.dialog.as_ref()? {
             Dialog::Message { title, text } => {
                 lobby_dialogs::LobbyDialog::Error(lobby_dialogs::ErrorScreen::new(title.clone(), text.clone(), false))
@@ -468,15 +496,41 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 form: crate::lobby::types::CreateGame::default(),
             },
             Dialog::AddFriend => lobby_dialogs::LobbyDialog::AddFriend(lobby_dialogs::AddFriendDialog::new()),
+            Dialog::GameFiles { mode, files, selected } => {
+                // the lobby's file dialog is its saved games' (`EELobbyFileDialog`): a scenario list is titled by
+                // its game type
+                if *mode == ApiMode::Scenario {
+                    if let Some(title) = (self.lookup)("GameOptionsCtrl", "GameType3") {
+                        texts.file_title = title;
+                    }
+                }
+                let names = files.iter().map(|file| crate::lobby::game_files::display_name(file).to_owned()).collect();
+                lobby_dialogs::LobbyDialog::LobbyFile(lobby_dialogs::LobbyFileDialog::from_lobby(names, *selected))
+            }
         };
         Some(lobby_dialogs::Snapshot { dialog, texts })
     }
 
-    /// A dialog's action.
-    pub fn dialogs_action(&mut self, action: lobby_dialogs::Action) {
+    /// A dialog's action (what the live host does next: a chosen file to share).
+    pub fn dialogs_action(&mut self, action: lobby_dialogs::Action) -> DialogCommand {
         use lobby_dialogs::Action as A;
-        let Some(dialog) = self.dialog.take() else { return };
+        let Some(dialog) = self.dialog.take() else { return DialogCommand::None };
         match (dialog, action) {
+            (Dialog::GameFiles { mode, files, selected }, A::LoadSavedGame { index }) => {
+                match index.or(selected).and_then(|index| files.get(index)) {
+                    Some(name) => return DialogCommand::ShareFile { mode, name: name.clone() },
+                    // Load with nothing selected does nothing
+                    None => self.dialog = Some(Dialog::GameFiles { mode, files, selected }),
+                }
+            }
+            // a file is not deleted from here; other typed actions keep the list open (Delete selects)
+            (Dialog::GameFiles { mode, files, selected }, action) if !matches!(action, A::DismissDialog) => {
+                let selected = match action {
+                    A::DeleteSavedGame { index } => index.or(selected),
+                    _ => selected,
+                };
+                self.dialog = Some(Dialog::GameFiles { mode, files, selected });
+            }
             (Dialog::Password(Joining::Room(room)), A::SubmitPassword(password)) => {
                 self.send(LobbyAction::JoinRoom { room, password: Some(password) })
             }
@@ -505,6 +559,54 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             // OK on a message, Cancel on a prompt
             _ => {}
         }
+        DialogCommand::None
+    }
+
+    // ---- the staging room's file (a scenario or saved game)
+
+    /// The files of `mode` for the host to choose from (after [`StagingCommand::ListFiles`]), by file name.
+    pub fn show_game_files(&mut self, mode: ApiMode, files: Vec<String>) {
+        self.dialog = Some(Dialog::GameFiles { mode, files, selected: None });
+    }
+
+    /// The host plays `name` (`bytes`) of game type `mode`: uploaded, named in the settings, and the room seated
+    /// for it (`game_files::seat_plan`): a saved game's players in their seats, a scenario's free player slots past
+    /// its players closed. A player in the room who is not in the saved game refuses it
+    /// (`EELobbyInterface.PlayerNotInGame`), as the original lobby; so do more people than the scenario has players
+    /// for (`IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`, the original's start check).
+    pub fn share_file(&mut self, mode: ApiMode, name: &str, bytes: Vec<u8>, seats: Option<&game_files::FileSeats>) {
+        let Some(staging) = self.state().staging.as_ref() else { return };
+        let seats_of = seats;
+        let seats = match seats.map(|seats| game_files::seat_plan(seats, staging)) {
+            None => Vec::new(),
+            Some(Ok(seats)) => seats,
+            Some(Err(error)) => {
+                let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
+                let title = get("EELobbyInterface", "LoadGameError");
+                let text = match error {
+                    game_files::SeatError::NotInGame(player) => {
+                        crate::lobby::strings::fill(&get("EELobbyInterface", "PlayerNotInGame"), &[&player])
+                    }
+                    game_files::SeatError::TooMany(count) => game_files::too_many_players_text(count),
+                };
+                self.dialog = Some(Dialog::Message { title, text });
+                return;
+            }
+        };
+        self.picking = None;
+        self.scenario = match seats_of {
+            Some(game_files::FileSeats::Scenario(count)) => Some((name.to_owned(), *count)),
+            _ => None,
+        };
+        self.send(LobbyAction::ShareFile { mode, name: name.to_owned(), bytes, seats });
+    }
+
+    /// A saved game that cannot be read (`EELobbyInterface.ErrorReadingFile`).
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn show_file_error(&mut self) {
+        let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
+        let title = get("EELobbyInterface", "LoadGameError");
+        self.dialog = Some(Dialog::Message { title, text: get("EELobbyInterface", "ErrorReadingFile") });
     }
 
     /// A user this client has seen by `name` (the room's members, friends, the game list's hosts).
@@ -529,7 +631,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         colors: Vec<[u8; 3]>,
     ) -> Option<ws::Snapshot> {
         let state = self.backend.state().clone();
-        let staging = state.staging.as_ref()?;
+        let Some(staging) = state.staging.as_ref() else {
+            self.picking = None;
+            return None;
+        };
         let me = state.me().cloned();
         let host = staging.game.host.id.clone();
         let mut slots = Vec::new();
@@ -553,6 +658,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             }
             let kind = match slot.kind {
                 ApiSlotKind::Open | ApiSlotKind::Observer => ws::SlotKind::Open,
+                ApiSlotKind::Reserved => {
+                    ws::SlotKind::Reserved { name: slot.reserved_name.clone().unwrap_or_default() }
+                }
                 ApiSlotKind::Closed => ws::SlotKind::Closed,
                 ApiSlotKind::Computer => ws::SlotKind::Computer,
                 ApiSlotKind::Human => match human(self) {
@@ -580,7 +688,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let d = ws::GameSettings::default();
         let settings = ws::GameSettings {
             game_name: staging.game.name.clone(),
-            game_mode: match s.mode {
+            game_mode: match self.picking.or(s.mode) {
                 None | Some(ApiMode::RandomMap) => ws::GameMode::RandomMap,
                 Some(ApiMode::SavedGame) => ws::GameMode::SavedGame,
                 Some(ApiMode::Scenario) => ws::GameMode::Scenario,
@@ -632,6 +740,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .map(|u| self.whisper_target(u))
             .collect();
         let me_number = me.as_ref().map_or(0, |id| client_number(self.users.number(id)));
+        let file_transfer = self.file_transfer(staging, me.as_ref(), &state);
         let mut snap = ws::Snapshot {
             texts,
             map_types,
@@ -642,6 +751,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             slots,
             observers,
             settings,
+            file_transfer,
             chat,
             internet: true,
             chat_peers,
@@ -655,9 +765,23 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         Some(snap)
     }
 
-    /// The staging room's action.
-    pub fn staging_action(&mut self, action: ws::Action) {
+    /// The staging room's action: the host's Game Type -> Scenario or Saved Game lists the files first (the game type
+    /// changes with the shared file; a cancel keeps the room's), the rest goes to the service.
+    pub fn staging_action(&mut self, action: ws::Action) -> StagingCommand {
         use ws::Action as A;
+        let listed = match action {
+            A::SetGameMode(ws::GameMode::SavedGame) => Some(ApiMode::SavedGame),
+            A::SetGameMode(ws::GameMode::Scenario) => Some(ApiMode::Scenario),
+            A::SetGameMode(ws::GameMode::RandomMap) => {
+                self.picking = None;
+                None
+            }
+            _ => None,
+        };
+        if let Some(mode) = listed {
+            self.picking = Some(mode);
+            return StagingCommand::ListFiles(mode);
+        }
         let settings = |f: fn(&mut ApiSettings)| {
             let mut patch = ApiSettings::default();
             f(&mut patch);
@@ -670,7 +794,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     ws::SlotKind::Open => ApiSlotKind::Open,
                     ws::SlotKind::Closed => ApiSlotKind::Closed,
                     ws::SlotKind::Computer => ApiSlotKind::Computer,
-                    ws::SlotKind::Human { .. } => return,
+                    ws::SlotKind::Human { .. } | ws::SlotKind::Reserved { .. } => return StagingCommand::None,
                 };
                 self.slot(slot, SlotPatch { kind: Some(kind), ..Default::default() })
             }
@@ -678,7 +802,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 let kind = match kind {
                     ws::ObserverKind::Open => ApiSlotKind::Observer,
                     ws::ObserverKind::Closed => ApiSlotKind::Closed,
-                    ws::ObserverKind::Human { .. } => return,
+                    ws::ObserverKind::Human { .. } => return StagingCommand::None,
                 };
                 let index = self.observer_index(slot);
                 index.map(|index| LobbyAction::SetSlot {
@@ -740,7 +864,15 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 None
             }
             A::SetReady(ready) => Some(LobbyAction::SetReady(ready)),
-            A::LaunchGame => Some(LobbyAction::Launch),
+            A::LaunchGame => match self.scenario_overfull() {
+                Some(count) => {
+                    let get = |r: &str, n: &str| (self.lookup)(r, n).unwrap_or_else(|| format!("{r}.{n}"));
+                    let title = get("EELobbyInterface", "LoadGameError");
+                    self.dialog = Some(Dialog::Message { title, text: game_files::too_many_players_text(count) });
+                    None
+                }
+                None => Some(LobbyAction::Launch),
+            },
             A::LeaveGame => Some(LobbyAction::LeaveGame),
             // the original's citizens and observe options, join requests, browser tabs and chat commands are WON's
             A::SetSlotCitizens { .. }
@@ -756,6 +888,51 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             }
             self.send(action);
         }
+        StagingCommand::None
+    }
+
+    /// The players of the scenario the room plays when it has more people than that (the original's start check:
+    /// the game gives each human and observer one of the scenario's players).
+    fn scenario_overfull(&self) -> Option<usize> {
+        let staging = self.state().staging.as_ref()?;
+        let (name, count) = self.scenario.as_ref()?;
+        let playing =
+            staging.settings.mode == Some(ApiMode::Scenario) && staging.settings.file_name.as_ref() == Some(name);
+        (playing && game_files::scenario_people(staging) > *count).then_some(*count)
+    }
+
+    /// The room's file and who holds it (`None`: a random map): each person in the room complete once the service
+    /// counts them as having it, this client's own share its fetch's progress.
+    fn file_transfer(
+        &mut self,
+        staging: &ee_lobby_api::Staging,
+        me: Option<&Id>,
+        state: &LobbyState,
+    ) -> Option<ws::FileTransferState> {
+        let settings = &staging.settings;
+        settings.file.as_ref()?;
+        let file_name = settings.file_name.clone().unwrap_or_default();
+        let players = staging
+            .slots
+            .iter()
+            .filter_map(|slot| Some((slot, slot.user.as_ref()?)))
+            .map(|(slot, user)| {
+                let local = me == Some(&user.id);
+                let fetching = state.download.as_ref().filter(|d| local && Some(&d.file) == settings.file.as_ref());
+                let (percent, status) = match (slot.has_files || (local && state.game_file.is_some()), fetching) {
+                    (true, _) => (100, ws::TransferStatus::Complete),
+                    (false, Some(download)) => (download.percent().min(99), ws::TransferStatus::Transferring),
+                    (false, None) => (0, ws::TransferStatus::Waiting),
+                };
+                ws::PlayerTransfer {
+                    player_id: client_number(self.users.number(&user.id)),
+                    player_name: user.name.clone(),
+                    percent,
+                    status,
+                }
+            })
+            .collect();
+        Some(ws::FileTransferState { file_name, file_size_bytes: 0, checksum: 0, players })
     }
 
     /// A settings patch keeps the room's scenario or saved game (the patch's `file` and `fileName` are always sent:

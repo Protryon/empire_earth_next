@@ -133,6 +133,21 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
     h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
     h.restore_camera();
 }
+/// A scripted departure can end a standalone cinematic. Delay the same
+/// timers and wonders as the live transition, then let the round exit.
+pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) {
+    let mut state = Transition::new(world, manager, None);
+    let Some((elapsed, false)) = state.prepare_end(EndRequest::Immediate) else { return };
+    let elapsed = ftol(elapsed);
+    delay_timers(state.world.scenario_mut(), manager, elapsed.wrapping_add(LETTERBOX_MS));
+    state.finish_messages(elapsed);
+    let players: Vec<_> = state.world.players().map(|(_, p)| p.as_handle()).collect();
+    for handle in players {
+        crate::units::player_rest::WonderChange::Delay(elapsed).update(state.world, handle);
+    }
+    state.manager().fields.mIsEndingCinematic = true;
+}
+
 /// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
 pub fn exit_cinematic<H: Cinematic>(h: &mut H) {

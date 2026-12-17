@@ -5,8 +5,12 @@
 //! ignition are scripted. The player ledger and spread tests decide outcomes.
 //! The fixture saves the production clock plus its own scenario state. This
 //! covers the shared phases only. Full matches require more gameplay systems.
+#[path = "support/match_replay.rs"]
+mod match_replay;
 #[path = "support/physics.rs"]
 mod physics;
+#[path = "support/process.rs"]
+mod process;
 
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick::CollisionCommand;
@@ -24,59 +28,65 @@ impl Trace {
     }
 
     fn append(&mut self, frame: &Frame) {
-        for word in Archive::clock(frame).words {
-            self.word(word);
-        }
-        self.word(frame.checksum);
-        self.word(frame.processed);
-        self.word(frame.collision.unit());
-        self.word(frame.collision.flags());
-        self.word(frame.period);
-        self.word(frame.civ.blink.into());
-        self.word(match frame.civ.notice {
-            None => 0,
-            Some(CivNotice::Warning) => 1,
-            Some(CivNotice::Expired) => 2,
-        });
-        self.word(frame.resources_due.into());
-        self.word(frame.area_due.into());
-        self.word(frame.shift_due.into());
-        self.word(frame.weather.daylight.map_or(u32::MAX, f32::to_bits));
-        self.word(frame.weather.environment_ms.unwrap_or(u32::MAX));
-        let wind = &frame.weather.wind;
-        for v in [wind.x, wind.y, wind.z, frame.weather.yaw, frame.time_of_day, frame.heal_ms] {
-            self.word(v.to_bits());
-        }
-        self.word(frame.next_environment);
-        self.word(frame.stock as u32);
-        self.word(frame.reservations);
-        self.word(frame.purchase.map_or(2, u32::from));
-        self.word(frame.order.len() as u32);
-        for &id in &frame.order {
-            self.word(id);
-        }
-        for (timer, holders) in frame.timers.into_iter().zip(frame.holders) {
-            self.word(timer as u32);
-            self.word(holders);
-        }
-        for (hp, deletable, fire) in frame.passengers {
-            self.word(hp as u32);
-            self.word(deletable.into());
-            self.word(fire);
-        }
-        self.word(frame.last_effect);
-        self.word(frame.events.len() as u32);
-        for event in &frame.events {
-            match event {
-                Event::Ignite(slot, handle) => {
-                    self.word(1);
-                    self.word(*slot as u32);
-                    self.word(handle.0);
-                }
-                Event::Finish(handle) => {
-                    self.word(2);
-                    self.word(handle.0);
-                }
+        frame_words(frame, |word| self.word(word));
+    }
+}
+
+// Supply the same ordered, address-free fields to the trace and the
+// cross-process comparison. The latter compares each word directly.
+fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
+    for word in Archive::clock(frame).words {
+        emit(word);
+    }
+    emit(frame.checksum);
+    emit(frame.processed);
+    emit(frame.collision.unit());
+    emit(frame.collision.flags());
+    emit(frame.period);
+    emit(frame.civ.blink.into());
+    emit(match frame.civ.notice {
+        None => 0,
+        Some(CivNotice::Warning) => 1,
+        Some(CivNotice::Expired) => 2,
+    });
+    emit(frame.resources_due.into());
+    emit(frame.area_due.into());
+    emit(frame.shift_due.into());
+    emit(frame.weather.daylight.map_or(u32::MAX, f32::to_bits));
+    emit(frame.weather.environment_ms.unwrap_or(u32::MAX));
+    let wind = &frame.weather.wind;
+    for v in [wind.x, wind.y, wind.z, frame.weather.yaw, frame.time_of_day, frame.heal_ms] {
+        emit(v.to_bits());
+    }
+    emit(frame.next_environment);
+    emit(frame.stock as u32);
+    emit(frame.reservations);
+    emit(frame.purchase.map_or(2, u32::from));
+    emit(frame.order.len() as u32);
+    for &id in &frame.order {
+        emit(id);
+    }
+    for (timer, holders) in frame.timers.into_iter().zip(frame.holders) {
+        emit(timer as u32);
+        emit(holders);
+    }
+    for (hp, deletable, fire) in frame.passengers {
+        emit(hp as u32);
+        emit(deletable.into());
+        emit(fire);
+    }
+    emit(frame.last_effect);
+    emit(frame.events.len() as u32);
+    for event in &frame.events {
+        match event {
+            Event::Ignite(slot, handle) => {
+                emit(1);
+                emit(*slot as u32);
+                emit(handle.0);
+            }
+            Event::Finish(handle) => {
+                emit(2);
+                emit(handle.0);
             }
         }
     }
@@ -231,10 +241,17 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
     (restored.0, events, checksum)
 }
 
-fn main() {
+fn main() -> std::io::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--resume-fixture")) {
+        return process::resume();
+    }
     let checkpoints = [24, 1027, 3072];
     let (trace, events, checksum) = replay(4096, &checkpoints);
-    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | presentation immediate/delayed/off | lockstep {checksum:08x} | trace {trace:016x}");
+    process::verify(4096, &checkpoints, false)?;
+    process::verify(40, &[8, 12, 24], true)?;
+    println!("standalone scenario PASS | two seats | delayed effects | fresh process to victory");
+    println!("standalone physics fixture PASS | 4096 ticks | restores {checkpoints:?} | {events} ordered events | presentation immediate/delayed/off | lockstep {checksum:08x} | trace {trace:016x} | fresh process PASS");
+    Ok(())
 }
 
 #[test]

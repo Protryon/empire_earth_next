@@ -630,15 +630,8 @@ pub fn msg_world_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
 ) {
     match command {
-        WorldCommand::Edict { edict } => {
-            md::voting_propose(edict as u16);
-            super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|s| s.mF84 = 0.0);
-        }
         WorldCommand::EndCinematic => {
             super::world::direct::end_cinematic();
-        }
-        WorldCommand::GameSpeed { speed } => {
-            super::app_direct::set_game_speed(world(), speed);
         }
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts

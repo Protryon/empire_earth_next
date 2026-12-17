@@ -38,11 +38,11 @@ pub struct Joined {
 
 impl Game {
     /// Why `member` may not join this game (in the order a player can do something about it last).
-    pub fn join_refusal(&self, member: &Id, join: &JoinGame) -> Option<ProblemCode> {
+    pub fn join_refusal(&self, member: &Member, join: &JoinGame) -> Option<ProblemCode> {
         if self.phase != Phase::Staging {
             return Some(ProblemCode::GameStarted);
         }
-        if self.banned.contains(member) {
+        if self.banned.contains(&member.id) {
             return Some(ProblemCode::Banned);
         }
         if self.password.is_some() && join.password != self.password {
@@ -51,10 +51,20 @@ impl Game {
         if join.identity != self.identity {
             return Some(ProblemCode::IdentityMismatch);
         }
-        if self.free_slot(join.observer).is_none() {
-            return Some(ProblemCode::GameFull);
+        match self.seat_for(member, join.observer) {
+            Err(code) => Some(code),
+            Ok(None) => Some(ProblemCode::GameFull),
+            Ok(Some(_)) => None,
         }
-        None
+    }
+
+    /// The seat `member` joins into: a saved game's player joins the seat it keeps for their name
+    /// (`not_in_saved_game` without one), anyone else the first open slot (`None`: the game is full).
+    pub fn seat_for(&self, member: &Member, observer: bool) -> Result<Option<usize>, ProblemCode> {
+        if !observer && self.saved_seats() {
+            return self.reserved_seat(&member.name).map(Some).ok_or(ProblemCode::NotInSavedGame);
+        }
+        Ok(self.free_slot(observer))
     }
 
     /// Applies `patch` to slot `index` for `caller`: the host may change any player slot (but not turn a slot into a
@@ -80,13 +90,31 @@ impl Game {
                 (SlotKind::Open, _) => Occupant::Open,
                 (SlotKind::Closed, _) => Occupant::Closed,
                 (SlotKind::Computer, _) => Occupant::Computer,
+                (SlotKind::Reserved, _) => {
+                    let name = patch.reserved_name.as_deref().map(str::trim).unwrap_or_default();
+                    if name.is_empty() || name.chars().count() > limits::NAME_MAX {
+                        return Err(RoomError::with_detail(ProblemCode::Invalid, "reservedName: 1 to 32 characters"));
+                    }
+                    Occupant::Reserved(name.to_owned())
+                }
                 (SlotKind::Human | SlotKind::Observer, _) => {
                     return Err(RoomError::with_detail(ProblemCode::Invalid, "people take slots by joining"));
                 }
             };
             *slot = SlotState::new(occupant);
+        } else if let Some(name) = &patch.reserved_name {
+            // a reserved seat kept for another of the saved game's players
+            match &mut slot.occupant {
+                Occupant::Reserved(kept) if !name.trim().is_empty() && name.chars().count() <= limits::NAME_MAX => {
+                    *kept = name.trim().to_owned();
+                }
+                Occupant::Human(_) => slot.reserved = Some(name.trim().to_owned()).filter(|name| !name.is_empty()),
+                _ => {
+                    return Err(RoomError::with_detail(ProblemCode::Invalid, "reservedName: only for a reserved seat"));
+                }
+            }
         }
-        let seated = matches!(slot.occupant, Occupant::Human(_) | Occupant::Computer);
+        let seated = matches!(slot.occupant, Occupant::Human(_) | Occupant::Computer | Occupant::Reserved(_));
         let touches_seat = patch.team.is_some() || patch.color.is_some() || patch.civilization.is_some();
         if touches_seat && !seated {
             return Err(RoomError::with_detail(ProblemCode::Invalid, "an open or closed slot has no team or colour"));
@@ -119,6 +147,9 @@ impl Game {
         });
         if unready {
             return Some(ProblemCode::NotReady.into());
+        }
+        if self.has_reserved_seat() {
+            return Some(RoomError::with_detail(ProblemCode::NotReady, "a saved game's player has not joined"));
         }
         if self.files_needed() && !file_stored {
             return Some(RoomError::with_detail(ProblemCode::FilesMissing, "the file is not on the server"));
@@ -211,16 +242,25 @@ impl Games {
         if current.slot_of(&joiner.id).is_some() {
             return Ok(Joined { staging: current.staging(), dissolved: None });
         }
-        if let Some(code) = current.join_refusal(&joiner.id, join) {
+        if let Some(code) = current.join_refusal(&joiner, join) {
             return Err(code.into());
         }
         let dissolved = self.leave(&joiner.id, RemovalReason::HostLeft, out);
         let current = self.find_mut(game)?;
-        let index = current.free_slot(join.observer).ok_or(ProblemCode::GameFull)?;
+        let index = current.seat_for(&joiner, join.observer)?.ok_or(ProblemCode::GameFull)?;
         out.place(&joiner, Some(GamePlace::Staging(game.clone())));
         let id = joiner.id.clone();
         let occupant = if join.observer { Occupant::Observer(joiner) } else { Occupant::Human(joiner) };
-        current.slots[index] = SlotState::new(occupant);
+        let slot = &mut current.slots[index];
+        match std::mem::replace(&mut slot.occupant, Occupant::Open) {
+            // a saved game's seat keeps its team and colour, and is kept for the player again when they leave
+            Occupant::Reserved(name) => {
+                slot.occupant = occupant;
+                slot.reserved = Some(name);
+                slot.ready = false;
+            }
+            _ => *slot = SlotState::new(occupant),
+        }
         current.slots[index].has_files = !current.files_needed();
         self.member_of.insert(id, game.clone());
         self.changed(game, out);
@@ -285,6 +325,7 @@ impl Games {
         if file_changed {
             current.reset_files();
         }
+        current.release_reserved();
         current.clear_ready();
         self.changed(game, out);
         Ok(self.find(game)?.staging())
@@ -311,12 +352,15 @@ impl Games {
         Ok(self.find(game)?.staging())
     }
 
-    /// A player's (or observer's) ready flag.
+    /// A player's (or observer's) ready flag: ready only with the game's file (`files_missing` until fetched).
     pub fn set_ready(&mut self, game: &Id, caller: &Id, ready: bool, out: &mut Outbox) -> RoomResult<()> {
         let current = self.find_mut(game)?;
         let index = current.slot_of(caller).ok_or(ProblemCode::Forbidden)?;
         if current.phase != Phase::Staging {
             return Err(ProblemCode::GameStarted.into());
+        }
+        if ready && !current.slots[index].has_files {
+            return Err(RoomError::with_detail(ProblemCode::FilesMissing, "the game's file is not fetched yet"));
         }
         if current.slots[index].ready != ready {
             current.slots[index].ready = ready;

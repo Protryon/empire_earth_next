@@ -240,18 +240,32 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
     summary: both back in the lobby, signed in, in the room, out of staging, `away 0`) and `game-again` (a second
     game hosted, joined, launched, `--again-seconds` of play). `game-launch` fails when a player starts as an observer
     (dropped at the start).
+  - `--share-file saved` (with `--with-game`, not with `--no-return`; the default run is unchanged): `game-save`
+    (the host saves the first game from the pause menu as `GateShare`), then in `game-again` before its launch
+    `game-file`: the host picks it in the staging room (Game Type -> Saved Game, its row, Load), both ends then hold
+    it (`file 1`) and the server counts both (`files 2`) with nobody ready across the change; the saved file is
+    deleted before the launch, which writes it again from the lobby's bytes (checked), and the second game plays on
+    from the save (its PTs start past the first game's). The joiner runs from its own stage
+    (`build/fixture_game/<stage>-joiner`, `fixture_game.second_stage`): every player writes a multiplayer save, and
+    two in one folder collide ("Error Creating File"). Its copy is deleted before the share, and after the launch
+    it must equal the host's file. It passes (2026-12-17, Linux under `xvfb-run`). A retail
+    scenario cannot be the shared file here: every Art of Conquest scenario has one player for people (the start
+    refuses the room's two, `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`).
 
 **What the game stages need from the game's fixture** (`crates/ee_game/src/fixture/`, written as the screens are
 wired; `internet_game.py` already drives these names):
 - a snapshot line `lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n>
-  launched <n> away <n>` from the lobby client's model (`parse_lobbynet`): signed in, in a room, room chat lines
-  received, games in the list, humans in this player's staging, of them ready, the launch events received, the
-  room's members the server shows in a game (staging or playing);
+  launched <n> away <n> file <0/1> files <n>` from the lobby client's model (`parse_lobbynet`): signed in, in a
+  room, room chat lines received, games in the list, humans in this player's staging, of them ready, the launch
+  events received, the room's members the server shows in a game (staging or playing), whether this player holds
+  the staging room's file, and the room's people the server counts as holding it;
 - `iclick`/`itype` on these iced keys (all on the lobby screens): `lobby_tab_internet`, `lobby_login_username`,
   `lobby_login_password`, `lobby_login_submit`, `lobby_chat_input`, `lobby_chat_send`, `lobby_tab_game`,
   `lobby_game_refresh`, `lobby_game_host`, the create-game dialog's `lobby_create_name` / `lobby_create_ok`, a game list row `lobby_game_<i>`,
   `lobby_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
-  host's `ws_launch`;
+  host's `ws_launch`; for `--share-file`: `ws_game_mode` (Game Type), the file list's `lobby_file_row_<i>` and
+  `lobby_file_load`, and in the game the HUD's `hud_options`, the pause menu's `save_game`, the save screen's
+  `save_name` and `save`;
 - after the sign-in, the client joins a room by itself (the default room) so `room` becomes 1, as the original's
   lobby did;
 - the telemetry the LAN gate reads (`comm ... multiplayer 1`, PTs) once the game runs over the relay.

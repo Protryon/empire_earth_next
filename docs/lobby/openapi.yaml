@@ -808,6 +808,7 @@ components:
         - invalid
         - bad_token
         - mail_unavailable
+        - not_in_saved_game
 
     ServerInfo:
       type: object
@@ -1141,7 +1142,7 @@ components:
     SlotKind:
       type: string
       description: Who is in a staging slot.
-      enum: [open, closed, human, computer, observer]
+      enum: [open, closed, human, computer, observer, reserved]
 
     Slot:
       type: object
@@ -1157,6 +1158,9 @@ components:
         civilization: { type: [string, "null"], description: "The civilization's name; null: the default." }
         ready: { type: boolean }
         hasFiles: { type: boolean }
+        reservedName:
+          type: string
+          description: The saved game's player a reserved seat (or the player in it) is kept for.
 
     SlotPatch:
       type: object
@@ -1167,6 +1171,10 @@ components:
         team: { type: integer, format: int32, minimum: 0 }
         color: { type: integer, format: int32, minimum: 0 }
         civilization: { type: [string, "null"], description: "Null: back to the default civilization." }
+        reservedName:
+          type: string
+          maxLength: 32
+          description: "The saved game's player a reserved seat is kept for (the host's, with `kind: reserved`)."
 
     Staging:
       type: object

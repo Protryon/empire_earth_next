@@ -7,9 +7,9 @@
 //! experiment timers, the towns, the continent manager, the resource state, the searches, the active groups) are
 //! host operations in their places.
 //!
-//! A load reads each part into a record and asks the host to put it back at the first tick (`EEAfterLoad`, in the
-//! order the parts were read, between the other systems' own); [`restore`] is that step, over host operations on
-//! the world's units. Ghosts are reconstructed on first use and retained until the first tick.
+//! First-tick work runs in the receiving world, in file order alongside
+//! the other systems' repairs. Ghosts are reconstructed on first use and
+//! retained until the first tick.
 //!
 //! Kept: every count and order of the C++ (a part read until its first failed read, then no restore of it and no
 //! later part); a chain restored only when it holds the same units x-sorted; the stepped lists made the saved ones
@@ -18,9 +18,12 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::app::active::StepList;
+use crate::app::{active::StepList, active_ffi};
+use crate::ids::UnitId;
+use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
+use std::fmt::Write as _;
 
 const OK: i32 = 0;
 
@@ -61,39 +64,21 @@ pub enum WorldPart {
     TileTypes,
 }
 
-/// A save stream and the world records it can read or restore. Handles in
+/// A save stream and the world records it can read. Handles in
 /// ordered lists can include null entries. No list borrows a live arena.
 pub trait WorldHost: SaveIo {
     fn has(&self, feature: SaveFeature) -> bool;
     fn load_part(&mut self, part: WorldPart, town_areas: bool) -> i32;
     fn save_part(&mut self, part: WorldPart);
     fn after_load(&mut self, pending: Pending);
-    fn debug(&mut self, text: &str);
-    fn chain_ids(&self) -> Vec<u32>;
-    fn restore_chain(&mut self, saved: &[u32]) -> bool;
-    fn step_ids(&self, list: StepList) -> Vec<u32>;
-    fn complex(&self, id: u32) -> u64;
-    fn step_list(&self, list: StepList) -> Vec<u64>;
-    fn set_step_list(&mut self, list: StepList, units: &[u64]);
-    fn drop_step(&mut self, list: StepList, unit: u64);
-    fn add_step(&mut self, list: StepList, unit: u64);
+    fn order(&self, section: OrderSection) -> SavedOrder;
     fn timers(&self) -> SavedTimers;
-    fn forest_at(&self, x: i32, y: i32) -> u64;
-    fn set_renewal(&mut self, forest: u64, time: u32);
-    fn forest_size(&self, forest: u64) -> usize;
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
-    fn tile_order(&self) -> Vec<(u32, Vec<u32>)>;
-    fn restore_tiles(&mut self, saved: &[(u32, Vec<u32>)]) -> u32;
-    fn region_order(&self) -> Vec<u32>;
-    fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32;
     /// Complex ghosts precede simple ghosts. Return their count with the list.
     fn ghosts(&self) -> (Vec<u64>, usize);
     fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost;
     /// Publish the complete block immediately, then schedule first-tick cleanup.
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>);
-    fn player_count(&self) -> u32;
-    fn player_unit_ids(&self, player: u32) -> Vec<u32>;
-    fn restore_player_units(&mut self, player: u32, ids: &[u32]) -> bool;
 }
 
 /// A dead unit the living still hold, as saved (`EESavedGhost`).
@@ -148,38 +133,171 @@ pub fn install_ghost_records(world: &mut crate::World, records: Vec<EeUnitsWorld
     world.world_save_ghosts.records = records;
 }
 
-// ---- the load
+// ---- order sections
 
-/// `count` ids after a count: the ids read until the first failure.
-fn read_ids<F: SaveIo + ?Sized>(h: &mut F, result: &mut i32, into: &mut Vec<u32>) {
-    let mut count: u32 = 0;
-    *result = h.read_ulong(&mut count);
-    let mut i: u32 = 0;
-    while i < count && *result == OK {
-        let mut id: u32 = 0;
-        *result = h.read_ulong(&mut id);
-        into.push(id);
-        i += 1;
-    }
+/// These untagged sections occur at separate positions in EEPWorldHelper.
+/// The enclosing versioned stream determines which section comes next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderSection {
+    Units,
+    Tiles,
+    Regions,
+    Players,
 }
 
-/// `LoadUnitOrder`: the chain's ids, then the three lists'.
-fn load_unit_order<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
-    let mut chain = Vec::new();
-    let mut lists: [Vec<u32>; 3] = Default::default();
-    let mut result = OK;
-    read_ids(h, &mut result, &mut chain);
-    for list in lists.iter_mut() {
-        if result != OK {
-            break;
+/// A single section ready for I/O. The simulation releases the world
+/// before the file is touched. No source handles survive the snapshot.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SavedOrder {
+    Units { chain: Vec<u32>, steps: [Vec<u32>; 3] },
+    Tiles(Vec<(u32, Vec<u32>)>),
+    Regions(Vec<u32>),
+    Players(Vec<Vec<u32>>),
+}
+
+impl OrderSection {
+    pub fn capture(self, world: &crate::World) -> SavedOrder {
+        match self {
+            Self::Units => SavedOrder::Units {
+                chain: chain_ids(world),
+                steps: StepList::SAVE_ORDER.map(|list| {
+                    stepped_handles(world, list)
+                        .into_iter()
+                        .map(|handle| world.units().get_by_handle(handle).expect("saved unit").rts.mUnitID)
+                        .collect()
+                }),
+            },
+            Self::Tiles => SavedOrder::Tiles(TileLists::save(world, restore_map(world))),
+            Self::Regions => {
+                let regions = world.map_by_handle(restore_map(world)).and_then(|map| map.unit_regions_ref());
+                SavedOrder::Regions(crate::combat::regions::regions_order_in(world, regions))
+            }
+            Self::Players => {
+                // A headerless world can have gaps. Encode an empty list at
+                // every vacant index through the last installed player.
+                let count = crate::world::WorldView::from_world(world).map_or_else(
+                    || world.players().last().map_or(0, |(slot, _)| slot.index() + 1),
+                    |view| view.num_players() as usize,
+                );
+                SavedOrder::Players(
+                    (0..count).map(|index| super::player_roster::unit_ids(world, index as u32)).collect(),
+                )
+            }
         }
-        read_ids(h, &mut result, list);
     }
-    if result == OK {
-        h.after_load(Pending::UnitOrder(chain, lists));
+
+    /// Return an owned repair only after reading the complete section.
+    /// Never size allocations directly from an untrusted file count.
+    pub fn read<F: SaveIo + ?Sized>(self, file: &mut F) -> Result<Pending, i32> {
+        fn word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
+            let mut value = 0;
+            match file.read_ulong(&mut value) {
+                OK => Ok(value),
+                error => Err(error),
+            }
+        }
+        fn ids<F: SaveIo + ?Sized>(file: &mut F) -> Result<Vec<u32>, i32> {
+            let mut result = Vec::new();
+            for _ in 0..word(file)? {
+                result.push(word(file)?);
+            }
+            Ok(result)
+        }
+        Ok(match self {
+            Self::Units => {
+                let chain = ids(file)?;
+                let mut steps: [Vec<u32>; 3] = Default::default();
+                for list in &mut steps {
+                    *list = ids(file)?;
+                }
+                Pending::UnitOrder(chain, steps)
+            }
+            Self::Tiles | Self::Regions => {
+                let mut entries = Vec::new();
+                for _ in 0..word(file)? {
+                    entries.push((word(file)?, ids(file)?));
+                }
+                if self == Self::Tiles {
+                    Pending::TileOrder(entries)
+                } else {
+                    Pending::RegionOrder(entries)
+                }
+            }
+            Self::Players => {
+                let mut players = Vec::new();
+                for _ in 0..word(file)? {
+                    players.push(ids(file)?);
+                }
+                Pending::PlayerUnitOrder(players)
+            }
+        })
     }
-    result
+
+    fn load<H: WorldHost + ?Sized>(self, h: &mut H) -> i32 {
+        match self.read(h) {
+            Ok(block) => {
+                h.after_load(block);
+                OK
+            }
+            Err(error) => error,
+        }
+    }
 }
+
+impl SavedOrder {
+    /// Unit and player lists stop at the first failure. Tiles and regions
+    /// historically attempt every write, even after a short write.
+    pub fn write<F: SaveIo + ?Sized>(self, file: &mut F) -> i32 {
+        let mut result = OK;
+        match self {
+            Self::Units { chain, steps } => {
+                result = write_ids(file, &chain);
+                for ids in steps {
+                    if result != OK {
+                        break;
+                    }
+                    result = write_ids(file, &ids);
+                }
+            }
+            Self::Players(players) => {
+                result = file.write_ulong(players.len() as u32);
+                for ids in players {
+                    if result != OK {
+                        break;
+                    }
+                    result = write_ids(file, &ids);
+                }
+            }
+            Self::Tiles(tiles) => {
+                let mut write = |word| {
+                    let code = file.write_ulong(word);
+                    if result == OK {
+                        result = code;
+                    }
+                };
+                write(tiles.len() as u32);
+                for (index, ids) in tiles {
+                    write(index);
+                    write(ids.len() as u32);
+                    for id in ids {
+                        write(id);
+                    }
+                }
+            }
+            Self::Regions(words) => {
+                for word in words {
+                    let code = file.write_ulong(word);
+                    if result == OK {
+                        result = code;
+                    }
+                }
+            }
+        }
+        result
+    }
+}
+
+// ---- the load
 
 /// `LoadForests`: each forest's renewal and its tiles.
 fn load_forests<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
@@ -247,36 +365,6 @@ fn load_ai_schedule<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
     result
 }
 
-/// `LoadTileOrder` / `LoadRegionOrder`: each entry's index and its ids.
-fn load_indexed<H: WorldHost + ?Sized>(h: &mut H, region: bool) -> i32 {
-    let mut entries = Vec::new();
-    let mut count: u32 = 0;
-    let mut result = h.read_ulong(&mut count);
-    let mut t: u32 = 0;
-    while t < count && result == OK {
-        let mut index: u32 = 0;
-        let mut units: u32 = 0;
-        result = h.read_ulong(&mut index);
-        if result == OK {
-            result = h.read_ulong(&mut units);
-        }
-        let mut ids = Vec::new();
-        let mut k: u32 = 0;
-        while k < units && result == OK {
-            let mut id: u32 = 0;
-            result = h.read_ulong(&mut id);
-            ids.push(id);
-            k += 1;
-        }
-        entries.push((index, ids));
-        t += 1;
-    }
-    if result == OK {
-        h.after_load(if region { Pending::RegionOrder(entries) } else { Pending::TileOrder(entries) });
-    }
-    result
-}
-
 /// `LoadGhosts`: the record layout depends on the version of the save.
 fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
     let has_scale = h.has(SaveFeature::GhostScale);
@@ -337,27 +425,10 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
     result
 }
 
-/// `LoadPlayerUnitOrder`: each player's unit ids.
-fn load_player_unit_order<H: WorldHost + ?Sized>(h: &mut H) -> i32 {
-    let mut players: u32 = 0;
-    let mut orders: Vec<Vec<u32>> = Vec::new();
-    let mut result = h.read_ulong(&mut players);
-    let mut p: u32 = 0;
-    while p < players && result == OK {
-        orders.push(Vec::new());
-        read_ids(h, &mut result, orders.last_mut().expect("pushed"));
-        p += 1;
-    }
-    if result == OK {
-        h.after_load(Pending::PlayerUnitOrder(orders));
-    }
-    result
-}
-
 /// `EEPWorldHelper::Load`'s running state (from 0.254, `EESaveHasLiveState`): each part while the ones before it
 /// read and the save has it.
 pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
-    if load_unit_order(h) != OK || load_forests(h) != OK {
+    if OrderSection::Units.load(h) != OK || load_forests(h) != OK {
         return;
     }
     if !h.has(SaveFeature::RunningState) || load_ai_schedule(h) != OK {
@@ -365,11 +436,11 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
     }
     if h.load_part(WorldPart::PathRunning, false) != OK
         || h.load_part(WorldPart::AreaEffects, false) != OK
-        || load_indexed(h, false) != OK
+        || OrderSection::Tiles.load(h) != OK
     {
         return;
     }
-    if !h.has(SaveFeature::RegionOrder) || load_indexed(h, true) != OK {
+    if !h.has(SaveFeature::RegionOrder) || OrderSection::Regions.load(h) != OK {
         return;
     }
     if !h.has(SaveFeature::ExperimentTimers) || h.load_part(WorldPart::ExperimentTimers, false) != OK {
@@ -396,7 +467,7 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H) {
     if !h.has(SaveFeature::ResourceState) || h.load_part(WorldPart::ResourceState, false) != OK {
         return;
     }
-    if !h.has(SaveFeature::PlayerUnitOrder) || load_player_unit_order(h) != OK {
+    if !h.has(SaveFeature::PlayerUnitOrder) || OrderSection::Players.load(h) != OK {
         return;
     }
     if !h.has(SaveFeature::PathSearches) || h.load_part(WorldPart::PathSearches, false) != OK {
@@ -462,7 +533,7 @@ fn checked_chain(count: usize, saved: &[u32], lookup: impl Fn(u32) -> Option<(u6
 /// until every saved ID resolves to a placed unit in nondecreasing X order.
 pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
     let order = checked_chain(placed_units(world).count(), saved, |id| {
-        let handle = super::uu_cases::world_unit_in(world, id);
+        let handle = restored_unit(world, id);
         let unit = world.units().get_by_handle(handle)?;
         let placed =
             unit.tile_node?.prev != 0 || world.units().first_placed().is_some_and(|head| head.as_handle() == handle);
@@ -475,19 +546,6 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
         previous = handle as usize;
     }
     true
-}
-
-/// `SaveUnitOrder`.
-fn save_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let chain = h.chain_ids();
-    let mut result = write_ids(h, &chain);
-    for l in StepList::SAVE_ORDER {
-        if result != OK {
-            break;
-        }
-        let ids = h.step_ids(l);
-        result = write_ids(h, &ids);
-    }
 }
 
 /// Forest renewals and the immediately following AI cursor belong to the
@@ -662,27 +720,6 @@ pub fn restore_terrain(world: &mut crate::World, map: u64, types: &[i32]) {
     }
 }
 
-/// `SaveTileOrder`: every tile with two units or more (a node without a unit as id -1); the writes' results ignored.
-fn save_tile_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let tiles = h.tile_order();
-    h.write_ulong(tiles.len() as u32);
-    for (index, ids) in tiles {
-        h.write_ulong(index);
-        h.write_ulong(ids.len() as u32);
-        for id in ids {
-            h.write_ulong(id);
-        }
-    }
-}
-
-/// `SaveRegionOrder`: the combat lane's words as the unsigned longs they were (0xffffffff as -1).
-fn save_region_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let words = h.region_order();
-    for w in words {
-        h.write_ulong(w);
-    }
-}
-
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
 fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
     let has_scale = h.has(SaveFeature::GhostScale);
@@ -710,21 +747,9 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
     }
 }
 
-/// `SavePlayerUnitOrder`.
-fn save_player_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let players = h.player_count();
-    let mut result = h.write_ulong(players);
-    let mut p: u32 = 0;
-    while p < players && result == OK {
-        let ids = h.player_unit_ids(p);
-        result = write_ids(h, &ids);
-        p += 1;
-    }
-}
-
 /// `EEPWorldHelper::Save`'s running state (from 0.254): the parts the version has.
 pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
-    save_unit_order(h);
+    h.order(OrderSection::Units).write(h);
     let SavedTimers { forests, schedule } = h.timers();
     save_forests(h, forests);
     if !h.has(SaveFeature::RunningState) {
@@ -733,9 +758,9 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
     save_ai_schedule(h, schedule);
     h.save_part(WorldPart::PathRunning);
     h.save_part(WorldPart::AreaEffects);
-    save_tile_order(h);
+    h.order(OrderSection::Tiles).write(h);
     if h.has(SaveFeature::RegionOrder) {
-        save_region_order(h);
+        h.order(OrderSection::Regions).write(h);
     }
     if h.has(SaveFeature::ExperimentTimers) {
         h.save_part(WorldPart::ExperimentTimers);
@@ -753,7 +778,7 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
         h.save_part(WorldPart::ResourceState);
     }
     if h.has(SaveFeature::PlayerUnitOrder) {
-        save_player_unit_order(h);
+        h.order(OrderSection::Players).write(h);
     }
     if h.has(SaveFeature::PathSearches) {
         h.save_part(WorldPart::PathSearches);
@@ -774,92 +799,259 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
 
 // ---- the restores at the first tick
 
-/// `RestoreUnitOrder`: the chain relinked in the saved order when it holds the same units x-sorted; the stepped
-/// lists made the saved ones (a saved unit the load lacks left out), with their references.
-fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[Vec<u32>; 3]) {
-    if !h.restore_chain(chain) {
-        h.debug("EEPWorldHelper: the loaded units are not the saved ones: their order is the load's\n");
-    }
-    for (l, saved) in StepList::SAVE_ORDER.into_iter().zip(lists) {
-        let mut order: Vec<u64> = Vec::new();
-        for &id in saved {
-            let unit = h.complex(id);
-            if unit != 0 && !order.contains(&unit) {
-                order.push(unit);
-            } else if unit == 0 {
-                h.debug(&format!("EEPWorldHelper: saved stepped unit {id} is not in the loaded game\n"));
-            }
-        }
-        let current = h.step_list(l);
-        for &unit in &current {
-            if !order.contains(&unit) {
-                h.drop_step(l, unit);
-            }
-        }
-        for &unit in &order {
-            if !current.contains(&unit) {
-                h.add_step(l, unit);
-            }
-        }
-        h.set_step_list(l, &order);
+/// A live load can publish a staged map before it replaces the installed
+/// one. Only a session with no RTS header uses the installed map directly.
+pub(crate) fn restore_map(world: &crate::World) -> u64 {
+    match crate::world::WorldView::from_world(world) {
+        Some(view) => view.rts().get().mMap as u64,
+        None => world.map().map_or(0, |map| map.as_handle()),
     }
 }
 
-/// The forests' renewals to the rebuilt forest on each saved forest's tiles.
-fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[ForestRenewal]) {
+fn restored_unit(world: &crate::World, id: u32) -> u64 {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return super::uu_cases::world_unit_in_view(world, view, id);
+    }
+    let saved = crate::ids::SavedUnitId::new(id);
+    if let Some(player) = saved.player().and_then(|slot| world.player(slot)) {
+        return super::player_units::find_bucket_unit(world.units(), player.buckets[id as usize & 127], id) as u64;
+    }
+    // A standalone arena can load the serialized ID index before
+    // installing the owner records. Never override a published roster.
+    world.units().get_by_saved(saved).filter(|unit| unit.rts.mUnitID == id).map_or(0, |unit| unit.as_handle())
+}
+
+/// A standalone load can have installed owner buckets before registering
+/// live IDs. Resolve the previous holders the same way when reloading an
+/// already restored list, or each load would retain those entries again.
+fn stepped_handles(world: &crate::World, list: StepList) -> Vec<u64> {
+    if crate::world::WorldView::from_world(world).is_some() {
+        return active_ffi::active_handles_in(world, list);
+    }
+    active_ffi::active_list_in(world, list)
+        .into_iter()
+        .map(|id| match super::ffi::UnitLookup::Live.resolve_in(world, id) {
+            0 => restored_unit(world, id),
+            handle => handle as u64,
+        })
+        .collect()
+}
+
+/// Diagnostics and last dereferences run after the edit. Only a last
+/// dereference needs to resume the unfinished step list.
+pub(crate) struct WorldPause {
+    warnings: String,
+    resume: Option<(FinalRelease, Box<StepRestore>)>,
+}
+
+impl WorldPause {
+    fn warnings(warnings: String) -> Option<Self> {
+        (!warnings.is_empty()).then_some(Self { warnings, resume: None })
+    }
+
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Box<StepRestore>> {
+        for line in self.warnings.split_inclusive('\n') {
+            ee_base::error::debug_out(line.as_bytes());
+        }
+        let (release, steps) = self.resume?;
+        #[cfg(not(test))]
+        release.finish(owner);
+        #[cfg(test)]
+        {
+            let _ = owner;
+            panic!("unit fixtures must intercept the final release {release:?} before resuming list {}", steps.index);
+        }
+        #[cfg(not(test))]
+        Some(steps)
+    }
+}
+
+/// Keep the old list published while a destructor runs. Pending entries
+/// own one holder, stepped entries own another for the active set.
+struct ListChange {
+    list: StepList,
+    order: Vec<UnitId>,
+    previous: Vec<UnitId>,
+    removed: std::vec::IntoIter<UnitId>,
+    deactivate: Option<u32>,
+}
+
+impl ListChange {
+    fn begin(world: &crate::World, list: StepList, saved: &[u32], warnings: &mut String) -> Self {
+        let mut order = Vec::with_capacity(saved.len());
+        for &id in saved {
+            let handle = restored_unit(world, id);
+            let key = world.unit_id_of_handle(handle).filter(|&key| {
+                world
+                    .units()
+                    .get(key)
+                    .is_some_and(|unit| unit.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+            });
+            if let Some(key) = key {
+                if !order.contains(&key) {
+                    order.push(key);
+                }
+            } else {
+                let _ = writeln!(warnings, "EEPWorldHelper: saved stepped unit {id} is not in the loaded game");
+            }
+        }
+        let previous: Vec<_> =
+            stepped_handles(world, list).into_iter().filter_map(|unit| world.unit_id_of_handle(unit)).collect();
+        let removed = previous.iter().copied().filter(|key| !order.contains(key)).collect::<Vec<_>>().into_iter();
+        Self { list, order, previous, removed, deactivate: None }
+    }
+
+    fn advance(&mut self, world: &mut crate::World) -> Option<FinalRelease> {
+        let stepped = self.list == StepList::Update;
+        loop {
+            if let Some(id) = self.deactivate.take() {
+                active_ffi::set_active_in(world, id, false);
+            }
+            let Some(key) = self.removed.next() else { break };
+            let Some(unit) = world.units().get(key) else { continue };
+            let handle = unit.as_handle();
+            self.deactivate = stepped.then_some(unit.rts.mUnitID);
+            for _ in 0..=usize::from(stepped) {
+                if let Some(release) = FinalRelease::take(world, handle) {
+                    return Some(release);
+                }
+            }
+        }
+        let mut ids = Vec::with_capacity(self.order.len());
+        for &key in &self.order {
+            // A prior destructor can retire this generation.
+            let Some(unit) = world.units().get(key) else { continue };
+            let id = unit.rts.mUnitID;
+            ids.push(id);
+            if !self.previous.contains(&key) {
+                world.units_mut().add_holder(key);
+                if stepped {
+                    world.units_mut().add_holder(key);
+                    active_ffi::set_active_in(world, id, true);
+                }
+            }
+        }
+        active_ffi::active_set_list_in(world, self.list, &ids);
+        None
+    }
+}
+
+pub(crate) struct StepRestore {
+    lists: [Vec<u32>; 3],
+    index: usize,
+    current: Option<ListChange>,
+}
+
+impl StepRestore {
+    pub(crate) fn advance(mut self, world: &mut crate::World, mut warnings: String) -> Option<WorldPause> {
+        while let Some(&list) = StepList::SAVE_ORDER.get(self.index) {
+            let current = self
+                .current
+                .get_or_insert_with(|| ListChange::begin(world, list, &self.lists[self.index], &mut warnings));
+            if let Some(release) = current.advance(world) {
+                return Some(WorldPause { warnings, resume: Some((release, Box::new(self))) });
+            }
+            self.current = None;
+            self.index += 1;
+        }
+        WorldPause::warnings(warnings)
+    }
+}
+
+impl Pending {
+    pub(crate) fn apply(self, world: &mut crate::World) -> Option<WorldPause> {
+        let mut warnings = String::new();
+        match self {
+            Self::UnitOrder(chain, lists) => {
+                if !restore_chain(world, &chain) {
+                    warnings.push_str(
+                        "EEPWorldHelper: the loaded units are not the saved ones: their order is the load's\n",
+                    );
+                }
+                return StepRestore { lists, index: 0, current: None }.advance(world, warnings);
+            }
+            Self::Forests(forests) => {
+                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+                if !restore_forests(world, manager, &forests) {
+                    warnings.push_str(
+                        "EEPWorldHelper: a rebuilt forest is not the saved one: its renewal is the saved forest's\n",
+                    );
+                }
+            }
+            Self::TileOrder(tiles) => {
+                let map = restore_map(world);
+                let other = TileLists::restore(world, map, &tiles);
+                if other != 0 {
+                    let _ = writeln!(
+                        warnings,
+                        "EEPWorldHelper: {other} tiles hold other units than the saved ones: their order is the load's"
+                    );
+                }
+            }
+            Self::RegionOrder(regions) => {
+                let other = restore_regions(world, &regions);
+                if other != 0 {
+                    let _ = writeln!(warnings,
+                            "EEPWorldHelper: {other} map regions hold other units than the saved ones: their order is the load's");
+                }
+            }
+            Self::PlayerUnitOrder(orders) => {
+                let count = crate::world::WorldView::from_world(world)
+                    .map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+                for (player, ids) in orders.iter().take(count).enumerate() {
+                    if !super::player_roster::restore_order(world, player as u32, ids) {
+                        let _ = writeln!(warnings,
+                            "EEPWorldHelper: player {player}'s saved units are not its list's: their order is the load's");
+                    }
+                }
+            }
+        }
+        WorldPause::warnings(warnings)
+    }
+}
+
+fn restore_forests(
+    world: &mut crate::World,
+    manager: Option<&crate::astar::cm::EeAStarCmRecord>,
+    forests: &[ForestRenewal],
+) -> bool {
+    use crate::astar::{cm_io, cm_queries::CmArea, continent_grid::TilePoint};
+    let Some(manager) = manager else { return forests.is_empty() };
     let mut same = true;
     for (renewal, tiles) in forests {
-        let mut done: Vec<u64> = Vec::new();
+        let mut done = Vec::new();
         for &(x, y) in tiles {
-            let forest = h.forest_at(x, y);
+            let forest = manager.area_at_in(world, CmArea::Forest, TilePoint { x, y });
             if forest == 0 || done.contains(&forest) {
                 continue;
             }
             done.push(forest);
-            h.set_renewal(forest, *renewal);
-            same = same && h.forest_size(forest) == tiles.len();
+            cm_io::set_forest_next_renewal_in(world, forest, *renewal);
+            same = same && cm_io::area_tile_count_in(world, forest) as usize == tiles.len();
         }
     }
-    if !same {
-        h.debug("EEPWorldHelper: a rebuilt forest is not the saved one: its renewal is the saved forest's\n");
-    }
+    same
 }
 
-/// `RestoreTileOrder`: each tile holding the saved units, its nodes given them in the saved order.
-fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)]) {
-    let other = h.restore_tiles(tiles);
-    if other != 0 {
-        h.debug(&format!(
-            "EEPWorldHelper: {other} tiles hold other units than the saved ones: their order is the load's\n"
-        ));
-    }
-}
-
-/// `RestoreRegionOrder`: the combat lane's restore of each saved region.
-fn restore_region_order<H: WorldHost + ?Sized>(h: &mut H, regions: &[(u32, Vec<u32>)]) {
-    let mut other: u32 = 0;
+/// Stage the table once. Later entries see the previous entries' results,
+/// and an invalid index stops the walk without undoing earlier repairs.
+fn restore_regions(world: &mut crate::World, regions: &[(u32, Vec<u32>)]) -> u32 {
+    let map = restore_map(world);
+    let Some(mut table) = world.map_by_handle(map).and_then(|map| map.unit_regions_ref()).cloned() else {
+        return 0;
+    };
+    let mut other = 0;
     for (index, ids) in regions {
-        let restored = h.restore_region(*index, ids);
-        if restored < 0 {
-            break;
+        match crate::combat::regions::regions_restore_in(world, Some(&mut table), *index, ids) {
+            -1 => break,
+            0 => other += 1,
+            _ => {}
         }
-        other += (restored == 0) as u32;
     }
-    if other != 0 {
-        h.debug(&format!(
-            "EEPWorldHelper: {other} map regions hold other units than the saved ones: their order is the load's\n"
-        ));
+    if let Some(live) = world.map_by_handle_mut(map).and_then(|map| map.unit_regions_mut()) {
+        *live = table;
     }
-}
-
-/// `RestorePlayerUnitOrder`: the player's units in the saved order, then any the save did not list after the last
-/// unit of its bucket; each bucket's first unit follows.
-fn restore_player_unit_order<H: WorldHost + ?Sized>(h: &mut H, player: u32, ids: &[u32]) {
-    if player < h.player_count() && !h.restore_player_units(player, ids) {
-        h.debug(&format!(
-            "EEPWorldHelper: player {player}'s saved units are not its list's: their order is the load's\n"
-        ));
-    }
+    other
 }
 
 /// Transfer temporary references to the first-tick owner. Releasing each unit
@@ -871,21 +1063,6 @@ pub fn take_ghost_references(world: &mut crate::World) -> Vec<usize> {
 /// Only discard the records after all previous references have been released.
 pub fn clear_ghost_records(world: &mut crate::World) {
     world.world_save_ghosts.records.clear();
-}
-
-/// One part put back at the first tick.
-pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
-    match pending {
-        Pending::UnitOrder(chain, lists) => restore_unit_order(h, chain, lists),
-        Pending::Forests(forests) => restore_forests(h, forests),
-        Pending::TileOrder(tiles) => restore_tile_order(h, tiles),
-        Pending::RegionOrder(regions) => restore_region_order(h, regions),
-        Pending::PlayerUnitOrder(orders) => {
-            for (p, ids) in orders.iter().enumerate() {
-                restore_player_unit_order(h, p as u32, ids);
-            }
-        }
-    }
 }
 
 /// Classify the initialized object, not the saved format's complex flag.

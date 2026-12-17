@@ -65,6 +65,7 @@ pub const fn source(code: ProblemCode) -> Source {
         P::Invalid => {
             Port { en: "The server did not accept the request.", de: "Der Server hat die Anfrage nicht angenommen." }
         }
+        P::NotInSavedGame => Lobby("EELobbyGameStatus", "NotInSavedGame"),
     }
 }
 

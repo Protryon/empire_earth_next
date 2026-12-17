@@ -47,6 +47,7 @@ pub struct AcceptedCommand {
 
 enum Order {
     Local(LocalOrder),
+    ProposeEdict(u16),
     Stock { index: usize, amount: u32, resource: i32, add: u8 },
     Attack { slot: usize, defend: bool },
 }
@@ -60,6 +61,7 @@ impl AcceptedCommand {
 
     pub(super) fn from_record(slot: u8, record: &Record<'_>) -> Option<Self> {
         let order = match record.message_type {
+            t::EDICT_PROPOSAL => Order::ProposeEdict(record.u16(1)),
             t::ADD_REMOVE_RESOURCES => Order::Stock {
                 index: record.i32(2) as usize,
                 amount: record.u32(1),
@@ -74,6 +76,11 @@ impl AcceptedCommand {
 
     pub fn apply_in(self, world: &mut World) {
         match self.order {
+            Order::ProposeEdict(edict) => {
+                crate::app::voting::propose(&mut world.voting, edict, 15);
+                // The original handler resets the clock even when the vote is busy.
+                world.shared.clock.update(|saved| saved.mF84 = 0.0);
+            }
             Order::Local(order) => {
                 let source = if matches!(order, LocalOrder::Collision(_)) { None } else { sender(world, self.slot) };
                 let sender = Sender::snapshot(source);
