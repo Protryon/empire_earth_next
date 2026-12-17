@@ -405,6 +405,7 @@ impl UnitArchive {
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
+        let mut research_locks = std::collections::BTreeSet::new();
         for (&id, row) in &self.rows {
             row.resources.validate(self, id)?;
             let b = &row.binding;
@@ -412,12 +413,14 @@ impl UnitArchive {
                 return Err("incomplete live unit registration");
             }
             if let Some(cx) = &row.idle {
-                if cx.jobs.is_some()
-                    && b.class
+                if let Some(jobs) = &cx.jobs {
+                    if b.class
                         .as_ref()
                         .is_none_or(|c| c.category != crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32)
-                {
-                    return Err("production on a non-building unit");
+                    {
+                        return Err("production on a non-building unit");
+                    }
+                    jobs.collect_locks(b.owner, &mut research_locks)?;
                 }
                 if let Some(flight) = &cx.flight {
                     if cx.ambient.is_some() || b.class.as_ref().is_none_or(|c| !flight.valid(c.category)) {

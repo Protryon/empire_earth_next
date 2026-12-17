@@ -116,6 +116,23 @@ impl Job {
 }
 
 impl Production {
+    fn jobs(&self) -> impl Iterator<Item = &Job> {
+        self.current.iter().chain(self.queue.iter().map(|(job, _)| job))
+    }
+
+    pub(super) fn collect_locks(
+        &self,
+        owner: PlayerId,
+        locks: &mut BTreeSet<(PlayerId, i32)>,
+    ) -> Result<(), &'static str> {
+        for job in self.jobs().filter(|job| job.locked()) {
+            if !locks.insert((owner, job.technology)) {
+                return Err("duplicate exclusive research");
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn capture(world: &World, unit: &Unit) -> Result<Option<Box<Self>>, &'static str> {
         let cx = &unit.complex;
         let active = !matches!(cx.mCurrentResearch, 0 | TECH_NONE);
@@ -214,14 +231,14 @@ impl UnitArchive {
             if jobs.balance != seat.saved.mResourceCaps[2..] || jobs.heroes != seat.fields.mNumHeroesInProduction {
                 return Err("production ledger mismatch");
             }
-            for saved in jobs.current.iter().chain(jobs.queue.iter().map(|(job, _)| job)) {
+            for saved in jobs.jobs() {
                 let (node, live) = Job::resolve(world, owner, kind as i32, saved.technology)?;
                 if &live != saved {
                     return Err("production definition mismatch");
                 }
                 if saved.locked() {
                     if !locks.insert(node) {
-                        return Err("duplicate exclusive research");
+                        return Err("shared production tree between seats");
                     }
                 } else if !world.tech().fields(node).mIsAllowed {
                     return Err("production unavailable");
