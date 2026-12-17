@@ -12,6 +12,7 @@ use crate::units::location::GOAL_LOCATION;
 use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalEffect, GoalUpdate};
 use crate::world::goal::Goals;
 use crate::world::state::World;
+use ee_base::fs::ResultCode as _;
 
 /// Runs `f` with a mutable borrow of the simulation's [`Goals`] arena.
 #[cfg(test)]
@@ -309,6 +310,9 @@ pub(crate) enum GoalSeed {
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
+    PatrolRoute { group: u64, target: u64 },
+    TownPatrol(u64),
+    CopyPatrol(super::patrol::Patrol),
     Saved(u8),
 }
 
@@ -319,6 +323,27 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::TownPatrol(group) => {
+                let target = world.patrol_groups().get_raw(group).and_then(|r| r.points().last().copied()).unwrap_or(0);
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::CopyPatrol(patrol) => {
+                let group = patrol.group_handle();
+                let target = world
+                    .patrol_groups()
+                    .get_raw(group)
+                    .map_or(0, |route| route.adjacent_to(world.units(), patrol.target_handle(), false));
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::PatrolRoute { group, target } => {
+                let goal = Self::Bare(GOAL_PATROL).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                super::patrol::install_in(world, goal, group, target);
+                return Some(goal);
+            }
             Self::Gather { resource, storage } => {
                 let goal = Self::Bare(super::gather::GOAL_GATHER).insert_in(world, arg)?;
                 #[cfg(test)]
@@ -409,28 +434,28 @@ impl GoalFile for ee_base::fs::FileHandle {
         ee_base::fs::FsFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(self, v)
+        ee_base::fs::FsWrite::write_u32(self, v).code()
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::FsWrite::write_i32(self, v)
+        ee_base::fs::FsWrite::write_i32(self, v).code()
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(self, v)
+        ee_base::fs::FsWrite::write_f32(self, v).code()
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(self, v)
+        ee_base::fs::FsWrite::write_bool(self, v).code()
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self, v)
+        ee_base::fs::FsFile::read_u32(self).store_in(v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::FsFile::read_i32(self, v)
+        ee_base::fs::FsFile::read_i32(self).store_in(v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(self, v)
+        ee_base::fs::FsFile::read_f32(self).store_in(v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(self, v)
+        ee_base::fs::FsFile::read_bool(self).store_in(v)
     }
 }
 
@@ -930,7 +955,7 @@ impl PendingDelete {
     }
 }
 
-/// Only orders with no external references can be copied directly during
+/// Orders that retain references without callbacks can be copied during
 /// allocation. Exploration starts a fresh search, whereas movement preserves
 /// all location flags (including formation and automatic waypoint).
 fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
@@ -938,9 +963,7 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
         (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
-        (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
-            Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
-        }
+        (crate::units::rust_goal::GOAL_PATROL, GoalKind::Patrol(p)) => Some(GoalSeed::CopyPatrol(*p)),
         _ => None,
     }
 }
@@ -975,6 +998,11 @@ impl CloneOrder {
             return None;
         }
         let arg = record.is_some_and(|r| r.b1c);
+        if let Some(copy) =
+            record.and_then(|r| crate::combat::goal_dispatch::CombatCopy::for_kind(r.kind, self.goal, arg))
+        {
+            return Some(PreparedClone::Copied(copy.prepare_in(world)));
+        }
         if let Some(seed) = record.and_then(copy_seed) {
             return seed.insert_in(world, arg).map(PreparedClone::Copied);
         }

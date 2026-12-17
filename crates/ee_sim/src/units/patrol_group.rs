@@ -9,6 +9,8 @@ use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::PatrolGroupId;
+#[cfg(not(test))]
+use ee_base::fs::ResultCode as _;
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -687,16 +689,16 @@ impl PatrolGroupHost for Ffi<'_> {
         crate::save_versions::EESaveHasLiveState(major, minor)
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(&mut self.file(), value)
+        ee_base::fs::FsWrite::write_u32(&mut self.file(), value).code()
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(&mut self.file(), value)
+        ee_base::fs::FsWrite::write_bool(&mut self.file(), value).code()
     }
     fn read_u32(&mut self, value: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(&mut self.file(), value)
+        ee_base::fs::FsFile::read_u32(&mut self.file()).store_in(value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(&mut self.file(), value)
+        ee_base::fs::FsFile::read_bool(&mut self.file()).store_in(value)
     }
 }
 
@@ -891,7 +893,7 @@ pub(super) fn take_last_or_retain(world: &mut crate::World, group: u64) -> Optio
 /// Invalidation drops the point and its reference together. Both forms
 /// of release keep the original list readable until the last callback.
 #[derive(Debug, PartialEq)]
-enum Release {
+pub(super) enum Release {
     Group(PatrolGroupId),
     Point(u64),
     Relink { unit: u64, next: u64 },
@@ -940,6 +942,11 @@ impl GoalMutation for Release {
             }
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn detach_route_points(owner: &dyn crate::world::game_hooks::GameWorld, points: Vec<u64>) {
+    detach_points(points, &mut Ffi::new(owner));
 }
 
 impl Release {

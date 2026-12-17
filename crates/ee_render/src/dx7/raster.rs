@@ -31,62 +31,66 @@ pub enum Flavor {
 
 /// `GetVideoMemory`: `(result, total, free)`; `0xd` when it cannot be read or the total is 0 (the C++ left the outs
 /// unwritten; `total`/`free` here are 0 then).
-pub fn video_memory<G: Gx>(gx: &mut G, dd: H) -> (i32, u32, u32) {
-    let (error, total, free) = gx.dd_get_available_vid_mem(dd, GXSCAPS_VIDEOMEMORY);
-    if error == GX_OK && total > 0 {
-        (K_OK, total, free)
-    } else {
-        (K_NOT_SUPPORTED, 0, 0)
+pub fn video_memory<G: Gx>(gx: &mut G, dd: GxDisplay) -> (i32, u32, u32) {
+    match gx.available_video_memory(dd, GXSCAPS_VIDEOMEMORY) {
+        Ok((total, free)) if total > 0 => (K_OK, total, free),
+        _ => (K_NOT_SUPPORTED, 0, 0),
     }
 }
 
 /// `DX7Rasterizer::ActivateTheScreen` / `DX7TnLRasterizer::ActivateTheScreen`: creates the device on `target`
-/// (`GXSurface*`, `width`x`height`), its viewport and the card quirks. `dd` is the screen's `GXDirectDraw*`.
+/// (`width`x`height`), its viewport and the card quirks. `dd` is the screen's display.
 #[allow(clippy::too_many_arguments)]
 pub fn activate_the_screen<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
     state: &mut ScreenState,
-    dd: H,
-    target: H,
+    dd: GxDisplay,
+    target: GxSurface,
     width: u32,
     height: u32,
     flavor: Flavor,
 ) -> i32 {
-    let (mut error, direct3d) = gx.dd_query_interface(dd, IID_DIRECT3D7);
-    if error == GX_OK {
-        let iid = if flavor == Flavor::Tnl { IID_TNL_HAL_DEVICE } else { IID_HAL_DEVICE };
-        let (create_error, device) = gx.dd_create_device(direct3d, iid, target);
-        error = create_error;
-        if error == GX_OK {
-            state.direct3d = direct3d;
-            state.device = device;
-            state.viewport.dwX = 0;
-            state.viewport.dwY = 0;
-            state.viewport.dwWidth = width as u32;
-            state.viewport.dwHeight = height as u32;
-            state.viewport.dvMinZ = 0.0;
-            state.viewport.dvMaxZ = 1.0;
-            gx.device_set_viewport(device, &state.viewport);
-            match flavor {
-                Flavor::Hal => {
-                    let (_, identifier) = gx.dd_get_device_identifier(dd);
-                    // the C++ read GetTotalVideoMemory's out-parameter uninitialised when the query failed
-                    let (_, total, _) = video_memory(gx, dd);
-                    let upper: Vec<u8> = identifier.description.to_ascii_uppercase();
-                    state.can_modulate_texture_alpha =
-                        !contains(&upper, b"RAGE") || !contains(&upper, b"PRO") || total > 0x80_0000;
-                    state.dirty_rectangle_support = !((identifier.vendor == 0x1002 && identifier.device == 0x5046)
-                        || (identifier.vendor == 0x121a && identifier.device == 9));
+    let error = match gx.direct3d(dd) {
+        Err(GxError(error)) => error,
+        Ok(direct3d) => {
+            let iid = if flavor == Flavor::Tnl { IID_TNL_HAL_DEVICE } else { IID_HAL_DEVICE };
+            match gx.create_device(direct3d, iid, target) {
+                Ok(device) => {
+                    state.direct3d = Some(direct3d);
+                    state.device = Some(device);
+                    state.viewport =
+                        Viewport { dwX: 0, dwY: 0, dwWidth: width, dwHeight: height, dvMinZ: 0.0, dvMaxZ: 1.0 };
+                    let _ = gx.set_viewport(device, &state.viewport);
+                    card_quirks(gx, state, dd, flavor);
+                    return K_OK;
                 }
-                Flavor::Tnl => state.can_modulate_texture_alpha = true,
+                Err(GxError(error)) => {
+                    gx.release_display(direct3d); // CreateDevice failed: release the GXDirect3D the query returned
+                    error
+                }
             }
-            return K_OK;
         }
-        gx.dd_release(direct3d); // CreateDevice failed: release the GXDirect3D the query returned
-    }
+    };
     host.record_native_error(error);
     K_NATIVE
+}
+
+/// The activated card's quirks: the HAL device reads the card's name, ids and memory, the T&L one assumes a modern card.
+fn card_quirks<G: Gx>(gx: &mut G, state: &mut ScreenState, dd: GxDisplay, flavor: Flavor) {
+    match flavor {
+        Flavor::Hal => {
+            let identifier = gx.device_identifier(dd).unwrap_or_default();
+            // the C++ read GetTotalVideoMemory's out-parameter uninitialised when the query failed
+            let (_, total, _) = video_memory(gx, dd);
+            let upper: Vec<u8> = identifier.description.to_ascii_uppercase();
+            state.can_modulate_texture_alpha =
+                !contains(&upper, b"RAGE") || !contains(&upper, b"PRO") || total > 0x80_0000;
+            state.dirty_rectangle_support = !((identifier.vendor == 0x1002 && identifier.device == 0x5046)
+                || (identifier.vendor == 0x121a && identifier.device == 9));
+        }
+        Flavor::Tnl => state.can_modulate_texture_alpha = true,
+    }
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -102,15 +106,17 @@ pub fn required_device_caps(flavor: Flavor) -> u32 {
 }
 
 /// `DX7Rasterizer::GetIsScreenValid` / the T&L twin: a device with the required caps exists on the screen's DirectDraw.
-pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: H, flavor: Flavor) -> bool {
-    let (error, direct3d) = gx.dd_query_interface(dd, IID_DIRECT3D7);
-    if error != GX_OK {
-        host.record_native_error(error);
-        return false;
-    }
+pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay, flavor: Flavor) -> bool {
+    let direct3d = match gx.direct3d(dd) {
+        Ok(direct3d) => direct3d,
+        Err(GxError(error)) => {
+            host.record_native_error(error);
+            return false;
+        }
+    };
     let required = required_device_caps(flavor);
     let mut found = false;
-    let enum_error = gx.dd_enum_devices(direct3d, &mut |caps| {
+    let enumerated = gx.devices(direct3d, &mut |caps| {
         if (caps.dwDevCaps & required) == required {
             found = true;
             true
@@ -118,13 +124,14 @@ pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: H, flavor: F
             false
         }
     });
-    let result = if enum_error == GX_OK {
-        found
-    } else {
-        host.record_native_error(enum_error);
-        false
+    let result = match enumerated {
+        Ok(()) => found,
+        Err(GxError(error)) => {
+            host.record_native_error(error);
+            false
+        }
     };
-    gx.dd_release(direct3d);
+    gx.release_display(direct3d);
     result
 }
 
@@ -181,18 +188,18 @@ fn retry_device(host: &mut impl Host, ms: u32, mut call: impl FnMut() -> i32) ->
 }
 
 /// `DX7Rasterizer::BeginScene` after `SetRenderTarget`: waits while still drawing; 9 when lost.
-pub fn begin_scene<G: Gx>(gx: &mut G, host: &mut impl Host, device: H) -> i32 {
+pub fn begin_scene<G: Gx>(gx: &mut G, host: &mut impl Host, device: GxDevice) -> i32 {
     scene_call(gx, host, device, true)
 }
 
 /// `DX7Rasterizer::EndScene`.
-pub fn end_scene<G: Gx>(gx: &mut G, host: &mut impl Host, device: H) -> i32 {
+pub fn end_scene<G: Gx>(gx: &mut G, host: &mut impl Host, device: GxDevice) -> i32 {
     scene_call(gx, host, device, false)
 }
 
-fn scene_call<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, begin: bool) -> i32 {
+fn scene_call<G: Gx>(gx: &mut G, host: &mut impl Host, device: GxDevice, begin: bool) -> i32 {
     let error =
-        retry_device(host, 1, || if begin { gx.device_begin_scene(device) } else { gx.device_end_scene(device) });
+        retry_device(host, 1, || GxError::code(&if begin { gx.begin_scene(device) } else { gx.end_scene(device) }));
     if error == GX_OK {
         K_OK
     } else if error == GXERR_SURFACELOST {
@@ -205,19 +212,27 @@ fn scene_call<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, begin: bool) -
 }
 
 /// `DX7Rasterizer::Clear`.
-pub fn clear<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, rect: [f32; 4], color: [f32; 3]) -> i32 {
+pub fn clear<G: Gx>(gx: &mut G, host: &mut impl Host, device: GxDevice, rect: [f32; 4], color: [f32; 3]) -> i32 {
     let r = clear_rect(rect);
     let c = opaque_argb(color);
     clear_call(gx, host, device, r, GXCLEAR_TARGET, c, 0.0)
 }
 
 /// `DX7Rasterizer::ClearZBuffer`.
-pub fn clear_z<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, rect: [f32; 4], z: f32) -> i32 {
+pub fn clear_z<G: Gx>(gx: &mut G, host: &mut impl Host, device: GxDevice, rect: [f32; 4], z: f32) -> i32 {
     clear_call(gx, host, device, clear_rect(rect), GXCLEAR_ZBUFFER, 0, z)
 }
 
-fn clear_call<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, rect: IRect, flags: u32, color: u32, z: f32) -> i32 {
-    let error = retry_device(host, 0, || gx.device_clear(device, rect, flags, color, z));
+fn clear_call<G: Gx>(
+    gx: &mut G,
+    host: &mut impl Host,
+    device: GxDevice,
+    rect: IRect,
+    flags: u32,
+    color: u32,
+    z: f32,
+) -> i32 {
+    let error = retry_device(host, 0, || GxError::code(&gx.clear_device(device, rect, flags, color, z)));
     if error == GX_OK {
         K_OK
     } else {
@@ -240,11 +255,12 @@ pub fn view_and_projection(v: &crate::ge::viewport::GeViewport, mode: u32) -> (G
 }
 
 /// `DX7Rasterizer::SetRenderTarget` after the reference counting: the device target and the viewport size.
-pub fn set_render_target<G: Gx>(gx: &mut G, state: &mut ScreenState, target: H, width: u32, height: u32) {
-    gx.device_set_render_target(state.device, target);
+pub fn set_render_target<G: Gx>(gx: &mut G, state: &mut ScreenState, target: GxSurface, width: u32, height: u32) {
+    let device = state.device.expect("an activated screen's device");
+    let _ = gx.set_render_target(device, target);
     state.viewport.dwWidth = width as u32;
     state.viewport.dwHeight = height as u32;
-    gx.device_set_viewport(state.device, &state.viewport);
+    let _ = gx.set_viewport(device, &state.viewport);
 }
 
 /// `DX7Rasterizer::SetViewport` after the base class: `rect` is (left, top, right, bottom); `near`, `far` the depth range.
@@ -256,7 +272,7 @@ pub fn set_viewport<G: Gx>(gx: &mut G, state: &mut ScreenState, rect: [f32; 4], 
     state.viewport.dwHeight = um_floor_unsigned(r[3] - r[1]) as u32;
     state.viewport.dvMinZ = near;
     state.viewport.dvMaxZ = far;
-    gx.device_set_viewport(state.device, &state.viewport);
+    let _ = gx.set_viewport(state.device.expect("an activated screen's device"), &state.viewport);
 }
 
 /// The statistics `ShowScene` keeps (`GERScreenState`): frames, polys, texture changes and the rates.
@@ -317,8 +333,8 @@ pub fn show_scene<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
     full_screen: bool,
-    primary: H,
-    secondary: H,
+    primary: GxSurface,
+    secondary: Option<GxSurface>,
     secondary_width: u32,
     secondary_height: u32,
     origin: [f32; 2],
@@ -332,10 +348,8 @@ pub fn show_scene<G: Gx>(
     let top = float_to_long(origin[1]);
     let destination =
         IRect { left, top, right: left.wrapping_add(source.right), bottom: top.wrapping_add(source.bottom) };
-    let (Some(target), Some(back)) = (GxSurface::of(primary), GxSurface::of(secondary)) else {
-        panic!("a windowed screen without its primary and secondary surfaces");
-    };
-    let copied = retry_device(host, 0, || match gx.copy_surface(target, destination, back, source, 0) {
+    let back = secondary.expect("a windowed screen's secondary surface");
+    let copied = retry_device(host, 0, || match gx.copy_surface(primary, destination, back, source, 0) {
         Ok(()) => GX_OK,
         Err(GxError(error)) => error,
     });
@@ -521,7 +535,7 @@ pub fn activate_screen(
 
 /// The rasterizer's device-enumeration side (`ActivateRasterizer`, `DX7DirectDrawEnumerateExCallback`).
 pub trait EnumerationHost {
-    fn new_screen(&mut self, dd: H, description: &[u8], attached: bool, primary: bool) -> H;
+    fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H;
     fn screen_is_valid(&mut self, screen: H) -> bool; // the GetIsScreenValid virtual
     fn add_valid_screen(&mut self, screen: H);
     fn delete_screen(&mut self, screen: H);
@@ -539,27 +553,25 @@ pub fn on_device_enumerated<G: Gx>(
 ) {
     let attached = (guid_is_null && monitor_is_null) || !monitor_is_null;
     let primary = !monitor_is_null || guid_is_null;
-    let (status, dd) = gx.dd_create();
-    if status == GX_OK {
-        let (status, caps) = gx.dd_get_caps(dd);
-        if status == GX_OK {
-            if caps.dwCaps & 1 == 1 {
-                // GXCAPS_3D
-                let screen = enumeration.new_screen(dd, description, attached, primary);
-                if enumeration.screen_is_valid(screen) {
-                    enumeration.add_valid_screen(screen);
-                } else {
-                    enumeration.delete_screen(screen);
-                }
+    let dd = match gx.create_display() {
+        Ok(dd) => dd,
+        Err(GxError(status)) => return host.record_native_error(status),
+    };
+    match gx.display_caps(dd) {
+        // GXCAPS_3D
+        Ok(caps) if caps.dwCaps & 1 == 1 => {
+            let screen = enumeration.new_screen(dd, description, attached, primary);
+            if enumeration.screen_is_valid(screen) {
+                enumeration.add_valid_screen(screen);
             } else {
-                gx.dd_release(dd);
+                enumeration.delete_screen(screen);
             }
-        } else {
-            host.record_native_error(status);
-            gx.dd_release(dd);
         }
-    } else {
-        host.record_native_error(status);
+        Ok(_) => gx.release_display(dd),
+        Err(GxError(status)) => {
+            host.record_native_error(status);
+            gx.release_display(dd);
+        }
     }
 }
 
@@ -586,13 +598,15 @@ mod tests {
         ScreenState { screen: dd, ..Default::default() }
     }
 
-    const DD: H = 100 as H;
-    const TARGET: H = 5 as H;
+    const DD: GxDisplay = GxDisplay::of_nonzero(core::num::NonZeroUsize::new(100).unwrap());
+    fn target() -> GxSurface {
+        GxSurface::new(5).unwrap()
+    }
 
     fn tnl_ok() -> (Recorder, ScreenState, String) {
         let (mut gx, mut host) = Recorder::pair();
-        let mut state = fresh_state(DD);
-        let result = activate_the_screen(&mut gx, &mut host, &mut state, DD, TARGET, 640, 480, Flavor::Tnl);
+        let mut state = fresh_state(100 as H);
+        let result = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Tnl);
         assert_eq!(result, K_OK);
         let trace = gx.log.borrow().join("\n");
         (gx, state, trace)
@@ -607,8 +621,8 @@ mod tests {
              dd_create_device 100 3 5\n\
              device_set_viewport 9 0 0 640 480 00000000 3f800000"
         );
-        assert_eq!(state.device as usize, 9);
-        assert_eq!(state.direct3d as usize, 100);
+        assert_eq!(state.device.map_or(0, GxDevice::get), 9);
+        assert_eq!(state.direct3d.map_or(0, GxDisplay::get), 100);
         assert!(state.can_modulate_texture_alpha);
     }
 
@@ -616,8 +630,8 @@ mod tests {
     fn create_device_failure_releases_and_records() {
         let (mut gx, mut host) = Recorder::pair();
         gx.queue("create_device", &[0x70]);
-        let mut state = fresh_state(DD);
-        let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, TARGET, 640, 480, Flavor::Tnl);
+        let mut state = fresh_state(100 as H);
+        let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Tnl);
         assert_eq!(r, K_NATIVE);
         assert_eq!(
             gx.log.borrow().join("\n"),
@@ -629,8 +643,8 @@ mod tests {
     fn query_failure_records_native_error() {
         let (mut gx, mut host) = Recorder::pair();
         gx.queue("query", &[0x71]);
-        let mut state = fresh_state(DD);
-        assert_eq!(activate_the_screen(&mut gx, &mut host, &mut state, DD, TARGET, 1, 1, Flavor::Hal), K_NATIVE);
+        let mut state = fresh_state(100 as H);
+        assert_eq!(activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 1, 1, Flavor::Hal), K_NATIVE);
         assert_eq!(gx.log.borrow().join("\n"), "dd_query_interface 100 1\nnative_error 71");
     }
 
@@ -645,11 +659,11 @@ mod tests {
         for (name, vendor, device, can_modulate, dirty) in cases {
             let (mut gx, mut host) = Recorder::pair();
             gx.identifier = Identifier { description: name.to_vec(), vendor: *vendor, device: *device };
-            let mut state = fresh_state(DD);
+            let mut state = fresh_state(100 as H);
             // the recorder's video memory is 0x1000000 by default: modulation is then decided by memory, not names
             // so exercise memory only when the name fully matches (RAGE && PRO) with < 8 MB
             gx.results.entry("vidmem").or_default().push_back(GX_OK);
-            let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, TARGET, 640, 480, Flavor::Hal);
+            let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Hal);
             assert_eq!(r, K_OK);
             let trace = gx.log.borrow().join("\n");
             assert!(trace.contains("dd_get_device_identifier 100"));
@@ -669,26 +683,26 @@ mod tests {
             gx.total_mem = total;
         };
         Some(match name {
-            "tnl_activate_ok" => activate_the_screen(gx, h, state, DD, TARGET, 640, 480, tnl),
+            "tnl_activate_ok" => activate_the_screen(gx, h, state, DD, target(), 640, 480, tnl),
             "tnl_create_device_fails" => {
                 gx.queue("create_device", &[0x70]);
-                activate_the_screen(gx, h, state, DD, TARGET, 640, 480, tnl)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480, tnl)
             }
             "tnl_query_fails" => {
                 gx.queue("query", &[0x71]);
-                activate_the_screen(gx, h, state, DD, TARGET, 640, 480, tnl)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480, tnl)
             }
             "hal_activate_ok" => {
                 set_identifier(gx, b"NVIDIA GeForce", 0x10de, 0x100, 0x100_0000);
-                activate_the_screen(gx, h, state, DD, TARGET, 640, 480, hal)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480, hal)
             }
             "hal_activate_rage" => {
                 set_identifier(gx, b"ATI Rage Pro", 0x1002, 0x5046, 0x40_0000);
-                activate_the_screen(gx, h, state, DD, TARGET, 640, 480, hal)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480, hal)
             }
             "hal_activate_matrox" => {
                 set_identifier(gx, b"Matrox", 0x121a, 9, 0x100_0000);
-                activate_the_screen(gx, h, state, DD, TARGET, 640, 480, hal)
+                activate_the_screen(gx, h, state, DD, target(), 640, 480, hal)
             }
             "tnl_valid_needs_both" => {
                 gx.device_caps = vec![caps(GXDEVCAPS_HWRASTERIZATION)];
@@ -728,7 +742,7 @@ mod tests {
         let mut run = 0;
         for section in &sections {
             let (mut gx, mut host) = Recorder::pair();
-            let mut state = fresh_state(DD);
+            let mut state = fresh_state(100 as H);
             let Some(result) = run_golden(&section.name, &mut gx, &mut host, &mut state) else { continue };
             let got: Vec<String> = gx.log.borrow().clone();
             assert_eq!(got, section.trace, "trace of {}", section.name);
@@ -752,8 +766,8 @@ mod tests {
                 if let Some(rest) = extra.strip_prefix("state ") {
                     let map: std::collections::HashMap<&str, &str> =
                         rest.split(' ').map(|kv| kv.split_once('=').unwrap()).collect();
-                    assert_eq!(state.device as usize, map["dev"].parse::<usize>().unwrap());
-                    assert_eq!(state.direct3d as usize, map["d3d"].parse::<usize>().unwrap());
+                    assert_eq!(state.device.map_or(0, GxDevice::get), map["dev"].parse::<usize>().unwrap());
+                    assert_eq!(state.direct3d.map_or(0, GxDisplay::get), map["d3d"].parse::<usize>().unwrap());
                     assert_eq!(state.can_modulate_texture_alpha as i32, map["mod"].parse::<i32>().unwrap());
                 }
             }
@@ -776,11 +790,11 @@ mod tests {
 
     fn run_rest(name: &str, b: &mut Bench, gx: &mut Recorder, h: &mut RecHost) -> Option<i32> {
         let st = &mut b.state;
-        let d = st.device;
+        let d = st.device.expect("the bench's device");
         Some(match name {
             "begin_scene_new_target_retry" => {
                 gx.queue("begin_scene", &[WS as i32, 0]);
-                set_render_target(gx, st, 5 as H, b.target_width, b.target_height);
+                set_render_target(gx, st, target(), b.target_width, b.target_height);
                 begin_scene(gx, h, d)
             }
             "begin_scene_same_target_err" => {
@@ -819,17 +833,17 @@ mod tests {
                 gx.queue("clear", &[0x78]);
                 clear_z(gx, h, d, RECT, 0.75)
             }
-            "video_memory_ok" => video_memory(gx, 100 as H).0,
+            "video_memory_ok" => video_memory(gx, DD).0,
             "video_memory_query_fails" => {
                 gx.queue("vidmem", &[0x78]);
-                video_memory(gx, 100 as H).0
+                video_memory(gx, DD).0
             }
             "video_memory_zero" => {
                 gx.total_mem = 0;
-                video_memory(gx, 100 as H).0
+                video_memory(gx, DD).0
             }
             "set_render_target" => {
-                set_render_target(gx, st, 6 as H, 320, 240);
+                set_render_target(gx, st, GxSurface::new(6).unwrap(), 320, 240);
                 0
             }
             "set_render_target_same" => 0, // the C++ returns before the device (the reference check is C++)
@@ -849,26 +863,36 @@ mod tests {
                 };
                 update_frame_stats(&mut b.stats, 777);
                 gx.queue("blt", &[WS as i32, 0]);
-                show_scene(gx, h, false, 20 as H, 21 as H, 1024, 768, [3.4, 4.6], || 99)
+                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], || 99)
             }
             "show_windowed_elapsed_zero" => {
                 b.stats.frame_counter = 11;
                 b.stats.last_time = 777;
                 update_frame_stats(&mut b.stats, 777);
-                show_scene(gx, h, false, 20 as H, 21 as H, 1024, 768, [3.4, 4.6], || 99)
+                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], || 99)
             }
             "show_windowed_err" => {
                 update_frame_stats(&mut b.stats, 777);
                 gx.queue("blt", &[0x7e]);
-                show_scene(gx, h, false, 20 as H, 21 as H, 1024, 768, [3.4, 4.6], || 99)
+                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], || 99)
             }
             "show_fullscreen" => {
                 update_frame_stats(&mut b.stats, 777);
                 let log = gx.log.clone();
-                show_scene(gx, h, true, 20 as H, 21 as H, 1024, 768, [3.4, 4.6], move || {
-                    log.borrow_mut().push("host_flip 20 0".to_string());
-                    0
-                })
+                show_scene(
+                    gx,
+                    h,
+                    true,
+                    GxSurface::new(20).unwrap(),
+                    GxSurface::new(21),
+                    1024,
+                    768,
+                    [3.4, 4.6],
+                    move || {
+                        log.borrow_mut().push("host_flip 20 0".to_string());
+                        0
+                    },
+                )
             }
             _ => return None,
         })
@@ -897,9 +921,9 @@ mod tests {
     #[test]
     fn matches_cpp_golden_scene_clear_target_show() {
         let sections = golden_sections(include_str!("golden_raster.txt"));
-        let mut state = fresh_state(DD);
-        state.direct3d = 100 as H;
-        state.device = 9 as H;
+        let mut state = fresh_state(100 as H);
+        state.direct3d = Some(DD);
+        state.device = GxDevice::new(9);
         state.viewport =
             crate::dx7::state::Viewport { dwX: 0, dwY: 0, dwWidth: 640, dwHeight: 480, dvMinZ: 0.0, dvMaxZ: 1.0 };
         let mut bench = Bench { state, target_width: 640, target_height: 480, stats: FrameStats::default() };
@@ -1142,10 +1166,10 @@ mod tests {
     }
 
     impl EnumerationHost for Enumerated {
-        fn new_screen(&mut self, dd: H, description: &[u8], attached: bool, primary: bool) -> H {
+        fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H {
             self.log.borrow_mut().push(format!(
                 "new_screen {} {} {attached} {primary}",
-                dd as usize,
+                dd.get(),
                 String::from_utf8_lossy(description)
             ));
             77 as H

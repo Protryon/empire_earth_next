@@ -1,6 +1,8 @@
 use super::super::dm_body::{Image, Source, Viewer};
 use super::*;
-use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
+use ee_base::fs::field_io::BufferIo;
+const END_OF_FILE: i32 = ee_base::fs::Error::EndOfFile.code();
+const FAILED: i32 = ee_base::fs::Error::Failed.code();
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
@@ -146,11 +148,11 @@ fn copy_retains_source_once_and_preserves_target_kind() {
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
     Links { unit: Some(unit), tile: Some(tile), player: None }.apply(&mut world, other);
-    assert!(CopyImage { other, player: 0x300 }.apply(&mut world, target).is_none());
+    assert!(CopyImage { other, player: 0x300 }.initialize(&mut world, target).is_none());
     let image = world.image(target);
     assert_eq!((image.player, image.unit, image.tile), (0x300, unit, tile));
     assert_eq!(world.units().holders(id), Some(before + 1));
-    let media = CopyImage { other: target, player: 0x500 }.apply(&mut world, other).unwrap();
+    let media = CopyImage { other: target, player: 0x500 }.initialize(&mut world, other).unwrap();
     assert_eq!(media.unit, unit);
     assert_eq!(world.units().holders(id), Some(before + 2));
 }

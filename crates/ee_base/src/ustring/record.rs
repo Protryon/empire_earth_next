@@ -15,8 +15,7 @@
 //! - a C string copied (`Copy`) from inside the string's own buffer while it is replaced is read before the old
 //!   buffer is freed.
 
-use std::ffi::{c_char, c_int, CStr};
-use std::ptr;
+use std::ffi::{c_int, CStr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::fs::TextDecoding;
@@ -124,15 +123,6 @@ impl Record {
             s.buf_mut()[..n].copy_from_slice(&self.buf()[..n]);
         }
         s
-    }
-
-    /// Borrow the NUL-terminated text until the next mutation. Blank records have no buffer.
-    pub fn as_ptr(&self) -> *const c_char {
-        if self.string.is_empty() {
-            ptr::null()
-        } else {
-            self.string.as_ptr().cast()
-        }
     }
 
     pub(crate) fn buf(&self) -> &[u8] {
@@ -466,10 +456,10 @@ mod tests {
         assert_eq!(s.buf(), &[0]);
         assert_eq!(s.size_of_record(), 12);
         assert_eq!(s.bytes_to_save(), 5);
-        assert!(!s.as_ptr().is_null());
+        assert!(!s.buf().is_empty());
         s.free_buffer();
         s.free_buffer();
-        assert!(s.as_ptr().is_null());
+        assert!(s.buf().is_empty());
         assert!(s.as_bytes().is_empty());
     }
 
@@ -490,9 +480,9 @@ mod tests {
     #[test]
     fn format_grows_and_keeps_the_arguments() {
         let mut s = Record::from_bytes(b"ab");
-        let old_ptr = s.as_ptr();
+        let old_ptr = s.buf().as_ptr();
         s.format_bytes(b"ab-ab");
-        assert_ne!(s.as_ptr(), old_ptr);
+        assert_ne!(s.buf().as_ptr(), old_ptr);
         assert_eq!((s.length, s.capacity, s.as_bytes()), (5, 6, &b"ab-ab"[..]));
         s.free_buffer();
     }

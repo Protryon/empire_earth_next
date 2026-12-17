@@ -38,6 +38,28 @@ pub struct FindPlacement {
     pub target: u64,
 }
 
+impl FindPlacement {
+    fn for_order(unit: u64, point: [f32; 3], sphere: f32, [x, y]: [i32; 2]) -> Self {
+        Self {
+            point,
+            unit,
+            class: 0,
+            x: x as u32,
+            y: y as u32,
+            size: 1,
+            rings: ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE),
+            flags: [true, true, true, false],
+            target: 0,
+        }
+    }
+}
+
+/// Probe from the requested destination back toward the spawned unit.
+/// Each probe emits a capture record, so stop at the first usable tile.
+fn order_tile(line: Vec<(i32, i32)>, mut stand: impl FnMut([i32; 2]) -> bool) -> Option<[i32; 2]> {
+    line.into_iter().rev().map(|(x, y)| [x, y]).find(|&tile| stand(tile))
+}
+
 /// The unit utilities' Rust the body calls (their FFI functions, as the C++ called them).
 pub trait UcRust: UcHost {
     fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool;
@@ -213,9 +235,51 @@ impl ProductionRoute {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub enum Inheritance {
+    Build(u64),
+    Board(u64),
+    Approach([f32; 3]),
+    Copy(u64),
+    Move(u64),
+    Skip,
+}
+
+impl Inheritance {
+    /// BuildFields and LoadFields only return held handles and populate scratch IO.
+    /// Read those targets with the order, after Suits has finished.
+    fn suitable(world: &crate::World, queued: u64, created: u64) -> Self {
+        let Some(order) = world.goals().get_raw(queued) else { return Self::Copy(queued) };
+        match order.kind {
+            GOAL_BUILD_REPAIR => Self::Build(match &order.state {
+                crate::world::GoalKind::Build(build) => build.target(),
+                _ => 0,
+            }),
+            GOAL_LOAD_GARRISON => {
+                if crate::units::rec::unit_and_class_in(world, created)
+                    .is_some_and(|(_, class)| class.is_some_and(|c| c.fields.mCanGarrison))
+                {
+                    return Self::Board(queued);
+                }
+                match &order.state {
+                    crate::world::GoalKind::Load(load) if load.container() != 0 => {
+                        Self::Approach(crate::units::unit_geom::position_of_in(world, load.container()))
+                    }
+                    _ => Self::Skip,
+                }
+            }
+            _ => Self::Copy(queued),
+        }
+    }
+}
+
+pub enum Adjustment {
+    Place([f32; 3]),
+    Gather(u64),
+    Keep,
+}
+
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
-    fn population_limit(&mut self, unit: u64) -> i32;
-    fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
     fn dock_ship_placement(
         &mut self,
         point: [f32; 3],
@@ -232,28 +296,17 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn flies_over(&mut self, class: u64) -> bool;
     fn cloak_at_spawn(&mut self, created: u64);
     fn creation_sound(&mut self, producer: u64, created: u64);
-    fn inherit_build_target(&mut self, created: u64, goal: u64);
-    fn can_garrison(&mut self, created: u64) -> bool;
-    fn load_container(&mut self, goal: u64) -> u64;
-    fn add_to_load(&mut self, container: u64, created: u64);
-    fn add_created(&mut self, goal: u64, created: u64);
-    fn copy_order(&mut self, queued: u64, created: u64) -> u64 {
-        let goal = self.clone_goal(queued);
-        if matches!(self.goal_type(goal), 7 | 12) {
-            self.add_created(goal, created);
-        }
-        goal
-    }
-    fn collision_sphere(&mut self, unit: u64) -> f32;
-    fn is_citizen(&mut self, unit: u64) -> bool;
-    fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
-    fn goal_action(&mut self, goal: u64) -> u32;
-    fn production_population(&mut self, unit: u64) -> i32;
-    fn production_route(&mut self, producer: UnitQueries, made: u64, budget: (i32, i32)) -> Option<ProductionRoute>;
+    fn next_order(&mut self, producer: u64, slot: (usize, usize), created: u64) -> Option<Inheritance>;
+    fn inherit_build_target(&mut self, created: u64, target: u64);
+    fn add_to_load(&mut self, queued: u64, created: u64);
+    fn copy_order(&mut self, queued: u64, created: u64) -> u64;
+    fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment;
+    fn initial_action(&mut self, created: u64) -> Option<u32>;
+    fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
-    fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)>;
+    fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement>;
     fn set_goal_location(&mut self, goal: u64, [x, y, z]: [f32; 3]) {
         crate::units::goal_calls::location_goal_set_point_for(self.action_owner(), goal, [x, y, z]);
     }
@@ -264,11 +317,8 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    // GetExtraPopulation grants one slot for every type.
-    let limit = h.population_limit(unit).wrapping_add(1);
-    let population = h.production_population(unit);
     let producer = UnitQueries { unit, class };
-    let Some(route) = h.production_route(producer, made, (population, limit)) else {
+    let Some(route) = h.production_route(producer, made) else {
         return false;
     };
     let created = if let ProductionRoute::Place { rings, orientation, .. } = route {
@@ -335,71 +385,54 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         h.clear_goal_queue(created);
         // Earlier callbacks can change the producer's queue. Read one order at a time.
         let mut i = 0;
-        while let Some(queued) = h.queued_goal_at(unit, (queue, i)) {
+        while let Some(inheritance) = h.next_order(unit, (queue, i), created) {
             i += 1;
-            let mut goal: u64;
-            if h.goal_suits(queued, created) {
-                let kind = h.goal_type(queued);
-                if kind == GOAL_BUILD_REPAIR {
-                    h.inherit_build_target(created, queued);
+            let mut goal = match inheritance {
+                Inheritance::Build(target) => {
+                    h.inherit_build_target(created, target);
                     continue;
-                } else if kind == GOAL_LOAD_GARRISON {
-                    if h.can_garrison(created) {
-                        goal = h.copy_order(queued, created);
-                        let container = h.load_container(queued);
-                        h.add_to_load(container, created);
-                    } else {
-                        let container = h.load_container(queued);
-                        if container == 0 {
-                            continue;
-                        }
-                        goal_position = h.world_position(container);
-                        goal = h.new_location(goal_position);
-                    }
-                } else {
-                    goal = h.copy_order(queued, created);
                 }
-            } else {
-                h.read_goal_location(queued, &mut goal_position);
-                goal = h.new_location(goal_position);
-            }
+                Inheritance::Board(queued) => {
+                    let copy = h.copy_order(queued, created);
+                    // Cloning can replace the queued goal or the container's active load.
+                    h.add_to_load(queued, created);
+                    copy
+                }
+                Inheritance::Approach(point) => {
+                    goal_position = point;
+                    h.new_location(goal_position)
+                }
+                Inheritance::Skip => continue,
+                Inheritance::Copy(queued) => h.copy_order(queued, created),
+                Inheritance::Move(queued) => {
+                    h.read_goal_location(queued, &mut goal_position);
+                    h.new_location(goal_position)
+                }
+            };
             if goal == 0 {
                 continue;
             }
-            if h.goal_type(goal) == GOAL_LOCATION {
-                h.read_goal_location(goal, &mut goal_position);
-                let line = h.production_line(created, [floor(goal_position[0]), floor(goal_position[1])]);
-                if let Some((x, y)) = line.into_iter().rev().find(|&(x, y)| h.can_stand_on([x, y], created)) {
-                    let sphere = h.collision_sphere(created);
-                    let rings = ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE);
-                    let find = FindPlacement {
-                        point: h.physical_position(unit),
-                        unit: created,
-                        class: 0,
-                        x: x as u32,
-                        y: y as u32,
-                        size: 1,
-                        rings,
-                        flags: [true, true, true, false],
-                        target: 0,
-                    };
+            let mut adjustment = h.adjust_order(created, goal, Some(goal_position));
+            if let Adjustment::Place(point) = adjustment {
+                goal_position = point;
+                let to = [floor(point[0]), floor(point[1])];
+                if let Some(find) = h.order_placement(unit, created, to) {
                     if h.find_placement(&find, &mut adjusted) {
                         let at = [adjusted[0][3], adjusted[1][3], adjusted[2][3]];
                         h.set_goal_location(goal, at);
                     }
                 }
+                // The location and placement callbacks may have changed the order.
+                // Only the attack conversion is still pending.
+                adjustment = h.adjust_order(created, goal, None);
             }
-            if h.goal_type(goal) == GOAL_ATTACK_UNIT && h.is_citizen(created) {
-                if let Some(gather) = h.gather_instead(created, goal) {
-                    goal = gather;
-                    h.edit_unit(created, UnitEdit::GatherBehavior);
-                }
+            if let Adjustment::Gather(gather) = adjustment {
+                goal = gather;
+                h.edit_unit(created, UnitEdit::GatherBehavior);
             }
             h.queue_goal(created, goal);
         }
-        let current = h.current_goal(created);
-        if current != 0 {
-            let action = h.goal_action(current);
+        if let Some(action) = h.initial_action(created) {
             h.start_unit_action(created, action);
             h.unit_action_changed(created);
         }
@@ -417,13 +450,19 @@ pub(crate) mod game {
 
     use crate::units::rec;
     use crate::units::{goal_obj, rust_goal::GoalAction};
+    fn gather_target(world: &crate::World, created: u64, order: goal_obj::GoalRecord<'_>) -> Option<u64> {
+        let (_, class) = rec::unit_and_class_in(world, created)?;
+        if !matches!(i64::from(class?.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
+        let target = attack.target;
+        let record = rec::unit_in(world, target)?;
+        let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
+        crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
+        Some(target)
+    }
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
-        fn population_limit(&mut self, unit: u64) -> i32 {
-            crate::units::player_econ::unit_population_limit(self.records.owner, unit)
-        }
-        fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
-            crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
-        }
         fn dock_ship_placement(
             &mut self,
             point: [f32; 3],
@@ -503,80 +542,94 @@ pub(crate) mod game {
                 cue.play(self.records.owner, Playback::DefaultVolume);
             }
         }
-        fn inherit_build_target(&mut self, created: u64, goal: u64) {
-            let target = goal_obj::invoke_in(self.records.owner, goal, GoalAction::BuildFields, (0, 0));
+        fn inherit_build_target(&mut self, created: u64, target: u64) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 created,
-                target as u64,
+                target,
             );
         }
-        fn can_garrison(&mut self, created: u64) -> bool {
-            rec::with_unit_and_class_in(self.records.owner, created, |_, _, c| c.is_some_and(|c| c.fields.mCanGarrison))
-                .unwrap_or_default()
+        fn next_order(&mut self, producer: u64, (queue, index): (usize, usize), created: u64) -> Option<Inheritance> {
+            let (goal, suits) = self.map_records(|world| {
+                let goal = rec::unit_in(world, producer)?.owned_goal_queue(queue)?.goal(index)?;
+                let call = goal_obj::GoalRecord::in_world(world, goal).prepare(goal, GoalAction::Suits).2;
+                Some((goal, call))
+            })?;
+            Some(if suits.invoke_in(self.records.owner, (created, 0)) != 0 {
+                self.map_records(|world| Inheritance::suitable(world, goal, created))
+            } else {
+                Inheritance::Move(goal)
+            })
         }
-        fn load_container(&mut self, goal: u64) -> u64 {
-            let goal = if self.goal_type(goal) == GOAL_LOAD_GARRISON { goal } else { 0 };
-            goal_obj::invoke_in(self.records.owner, goal, GoalAction::LoadFields, (0, 0)) as u64
-        }
-        fn add_to_load(&mut self, container: u64, created: u64) {
-            let active = rec::with_unit_in(self.records.owner, container, |u| u.complex.mActiveGoal).flatten();
-            if let Some(active) = active {
-                let raw = active.to_raw();
-                if self.goal_type(raw) == GOAL_LOAD_GARRISON {
-                    goal_obj::invoke_in(self.records.owner, raw, GoalAction::LoadAddUnit, (created, 0));
-                }
+        fn add_to_load(&mut self, queued: u64, created: u64) {
+            let load = self.map_records(|world| {
+                let source = world.goals().get_raw(queued)?;
+                let (GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state) else {
+                    return None;
+                };
+                let container = manifest.container();
+                let active = rec::unit_in(world, container)?.complex.mActiveGoal?.to_raw();
+                let order = goal_obj::GoalRecord::in_world(world, active);
+                (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(active, GoalAction::LoadAddUnit).2)
+            });
+            if let Some(load) = load {
+                load.invoke_in(self.records.owner, (created, 0));
             }
         }
-        fn add_created(&mut self, goal: u64, created: u64) {
-            goal_obj::invoke_in(self.records.owner, goal, GoalAction::AddCreatedUnit, (created, 0));
+        fn copy_order(&mut self, queued: u64, created: u64) -> u64 {
+            use crate::units::load::GOAL_LOAD_TRANSPORT;
+            let goal = self.clone_goal(queued);
+            let notify = self.map_records(|world| {
+                let order = goal_obj::GoalRecord::in_world(world, goal);
+                matches!(order.base?.kind, GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)
+                    .then(|| order.prepare(goal, GoalAction::AddCreatedUnit).2)
+            });
+            if let Some(notify) = notify {
+                notify.invoke_in(self.records.owner, (created, 0));
+            }
+            goal
         }
-        fn collision_sphere(&mut self, unit: u64) -> f32 {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-                c.map_or(0.0, |c| c.fields.mOuterCollisionSphere)
-            })
-            .unwrap_or_default()
-        }
-        fn is_citizen(&mut self, unit: u64) -> bool {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-                c.is_some_and(|c| {
-                    matches!(i64::from(c.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-                })
-            })
-            .unwrap_or_default()
-        }
-        fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
+        fn adjust_order(&mut self, created: u64, goal: u64, seed: Option<[f32; 3]>) -> Adjustment {
             let owner = self.records.owner;
-            let target = self.map_records(|world| {
-                let crate::world::GoalKind::AttackUnit(order) = world.goals().kind_state(attack)? else { return None };
-                let target = order.target;
-                let record = rec::unit_in(world, target)?;
-                let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
-                crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
-                Some(target)
-            })?;
+            let (location, target) = self.map_records(|world| {
+                let order = goal_obj::GoalRecord::in_world(world, goal);
+                match order.base.map(|g| g.kind) {
+                    Some(GOAL_LOCATION) => {
+                        (seed.map(|point| (point, order.prepare(goal, GoalAction::Location).2)), None)
+                    }
+                    Some(GOAL_ATTACK_UNIT) => (None, gather_target(world, created, order)),
+                    _ => (None, None),
+                }
+            });
+            if let Some((point, call)) = location {
+                return Adjustment::Place(call.point_for_owner(owner, point));
+            }
+            let Some(target) = target else { return Adjustment::Keep };
             let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
-            goal_obj::delete_goal_in(owner, attack);
-            Some(gather)
+            goal_obj::delete_goal_in(owner, goal);
+            Adjustment::Gather(gather)
         }
-        fn goal_action(&mut self, goal: u64) -> u32 {
-            goal_obj::invoke_in(self.records.owner, goal, GoalAction::StartAction, (0, 0)) as u32
+        fn initial_action(&mut self, created: u64) -> Option<u32> {
+            let call = self.map_records(|world| {
+                let goal = rec::unit_in(world, created)?.complex.mGoalState?.to_raw();
+                (goal != 0)
+                    .then(|| goal_obj::GoalRecord::in_world(world, goal).prepare(goal, GoalAction::StartAction).2)
+            })?;
+            Some(call.invoke_in(self.records.owner, (0, 0)) as u32)
         }
-        fn production_population(&mut self, unit: u64) -> i32 {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
-                });
-            crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
-        }
-        fn production_route(
-            &mut self,
-            producer: UnitQueries,
-            made: u64,
-            budget: (i32, i32),
-        ) -> Option<ProductionRoute> {
-            self.map_records(|world| {
-                ProductionRoute::read(world, producer, made, budget, |control| {
+        fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| {
+                let player = rec::player_handle_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                // Production records any computer cap recount before population.
+                // The original grants one extra slot for every product.
+                let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
+                let population = crate::units::player_econ::game::population_in(
+                    world,
+                    player,
+                    crate::units::player_views::TotalPopulation { pending: true, garrisoned: false },
+                );
+                ProductionRoute::read(world, producer, made, (population, limit), |control| {
                     control.map_or(0, |id| {
                         crate::units::atc::airport_room(world, id, crate::units::host_fwd::p(producer.unit))
                     })
@@ -601,19 +654,33 @@ pub(crate) mod game {
                 crate::units::uca_air::carrier_aircraft(self, carrier, plan);
             }
         }
-        fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
-            let (from, capture) = crate::units::uu_cases::read_records_in(self.records.owner, |view| {
+        fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
+            use crate::units::uu::PlacementReader;
+            crate::units::uu_cases::read_records_in(self.records.owner, |view| {
                 let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
-                (from, crate::units::uu_line::CombatCapture::new(&view.0.shared.recording))
-            });
-            crate::units::uu_line::tile_line_recorded(
-                crate::app::capture_record::Record::commit,
-                &capture,
-                from,
-                [x, y],
-                true,
-                true,
-            )
+                let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
+                let line = crate::units::uu_line::tile_line_recorded(
+                    crate::app::capture_record::Record::commit,
+                    &capture,
+                    from,
+                    to,
+                    true,
+                    true,
+                );
+                let map = view.map_handle();
+                let at = order_tile(line, |point| {
+                    let tile = view.tile_handle(map, point);
+                    crate::units::uu_ffi::stand_check(view, point, created, tile)
+                })?;
+                let radius = rec::unit_and_class_in(view.0, created)
+                    .and_then(|(_, class)| class)
+                    .map_or(0., |class| class.fields.mOuterCollisionSphere);
+                let origin = rec::unit_in(view.0, producer).map_or([0.; 3], |u| {
+                    let m = &u.physical_model.location.m;
+                    [m[0][3], m[1][3], m[2][3]]
+                });
+                Some(FindPlacement::for_order(created, origin, radius, at))
+            })
         }
     }
     impl UcRust for crate::units::uc_body::game::SessionGame<'_> {

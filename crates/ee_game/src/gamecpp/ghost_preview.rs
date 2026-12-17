@@ -76,18 +76,20 @@ impl GhostHost for Preview<'_> {
         (part as usize, corner)
     }
     fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32) -> bool {
-        ee_sim::units::uu_adapt::can_place_at(
-            self.owner,
-            p.free_camera,
-            (p.player, p.class.kind as i32),
-            at,
-            [x, y],
-            false,
-            0,
-        )
+        self.read_ghosts(|world| {
+            ee_sim::units::uu_adapt::can_place_at(
+                world,
+                p.free_camera,
+                (p.player, p.class.kind as i32),
+                at,
+                [x, y],
+                false,
+                0,
+            )
+        })
     }
     fn space_site_open(&self, p: Placement) -> bool {
-        p.space_site_open(self.owner)
+        self.read_ghosts(|world| p.space_site_open(world))
     }
     fn space_yaw(&self, [x, y]: [i32; 2]) -> f32 {
         self.read_ghosts(|mut world| ee_sim::units::uu_cloak::space_dock_yaw(&mut world, x, y))
@@ -99,7 +101,7 @@ impl GhostHost for Preview<'_> {
         ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
     }
     fn in_view(&self) -> bool {
-        let r = super::rast::game_viewport_ref().view_rectangle;
+        let r = super::rast::game_viewport().view_rectangle;
         let pt = self.screen;
         pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom
     }

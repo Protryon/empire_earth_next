@@ -186,28 +186,51 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
     [t.m[0][3], t.m[1][3], t.m[2][3]]
 }
 
-/// `EEHelicopterPriestPathToGoal(class, unit)`: a path toward the goal's point (an attack's aim point, a cast's
-/// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
-pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = UnitContext { h: &mut *h, class, unit };
-    let position = position_of(&location(&mut s, unit));
-    let goal = s.h.current_goal(s.unit);
-    let mut target = [0.0f32; 3];
-    let kind = s.h.goal_type(goal);
-    if kind == GOAL_ATTACK_UNIT {
-        let enemy = s.h.drop_point(unit);
-        target = h.aim_point(unit, enemy);
-    } else if kind == GOAL_CAST_CALAMITY {
-        target = s.h.goal_destination(goal, unit);
-        s.h.priest_destination(unit, &mut target);
-    } else if kind == GOAL_HEAL_UNIT {
-        s.h.read_goal_location(goal, &mut target);
-    } else {
-        target = s.h.goal_destination(goal, unit);
-    }
+/// Destination callbacks can change the goal or class. Check both again before landing.
+pub(super) fn explore_altitude<H: UcHost + ?Sized>(h: &mut H, class: u64, goal: u64, target: &mut [f32; 3]) {
+    #[cfg(not(test))]
+    h.map_records(|world| {
+        if super::goal_obj::goal_kind_at_in(world, goal as usize) == GOAL_EXPLORE {
+            target[2] = super::uc_create::ClassProfile::in_world(world, class).unwrap_or_default().cruise;
+        }
+    });
+    #[cfg(test)]
     if h.goal_type(goal) == GOAL_EXPLORE {
         target[2] = h.class_profile(class).cruise;
     }
+}
+
+pub(super) fn flight_origin(world: &crate::World, unit: u64) -> ([f32; 3], u64, u8) {
+    let Some(u) = super::rec::unit_in(world, unit) else { return Default::default() };
+    let m = &u.physical_model.location.m;
+    let goal = super::goal_obj::GoalLink::read(world, u.complex.mGoalState);
+    ([m[0][3], m[1][3], m[2][3]], goal.handle, goal.record.map_or(0, |g| g.kind))
+}
+
+/// `EEHelicopterPriestPathToGoal(class, unit)`: a path toward the goal's point (an attack's aim point, a cast's
+/// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
+pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    #[cfg(not(test))]
+    let (position, goal, kind) = h.map_records(|world| flight_origin(world, unit));
+    #[cfg(test)]
+    let (position, goal, kind) = {
+        let position = position_of(&location(&mut UnitContext { h: &mut *h, class, unit }, unit));
+        let goal = h.current_goal(unit);
+        (position, goal, h.goal_type(goal))
+    };
+    let mut target = [0.; 3];
+    if kind == GOAL_ATTACK_UNIT {
+        let enemy = h.drop_point(unit);
+        target = h.aim_point(unit, enemy);
+    } else if kind == GOAL_CAST_CALAMITY {
+        target = h.goal_destination(goal, unit);
+        h.priest_destination(unit, &mut target);
+    } else if kind == GOAL_HEAL_UNIT {
+        h.read_goal_location(goal, &mut target);
+    } else {
+        target = h.goal_destination(goal, unit);
+    }
+    explore_altitude(h, class, goal, &mut target);
     h.landing_point(unit, &mut target);
     h.path_toward(unit, position, target, false);
 }

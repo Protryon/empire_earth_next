@@ -300,7 +300,6 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mShowCollisionSpheres = false;
     wf(w).mBB9D = true;
     wf(w).mMediaLoaded = false;
-    wf(w).mCollisionDetectionFlags = 15;
     super::stats_history::with(|s| s.reset());
 }
 
@@ -414,7 +413,6 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     reset_active(owner, ee_sim::app::active::ActiveReset::default());
-    super::globals::set!(gCollisionDetectionUnit, 2000);
     set_calamity_helper(owner, w, 0);
     super::app_direct_ops::w_delete_influence(w);
     wf(w).mInfluenceTable = core::ptr::null_mut();
@@ -498,7 +496,7 @@ fn repair_loaded_player(
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
     let memory = super::persistent::MemFile::new(1000, 1);
-    let file = memory.0;
+    let file = memory.handle().raw();
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
@@ -512,7 +510,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
             source: ee_sim::save_versions::LoadSource::SavedGame,
         },
     );
-    super::mem_file_rewind(file);
+    super::mem_file_rewind(memory.handle());
     super::player_archive::load_base(
         owner,
         new as u64,
@@ -615,10 +613,10 @@ pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, w: P) 
 pub fn ee_gamecpp_world_dump_media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     w: *mut c_void,
-    file: *mut c_void,
+    file: ee_base::fs::FileHandle,
     leaks: bool,
 ) {
-    let (w, file) = (w as P, file as P);
+    let w = w as P;
     let report = owner.inspect(|world| {
         let players = (0..num_players(w)).map(|i| player(w, i) as u64);
         ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
@@ -632,11 +630,11 @@ pub fn ee_gamecpp_world_dump_media(
     crate::preload_media::dump_effect_ids(file);
     crate::preload_media::dump_graphic_objects(file);
     crate::preload_media::dump_sounds(file);
-    super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
-    super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
+    super::db_media::ee_gamecpp_db_button_dump(file);
+    super::db_media::ee_gamecpp_db_terrain_dump(file);
     super::app_direct::dump_textures_and_models(file);
     if leaks {
-        super::unit_complex_host::dump_unit_leaks(ee_base::fs::FileHandle::from_raw(file as usize), report.leaks);
+        super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
@@ -655,6 +653,17 @@ pub fn ee_gamecpp_world_remove_player(
     let Some(pl) = depart_player(owner, w, id, Some(won)) else {
         return;
     };
+    notify_departure(w, pl);
+}
+
+/// The simulation already removed the seat. Mirror the departure in the
+/// game's saved options before any cinematic or minimap callbacks.
+pub(super) fn publish_departure(id: u32, player: u64) {
+    mark_options_out(id);
+    notify_departure(super::records::g_world(), player as P);
+}
+
+fn notify_departure(w: P, pl: P) {
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -1203,14 +1212,14 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     let net = crate::gamecpp::net::global();
     if !pause {
         if let Some(s) = net.server {
-            s.pause_game(false);
+            s.pause_game(false).ok();
         }
         ui_post_pause_information(false);
         return 0;
     }
     if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
         if let Some(s) = net.server {
-            s.pause_game(true);
+            s.pause_game(true).ok();
         }
         ui_post_pause_information(true);
         0
@@ -1335,8 +1344,12 @@ pub fn ee_gamecpp_world_set_count(
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
 fn world_mark_out(arena: &mut ee_sim::World, w: P, id: u32) {
-    let entry = super::options_player_new();
     arena.player_by_handle_mut(player(w, id) as u64).expect("departing player").rts.mObserverMode = true;
+    mark_options_out(id);
+}
+
+fn mark_options_out(id: u32) {
+    let entry = super::options_player_new();
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
@@ -1454,7 +1467,7 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
 }
 
 /// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
-fn dump_file_bytes(file: P, bytes: &[u8]) {
+fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8]) {
     super::fwrite_bytes(file, bytes);
 }
 

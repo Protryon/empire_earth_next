@@ -138,30 +138,6 @@ impl Drop for GameWindow {
     }
 }
 
-/// `GetClientOrigin()` of a window the DX7 plug-in holds.
-///
-/// # Safety
-/// `p` is a live window, not borrowed elsewhere.
-pub unsafe fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
-    (*p).origin()
-}
-
-/// `GetWidth()` (`height` false) or `GetHeight()` of a window the game's glue holds.
-///
-/// # Safety
-/// `p` is a live window.
-pub unsafe fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> u32 {
-    (*p).size(height)
-}
-
-/// `GetOSRepresentation()` of a window the DX7 plug-in holds.
-///
-/// # Safety
-/// `p` is a live window.
-pub unsafe fn ee_ge_win_os(p: *const EeGeWin) -> *mut c_void {
-    (*p).os_window()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

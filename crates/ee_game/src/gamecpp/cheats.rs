@@ -147,7 +147,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 // SAFETY: the player's record
                 crate::lle::nemsg::set_originating_slot(message, super::records::pl_rts_mut(pl).mSlot);
-                super::net::global().local_input(message, 0xff);
+                super::net::global().local_input(message, 0xff).ok();
             }
         }
         CheatAction::ResearchAll => research_all(owner, pl),
@@ -258,7 +258,7 @@ impl CheatHost for Host<'_> {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
         let map = super::map::world_map();
-        let (tx, ty) = if map != 0 { super::rast::terrain_of(map).closest_tile_to_point(point) } else { (0, 0) };
+        let (tx, ty) = if map != 0 { crate::rts::map::terrain(map).closest_tile_to_point(point) } else { (0, 0) };
         if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64) != 0 } {
             camera_to(tx as f32, ty as f32);
         }

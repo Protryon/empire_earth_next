@@ -200,6 +200,23 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `register_one_shot`, `set_muted`, `set_path`) return nothing, and `mixer_value(which)` and
   `node_set(which)` are separate methods. The menu music takes the handle. Tests cover a
   never-made and a destroyed handle and each error code.
+- Done: the sound ids at the game's edges. The [menu music](../crates/ee_audio/src/sound/menu_music.rs)
+  host keeps its track as `Option<u32>` and its playing instance as `Option<Node>` (`load` answers
+  `None` on failure, `play` `None` for no node; with no track loaded it still plays the engine's
+  none id, as the golden's `play -1` lines require). The iced theme's `SoundCache`, the UI
+  thread's `sound_manager()` (`Option<SoundManagerId>`), the scenario briefing's instance,
+  `startup::load_sound` (`Option<(sample, instance)>`), the media table's sample loader and
+  the sound objects' `so_play`/`so_play_once` use `Option`s. Raw values stay where a boundary
+  needs them: the screens' shim out parameters and `startup::NO_SOUND` for `EELoadSound`'s
+  callers, ee_sim's scenario binding (`(u32, u32)`), the `EeScreensGameView` record
+  (`#[repr(C)]` sound manager and conductor), the main form's `EeScreensMainFormIo` numbers,
+  the host op protocols (`ScenarioHost::call`, the civ builder's `CBW_SOUND_*` ops with the
+  C++ "0 failed" check, the menu form's play time), the WON lobby's `EeWonEeSoundOp` host
+  (`isize`, defined in `ee_won_lobby`), node references game records hold (`Node::from_raw`),
+  and the media row's sample member (0 unloaded, `u32::MAX` after a failed load: the release
+  hands it to the manager and the animation sounds compare it with a node's sample, whose none
+  is also `u32::MAX`). The server's out-of-sync sample (`server_direct.rs`) is left for the
+  net owner. `uit_globals::conductor()` still answers the `gConductor` mixer as a `usize`.
 - Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
   operation. The queues' host is `QueueServices`: record-file statuses as
   `Result<(), FileError>` carrying the engine's code, `FileAccess` for the open mode; the
@@ -211,9 +228,20 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   the protocol are always the engine's own; the unreachable non-TCP routing went with the op
   codes. The server golden replays unchanged, and tests cover call order, arguments, answers
   and error codes. Communications state, servers and clients are `CommsId`, `ServerId` and
-  `ClientId` handles: never null and never reused, so a stale handle finds nothing and its
-  calls answer the defaults. The game's `Net` holds them as `Option`s and calls their methods
-  instead of checking `!= 0`. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
+  `ClientId` handles: never null and never reused, so a stale handle finds nothing. A call on
+  a missing object (never made, or freed) does nothing: value reads answer `None` and
+  operations `Err(NetError::Gone)`, whose `code()` is `kErrorNotFound` for a caller that
+  passes a status on. The game's `Net` holds them as `Option`s and calls their methods
+  instead of checking `!= 0`; its getters state the 0 they answer without a session, and
+  operations whose object is gone are discarded with `.ok()` where nothing is left to act
+  on. A connect, or a walk over the detected games, through a missing client fails instead
+  of answering OK. The engine statuses the handles returned are `Result`s too: connect,
+  search, broadcast and input calls fail with `NetError::Engine(code)` (the engine's or
+  plug-in's own code), `disconnect` with `NotConnected`, `xfer_file_to_client` answers the
+  transfer's id or `XferRefused`, and `detected_game` the game or the plug-in's code.
+  `status_code` gives the code back to the op dispatch that passes it on, and the game's
+  `input_status` keeps the OK an input without a session has always answered there. Tests
+  cover never-made and freed handles and the codes. [Texture operations](../crates/ee_render/src/ge/texobj.rs) still
   use the op-plus-`usize` convention.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity

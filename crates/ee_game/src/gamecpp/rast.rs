@@ -12,14 +12,11 @@ use ee_base::math::types::GeRectangle;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
-pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
-use ee_render::ge::texobj_tex::EeGeTexture;
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
-use ee_sim::terrain::TerrainField;
 
 /// `kZBufferDisabled`.
 #[cfg(test)]
@@ -46,26 +43,18 @@ pub(crate) struct Rast {
     screen: u32,
 }
 
-/// `GERasterizer`'s members (lle/GERasterizer.h, whose static_assert checks this layout): `URust<EeGeRasterizer>
-/// mRust`, `EeDx7Rasterizer* mDX7`.
-#[repr(C)]
-struct GeRasterizerCxx {
-    ge: *mut EeGeRasterizer,
-    dx7: *mut EeDx7Rasterizer,
-}
-
-/// `gRasterizer`'s two Rust objects (`mRust`, `mDX7`); null before the start-up selects one.
+/// `gRasterizer`'s two Rust objects (its GE and DX7 rasterizers); null before the start-up selects one.
 pub(crate) fn rasterizer_objects() -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
     objects_of(super::globals::get!(gRasterizer))
 }
 
-/// A `GERasterizer*`'s two Rust objects (null for null).
+/// A `GERasterizer*`'s two Rust objects (null for null). The address must be one the start-up handed out.
 pub(crate) fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
     if rasterizer.is_null() {
         return (std::ptr::null_mut(), std::ptr::null_mut());
     }
-    let cxx = super::records::ref_of(rasterizer.cast::<GeRasterizerCxx>());
-    (cxx.ge, cxx.dx7)
+    let game = ee_render::ge::startup::game_rasterizer(rasterizer as usize).expect("a rasterizer of the start-up's");
+    (game.rust, game.dx7)
 }
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
@@ -149,16 +138,14 @@ impl Rast {
     pub(crate) fn show_scene(self) -> i32 {
         self.with_dx7(|d| d.show_scene(self.screen))
     }
-    /// `BeginScene(target)`: `target` is the render target's `GESurface*`.
+    /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
     #[cfg(not(test))]
-    pub(crate) fn begin_scene(self, target: *mut c_void) -> i32 {
-        // SAFETY: the callers pass the screen's live render-target surface
-        self.with_dx7(|d| unsafe { d.begin_scene(target, self.screen) })
+    pub(crate) fn begin_scene(self) -> i32 {
+        self.with_dx7(|d| d.begin_scene(self.screen))
     }
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
-        // SAFETY: `gRasterizer`'s GE object (as `with_base`)
-        self.with_base(|base| unsafe { EeGeRasterizer::activate(base) }) as i64
+        self.with_base(EeGeRasterizer::activate) as i64
     }
     /// `EndScene`.
     #[cfg(not(test))]
@@ -193,11 +180,9 @@ impl Rast {
         self,
         visit: impl FnOnce(&mut ee_render::dx7::scrobj::EeDx7Screen) -> R,
     ) -> Option<R> {
-        let screen = self.screen_object().cast::<ee_render::ge::cppobj::CppScreen>();
-        if screen.is_null() {
-            return None;
-        }
-        super::records::ref_mut(screen).dx7.as_deref_mut().map(visit)
+        // SAFETY: the slot's live screen (or none), borrowed for the visit only
+        let screen = unsafe { cppobj::ScreenShell::from_handle(self.screen_object() as usize) }?;
+        screen.get().dx7.as_deref_mut().map(visit)
     }
     /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
     pub(crate) fn render_target(self) -> *mut c_void {
@@ -265,8 +250,18 @@ pub(crate) fn transform_to_camera(
 
 // ---- the viewports (GEViewport's inline members over its Rust record)
 
-pub(crate) fn game_viewport() -> *mut GeViewport {
-    super::global_objects::gViewport.as_mut_ptr().cast()
+/// The game's viewport (`gViewport`): the main view's camera, clipping, projections and rectangles.
+static GAME_VIEWPORT: std::sync::LazyLock<parking_lot::RwLock<GeViewport>> =
+    std::sync::LazyLock::new(|| parking_lot::RwLock::new(GeViewport::default()));
+
+/// A copy of the game's viewport.
+pub(crate) fn game_viewport() -> GeViewport {
+    *GAME_VIEWPORT.read()
+}
+
+/// The game's viewport changed by `change` (which must not read it again: the viewport is locked for the call).
+pub(crate) fn update_game_viewport<R>(change: impl FnOnce(&mut GeViewport) -> R) -> R {
+    change(&mut GAME_VIEWPORT.write())
 }
 
 /// Copy the frame's settings without holding its lock across draw calls.
@@ -279,32 +274,18 @@ pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom]
 }
 
-fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
-    super::records::at_head_mut(viewport as usize, 0)
-}
-
 /// Publish the game viewport immediately after each change. The frame
 /// viewport is separate and can have a different projection while drawing.
 pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
     camera.set_projection(*viewport, super::orthographic());
 }
 
-/// `&gViewport` as a shared reference.
-pub(crate) fn game_viewport_ref() -> &'static GeViewport {
-    viewport_ref(game_viewport())
-}
-
-/// `viewport.GetRearClippingDistance()`.
-pub(crate) fn rear_clipping(viewport: *const GeViewport) -> f32 {
-    viewport_ref(viewport).rear_clipping_distance
-}
-
 // ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
 
 /// `texture->SetStage...(value, -1)` for each setting, in order.
 pub(crate) fn set_texture_stages(texture: usize, settings: &[StageSetting]) {
-    // SAFETY: a live texture of the game's (its reference-counted object), not borrowed elsewhere during the calls
-    let texture = unsafe { &mut *cppobj::counted::<EeGeTexture>(texture) };
+    // SAFETY: a live texture of the game's, not borrowed elsewhere during the calls
+    let texture = unsafe { cppobj::TextureShell::from_handle(texture) }.expect("a texture").get();
     for &setting in settings {
         texture.set_stage(setting);
     }
@@ -360,23 +341,6 @@ pub(crate) fn world_render_terrain_mut(
     owner: &crate::sim_world::WorldCell,
 ) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
     owner.terrain_views.write(super::map::world_map())
-}
-
-/// A map's terrain (`map->mTerrainMesh`'s height field: the map's own).
-pub(crate) fn terrain_of(map: usize) -> &'static TerrainField {
-    // SAFETY: a live map's record (the maps' transitional handles, as `map_ref`'s other readers)
-    &crate::rts::map::map(map).terrain
-}
-
-/// A map's terrain, to edit.
-pub(crate) fn terrain_of_mut<'a>(map: usize) -> &'a mut TerrainField {
-    // SAFETY: as above; the edits run where the map's other edits run (the simulation, the editor)
-    &mut crate::rts::map::map_mut(map).terrain
-}
-
-/// The world's map's terrain (`gWorld.mMap->mTerrainMesh`).
-pub(crate) fn world_terrain() -> &'static TerrainField {
-    terrain_of(super::map::world_map())
 }
 
 /// The bytes of a C++ `UString` (none for NULL).

@@ -175,11 +175,11 @@ dump B -> 610d0a620d630d0a
 r.opentext - -> false
 r.opentext N -> false
 r.opentext B -> true
-r.length -> 8
+r.length -> 6
 r.tryb -> 97
 r.tryb -> 10
 r.tryb -> 98
-r.pos -> 4
+r.pos -> 3
 r.tryb -> 13
 r.tryb -> 99
 r.tryb -> 10

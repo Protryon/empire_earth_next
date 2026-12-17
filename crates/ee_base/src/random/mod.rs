@@ -55,9 +55,8 @@ pub fn float_to_long(value: f32) -> i32 {
     value.round_ties_even() as i32
 }
 
-/// The original `URandom` record (sizeof 16): the seed and the generator's own constants, which `generate` uses
-/// (always the constants above in the game; a copy copies them).
-#[repr(C)]
+/// The original `URandom`: the seed and the generator's own constants, which `generate` uses (always the constants
+/// above in the game; a copy copies them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LcgRandom {
     pub seed: u32,
@@ -277,17 +276,6 @@ mod tests {
             let v = r.generate_int(3, 5);
             assert!((3..=5).contains(&v));
         }
-    }
-
-    #[test]
-    fn random_record_keeps_the_four_saved_words_in_order() {
-        use std::mem::{align_of, offset_of, size_of};
-        assert_eq!(size_of::<LcgRandom>(), size_of::<[u32; 4]>());
-        assert_eq!(align_of::<LcgRandom>(), align_of::<[u32; 4]>());
-        assert_eq!(offset_of!(LcgRandom, seed), 0);
-        assert_eq!(offset_of!(LcgRandom, multiplier), 4);
-        assert_eq!(offset_of!(LcgRandom, modulus), 8);
-        assert_eq!(offset_of!(LcgRandom, increment), 12);
     }
 
     #[test]

@@ -4,6 +4,42 @@
 
 use crate::World;
 
+/// The collision budget is sampled once before the player sweep. Movement
+/// reads the flags at each unit step, including changes since that sweep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollisionSettings {
+    unit: u32,
+    flags: u32,
+}
+
+impl Default for CollisionSettings {
+    fn default() -> Self {
+        Self { unit: 2000, flags: 15 }
+    }
+}
+
+impl CollisionSettings {
+    pub fn unit(&self) -> u32 {
+        self.unit
+    }
+
+    pub fn flags(&self) -> u32 {
+        self.flags
+    }
+
+    pub fn set_unit(&mut self, unit: u32) {
+        self.unit = unit;
+    }
+
+    pub(crate) fn cycle_flags(&mut self) {
+        self.flags = (self.flags + 1) % 16;
+    }
+
+    pub(crate) fn reset_unit(&mut self) {
+        self.unit = Self::default().unit;
+    }
+}
+
 /// `lrintf` as the x86-64 build computes it: round half to even, the conversion's "indefinite" value for NaN or out
 /// of range.
 fn lrintf(value: f32) -> i32 {
@@ -30,9 +66,9 @@ pub fn collision_period(count: u32, unit: u32) -> u32 {
 }
 
 /// Start the tick and capture the count used for collision scheduling before player updates.
-pub(super) fn begin_unit_tick(world: &mut World, detection_unit: u32) {
+pub(super) fn begin_unit_tick(world: &mut World) {
     world.note_tick();
-    world.collision_period = collision_period(world.update_order.len() as u32, detection_unit);
+    world.collision_period = collision_period(world.update_order.len() as u32, world.collision_settings.unit());
 }
 
 pub(super) enum UnitTurn {
@@ -51,19 +87,19 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
     let id = 0xf1000001;
     world.unit_ids.register(id, unit as usize);
     world.update_order.reset(&[id]);
-    assert!(matches!(step_target(&world, 0).2, UnitTurn::Ai));
+    assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Ai));
     world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
-    assert!(matches!(step_target(&world, 0).2, UnitTurn::Class(Some(_))));
+    assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Class(Some(_))));
 }
 
 /// Resolve one slot and its current registration together. Callbacks can replace the
 /// registration of a later unit, so only the current step may use this address.
-fn step_target(world: &World, index: usize) -> (u32, usize, UnitTurn) {
+fn step_target(world: &mut World, index: usize) -> (u32, usize, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
     let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     let turn = match world.units().get_by_handle(address as u64) {
         Some(unit) if !unit.complex.mIsDisabled => UnitTurn::Ai,
-        Some(unit) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, unit)),
+        Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, address as u64)),
         None => UnitTurn::Class(None),
     };
     (id, address, turn)
@@ -81,7 +117,7 @@ impl UnitSweep {
         self.remaining == Some(0)
     }
 
-    pub(super) fn next(&mut self, world: &World) -> Option<(u32, usize, UnitTurn)> {
+    pub(super) fn next(&mut self, world: &mut World) -> Option<(u32, usize, UnitTurn)> {
         let remaining = self.remaining.get_or_insert_with(|| world.update_order.len());
         *remaining = remaining.checked_sub(1)?;
         Some(step_target(world, *remaining))
@@ -103,13 +139,14 @@ mod tests {
             world.unit_ids.register(first, a);
             world.unit_ids.register(second, b);
             world.update_order.reset(&[first]);
-            begin_unit_tick(&mut world, 1);
+            world.collision_settings.set_unit(1);
+            begin_unit_tick(&mut world);
         }
         let mut seen = Vec::new();
         owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
         let mut sweep = UnitSweep::default();
         while !sweep.finished() {
-            let (id, address, _) = sweep.next(&owner.0.try_lock().unwrap()).unwrap();
+            let (id, address, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
             seen.push((id, address));
             if id == second {
                 let mut world = owner.0.try_lock().unwrap();
@@ -119,7 +156,7 @@ mod tests {
         }
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.collision_period, 1);
-        begin_unit_tick(&mut world, 1);
+        begin_unit_tick(&mut world);
         // Growth is deferred for this sweep, then counted at the start of the next tick.
         assert_eq!(world.collision_period, 3);
         assert_eq!(seen, [(second, b), (first, replacement)]);
@@ -142,11 +179,11 @@ mod tests {
     fn units_last_first() {
         let mut w = World::new();
         w.update_order.reset(&[11, 12, 13]);
-        begin_unit_tick(&mut w, 2000);
+        begin_unit_tick(&mut w);
         assert_eq!(w.tick_count(), 1);
         let mut sweep = UnitSweep::default();
         let mut seen = Vec::new();
-        while let Some((id, _, _)) = sweep.next(&w) {
+        while let Some((id, _, _)) = sweep.next(&mut w) {
             seen.push(id);
         }
         assert!(sweep.finished());

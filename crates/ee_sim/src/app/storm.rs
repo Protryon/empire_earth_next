@@ -1,20 +1,20 @@
-//! `EEEMStorm`'s decisions (src/Empire Earth/Empire Earth/EEEMStorm.cpp): the type's name, the intensity's fades, the
-//! per-step state machine (route, move, linger, die away) and the two route planners' step costs, over a host of the
-//! C++ parts (the route request, the path, the weather effect, the physics' random draws, the game speed).
-//!
-//! The C++ keeps the storm's lifetime, its path and areas, `Begin` (the world's towns and continents, the path
-//! manager), the route request, `Load`/`Save` and `Restore`; `EEEMStorm` derives from [`EeAppStormFields`].
+//! Storm creation, route planning, intensity, movement and wind.
+//! Rendering, effect lifetimes, and archive I/O remain with the game.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+#[path = "storm_creation.rs"]
+mod creation;
+pub use creation::{Precipitation, StormRoute};
 use ee_base::math::um::lrintf;
+use ee_base::random::RandomStream;
 use std::ffi::CStr;
 
 /// `EEStormType`'s kinds.
-pub(crate) const STORM_UNKNOWN: i32 = 0;
-pub(crate) const STORM_RAIN: i32 = 1;
-pub(crate) const STORM_SNOW: i32 = 2;
-pub(crate) const STORM_HURRICANE: i32 = 3;
-pub(crate) const STORM_BLIZZARD: i32 = 4;
+pub const STORM_UNKNOWN: i32 = 0;
+pub const STORM_RAIN: i32 = 1;
+pub const STORM_SNOW: i32 = 2;
+pub const STORM_HURRICANE: i32 = 3;
+pub const STORM_BLIZZARD: i32 = 4;
 /// `kStormMaximumStay`.
 const MAXIMUM_STAY: f32 = 45000.0;
 
@@ -61,9 +61,6 @@ pub trait StormHost {
     fn set_effect_intensity(&mut self, intensity: f32);
     /// `gWorld.GetGameSpeed()`
     fn game_speed(&mut self) -> f32;
-    /// `gPhysics->GetRandom(min, max)`; `gPhysics->mRandom.Generate()`
-    fn random_range(&mut self, min: f32, max: f32) -> f32;
-    fn random(&mut self) -> f32;
     /// the environment manager's colour back to the storm colour (a rain storm's end)
     fn reset_color(&mut self);
 }
@@ -148,7 +145,7 @@ fn later(h: &mut impl StormHost, f: f32, time: u32) -> u32 {
 
 /// `Step(time)`: follows the route to the goal, lingers, then dies away (also at the end time); the intensity fades
 /// toward the target (always 0.4 while alive: the hour is fixed at 10).
-pub fn step(s: &mut EeAppStormFields, h: &mut impl StormHost, time: u32) {
+pub fn step(s: &mut EeAppStormFields, h: &mut impl StormHost, time: u32, random: &RandomStream) {
     let hour = 10.0f32;
     let mut intensity = 0.4f32;
     let severe = s.mType == STORM_BLIZZARD || s.mType == STORM_HURRICANE;
@@ -174,10 +171,10 @@ pub fn step(s: &mut EeAppStormFields, h: &mut impl StormHost, time: u32) {
                 }
                 if h.distance_squared(true) <= 9 {
                     s.mState = 7;
-                    let stay = h.random_range(15000.0, MAXIMUM_STAY);
+                    let stay = random.generate() * (MAXIMUM_STAY - 15000.0) + 15000.0;
                     s.mNextMoveTime = later(h, stay, time);
                 } else {
-                    if h.random() <= 0.25 {
+                    if random.generate() <= 0.25 {
                         s.mState = 4;
                     }
                     s.mNextMoveTime = later(h, 15000.0, time);
@@ -188,7 +185,7 @@ pub fn step(s: &mut EeAppStormFields, h: &mut impl StormHost, time: u32) {
             }
         }
         4 => {
-            if h.random() <= 0.4 {
+            if random.generate() <= 0.4 {
                 s.mState = 3;
             }
             s.mNextMoveTime = later(h, 15000.0, time);
@@ -288,5 +285,91 @@ pub fn rain_cost(other_sector: bool, straight: bool, kind: i32) -> i32 {
         MAP_EDGE | SPACE => cost + 500,
         SHALLOWS_SHORE | SHALLOWS_NEAR_SHORE | SHORE | NEAR_SHORE => 1,
         _ => cost + 100,
+    }
+}
+
+pub fn is_rain(storm_type: i32) -> bool {
+    storm_type == STORM_RAIN || storm_type == STORM_HURRICANE
+}
+
+pub fn is_snow(storm_type: i32) -> bool {
+    storm_type == STORM_SNOW || storm_type == STORM_BLIZZARD
+}
+
+/// the wind's limits (EEEnvironmentManager.cpp's .rdata)
+const WIND_STEP_MAXIMUM: f32 = 1.3333333e-06;
+const WIND_MINIMUM: f32 = 1.25e-06;
+const WIND_MAXIMUM: f32 = 1.4285714e-06;
+const WIND_STEP_MINIMUM: f32 = 1e-08;
+
+/// The wind's step toward `target` by `rate`: the new wind.
+fn wind_toward(wind: f32, target: f32, rate: f32) -> f32 {
+    if wind < target {
+        let w = wind + rate;
+        if w > target {
+            target
+        } else {
+            w
+        }
+    } else {
+        let w = wind - rate;
+        if w < target {
+            target
+        } else {
+            w
+        }
+    }
+}
+
+/// The rate that reaches `target` from `wind` in about fifteen steps (the C++'s `/ 15.0` in double), clamped.
+fn wind_rate(wind: f32, target: f32) -> f32 {
+    let delta = target - wind;
+    let step = ((if delta < 0.0 { -delta } else { delta }) as f64 / 15.0) as f32;
+    let at_least = if step > WIND_STEP_MINIMUM { step } else { WIND_STEP_MINIMUM };
+    if at_least < WIND_STEP_MAXIMUM {
+        at_least
+    } else {
+        WIND_STEP_MAXIMUM
+    }
+}
+
+/// The original successful roll consumes one further draw and looks up
+/// rain media. It does not create a storm.
+pub fn roll_for_rain(random: &RandomStream, remaining: usize, max: u32) -> bool {
+    if remaining < max as usize && random.generate() * (1.0 - 0.0001) + 0.0001 <= 0.2 {
+        random.generate();
+        true
+    } else {
+        false
+    }
+}
+
+/// Only write the fields changed by this tick. A draw can run an observer.
+pub enum WindChange {
+    Step(f32),
+    Target { target: f32, rate: Option<f32> },
+}
+
+pub fn advance_wind(random: &RandomStream, wind: f32, target: f32, rate: f32) -> WindChange {
+    if wind != target {
+        return WindChange::Step(wind_toward(wind, target, rate));
+    }
+    let target = random.generate() * (WIND_MAXIMUM - WIND_MINIMUM) + WIND_MINIMUM;
+    WindChange::Target { target, rate: (wind != target).then(|| wind_rate(wind, target)) }
+}
+
+#[cfg(test)]
+mod wind_tests {
+    use super::*;
+    #[test]
+    fn the_wind_steps_and_its_rate_clamps() {
+        assert_eq!(wind_toward(1.0, 2.0, 0.5), 1.5);
+        assert_eq!(wind_toward(1.0, 1.2, 0.5), 1.2);
+        assert_eq!(wind_toward(2.0, 1.0, 0.5), 1.5);
+        assert_eq!(wind_toward(2.0, 1.9, 0.5), 1.9);
+        assert_eq!(wind_rate(WIND_MINIMUM, WIND_MINIMUM + 1e-12), WIND_STEP_MINIMUM);
+        assert_eq!(wind_rate(0.0, 1.0), WIND_STEP_MAXIMUM);
+        let d = WIND_MAXIMUM - WIND_MINIMUM;
+        assert_eq!(wind_rate(WIND_MINIMUM, WIND_MAXIMUM), (d as f64 / 15.0) as f32);
     }
 }

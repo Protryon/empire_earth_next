@@ -130,9 +130,6 @@ impl HerdHost for World {
     fn unit(&mut self, u: u64) -> EeHerdUnit {
         self.units[&u]
     }
-    fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64> {
-        ids.iter().map(|&id| self.lookup(id)).collect()
-    }
     fn resolve(&mut self, id: u32) -> u64 {
         self.lookup(id)
     }
@@ -148,17 +145,24 @@ impl HerdHost for World {
     fn set_herd(&mut self, u: u64, herd: u64) {
         self.units.get_mut(&u).unwrap().herd = herd
     }
-    fn set_graze(&mut self, u: u64, t: u32) {
-        self.units.get_mut(&u).unwrap().graze_time = t
-    }
     fn draw(&mut self) -> f32 {
         self.generate
     }
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn ship_targets(&mut self, _: ShipSearch, _: u16, _: u32) -> Option<Vec<u64>> {
-        None
+    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets {
+        if let TargetQuery::Ships(_) = query {
+            return Targets::Keep;
+        }
+        let target = self.lookup(fields.mTarget);
+        if target != 0 && !matches!(query, TargetQuery::Rest) {
+            self.dereference(target);
+        }
+        if matches!(query, TargetQuery::Rest | TargetQuery::Disengage) {
+            return Targets::Grazers(fields.mLists.units.iter().map(|&id| self.lookup(id)).collect());
+        }
+        Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
         let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
@@ -166,8 +170,19 @@ impl HerdHost for World {
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
     }
-    fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit) {
-        self.set_graze(unit, time);
+    fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)> {
+        let (unit, ids) = match timers {
+            GrazeTimers::Set { units, time } => {
+                for &u in units.iter().rev() {
+                    self.units.get_mut(&u).unwrap().graze_time = time;
+                }
+                return None;
+            }
+            GrazeTimers::Joined { unit, time, ids } => {
+                self.units.get_mut(&unit).unwrap().graze_time = time;
+                (unit, ids)
+            }
+        };
         let tiles = ids
             .iter()
             .rev()
@@ -176,15 +191,7 @@ impl HerdHost for World {
                 EeHerdPoint::new(u.tile_x, u.tile_y)
             })
             .collect();
-        (tiles, self.units[&unit])
-    }
-    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>) {
-        let leader = self.lookup(fields.mLeader);
-        let target = self.lookup(fields.mTarget);
-        if target != 0 {
-            self.dereference(target);
-        }
-        (leader, self.prey.iter().map(|&id| self.lookup(id)).collect())
+        Some((tiles, self.units[&unit]))
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -255,7 +262,11 @@ impl HerdTickHost for World {
         EeHerdPoint::new(10 + self.graze_retries, 10)
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units = if matches!(plan, Formation::MoveTo { .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let units = if matches!(plan, Formation::MoveTo { .. }) {
+            Vec::new()
+        } else {
+            ids.iter().map(|&id| self.lookup(id)).collect()
+        };
         let center = match plan {
             Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
             Formation::Chase { target_id } => self.position(self.lookup(target_id)),
@@ -669,4 +680,11 @@ fn an_exit_takes_the_first_missing_corner_clockwise() {
     assert_eq!(visited, [(-8, -2), (12, -2), (12, 18)]);
     assert_eq!(exit, EeHerdPoint::new(12, 18));
     assert_eq!(exit_tile(EeHerdPoint::default(), |_, _| true), EeHerdPoint::new(-10000, -10000));
+}
+
+#[test]
+fn closest_prey_prefers_the_earlier_tie_and_restarts_after_a_missing_member() {
+    assert_eq!(closest_prey([(8, 0.), (7, 1.)].into_iter()), 8);
+    assert_eq!(closest_prey([(8, 1.), (7, 1.)].into_iter()), 7);
+    assert_eq!(closest_prey([(8, 1.), (0, 0.), (7, 9.)].into_iter()), 7);
 }

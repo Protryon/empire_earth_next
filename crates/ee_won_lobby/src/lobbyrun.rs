@@ -158,20 +158,20 @@ pub(crate) fn exit() {
 }
 
 /// Observe input before iced handles it, including input consumed by a prompt.
-pub fn observe_input(event: &ee_base::plat_ui::event::InputEvent, modifiers: u32) {
+pub fn observe_input(event: &ee_base::plat_ui::event::Event) {
     use crate::lobbyqueue::{observe_input, Interaction};
-    use ee_base::plat_ui::event::*;
-    match event.event_type {
-        PLAT_EVENT_QUIT | PLAT_EVENT_CLOSE => exit(),
-        PLAT_EVENT_KEY_DOWN | PLAT_EVENT_KEY_UP => observe_input(Interaction::Key(modifiers)),
-        PLAT_EVENT_FOCUS_LOST => observe_input(Interaction::FocusLost),
-        PLAT_EVENT_MOUSE_MOVE
-        | PLAT_EVENT_MOUSE_DOWN
-        | PLAT_EVENT_MOUSE_UP
-        | PLAT_EVENT_MOUSE_WHEEL
-        | PLAT_EVENT_TEXT
-        | PLAT_EVENT_TEXT_EDITING => observe_input(Interaction::PointerOrText),
-        _ => {}
+    use ee_base::plat_ui::event::Event;
+    match event {
+        Event::Close => exit(),
+        Event::KeyDown(key) | Event::KeyUp(key) => observe_input(Interaction::Key(key.modifiers)),
+        Event::FocusLost => observe_input(Interaction::FocusLost),
+        Event::MouseMove { .. }
+        | Event::MouseDown(_)
+        | Event::MouseUp(_)
+        | Event::MouseWheel { .. }
+        | Event::Text(_)
+        | Event::TextEditing { .. } => observe_input(Interaction::PointerOrText),
+        Event::Resized { .. } | Event::FocusGained | Event::Minimized | Event::Restored => {}
     }
 }
 
@@ -282,9 +282,7 @@ mod tests {
         finish_pass();
         assert!(running());
         assert!(rx.try_recv().is_err());
-        let mut close = ee_base::plat_ui::event::InputEvent::zeroed();
-        close.event_type = ee_base::plat_ui::event::PLAT_EVENT_CLOSE;
-        observe_input(&close, 0);
+        observe_input(&ee_base::plat_ui::event::Event::Close);
         finish_pass();
         assert!(!driving());
         assert_eq!(rx.try_recv(), Ok(0));

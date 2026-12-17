@@ -125,16 +125,48 @@ fn save_then_load() {
 }
 
 #[test]
-fn restore_drops_missing_and_duplicate_units() {
-    let mut h = Fake::default();
-    let a = h.add(0x61, [1, 1], false);
-    let tc = h.add(0x23, [3, 3], true);
-    let ida = h.units[a as usize - 1].id;
-    h.centers.push((vec![ida, 999, ida], h.units[tc as usize - 1].id, true));
-    assert_eq!(restore(&mut h, 0x1000), 0);
-    assert_eq!(h.centers[0].0, vec![ida]);
-    h.centers.push((vec![], 999, true));
-    assert_eq!(restore(&mut h, 0x1001), 3);
+fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main() {
+    use crate::world::{Player, Unit, WorldView};
+    let mut record = crate::world::view_tests::FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut owner = Box::new(Player::new_computer());
+    let player = owner.as_handle();
+    let mut insert = |id| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mUnitID = id;
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, handle) = world.units_mut().insert(u, false);
+        let bucket = &mut owner.buckets[id as usize & 0x7f];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+        (key, handle)
+    };
+    let resource = 0x0100_0007;
+    let building = 0x0100_0008;
+    let (member, _) = insert(resource);
+    let (main, handle) = insert(building);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(building, handle)], false);
+    let f = &mut owner.computer_mut().unwrap().fields;
+    f.mLists = Some(Box::default());
+    f.lists_mut().centers = vec![
+        Box::new(CpCenter { units: vec![resource, 999, resource], main: building, active: true }),
+        Box::new(CpCenter { units: vec![], main: 999, active: true }),
+        Box::new(CpCenter { units: vec![999], ..Default::default() }),
+    ];
+    world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
+    record.rts.mNumPlayers = 2;
+    record.rts.mPlayers[1] = std::ptr::from_ref(world.player_by_handle(player).unwrap()).cast_mut().cast();
+    crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
+    assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
+    let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;
+    assert_eq!(centers[0].units, [resource]);
+    assert_eq!(centers[0].main, building);
+    assert!(centers[0].active);
+    assert_eq!(centers[1].main, u32::MAX);
+    assert_eq!(centers[2].units, [999]);
+    assert_eq!(world.units().holders(member), Some(2));
+    assert_eq!(world.units().holders(main), Some(2));
 }
 
 #[test]

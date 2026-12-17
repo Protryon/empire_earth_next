@@ -235,7 +235,7 @@ impl super::player::PlayerQuery for ViewedUnits {
 /// State consumed after each callback. No player, herd or unit reference
 /// survives a callback, even when its slot in the roster stays the same.
 enum PlayerResume {
-    Start(u32),
+    Start,
     Unviewed(u64),
     Validate(u64),
     HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
@@ -286,7 +286,7 @@ impl<'a> PlayerSweep<'a> {
     fn advance(&mut self, world: &mut crate::World, resume: PlayerResume) -> Option<(u64, PlayerAction)> {
         use super::player::PlayerQuery;
         match resume {
-            PlayerResume::Start(detection) => super::tick::begin_unit_tick(world, detection),
+            PlayerResume::Start => super::tick::begin_unit_tick(world),
             PlayerResume::Unviewed(player) => {
                 let unselect = ViewedUnits::AfterUnview.read(world, player).1;
                 return Some((player, self.validate(world, player, unselect)));
@@ -472,12 +472,12 @@ mod sweep {
     impl PlayerTick {
         /// Only the player count is fixed at entry. Unit count freezes when
         /// the last player callback finishes, before the first unit is resolved.
-        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>, detection_unit: u32) -> UnitUpdates<'_> {
+        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>) -> UnitUpdates<'_> {
             UnitUpdates {
                 players: PlayerSweep::new(self, roster),
                 units: UnitSweep::default(),
                 session: None,
-                work: Some(Work::Begin(detection_unit)),
+                work: Some(Work::Begin),
             }
         }
     }
@@ -489,7 +489,7 @@ mod sweep {
     }
 
     enum Work {
-        Begin(u32),
+        Begin,
         Player(u64, PlayerAction),
         Unit(u32, u64, UnitTurn),
         Effect(ActiveAi, ai::Effect),
@@ -557,7 +557,7 @@ mod sweep {
         /// condition and the next evaluation of the live script.
         pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
             let resume = match self.work.take()? {
-                Work::Begin(period) => Resume::Player(PlayerResume::Start(period)),
+                Work::Begin => Resume::Player(PlayerResume::Start),
                 Work::Player(player, action) => Resume::Player(self.players.tick.run_action(owner, player, action)),
                 Work::Unit(id, unit, turn) => {
                     self.shared().stepping_unit.store(if unit == 0 { 0 } else { id }, Ordering::Relaxed);

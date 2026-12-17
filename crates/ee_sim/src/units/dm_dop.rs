@@ -1,6 +1,7 @@
 //! Ownership of image links, unit references and media during load and repair.
 use super::dm_body::{free, DmHost, Records};
 use ee_base::fs::field_io::FieldIo;
+use ee_base::fs::ResultCode as _;
 
 /// Only supplied links are changed. A supplied zero clears a link.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,15 +49,16 @@ impl Links {
 
 /// The target receives the viewer before retaining the source. Retention
 /// only increments the arena count, so the copy remains one borrowed edit.
-pub(super) struct CopyImage {
+pub struct CopyImage {
     pub other: u64,
     pub player: u64,
 }
 
-impl super::dop_records::RecordUpdate for CopyImage {
-    type Output = Option<ImageMedia>;
-    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
-        use super::dop_records::{ModelView, RecordEdit};
+impl CopyImage {
+    /// Load the returned simple image media after releasing the world.
+    #[must_use = "deliver the source media after releasing the world"]
+    pub fn initialize(self, world: &mut crate::World, target: u64) -> Option<ImageMedia> {
+        use super::dop_records::{ModelView, RecordEdit, RecordUpdate};
         let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
         let source = world.image(self.other);
         let _ = super::step::UnitStep::for_tick(world, source.unit).retain();
@@ -75,10 +77,10 @@ impl super::dop_records::RecordUpdate for CopyImage {
 pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo) -> (i32, LinkedImage) {
     use super::dop_records::RecordUpdate;
     let mut id = 0;
-    file.read_u32(&mut id);
+    file.read_u32().store_in(&mut id);
     Links { unit: Some(u64::from(id)), ..Default::default() }.apply(world, image);
     let mut index = 0;
-    let status = file.read_i32(&mut index);
+    let status = file.read_i32().store_in(&mut index);
     let linked = Links { player: Some(index as u64), ..Default::default() }.apply(world, image);
     (status, linked)
 }
@@ -130,13 +132,13 @@ pub(super) trait SaveView {
 pub(super) fn save<T>(image: SaveRecord<T>, file: &mut impl FieldIo) -> Result<Option<T>, i32> {
     if let Some((unit, viewer)) = image.ids {
         let status = file.write_u8(u8::from(image.tail.is_some()));
-        if status != 0 {
-            return Err(status);
+        if status != Ok(()) {
+            return Err(status.code());
         }
         for id in [unit, viewer] {
             let status = file.write_u32(id);
-            if status != 0 {
-                return Err(status);
+            if status != Ok(()) {
+                return Err(status.code());
             }
         }
     }

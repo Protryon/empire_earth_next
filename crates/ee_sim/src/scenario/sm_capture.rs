@@ -15,7 +15,7 @@ use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
 
 use super::world_views::{capture_player, capture_unit};
 
@@ -61,7 +61,7 @@ pub struct CaptureScene {
 pub trait CaptureFiles {
     /// The default capture file starts with one 1000-byte block and doubles.
     fn new_file(&mut self) -> MemoryFile {
-        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
+        MemoryFile::new(MemoryBuffer::new(1000, true, 1))
     }
 
     fn save_file(
@@ -880,7 +880,7 @@ pub(super) fn placement<W: CaptureWorld>(
 /// SMCU stores either the surviving unit or the affected player's class.
 /// Class fields are resolved alongside the player and class ID.
 pub enum ChangeTarget<'a> {
-    Unit(UnitIdentity),
+    Unit(Option<crate::world::unit::UnitKey>),
     Class { player_id: i32, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
 }
 pub(super) fn unit_change<W: CaptureWorld>(
@@ -902,10 +902,11 @@ pub(super) fn unit_change<W: CaptureWorld>(
     let now = r.seed();
     r.u32(now);
     let unit = match target {
-        ChangeTarget::Unit(unit) => {
-            r.u32(u32::from(unit.handle != 0));
-            (unit.handle != 0).then_some(unit)
+        ChangeTarget::Unit(None) => {
+            r.u32(0);
+            None
         }
+        ChangeTarget::Unit(key) => key,
         ChangeTarget::Class { player_id, upgrade } => {
             class_change(&mut r.r, player_id, upgrade);
             None
@@ -914,8 +915,15 @@ pub(super) fn unit_change<W: CaptureWorld>(
     let manager = ScenarioManagerId::from_raw(r.manager());
     if manager.is_some() || unit.is_some() {
         r.serialize(version, |archive| {
-            if let Some(unit) = unit {
-                change_fields(archive.record, archive.world, unit);
+            if let Some(key) = unit {
+                // A kill or a callback may have removed or replaced the
+                // bucket entry. Resolve it with the fields being serialized.
+                let target = key.resolve(archive.world);
+                archive.record.u32(u32::from(target.is_some()));
+                if let Some((_, part)) = target {
+                    let identity = UnitIdentity { handle: part.as_handle(), id: part.rts.mUnitID as i32 };
+                    change_fields(archive.record, archive.world, identity);
+                }
             }
             if let Some(manager) = manager {
                 archive.saved_list(manager, ScenarioElementKind::Pending);

@@ -33,7 +33,7 @@ struct Files {
 impl CaptureFiles for Files {
     fn new_file(&mut self) -> MemoryFile {
         self.made += 1;
-        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
+        MemoryFile::new(MemoryBuffer::new(1000, true, 1))
     }
 
     fn finish_file(&mut self, file: MemoryFile) {
@@ -54,7 +54,7 @@ impl CaptureFiles for Files {
             CaptureSave::Manager(id) => id.to_raw(),
             CaptureSave::Groups(player) => player,
         };
-        file.state_mut().write(&object.to_le_bytes());
+        let _ = file.state_mut().write(&object.to_le_bytes());
         if let Some((manager, next)) = self.replace_next.take() {
             if let Some(m) = world.scenario_mut().manager_mut(manager) {
                 let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);
@@ -523,8 +523,12 @@ fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
     assert_eq!(UnitIdentity::read(&world, 0), UnitIdentity::MISSING);
     assert_eq!(UnitIdentity::read(&world, 1), UnitIdentity { handle: 1, id: 0 });
     let mut w = Table { seed: 13, ..Default::default() };
-    unit_change(&mut w, ChangeTarget::Unit(UnitIdentity::MISSING), &[1, 2, -1, 4, 5, 6, 7], 11, (0, 0));
+    unit_change(&mut w, ChangeTarget::Unit(None), &[1, 2, -1, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(words(&w.committed[0]), [0, 1, 2, u32::MAX, 4, 5, 6, 7, 11, 13, 0]);
+    // A formerly live target retains its original ID in the arguments.
+    let gone = crate::world::unit::UnitKey::PlayerBucket(7);
+    unit_change(&mut w, ChangeTarget::Unit(Some(gone)), &[1, 2, 7, 4, 5, 6, 7], 11, (0, 0));
+    assert_eq!(words(&w.committed[1]), [0, 1, 2, 7, 4, 5, 6, 7, 11, 13, 0]);
 }
 
 #[test]
@@ -552,9 +556,7 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         }));
     });
     let mut w = Table { seed: 13, ..Default::default() };
-    let identity =
-        crate::scenario::world_views::fixture_scene(None).owner().inspect(|world| UnitIdentity::read(world, unit));
-    unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0));
+    unit_change(&mut w, ChangeTarget::Unit(Some(unit.into())), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
         words(&w.committed[0]),

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 
 pub use sync::{Event, ReadWriteLock, ReentrantArcGuard, ReentrantGuard, ReentrantMutex, INFINITE};
-pub use thread::{priority, MessageThread, Posted, MESSAGE_QUIT, MESSAGE_USER};
+pub use thread::{MessageThread, Posted, ThreadPriority, MESSAGE_QUIT, MESSAGE_USER};
 
 /// Why a thread operation failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,9 +64,9 @@ impl Scheduler {
         self.threads().clone()
     }
 
-    /// The registered thread at `thread` (compared by address only, never read through).
-    pub fn lookup(&self, thread: *const MessageThread) -> Option<Arc<MessageThread>> {
-        self.threads().iter().find(|t| std::ptr::eq(Arc::as_ptr(t), thread)).cloned()
+    /// Whether `thread` is registered (the object itself, not an equal one).
+    pub fn is_registered(&self, thread: &MessageThread) -> bool {
+        self.threads().iter().any(|t| std::ptr::eq(&**t, thread))
     }
 
     /// Registers a thread object and starts `body` on a new thread (`stack` bytes, 0 for the default).
@@ -86,7 +86,7 @@ impl Scheduler {
         self.threads().push(Arc::clone(&thread));
         publish(&thread);
         if let Err(e) = thread.spawn(stack, Box::new(body)) {
-            let _ = self.unregister(Arc::as_ptr(&thread));
+            let _ = self.unregister(&thread);
             return Err(e);
         }
         Ok(thread)
@@ -99,13 +99,10 @@ impl Scheduler {
         thread
     }
 
-    /// Unregisters a thread (compared by address only); the thread itself runs on. A null one is ignored.
-    pub fn unregister(&self, thread: *const MessageThread) -> Result<(), Error> {
-        if thread.is_null() {
-            return Ok(());
-        }
+    /// Unregisters a thread (the object itself, not an equal one); the thread itself runs on.
+    pub fn unregister(&self, thread: &MessageThread) -> Result<(), Error> {
         let mut threads = self.threads();
-        let index = threads.iter().position(|t| std::ptr::eq(Arc::as_ptr(t), thread)).ok_or(Error::NotFound)?;
+        let index = threads.iter().position(|t| std::ptr::eq(&**t, thread)).ok_or(Error::NotFound)?;
         threads.remove(index);
         Ok(())
     }
@@ -146,7 +143,7 @@ impl Scheduler {
     /// Unregisters the calling thread.
     pub fn shutdown(&self) {
         if let Some(thread) = self.current() {
-            let _ = self.unregister(Arc::as_ptr(&thread));
+            let _ = self.unregister(&thread);
         }
     }
 }
@@ -209,11 +206,10 @@ mod tests {
         assert_eq!(published, Some(Arc::as_ptr(&thread)));
         done.wait();
         assert_eq!(ran.load(SeqCst), 1);
-        assert!(SCHED.lookup(Arc::as_ptr(&thread)).is_some());
+        assert!(SCHED.is_registered(&thread));
         assert!(SCHED.current().is_none(), "the test thread is not registered");
-        assert_eq!(SCHED.unregister(Arc::as_ptr(&thread)), Ok(()));
-        assert_eq!(SCHED.unregister(Arc::as_ptr(&thread)), Err(Error::NotFound));
-        assert_eq!(SCHED.unregister(std::ptr::null()), Ok(()));
+        assert_eq!(SCHED.unregister(&thread), Ok(()));
+        assert_eq!(SCHED.unregister(&thread), Err(Error::NotFound));
         assert!(SCHED.list().is_empty());
     }
 
@@ -236,11 +232,11 @@ mod tests {
             .unwrap();
         worker.post(MESSAGE_USER + 2, 7, 8, true);
         worker.post(MESSAGE_QUIT, 0, 0, true);
-        while SCHED.lookup(Arc::as_ptr(&worker)).is_some() && got.lock().unwrap().is_empty() {
+        while SCHED.is_registered(&worker) && got.lock().unwrap().is_empty() {
             std::thread::yield_now();
         }
         assert_eq!(got.lock().unwrap()[0], Posted { message: 0x402, first: 7, second: 8 });
-        SCHED.unregister(Arc::as_ptr(&worker)).unwrap();
+        SCHED.unregister(&worker).unwrap();
     }
 
     #[test]

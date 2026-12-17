@@ -78,7 +78,6 @@ pub struct Mock {
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
     pub human: bool,
-    pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -106,7 +105,6 @@ pub struct Mock {
     pub transform_reads: Vec<(u64, usize, usize)>,
     pub queue_reads: Vec<(u64, usize)>,
     pub first_goal: u64,
-    pub target: u64,
     pub goal_location: Option<[f32; 3]>,
     pub goal_kind: u8,
     pub goal_handle: u64,
@@ -254,10 +252,6 @@ impl Mock {
     }
     pub fn with_first_goal(mut self, goal: u64) -> Self {
         self.first_goal = goal;
-        self
-    }
-    pub fn with_target(mut self, target: u64) -> Self {
-        self.target = target;
         self
     }
     pub fn with_location(mut self, location: [f32; 3]) -> Self {
@@ -447,7 +441,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
 
     fn attack_unit_target(&mut self, _goal: u64) -> u64 {
-        self.target
+        0
     }
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
@@ -805,9 +799,6 @@ impl UcHost for Mock {
         false
     }
 
-    fn cargo_room(&mut self, _: u64) -> i32 {
-        self.cargo_rooms.remove(0)
-    }
     fn goal_suits(&mut self, _: u64, _: u64) -> bool {
         self.copied_goal != 0
     }

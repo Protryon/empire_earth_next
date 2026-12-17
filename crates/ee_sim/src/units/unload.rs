@@ -116,6 +116,7 @@ pub struct Carrier {
     pub class: u64,
     pub kind: i64,
     pub teleporter: bool,
+    pub(super) unloading: super::ucx_transports::UnloadPlan,
     pub tile: Tile,
     pub range: f32,
     pub count: u32,
@@ -171,7 +172,7 @@ pub trait UnloadHost: GoalHost {
     fn start_action_only(&mut self, unit: u64, action: i64);
     /// the airplane class's `FireShot(unit)`, the transport class's `UnloadAt(unit, x, y)`
     fn fire_cargo(&mut self, carrier: Carrier);
-    fn unload_at(&mut self, carrier: Carrier, tile: Tile);
+    fn unload_at(&mut self, carrier: Carrier, tile: Tile) -> Carrier;
     /// the unload sound at the unit (the space sound when `space`)
     fn unload_sound(&mut self, unit: u64, space: bool);
 }
@@ -262,12 +263,12 @@ pub(super) fn sound_id(space: bool) -> i64 {
 fn unload(u: &Unload, host: &mut dyn UnloadHost) {
     let t = u.transport.object();
     let before = host.carrier(t);
-    if before.kind & AIRPLANE_CLASS != 0 {
+    let after = if before.kind & AIRPLANE_CLASS != 0 {
         host.fire_cargo(before);
+        host.carrier(t)
     } else {
-        host.unload_at(before, u.destination);
-    }
-    let after = host.carrier(t);
+        host.unload_at(before, u.destination)
+    };
     if before.count == after.count {
         return;
     }
@@ -721,6 +722,7 @@ mod tests {
                 class: 0,
                 kind: self.kind,
                 teleporter: self.class_type == UNIT_TYPE_TELEPORTER,
+                unloading: super::super::ucx_transports::UnloadPlan::Transport { tower: false },
                 tile: (self.tile.0 as i32, self.tile.1 as i32),
                 range: self.range,
                 count: self.cargo,
@@ -763,10 +765,11 @@ mod tests {
             self.log.push(format!("fire {u:x}"));
             self.cargo = self.cargo_after;
         }
-        fn unload_at(&mut self, carrier: Carrier, t: Tile) {
+        fn unload_at(&mut self, carrier: Carrier, t: Tile) -> Carrier {
             let u = carrier.unit;
             self.log.push(format!("unload {u:x} {t:?}"));
             self.cargo = self.cargo_after;
+            self.carrier(u)
         }
         fn unload_sound(&mut self, u: u64, space: bool) {
             self.log.push(format!("sound {u:x} {space}"));

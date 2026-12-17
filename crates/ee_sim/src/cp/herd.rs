@@ -353,6 +353,37 @@ pub enum ShipSearch {
     Chase,
 }
 
+pub enum TargetQuery {
+    Ships(ShipSearch),
+    Prey,
+    /// A pursuit has ended. Drop the target before resolving the roster.
+    Disengage,
+    /// An attack has ended. Keep its target reference until normal teardown.
+    Rest,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Targets {
+    Keep,
+    Ships(Vec<u64>),
+    Prey(u64),
+    Grazers(Vec<u64>),
+}
+
+/// Candidates are visited from last to first, preferring the earlier
+/// roster entry on ties. A missing handle resets the current best.
+pub(super) fn closest_prey(candidates: impl Iterator<Item = (u64, f32)>) -> u64 {
+    let mut target = 0;
+    let mut nearest = 0.;
+    for (unit, d) in candidates {
+        if target == 0 || d <= nearest {
+            target = unit;
+            nearest = d;
+        }
+    }
+    target
+}
+
 impl ShipSearch {
     /// Chase keeps a moving target and its original search rectangle.
     /// Hunt refreshes the rectangle after dropping the old target.
@@ -386,29 +417,29 @@ pub enum HerdTerritory<'a> {
     Restore { fields: &'a mut EeHerdFields, keep_continent: bool },
 }
 
+pub enum GrazeTimers<'a> {
+    Joined { unit: u64, time: u32, ids: &'a [u32] },
+    Set { units: &'a [u64], time: u32 },
+}
+
 pub trait HerdHost {
     fn random_long(&mut self, min: i32, max: i32) -> i32;
     fn cancel_request(&mut self, request: u64);
     /// The `EEHerd*` the herd is.
     fn this(&self) -> u64;
     fn unit(&mut self, u: u64) -> EeHerdUnit;
-    fn resolve_members(&mut self, ids: &[u32]) -> Vec<u64>;
     fn resolve(&mut self, id: u32) -> u64;
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
-    /// Commit the timer after the draw and snapshot the live member tiles
-    /// and the joining unit's media before any media callbacks.
-    fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit);
-    fn set_graze(&mut self, u: u64, t: u32);
+    /// Joined animals also need the live roster and media after the draw.
+    fn set_graze(&mut self, timers: GrazeTimers<'_>) -> Option<(Vec<EeHerdPoint>, EeHerdUnit)>;
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
-    /// None keeps the target. Some releases it before scanning the region.
-    fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>>;
+    /// Resolve the leader and candidates before releasing the old target.
+    /// Recheck the live terrain and prey roster after its destructor.
+    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets;
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
-    /// Resolve the leader and candidates before releasing the old target,
-    /// then measure the nearest herd and resolve its current members.
-    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>);
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -556,10 +587,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let handle = self.unit_handle(i);
         self.h.resolve(handle)
     }
-    /// `mUnits` as a list of units (`assign(mUnits.begin(), mUnits.end())`).
-    fn units(&mut self) -> Vec<u64> {
-        self.h.resolve_members(&self.f.mLists.units)
-    }
     fn random_float(&mut self, min: f32, max: f32) -> f32 {
         self.h.draw() * (max - min) + min
     }
@@ -686,7 +713,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         } else {
             graze_time.wrapping_add(a.mMinGrazeTime as u32)
         };
-        let (tiles, u) = self.h.finish_join(unit, time, &self.f.mLists.units);
+        let (tiles, u) =
+            self.h.set_graze(GrazeTimers::Joined { unit, time, ids: &self.f.mLists.units }).expect("joining roster");
         self.set_unit_media(u.model, u.unit_id);
         let b = self.f().mBounds2;
         if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
@@ -744,8 +772,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let continent = self.f().mContinent;
-        if let Some(targets) = self.h.ship_targets(ShipSearch::Chase, continent, self.f.mTarget) {
+        if let Targets::Ships(targets) = self.h.targets(TargetQuery::Ships(ShipSearch::Chase), self.f) {
             self.f.mTarget = NO_UNIT;
             if !targets.is_empty() {
                 let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
@@ -827,8 +854,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let continent = self.f().mContinent;
-        let Some(units) = self.h.ship_targets(ShipSearch::Hunt, continent, self.f.mTarget) else { return false };
+        let Targets::Ships(units) = self.h.targets(TargetQuery::Ships(ShipSearch::Hunt), self.f) else { return false };
         self.f.mTarget = NO_UNIT;
         if units.is_empty() {
             return false;
@@ -950,7 +976,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
         );
         let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-        self.h.set_graze(unit, (r as u32).wrapping_add(time));
+        self.h.set_graze(GrazeTimers::Set { units: &[unit], time: (r as u32).wrapping_add(time) });
         let held = if moved { self.h.unit(unit).held } else { 0 };
         if held == 0 {
             return;
@@ -989,7 +1015,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
             );
             let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-            self.h.set_graze(young, (r as u32).wrapping_add(time));
+            self.h.set_graze(GrazeTimers::Set { units: &[young], time: (r as u32).wrapping_add(time) });
         }
     }
 
@@ -1009,21 +1035,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let (leader, others) = self.h.nearest_prey(self.f);
+        let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f) else { return false };
         self.f.mTarget = NO_UNIT;
-        if !others.is_empty() {
-            let mut target = 0u64;
-            let mut nearest = 0.0f32;
-            for &u in others.iter().rev() {
-                let d = self.h.distance_squared(leader, u);
-                if target == 0 || d <= nearest {
-                    target = u;
-                    nearest = d;
-                }
-            }
-            if target != 0 {
-                self.surround(target);
-            }
+        if target != 0 {
+            self.surround(target);
         }
         self.target() != 0
     }
@@ -1089,21 +1104,26 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         (0..self.unit_count()).any(|i| self.unit_at(i) == unit)
     }
 
-    /// `ResetGrazeTimes`: the animals graze at once (all, or the first `index` after an optional shuffle).
-    fn reset_graze_times(&mut self, index: i32, shuffle: bool) {
-        let mut units = self.units();
-        if shuffle && !units.is_empty() {
+    /// Resolve before shuffling. Draws may change the live roster, so use
+    /// the handles from that snapshot for the subsequent timer writes.
+    fn reset_graze_times(&mut self, index: Option<i32>) {
+        let query = if index.is_some() { TargetQuery::Rest } else { TargetQuery::Disengage };
+        let Targets::Grazers(mut units) = self.h.targets(query, self.f) else { unreachable!("resting roster") };
+        if index.is_none() {
+            self.f.mTarget = NO_UNIT;
+        }
+        if !units.is_empty() {
             // Dinkum's random_shuffle (EEAIRandomShuffle): a draw of GetRandom(0, count - 1) per position from the second
             for (count, at) in (2 as i32..).zip(1..units.len()) {
                 let j = self.h.random_long(0, (count - 1).max(0));
                 units.swap(at, j as usize);
             }
         }
-        if index >= 0 && (index as usize) < units.len() {
-            units.truncate(index as usize);
+        if let Some(count) = index.and_then(|n| usize::try_from(n).ok()) {
+            units.truncate(count);
         }
-        for &u in units.iter().rev() {
-            self.h.set_graze(u, 0);
+        if !units.is_empty() {
+            self.h.set_graze(GrazeTimers::Set { units: &units, time: 0 });
         }
     }
 
@@ -1187,9 +1207,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 self.f().mState = 3;
             }
         } else {
-            self.release_target();
-            let n = self.unit_count() as i32;
-            self.reset_graze_times(n, true);
+            self.reset_graze_times(None);
             self.f().mState = 0;
         }
         2000
@@ -1215,9 +1233,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if following {
             return 1000;
         }
-        self.release_target();
-        let n = self.unit_count() as i32;
-        self.reset_graze_times(n, true);
+        self.reset_graze_times(None);
         self.f().mState = 0;
         let a = self.animal();
         let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
@@ -1244,9 +1260,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 return 1000;
             }
         }
-        self.release_target();
-        let n = self.unit_count() as i32;
-        self.reset_graze_times(n, true);
+        self.reset_graze_times(None);
         self.f().mState = 0;
         let a = self.animal();
         let r = self.h.random_long(a.mMinHuntInterval, a.mMaxHuntInterval);
@@ -1269,7 +1283,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         } else {
             let n = (self.unit_count() as i32).wrapping_sub(1);
             let index = self.h.random_long(0, n);
-            self.reset_graze_times(index, true);
+            self.reset_graze_times(Some(index));
             let a = self.animal();
             let r = self.h.random_long(a.mMinRestInterval, a.mMaxRestInterval);
             self.f().mFollowTime = (r as u32).wrapping_add(time);

@@ -28,7 +28,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -38,7 +38,7 @@ use ee_lobby_client::relay::{
     MAX_PAYLOAD,
 };
 use ee_net_tcp::host::{
-    net16, Adapter, Event, Host, Sock, SockAddr, EVENT_READ, E_WOULD_BLOCK, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    parse_ipv4, Adapter, Event, Host, Sock, ANY, EVENT_READ, E_WOULD_BLOCK, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
 use tokio::sync::{mpsc, watch, Notify};
 
@@ -81,36 +81,29 @@ fn fail<T>(error: u32, result: T) -> T {
     result
 }
 
+/// A failed I/O call: `error`, also the last error.
+fn failed<T>(error: u32) -> Result<T, u32> {
+    fail(error, Err(error))
+}
+
 fn signal(events: impl IntoIterator<Item = Event>) {
     for event in events {
         event.set();
     }
 }
 
-/// Peer `peer`'s virtual IPv4 address, in network order (as `SockAddr::address`).
-pub fn virtual_address(peer: u16) -> u32 {
-    u32::from_ne_bytes(Ipv4Addr::from(VIRTUAL_NET + u32::from(peer) + 1).octets())
+/// Peer `peer`'s virtual IPv4 address.
+pub fn virtual_address(peer: u16) -> Ipv4Addr {
+    Ipv4Addr::from(VIRTUAL_NET + u32::from(peer) + 1)
 }
 
-/// The peer of a virtual address (network order).
-pub fn peer_of(address: u32) -> Option<u16> {
-    let host_order = u32::from(Ipv4Addr::from(address.to_ne_bytes()));
-    host_order.checked_sub(VIRTUAL_NET + 1).and_then(|n| u16::try_from(n).ok())
+/// The peer of a virtual address.
+pub fn peer_of(address: Ipv4Addr) -> Option<u16> {
+    u32::from(address).checked_sub(VIRTUAL_NET + 1).and_then(|n| u16::try_from(n).ok())
 }
 
 fn peer_name(peer: u16) -> String {
     format!("relay-peer-{peer}")
-}
-
-/// Copies `text` into `out` as a C string, cut to fit.
-fn copy_c_string(out: &mut [u8], text: &[u8]) -> bool {
-    let Some(room) = out.len().checked_sub(1) else {
-        return false;
-    };
-    let count = text.len().min(room);
-    out[..count].copy_from_slice(&text[..count]);
-    out[count] = 0;
-    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -130,10 +123,10 @@ enum Kind {
 
 #[derive(Default)]
 struct Datagram {
-    /// The bound port (network order), `None` before a bind.
+    /// The bound port, `None` before a bind.
     port: Option<u16>,
-    connected: Option<SockAddr>,
-    inbox: VecDeque<(Vec<u8>, SockAddr)>,
+    connected: Option<SocketAddrV4>,
+    inbox: VecDeque<(Vec<u8>, SocketAddrV4)>,
 }
 
 enum Stream {
@@ -219,7 +212,7 @@ impl State {
             StreamChannel::Game => {
                 if let Some(id) = self.game {
                     if let Some(Socket { kind: Kind::Datagram(datagram), .. }) = self.sockets.get_mut(&id) {
-                        datagram.inbox.push_back((bytes, SockAddr::new(net16(GAME_PORT), virtual_address(peer))));
+                        datagram.inbox.push_back((bytes, SocketAddrV4::new(virtual_address(peer), GAME_PORT)));
                         touched.push(id);
                     }
                 }
@@ -424,24 +417,24 @@ impl RelayHost {
     }
 
     /// Sends one datagram to `to` (a virtual address); the bytes sent, or -1.
-    fn send_datagram(&self, closed: bool, data: &[u8], to: &SockAddr) -> i32 {
+    fn send_datagram(&self, closed: bool, data: &[u8], to: SocketAddrV4) -> Result<usize, u32> {
         if closed {
-            return fail(WSAENETDOWN, -1);
+            return failed(WSAENETDOWN);
         }
-        let reachable = match peer_of(to.address) {
+        let reachable = match peer_of(*to.ip()) {
             Some(peer) if peer != self.peer && (self.is_host() || peer == HOST_PEER) => Some(peer),
             _ => None,
         };
         let Some(peer) = reachable else {
-            return fail(WSAEHOSTUNREACH, -1);
+            return failed(WSAEHOSTUNREACH);
         };
         if data.len() > MAX_PAYLOAD {
-            return fail(WSAEMSGSIZE, -1);
+            return failed(WSAEMSGSIZE);
         }
         if data.is_empty() || self.queue(StreamChannel::Game, peer, data.to_vec()) {
-            data.len() as i32
+            Ok(data.len())
         } else {
-            fail(WSAENETDOWN, -1)
+            failed(WSAENETDOWN)
         }
     }
 
@@ -472,12 +465,12 @@ impl RelayHost {
     }
 
     /// Reads from a socket (`peek`: without taking the bytes); waits on a blocking socket unless peeking.
-    fn read(&self, socket: Sock, data: &mut [u8], mut from: Option<&mut SockAddr>, peek: bool) -> i32 {
+    fn read(&self, socket: Sock, data: &mut [u8], peek: bool) -> Result<(usize, SocketAddrV4), u32> {
         let id = SocketId(socket);
         let mut state = self.shared.lock();
         loop {
             let Some(entry) = state.sockets.get_mut(&id) else {
-                return fail(WSAENOTSOCK, -1);
+                return failed(WSAENOTSOCK);
             };
             let count = match &mut entry.kind {
                 Kind::Stream(Stream::Connected(stream)) if !stream.inbox.is_empty() => {
@@ -488,35 +481,32 @@ impl RelayHost {
                     if !peek {
                         stream.inbox.drain(..count);
                     }
-                    Some(count)
+                    Some((count, ANY))
                 }
-                Kind::Stream(Stream::Connected(stream)) if stream.ended => return 0,
+                Kind::Stream(Stream::Connected(stream)) if stream.ended => return Ok((0, ANY)),
                 Kind::Stream(Stream::Connected(_)) => None,
                 Kind::Datagram(datagram) if datagram.port.is_some() => {
                     match if peek { datagram.inbox.front().cloned() } else { datagram.inbox.pop_front() } {
                         Some((bytes, address)) => {
                             let count = data.len().min(bytes.len());
                             data[..count].copy_from_slice(&bytes[..count]);
-                            if let Some(from) = from.as_mut() {
-                                **from = address;
-                            }
-                            Some(count)
+                            Some((count, address))
                         }
                         None => None,
                     }
                 }
-                Kind::Datagram(_) => return fail(WSAEINVAL, -1),
-                Kind::Stream(_) => return fail(WSAENOTCONN, -1),
+                Kind::Datagram(_) => return failed(WSAEINVAL),
+                Kind::Stream(_) => return failed(WSAENOTCONN),
             };
-            if let Some(count) = count {
+            if let Some(read) = count {
                 // WSAEventSelect re-arms a read that leaves data behind.
                 let again = entry.ready_event();
                 drop(state);
                 signal(again);
-                return count as i32;
+                return Ok(read);
             }
             if peek || entry.non_blocking {
-                return fail(E_WOULD_BLOCK, -1);
+                return failed(E_WOULD_BLOCK);
             }
             state = self.shared.wait(state);
         }
@@ -658,16 +648,16 @@ impl Host for RelayHost {
         true
     }
 
-    fn bind(&self, socket: Sock, address: &SockAddr) -> bool {
+    fn bind(&self, socket: Sock, address: SocketAddrV4) -> bool {
         let mut state = self.shared.lock();
         let Some(entry) = state.sockets.get_mut(&SocketId(socket)) else {
             return fail(WSAENOTSOCK, false);
         };
         match &mut entry.kind {
-            Kind::Datagram(datagram) if datagram.port.is_none() => datagram.port = Some(address.port),
-            Kind::Stream(Stream::Unbound { port }) if port.is_none() => *port = Some(address.port),
+            Kind::Datagram(datagram) if datagram.port.is_none() => datagram.port = Some(address.port()),
+            Kind::Stream(Stream::Unbound { port }) if port.is_none() => *port = Some(address.port()),
             // `Tcp::connect` binds a connected socket to 0.0.0.0:0, which it already is.
-            Kind::Datagram(_) | Kind::Stream(Stream::Connected(_)) if address.port == 0 && address.address == 0 => {}
+            Kind::Datagram(_) | Kind::Stream(Stream::Connected(_)) if address == ANY => {}
             _ => return fail(WSAEINVAL, false),
         }
         true
@@ -683,7 +673,7 @@ impl Host for RelayHost {
             return fail(WSAEINVAL, false);
         };
         entry.kind = Kind::Stream(Stream::Listening { port, pending: VecDeque::new() });
-        if port == net16(XFER_PORT) {
+        if port == XFER_PORT {
             state.listener = Some(id);
             state.listened = true;
             let mut refused = Vec::new();
@@ -698,37 +688,35 @@ impl Host for RelayHost {
         true
     }
 
-    fn accept(&self, socket: Sock, peer: Option<&mut SockAddr>) -> Sock {
+    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), u32> {
         let id = SocketId(socket);
         let mut state = self.shared.lock();
         loop {
             let Some(entry) = state.sockets.get_mut(&id) else {
-                return fail(WSAENOTSOCK, SOCK_INVALID);
+                return failed(WSAENOTSOCK);
             };
             let Kind::Stream(Stream::Listening { pending, .. }) = &mut entry.kind else {
-                return fail(WSAEINVAL, SOCK_INVALID);
+                return failed(WSAEINVAL);
             };
             if let Some(accepted) = pending.pop_front() {
                 let again = entry.ready_event();
                 let from = state.connected_mut(accepted).map(|stream| stream.peer);
                 drop(state);
                 signal(again);
-                if let (Some(out), Some(from)) = (peer, from) {
-                    *out = SockAddr::new(net16(XFER_PORT), virtual_address(from));
-                }
-                return accepted.0;
+                let peer = from.map_or(ANY, |from| SocketAddrV4::new(virtual_address(from), XFER_PORT));
+                return Ok((accepted.0, peer));
             }
             if entry.non_blocking {
-                return fail(E_WOULD_BLOCK, SOCK_INVALID);
+                return failed(E_WOULD_BLOCK);
             }
             if state.closed {
-                return fail(WSAENETDOWN, SOCK_INVALID);
+                return failed(WSAENETDOWN);
             }
             state = self.shared.wait(state);
         }
     }
 
-    fn connect(&self, socket: Sock, address: &SockAddr) -> bool {
+    fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool {
         let id = SocketId(socket);
         let mut state = self.shared.lock();
         let Some(entry) = state.sockets.get_mut(&id) else {
@@ -737,11 +725,11 @@ impl Host for RelayHost {
         match &mut entry.kind {
             Kind::Datagram(datagram) => {
                 datagram.port.get_or_insert(0);
-                datagram.connected = Some(*address);
+                datagram.connected = Some(address);
                 true
             }
             // Only a client's transfer stream: the game channel is datagrams, and the host connects to no one.
-            Kind::Stream(Stream::Unbound { .. }) if !self.is_host() && address.port == net16(XFER_PORT) => {
+            Kind::Stream(Stream::Unbound { .. }) if !self.is_host() && address.port() == XFER_PORT => {
                 drop(state);
                 self.connect_transfer(id)
             }
@@ -750,22 +738,21 @@ impl Host for RelayHost {
         }
     }
 
-    fn get_name(&self, socket: Sock, address: &mut SockAddr) -> bool {
+    fn local_address(&self, socket: Sock) -> Option<SocketAddrV4> {
         let state = self.shared.lock();
         let own = virtual_address(self.peer);
         let name = match state.sockets.get(&SocketId(socket)).map(|entry| &entry.kind) {
-            None => return fail(WSAENOTSOCK, false),
+            None => return fail(WSAENOTSOCK, None),
             Some(Kind::Datagram(Datagram { port: Some(port), connected, .. })) => {
-                SockAddr::new(*port, if connected.is_some() { own } else { 0 })
+                SocketAddrV4::new(if connected.is_some() { own } else { Ipv4Addr::UNSPECIFIED }, *port)
             }
             Some(Kind::Stream(Stream::Unbound { port: Some(port) } | Stream::Listening { port, .. })) => {
-                SockAddr::new(*port, 0)
+                SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, *port)
             }
-            Some(Kind::Stream(Stream::Connected(_))) => SockAddr::new(net16(XFER_PORT), own),
-            Some(_) => return fail(WSAEINVAL, false),
+            Some(Kind::Stream(Stream::Connected(_))) => SocketAddrV4::new(own, XFER_PORT),
+            Some(_) => return fail(WSAEINVAL, None),
         };
-        *address = name;
-        true
+        Some(name)
     }
 
     fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> bool {
@@ -783,41 +770,41 @@ impl Host for RelayHost {
         fail(WSAEOPNOTSUPP, false)
     }
 
-    fn send(&self, socket: Sock, data: &[u8]) -> i32 {
+    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, u32> {
         let state = self.shared.lock();
         let closed = state.closed;
         match state.sockets.get(&SocketId(socket)).map(|entry| &entry.kind) {
-            None => fail(WSAENOTSOCK, -1),
+            None => failed(WSAENOTSOCK),
             Some(Kind::Stream(Stream::Connected(stream))) => {
                 let peer = stream.peer;
                 if stream.ended || closed {
-                    return fail(WSAECONNRESET, -1);
+                    return failed(WSAECONNRESET);
                 }
                 drop(state);
                 if self.queue_stream(peer, data) {
-                    data.len() as i32
+                    Ok(data.len())
                 } else {
-                    fail(WSAECONNRESET, -1)
+                    failed(WSAECONNRESET)
                 }
             }
             Some(Kind::Datagram(Datagram { connected: Some(to), .. })) => {
                 let to = *to;
                 drop(state);
-                self.send_datagram(closed, data, &to)
+                self.send_datagram(closed, data, to)
             }
-            Some(_) => fail(WSAENOTCONN, -1),
+            Some(_) => failed(WSAENOTCONN),
         }
     }
 
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> i32 {
-        self.read(socket, data, None, false)
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
+        self.read(socket, data, false).map(|(count, _)| count)
     }
 
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> i32 {
-        self.read(socket, data, None, true)
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
+        self.read(socket, data, true).map(|(count, _)| count)
     }
 
-    fn send_to(&self, socket: Sock, data: &[u8], to: &SockAddr) -> i32 {
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, u32> {
         let mut state = self.shared.lock();
         let closed = state.closed;
         match state.sockets.get_mut(&SocketId(socket)).map(|entry| &mut entry.kind) {
@@ -826,13 +813,13 @@ impl Host for RelayHost {
                 drop(state);
                 self.send_datagram(closed, data, to)
             }
-            Some(Kind::Stream(_)) => fail(WSAEINVAL, -1),
-            None => fail(WSAENOTSOCK, -1),
+            Some(Kind::Stream(_)) => failed(WSAEINVAL),
+            None => failed(WSAENOTSOCK),
         }
     }
 
-    fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SockAddr) -> i32 {
-        self.read(socket, data, Some(from), false)
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32> {
+        self.read(socket, data, false)
     }
 
     fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool {
@@ -866,17 +853,18 @@ impl Host for RelayHost {
     }
 
     /// No LAN discovery on the relay.
-    fn collect_datagrams(&self, _socket: Sock, _window_ms: u32, _on_datagram: &mut dyn FnMut(&mut [u8], SockAddr)) {}
+    fn collect_datagrams(&self, _socket: Sock, _window_ms: u32, _on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
+    }
 
-    fn get_host_name(&self, name: &mut [u8]) -> bool {
-        copy_c_string(name, peer_name(self.peer).as_bytes()) || fail(WSAEINVAL, false)
+    fn host_name(&self) -> Option<Vec<u8>> {
+        Some(peer_name(self.peer).into_bytes())
     }
 
     /// This side's own name is its virtual address, a virtual address is itself, and on a client any other name is
     /// the host (the only peer it reaches).
-    fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32 {
+    fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr> {
         let name = name.split(|&b| b == 0).next().unwrap_or_default();
-        let parsed = ee_base::net_info::parse_ipv4(name).filter(|&parsed| peer_of(parsed).is_some());
+        let parsed = parse_ipv4(name).filter(|&parsed| peer_of(parsed).is_some());
         let address = if name == peer_name(self.peer).as_bytes() {
             Some(virtual_address(self.peer))
         } else if parsed.is_some() {
@@ -886,35 +874,28 @@ impl Host for RelayHost {
         } else {
             None
         };
-        match (address, addresses.first_mut()) {
-            (Some(address), Some(slot)) => {
-                *slot = address;
-                1
-            }
-            _ => fail(WSAHOST_NOT_FOUND, 0),
+        match address {
+            Some(address) => vec![address],
+            None => fail(WSAHOST_NOT_FOUND, Vec::new()),
         }
     }
 
-    fn reverse_lookup(&self, address: u32, name: &mut [u8]) -> bool {
+    fn reverse_lookup(&self, address: Ipv4Addr) -> Option<Vec<u8>> {
         match peer_of(address) {
-            Some(peer) => copy_c_string(name, peer_name(peer).as_bytes()) || fail(WSAEINVAL, false),
-            None => fail(WSAHOST_NOT_FOUND, false),
+            Some(peer) => Some(peer_name(peer).into_bytes()),
+            None => fail(WSAHOST_NOT_FOUND, None),
         }
     }
 
-    fn parse_ipv4(&self, text: &[u8]) -> u32 {
-        ee_base::net_info::parse_ipv4(text).unwrap_or(ee_base::net_info::INADDR_NONE)
-    }
-
-    fn format_ipv4(&self, address: u32) -> Vec<u8> {
-        ee_base::net_info::format_ipv4(address)
+    fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr> {
+        parse_ipv4(text)
     }
 
     fn adapters(&self, max: u32) -> Vec<Adapter> {
         let relay = Adapter {
             description: b"Lobby relay".to_vec(),
             address: virtual_address(self.peer),
-            netmask: u32::from_ne_bytes([255, 255, 0, 0]),
+            netmask: Ipv4Addr::new(255, 255, 0, 0),
         };
         if max == 0 {
             Vec::new()
@@ -950,12 +931,12 @@ mod tests {
 
     #[test]
     fn virtual_addresses_round_trip() {
-        assert_eq!(ee_base::net_info::format_ipv4(virtual_address(HOST_PEER)), b"10.88.0.1");
-        assert_eq!(ee_base::net_info::format_ipv4(virtual_address(255)), b"10.88.1.0");
+        assert_eq!(virtual_address(HOST_PEER), Ipv4Addr::new(10, 88, 0, 1));
+        assert_eq!(virtual_address(255), Ipv4Addr::new(10, 88, 1, 0));
         for peer in [0, 1, 2, 255, 256, u16::MAX] {
             assert_eq!(peer_of(virtual_address(peer)), Some(peer));
         }
-        assert_eq!(ee_base::net_info::parse_ipv4(b"10.88.0.0").and_then(peer_of), None);
-        assert_eq!(ee_base::net_info::parse_ipv4(b"127.0.0.1").and_then(peer_of), None);
+        assert_eq!(peer_of(Ipv4Addr::new(10, 88, 0, 0)), None);
+        assert_eq!(peer_of(Ipv4Addr::LOCALHOST), None);
     }
 }

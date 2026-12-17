@@ -353,7 +353,7 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i6
             v.to_bits() as i64
         }
         EE_SCREENS_UI_EV_MASTER_VOLUME => {
-            let v = if c.sound_manager() != 0 { c.master_volume() } else { 0.0 };
+            let v = if c.sound_manager().is_some() { c.master_volume() } else { 0.0 };
             v.to_bits() as i64
         }
         EE_SCREENS_UI_EV_KEYBOARD => {
@@ -376,7 +376,7 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i6
         EE_SCREENS_UI_EV_HAS => {
             (match a {
                 EE_SCREENS_UI_GLOBAL_CONDUCTOR => c.conductor() != 0,
-                EE_SCREENS_UI_GLOBAL_SOUND => c.sound_manager() != 0,
+                EE_SCREENS_UI_GLOBAL_SOUND => c.sound_manager().is_some(),
                 EE_SCREENS_UI_GLOBAL_KEYBOARD => c.ui_has_keyboard(),
                 EE_SCREENS_UI_GLOBAL_MOUSE => c.ui_has_mouse(),
                 EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE => c.ui_has_window_and_mouse(),

@@ -27,6 +27,7 @@ pub mod client;
 /// cbindgen:ignore
 pub mod comms;
 mod handles;
+pub use handles::{status_code, NetError};
 /// cbindgen:ignore
 pub mod lagloss;
 /// cbindgen:ignore
