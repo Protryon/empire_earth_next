@@ -710,9 +710,16 @@ pub trait GroupHost {
     fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
         self.update_world(|world| super::step::UnitStep::for_tick(world, unit).change_membership(change))
     }
-    /// `gPathManager.RequestPath(player, from, to, flags, 1, -1, NULL, 0)`
-    fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64;
-    fn path_cancel(&mut self, path: u64);
+    /// Install the reply or prepare its immediate delivery after the
+    /// manager returns its queue and releases its recording references.
+    fn request_cluster(
+        &mut self,
+        g: G,
+        cluster: ClusterRequest,
+        to: (i64, i64),
+        batch: &mut ClusterBatch,
+    ) -> Option<PathDelivery>;
+    fn cancel_and_release(&mut self, path: u64);
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]);
     /// `gUserInterface->PostMessage424Once()`
@@ -865,8 +872,7 @@ pub(super) fn destroy<H: GroupHost>(h: &mut H, clear: ClearGroup) {
     if let Some((requests, formation)) = apply_group_mutation(h, RetireGroup::Drain { group, kind }) {
         for r in requests.into_values() {
             if r.path != 0 {
-                h.path_cancel(r.path);
-                release_request(h, r.path);
+                h.cancel_and_release(r.path);
             }
         }
         apply_group_mutation(h, RetireGroup::Release { group, formation });
@@ -901,13 +907,6 @@ impl PlayerMutation for RetireGroup {
         formations::formation_dereference_in(world, formation);
         world.groups_mut().remove_raw(group);
         None
-    }
-}
-
-/// No callback can run while relinquishing a path's arena reference.
-fn release_request<H: GroupHost>(h: &H, path: u64) {
-    if path != 0 {
-        h.update_world(|world| request::release_in(world, path));
     }
 }
 
@@ -1309,8 +1308,7 @@ impl RemoveMember {
                 dereference(h, old as G);
             }
             if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))).filter(|&path| path != 0) {
-                h.path_cancel(path);
-                release_request(h, path);
+                h.cancel_and_release(path);
             }
             h.dereference_unit(unit);
         }
@@ -1957,6 +1955,7 @@ pub fn move_along_found_paths<H: GroupHost>(h: &mut H, g: G) {
 
 /// Clusters are fixed after the goal callback. Resolve the next start
 /// tile only after installing a queued reply or releasing a delivered one.
+#[derive(Default)]
 pub struct ClusterBatch {
     remaining: Vec<Cluster>,
     next: Option<ClusterRequest>,
@@ -1986,7 +1985,7 @@ pub(super) fn next_path(
 
 /// Re-read the cluster's first unit and player after any preceding path
 /// callbacks. The cluster IDs are submitted in reverse member order.
-struct ClusterRequest {
+pub struct ClusterRequest {
     player: u32,
     from: (i64, i64),
     ids: Vec<i32>,
@@ -1994,7 +1993,7 @@ struct ClusterRequest {
 }
 
 impl ClusterRequest {
-    fn prepare(world: &World, records: &impl GroupRecords, g: G, cluster: &Cluster) -> Self {
+    pub(super) fn prepare(world: &World, records: &impl GroupRecords, g: G, cluster: &Cluster) -> Self {
         let (&first, tail) = cluster.units.split_first().expect("non-empty path cluster");
         let start = records.snapshot(first);
         let mut ids = Vec::with_capacity(cluster.units.len());
@@ -2004,10 +2003,26 @@ impl ClusterRequest {
         Self { player, from: (start.tile_x, start.tile_y), ids, flags: cluster.flags }
     }
 
+    pub(super) fn call(&self, to: (i64, i64)) -> crate::astar::pm::PathCall {
+        crate::astar::pm::PathCall::RequestPath {
+            player: i64::from(self.player as i32),
+            from: (self.from.0 as i32, self.from.1 as i32),
+            to: (to.0 as i32, to.1 as i32),
+            flags: request::EePathAsgFlags { player: 0, flags: self.flags.map(|b| b != 0) },
+            kind: 1,
+            revs: -1,
+            modifier: None,
+            unlimited: false,
+        }
+    }
+
+    pub(super) fn reply(self, path: u64) -> PathWork {
+        PathWork::Reply(PathRequest { path, unit_ids: self.ids, ..Default::default() })
+    }
+
     fn submit(self, h: &mut impl GroupHost, g: G, to: (i64, i64), batch: &mut ClusterBatch) {
-        let path = h.path_request(self.player, self.from, to, &self.flags);
-        let request = PathRequest { path, unit_ids: self.ids, ..Default::default() };
-        if let Some(delivery) = h.prepare_path(g, PathWork::Reply(request), Some(batch)) {
+        if let Some(delivery) = h.request_cluster(g, self, to, batch) {
+            let path = delivery.path;
             delivery.deliver(h);
             h.prepare_path(g, PathWork::Delivered(path), Some(batch));
         }

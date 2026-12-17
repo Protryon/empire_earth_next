@@ -272,13 +272,26 @@ mod live {
                 let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
             });
         }
-        fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
-            // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
-            let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
-            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, None, false)
+        fn request_cluster(
+            &mut self,
+            g: G,
+            cluster: go::ClusterRequest,
+            to: (i64, i64),
+            batch: &mut go::ClusterBatch,
+        ) -> Option<go::PathDelivery> {
+            let call = cluster.call(to);
+            crate::astar::pm::call_then(
+                self.world_owner(),
+                |_| (call, ()),
+                |world, reply| {
+                    let path = reply.map_or(0, |(reply, ())| reply.request());
+                    let ready = cluster.reply(path).take(world, g);
+                    go::next_path(world, world, g, ready, Some(batch))
+                },
+            )
         }
-        fn path_cancel(&mut self, path: u64) {
-            request::cancel(self.world_owner(), path);
+        fn cancel_and_release(&mut self, path: u64) {
+            request::cancel_and_release(self.world_owner(), path);
         }
         fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)

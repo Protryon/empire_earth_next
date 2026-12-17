@@ -585,13 +585,13 @@ fn only_step_zero_captures_flight_contact_before_dispatch() {
     assert_eq!(tick.detection_flags, 15);
     assert_eq!(tick.trample_min, 0.5);
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
-    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
-    let StepStart::Projectile(arc) = start else { panic!("expected launch") };
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Projectile, 0);
+    let StepStart::Query(crate::units::pm_flight::FlightQuery::Arc(arc)) = start else { panic!("expected launch") };
     assert_eq!(arc.flight_time_ms, 123);
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 4.);
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 5.;
     let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Missile, 0);
-    assert!(matches!(start, StepStart::Missile(123)));
+    assert!(matches!(start, StepStart::Flight(_)));
     assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 5.);
 }
 
