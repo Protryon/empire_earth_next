@@ -562,6 +562,55 @@ fn owned_order_addresses_and_slot_order_survive_growth_and_removal() {
 }
 
 #[test]
+fn teleport_holds_then_jumps_and_ends_with_its_caster() {
+    use crate::tech::calamity_update::kind;
+    let class = ClassSnapshot { kind: kind::TELEPORT, lifetime: 5000., teleport_hold_time: 2000, ..Default::default() };
+    assert!(class.is_simulation_order());
+    let mut fields = EeCalamityFields { mTimeAlive: 2990., ..Default::default() };
+    let age = crate::tech::calamity::update_time_alive(fields.mTimeAlive, 20., class.lifetime);
+    assert!(!age.done);
+    fields.mTimeAlive = age.time_alive;
+    let mut steps = fields.teleport_steps(&class, true).unwrap();
+    assert_eq!(steps.next(), Some(TeleportStep::Hold));
+    assert!(!fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
+    fields.finish_teleport_step(TeleportStep::Hold);
+    assert_eq!(steps.next(), Some(TeleportStep::Jump));
+    assert!(fields.mBoolPlaceHolder1 && !fields.mBoolPlaceHolder2);
+    fields.finish_teleport_step(TeleportStep::Jump);
+    assert!(fields.mBoolPlaceHolder1 && fields.mBoolPlaceHolder2);
+    assert!(steps.next().is_none());
+    assert!(fields.teleport_steps(&class, true).unwrap().next().is_none());
+    assert!(fields.teleport_steps(&class, false).is_none());
+}
+
+#[test]
+fn restored_teleport_respects_each_saved_threshold_even_at_expiry() {
+    let class = ClassSnapshot { lifetime: 5000., teleport_hold_time: 2000, ..Default::default() };
+    let due = |time, held, jumped| {
+        let fields = EeCalamityFields {
+            mTimeAlive: time,
+            mBoolPlaceHolder1: held,
+            mBoolPlaceHolder2: jumped,
+            ..Default::default()
+        };
+        fields.teleport_steps(&class, true).unwrap().collect::<Vec<_>>()
+    };
+    assert!(due(1999., false, false).is_empty());
+    assert_eq!(due(2000., false, false), [TeleportStep::Hold]);
+    assert!(due(2999., true, false).is_empty());
+    assert_eq!(due(3000., true, false), [TeleportStep::Jump]);
+    assert_eq!(due(5000., false, true), [TeleportStep::Hold]);
+    assert_eq!(due(5000., false, false), [TeleportStep::Hold, TeleportStep::Jump]);
+}
+
+#[test]
+fn teleport_does_not_require_a_hold_before_an_early_jump() {
+    let class = ClassSnapshot { lifetime: 5000., teleport_hold_time: 4000, ..Default::default() };
+    let fields = EeCalamityFields { mTimeAlive: 1000., ..Default::default() };
+    assert_eq!(fields.teleport_steps(&class, true).unwrap().collect::<Vec<_>>(), [TeleportStep::Jump]);
+}
+
+#[test]
 fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
     use crate::world::{
         effects::{EffectPlace, EffectRequest},
