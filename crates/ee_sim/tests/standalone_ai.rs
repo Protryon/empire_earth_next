@@ -1203,21 +1203,29 @@ mod opponent;
 
 #[test]
 fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
-    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, tick_driver::offline};
+    use ee_sim::units::tick_driver::offline::{self, ComputerSeat, Roster, Seat};
     use opponent::Opponent;
 
-    fn roster() -> Arc<WorldStore> {
+    fn roster(saved: Option<&[u8]>) -> Arc<WorldStore> {
         let mut world = World::new();
-        for index in [1u8, 2] {
-            let slot = PlayerId::new(index).unwrap();
-            let mut p = Box::new(if index == 2 { Player::new_computer() } else { Player::new() });
-            p.rts.mPlayerID = u32::from(index);
-            p.rts.mSlot = index;
-            p.kind.mKind = if index == 2 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
-            p.lists = Some(Box::default());
-            world.set_player(slot, p);
-            world.initialize_player_groups(slot);
-        }
+        let roster = if let Some(bytes) = saved {
+            Roster::decode(bytes).unwrap()
+        } else {
+            let human = Seat::human(PlayerId::new(1).unwrap());
+            let mut ai = Seat::computer(
+                PlayerId::new(2).unwrap(),
+                ComputerSeat {
+                    active: true,
+                    started: true,
+                    population_cap: 31,
+                    next_population_time: i32::MAX,
+                    ..Default::default()
+                },
+            );
+            ai.saved.mResourceCaps[5] = 1_000_000;
+            Roster { seats: vec![human, ai], teams: vec![] }
+        };
+        roster.install(&mut world).unwrap();
         world.shared.clock.set_standalone_rate(1, 1.);
         world.shared.clock.publish();
         Arc::new(WorldStore::new(world))
@@ -1238,17 +1246,17 @@ fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
         words
     }
 
-    let live = roster();
+    let live = roster(None);
     let mut original = Opponent::install(&live, None).unwrap();
     for tick in 1..=24 {
         step(&live, &mut original, tick);
     }
     let bytes = original.save().unwrap();
-    assert!(Opponent::install(&roster(), Some(&bytes[..bytes.len() - 1])).is_err());
-    let resumed = roster();
+    let seats = live.inspect(Roster::capture).unwrap().encode().unwrap();
+    assert!(Opponent::install(&roster(Some(&seats)), Some(&bytes[..bytes.len() - 1])).is_err());
+    let resumed = roster(Some(&seats));
     resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
     resumed.shared().random.set_seed(live.shared().random.seed());
-    resumed.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
     let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
     for tick in 25..=275 {
         assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
