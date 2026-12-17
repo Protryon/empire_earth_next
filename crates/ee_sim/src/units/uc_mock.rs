@@ -1,7 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitEdit};
+use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
