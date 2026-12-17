@@ -526,7 +526,7 @@ impl PmHost for Game<'_> {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
+        io.z = crate::units::uu_world::Dive::Motion(obj).sample(self.owner, p).1;
     }
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
         SurfaceImpact::Aircraft(contact).apply(self.owner, obj);

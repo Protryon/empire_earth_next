@@ -687,6 +687,18 @@ impl DropPlan {
         Self::Target { target, id, input }
     }
 
+    /// A carrier with no cargo must neither evaluate its active goal nor
+    /// emit a drop record. Resolve the goal and capture after the guard's
+    /// arena borrow has ended, before unloading the first passenger.
+    pub(crate) fn stored_missile(h: &mut Stored<'_, impl WorldHost>, carrier: u64) -> Option<(u64, [f32; 3])> {
+        let plan = h.read_records(|world| {
+            let row = world.units().get_by_handle(carrier)?;
+            (!row.complex.mCargo.is_empty()).then(|| Self::read(world, carrier, 0))
+        })?;
+        let (target, at) = plan.resolve(h);
+        Some((target, [at.x, at.y, at.z]))
+    }
+
     fn target_input(world: &crate::World, target: u64) -> (i32, EeCombatDropIn) {
         use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
         let row = unit_of_in(world, target).unwrap_or_default();

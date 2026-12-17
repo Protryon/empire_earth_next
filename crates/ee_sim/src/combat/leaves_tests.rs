@@ -651,6 +651,17 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
         }),
     );
     assert!(matches!(DropPlan::read(&arena,unit,0),DropPlan::Target {target:t,id:83,..} if t==target));
+    let mut host = World::default();
+    let stored =
+        |world: &crate::World, host: &mut World| DropPlan::stored_missile(&mut Stored::with_world(host, world), unit);
+    assert_eq!(stored(&arena, &mut host), None);
+    assert!(host.log.is_empty());
+    // A nonempty slot list admits the drop query even for a stale first
+    // passenger. Resolving that passenger belongs to the later unload.
+    arena.units_mut().get_by_handle_mut(unit).unwrap().complex.mCargo.push(None);
+    assert!(stored(&arena, &mut host).is_some());
+    assert_eq!(host.log, [Capture]);
+    assert_eq!(host.captures[0].0, u32::from_le_bytes(*b"CBDP"));
     arena.goals_mut().get_mut(goal).unwrap().kind = 1;
     let plan = DropPlan::read(&arena, unit, 0);
     assert!(matches!(plan,DropPlan::Goal(g) if g==goal.to_raw()));

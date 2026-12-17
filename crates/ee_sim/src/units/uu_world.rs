@@ -171,6 +171,23 @@ fn zero_or_normalize(v: &mut GeVector) {
 
 // ---- the submarines' depth ----
 
+/// Initial placement starts with the newly created parent. Subsequent
+/// motion already has the complex part and takes a single depth step.
+#[derive(Clone, Copy)]
+pub(super) enum Dive {
+    Placement(u64),
+    Motion(u64),
+}
+
+impl Dive {
+    pub(super) fn unit(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Placement(parent) => super::rec::complex_handle_in(world, parent),
+            Self::Motion(unit) => unit,
+        }
+    }
+}
+
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
 /// here it keeps the ground under the point.

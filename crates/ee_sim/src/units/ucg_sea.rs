@@ -42,6 +42,7 @@ pub trait UcgSeaRust {
 /// Submerged creation queries the same arena where the unit was installed.
 pub trait SeabedHost: UcgSeaRust {
     /// `ee_units_uu_seabed(0, unit, at)` (its UUTL note is the original call's)
+    #[cfg(test)]
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32;
 }
 
@@ -158,8 +159,14 @@ pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &m
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
 fn to_seabed<H: UcHost + SeabedHost + ?Sized>(h: &mut H, unit: u64, mut position: [f32; 3]) {
-    let complex = h.complex_handle(unit);
-    position[2] = h.seabed(complex, position);
+    #[cfg(not(test))]
+    let (complex, depth) = crate::units::uu_world::Dive::Placement(unit).sample(h.action_owner(), position);
+    #[cfg(test)]
+    let (complex, depth) = {
+        let complex = h.complex_handle(unit);
+        (complex, h.seabed(complex, position))
+    };
+    position[2] = depth;
     h.place(complex, position);
 }
 
@@ -313,11 +320,7 @@ pub(crate) mod game {
         }
     }
 
-    impl SeabedHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-            crate::units::uu_ffi::seabed_depth_in(self.records.owner, unit, at)
-        }
-    }
+    impl SeabedHost for crate::units::uc_body::game::SessionGame<'_> {}
 }
 
 #[cfg(test)]
