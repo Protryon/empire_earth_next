@@ -93,10 +93,16 @@ impl Server {
         if turn.dialog.is_some() && (batch.is_none() || turn.round.is_none()) {
             return Err(ServerError::MissingDialogContext);
         }
-        for action in self.cursor.pending_daylight.drain(..) {
-            if let Some(hour) = clock.update(|saved| action.apply(saved)) {
-                self.time_of_day = hour;
-            }
+        // Only commands left by the previous step apply here. A snap
+        // sets the hour even if a later toggle restarts daylight.
+        if !self.cursor.pending_daylight.is_empty() {
+            clock.update(|saved| {
+                for action in self.cursor.pending_daylight.drain(..) {
+                    if let Some(hour) = action.apply(saved) {
+                        self.time_of_day = hour;
+                    }
+                }
+            });
         }
         if let Some(input) = batch {
             let rules = Rules {
