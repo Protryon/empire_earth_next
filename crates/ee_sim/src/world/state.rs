@@ -1093,10 +1093,10 @@ mod tests {
         first.reload_range = Some((1.0, 2.0));
         first.install_data(rows(3.0));
         assert!(first.reload_range.is_none());
-        assert!(Arc::ptr_eq(first.data(), &first.ai_session().data()));
+        assert!(Arc::ptr_eq(first.data(), &first.ai_session().shared.data()));
         assert_eq!(retained.rule_float(&rule), 1.25);
         assert_eq!(first.shared.data().rule_float(&rule), 3.0);
-        assert_eq!(second.ai_session().data().rule_float(&rule), 7.0);
+        assert_eq!(second.ai_session().shared.data().rule_float(&rule), 7.0);
     }
 
     #[test]

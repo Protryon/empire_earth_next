@@ -345,6 +345,11 @@ impl<'a> CalamityPhase<'a> {
 }
 
 impl TickLog<'_> {
+    /// Game log headers use the same rules snapshot as tick admission.
+    pub fn data(&self) -> &Arc<SimulationData> {
+        &self.tick.data
+    }
+
     pub fn time(&self) -> u32 {
         self.time
     }
