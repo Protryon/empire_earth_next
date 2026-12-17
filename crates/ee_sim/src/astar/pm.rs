@@ -475,18 +475,20 @@ impl PathManager {
         u == id && (u != EE_PATH_NO_UNIT || unit == 0)
     }
 
+    fn live_generation(&self, _host: &dyn PathHost) -> Option<Weak<()>> {
+        #[cfg(test)]
+        if _host.uses_fixture_units() {
+            return None;
+        }
+        self.installation.clone()
+    }
+
     fn release_unit(&mut self, host: &mut dyn PathHost, n: u32) {
         let id = std::mem::replace(&mut self.node_mut(n).unit, EE_PATH_NO_UNIT);
         if id == EE_PATH_NO_UNIT {
             return;
         }
-        #[cfg(test)]
-        if host.uses_fixture_units() {
-            let unit = host.held_unit(id);
-            host.unit_reference(unit, false);
-            return;
-        }
-        let Some(generation) = self.installation.clone() else {
+        let Some(generation) = self.live_generation(host) else {
             let unit = host.held_unit(id);
             if unit != 0 {
                 host.unit_reference(unit, false);
@@ -601,10 +603,7 @@ impl PathManager {
     fn retire_machine(&mut self, host: &mut dyn PathHost, queue: Queue, machine: u64, node: Option<u32>) {
         let pool = self.pool;
         let keep = queue.room(self);
-        let generation = self.installation.clone();
-        #[cfg(test)]
-        let generation = generation.filter(|_| !host.uses_fixture_units());
-        if let Some(generation) = generation {
+        if let Some(generation) = self.live_generation(host) {
             let mut saved = Weak::new();
             let destination = Destination::Callback { generation: &generation, saved: &mut saved };
             let pending = self.publish(host.session(), destination, |world, manager| {
@@ -1018,10 +1017,31 @@ impl PathManager {
         self.updating_regions = on;
     }
 
+    /// The bounded walker goes first. Its destructor may modify either
+    /// queue, so only start draining paths after the callback has returned.
+    fn retire_searches(&mut self, host: &mut dyn PathHost) {
+        if let Some(generation) = self.live_generation(host) {
+            let mut saved = Weak::new();
+            let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+            let pending = self
+                .publish(host.session(), destination, |world, _| super::path_search::Searches::retire_bounded(world));
+            if let Some((last, machine)) = pending {
+                self.resume_after(host, generation, saved, |host| {
+                    finish_walker(last, host);
+                    drop(machine);
+                });
+            }
+        } else {
+            host.free_bounded();
+        }
+        if !self.retired() {
+            self.free_paths(host);
+        }
+    }
+
     /// `Reset`
     pub fn reset(&mut self, host: &mut dyn PathHost) {
-        self.during_callback(host, |host| host.free_bounded());
-        self.free_paths(host);
+        self.retire_searches(host);
         self.record = PathRecord::default();
         self.free_nodes(host);
         self.lcc = 0;
@@ -1032,8 +1052,7 @@ impl PathManager {
 
     /// `Clear` (keeps the prune timers)
     pub fn clear(&mut self, host: &mut dyn PathHost) {
-        self.during_callback(host, |host| host.free_bounded());
-        self.free_paths(host);
+        self.retire_searches(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
         self.record = PathRecord { next_history_prune: h, next_region_prune: r, ..PathRecord::default() };
         self.free_nodes(host);

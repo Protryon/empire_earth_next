@@ -742,6 +742,21 @@ pub(crate) struct Searches {
 }
 
 impl Searches {
+    /// Clear the slot before releasing its goal. If that release invokes
+    /// a unit destructor, the old view and modifiers stay alive through it,
+    /// and a nested search can immediately install another bounded machine.
+    pub(super) fn retire_bounded(world: &mut crate::World) -> Option<(crate::units::FinalRelease, PathSearch)> {
+        let searches = &mut world.tile_searches;
+        let handle = std::mem::take(&mut searches.bounded);
+        let (_, mut machine) = searches.machines.take(handle)?;
+        debug_assert!(machine.bounded);
+        machine.st.reset_nodes();
+        machine.m.found = false;
+        let unit = machine.goal().unit;
+        let release = crate::units::FinalRelease::take(world, unit)?;
+        Some((release, machine))
+    }
+
     /// Only manager-owned tile searches use this path. Their views need
     /// no host notification. Keep a last reference intact for the normal
     /// release callback, which must observe a detached machine.
@@ -1461,6 +1476,24 @@ mod tests {
             self.blocked.clone()
         }
     }
+    #[test]
+    fn last_bounded_walker_releases_its_slot_before_the_callback() {
+        let mut world = crate::World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut machine = PathSearch::new(true, TYPE_BOUNDED, 0);
+        machine.goal_mut().unit = unit;
+        let original = world.tile_searches.insert(machine);
+        let (_, detached) = Searches::retire_bounded(&mut world).expect("last holder needs a destructor");
+        assert_eq!(world.tile_searches.bounded, 0);
+        assert!(world.tile_searches.machines.get(original).is_none());
+        assert_eq!(detached.goal().unit, unit);
+        let replacement = world.tile_searches.insert(PathSearch::new(true, TYPE_BOUNDED, 1));
+        drop(detached);
+        assert_ne!(replacement, original);
+        assert_eq!(world.tile_searches.bounded, replacement);
+        assert!(world.tile_searches.machines.get(replacement).is_some());
+    }
+
     #[test]
     fn retirement_keeps_the_last_walker_bound_until_detached_release() {
         let mut world = crate::World::new();

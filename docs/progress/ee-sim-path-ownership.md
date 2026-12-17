@@ -1,6 +1,6 @@
 # Path manager ownership
 
-Inventory at `8e21f48e84`. All counts are static Rust call sites. File paths
+Inventory at `fa63b64e76`. All counts are static Rust call sites. File paths
 below are relative to `crates/ee_sim/src`.
 
 ## Current ownership
@@ -42,42 +42,45 @@ share one generation check and one World edit. Three direct sites remain.
 
 | File and line | Purpose |
 |---|---|
-| `astar/pm.rs:2534` | Resolve inputs, prepare the operation and detach queues for immediate work |
-| `astar/pm.rs:2028` | Complete the command, release a walker, or publish queues for nested work |
-| `astar/pm.rs:2068` | Reclaim queues and restore the reservation after a callback |
+| `astar/pm.rs:2617` | Resolve inputs, prepare the operation and detach queues for immediate work |
+| `astar/pm.rs:2126` | Complete the command, release a walker, or publish queues for nested work |
+| `astar/pm.rs:2166` | Reclaim queues and restore the reservation after a callback |
 
-There are 20 calls to `during_callback` in `astar/pm.rs`, down from 27. A
-separate conditional publication at line 456 releases a node's walker under
-the same borrow that resolved its ID. Only a final release yields the queues
-to a destructor. Incompatible spares retire during machine selection. Reset
-and clear batch already-released spares with the first request retirement.
+There are 15 calls to `during_callback` in `astar/pm.rs`, down from 27.
+Three other sites publish queues conditionally for a destructor. These
+cover a node holder at line 503, machine and node retirement at line 609,
+and bounded search retirement at line 1027.
 
 | Lines | Calls | Action |
 |---|---:|---|
-| 320, 346, 919 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
-| 562–585 | 4 | Release or delete graph and tile machines |
-| 761–882 | 7 | Start, run or apply a new graph, short or full tile path |
-| 944, 956 | 2 | Free bounded machine on reset or clear |
-| 1581, 1639, 1665, 1674 | 4 | Load tile or graph and notify matched or unmatched request owners |
+| 368, 391, 997 | 3 | Retire invalidated expansion, apply queued graph, run tile or graph |
+| 645, 653 | 2 | Release on an uninstalled manager or discard storage after a callback |
+| 831–948 | 6 | Start, run or apply a new graph, short or full tile path |
+| 1679, 1737, 1763, 1772 | 4 | Load tile or graph and notify matched or unmatched request owners |
+
+## Retirement order
+
+The manager unlinks the node, releases the machine's walker, caches a
+compatible spare, then releases the node holder. Ordinary holders share one
+edit. A final release can reenter. Check both installation and pool epoch
+before returning any storage to a queue. Reset and clear empty the bounded
+slot before releasing its walker and preserve a nested replacement. They
+retire already-released spares with the first batch of request references.
 
 ## Next steps
 
-1. **Retire machines with the node.** Borrow the machine arenas and queues in
-   one World edit. Unlink first. Return a typed release only for a walker whose
-   last reference needs a destructor. Revalidate generation and pool epoch
-   before caching a spare. A nested cancellation must never release it twice.
-2. **Keep the manager installed during expansion.** Prepare the pinned
+1. **Keep the manager installed during expansion.** Prepare the pinned
    `Expansion` in the driver's borrow. Run just that machine outside the borrow,
    then apply or rotate under the next borrow. A typed continuation should
    carry the graph or tile budget and application decision. Preserve the
    32-step threshold, including the final search's overshoot. Recheck queue
    membership after delivery. Graph and tile passes have separate budgets.
-3. **Convert starts and load notifications.** Keep request IDs, machine
+2. **Convert starts and load notifications.** Keep request IDs, machine
    allocation and bindings in the opening edit. Yield only to an actual search,
    writer or owner notification. Resolve saved owners in file order, prepend
    restored searches in original order, then resolve unmatched owners. Waiters
    registered during resolution belong to the next tick.
-4. **Remove the detached host driver** once the last such call is gone. Keep
+3. **Remove the detached host driver** once the last such call is gone. Keep
    the reservation through PMRQ emission and retire its references before
    consuming a reply. Continue sampling the clock after search callbacks and
    resolving a stranded unit's controller after cancellation.
