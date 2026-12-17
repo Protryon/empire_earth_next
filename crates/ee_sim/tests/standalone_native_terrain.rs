@@ -360,6 +360,17 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         let mut clock = World::new();
         clock.restore_native_clock(physics.as_deref().unwrap(), header.speed).unwrap();
         let now = clock.saved_physics().mGameTime as u32;
+        for (state, _) in &linked.pending().players {
+            let id = state.staged.player.player;
+            let research = state.research.as_ref().unwrap();
+            assert_eq!(linked.research(id).unwrap().mCurrentEpoch, research.current);
+            for &(index, saved_sol) in &research.saved.sols {
+                let epoch = linked.epoch(id, index).unwrap();
+                assert!(epoch.mIsCountingSOL);
+                assert_eq!(epoch.mCurrentSOL, saved_sol);
+            }
+            assert_eq!(linked.player(id).unwrap().stats_store.as_ref(), &state.statistics);
+        }
         for (state, controller) in &linked.pending().players {
             if let Some(ai) = controller {
                 let player = linked.player(state.staged.player.player).unwrap();

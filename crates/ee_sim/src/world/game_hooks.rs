@@ -369,6 +369,12 @@ pub struct WorldStore {
 }
 
 impl WorldStore {
+    /// Recover the private candidate once native replay has left all callbacks.
+    #[cfg(not(test))]
+    pub(crate) fn into_world(self) -> crate::World {
+        self.arena.into_inner().world.into_inner()
+    }
+
     pub fn new(world: crate::World) -> Self {
         Self {
             session: world.shared.clone(),
