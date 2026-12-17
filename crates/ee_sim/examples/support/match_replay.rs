@@ -415,6 +415,25 @@ fn compare_turn(a: &Outcome, b: &Outcome, tick: u32) {
     }
 }
 
+/// The replay writes EEMA v2. A changed length prefix belongs to the
+/// section it introduces, even when all subsequent offsets also change.
+fn match_section(expected: &[u8], at: usize) -> &'static str {
+    if !expected.starts_with(b"EEMA\x02") || at < 5 {
+        return "header";
+    }
+    let mut offset = 5;
+    for name in ["roster", "units", "turn", "scenario", "AI", "terrain"] {
+        let Some((size, _)) = expected.get(offset..).and_then(|tail| tail.split_first_chunk::<4>()) else {
+            return "truncated section";
+        };
+        offset += 4 + u32::from_le_bytes(*size) as usize;
+        if at < offset {
+            return name;
+        }
+    }
+    "trailing bytes"
+}
+
 /// Compare every byte of every checkpoint, including the terminal state.
 /// Rebuild one of the two interleaved sessions from its own previous save.
 pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
@@ -425,13 +444,13 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
         let (expected, turn) = reference.step(&bytes, tick)?;
         let (actual, restored) = replay.step(&bytes, tick)?;
         compare_turn(&turn, &restored, tick);
-        assert_eq!(expected.len(), actual.len(), "server save length at tick {tick}");
-        if let Some(at) = actual.iter().zip(&expected).position(|(a, b)| a != b) {
+        if expected != actual {
+            let at = expected.iter().zip(&actual).position(|(a, b)| a != b).unwrap_or(expected.len().min(actual.len()));
             panic!(
-                "server save at tick {tick}, byte {at}: restored {} != reference {}, RNG {:08x}",
-                actual[at],
-                expected[at],
-                replay.driver.store.shared().random.seed()
+                "tick {tick} {} archive byte {at}, restored {:?} ({} bytes) != reference {:?} ({} bytes), RNG {:08x} vs {:08x}",
+                match_section(&expected, at),
+                actual.get(at), actual.len(), expected.get(at), expected.len(),
+                replay.driver.store.shared().random.seed(), reference.driver.store.shared().random.seed()
             );
         }
         if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
@@ -444,4 +463,18 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
 #[test]
 fn admitted_batches_alone_restore_the_moving_worker_and_opponent_trade() {
     verify_server(40).unwrap();
+}
+
+#[test]
+fn replay_diagnostics_locate_section_lengths_and_payloads() {
+    let mut archive = b"EEMA\x02".to_vec();
+    for name in ["roster", "units", "turn", "scenario", "AI", "terrain"] {
+        let start = archive.len();
+        archive.extend(1u32.to_le_bytes());
+        archive.push(77);
+        assert_eq!(match_section(&archive, start), name);
+        assert_eq!(match_section(&archive, start + 4), name);
+    }
+    assert_eq!(match_section(&archive, 4), "header");
+    assert_eq!(match_section(&archive, archive.len()), "trailing bytes");
 }
