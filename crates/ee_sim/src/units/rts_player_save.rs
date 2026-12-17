@@ -337,7 +337,7 @@ struct PlayerRecord(SaveFile);
 #[cfg(not(test))]
 impl PlayerRecord {
     fn stream(&self) -> ee_base::fs::FileHandle {
-        ee_base::fs::FileHandle::from_raw(self.0.file)
+        self.0.file
     }
 }
 

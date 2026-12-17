@@ -644,16 +644,16 @@ impl<'a> TownEdit<'a> {
 #[cfg(not(test))]
 struct Ffi<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    file: u64,
+    file: ee_base::fs::FileHandle,
 }
 
 #[cfg(not(test))]
 impl<'a> Ffi<'a> {
     fn new(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-        Self { owner, file: 0 }
+        Self { owner, file: ee_base::fs::FileHandle::NULL }
     }
     fn file(&self) -> ee_base::fs::FileHandle {
-        ee_base::fs::FileHandle::from_raw(self.file as usize)
+        self.file
     }
     fn create_point(&mut self, tile: [i32; 2], player: u32) -> u64 {
         let owner = self.owner;
@@ -971,7 +971,12 @@ pub(super) fn invalidate_point(owner: &dyn crate::world::game_hooks::GameWorld, 
 
 /// Read the route outside the archive borrow, including partial records.
 #[cfg(not(test))]
-pub fn read_route(owner: &dyn crate::world::game_hooks::GameWorld, major: u32, minor: u32, file: u64) -> RestoredRoute {
+pub fn read_route(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    major: u32,
+    minor: u32,
+    file: ee_base::fs::FileHandle,
+) -> RestoredRoute {
     RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file })
 }
 
@@ -982,7 +987,7 @@ pub fn game_save(
     record: PatrolSave,
     major: u32,
     minor: u32,
-    file: u64,
+    file: ee_base::fs::FileHandle,
 ) -> i32 {
     save(record, major, minor, &mut Ffi { owner, file })
 }

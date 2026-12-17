@@ -41,7 +41,7 @@ pub(super) enum Section {
 
 /// RTS unit transfers enter the simulation to load and repair each unit.
 pub fn transfer_rts(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, file: SaveFile, save: bool) -> i32 {
-    if p != 0 && !ee_base::fs::FileHandle::from_raw(file.file).is_null() {
+    if p != 0 && !file.file.is_null() {
         if save {
             ee_units_rts_player_save(owner, p, file);
         } else {
@@ -53,7 +53,7 @@ pub fn transfer_rts(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, fil
 
 /// These records use only file primitives and the borrowed World.
 pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Section, save: bool) -> i32 {
-    let (f, major, minor) = (ee_base::fs::FileHandle::from_raw(file.file), file.major, file.minor);
+    let (f, major, minor) = (file.file, file.major, file.minor);
     if p == 0 || f.is_null() {
         return 0;
     }

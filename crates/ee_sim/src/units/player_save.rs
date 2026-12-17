@@ -35,18 +35,18 @@ pub struct EeUnitsPlayerSaveIo {
     pub b: u8,
 }
 
-/// An open save stream, by its file handle's number.
+/// An open save stream: its file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SaveCtx(pub usize);
+pub struct SaveCtx(pub ee_base::fs::FileHandle);
 
 impl SaveCtx {
     #[inline]
     pub fn of(file: ee_base::fs::FileHandle) -> Self {
-        Self(file.raw())
+        Self(file)
     }
     #[inline]
     pub fn file(self) -> ee_base::fs::FileHandle {
-        ee_base::fs::FileHandle::from_raw(self.0)
+        self.0
     }
 }
 
@@ -896,7 +896,7 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, m
 #[derive(Clone, Copy)]
 pub struct SaveFile {
     pub source: crate::save_versions::LoadSource,
-    pub file: usize,
+    pub file: ee_base::fs::FileHandle,
     pub major: u32,
     pub minor: u32,
 }

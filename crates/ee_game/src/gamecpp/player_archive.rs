@@ -86,7 +86,7 @@ impl PlayerArchive for Driver<'_> {
         tree::copy_database_in(self.owner, id);
     }
     fn load_patrol(&mut self) -> i32 {
-        let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file as u64);
+        let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file);
         match self.records(|records, _| records.publish_route(route)) {
             Ok(()) => 0,
             Err((group, status)) => {
@@ -96,7 +96,7 @@ impl PlayerArchive for Driver<'_> {
         }
     }
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
-        patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
+        patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file)
     }
     fn release_wonders(&mut self, mut releases: WonderReleases) {
         while releases.run(self.owner) {
@@ -116,7 +116,12 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
         record.fields.mQueued.entry(4).0 = 7.0;
         world.register_unplaced_player(record)
     });
-    let file = SaveFile { file: 0, major: 0, minor: 280, source: ee_sim::save_versions::LoadSource::SavedGame };
+    let file = SaveFile {
+        file: ee_base::fs::FileHandle::NULL,
+        major: 0,
+        minor: 280,
+        source: ee_sim::save_versions::LoadSource::SavedGame,
+    };
     let mut driver = Driver::new(&owner, player, file);
     let status = driver.records(|records, saved| {
         assert_eq!(records.queue_entry(0), (4, 7.0));
