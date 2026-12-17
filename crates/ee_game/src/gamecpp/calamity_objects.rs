@@ -154,6 +154,10 @@ pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
     let class_enum = klass(class_of(c)).mClassEnum;
+    puts(file, &calamity_text(&f, at, tile, class_enum));
+}
+
+fn calamity_text(f: &EeCalamityFields, at: Ge3DPoint, tile: [u32; 2], class_enum: i32) -> String {
     let d = "OUT OF SYNCH DUMP:  Calamity";
     let b = |v: bool| (v == true) as i32;
     let mut s = format!("\n{d} Class is {class_enum}\n");
@@ -177,7 +181,7 @@ pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
     s += &format!("{d} Height is {}\n", f6(f.mHeight));
     s += &format!("{d} Discrete Update Time is {}\n", f6(f.mDiscreteUpdateTime));
     s += &format!("{d} Time Elapsed Since Last Update is {}\n", f6(f.mTimeElapsedSinceLastUpdate));
-    puts(file, &s);
+    s
 }
 
 /// `SetSound` (`secondary` false) and `SetSecondarySound`: the current one stopped, the new one kept referenced.
@@ -364,11 +368,17 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
-pub fn calamity_dump_all(index: &Calamities, file: ee_base::fs::FileHandle) {
-    puts(file, "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n");
-    for handle in index.active_handles() {
-        calamity_dump(handle, file);
+pub fn calamity_dump_all(world: &ee_sim::World) -> String {
+    let mut text = String::from(
+        "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n",
+    );
+    let classes = &world.shared.environment.calamities;
+    for cast in world.active_casts.iter() {
+        let class = classes.class(cc::ClassKey::Handle(cast.links.mClass as u64)).expect("active calamity class");
+        let tile = cast.tail.mTilePlaceHolder1;
+        text += &calamity_text(&cast.fields, cast.links.mTargetLocation, [tile.mX, tile.mY], class.kind);
     }
+    text
 }
 
 /// `EECalamity::GetOutOfSynchChecksum` (ee_tech calamity_record.rs checksum).
@@ -640,7 +650,7 @@ mod tests {
         let handle = Box::into_raw(class).expose_provenance();
         let row = GameClass { handle, table: env.graphic_effects().clone() };
         owner.calamity_classes.install(db, vec![Some(row)]);
-        owner.update(std::panic::Location::caller(), |world| {
+        let c = owner.update(std::panic::Location::caller(), |world| {
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
             map.rts.mSize = 1;
             map.reserve_tiles(1);
@@ -649,16 +659,17 @@ mod tests {
             world.install_map(map);
             let order = CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Location(0, 0) };
             assert!(order.issue(world).accepted());
-            assert_eq!(db.active_count(), 1);
+            assert_eq!(world.active_casts.active_count(), 1);
             assert!(!CastOrder { class: 1, ..order }.issue(world).accepted());
             assert!(world.take_outputs().is_none());
+            assert!(calamity_dump_all(world).contains("Calamity Class is 26\n"));
+            world.active_casts.active_handle(0).unwrap()
         });
-        let c = db.active_handle(0).unwrap();
         assert_eq!(class_of(c), handle);
         assert_eq!(cal(c).mPlayerNumber, 4);
         assert_eq!(target_location(c).x, 0.5);
         db.destroy_orders(&owner);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
     }
 
@@ -742,9 +753,12 @@ mod tests {
         let expected: Vec<_> = list.handles().into_iter().map(|handle| handle as usize).collect();
         list.install(&owner, db);
         assert_eq!(list.handles(), [0; 4]);
-        assert_eq!(db.active_handles(), expected);
+        assert_eq!(
+            owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_handles()),
+            expected
+        );
         calamity_destroy_all(&owner, env);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
         assert_eq!(owner.calamity_classes.unload(db), 4);
     }
 
@@ -770,10 +784,13 @@ mod tests {
         let expected = [ids[0] as usize, ids[2] as usize];
         list.install(&owner, db);
         assert_eq!(list.handles(), [0; 3]);
-        assert_eq!(db.active_handles(), expected);
+        assert_eq!(
+            owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_handles()),
+            expected
+        );
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
         tick.advance(&owner);
-        assert_eq!(db.active_count(), 0);
+        assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
         assert_eq!(owner.calamity_classes.unload(db), 1);
     }
 

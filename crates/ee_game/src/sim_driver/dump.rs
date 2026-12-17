@@ -364,8 +364,8 @@ pub fn dump_state(path: &str) {
     ));
     let roster = gc::records::PublishedWorld::capture();
     let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
-    let (players, searches) = owner.inspect(std::panic::Location::caller(), |world| {
-        (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world))
+    let (players, searches, casts) = owner.inspect(std::panic::Location::caller(), |world| {
+        (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world), dump_calamities(world))
     });
     o.push(&players);
     o.push(&searches);
@@ -374,7 +374,7 @@ pub fn dump_state(path: &str) {
         dump_unit(&mut o, owner, u);
         u = crate::gamecpp::records::unit_tile_next(u);
     }
-    dump_calamities(&mut o, &session.environment.calamities);
+    o.push(&casts);
     dump_regions(&mut o, owner);
 }
 
@@ -589,19 +589,20 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
 }
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
-fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) {
+fn dump_calamities(world: &ee_sim::World) -> String {
+    let db = &world.shared.environment.calamities;
+    let mut text = String::new();
     if !db.loaded() {
-        return;
+        return text;
     }
-    let list = db.active_handles();
-    for (i, k) in list.into_iter().enumerate() {
-        if k == 0 {
-            continue;
-        }
-        let c = *gc::records::ref_of(gc::records::cal_fields(k));
-        let links = *gc::records::cal_links(k);
+    let unit_id =
+        |handle: usize| world.units().get_by_handle(handle as u64).map_or(0, |unit| i64::from(unit.rts.mUnitID));
+    for (i, cast) in world.active_casts.iter().enumerate() {
+        let c = cast.fields;
+        let links = cast.links;
         let target = links.mTargetLocation;
-        let tile = gc::records::cal_tile(k);
+        let saved = cast.tail.mTilePlaceHolder1;
+        let tile = [saved.mX, saved.mY];
         let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass as u64));
         let sum = ee_sim::tech::calamity_record::checksum(&c, [target.x, target.y, target.z], tile);
         let line = format!(
@@ -618,8 +619,8 @@ fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) 
             ld(c.mIntPlaceHolder2 as i64),
             lu(c.mTargetUnitID as i64),
             lu(c.mOriginatingUnitID as i64),
-            lu(super::sim_ops::unit_id(links.mTargetUnit)),
-            lu(super::sim_ops::unit_id(links.mCasterUnit)),
+            lu(unit_id(links.mTargetUnit)),
+            lu(unit_id(links.mCasterUnit)),
             lu(c.mPlayerNumber as i64),
             c.mBoolPlaceHolder1 as i32,
             c.mBoolPlaceHolder2 as i32,
@@ -634,8 +635,9 @@ fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) 
             hexf(c.mDiscreteUpdateTime as f64),
             hexf(c.mTimeElapsedSinceLastUpdate as f64)
         );
-        o.push(&line);
+        text.push_str(&line);
     }
+    text
 }
 
 /// the units of each map region in order (RTSRegionTable: FindImpactUnit and the target searches walk them)

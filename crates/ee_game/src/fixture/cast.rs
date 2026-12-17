@@ -5,7 +5,7 @@
 //! "TEST UI cast <enum> <result> at <x> <y>", then every second while a calamity of that class lives "TEST UI
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
-use crate::gamecpp::records::{cal_fields, read_unit_in, ref_of, visit_player_units_in, UnitKey};
+use crate::gamecpp::records::{read_unit_in, visit_player_units_in, UnitKey};
 use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
@@ -94,10 +94,13 @@ pub fn run(class_enum: i64, offset: i64) {
     for _ in 0..90 {
         host::sleep_ms(1000);
         let alive = host::with_read_lock(|scope| {
-            let world = scope.view()?;
-            let env = crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper as usize)?;
-            let handle = env.calamities.last_active(class_enum as i32)?;
-            Some(ref_of(cal_fields(handle)).mTimeAlive as i32)
+            scope.owner?.inspect(std::panic::Location::caller(), |world| {
+                world.active_casts.iter().rev().find_map(|cast| {
+                    let class =
+                        world.shared.environment.calamities.class(ClassKey::Handle(cast.links.mClass as u64))?;
+                    (class.kind == class_enum as i32).then_some(cast.fields.mTimeAlive as i32)
+                })
+            })
         })
         .flatten()
         .unwrap_or(-1);

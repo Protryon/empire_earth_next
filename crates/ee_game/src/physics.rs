@@ -822,11 +822,11 @@ fn write_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>, file: ee_base::
         crate::gamecpp::map::map_dump(object(p).owner, crate::gamecpp::records::g_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
-        crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
-        frame
-            .owner
-            .inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units()))
-            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file);
+        let (casts, contagions) = frame.owner.inspect(std::panic::Location::caller(), |world| {
+            (crate::gamecpp::calamity_objects::calamity_dump_all(world), world.contagions.archive(world.units()))
+        });
+        put(file, &casts);
+        contagions.dump(&mut crate::gamecpp::calamity_io::GameContagion, file);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
