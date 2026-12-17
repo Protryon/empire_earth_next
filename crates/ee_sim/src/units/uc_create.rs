@@ -792,14 +792,7 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
     let complex = h.complex_handle(shot);
     h.edit_unit(complex, UnitEdit::Launcher(class));
     h.set_projectile_owner(complex, unit);
-    let goal = if target != 0 {
-        let complex = h.complex_handle(shot);
-        h.new_attack_goal(complex, target)
-    } else {
-        h.ground_attack(location)
-    };
-    let complex = h.complex_handle(shot);
-    h.assign_unit_goal(complex, goal);
+    h.assign_projectile_goal(shot, target, location);
     let complex = h.inherit_motion(unit, shot);
     h.launch_projectile(shot_class, complex, location);
 }

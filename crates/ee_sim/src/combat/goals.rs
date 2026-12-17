@@ -297,8 +297,6 @@ pub(super) trait Triggers {
     fn line_blocked(&mut self) -> bool;
     fn base(&mut self) -> i32;
     fn can_reach_tile(&mut self) -> bool;
-    fn impact_unit(&mut self) -> bool;
-    fn targetable(&mut self) -> bool;
     type Surface;
     fn finish_impact(&mut self, surface: Self::Surface) -> bool;
 }
@@ -505,23 +503,46 @@ fn heal<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
     }
 }
 
+/// This condition may mutate the launcher and replace the projectile's
+/// current goal. A torpedo delegates it to its nested missile condition.
+pub(super) enum ImpactTest {
+    Projectile,
+    Missile,
+}
+
+impl ImpactTest {
+    pub(super) fn select(kind: CombatGoal, event: u32) -> Option<Self> {
+        match (kind, event) {
+            (CombatGoal::Projectile, T_PROJECTILE_HIT_UNIT) => Some(Self::Projectile),
+            (CombatGoal::Missile, T_PROJECTILE_HIT_UNIT) => Some(Self::Missile),
+            _ => None,
+        }
+    }
+
+    pub(super) fn resolve(
+        self,
+        rec: &mut EeCombatConditionIn,
+        found: bool,
+        targetable: impl FnOnce() -> bool,
+    ) -> EeCombatConditionOut {
+        let missile = matches!(self, Self::Missile);
+        let mut r = Reads { rec, host: &mut () };
+        r.record(Read::ImpactUnit, u32::from(found));
+        if !found {
+            return goal_out(missile && r.rec.cloaked == 0);
+        }
+        let attack = missile || r.flag(Read::Targetable, |_| targetable());
+        EeCombatConditionOut {
+            result: 1,
+            action: if attack { EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT } else { EE_COMBAT_CONDITION_NONE },
+        }
+    }
+}
+
 /// `EEUCProjectile::EvaluateCondition` (`missile` false) and `EEUCMissile::EvaluateCondition`.
 fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOut {
     let i = *r.rec;
-    let mut action = EE_COMBAT_CONDITION_NONE;
     let flag = match i.event {
-        T_PROJECTILE_HIT_UNIT => {
-            if r.flag(Read::ImpactUnit, H::impact_unit) {
-                // the missile attacks whatever it hit; the projectile only a unit its class may target
-                if missile || r.flag(Read::Targetable, H::targetable) {
-                    action = EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT;
-                }
-                true
-            } else {
-                // a missile whose lifetime ran out (mCloaked 0) hits nothing
-                missile && i.cloaked == 0
-            }
-        }
         T_DYING_ANIMATION_FINISHED | T_RESOURCES_ROTTED_AWAY | T_UNIT_ROTTED_AWAY => {
             i.goal_kind == GOAL_ATTACK_UNIT || r.base() != 0
         }
@@ -532,9 +553,9 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOu
         T_NEW_TARGET_SELECTED => true,
         T_UNIT_HIT_SPACE if missile => false,
         // the base class's test, its `long` returned as it is
-        _ => return EeCombatConditionOut { result: r.base(), action },
+        _ => return EeCombatConditionOut { result: r.base(), action: EE_COMBAT_CONDITION_NONE },
     };
-    EeCombatConditionOut { result: i32::from(flag), action }
+    goal_out(flag)
 }
 
 /// `EEUCTorpedo::EvaluateCondition` (the other triggers: `EEUCMissile`'s test, a host read).

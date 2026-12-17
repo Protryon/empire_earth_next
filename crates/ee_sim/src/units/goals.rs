@@ -794,6 +794,66 @@ impl QueuePass {
     }
 }
 
+/// An impact replaces the projectile's order. A defender keeps its
+/// previous order behind the response, including a pursuit to a location.
+pub(crate) enum CombatOrder {
+    Launch { target: u64, point: [f32; 3] },
+    Ground { point: [f32; 3], flag: bool },
+    Impact(u64),
+    Retaliate { target: u64, location: Option<[f32; 3]> },
+}
+
+#[must_use]
+pub(crate) struct PendingCombatOrder {
+    unit: u64,
+    goal: u64,
+    pass: QueuePass,
+    callback: Option<Callback>,
+}
+
+impl PendingCombatOrder {
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        self.pass.resume(owner, self.unit, self.callback);
+        self.goal
+    }
+}
+
+impl CombatOrder {
+    /// Bind the new goal and start the queue transition before yielding to
+    /// an old goal's destructor. A launcher may be a part of a larger unit.
+    pub(crate) fn begin(self, world: &mut crate::World, unit: u64) -> PendingCombatOrder {
+        use super::goal_obj::GoalSeed;
+        let unit = if matches!(self, Self::Launch { .. }) { super::rec::complex_handle_in(world, unit) } else { unit };
+        let attack = |target| GoalSeed::Attack { attacker: unit, target, convert: false };
+        let keep = matches!(self, Self::Retaliate { .. });
+        let (seed, flag) = match self {
+            Self::Launch { target: 0, point } => (GoalSeed::Ground(point), false),
+            Self::Ground { point, flag } => (GoalSeed::Ground(point), flag),
+            Self::Retaliate { location: Some(location), .. } => {
+                (GoalSeed::Location(super::location::EeUnitsLocationGoal { location, ..Default::default() }), false)
+            }
+            Self::Launch { target, .. } | Self::Impact(target) | Self::Retaliate { target, .. } => {
+                (attack(target), false)
+            }
+        };
+        let goal = seed.insert_in(world, flag).expect("combat goals accept absent targets");
+        let mut pass = QueuePass::new(0, Phase::Set { goal, keep });
+        let callback = pass.advance(world, unit);
+        PendingCombatOrder { unit, goal, pass, callback }
+    }
+
+    pub(crate) fn assign(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        self.commit_in(owner, unit).finish(owner);
+    }
+}
+
+impl RecordUpdate for CombatOrder {
+    type Output = PendingCombatOrder;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        self.begin(world, unit)
+    }
+}
+
 /// Choose and install a worker's order in one edit. Hunting keeps the
 /// previous gather goal, while mining and farming replace the front goal.
 /// Only queue callbacks (including old goal destruction) suspend the edit.
@@ -1319,6 +1379,76 @@ mod tests {
         let (owner, _) = insert(1, Insertion::Copied).apply(&mut world, unit).unwrap();
         assert_eq!(owner, 0);
         check(&world, 0);
+    }
+
+    #[test]
+    fn projectile_orders_bind_the_complex_unit_and_retain_the_landed_target() {
+        use crate::world::{GoalKind, Unit};
+        let mut w = crate::World::new();
+        w.goals_mut().enable_fixture_orders();
+        let (id, shot) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+        grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(id);
+        let (_, handle) = w.units_mut().insert(part, false);
+        let (victim, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+        let order = CombatOrder::Launch { target, point: [1., 2., 3.] }.begin(&mut w, handle);
+        assert!(order.callback.is_none());
+        assert_eq!(w.units().holders(victim), Some(2));
+        let Some(GoalKind::AttackUnit(state)) = w.goals().kind_state(order.goal) else { panic!("expected attack") };
+        assert_eq!((state.attacker, state.target), (shot, target));
+        let row = w.units().get(id).unwrap();
+        assert_eq!(row.owned_goal_queue(0).unwrap().goals, [order.goal]);
+        assert_eq!(row.complex.mGoalState, crate::ids::GoalId::from_raw(order.goal));
+        assert_eq!(row.complex.mActiveGoal, row.complex.mGoalState);
+    }
+
+    #[test]
+    fn impact_replaces_the_ground_order_while_retaliation_preserves_it() {
+        use crate::world::{
+            game_hooks::{GameWorld, TestOwner},
+            GoalKind, Unit,
+        };
+        for retaliate in [false, true] {
+            let mut w = crate::World::new();
+            w.goals_mut().enable_fixture_orders();
+            let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+            let (_, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(w));
+            let point = [2.5, 3.5, 0.];
+            CombatOrder::Ground { point, flag: true }.assign(owner, unit);
+            let (old, pending) = owner.update(|w| {
+                let old = w.units().get(id).unwrap().complex.mGoalState.unwrap().to_raw();
+                assert!(goal_obj::goal_b1c_in(w, old));
+                let Some(GoalKind::AttackGround(state)) = w.goals().kind_state(old) else { panic!("expected ground") };
+                assert_eq!(state.target, point.map(f32::to_bits));
+                let order = if retaliate {
+                    CombatOrder::Retaliate { target, location: Some(point) }
+                } else {
+                    CombatOrder::Impact(target)
+                };
+                (old, order.begin(w, unit))
+            });
+            let goal = pending.finish(owner);
+            owner.inspect(|w| {
+                let row = w.units().get(id).unwrap();
+                let queue = &row.owned_goal_queue(0).unwrap().goals;
+                assert_eq!(row.complex.mGoalState, crate::ids::GoalId::from_raw(goal));
+                if retaliate {
+                    assert_eq!(queue, &[goal, old]);
+                    let Some(GoalKind::Location(state)) = w.goals().kind_state(goal) else {
+                        panic!("expected pursuit")
+                    };
+                    assert_eq!(state.location, point);
+                    assert!(!state.forced_move);
+                } else {
+                    assert_eq!(queue, &[goal]);
+                    assert!(w.goals().get_raw(old).is_none());
+                    assert!(matches!(w.goals().kind_state(goal), Some(GoalKind::AttackUnit(a)) if a.target == target));
+                }
+            });
+        }
     }
 
     #[test]

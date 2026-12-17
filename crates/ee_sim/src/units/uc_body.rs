@@ -999,8 +999,8 @@ pub trait UcHost {
         })
         .flatten()
     }
-    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::goal_calls::attack_in(self.action_owner(), false, unit, target, false)
+    fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3]) {
+        crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot);
     }
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]

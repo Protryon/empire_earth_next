@@ -144,14 +144,18 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
     use super::{capture_units::game::ActionSample, cg_context, cg_query, cg_world};
     use crate::units::step::UnitStep;
 
-    let (response, location) = UnitStep::for_owner(owner, unit, |step| {
+    let (response, order) = UnitStep::for_owner(owner, unit, |step| {
         let w = step.world;
         let (response, sight) = Retaliation::begin(w, unit);
         let seen = sight.resolve(w, response.target, true);
-        (response, response.destination(w, seen))
+        let order = crate::units::goals::CombatOrder::Retaliate {
+            target: response.target,
+            location: response.destination(w, seen),
+        };
+        (response, order.begin(w, unit))
     });
     let target = response.target;
-    let goal = cg_context::retaliate(owner, unit, target, location);
+    let goal = order.finish(owner);
 
     enum Next {
         CheckReach(u64),
