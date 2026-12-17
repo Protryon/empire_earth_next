@@ -137,12 +137,11 @@ impl RestoredRoute {
     /// read. The archive still holds the only reference until it publishes
     /// the route or releases the partially restored points.
     fn install(self, groups: &mut PatrolGroups) -> (u64, ee_base::fs::Result<()>) {
-        let provisional = groups.take_id();
+        let provisional = groups.reserve_loaded_id(self.floor);
         let mut fields = self.fields;
         if !self.id_read {
             fields.id = provisional;
         }
-        groups.next_id = groups.next_id.max(self.floor);
         let route = EeUnitsPatrolGroup { refs: 1, points: self.points.unwrap_or_default(), fields };
         (groups.alloc(route).to_raw(), self.result)
     }
@@ -273,6 +272,14 @@ impl PatrolGroups {
     /// Creates an empty patrol-group arena.
     pub fn new() -> Self {
         Self { arena: Arena::new(), next_id: 0 }
+    }
+
+    /// Every native route consumes a provisional number, then raises the
+    /// cursor to the saved floor. Later routes may advance it past that floor.
+    pub(super) fn reserve_loaded_id(&mut self, floor: u32) -> u32 {
+        let provisional = self.take_id();
+        self.next_id = self.next_id.max(floor);
+        provisional
     }
 
     fn take_id(&mut self) -> u32 {
