@@ -367,8 +367,8 @@ impl PathSearch {
     }
 
     /// `EEAIAStarPathfindingGoalBase::Reset`
-    fn base_reset(&mut self, world: &mut dyn TileWorld) {
-        self.release_walker(world, 0);
+    fn base_reset(&mut self) {
+        debug_assert_eq!(self.goal().unit, 0);
         self.blocked.clear();
         self.unit_tiles.clear();
         let mut g = self.goal_mut();
@@ -387,8 +387,12 @@ impl PathSearch {
     pub fn reset(&mut self, world: &mut dyn TileWorld) {
         self.st.reset_nodes();
         self.m.found = false;
-        // ClearSearch
-        self.base_reset(world);
+        self.release_walker(world, 0);
+        self.reset_unbound();
+    }
+
+    fn reset_unbound(&mut self) {
+        self.base_reset();
         self.release_modifier();
         self.blocked.clear();
         let bounded = self.bounded;
@@ -738,6 +742,29 @@ pub(crate) struct Searches {
 }
 
 impl Searches {
+    /// Only manager-owned tile searches use this path. Their views need
+    /// no host notification. Keep a last reference intact for the normal
+    /// release callback, which must observe a detached machine.
+    pub(super) fn retire(world: &mut crate::World, h: u64, keep: bool) -> bool {
+        let Some(search) = world.tile_searches.machines.get(h) else { return true };
+        debug_assert!(!search.bounded);
+        let walker = search.goal().unit;
+        if !super::pm::release_machine_holder(world, walker) {
+            return false;
+        }
+        let machines = &mut world.tile_searches.machines;
+        if keep {
+            let search = machines.get_mut(h).unwrap();
+            search.st.reset_nodes();
+            search.m.found = false;
+            search.goal_mut().unit = 0;
+            search.reset_unbound();
+        } else {
+            machines.take(h);
+        }
+        true
+    }
+
     /// Spare machines have already run Reset and hold no walker.
     pub(super) fn retire_spare(&mut self, h: u64) {
         if let Some((_, machine)) = self.machines.take(h) {

@@ -352,8 +352,8 @@ fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
     with_manager(&probe, |m, host| {
         let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
         let graph = host.new_graph(1, 5);
-        m.release_path_machine(host, tile);
-        m.release_graph_machine(host, graph);
+        m.retire_machine(host, Queue::Tile, tile, None);
+        m.retire_machine(host, Queue::Graph, graph, None);
         m.new_node(host, request, 0);
         probe.writes.store(0, Ordering::Relaxed);
         m.free_nodes(host);
@@ -1158,6 +1158,44 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
         manager.release_node(host, n);
         assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
         assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+        // Graph goal and queue node both hold the walker. Neither
+        // destructor nor publication is necessary while its owner remains.
+        use crate::astar::{graph_search::GraphMachines, path_search::TileMachines};
+        let graph = host.new_graph(1, 5);
+        host.start_graph(
+            graph,
+            GraphStart {
+                target: GraphTarget { unit, request: 0 },
+                modifier: None,
+                tiles: [(1, 2), (4, 5)],
+                player: 1,
+                unlimited: false,
+            },
+            16,
+        );
+        let graph_node = manager.new_node(host, request, unit);
+        manager.node_mut(graph_node).graph_machine = graph;
+        manager.auto_paths.push_back(graph_node);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(3));
+        probe.writes.store(0, Ordering::Relaxed);
+        manager.dequeue(host, Queue::Graph, 0);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+        assert_eq!(manager.spare_graphs.back(), Some(&graph));
+        assert_eq!(manager.free.last(), Some(&graph_node));
+        assert_eq!(owner.inspect(|w| w.graph_searches.get(graph).unwrap().goal().unit), 0);
+
+        let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
+        let tile_node = manager.new_node(host, request, unit);
+        manager.node_mut(tile_node).path_machine = tile;
+        manager.paths.push_back(tile_node);
+        probe.writes.store(0, Ordering::Relaxed);
+        manager.dequeue(host, Queue::Tile, 0);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+        assert_eq!(manager.spare_paths.back(), Some(&tile));
+        assert_eq!(manager.free.last(), Some(&tile_node));
+
         for _ in 0..3 {
             manager.new_node(host, request, 0);
         }

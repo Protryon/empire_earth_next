@@ -131,7 +131,6 @@ fn points(tiles: Vec<(i64, i64)>) -> Vec<TilePoint> {
 /// generation. The previous goal can only be released outside this edit.
 pub(super) fn bind_walker(world: &mut crate::World, unit: u64) -> Option<(u16, bool)> {
     let id = world.units().id_of_handle(unit)?;
-    #[cfg(not(test))]
     world.units_mut().add_holder(id);
     let w = &*world;
     let u = UnitView::from_world_id(w, id)?;
