@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 175, 2026-12-17. Simulation checkpoint `b0de6ce110`. Fetch `origin/rust`
+Round 176, 2026-12-17. Simulation checkpoint `a4c928c71c`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -154,6 +154,7 @@ removed from the count before measuring round 65.
 | 170 (`29903cff05`) | 0 | 0 | 0 | 0 | 0 |
 | 171–173 (`d378fe8bd2`) | 0 | 0 | 0 | 0 | 0 |
 | 174–175 (`b0de6ce110`) | 0 | 0 | 0 | 0 | 0 |
+| 176 (`a4c928c71c`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -606,6 +607,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 170 | 34 | 54 | 88 | 1,120 |
 | 171–173 | 33 | 54 | 87 | 1,121 |
 | 174–175 | 31 | 54 | 85 | 1,125 |
+| 176 | 26 | 51 | 77 | 1,130 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1271,6 +1273,21 @@ can run from installed data. Tick startup reads its session without taking
 the arena lock. Session services and their own synchronization still exist.
 The fixed match does not exercise arbitrary campaign saves.
 
+## Round 176
+
+The standalone turn section restores the admitted command cursor, clock,
+RNG, active casts and contagion, area effects, projectile timing, land
+queues and weather. See the [restore order](ee-sim-deterministic-engine.md#standalone-turn-boundary).
+Keep content, terrain, player and unit data and scripted inputs alongside
+the turn. The two-seat fixture is still a constructed match.
+
+Commands now settle refunds before disband effects. Group orders and
+scenario selections share existing edits, with callbacks between live
+lookups. A test follows an AI wall order through promotion from pending
+to running in the same tick. An unpublished citizen can run before the
+physics clock exists. The integrated renderer retains projectile timing
+on repair and unit replacement.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1331,6 +1348,15 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 176 evidence.** The Linux Rust gate passed with 9,211 tests and eight
+ignored. The two 4,096-tick replays, Windows x64 cross-target Clippy and
+release checks ran on ba830036d9. The only subsequent code change corrected
+the expected list in the AI wall test. The merged build passed the tour,
+two-AI, LAN, 28 scenarios, editor, 686-tick continuation and eight save/load
+comparisons for round 176. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 174–175 evidence.** The Linux Rust gate passed with 9,189 tests and eight
 ignored. Both 4,096-tick proofs and Windows x64 cross-target Clippy passed.
