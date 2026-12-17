@@ -376,7 +376,15 @@ impl MatchRun {
         let (batch, turn) = saved.resume(turn);
         let step = server.step(&driver.store, Some(batch), turn);
         assert!(step.skipped_dumps.is_empty());
-        assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
+        use ee_sim::world::outputs::{
+            Output::ScenarioNotice as Notice,
+            ScenarioNotice::{LocalPlayerOut, SeatOut},
+        };
+        if tick == END {
+            assert_eq!(step.outputs, [Notice(SeatOut(1)), Notice(LocalPlayerOut)]);
+        } else {
+            assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
+        }
         let outcome = step.tick.expect("admitted server turn").expect("one tick");
         state.cursor = server.cursor;
         state.climate.manager = server.weather.unwrap();

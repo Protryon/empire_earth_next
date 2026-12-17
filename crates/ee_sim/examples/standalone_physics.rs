@@ -88,6 +88,11 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
                 emit(*slot as u32);
                 emit(handle.0);
             }
+            Event::SeatOut(id) => {
+                emit(3);
+                emit(*id);
+            }
+            Event::LocalPlayerOut => emit(4),
             Event::Finish(handle) => {
                 emit(2);
                 emit(handle.0);
