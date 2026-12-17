@@ -2,7 +2,7 @@ use super::*;
 use std::collections::HashMap;
 
 fn epoch_titles() -> ee_sim::tech::tech_ids::EpochTitles {
-    ee_sim::tech::tech_ids::EpochTitles::from_ids((30145..30160).collect(), 30160)
+    ee_sim::tech::tech_ids::EpochTitles::sequential(15, 30145)
 }
 
 fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usize) {

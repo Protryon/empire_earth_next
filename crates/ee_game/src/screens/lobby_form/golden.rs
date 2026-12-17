@@ -369,7 +369,7 @@ impl World {
 
 impl LobbyHost for World {
     fn epoch_titles(&self) -> ee_sim::tech::tech_ids::EpochTitles {
-        ee_sim::tech::tech_ids::EpochTitles::from_ids((600..606).collect(), 606)
+        ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
     }
 
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
