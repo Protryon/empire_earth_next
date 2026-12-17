@@ -8,7 +8,6 @@ use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
 use crate::app::capture_record;
-use crate::combat::flight::EeCombatFlightIn;
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
@@ -590,23 +589,6 @@ fn read_unit<R>(owner: &dyn GameWorld, obj: u64, f: impl FnOnce(&crate::world::u
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game<'_> {
-    fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32) {
-        read_unit(self.owner, obj, |u| {
-            let p = u.complex.mProjectileStart;
-            ([p.x, p.y, p.z], u.complex.mOrientation.yaw)
-        })
-        .unwrap_or_default()
-    }
-    fn move_missile(
-        &mut self,
-        obj: u64,
-        target: Option<[f32; 3]>,
-    ) -> (EeCombatFlightIn, crate::combat::flight::EeCombatFlightOut) {
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
-            let seconds = EeUnitsPmTick::from_world(step.world).tick_seconds;
-            step.move_missile(seconds, target)
-        })
-    }
     fn drop_target(&mut self, obj: u64) -> [f32; 3] {
         let mut p = [0.0f32; 3];
         // `EECombatFindDropLocation(unit, NULL, p)`

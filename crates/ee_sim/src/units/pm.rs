@@ -2331,17 +2331,31 @@ impl EeUnitsPmTick {
 /// Launches store the initial contact before any combat or tile callbacks.
 /// The other models use the simulation clock from this same unit step.
 pub(super) enum StepStart {
-    Projectile(crate::combat::EeCombatArcIn),
+    Query(super::pm_flight::FlightQuery),
     ProjectileMotion(crate::combat::flight::EeCombatFlightIn),
-    Missile(i32),
+    Flight(super::pm_flight::FlightRecord),
     Movement(EeUnitsPmTick),
 }
 
 impl StepStart {
     pub(super) fn prepare(mut step: super::step::UnitStep<'_>, kind: Kind, action: u32) -> Self {
+        use super::pm_flight::{FlightQuery, FlightRecord, FlightResume};
         match (kind, action) {
-            (Kind::Projectile, 0) => Self::Projectile(step.launch_arc()),
-            (Kind::Missile, 0) => Self::Missile(step.begin_flight()),
+            (Kind::Projectile, 0) => {
+                let input = step.launch_arc();
+                if step.capture {
+                    Self::Query(FlightQuery::Arc(input))
+                } else {
+                    Self::Flight(FlightResume::Launch(crate::combat::arc(&input)).finish(step))
+                }
+            }
+            (Kind::Missile, 0) => {
+                if step.begin_flight() > 0 {
+                    Self::Flight(FlightRecord::missile(step, None))
+                } else {
+                    Self::Query(FlightQuery::Drop)
+                }
+            }
             (Kind::Projectile, 2) => Self::ProjectileMotion(step.projectile_motion()),
             _ => Self::Movement(EeUnitsPmTick::from_world(step.world)),
         }
@@ -2355,13 +2369,13 @@ impl StepStart {
         kind: Kind,
         full_step: Option<ModelWork>,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
-    ) {
+    ) -> Option<super::pm_flight::FlightResume> {
         let mut host = super::pm_host::Game { owner, recording };
         match self {
             // Neither flight model has an AfterStep operation.
-            Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
+            Self::Query(query) => return Some(query.resolve(&mut host, obj)),
             Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
-            Self::Missile(time) => super::pm_flight::launch_missile(&mut host, obj, time),
+            Self::Flight(record) => record.publish(&mut host, obj),
             Self::Movement(t) => {
                 let unit = host.view(obj);
                 let mut context = Ctx { h: &mut host, t };
@@ -2371,6 +2385,7 @@ impl StepStart {
                 }
             }
         }
+        None
     }
 }
 
@@ -2395,7 +2410,17 @@ impl ModelWork {
 enum PhysicsStep {
     First(Kind),
     Class(u64),
-    Record { key: Option<crate::ids::UnitId>, kind: Kind, action: u32 },
+    Flight {
+        resume: super::pm_flight::FlightResume,
+        key: Option<crate::ids::UnitId>,
+        kind: Kind,
+        work: Option<ModelWork>,
+    },
+    Record {
+        key: Option<crate::ids::UnitId>,
+        kind: Kind,
+        action: u32,
+    },
 }
 
 #[cfg(not(test))]
@@ -2414,6 +2439,12 @@ impl PhysicsStep {
                     Self::Class(class) => {
                         let (kind, input) = StepInputs::for_class(step.world, class, unit)?;
                         (kind, Some(input))
+                    }
+                    Self::Flight { resume, key, kind, work } => {
+                        // Flight callbacks see the stored initial contact. Resume
+                        // from the live pose, retaining the original PMST key.
+                        let start = StepStart::Flight(resume.finish(step));
+                        return Some(ControlFlow::Continue((start, kind, work, key, 0)));
                     }
                     Self::Record { key, kind, action } => {
                         if step.key != key {
@@ -2440,7 +2471,10 @@ impl PhysicsStep {
                     return;
                 }
                 Some(ControlFlow::Continue((start, kind, work, key, action))) => {
-                    start.run(owner, unit, kind, work, recording.as_ref());
+                    if let Some(resume) = start.run(owner, unit, kind, work, recording.as_ref()) {
+                        self = Self::Flight { resume, key, kind, work };
+                        continue;
+                    }
                     if work.is_none() || recording.is_none() {
                         return;
                     }
