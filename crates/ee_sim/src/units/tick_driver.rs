@@ -299,15 +299,17 @@ impl TickLog<'_> {
 }
 
 impl TickCompletion<'_> {
-    pub fn finish(self, end_ms: u32) {
-        self.finish_round(end_ms, None);
+    /// Flush outstanding work and return whether this session has a
+    /// one-shot game-start notification for the UI.
+    pub fn finish(self, end_ms: u32) -> bool {
+        self.finish_round(end_ms, None)
     }
 
-    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) {
+    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) -> bool {
         match manager {
             Some(manager) => active::flush_scenario(self.0.owner, manager),
             None => active::flush_world(self.0.owner),
         }
-        self.0.session.clock.finish_tick(end_ms);
+        self.0.session.clock.finish_tick(end_ms)
     }
 }

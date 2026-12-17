@@ -42,18 +42,22 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     assert_eq!(other.shared.random.seed(), 0);
     assert_eq!(other.shared.clock.saved(), live.shared.clock.saved());
     assert_eq!(other.checkpoint_clock().unwrap(), image);
-    for shift_due in [true, false] {
+    // EECL v1 stores the pending start as the second of nine trailing flags.
+    assert_eq!(image[image.len() - 8], 1);
+    for (shift_due, game_started) in [(true, true), (false, false)] {
         let tick = |session: &SharedWorld| {
             assert!(PhysicsTick::begin(session, 3).is_some());
             session.clock.update(|saved| {
                 assert_eq!(saved.shift_check_due(), shift_due);
                 assert_eq!(saved.area_check_due(), !shift_due);
             });
-            session.clock.finish_tick(9);
+            assert_eq!(session.clock.finish_tick(9), game_started);
             (session.effect_random.random(), session.effect_random.jitter().generate())
         };
         assert_eq!(tick(&live.shared), tick(&other.shared));
-        assert_eq!(other.checkpoint_clock().unwrap(), live.checkpoint_clock().unwrap());
+        let restored = other.checkpoint_clock().unwrap();
+        assert_eq!(restored[image.len() - 8], 0);
+        assert_eq!(restored, live.checkpoint_clock().unwrap());
     }
     assert!(PhysicsTick::begin(&other.shared, 0).is_none());
     live.shared.clock.update(|s| s.mGameOver = true);
