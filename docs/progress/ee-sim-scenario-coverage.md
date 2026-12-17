@@ -1,12 +1,31 @@
 # Standalone campaign effect coverage
 
-Audit at `21fd7d6a66` on 2026-12-17. The first priority is **unit creation**.
-All 26 scenarios reference it. Ownership transfer is next, with references in
-19 scenarios. Both need working roster registration, placement and lifecycle
-changes in the installed world. A successful return without those changes
-would let subsequent triggers observe the wrong units.
+All 26 scenarios reference **unit creation**. Ownership transfer has
+references in 19 scenarios. These actions need roster registration,
+placement and lifecycle changes in the installed world so subsequent
+triggers see the right units.
 
-## What the counts mean
+## Creation since the audit
+
+The [standalone executor](../../crates/ee_sim/src/scenario/create.rs) can
+now create single-tile land units for a fixed player in a rectangular area.
+It uses the ordinary placement and registration code. It checks the player,
+technology, upgrade, pending roster, map and available saved IDs before
+drawing a count. Copying existing units, walls, buildings, proximity filters
+and off-map creation still require other paths.
+
+Of 598 linked creation effects, 534 select a new class for a fixed seat
+with ordered count bounds and a rectangular area with a nonnegative anchor,
+without a parent, map selection, proximity or attribute filters. Of these,
+304 in 19 scenarios reference a category 5, tile size 1 class in
+`data/db/dbobjects.csv`. This is a candidate count. The installed class
+flags, actual terrain, player state and placement still determine whether
+a unit can be created.
+
+## Dispatch snapshot at `21fd7d6a66`
+
+The tables and recount script below preserve the 2026-12-17 baseline,
+before the creation changes. They count all creation effects as missing.
 
 The sample contains six scenarios each from AOCPacific, AOCRoman and AOCAsian
 and eight from EELearningCampaign. These are the original scenarios extracted

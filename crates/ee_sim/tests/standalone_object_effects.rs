@@ -661,7 +661,7 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
     let slot = PlayerId::new(1).unwrap();
     let class_id = ClassId::new(31);
     s.owner.shared().clock.set_standalone_rate(2, 1.);
-    s.owner.update(|world| {
+    let area = s.owner.update(|world| {
         install_task_map(world);
         let mut class = UnitClass::new();
         let c = &mut class.fields;
@@ -699,6 +699,7 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
         f.mMaxCount = 1;
         f.mInAreaCheck = 1;
         f.mArea = 0;
+        area
     });
     let create = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
     s.owner.shared().random.set_seed(37);
@@ -731,6 +732,12 @@ fn creation_places_and_registers_the_new_unit_before_the_next_effect() {
         assert_eq!(world.shared.random.seed(), 37);
         assert_eq!(world.unit_count(), 1);
         world.player_mut(slot).unwrap().rts.mNextUniqueID = 6;
+        world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect.mLeft = -1.;
+    });
+    assert_eq!(apply(&mut s, create), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        world.scenario_mut().element_mut(area).unwrap().as_area_mut().unwrap().mFields.mRect.mLeft = 3.;
     });
     apply(&mut s, create).unwrap();
     let saved = SavedUnitId::from_parts(slot, 6).raw();
