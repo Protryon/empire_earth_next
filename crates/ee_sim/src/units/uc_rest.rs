@@ -330,16 +330,14 @@ impl ResourceOrigin {
         }
     }
 
-    /// The first search can reenter the simulation. Keep its original range
-    /// for the fallback and let the caller retain the borrowed exclusion list.
-    pub fn search(self, unit: u64, reachable: bool, mut search: impl FnMut(u64, i32) -> u64) -> u64 {
+    /// Search the reachable held resource first. Keep its class and range
+    /// for a second search around the worker after a miss.
+    pub fn centers(&self, unit: u64, reachable: bool) -> (u64, Option<u64>) {
         if reachable && self.storage != 0 {
-            let found = search(self.storage, self.range);
-            if found != 0 {
-                return found;
-            }
+            (self.storage, Some(unit))
+        } else {
+            (unit, None)
         }
-        search(unit, self.range)
     }
 }
 
