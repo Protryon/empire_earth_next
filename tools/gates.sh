@@ -7,7 +7,7 @@
 # Default: the fixture driver (tools/harness/fixture_game.py): the game's own UI fixture and telemetry, its game log,
 # the harness clock through PlatSim. It reads no memory by offset and hooks no symbol or import.
 # Pass: the tour prints "RESULT PASS tour"; the AI game "RESULT PASS ai-game outcome time-cap" with both computer
-# players alive (alive_computers [2, 3]) and both running classic_lua (engines in the game log); a LAN game between two instances through the WON lobby
+# players alive (alive_computers [2, 3]) and both running classic_lua (engines in the game log); a LAN game between two instances through the LAN page
 # (tools/harness/lan_game.py) "RESULT PASS lan-game"; the script ends "GATES PASS".
 #
 # --iced: the iced UI visual parity gate after the toolkit (docs/progress/iced-phase3-plan.md, "The parity gate after
@@ -136,7 +136,7 @@ ai() {   # log, data option
   grep -E "^data:|^RESULT" "$1"
   grep -qE "^RESULT PASS ai-game outcome time-cap .*alive_computers \[2, 3\]" "$1" || FAILED=1
 }
-lan() {   # log, data option: two instances, a LAN game through the WON lobby (tools/harness/lan_game.py)
+lan() {   # log, data option: two instances, a LAN game on the lobby protocol (tools/harness/lan_game.py)
   "$P" -I tools/harness/lan_game.py "${EXE[@]}" $2 > "$1" 2>&1
   grep -E "^RESULT" "$1"
   grep -q "^RESULT PASS lan-game" "$1" || FAILED=1

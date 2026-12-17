@@ -161,8 +161,9 @@ Before merging or pushing any code change, all of these are required:
      `RESULT PASS ai-game outcome time-cap` with both AI players alive (`alive_computers [2, 3]`; units
      e.g. `[4, 43, 43]`, player 1 being the idle human) and both running the lobby's Classic, classic_lua
      (`engines ['classic_lua', 'classic_lua']`, `--engine-check`). Unit counts vary a little between runs.
-   - a LAN game between two instances through the WON lobby (`tools/harness/lan_game.py`: host creates, the joiner
-     finds and joins it, both play 60 s). Pass: `RESULT PASS lan-game`.
+   - a LAN game between two instances through the LAN page on the lobby protocol (`tools/harness/lan_game.py`: the
+     host's pocket lobby, the joiner finds it by discovery and joins, both play 60 s over the LAN sockets). Pass:
+     `RESULT PASS lan-game`.
    - The PT at the cap is the driver's poll (once a real second, about 1,300 PTs at 32 x), not the game: compare it
      only against the same build's spread. GX errors are in `summary.json` (`gx_errors`).
    - `bash tools/gates.sh --legacy` (the debugger harness, `game_session.py`) is retired from the gates (2026-12-03):
