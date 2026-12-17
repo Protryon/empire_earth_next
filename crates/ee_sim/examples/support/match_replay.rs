@@ -425,12 +425,13 @@ impl MatchRun {
 
     // Use the live network check in addition to matching portable saves.
     // Diagnostic map sampling mutates the scan cursor and must stay off.
-    fn lockstep(&self, tick: u32) -> u32 {
+    fn lockstep(&self, tick: u32) -> (u32, ee_sim::units::sync_checksum::ChecksumParts) {
         use ee_sim::units::sync_checksum::ChecksumParts;
         self.driver.store.inspect(|world| {
             let human = world.player(PlayerId::new(1).unwrap()).unwrap();
             assert_eq!(human.fields.mShiftMode, (8..14).contains(&tick), "shift mode at {tick}");
-            ChecksumParts::read(world, 1, self.state.cursor.processed as u32).finish_in(world, 0)
+            let parts = ChecksumParts::read(world, 1, self.state.cursor.processed as u32);
+            (parts.finish_in(world, 0), parts)
         })
     }
 

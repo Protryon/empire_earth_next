@@ -14,40 +14,56 @@ pub fn compute(world: &mut World, flags: u32, processed: u32) -> u32 {
     parts.finish_in(world, map)
 }
 
+/// Keep the contributions separate until the wire checksum is requested.
+/// Replay can then identify diverging subsystems even when two changes
+/// cancel out in the wrapping sum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ChecksumParts {
-    sum: u32,
     flags: u32,
+    units: u32,
+    diagnostics: u32,
+    groups: u32,
+    tick: u32,
+    seed: u32,
+    processed: u32,
+    ai: u32,
 }
 
 impl ChecksumParts {
     pub fn read(world: &World, flags: u32, processed: u32) -> Self {
         // The store covers tile and physics flags. For diagnostics follow
         // the placed-unit chain, including links through non-complex units.
-        let (mut sum, head) = world.checksum_inputs(flags);
+        let (units, head) = world.checksum_inputs(flags);
+        let mut diagnostics = 0u32;
         let mut handle = head as u64;
         while handle != 0 {
             let Some(unit) = world.units().get_by_handle(handle) else { break };
-            sum = sum.wrapping_add(super::cu_life::diagnostic_checksum(world, unit, flags));
+            diagnostics = diagnostics.wrapping_add(super::cu_life::diagnostic_checksum(world, unit, flags));
             handle = unit.tile_node.map_or(0, |link| link.next as u64);
         }
         // Once published, the RTS slots take priority over staged players.
         // A standalone world can instead own the complete roster directly.
         let view = crate::world::WorldView::from_world(world);
-        if flags & (0x200 | 0x40) != 0 {
+        let groups = if flags & (0x200 | 0x40) != 0 {
             use super::group_obj::PlayerGroups;
-            let groups = match view {
+            match view {
                 Some(view) => PlayerGroups::sync_checksum(world, view.published_players().map(|p| p.handle()), flags),
                 None => PlayerGroups::sync_checksum(world, world.players().map(|(_, p)| p.as_handle()), flags),
-            };
-            sum = sum.wrapping_add(groups);
-        }
+            }
+        } else {
+            0
+        };
         let ai = if view.is_some() { crate::ai::checksum(world) } else { crate::ai::installed_checksum(world) };
-        sum = sum
-            .wrapping_add(world.shared.clock.saved().mCurrentTick)
-            .wrapping_add(world.shared.random.seed())
-            .wrapping_add(processed)
-            .wrapping_add(ai);
-        Self { sum, flags }
+        Self {
+            flags,
+            units,
+            diagnostics,
+            groups,
+            tick: world.shared.clock.saved().mCurrentTick,
+            seed: world.shared.random.seed(),
+            processed,
+            ai,
+        }
     }
 
     pub fn includes_map(&self) -> bool {
@@ -66,13 +82,33 @@ impl ChecksumParts {
         self.finish(map, continents, calamities)
     }
     pub fn finish(self, map: u32, continents: u32, calamities: u32) -> u32 {
-        self.sum.wrapping_add(map).wrapping_add(continents).wrapping_add(calamities)
+        self.units
+            .wrapping_add(self.diagnostics)
+            .wrapping_add(self.groups)
+            .wrapping_add(self.tick)
+            .wrapping_add(self.seed)
+            .wrapping_add(self.processed)
+            .wrapping_add(self.ai)
+            .wrapping_add(map)
+            .wrapping_add(continents)
+            .wrapping_add(calamities)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_distinguishes_equal_sums_with_different_random_inputs() {
+        let world = World::new();
+        world.shared.random.set_seed(11);
+        let first = ChecksumParts::read(&world, 1, 2);
+        world.shared.random.set_seed(12);
+        let second = ChecksumParts::read(&world, 1, 1);
+        assert_eq!(first.finish_in(&world, 0), second.finish_in(&world, 0));
+        assert_ne!(first, second);
+    }
 
     #[test]
     fn normal_checks_are_session_local_and_do_not_advance_the_random_stream() {
