@@ -10,8 +10,8 @@ use crate::units::cls_air::{self as air, FlightHost};
 use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::uu::SearchHost;
 use crate::units::uu::EeUnitsUuUnit;
+use crate::units::uu::SearchHost;
 use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
