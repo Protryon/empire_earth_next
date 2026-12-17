@@ -1067,10 +1067,14 @@ fn order_edits_survive_absent_and_busy_queues() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let goal = owner.update(|w| w.goals_mut().alloc(0, false, 0));
     let issue = || {
-        issue_order(owner, |w| {
-            crate::units::goal_obj::goal_add_path_attempts_in(w, goal.to_raw(), 1);
-            PathCall::PathGoal { unit: 0 }
-        })
+        issue_order(
+            owner,
+            |w| {
+                crate::units::goal_obj::goal_add_path_attempts_in(w, goal.to_raw(), 1);
+                Some(PathCall::PathGoal { unit: 0 })
+            },
+            |w| assert!(w.goals().get(goal).unwrap().path_attempts > 0),
+        )
     };
     issue();
     owner.update(|w| {
@@ -1083,6 +1087,24 @@ fn order_edits_survive_absent_and_busy_queues() {
     drop(queues);
     issue();
     assert_eq!(owner.inspect(|w| w.goals().get(goal).unwrap().path_attempts), 3);
+}
+
+#[test]
+fn stationary_order_commits_edits_and_returns_the_queues_before_cleanup() {
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let goal = owner.update(|w| w.goals_mut().alloc(0, false, 0));
+    issue_order(
+        owner,
+        |world| {
+            crate::units::goal_obj::goal_add_path_attempts_in(world, goal.to_raw(), 1);
+            None
+        },
+        |world| {
+            assert!(world.path_manager.as_ref().unwrap().slot.lock().unwrap().is_some());
+            assert_eq!(world.goals().get(goal).unwrap().path_attempts, 1);
+        },
+    );
 }
 
 #[test]

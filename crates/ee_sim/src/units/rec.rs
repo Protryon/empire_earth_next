@@ -206,15 +206,6 @@ pub(super) enum TileSource {
     Unit(u64),
 }
 
-/// Scalar terrain data resolved against one tile generation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct TileSample {
-    pub handle: u64,
-    pub terrain: i32,
-    pub height: f32,
-    pub ai: i8,
-}
-
 impl TileSource {
     fn source(self) -> MapSource {
         match self {
@@ -234,18 +225,6 @@ impl TileSource {
 
     pub(super) fn in_world(self, world: &crate::World) -> Option<&crate::world::Tile> {
         self.resolve(world, self.source().select(world)?)
-    }
-
-    pub(super) fn sample(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<TileSample> {
-        self.source().read(owner, |world, map| {
-            let tile = self.resolve(world, map)?;
-            Some(TileSample {
-                handle: tile.as_handle(),
-                terrain: tile.terrain_type(),
-                height: tile.height(),
-                ai: tile.ai_value(),
-            })
-        })?
     }
 
     /// Preserve one position per entry, including null and stale handles.
@@ -523,16 +502,16 @@ mod terrain_tests {
         let (map, tile) = install(a, 2.0);
         let (_, other) = install(b, 8.0);
         let src = TileSource::Handle(tile);
-        assert_eq!(src.sample(a).unwrap().handle, tile);
-        assert_eq!(src.sample(b), None);
+        assert_eq!(a.inspect(|w| src.in_world(w).unwrap().as_handle()), tile);
+        assert!(b.inspect(|w| src.in_world(w).is_none()));
         assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
         let source = MapSource::Installed(map);
         assert!(source.read(b, |_, _| ()).is_none());
         assert!(b.update(|w| source.select_mut(w).is_none()));
         a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
-        assert_eq!(src.sample(a).map(|s| s.height), Some(4.0));
-        assert_eq!(TileSource::Handle(other).sample(b).map(|s| s.height), Some(8.0));
+        assert_eq!(a.inspect(|w| src.in_world(w).map(|t| t.height())), Some(4.0));
+        assert_eq!(b.inspect(|w| TileSource::Handle(other).in_world(w).map(|t| t.height())), Some(8.0));
     }
 
     #[test]

@@ -198,17 +198,6 @@ impl MoveHost for Mock {
         let r = &self.u(obj).rts;
         [r.mTileX as i32, r.mTileY as i32]
     }
-    fn location(&mut self, unit: u64) -> GeTransformation {
-        let l = self.u(unit).location;
-        let mut t = GeTransformation::default();
-        for i in 0..4 {
-            t.m[i][i] = 1.0;
-        }
-        t.m[0][3] = l[0];
-        t.m[1][3] = l[1];
-        t.m[2][3] = l[2];
-        t
-    }
     fn occupants(&mut self, [x, y]: Tile) -> Option<Vec<u64>> {
         self.tiles.contains_key(&(x, y)).then(|| self.on_tile.get(&(x, y)).cloned().unwrap_or_default())
     }
@@ -394,11 +383,39 @@ impl MoveHost for Mock {
     fn action_changed(&mut self, class: u64, _unit: u64) {
         self.say(format!("changed {class:#x}"));
     }
-    fn update_water_state(&mut self, _unit: u64) {
-        self.say("water".into());
+    fn route_to_goal(&mut self, (class, unit): (u64, u64), goal: u64, point: Ge3DPoint) {
+        if self.route(class, unit, |r| r.domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0) {
+            self.say("water".into());
+        }
+        if self.unit(unit).stats_max_velocity > 0. {
+            let location = self.location(unit);
+            if let Some(to) = destination_tile(&location, point) {
+                self.request_path(unit, goal, to, &location);
+            } else {
+                self.say("cancel".into());
+            }
+        }
+        if self.u(unit).waypoints.is_empty() {
+            self.u(unit).cx.mCurrentPhysicsAction = 4;
+        }
     }
-    fn cancel_paths(&mut self, _unit: u64) {
-        self.say("cancel".into());
+    fn flee_goal(&mut self, _unit: u64, to: [f32; 2], previous: u64) {
+        let keep = previous != 0 && self.g(previous).kind == MV_GOAL_EXPLORE;
+        self.say(format!("flee {} {} {keep}", to[0], to[1]));
+    }
+}
+
+impl Mock {
+    fn location(&mut self, unit: u64) -> GeTransformation {
+        let l = self.u(unit).location;
+        let mut t = GeTransformation::default();
+        for i in 0..4 {
+            t.m[i][i] = 1.0;
+        }
+        t.m[0][3] = l[0];
+        t.m[1][3] = l[1];
+        t.m[2][3] = l[2];
+        t
     }
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         if set_first_contact(&mut self.u(unit).cx, location) {
@@ -409,10 +426,6 @@ impl MoveHost for Mock {
             PathOptions::prepare(g.kind == MV_GOAL_LOCATION, g.b1d, g.auto_waypoint, &mut g.group_path_state);
         self.g(goal).path_attempts += 1;
         self.say(format!("request {} {} {revs} {graph} {arg8}", to[0], to[1]));
-    }
-    fn flee_goal(&mut self, _unit: u64, to: [f32; 2], previous: u64) {
-        let keep = previous != 0 && self.g(previous).kind == MV_GOAL_EXPLORE;
-        self.say(format!("flee {} {} {keep}", to[0], to[1]));
     }
 }
 
@@ -710,6 +723,45 @@ fn path_toward_steps_at_cruise_altitude() {
     m.log.clear();
     path_toward(&mut m, u, from, Ge3DPoint { x: 1.001, y: 1.0, z: 0.25 }, true);
     assert_eq!(m.log, ["waypoint 1.001 1 0.75 true"]);
+}
+
+#[test]
+fn stationary_sea_path_checks_depth_and_finishes_against_the_post_request_waypoints() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (idx, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(0, 0, Some(idx));
+    map.tile_mut(0, 0).unwrap().set_terrain_type(10);
+    map.tile_mut(0, 0).unwrap().set_ai_value(1);
+    world.install_map(map);
+    let id = crate::ids::ClassId::new(1);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mDomains = MV_MOVEMENT_SEA;
+    fields.fields.mWaterKind = 2;
+    let class = world.unit_classes_mut().insert(id, fields);
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    u.unit.mUnitClass = Some(id);
+    u.complex.mWaterState = 7;
+    u.complex.mCurrentPhysicsAction = 12;
+    let (key, unit) = world.units_mut().insert(u, false);
+    assert!(UnitStep::for_tick(&mut world, unit).path_start_location(0).is_none());
+    assert_eq!(world.units().get(key).unwrap().complex.mWaterState, 7);
+    assert!(UnitStep::for_tick(&mut world, unit).path_start_location(class).is_none());
+    assert_eq!(world.units().get(key).unwrap().complex.mWaterState, 2);
+    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+    path.push_back(Default::default());
+    world.units_mut().get_mut(key).unwrap().waypoints = Some(Box::new(path));
+    UnitStep::for_tick(&mut world, unit).finish_goal_route();
+    assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 12);
+    world.units_mut().get_mut(key).unwrap().waypoints = None;
+    UnitStep::for_tick(&mut world, unit).finish_goal_route();
+    assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 4);
 }
 
 #[test]

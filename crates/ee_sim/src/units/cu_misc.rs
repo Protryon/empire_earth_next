@@ -322,42 +322,32 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.release_fire_effect(unit);
 }
 
-/// `UpdateWaterState(on_tile)`: a sea or space unit's water state from its tile's water level (`on_tile`) or its
-/// class's water kind; 0 for the others.
-pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: bool) {
-    let set = |h: &mut H, state: i64| {
-        h.write_record(unit, Change::Field(Field::WaterState(state as i32)));
-    };
-    if on_tile {
-        if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE == 0 {
-            return;
-        }
-        let Some(level) = h.water_level(unit) else { return };
-        let mode = h.read_record(unit, Query::Class(ClassField::WaterKind));
-        if level >= 0 && mode != 0 {
-            if (level > 0 && mode == 2) || mode == 1 {
-                return set(h, 2);
+impl super::step::UnitStep<'_> {
+    /// Tile transitions leave land units and dry tiles alone. Creation and
+    /// action transitions reset the state from the current class instead.
+    pub(super) fn update_water_state(&mut self, on_tile: bool) {
+        let class = super::rec::unit_and_class_in(self.world, self.handle)
+            .and_then(|(_, c)| c)
+            .filter(|c| i64::from(c.fields.mDomains) & MOVEMENT_SEA_OR_SPACE != 0);
+        let level = if on_tile {
+            if class.is_none() {
+                return;
             }
-            if mode == 2 {
-                return set(h, 3);
+            let Some(tile) = super::rec::TileSource::Unit(self.handle).in_world(self.world) else { return };
+            if !water_or_space(tile.terrain_type()) {
+                return;
             }
-        }
-        set(h, 0);
-    } else {
-        let domains = h.read_record(unit, Query::Class(ClassField::Domains));
-        let state = initial_water_state(domains, || h.read_record(unit, Query::Class(ClassField::WaterKind)));
-        set(h, i64::from(state));
-    }
-}
-
-pub(super) fn initial_water_state(domains: i64, kind: impl FnOnce() -> i64) -> i32 {
-    if domains & MOVEMENT_SEA_OR_SPACE == 0 {
-        return 0;
-    }
-    match kind() {
-        1 => 2,
-        2 => 3,
-        _ => 0,
+            tile.ai_value()
+        } else {
+            0
+        };
+        let state = match class.map(|c| c.fields.mWaterKind) {
+            Some(1) if level >= 0 => 2,
+            Some(2) if level > 0 => 2,
+            Some(2) if level == 0 => 3,
+            _ => 0,
+        };
+        self.change(Change::Field(Field::WaterState(state)));
     }
 }
 

@@ -304,15 +304,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn is_air_base(&mut self, unit: u64) -> bool {
         self.record(Trace::IsAirBase, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn water_level(&mut self, unit: u64) -> Option<i8> {
-        let tile = self.unit_tile(unit);
-        if tile == 0 {
-            return None;
-        }
-        let terrain = self.record(Trace::TileTerrain, unit, tile, 0, 0, &mut [0.0; 4]) as i32;
-        crate::units::cu_misc::water_or_space(terrain)
-            .then(|| self.record(Trace::TileLevel, unit, tile, 0, 0, &mut [0.0; 4]) as i8)
-    }
     fn game_time(&mut self, unit: u64) -> u32 {
         self.record(Trace::GameTime, unit, 0, 0, 0, &mut [0.0; 4]) as u32
     }

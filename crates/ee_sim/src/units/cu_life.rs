@@ -1026,11 +1026,7 @@ impl InitialPlacement {
             let tile =
                 (i64::from(ee_base::math::um::floor(matrix[0][3])), i64::from(ee_base::math::um::floor(matrix[1][3])));
             super::eu_body::begin_move(step.world, step.handle, tile, false);
-            let domains = Query::Class(ClassField::Domains).get(step.world, step.handle);
-            let state = super::cu_misc::initial_water_state(domains, || {
-                Query::Class(ClassField::WaterKind).get(step.world, step.handle)
-            });
-            step.change(Change::Field(Field::WaterState(state)));
+            step.update_water_state(false);
             if Query::Class(ClassField::TileSize).get(step.world, step.handle) > 1 {
                 let offset = Query::SelectedClass(self.class, ClassField::TileSize).get(step.world, step.handle) as f32
                     * 0.5
