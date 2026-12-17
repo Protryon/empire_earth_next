@@ -40,6 +40,8 @@ mod native_terrain;
 pub use native_terrain::NativeTerrain;
 #[path = "native_units.rs"]
 mod native_units;
+#[path = "native_weather.rs"]
+mod native_weather;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -63,6 +65,7 @@ pub struct NativeSetup {
     unit_order: Option<super::Pending>,
     pending_trim: Vec<SavedUnitId>,
     pending_event_sight: Vec<(PlayerId, [i32; 2])>,
+    weather: Option<crate::units::tick_driver::WeatherManager>,
     world: World,
     pending: NativePlayers,
 }
@@ -313,6 +316,7 @@ impl NativePlayers {
             unit_order: Some(start.units.clone()),
             pending_trim: Vec::new(),
             pending_event_sight: Vec::new(),
+            weather: None,
         })
     }
 }
