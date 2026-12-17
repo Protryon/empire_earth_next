@@ -658,10 +658,11 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_FS_CALL => {
-            let mut out: *mut c_void = core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize);
-            let res = sys::first_selected_unit(screen.owner?, &mut out) as i64;
-            i[1] = out as usize as i64;
-            res
+            let first = sys::first_selected_unit(screen.owner?);
+            if let Some(first) = first {
+                i[1] = first as i64;
+            }
+            i64::from(first.is_some())
         }
         EE_SCREENS_GAH_M_PLANE => {
             let ee_base::math::types::Ge3DPlane { point, normal } = terrain().planes()[i[1] as usize];
