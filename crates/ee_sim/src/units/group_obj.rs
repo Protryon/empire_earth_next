@@ -399,11 +399,73 @@ pub enum MemberSource {
     Copy { source: G, index: usize },
 }
 
+/// A copy into a saved slot posts its button before the source remembers
+/// the slot. Selecting a slot instead stamps the target after the last add.
+#[derive(Clone, Copy)]
+pub enum CopyEnd {
+    Plain,
+    Assign,
+    Select { remember: bool },
+}
+
+pub enum MemberBatch {
+    One(MemberSource),
+    Copy { source: G, count: usize, end: CopyEnd },
+    Restore,
+    Fill { selection: G, indices: Vec<u32> },
+}
+
+impl MemberBatch {
+    /// Freeze only the count or saved IDs. Never cache membership or
+    /// eligibility across a button post, a selection notice or a departure.
+    pub(super) fn begin(&self, world: &mut World, group: G) -> impl ExactSizeIterator<Item = MemberSource> + '_ {
+        let mut ids = Vec::new();
+        let count = match self {
+            Self::One(_) => 1,
+            Self::Copy { source, count, .. } => {
+                GroupSetup::Copy { group: raw_of(group), other: raw_of(*source), count: *count }.apply_in(world);
+                *count
+            }
+            Self::Restore => {
+                ids = std::mem::take(&mut live_group(world, group).units);
+                ids.len()
+            }
+            Self::Fill { indices, .. } => indices.len(),
+        };
+        (0..count).map(move |index| match self {
+            Self::One(member) => *member,
+            Self::Copy { source, .. } => MemberSource::Copy { source: *source, index },
+            Self::Restore => MemberSource::Restore(ids[index] as u32),
+            Self::Fill { selection, indices } => {
+                MemberSource::Selected { source: *selection, index: indices[index] as usize }
+            }
+        })
+    }
+
+    pub(super) fn finish_copy(&self, world: &mut World, group: G) -> AddedMember {
+        if let Self::Copy { source, end, .. } = self {
+            match end {
+                CopyEnd::Plain => (),
+                CopyEnd::Assign => return AddedMember::Saved(world.shared.clone(), group_in(world, group).index),
+                CopyEnd::Select { remember } => {
+                    let saved = if *remember { raw_of(*source) } else { 0 };
+                    SelectionChange { group: raw_of(group), saved: Some(saved), stamp: true }.apply_in(world);
+                }
+            }
+        }
+        AddedMember::Done
+    }
+
+    fn needs_finish(&self) -> bool {
+        matches!(self, Self::Restore | Self::Copy { end: CopyEnd::Assign | CopyEnd::Select { .. }, .. })
+    }
+}
+
 /// Only effects that can reenter the group need to leave the edit.
 pub enum AddedMember {
     Done,
     Saved(std::sync::Arc<SharedWorld>, i32),
-    Selected { unit: u64, owner: Option<std::sync::Arc<SharedWorld>> },
+    Selected { unit: u64, owner: std::sync::Arc<SharedWorld> },
     Admit { unit: u64, departure: Departure },
     RemoveForFill { unit: u64, old: u64 },
     FillAfterRelease { unit: u64, old: u64 },
@@ -415,17 +477,13 @@ impl AddedMember {
             Self::Done => {}
             Self::Saved(owner, index) => h.post_saved_group(&owner, index),
             Self::Selected { unit, owner } => {
-                if let Some(owner) = owner {
-                    h.post_selection(&owner);
-                    h.refresh_outlines(g, SelectionRefresh::Added(unit));
-                } else {
-                    apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
-                }
+                h.post_selection(&owner);
+                h.refresh_outlines(g, SelectionRefresh::Added(unit));
             }
             Self::Admit { unit, departure } => finish_admission(h, raw_of(g), unit, Some(departure)),
             Self::RemoveForFill { unit, old } => {
                 remove_unit(h, old as G, unit);
-                h.add_from(g, MemberSource::Fill(unit)).finish(h, g);
+                h.add_members(GroupSource::Known(g), MemberBatch::One(MemberSource::Fill(unit)));
             }
             Self::FillAfterRelease { unit, old } => {
                 if old != 0 {
@@ -505,8 +563,9 @@ impl MemberSource {
                 }
                 let current = records.current_selection().map_or(0, |(player, _)| player);
                 add.mode = Append::Selection { sort: true };
-                add.after =
-                    AddedMember::Selected { unit, owner: (group.player == current).then(|| world.shared.clone()) };
+                if group.player == current {
+                    add.after = AddedMember::Selected { unit, owner: world.shared.clone() };
+                }
             }
             GroupKind::Active => {
                 let check = Admission::Check { remove_old: false };
@@ -529,6 +588,9 @@ impl Addition {
             step.change_membership(Membership::Join(raw_of(g)));
         }
         step.append_member(raw_of(g), &self.member, self.mode);
+        if matches!(self.mode, Append::Selection { .. }) && matches!(self.after, AddedMember::Done) {
+            SelectionRefresh::Added(self.unit).stamp(world, g);
+        }
         self.after
     }
 }
@@ -591,8 +653,34 @@ pub trait GroupHost {
             removal.previous(world)
         })
     }
-    fn add_from(&mut self, g: G, source: MemberSource) -> AddedMember {
-        self.update_world(|world| source.publish_in(world, g))
+    fn add_members(&mut self, target: GroupSource, batch: MemberBatch)
+    where
+        Self: Sized,
+    {
+        let mut pending = None;
+        loop {
+            let (group, after, done) = self.update_world(|world| {
+                let (group, members) = pending.get_or_insert_with(|| {
+                    let group = self.resolve_group(world, target);
+                    (group, batch.begin(world, group))
+                });
+                let pause = members.find_map(|source| match source.publish_in(world, *group) {
+                    AddedMember::Done => None,
+                    after => Some(after),
+                });
+                if let Some(after) = pause {
+                    return (*group, after, members.len() == 0 && !batch.needs_finish());
+                }
+                if matches!(batch, MemberBatch::Restore) {
+                    let _ = SelectionRefresh::Restore.apply_in(world, *group);
+                }
+                (*group, batch.finish_copy(world, *group), true)
+            });
+            after.finish(self, group);
+            if done {
+                break;
+            }
+        }
     }
 
     fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
@@ -656,18 +744,7 @@ pub trait GroupHost {
     fn goal_moves_together(world: &World, goal: u64) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
     fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<std::sync::Arc<SharedWorld>> {
-        self.update_world(|world| {
-            if let SelectionRefresh::Restore = update {
-                let saved = saved_selection(world, world, group)?;
-                live_group(world, group).saved_group = saved;
-            }
-            super::group_host::refresh_outlines_in(world, group, update.changed());
-            update.stamp(world, group);
-            if let SelectionRefresh::Removed { player, .. } = update {
-                return selection_owner(world, world, player);
-            }
-            None
-        })
+        self.update_world(|world| update.apply_in(world, group))
     }
 }
 
@@ -1023,7 +1100,7 @@ pub fn type_counts(world: &World, g: G) -> Vec<(i64, i64)> {
 
 /// `Add(unit)`: the destination kind selects hot-key, selection or active membership.
 pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    h.add_from(g, MemberSource::Unit(unit)).finish(h, g);
+    h.add_members(GroupSource::Known(g), MemberBatch::One(MemberSource::Unit(unit)));
 }
 
 /// Advance only after the caller releases the previous member. Dereferencing
@@ -1743,12 +1820,13 @@ impl SelectionCopy {
 /// `CopyUnits(other)`: emptied (its kind's Clear), the other's formation, then each of the other's valid units on
 /// the map added (its kind's Add).
 pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
-    let (count, clear) = h.update_world(|world| (len(world, other), ClearGroup::begin(world, g)));
+    copy_members(h, g, other, CopyEnd::Plain);
+}
+
+fn copy_members(h: &mut impl GroupHost, g: G, source: G, end: CopyEnd) {
+    let (count, clear) = h.update_world(|world| (len(world, source), ClearGroup::begin(world, g)));
     clear.finish(h);
-    apply_group_mutation(h, GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count });
-    for i in 0..count {
-        h.add_from(g, MemberSource::Copy { source: other, index: i }).finish(h, g);
-    }
+    h.add_members(GroupSource::Known(g), MemberBatch::Copy { source, count, end });
 }
 
 /// `MoveAlong(request)`: each living, enabled unit on the map of the request still in the group follows its
@@ -2087,14 +2165,7 @@ pub(super) fn save<F: SaveIo + ?Sized>(world: &World, records: &impl GroupRecord
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
 /// dropped); a selection then its saved group from its index (-1: none) and its outlines. 0.
 pub(super) fn repair_pointers(h: &mut impl GroupHost, source: GroupSource) -> i32 {
-    let (g, ids) = h.update_world(|world| {
-        let group = h.resolve_group(world, source);
-        (group, std::mem::take(&mut live_group(world, group).units))
-    });
-    for id in ids {
-        h.add_from(g, MemberSource::Restore(id as u32)).finish(h, g);
-    }
-    h.refresh_outlines(g, SelectionRefresh::Restore);
+    h.add_members(source, MemberBatch::Restore);
     OK
 }
 
@@ -2258,9 +2329,7 @@ impl GroupValidation {
 /// selection's saved group this one.
 pub fn assign<H: GroupHost>(h: &mut H, g: G, selection: G) {
     sort_units(h, selection);
-    copy_units(h, g, selection);
-    let (owner, index) = h.inspect(|world, _| (world.shared.clone(), group_in(world, g).index));
-    h.post_saved_group(&owner, index);
+    copy_members(h, g, selection, CopyEnd::Assign);
     set_saved_group_in(h, raw_of(selection), raw_of(g));
 }
 
@@ -2337,9 +2406,7 @@ pub fn copy_player_selection(h: &mut impl GroupHost, player: u64) -> u64 {
 
 /// `SelectSavedGroup(group, remember)`: the saved group's units; the group remembered when asked; the time stamped.
 pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: bool) {
-    copy_units(h, g, group);
-    let saved = if remember { raw_of(group) } else { 0 };
-    apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(saved), stamp: true });
+    copy_members(h, g, group, CopyEnd::Select { remember });
 }
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
@@ -2418,6 +2485,19 @@ pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group:
 }
 
 impl SelectionRefresh {
+    fn apply_in(self, world: &mut World, group: G) -> Option<std::sync::Arc<SharedWorld>> {
+        if let Self::Restore = self {
+            let saved = saved_selection(world, world, group)?;
+            live_group(world, group).saved_group = saved;
+        }
+        super::group_host::refresh_outlines_in(world, group, self.changed());
+        self.stamp(world, group);
+        if let Self::Removed { player, .. } = self {
+            return selection_owner(world, world, player);
+        }
+        None
+    }
+
     pub(super) fn changed(self) -> Option<u64> {
         match self {
             Self::Added(unit) | Self::Removed { unit, .. } => Some(unit),
@@ -2747,9 +2827,9 @@ impl Fill {
     }
 
     fn admit(&self, h: &mut impl GroupHost, taken: crate::units::ffi::SelectedMembers) {
-        for k in taken.finish() {
-            h.add_from(self.group, MemberSource::Selected { source: self.selection, index: k as usize })
-                .finish(h, self.group);
+        let indices = taken.finish();
+        if !indices.is_empty() {
+            h.add_members(GroupSource::Known(self.group), MemberBatch::Fill { selection: self.selection, indices });
         }
     }
 
