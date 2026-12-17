@@ -1491,7 +1491,7 @@ pub(crate) mod direct {
             let view = scope.view().expect("live scenario world");
             let owner = scope.owner.expect("live scenario owner");
             let shared = owner.shared();
-            let mut host = ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(
+            let mut host = ee_sim::scenario::entry::current_round(
                 owner,
                 &shared,
                 view,

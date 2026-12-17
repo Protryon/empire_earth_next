@@ -308,13 +308,9 @@ fn queue_dialogue(
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::{
-        cinematic,
-        entry::{self, ScenarioGame},
-        host::EeScenarioHost,
-    };
+    use crate::scenario::{cinematic, entry, host::EeScenarioHost};
     use crate::world::outputs::{MediaRequest, ScenarioCamera, ScenarioNotice};
-    impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
+    impl MediaEffects for EeScenarioHost<'_> {
         fn flare(&mut self, player: i32, target: FlareTarget) {
             let mut events = None;
             while let Some(boundary) =
@@ -350,7 +346,7 @@ mod live {
         }
 
         fn expand_message(&mut self, message: &[u8]) {
-            entry::expand_message::<G>(self.scene, self.ctx.run_mut().expect("effect run"), message);
+            entry::expand_message(self.scene, self.ctx.run_mut().expect("effect run"), message);
         }
 
         fn display_empty(&mut self) {
@@ -376,7 +372,7 @@ mod live {
             let seed = scene.capturing().then(|| scene.seed());
             let request = scene.records(|records| Dialogue::prepare(records.current_lists(), effect, cinematic, seed));
             queue_dialogue(scene, request, dialogue_text(run.text.bytes()), |start| {
-                entry::evaluate_object::<G>(scene, start, false);
+                entry::evaluate_object(scene, start, false);
             });
         }
 
@@ -385,12 +381,12 @@ mod live {
         }
 
         fn start_cinematic(&mut self) {
-            cinematic::start_cinematic(&mut self.scene.round::<G>());
+            cinematic::start_cinematic(&mut self.scene.round());
         }
 
         fn end_after_dialogue(&mut self) {
             let effect = entry::opt_elem_id(self.ctx.host().effect);
-            cinematic::end_after_dialogue(&mut self.scene.round::<G>(), effect);
+            cinematic::end_after_dialogue(&mut self.scene.round(), effect);
         }
 
         fn camera_reset(&mut self) {

@@ -475,7 +475,7 @@ impl OfflineCheck {
         inputs: super::round::OfflineInputs<'_>,
         call: TriggerCall,
     ) {
-        use super::entry::{game::resolve_condition, Offline};
+        use super::entry::game::resolve_condition;
         let shared = &self.shared;
         let scene = super::world_views::ScenarioContext {
             inputs,
@@ -488,7 +488,7 @@ impl OfflineCheck {
         };
         match call {
             TriggerCall::Condition { id, seed, check } => {
-                let result = resolve_condition::<Offline>(scene, self.trigger.difficulty, id, seed, check);
+                let result = resolve_condition(scene, self.trigger.difficulty, id, seed, check);
                 self.chain.as_mut().unwrap().answer(&self.input.conditions, result);
             }
             TriggerCall::Draw(last) => self.chosen = scene.draw(0, last),

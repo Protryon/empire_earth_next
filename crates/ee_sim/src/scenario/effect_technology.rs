@@ -1,18 +1,3 @@
-//! Graphic resources and placement for scripted effects.
-use ee_base::math::types::Ge3DPoint;
-
-pub trait EffectBindings {
-    fn load_graphic(
-        table: &std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
-        index: u32,
-    ) -> Option<(usize, std::sync::Arc<crate::world::graphic_effects::GraphicEffects>)>;
-    fn unload_graphic(graphic: usize);
-    fn weather(tiles: &[[i32; 2]], graphic: usize);
-    fn placed(point: &Ge3DPoint, graphic: usize);
-    fn between(units: [u64; 2], graphic: usize);
-    fn on_unit(unit: u64, graphic: usize);
-}
-
 use crate::ids::ScenarioElementId;
 pub(super) fn effect_technology(
     store: &crate::scenario::store::ScenarioStore,

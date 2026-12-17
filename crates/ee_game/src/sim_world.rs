@@ -696,6 +696,7 @@ impl WorldCell {
                 }
                 #[cfg(test)]
                 Output::ScenarioFade { .. }
+                | Output::ScenarioGraphic(_)
                 | Output::ScenarioCamera(_)
                 | Output::ScenarioEffectTrace(_)
                 | Output::Cinematic(_)
@@ -709,6 +710,8 @@ impl WorldCell {
                 Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
                 #[cfg(not(test))]
                 Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
+                #[cfg(not(test))]
+                Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action),
                 #[cfg(not(test))]
                 Output::ScenarioCamera(command) => crate::gamecpp::scenario_host::present_camera(self, command),
                 #[cfg(not(test))]

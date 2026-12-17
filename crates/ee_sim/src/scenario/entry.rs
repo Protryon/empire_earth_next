@@ -115,12 +115,7 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
 }
 
 #[cfg(not(test))]
-#[path = "offline.rs"]
-mod offline;
-#[cfg(not(test))]
 pub use game::*;
-#[cfg(not(test))]
-pub use offline::Offline;
 
 #[cfg(not(test))]
 pub mod game {
@@ -146,22 +141,19 @@ pub mod game {
         pub shared: &'w crate::world::game_hooks::SharedWorld,
     }
 
-    /// The remaining game bindings only project scripted graphic effects.
-    pub use crate::scenario::effect_bindings::EffectBindings as ScenarioGame;
-
     impl<'w> v::ScenarioContext<'w> {
-        pub(crate) fn round<G>(self) -> EeScenarioRoundHost<'w, G> {
+        pub(crate) fn round(self) -> EeScenarioRoundHost<'w> {
             EeScenarioRoundHost::new(self.manager().expect("live manager"), None, self)
         }
     }
     /// Retain only the caller's published view over callbacks. Resolve the current
     /// manager anew even when a preceding operation used the same world.
-    pub fn current_round<'w, G: ScenarioGame>(
+    pub fn current_round<'w>(
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
         view: crate::world::WorldView<'w>,
         physics: ScenarioPhysics,
-    ) -> EeScenarioRoundHost<'w, G> {
+    ) -> EeScenarioRoundHost<'w> {
         let scene = v::ScenarioContext {
             owner: Some(owner),
             shared: Some(shared),
@@ -188,7 +180,7 @@ pub mod game {
     }
 
     use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, world_views as v};
-    impl<G: ScenarioGame> Cinematic for EeScenarioRoundHost<'_, G> {
+    impl Cinematic for EeScenarioRoundHost<'_> {
         fn in_cinematic(&mut self) -> bool {
             self.world().in_cinematic()
         }
@@ -228,7 +220,7 @@ pub mod game {
             v::copy_selection(self.scene, index)
         }
     }
-    impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
+    impl objeval::ObjectHost for EeScenarioHost<'_> {
         fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
             let id = elem_id(self.ctx.host().object);
             self.scene.edit(|edit| edit.evaluate_object(id, scan, resume))
@@ -246,27 +238,12 @@ pub mod game {
         scene.records(|records| records.current_lists().object(index as u32 as usize).map(|o| o.mFields))
     }
 
-    fn host<'a, G: ScenarioGame>(
-        ctx: &'a mut EeScenarioHostContext,
-        scene: v::ScenarioContext<'a>,
-    ) -> EeScenarioHost<'a, G> {
-        EeScenarioHost {
-            ctx: crate::scenario::host::ScenarioHostTarget::Host(ctx),
-            scene,
-            game: std::marker::PhantomData,
-        }
+    fn host<'a>(ctx: &'a mut EeScenarioHostContext, scene: v::ScenarioContext<'a>) -> EeScenarioHost<'a> {
+        EeScenarioHost { ctx: crate::scenario::host::ScenarioHostTarget::Host(ctx), scene }
     }
-    fn with_run<G: ScenarioGame>(
-        e: *mut c_void,
-        scene: v::ScenarioContext<'_>,
-        f: impl FnOnce(&mut EeScenarioHost<'_, G>),
-    ) {
+    fn with_run(e: *mut c_void, scene: v::ScenarioContext<'_>, f: impl FnOnce(&mut EeScenarioHost<'_>)) {
         let mut run = crate::scenario::run_state::EeScenarioRun::new(e);
-        let mut h = EeScenarioHost {
-            ctx: crate::scenario::host::ScenarioHostTarget::Run(&mut run),
-            scene,
-            game: std::marker::PhantomData,
-        };
+        let mut h = EeScenarioHost { ctx: crate::scenario::host::ScenarioHostTarget::Run(&mut run), scene };
         f(&mut h);
     }
 
@@ -275,11 +252,7 @@ pub mod game {
 
     // --------------------------------------------------------------------------------------- the condition
     /// `EESMCondition::Evaluate` (with the SMCE record).
-    pub(crate) fn evaluate_condition<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        index: u32,
-        difficulty: i32,
-    ) -> Option<bool> {
+    pub(crate) fn evaluate_condition(scene: v::ScenarioContext<'_>, index: u32, difficulty: i32) -> Option<bool> {
         let (id, seed, evaluation) = scene.records(|records| {
             let lists = records.current_lists();
             let (id, test) = lists.condition_test(index as usize)?;
@@ -293,10 +266,10 @@ pub mod game {
             let evaluation = crate::scenario::condition::Evaluation::prepare(&lists, id, test, day, difficulty);
             Some((id, seed, evaluation))
         })?;
-        Some(resolve_condition::<G>(scene, difficulty, id, seed, evaluation))
+        Some(resolve_condition(scene, difficulty, id, seed, evaluation))
     }
 
-    pub(in crate::scenario) fn resolve_condition<G: ScenarioGame>(
+    pub(in crate::scenario) fn resolve_condition(
         scene: v::ScenarioContext<'_>,
         difficulty: i32,
         id: crate::ids::ScenarioElementId,
@@ -304,36 +277,28 @@ pub mod game {
         evaluation: crate::scenario::condition::Evaluation,
     ) -> bool {
         let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
-        let result = evaluation.resolve(&mut host::<G>(&mut ctx, scene));
+        let result = evaluation.resolve(&mut host(&mut ctx, scene));
         if let Some(seed) = seed {
-            cap::ee_scenario_cap_condition::<G>(scene, id, result, seed);
+            cap::ee_scenario_cap_condition(scene, id, result, seed);
         }
         result
     }
 
     // ------------------------------------------------------------------------------------------ the object
     /// `EESMObject::Evaluate` (with the SMOB record).
-    pub(crate) fn evaluate_indexed<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        index: u32,
-        include_dead: bool,
-    ) -> Option<bool> {
+    pub(crate) fn evaluate_indexed(scene: v::ScenarioContext<'_>, index: u32, include_dead: bool) -> Option<bool> {
         let seed = scene.capturing().then(|| scene.seed());
         let start = scene.records(|records| objeval::Start::at(&records.current_lists(), index, seed))?;
-        Some(evaluate_object::<G>(scene, start, include_dead))
+        Some(evaluate_object(scene, start, include_dead))
     }
 
-    pub(crate) fn evaluate_object<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        start: objeval::Start,
-        include_dead: bool,
-    ) -> bool {
+    pub(crate) fn evaluate_object(scene: v::ScenarioContext<'_>, start: objeval::Start, include_dead: bool) -> bool {
         let objeval::Start { id, fields, before } = start;
         let mut ctx = EeScenarioHostContext { object: elem_ptr(id), ..Default::default() };
-        let mut h = host::<G>(&mut ctx, scene.for_object());
+        let mut h = host(&mut ctx, scene.for_object());
         let result = objeval::evaluate_from(&mut h, include_dead, fields);
         if let Some(before) = before {
-            cap::ee_scenario_cap_object_end::<G>(scene, id, include_dead, result, &before);
+            cap::ee_scenario_cap_object_end(scene, id, include_dead, result, &before);
         }
         result
     }
@@ -345,19 +310,19 @@ pub mod game {
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
-    pub(crate) fn find_placement<G: ScenarioGame>(
+    pub(crate) fn find_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
         unit_type: u32,
         point: &mut ee_base::math::types::Ge2DPoint,
     ) -> bool {
         let mut location = [point.x, point.y];
-        let found = attempt_placement::<G>(scene, search, unit_type, &mut location, true);
+        let found = attempt_placement(scene, search, unit_type, &mut location, true);
         [point.x, point.y] = location;
         found
     }
 
-    fn attempt_placement<G: ScenarioGame>(
+    fn attempt_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
         unit_type: u32,
@@ -366,18 +331,18 @@ pub mod game {
     ) -> bool {
         let seed = scene.capturing().then(|| scene.seed());
         let mut ctx = EeScenarioHostContext::default();
-        let mut h = host::<G>(&mut ctx, scene);
+        let mut h = host(&mut ctx, scene);
         let result =
             placement::find_placement(&mut h, &search.fields, search.area.as_ref(), unit_type, random, location);
         let found = if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
             let retry = scene.records(|records| placement::Search::read(&records.lists(), search.object));
-            attempt_placement::<G>(scene, retry, unit_type, location, false)
+            attempt_placement(scene, retry, unit_type, location, false)
         } else {
             result == placement::EE_SCENARIO_PLACEMENT_FOUND
         };
         if let Some(seed) = seed {
             let position = if found { *location } else { [0., 0.] };
-            cap::ee_scenario_cap_placement::<G>(scene, search.object, unit_type, random, found, position, seed);
+            cap::ee_scenario_cap_placement(scene, search.object, unit_type, random, found, position, seed);
         }
         found
     }
@@ -394,7 +359,7 @@ pub mod game {
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
-    pub(crate) fn ee_scenario_en_change_unit<G: ScenarioGame>(
+    pub(crate) fn ee_scenario_en_change_unit(
         scene: v::ScenarioContext<'_>,
         target: crate::scenario::unit_change::UnitIdentity,
         change: crate::scenario::effect_types::AttributeChange,
@@ -404,10 +369,10 @@ pub mod game {
         let seed = if scene.capturing() { scene.seed() } else { 0 };
         let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
         crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
-        capture_change::<G>(scene, target.id, change, maximum, random, seed);
+        capture_change(scene, target.id, change, maximum, random, seed);
     }
 
-    pub(in crate::scenario) fn apply_attributes<G: ScenarioGame>(
+    pub(in crate::scenario) fn apply_attributes(
         scene: v::ScenarioContext<'_>,
         targets: crate::scenario::unit_effects::AttributeTargets,
         change: crate::scenario::effect_types::AttributeChange,
@@ -419,11 +384,11 @@ pub mod game {
             let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording)) else { break };
             let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
             crate::scenario::unit_change::resume_change(&mut h, next);
-            capture_change::<G>(scene, target.id, change, 0, false, seed);
+            capture_change(scene, target.id, change, 0, false, seed);
         }
     }
 
-    fn capture_change<G: ScenarioGame>(
+    fn capture_change(
         scene: v::ScenarioContext<'_>,
         id: i32,
         change: crate::scenario::effect_types::AttributeChange,
@@ -435,7 +400,7 @@ pub mod game {
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
             let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
-            cap::ee_scenario_cap_unit_change::<G>(
+            cap::ee_scenario_cap_unit_change(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
                 &args,
@@ -447,8 +412,8 @@ pub mod game {
 
     /// A single manager update. No manager or arena borrow survives a
     /// presentation, a trigger evaluation or a timed effect.
-    pub struct Round<'w, G> {
-        host: EeScenarioRoundHost<'w, G>,
+    pub struct Round<'w> {
+        host: EeScenarioRoundHost<'w>,
         schedule: round::Schedule,
         before: Option<BeforeScenario>,
         offline_manager: Option<crate::ids::ScenarioManagerId>,
@@ -460,7 +425,7 @@ pub mod game {
         Resolved(i64),
     }
 
-    impl<'w, G: ScenarioGame> Round<'w, G> {
+    impl<'w> Round<'w> {
         /// Snapshot the campaign prefix at the same boundary as the tick inputs.
         pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
             self.host.scene.inputs.sound_prefix = prefix;
@@ -553,9 +518,9 @@ pub mod game {
                     Work::Trigger(trigger) => {
                         let mut ctx =
                             EeScenarioHostContext { difficulty: self.host.difficulty(), ..Default::default() };
-                        self.schedule.evaluate(trigger, &mut host::<G>(&mut ctx, scene), scene);
+                        self.schedule.evaluate(trigger, &mut host(&mut ctx, scene), scene);
                     }
-                    Work::Timed(effect, cinematic) => execute_effect::<G>(scene, effect, cinematic),
+                    Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic),
                     Work::Finished { exit_cinematic: true } => cinematic::exit_cinematic(&mut self.host),
                     Work::Idle | Work::CompletedRound | Work::Finished { exit_cinematic: false } => {}
                 }
@@ -565,7 +530,7 @@ pub mod game {
 
     // ------------------------------------------------------------------------------------------ the effect
     /// `EESMEffect::SetPlayerAttribute` (with the SMPA record).
-    pub(crate) fn set_player_attribute<G: ScenarioGame>(
+    pub(crate) fn set_player_attribute(
         scene: v::ScenarioContext<'_>,
         source: Option<crate::ids::ScenarioElementId>,
         player: i32,
@@ -577,17 +542,17 @@ pub mod game {
             Plan::Skip => {}
             Plan::RandomResource => {
                 let attribute = scene.draw(2, 6) as u32;
-                set_player_attribute::<G>(scene, source, player, SetAttribute { attribute, ..request });
+                set_player_attribute(scene, source, player, SetAttribute { attribute, ..request });
             }
             Plan::AllResources => {
                 for attribute in 2..=6 {
-                    set_player_attribute::<G>(scene, source, player, SetAttribute { attribute, ..request });
+                    set_player_attribute(scene, source, player, SetAttribute { attribute, ..request });
                 }
             }
             Plan::Apply(change) => scene.edit(|edit| edit.attribute(player, source, change)),
         };
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_player_attribute::<G>(
+            cap::ee_scenario_cap_player_attribute(
                 scene,
                 player,
                 attribute,
@@ -601,22 +566,18 @@ pub mod game {
 
     /// The scheduler selected the ID and fields together. Execute outside
     /// its borrow and resolve the live element again during capture.
-    pub(crate) fn execute_effect<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        effect: mc::ScheduledEffect,
-        cinematic: bool,
-    ) {
+    pub(crate) fn execute_effect(scene: v::ScenarioContext<'_>, effect: mc::ScheduledEffect, cinematic: bool) {
         let e = elem_ptr(effect.id);
-        let mut run = || with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
+        let mut run = || with_run(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
-            cap::ee_scenario_cap_effect::<G>(scene, effect.id, cinematic, s, crate::save_versions::CURRENT)
+            cap::ee_scenario_cap_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT)
         });
     }
 
     /// `EESMEffect::CreateUnits`: on its own effect run, the effect's object (none: nothing); create.rs's units, which
     /// become the object's units when it made any.
-    pub(crate) fn ee_scenario_en_effect_create_units<G: ScenarioGame>(scene: v::ScenarioContext<'_>, e: *mut c_void) {
-        with_run::<G>(e, scene, |h| {
+    pub(crate) fn ee_scenario_en_effect_create_units(scene: v::ScenarioContext<'_>, e: *mut c_void) {
+        with_run(e, scene, |h| {
             use crate::scenario::create::{create_new, Creation, Step};
             let mut creation = Creation::new(elem_id(e));
             while let Some((object, step)) = scene.records(|records| creation.advance(&records)) {
@@ -639,7 +600,7 @@ pub mod game {
     }
 
     /// The scheduled message remains valid across nested evaluations.
-    pub(crate) fn expand_message<G: ScenarioGame>(
+    pub(crate) fn expand_message(
         scene: v::ScenarioContext<'_>,
         run: &mut crate::scenario::run_state::EeScenarioRun,
         kept: &[u8],
@@ -648,10 +609,10 @@ pub mod game {
         let capture = scene.capturing();
         let s = if capture { scene.seed() } else { 0 };
         let mut ctx = EeScenarioHostContext { effect, ..Default::default() };
-        let expanded = crate::scenario::tokens::expand_tokens(&mut host::<G>(&mut ctx, scene), kept);
+        let expanded = crate::scenario::tokens::expand_tokens(&mut host(&mut ctx, scene), kept);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         if capture {
-            cap::ee_scenario_cap_tokens::<G>(scene, kept, result.as_bytes(), s);
+            cap::ee_scenario_cap_tokens(scene, kept, result.as_bytes(), s);
         }
         run.text.assign_bytes(result.as_bytes());
     }
@@ -712,14 +673,14 @@ pub mod game {
         manager_save_in(world.scenario_mut(), mid, &mut file, version)
     }
 
-    pub(crate) fn capture_class_change<G: ScenarioGame>(
+    pub(crate) fn capture_class_change(
         scene: v::ScenarioContext<'_>,
         args: &[i32; 7],
         player_id: i32,
         upgrade: Option<&crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>,
         seed: u32,
     ) {
-        cap::ee_scenario_cap_unit_change::<G>(
+        cap::ee_scenario_cap_unit_change(
             scene,
             crate::scenario::sm_capture::ChangeTarget::Class { player_id, upgrade },
             args,
@@ -729,7 +690,7 @@ pub mod game {
     }
 
     /// Run this tick with the same difficulty preference for every trigger.
-    pub fn begin_round<'w, G: ScenarioGame>(
+    pub fn begin_round<'w>(
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,
         view: crate::world::WorldView<'w>,
@@ -737,7 +698,7 @@ pub mod game {
         shared: &'w crate::world::game_hooks::SharedWorld,
         speed: f32,
         tick_seconds: f32,
-    ) -> Round<'w, G> {
+    ) -> Round<'w> {
         let scene = v::ScenarioContext::live(view, owner, shared);
         Round {
             host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
@@ -763,7 +724,7 @@ pub mod game {
     ) -> i64 {
         let scene = v::ScenarioContext::live(view, owner, shared);
         let mut round = Round {
-            host: EeScenarioRoundHost::<crate::scenario::entry::Offline>::new(manager, Some(difficulty), scene),
+            host: EeScenarioRoundHost::new(manager, Some(difficulty), scene),
             schedule: round::Schedule::offline(speed, tick_seconds),
             before: None,
             offline_manager: Some(manager),
@@ -853,10 +814,10 @@ pub mod game {
 
         /// Media resolution can draw a player. Loads and effects may reenter
         /// the store, so perform all three after releasing the startup borrow.
-        pub fn apply<G: ScenarioGame>(&mut self, step: StartupStep) {
+        pub fn apply(&mut self, step: StartupStep) {
             match step {
                 StartupStep::Prepare(candidate) => {
-                    let Some(media) = candidate.resolve(&mut host::<G>(&mut self.ctx, self.scene)) else { return };
+                    let Some(media) = candidate.resolve(&mut host(&mut self.ctx, self.scene)) else { return };
                     let player = self.scene.view.expect("startup publication").player(media.mPlayer as u32 as usize);
                     crate::units::host_fwd::player_class_media(
                         self.scene.owner(),
@@ -866,7 +827,7 @@ pub mod game {
                     );
                     self.media.as_mut().expect("active media preparation").loaded = Some(media);
                 }
-                StartupStep::Apply(effect) => execute_effect::<G>(self.scene, *effect, false),
+                StartupStep::Apply(effect) => execute_effect(self.scene, *effect, false),
             }
         }
     }

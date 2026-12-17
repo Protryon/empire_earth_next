@@ -7,9 +7,9 @@ pub trait ObjectEffects {
 }
 
 #[cfg(not(test))]
-impl<G: super::entry::ScenarioGame> ObjectEffects for super::host::EeScenarioHost<'_, G> {
+impl ObjectEffects for super::host::EeScenarioHost<'_> {
     fn evaluate_object(&mut self, index: u32) -> Option<bool> {
-        super::entry::evaluate_indexed::<G>(self.scene, index, false)
+        super::entry::evaluate_indexed(self.scene, index, false)
     }
 
     fn pick_object_class(&mut self, index: u32) -> Option<u32> {

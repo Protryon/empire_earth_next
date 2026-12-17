@@ -121,7 +121,6 @@ fn window_size(height: bool) -> u32 {
 }
 
 use ee_sim::scenario::entry::ScenarioSession;
-pub(crate) struct Game;
 /// Append the two live viewer fields without feeding them back into simulation.
 pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: Vec<u8>) {
     let shared = owner.shared();
@@ -266,17 +265,10 @@ pub(crate) fn update_manager(
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
     let prefix = sound_prefix(view);
-    let mut round = entry::begin_round::<Game>(
-        manager,
-        difficulty,
-        view,
-        owner,
-        shared,
-        view.game_speed(),
-        g_physics_saved().mTickSeconds,
-    )
-    .with_physics(scenario_physics())
-    .with_sound_prefix(&prefix);
+    let mut round =
+        entry::begin_round(manager, difficulty, view, owner, shared, view.game_speed(), g_physics_saved().mTickSeconds)
+            .with_physics(scenario_physics())
+            .with_sound_prefix(&prefix);
     loop {
         match round.run() {
             Continue(Dialog) => present_dialog(owner, shared, view, manager),
@@ -328,7 +320,7 @@ pub(crate) fn prepare_and_apply_pending(
         release_media(owner, startup.prepare_media());
     }
     while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world.scenario_mut())) {
-        startup.apply::<Game>(step);
+        startup.apply(step);
     }
 }
 
@@ -342,26 +334,15 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>) -> Vec<u8> {
     }
 }
 
-impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn load_graphic(
-        _: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
-        index: u32,
-    ) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
-        crate::preload_media::load_graphic_effect(index)
-    }
-    fn unload_graphic(graphic: usize) {
-        crate::preload_media::effect_unload(graphic);
-    }
-    fn weather(tiles: &[[i32; 2]], graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::Weather(tiles));
-    }
-    fn placed(point: &Ge3DPoint, graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::Placed(*point));
-    }
-    fn between(units: [u64; 2], graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::BetweenUnits { from: units[0], to: units[1] });
-    }
-    fn on_unit(unit: u64, graphic: usize) {
-        super::fx_world::create(graphic, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 });
-    }
+pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic) {
+    use ee_sim::world::outputs::ScenarioGraphic::*;
+    let (graphic, site) = match action {
+        Load(id) => return crate::preload_media::effect_load(id, false),
+        Unload(id) => return crate::preload_media::effect_unload(id),
+        Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
+        Placed(id, point) => (id, EffectSite::Placed(point)),
+        Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
+        Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
+    };
+    super::fx_world::create(graphic, site);
 }

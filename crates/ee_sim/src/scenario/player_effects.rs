@@ -107,7 +107,7 @@ impl super::world_views::ScenarioContext<'_> {
 }
 
 #[cfg(not(test))]
-impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHost<'_, G> {
+impl PlayerEffects for super::host::EeScenarioHost<'_> {
     fn current_player(&mut self) -> i32 {
         if self.scene.offline.is_some() {
             return self.scene.offline_local.map_or(-1, |slot| i32::from(slot.raw()));
@@ -137,7 +137,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
                 }
             },
             |handle| {
-                super::cinematic::end_cinematic(&mut self.scene.round::<G>());
+                super::cinematic::end_cinematic(&mut self.scene.round());
                 if self.scene.view.and_then(|view| view.current_player()).is_some_and(|p| p.handle() == handle) {
                     use crate::world::outputs::{MediaRequest, ScenarioNotice};
                     MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner());

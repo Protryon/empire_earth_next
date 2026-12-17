@@ -4,7 +4,7 @@ use ee_sim::{
     ids::PlayerId,
     records::{EeRtsWorldFields, EeWorldFields},
     scenario::{
-        entry::{begin_round, run_offline_round, Offline, Startup},
+        entry::{begin_round, run_offline_round, Startup},
         lists::ScenarioElementKind::{Effects, Pending},
         manager::EeScenarioTimedEntry,
         round::{RoundAction, TRIGGER_INTERVAL},
@@ -66,7 +66,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     let read = WorldRead::from_store(&owner, &publication);
     let view = read.view().unwrap();
 
-    let mut round = begin_round::<Offline>(original, 1, view, &owner, &shared, 1., 0.1);
+    let mut round = begin_round(original, 1, view, &owner, &shared, 1., 0.1);
     assert!(matches!(round.run(), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
     header.fields.mInCinematic = false;
@@ -129,7 +129,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         assert_eq!(store.manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
-    startup.apply::<Offline>(first);
+    startup.apply(first);
     assert_eq!(shared.environment.enabled_manager(), Some(1));
     // New slots belong to the next replay, even if the first action
     // changed the list before the second slot was read.
@@ -143,7 +143,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
     });
     while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
-        startup.apply::<Offline>(step);
+        startup.apply(step);
     }
     assert_eq!(shared.environment.enabled_manager(), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);

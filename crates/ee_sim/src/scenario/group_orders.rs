@@ -486,7 +486,7 @@ impl GroupTask {
 }
 
 #[cfg(not(test))]
-impl<G: crate::scenario::entry::ScenarioGame> crate::scenario::host::EeScenarioHost<'_, G> {
+impl crate::scenario::host::EeScenarioHost<'_> {
     pub(super) fn plan_group(&mut self, task: GroupTask) {
         let owner = self.scene.owner();
         let state = self.ctx.run_state_mut().expect("effect run");
@@ -511,7 +511,7 @@ impl<G: crate::scenario::entry::ScenarioGame> crate::scenario::host::EeScenarioH
 }
 
 #[cfg(not(test))]
-impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::host::EeScenarioHost<'_, G> {
+impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
     fn group_slot(&mut self, index: u32) -> GroupSlot {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
         self.scene.records(|records| records.group_slot(group, index))

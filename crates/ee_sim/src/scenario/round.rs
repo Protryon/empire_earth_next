@@ -617,20 +617,19 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
 }
 
 /// Trigger updates carry the computer difficulty preference for the duration of the round.
-pub struct EeScenarioRoundHost<'w, G> {
+pub struct EeScenarioRoundHost<'w> {
     /// The world address stays fixed while triggers run. Read fields afresh after callbacks.
     pub(crate) scene: super::world_views::ScenarioContext<'w>,
     pub manager: crate::ids::ScenarioManagerId,
     difficulty: Option<i32>,
-    game: std::marker::PhantomData<G>,
 }
-impl<'w, G> EeScenarioRoundHost<'w, G> {
+impl<'w> EeScenarioRoundHost<'w> {
     pub(crate) fn new(
         manager: crate::ids::ScenarioManagerId,
         difficulty: Option<i32>,
         scene: super::world_views::ScenarioContext<'w>,
     ) -> Self {
-        Self { manager, difficulty, scene, game: std::marker::PhantomData }
+        Self { manager, difficulty, scene }
     }
     pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
         self.scene.view.expect("active scenario round")

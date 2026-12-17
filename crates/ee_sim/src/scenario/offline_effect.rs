@@ -703,10 +703,7 @@ impl EffectCall {
             }
             #[cfg(not(test))]
             Call::Gameplay { effect, shared, trigger, options, speed, local, population, cinematic } => {
-                use crate::scenario::{
-                    entry::{execute_effect, Offline},
-                    world_views::ScenarioContext,
-                };
+                use crate::scenario::{entry::execute_effect, world_views::ScenarioContext};
                 let scene = ScenarioContext {
                     inputs: crate::scenario::round::OfflineInputs {
                         game_options: options.as_deref(),
@@ -722,7 +719,7 @@ impl EffectCall {
                     recording: Some(&shared.recording),
                     ..Default::default()
                 };
-                execute_effect::<Offline>(scene, *effect, cinematic);
+                execute_effect(scene, *effect, cinematic);
                 None
             }
         }

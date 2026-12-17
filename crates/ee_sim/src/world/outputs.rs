@@ -5,6 +5,18 @@ use super::effects::{EffectHandle, EffectRequest};
 use crate::ids::UnitId;
 use crate::units::ag::GroupMarker;
 
+/// Scenario graphics refer to the issuing session's media table and live units.
+/// Deliver each synchronously before the script resolves its next target.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScenarioGraphic {
+    Load(usize),
+    Unload(usize),
+    Weather(usize, Vec<[i32; 2]>),
+    Placed(usize, ee_base::math::types::Ge3DPoint),
+    Between(usize, [u64; 2]),
+    Unit(usize, u64),
+}
+
 /// Both generations are held by the swap queue until the two notifications
 /// have returned. A deferred consumer must still resolve them in this world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +168,7 @@ pub enum Output {
     ScenarioWeather(super::environment::WeatherProjection),
     Cinematic(CinematicCue),
     ScenarioCamera(ScenarioCamera),
+    ScenarioGraphic(ScenarioGraphic),
     /// SMEW payload up to the live camera key count and path cursor.
     ScenarioEffectTrace(Vec<u8>),
     ScenarioFade {

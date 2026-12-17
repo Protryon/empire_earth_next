@@ -273,11 +273,11 @@ impl<'a> CalamityChoices<'a> {
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost};
+    use crate::scenario::host::EeScenarioHost;
     use crate::tech::calamity_class::ClassKey;
     use crate::units::goal_calls;
 
-    impl<G: ScenarioGame> CalamityEffects for EeScenarioHost<'_, G> {
+    impl CalamityEffects for EeScenarioHost<'_> {
         fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
             let state = self.ctx.run_state_mut()?;
             let snapshot = self.scene.calamities?.class(ClassKey::Index(kind.0));
