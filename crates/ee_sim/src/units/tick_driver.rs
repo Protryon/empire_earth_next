@@ -5,7 +5,7 @@
 use super::physics_tick::{CivTimer, PhysicsTick, Weather};
 use crate::app::{active, capture::Divergence};
 use crate::astar::pm::{PathPhase, PathUpdate};
-use crate::tech::calamity_record::{ActiveCast, CalamityTick};
+use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::Environment;
 use crate::world::game_hooks::GameWorld;
 use crate::world::{Player, WorldView};
@@ -76,7 +76,6 @@ pub struct AfterUnits<'a>(TickDriver<'a>);
 pub struct CalamityPhase<'a> {
     tick: TickDriver<'a>,
     casts: CalamityTick,
-    elapsed: f32,
 }
 
 /// Use one game time for the log and subsequent AI work, even if advancing
@@ -192,18 +191,15 @@ impl<'a> AfterUnits<'a> {
     pub fn after_effects(self) -> CalamityPhase<'a> {
         let elapsed = self.0.timing.elapsed();
         let casts = CalamityTick::begin(&self.0.environment.calamities, elapsed);
-        CalamityPhase { tick: self.0, casts, elapsed }
+        CalamityPhase { tick: self.0, casts }
     }
 }
 
 impl<'a> CalamityPhase<'a> {
-    /// Each class callback can append a cast or retire the current slot.
-    pub fn current(&mut self) -> Option<(ActiveCast<'_>, &Environment, f32)> {
-        Some((self.casts.advance(self.tick.owner)?, &self.tick.environment, self.elapsed))
-    }
-
+    /// Finish the live list, including orders appended by earlier casts,
+    /// before sampling the clock for logging and AI.
     pub fn after_calamities(mut self) -> TickLog<'a> {
-        assert!(self.casts.current().is_none(), "calamity sweep incomplete");
+        assert!(self.casts.advance(self.tick.owner).is_none(), "calamity sweep incomplete");
         TickLog { time: self.tick.timing.game_time(), tick: self.tick }
     }
 }
