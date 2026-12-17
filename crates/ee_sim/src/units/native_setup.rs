@@ -23,6 +23,8 @@ mod native_areas;
 mod native_cp;
 #[path = "native_images.rs"]
 mod native_images;
+#[path = "native_paths.rs"]
+mod native_paths;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;
@@ -109,6 +111,7 @@ impl NativeSetup {
         }
         if self.terrain.is_some() {
             self.restore_cp()?;
+            self.restore_paths()?;
         }
         self.phase = Phase::Linked;
         Ok(self)
