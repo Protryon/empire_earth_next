@@ -157,8 +157,14 @@ impl Cursor {
         // Completions are host inputs, never network messages. They precede
         // the first frame and must run even in a zero-input, zero-tick batch.
         let mut dialog = local.dialog.zip(rules.victory);
+        let mut opening = Some(rules.victory);
         while dialog.is_some() || pending.is_some() || frames.peek().is_some() {
             let next = store.update(|world| loop {
+                // Direct playback can bypass Server::step. Bind once before
+                // admission, never again after a command has reentered.
+                if let Some(round) = opening.take() {
+                    world.bind_offline_round(round);
+                }
                 if let Some((completion, victory)) = dialog.take() {
                     completion.apply(world, victory);
                 }
