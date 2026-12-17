@@ -11,6 +11,7 @@ use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
 const MORALE: i32 = 13;
+const TELEPORT: i32 = 15;
 const CONSCRIPTION: i32 = 20;
 const LOGIC_BOMB: i32 = 21;
 const DROP_OBJECT: i32 = 22;
@@ -104,7 +105,15 @@ impl Session {
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
         }
-        if kind == DROP_OBJECT {
+        if kind == TELEPORT {
+            spell.mLifeTime = 10.;
+            spell.mHoldTime = 3;
+            spell.mDamageShare = 0.5;
+            spell.mPlacementRange = 0;
+            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+            player.lists = Some(Box::default());
+        }
+        if matches!(kind, DROP_OBJECT | TELEPORT) {
             let effects = &world.shared.graphic_effects;
             effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
                 fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x30, ..Default::default() },
@@ -112,6 +121,8 @@ impl Session {
                 linked: [0; 3],
             })]);
             spell.mGraphicEffect1 = effects.get(0) as *mut _;
+        }
+        if kind == DROP_OBJECT {
             spell.mLifeTime = 10.;
             spell.mUnitClassIndex = 1;
         }
@@ -235,6 +246,10 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     head.fields.mBoolPlaceHolder1 = flags[0];
     head.fields.mBoolPlaceHolder2 = flags[1];
     head.fields.mHasTargetUnit = target_kind(class.kind) == EE_CALAMITY_TARGET_UNIT;
+    if class.kind == TELEPORT {
+        head.fields.mHasTargetLocation = true;
+        head.links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 0.);
+    }
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mPlayerNumber = 1;
     head.links.mClass = class.handle as usize;
@@ -752,4 +767,119 @@ fn restored_drop_object_resumes_its_age_without_relaunching() {
     session.advance_casts(1.);
     session.check_drop(false);
     assert!(session.store.update(World::take_outputs).is_none());
+}
+
+impl Session {
+    fn with_teleport() -> Self {
+        let session = Self::with_class(0, true, TELEPORT);
+        session.store.update(|world| {
+            let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
+            caster.rts.mTileX = 3;
+            caster.rts.mTileY = 4;
+            caster.rts.mTile = Some(ee_sim::ids::TilePos::new(3, 4));
+            caster.physical_model.location.m[0][3] = 3.25;
+            caster.physical_model.location.m[1][3] = 4.75;
+            let unit = caster.as_handle();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+        });
+        session
+    }
+
+    fn cast_teleport(&self) {
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
+        let admission = self.store.update(|world| order.issue(world));
+        assert!(admission.accepted());
+        assert!(admission.finish(&self.store));
+    }
+
+    fn check_teleport(&self, active: bool, disabled: bool, hp: i32) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(TELEPORT), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            let caster = world.units().get(self.ids[0]).unwrap();
+            assert_eq!(caster.complex.mIsDisabled, disabled);
+            assert_eq!(caster.complex.mDisabledReason, if disabled { 0x10 } else { 0 });
+            assert_eq!(caster.unit.mHitPoints, hp);
+            assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
+        });
+    }
+}
+
+#[test]
+fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() {
+    for dead_at_start in [true, false] {
+        let session = Session::with_teleport();
+        let kill =
+            || session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 0);
+        if dead_at_start {
+            kill();
+        }
+        session.cast_teleport();
+        if !dead_at_start {
+            session.check_teleport(true, true, 100);
+            session.advance_casts(2.);
+            session.check_teleport(true, true, 100);
+            kill();
+            session.advance_casts(1.);
+        }
+        session.check_teleport(false, false, 0);
+        let events = session.store.update(World::take_outputs).unwrap_or_default();
+        if dead_at_start {
+            assert!(events.is_empty());
+        } else {
+            use ee_sim::world::effects::{EffectPlace, EffectRequest};
+            use ee_sim::world::outputs::Output;
+            let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
+            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+            let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+            assert_eq!(events, [Output::Effect { request, reserved: None }]);
+        }
+        session.store.inspect(|world| {
+            let caster = world.units().get(session.ids[0]).unwrap();
+            assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (3, 4));
+        });
+    }
+}
+
+#[test]
+fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
+    let session = Session::with_teleport();
+    session.cast_teleport();
+    for elapsed in [3., 3.] {
+        session.advance_casts(elapsed);
+        session.store.inspect(|world| {
+            let caster = world.units().get(session.ids[0]).unwrap();
+            assert!(caster.complex.mIsDisabled);
+            assert_eq!((caster.complex.mU0DC.x, caster.complex.mU0DC.y), (3.25, 4.75));
+            assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (-10000, -10000));
+            let player = world.player(PlayerId::new(1).unwrap()).unwrap();
+            let records = &player.lists.as_ref().unwrap().off_map;
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].mReason, 4);
+            assert_eq!(records[0].mLocation, [3, 4]);
+            assert_eq!(records[0].mUnit.raw() as u64, caster.as_handle());
+        });
+    }
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+    session.store.inspect(|world| {
+        assert!(!world.units().get(session.ids[0]).unwrap().complex.mIsDisabled);
+        assert_eq!(world.shared.environment.calamities.active_count(), 0);
+    });
+}
+
+#[test]
+fn restored_teleport_after_arrival_skips_hold_and_damage_until_expiry() {
+    let session = Session::with_teleport();
+    session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 49);
+    restore_cast(&session, 0, 7., [true, true]);
+    session.advance_casts(2.);
+    session.check_teleport(true, false, 49);
+    session.advance_casts(1.);
+    session.check_teleport(false, false, 49);
+    session.store.inspect(|world| {
+        let caster = world.units().get(session.ids[0]).unwrap();
+        assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (3, 4));
+        assert!(world.player(PlayerId::new(1).unwrap()).unwrap().lists.as_ref().unwrap().off_map.is_empty());
+    });
 }
