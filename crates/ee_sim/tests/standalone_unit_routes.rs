@@ -333,3 +333,56 @@ fn retired_goals_preserve_the_next_logical_id_even_without_queues() {
     let next = fresh.goals_mut().alloc(1, true, 0);
     assert_eq!(fresh.goals().get(next).unwrap().id, 2);
 }
+
+#[test]
+fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
+    use ee_sim::{
+        units::{sweep_game::UnitSweepHost, unit_sweep::Order},
+        world::{game_hooks::WorldStore, GoalKind},
+    };
+    let (mut source, key) = actor();
+    worker_content(&mut source, true);
+    let actor = source.units_mut().get_mut(key).unwrap();
+    grow_unit_goal_queues(actor, 1);
+    let handle = actor.as_handle();
+    let store = WorldStore::new(source);
+    let destination = [10.5, 9.5, 0.];
+    UnitSweepHost(&store).order(handle, Order::Move(destination));
+    let bytes = store.update(|world| {
+        let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
+        cx.mInitialContactLocation.x = 10.5;
+        cx.mInitialContactLocation.y = 1.5;
+        cx.mInitialContactHeading = -0.;
+        cx.mCollisionState = 2;
+        cx.mCollisionTile.mX = 10;
+        cx.mCollisionTile.mY = 6;
+        UnitArchive::capture(world).unwrap().encode().unwrap()
+    });
+    let mut dest = prepared();
+    worker_content(&mut dest, true);
+    UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    let actor = dest.units().get_by_saved(saved()).unwrap();
+    let handle = actor.as_handle();
+    let cx = &actor.complex;
+    let goal = cx.mActiveGoal.unwrap();
+    assert_eq!(cx.mGoalState, Some(goal));
+    let GoalKind::Location(body) = &dest.goals().get(goal).unwrap().state else { panic!("expected location") };
+    assert_eq!(body.location, destination);
+    assert!(body.forced_move);
+    assert_eq!(cx.mInitialContactLocation.x, 10.5);
+    assert_eq!(cx.mInitialContactLocation.y, 1.5);
+    assert_eq!(cx.mInitialContactHeading.to_bits(), (-0f32).to_bits());
+    assert_eq!((cx.mCollisionState, cx.mCollisionTile.mX, cx.mCollisionTile.mY), (2, 10, 6));
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let restored = WorldStore::new(dest);
+    UnitSweepHost(&restored).order(handle, Order::Move([1., 2., 0.]));
+    restored.update(|world| {
+        assert!(world.goals().get(goal).is_none());
+        assert_eq!(world.goals().len(), 1);
+        assert_eq!(world.goal_counter(), 2);
+        let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
+        assert_ne!(unit.complex.mActiveGoal, Some(goal));
+        unit.complex.mInitialContactHeading = f32::NAN;
+        assert!(UnitArchive::capture(world).is_err());
+    });
+}
