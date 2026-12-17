@@ -28,23 +28,33 @@ fn area(out: &mut Vec<u8>, table: Table, serial: u32, points: &[TilePoint]) {
     cm_host::area_create_in(&mut world, handle, points);
     let mut bytes = cm_io::area_bytes(&world, handle);
     bytes[..4].copy_from_slice(&serial.to_le_bytes());
+    // BuildRegions assigns area types independently of the manager table.
+    let kind: i32 = match table {
+        Table::Continents => 1,
+        Table::PathAreas => 10,
+        _ => unreachable!(),
+    };
+    bytes[4..8].copy_from_slice(&kind.to_le_bytes());
     out.push(1);
     out.extend(bytes);
 }
 
+const COLUMNS: [u16; 4] = [1, 1, 2, 2];
+
 /// A version-one CMRG save for one land continent. The left column is
 /// land, the right shore. Each column owns one path area and sub-sector.
 /// Keep the fixture independent of the private manager mutation APIs.
-fn regions() -> Vec<u8> {
+fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
     let mut out = b"CMRG".to_vec();
     words(&mut out, &[1, 2, 2]); // version, width, height
-    words(&mut out, &[0, 3, 0, 3, 2, 0]); // state, serial, spare, next path, last sub, checksum
+    let last_sub = if recycled { 3 } else { 2 };
+    words(&mut out, &[0, 3, 0, 3, last_sub, 0]); // state, serial, spare, next path, last sub, checksum
     words(&mut out, &[2, 1, 1, 2, 0, 4, 0, 0]); // region counters, tile counts, flag width
     out.push(0); // clearing
     words(&mut out, &[0; 7]);
     words(&mut out, &[2, 4, 1, 1, 5]); // sector side and area, columns, rows, region size
     out.push(0); // no transient tile values
-    for grid in [[1u16; 4], [1, 1, 2, 2]] {
+    for grid in [[1u16; 4], grid_ids] {
         out.push(1);
         words(&mut out, &[8]);
         out.extend(grid.into_iter().flat_map(u16::to_ne_bytes));
@@ -86,8 +96,18 @@ fn regions() -> Vec<u8> {
         words(&mut out, &[x, 0, 2, 1, id, id, kind, -1]); // location, count, continent, path, ID, kind, player
         out.push(0); // current
     }
-    words(&mut out, &[3, 0, 1, 2]); // sub-sector numbers by ID
-    words(&mut out, &[0; 5]); // both shores, both free lists, queued sector tiles
+    if recycled {
+        words(&mut out, &[4, 0, 1, 2, 0]); // empty slot at ID 3
+    } else {
+        words(&mut out, &[3, 0, 1, 2]); // sub-sector numbers by ID
+    }
+    words(&mut out, &[0, 0]); // both shores
+    if recycled {
+        words(&mut out, &[1, 3]); // free sub-sector IDs
+    } else {
+        words(&mut out, &[0]);
+    }
+    words(&mut out, &[0, 0]); // free path IDs, queued sector tiles
     words(&mut out, &[3]); // serial table entries
     for (serial, owner, index) in [(1, 1, 1), (2, 3, 1), (3, 3, 2)] {
         words(&mut out, &[serial, owner, index, -1, serial]);
@@ -118,8 +138,7 @@ fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
     }
 }
 
-#[test]
-fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically() {
+fn source_world() -> World {
     let mut source = World::new();
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 2;
@@ -130,8 +149,14 @@ fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically()
         map.set_grid_slot(i % 2, i / 2, Some(index));
     }
     source.install_map(map);
+    source
+}
+
+#[test]
+fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically() {
+    let mut source = source_world();
     let mut record = EeAStarCmRecord::new();
-    let original = regions();
+    let original = regions(COLUMNS, false);
     let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
     record.finish_region_restore(loaded);
     let first = pm::install_standalone(&mut source, record);
@@ -151,4 +176,34 @@ fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically()
     drop(source);
     check_queries(&target, &second);
     assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+}
+
+#[test]
+fn recycled_ids_survive_restore_and_misfiled_tiles_reject_the_whole_installation() {
+    let mut source = source_world();
+    let mut record = EeAStarCmRecord::new();
+    let original = regions(COLUMNS, true);
+    let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+    record.finish_region_restore(loaded);
+    pm::install_standalone(&mut source, record);
+    let bytes = TerrainArchive::save(&source).unwrap();
+    assert!(bytes.ends_with(&original));
+
+    // All IDs still name live sub-sectors. Each has two cells. Only the
+    // correspondence between grid cells and sparse columns is wrong.
+    let mut damaged = bytes.clone();
+    let offset = bytes.len() - original.len();
+    damaged[offset..].copy_from_slice(&regions([1, 2, 1, 2], true));
+    let mut target = World::new();
+    assert!(TerrainArchive::decode(&damaged).unwrap().install(&mut target).is_err());
+    assert!(target.map().is_none() && target.areas().is_empty());
+
+    let restored = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    check_queries(&target, &restored);
+    assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    let mut allocator = restored.as_ref().clone();
+    assert_eq!(allocator.last_sub_sector_id, 3);
+    assert_eq!(allocator.table(Table::PathSubSectors)[3], 0);
+    assert_eq!(allocator.new_sub_sector_id(), 3);
+    assert_eq!(allocator.new_sub_sector_id(), 4);
 }
