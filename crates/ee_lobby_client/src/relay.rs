@@ -11,8 +11,9 @@
 //! (host) or completed (client) connection, its events are reads, [`RelaySender::send`] is a write, a peer leaving
 //! is the socket closing, and [`RelaySender::disconnect`] closes one from the host's side.
 //!
-//! TLS is rustls with ring and the webpki roots (or the caller's [`rustls::ClientConfig`]); a plain `ws://` URL is
-//! accepted only for a loopback host.
+//! TLS is rustls with ring and the webpki roots, plus `lobby.ca_file`'s certificates with
+//! [`RelayOptions::for_settings`] (as [`crate::LobbyClient`] trusts them), or the caller's [`rustls::ClientConfig`]; a
+//! plain `ws://` URL is accepted only for a loopback host.
 
 mod connect;
 mod pump;
@@ -24,7 +25,7 @@ use std::time::Duration;
 use ee_lobby_api::game::Launch;
 pub use ee_lobby_api::relay::{Channel, HOST_PEER, MAX_PAYLOAD};
 use ee_lobby_api::relay::{Control, Frame};
-use ee_lobby_api::Problem;
+use ee_lobby_api::{LobbySettings, Problem};
 use tokio::sync::mpsc;
 use url::Url;
 
@@ -44,6 +45,18 @@ pub struct RelayOptions {
 impl Default for RelayOptions {
     fn default() -> Self {
         Self { tls: None, keep_alive: Duration::from_secs(15), idle_timeout: Duration::from_secs(45), queue: 256 }
+    }
+}
+
+impl RelayOptions {
+    /// The defaults, trusting `settings.ca_file`'s certificates (PEM) besides the webpki roots, as the REST client
+    /// does: a self-hosted server with a private CA serves its relay on the same origin.
+    pub fn for_settings(settings: &LobbySettings) -> Result<Self, RelayError> {
+        let tls = match &settings.ca_file {
+            Some(path) => Some(connect::tls_with_ca_file(path)?),
+            None => None,
+        };
+        Ok(Self { tls, ..Self::default() })
     }
 }
 
