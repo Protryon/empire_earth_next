@@ -509,7 +509,7 @@ impl<'t> Seat<'t> {
     fn players(&self) -> u64 {
         self.t.view().map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |v| v.num_players())
     }
-    fn game_time(&self) -> u32 {
+    pub(super) fn game_time(&self) -> u32 {
         self.t.view().map_or_else(
             || self.me.player().ai_session().shared.clock.saved().mGameTime as u32,
             |v| v.game_time() as u32,

@@ -76,6 +76,7 @@ fn check_object(
     world: &crate::World,
     manager: crate::ids::ScenarioManagerId,
     e: &EeScenarioEffectFields,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
@@ -108,7 +109,9 @@ fn check_object(
     {
         return Ok(());
     }
-    if !supported_object(&lists, &Geography::new(world, None), e.mObject) {
+    let mut geography = Geography::new(world, None);
+    geography.continents = inputs.continents;
+    if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
     }
     Ok(())
@@ -122,6 +125,18 @@ pub fn apply_offline(
     id: ScenarioElementId,
     _cinematic: bool,
     time_of_day: &mut f32,
+) -> Result<(), EffectError> {
+    apply_offline_with_inputs(owner, victory, id, _cinematic, time_of_day, Default::default())
+}
+
+/// Apply a due effect with the same scenario data as its trigger.
+pub fn apply_offline_with_inputs(
+    owner: &dyn GameWorld,
+    victory: &mut OfflineVictory,
+    id: ScenarioElementId,
+    _cinematic: bool,
+    time_of_day: &mut f32,
+    _inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
     enum Work {
         Finished,
@@ -143,7 +158,7 @@ pub fn apply_offline(
         match e.mType {
             #[cfg(not(test))]
             1 => {
-                check_object(world, manager, &e)?;
+                check_object(world, manager, &e, _inputs)?;
                 let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
                 return Ok(Work::Object(Box::new(effect), world.shared.clone()));
             }
@@ -198,6 +213,7 @@ pub fn apply_offline(
                 world_views::ScenarioContext,
             };
             let scene = ScenarioContext {
+                inputs: _inputs,
                 offline: Some(OfflineTrigger {
                     manager,
                     difficulty: 0,

@@ -1,6 +1,4 @@
-//! Entry points for the civilization builder, file application, and area effects.
-
-use ee_sim::world::game_hooks::LoadQueue;
+//! Entry points for the civilization builder and file application.
 
 use crate::screens::civ_builder_model::{form_op, FormOp};
 use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
@@ -110,55 +108,6 @@ pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::G
     let names = ee_sim::units::player_objects::names_of(player as u64);
     let name = crate::gamecpp::records::ref_of(names).mCivilizationFile.bytes_vec();
     apply_civilization_file(owner, &name, player);
-}
-
-use crate::screens::game_cpp::AreaFfi;
-use ee_sim::tech::area_records::AreaRecords;
-
-/// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
-struct AesFileIo(crate::gamecpp::persistent::Pf);
-
-impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
-    fn read_ulong(&mut self, out: &mut u32) -> i32 {
-        self.0.read_ulong(out) as i32
-    }
-    fn read_long(&mut self, out: &mut i32) -> i32 {
-        self.0.read_long(out) as i32
-    }
-    fn read_f32(&mut self, out: &mut f32) -> i32 {
-        self.0.read_f32(out) as i32
-    }
-    fn read_bool(&mut self, out: &mut bool) -> i32 {
-        self.0.read_bool(out) as i32
-    }
-    fn write_ulong(&mut self, value: u32) -> i32 {
-        self.0.write_ulong(value) as i32
-    }
-    fn write_long(&mut self, value: i32) -> i32 {
-        self.0.write_long(value) as i32
-    }
-    fn write_f32(&mut self, value: f32) -> i32 {
-        self.0.write_f32(value) as i32
-    }
-    fn write_bool(&mut self, value: bool) -> i32 {
-        self.0.write_bool(value) as i32
-    }
-}
-
-/// `EEAESaveRunningState`: written to the `FSFile` `file`.
-pub(crate) fn ee_screens_aes_save(
-    owner: &crate::sim_world::WorldCell,
-    records: &AreaRecords,
-    file: ee_base::fs::FileHandle,
-) {
-    let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file));
-    crate::screens::area_effect_running::save(&mut AreaFfi { owner: Some(owner), records }, &mut io)
-}
-
-/// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub(crate) fn ee_screens_aes_load(file: ee_base::fs::FileHandle, fixups: &LoadQueue) -> i32 {
-    let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file));
-    crate::screens::area_effect_running::load(&mut io, |state| fixups.restore_areas(state))
 }
 
 // ---- the builder's entry points

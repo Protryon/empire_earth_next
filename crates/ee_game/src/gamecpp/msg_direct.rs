@@ -212,21 +212,6 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
 
-/// Message replay tests run without a live simulation player.
-pub(crate) fn player_refs(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
-) -> Option<ee_sim::units::player::EeUnitsPlayerRefs<'_>> {
-    #[cfg(not(test))]
-    {
-        ee_sim::units::player::refs_of(owner, player as u64)
-    }
-    #[cfg(test)]
-    {
-        let _ = (owner, player);
-        None
-    }
-}
 /// `gWorld.mGameOptions` allows buying civilizations.
 pub(crate) fn can_buy_civilization() -> bool {
     let options = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions);

@@ -116,6 +116,19 @@ pub(super) struct PlayerChoice {
 }
 
 impl PlayerChoice {
+    #[cfg(not(test))]
+    pub(super) fn supports_population(
+        world: &crate::World,
+        kind: u32,
+        rules: crate::units::player_econ::PopulationRules,
+    ) -> bool {
+        let player = |slot: i32| crate::ids::PlayerId::from_index(slot as usize).and_then(|id| world.player(id));
+        let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
+        let choice = Self::read(kind as i32, count, |slot, human| {
+            player(slot).is_some_and(|p| if human { p.is_human() } else { p.is_computer() })
+        });
+        choice.players.into_iter().filter_map(player).all(|p| crate::cp::player_game::can_recount(world, p, rules))
+    }
     pub(super) fn read(kind: i32, count: u32, mut matches: impl FnMut(i32, bool) -> bool) -> Self {
         let mut players = Vec::new();
         match kind {

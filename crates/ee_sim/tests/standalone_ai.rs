@@ -53,13 +53,23 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 memory.end_epoch = view.last_epoch
                 ai.reflex({danger = view.stock.food > 20, memory_ms = view.population_cap * 1000})
                 ai.mark(view.player, memory.turns, 2, view.stock.food, 5000)
+                if memory.turns == 1 then ai.trade("wood", "buy", 5) end
                 return {}
             end,
             micro = function(info, memory)
                 memory.me = ai.me()
                 memory.time = ai.time()
                 memory.roster = ai.players()[1].id
-                memory.units = #ai.units({})
+                local ids = ai.units({})
+                memory.units = #ids
+                if #ids == 2 then
+                    if info.time == 500 then
+                        memory.handled = ai.take({ids[1], ids[1], 1234})
+                    else
+                        memory.handled = ai.release(ids[1])
+                    end
+                    ai.lock(ids[2], info.time == 500)
+                end
                 memory.visible = #ai.seen({})
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
@@ -268,9 +278,11 @@ fn config(enabled: bool) -> ClientConfig {
 
 fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<LlmRequest> {
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
-    let (end, ai) = turn(store, tick * 1000);
-    ai.replay(store, &catalog, &Default::default(), replies).unwrap();
-    end.finish(tick * 1000 + 1);
+    use ee_sim::units::tick_driver::offline::{advance, Inputs as TickInputs, Scripts};
+    store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+    let scripts = Scripts { catalog: &catalog, civilizations: &Default::default(), replies };
+    let input = TickInputs { scripts: Some(scripts), ..Default::default() };
+    assert!(advance(store, input).unwrap().is_some());
     assert_eq!(store.inspect(World::tick_count), u64::from(tick));
     store
         .update(World::take_outputs)
@@ -421,6 +433,10 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             let p = world.player_mut(slot).unwrap();
             p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
             p.objects.mTechnologies = Some(tree);
+            p.saved.mResourceCaps[5] = 10_000;
+            p.saved.mResourceCaps[3] = 0;
+            p.saved.mResourceTrade[1] = 0;
+            p.rts.mSlot = 7;
             let handle = p.as_handle();
             let cp = p.computer_mut().unwrap();
             cp.fields.mIsStarted = true;
@@ -441,6 +457,14 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
         }
         assert_eq!(play(&live, tick, &mut ReplyReplay::default()), play(&restored, tick, &mut ReplyReplay::default()));
+        for store in [&live, &restored] {
+            store.inspect(|world| {
+                let player = world.player(slot).unwrap();
+                assert_eq!(player.saved.mResourceCaps[3], 500);
+                assert_eq!(player.saved.mResourceTrade[1], 500);
+                assert_eq!(player.rts.mSlot, 7);
+            });
+        }
         let saved = script_save(&restored, other);
         assert_eq!(saved, script_save(&live, player));
         let limits = units_save::EeAiUnitsLimits {
@@ -468,4 +492,129 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     }
     retire(&live, player);
     retire(&restored, other);
+}
+
+#[test]
+fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() {
+    use ee_sim::{
+        ids::ClassId,
+        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        world::{Unit, UnitClass},
+    };
+    let mut header = Box::<Header>::default();
+    let (live, player, _) = session(Some(&mut header));
+    let (restored, other, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    let sessions = [&live, &restored].map(|store| {
+        let units = store.update(|world| {
+            let units = [(1, 5), (2, 0x19)].map(|(index, category)| {
+                let class = ClassId::new(index);
+                world.unit_classes_mut().insert(class, UnitClass::new());
+                world.class_mut(class).unwrap().fields.mCategory = category;
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mPlayer = Some(slot);
+                unit.rts.mUnitID = 0x0100_0000 | index as u32;
+                unit.rts.mIsValid = true;
+                unit.rts.mTileX = 2;
+                unit.rts.mTileY = 3;
+                unit.unit.mHitPoints = 50;
+                unit.unit.mUnitClass = Some(class);
+                let (key, handle) = world.units_mut().insert(unit, false);
+                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
+                bucket.first = handle as usize;
+                bucket.count = 1;
+                (key, handle)
+            });
+            let [(first, head), (last, tail)] = units;
+            world.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
+            world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
+            let p = world.player_mut(slot).unwrap();
+            p.rts.mSlot = 8;
+            p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+            p.objects.mLastUnit = UnitPtrHandle::from_raw(tail as usize);
+            [first, last]
+        });
+        (store, units)
+    });
+    for tick in 1..=2 {
+        for (store, [soldier, gate]) in sessions {
+            play(store, tick, &mut ReplyReplay::default());
+            store.inspect(|world| {
+                let owner = world.player(slot).unwrap();
+                assert_eq!(owner.rts.mSlot, 8);
+                let group = owner.objects.mActiveGroup.raw() as u64;
+                assert!(world.groups().get_raw(group).unwrap().units.is_empty());
+                assert_eq!(world.units().holders(gate), Some(1));
+                assert_eq!(world.units().get(gate).unwrap().complex.mIsLocked, tick == 1);
+                assert_eq!(world.units().get(soldier).unwrap().complex.mIsDetachedFromAI, tick == 1);
+            });
+        }
+        let saved = script_save(&restored, other);
+        assert_eq!(saved, script_save(&live, player));
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        assert!(values.contains(&(OwnedKey::Str(b"handled".to_vec()), Value::Int(if tick == 1 { 2 } else { 1 }))));
+    }
+    retire(&live, player);
+    retire(&restored, other);
+}
+
+#[path = "../examples/support/opponent.rs"]
+mod opponent;
+
+#[test]
+fn offline_match_restores_lua_cooldown_and_market_after_the_first_purchase() {
+    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, tick_driver::offline};
+    use opponent::Opponent;
+
+    fn roster() -> Arc<WorldStore> {
+        let mut world = World::new();
+        for index in [1u8, 2] {
+            let slot = PlayerId::new(index).unwrap();
+            let mut p = Box::new(if index == 2 { Player::new_computer() } else { Player::new() });
+            p.rts.mPlayerID = u32::from(index);
+            p.rts.mSlot = index;
+            p.kind.mKind = if index == 2 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
+            p.lists = Some(Box::default());
+            world.set_player(slot, p);
+            world.initialize_player_groups(slot);
+        }
+        world.shared.clock.set_standalone_rate(1, 1.);
+        world.shared.clock.publish();
+        Arc::new(WorldStore::new(world))
+    }
+
+    fn step(store: &Arc<WorldStore>, opponent: &mut Opponent, tick: u32) -> Vec<u32> {
+        store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
+        let inputs = offline::Inputs { scripts: Some(opponent.scripts()), ..Default::default() };
+        offline::advance(store, inputs).unwrap().unwrap();
+        drop(store.update(World::take_outputs));
+        if tick == 16 {
+            // The trigger is delivered after AI. Wood belongs to the round.
+            store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
+        }
+        opponent.check_tick(tick);
+        let mut words = Vec::new();
+        opponent.observe(|w| words.push(w));
+        words
+    }
+
+    let live = roster();
+    let mut original = Opponent::install(&live, None).unwrap();
+    for tick in 1..=24 {
+        step(&live, &mut original, tick);
+    }
+    let bytes = original.save().unwrap();
+    assert!(Opponent::install(&roster(), Some(&bytes[..bytes.len() - 1])).is_err());
+    let resumed = roster();
+    resumed.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    resumed.shared().random.set_seed(live.shared().random.seed());
+    resumed.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mResourceCaps[3] = 17);
+    let mut restored = Opponent::install(&resumed, Some(&bytes)).unwrap();
+    for tick in 25..=275 {
+        assert_eq!(step(&live, &mut original, tick), step(&resumed, &mut restored, tick), "opponent on tick {tick}");
+    }
 }

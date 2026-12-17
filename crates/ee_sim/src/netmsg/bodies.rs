@@ -29,18 +29,16 @@ pub enum GameMessage {
 pub enum UnitCommand {
     Refund(DeleteRefund),
     Kill,
-    Disband { player: u64, fraction: f32 },
+    Disband { player: u64, source: DisbandSource, fraction: f32 },
     Halt,
     GoFanatic,
     Jit,
     JitToggle,
     RemoveResearch { technology: i64 },
-    HomeBase { base: u64 },
-    Land,
+    HomeBase { base: u64, keep: bool },
     Scramble { x: i64, y: i64 },
     Pack { class: u64, player_id: i64 },
     Unpack { class: u64, player_id: i64, owner: u64 },
-    Sphere { mode: i32, grow: bool },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerCommand {
@@ -48,7 +46,6 @@ pub enum PlayerCommand {
     RedrawMinimap,
     Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
-    Remove,
     UpdateJit,
 }
 /// A gate is built for the player named in the record, independently of
@@ -514,6 +511,9 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
+    if message_type == t::RESIGN {
+        return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
+    }
     if let Some(speed) = GameSpeed::decode(&b.m) {
         return Some(AcceptedEdit::Speed(speed));
     }
@@ -667,22 +667,26 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     |v, u| {
                         let hp = i64::from(v.hp(u));
                         if hp > 0 {
-                            (hp, i64::from(v.max_hp(u)), v.can_disband(u))
+                            (hp, i64::from(v.max_hp(u)), v.disband_source(p, u))
                         } else {
-                            (hp, 1, false)
+                            (hp, 1, None)
                         }
                     },
-                    |b, u, (hp, max, can)| {
-                        let (refund, fraction) = match crate::netmsg::execute::disband_refund(hp, max, can) {
-                            Some(f) => (1u8, f),
-                            None => (0u8, 0.0f32),
-                        };
+                    |b, u, (hp, max, source)| {
+                        let can = source.is_some();
+                        let refund = crate::netmsg::execute::disband_refund(hp, max, can);
                         b.decision(
                             DecisionKind::DisbandRefund,
-                            &[hp, max, can as i64, refund as i64, fraction.to_bits() as i64],
+                            &[
+                                hp,
+                                max,
+                                can as i64,
+                                refund.is_some() as i64,
+                                refund.unwrap_or_default().to_bits() as i64,
+                            ],
                         );
-                        if refund != 0 {
-                            b.unit_command(u, UnitCommand::Disband { player: p, fraction });
+                        if let Some((source, fraction)) = source.zip(refund) {
+                            b.unit_command(u, UnitCommand::Disband { player: p, source, fraction });
                         }
                     },
                 );
@@ -734,10 +738,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                     |v, u| u != 0 && is_aircraft(v.category(u)) && v.flight_time(u) > 0,
                     |b, u, flying| {
                         if flying {
-                            b.unit_command(u, UnitCommand::HomeBase { base });
-                            if !keep {
-                                b.unit_command(u, UnitCommand::Land);
-                            }
+                            b.unit_command(u, UnitCommand::HomeBase { base, keep });
                             last = u;
                         }
                     },
@@ -780,25 +781,6 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
                 let f = b.first(g);
                 b.h.player_command(p, PlayerCommand::Acknowledge { unit: f });
             }
-        }
-        // EEMChangeSelectedUnitCollisionSphere (0x4bcb62), debug: the first unit's class's inner or outer sphere
-        // (collision sphere mode 9/10) grown or shrunk by 0.05, its radius refreshed; for a sea unit the other units
-        // of its type take the radius too
-        t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
-            let p = b.sender();
-            let g = b.group(p);
-            if g == 0 {
-                return true;
-            }
-            let u = b.h.inspect(|v| v.group_unit(g, 0));
-            if u == 0 {
-                return true;
-            }
-            let mode = b.h.collision_mode();
-            if mode != 9 && mode != 10 {
-                return true;
-            }
-            b.unit_command(u, UnitCommand::Sphere { mode, grow: b.m.bool(1) });
         }
         _ => return unit_orders(b, message_type),
     }
@@ -856,6 +838,9 @@ impl SelectionEdit {
 
 #[path = "accepted.rs"]
 mod accepted;
+#[cfg(not(test))]
+pub(crate) use accepted::linked_unit;
+pub(crate) use accepted::sender as command_sender;
 pub use accepted::AcceptedCommand;
 
 #[path = "improvement.rs"]
@@ -883,11 +868,15 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
         mut select: impl FnMut(&mut dyn Simulation, u64) -> R,
         mut apply: impl FnMut(&mut Self, u64, R),
     ) {
-        let n = self.count(group);
+        let mut limit = None;
         let mut i = 0;
-        while recount || i < n {
+        while limit != Some(i) {
             let Some((u, facts)) = self.h.inspect(|v| {
-                if recount && i >= v.group_count(group) {
+                let count = limit.unwrap_or_else(|| v.group_count(group));
+                if !recount {
+                    limit = Some(count);
+                }
+                if i >= count {
                     return None;
                 }
                 let u = v.group_unit(group, i);
@@ -1148,13 +1137,11 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
 /// Orders which finish without callbacks. Resolve message routing outside
 /// the edit and release the world before looking up a local chat recipient.
 enum PlayerOrder {
-    ShiftMode { sender: u64, enabled: bool },
-    Visibility { sender: u64 },
+    Sphere { group: u64, mode: i32 },
     Jit { sender: u64 },
     ChatType { sender: u64 },
     ChatTarget { sender: u64 },
     LockCivilizations { local: u64 },
-    Report { sender: u64 },
     Accepted(AcceptedCommand),
     Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
 }
@@ -1162,15 +1149,12 @@ enum PlayerOrder {
 impl PlayerOrder {
     fn apply_in(self, world: &mut crate::World, record: &Record<'_>) -> Option<PlayerNotice> {
         match self {
-            Self::Accepted(command) => command.apply_in(world),
-            Self::ShiftMode { sender, enabled } => {
-                world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
-                return Some(PlayerNotice::ShiftMode { sender, enabled });
-            }
-            Self::Visibility { sender } => {
-                let player = world.player_by_handle_mut(sender)?;
-                player.rts.mSeesAll = !player.rts.mSeesAll;
-                return Some(PlayerNotice::Visibility { sender });
+            Self::Accepted(command) => return command.apply_with_notice(world),
+            Self::Sphere { group, mode } => {
+                let unit = View(world).group_unit(group, 0);
+                if unit != 0 {
+                    unit_commands::change_sphere(world, unit, mode, record.bool(1));
+                }
             }
             Self::Jit { sender } => {
                 let player = world.player_by_handle_mut(sender)?;
@@ -1182,7 +1166,6 @@ impl PlayerOrder {
             Self::ChatTarget { sender } => {
                 world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
             }
-            Self::Report { sender } => crate::units::player_stats::report(world, sender, record.i32(1), record.i32(2)),
             Self::Tribute { message, from, to, amounts, ref order } => {
                 for &r in order {
                     let transfer = crate::units::player_stats::Tribute {
@@ -1224,6 +1207,19 @@ fn lock_other_civilizations(world: &mut crate::World, local: u64) {
 /// The players', the lobby's and the world's bodies.
 fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
+        // The debug mode is a local input. Resolve the first member and edit
+        // its class and matching sea units in the same simulation borrow.
+        t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
+            let (_, group) = b.selection();
+            if group == 0 {
+                return None;
+            }
+            let mode = b.h.collision_mode();
+            if !matches!(mode, 9 | 10) {
+                return None;
+            }
+            PlayerOrder::Sphere { group, mode }
+        }
         // EEMJITManufacturing (0x4c036f): JIT toggled on the living units and on the player
         t::JIT_MANUFACTURING => {
             let p = b.sender();
@@ -1254,19 +1250,15 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
             b.chat_text(ChatText::SelectionExpired, false);
             PlayerOrder::LockCivilizations { local }
         }
-        t::MAKE_WORLD_VISIBLE => PlayerOrder::Visibility { sender: b.sender() },
-        t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
-            PlayerOrder::ShiftMode { sender: b.sender(), enabled: message_type == t::ENTER_SHIFT_MODE }
-        }
-        t::REPORT_STATISTICS | t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
+        t::SELECT_CUSTOM_PLAYER_FOR_CHAT | t::SELECT_PLAYER_CHAT_TYPE => {
             let sender = b.sender();
             if sender == 0 {
                 return None;
             }
-            match message_type {
-                t::REPORT_STATISTICS => PlayerOrder::Report { sender },
-                t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
-                _ => PlayerOrder::ChatType { sender },
+            if message_type == t::SELECT_CUSTOM_PLAYER_FOR_CHAT {
+                PlayerOrder::ChatTarget { sender }
+            } else {
+                PlayerOrder::ChatType { sender }
             }
         }
         t::PAY_TRIBUTE => {
@@ -1299,6 +1291,29 @@ pub enum AcceptedEdit<'r> {
     Improve(AcceptedImprovement),
     Epoch(AcceptedEpoch),
     Speed(GameSpeed),
+    Resign(AcceptedResignation),
+}
+
+/// An admitted resignation addresses the network slot. The simulation
+/// resolves the seat only when it reaches this command.
+pub struct AcceptedResignation {
+    pub slot: u8,
+}
+
+impl AcceptedResignation {
+    pub fn begin(self, world: &mut crate::World) -> Option<crate::units::game_over::Resignation> {
+        let sender = accepted::sender(world, self.slot)?.as_handle();
+        let view = crate::world::WorldView::from_world(world)?;
+        let input = crate::units::game_over::VictoryInput::from(view);
+        crate::units::game_over::Resignation::begin(world, sender, input)
+    }
+
+    pub fn apply_offline(self, world: &mut crate::World, input: crate::units::game_over::VictoryInput) {
+        let Some(sender) = accepted::sender(world, self.slot).map(|p| p.as_handle()) else { return };
+        if let Some(pending) = crate::units::game_over::Resignation::begin(world, sender, input) {
+            pending.finish_offline(world);
+        }
+    }
 }
 
 /// A speed change uses the driver's current tick rate. Reconstructing that
@@ -1403,16 +1418,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::CHEAT_CODE => {
             let p = b.sender();
             b.h.player_command(p, PlayerCommand::Cheat { code: b.m.i32(1) as i64, arg: b.m.i32(2) as i64 });
-        }
-        // EEMResign (0x4c44bb): the sender out as resigned (observers excepted); the others see it in the chat
-        t::RESIGN => {
-            let p = b.sender();
-            if !b.h.inspect(|v| v.observer(p)) {
-                b.h.player_command(p, PlayerCommand::Remove);
-                if p != b.current() {
-                    b.h.world_command(b.message, WorldCommand::ResignText { player: p });
-                }
-            }
         }
         // EEMChat (0x4bcd63): the multiplayer lobby's chat line, which nothing sends any more (no game opens that
         // lobby; PORT_LEARNINGS, p3-2c)
@@ -1620,6 +1625,12 @@ pub struct DeleteRefund {
     pub factor: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DisbandSource {
+    technology: Option<crate::ids::TechNodeId>,
+    kind: i32,
+}
+
 /// A message may inspect several facts under one world borrow. Mutation and
 /// command execution are deliberately excluded from the view.
 pub trait Simulation {
@@ -1640,7 +1651,7 @@ pub trait Simulation {
     fn unit_type(&mut self, handle: u64) -> u32;
     fn category(&mut self, handle: u64) -> u32;
     fn max_hp(&mut self, handle: u64) -> i32;
-    fn can_disband(&mut self, handle: u64) -> bool;
+    fn disband_source(&mut self, player: u64, handle: u64) -> Option<DisbandSource>;
     fn packed(&mut self, handle: u64) -> bool;
     fn packed_class(&mut self, handle: u64) -> u64;
     fn flight_time(&mut self, handle: u64) -> i32;
@@ -1736,12 +1747,14 @@ impl Simulation for View<'_> {
             })
             .unwrap_or_default()
     }
-    fn can_disband(&mut self, handle: u64) -> bool {
-        self.0
-            .units()
-            .get_by_handle(handle)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCanDisband))
-            .unwrap_or_default()
+    fn disband_source(&mut self, player: u64, handle: u64) -> Option<DisbandSource> {
+        use crate::units::player::PlayerQuery;
+        let class = self.0.class(self.0.units().get_by_handle(handle)?.unit.mUnitClass?)?;
+        if !class.fields.mCanDisband {
+            return None;
+        }
+        let technology = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player);
+        Some(DisbandSource { technology, kind: class.fields.mUnitType as i32 })
     }
     fn packed(&mut self, handle: u64) -> bool {
         self.0.units().get_by_handle(handle).is_some_and(|u| u.complex.mIsPacked)
@@ -1938,8 +1951,9 @@ mod tests {
         fn max_hp(&mut self, _handle: u64) -> i32 {
             self.answer(Question::Unit(UnitField::MaxHitPoints)) as i32
         }
-        fn can_disband(&mut self, _handle: u64) -> bool {
-            self.answer(Question::Unit(UnitField::CanDisband)) != 0
+        fn disband_source(&mut self, _player: u64, _handle: u64) -> Option<DisbandSource> {
+            (self.answer(Question::Unit(UnitField::CanDisband)) != 0)
+                .then_some(DisbandSource { technology: None, kind: 0 })
         }
         fn packed(&mut self, _handle: u64) -> bool {
             self.answer(Question::Unit(UnitField::IsPacked)) != 0
@@ -2058,7 +2072,7 @@ mod tests {
             match command {
                 UnitCommand::Refund(quote) => self.refunds.push((quote, self.killed.len())),
                 UnitCommand::Kill => self.killed.push(unit),
-                UnitCommand::Disband { player, fraction } => self.disbands.push((player, unit, fraction)),
+                UnitCommand::Disband { player, fraction, .. } => self.disbands.push((player, unit, fraction)),
                 _ => self.commands.push((unit, command)),
             }
         }
@@ -2610,11 +2624,47 @@ mod tests {
     }
 
     #[test]
+    fn queued_player_changes_resolve_the_slot_at_execution_and_ignore_missing_seats() {
+        let mut world = crate::World::new();
+        let [a, b] = [1, 2].map(|index| {
+            let id = crate::ids::PlayerId::new(index).unwrap();
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = index;
+            player.rts.mSeesAll = false;
+            world.set_player(id, player);
+            id
+        });
+        let decode = |slot, kind| AcceptedCommand::decode(slot, kind, &mut record(kind, &[])).unwrap();
+        let shift = decode(1, t::ENTER_SHIFT_MODE);
+        let visibility = decode(1, t::MAKE_WORLD_VISIBLE);
+        let report = AcceptedCommand::decode(
+            1,
+            t::REPORT_STATISTICS,
+            &mut record(t::REPORT_STATISTICS, &[(1, &9i32.to_le_bytes()), (2, &8i32.to_le_bytes())]),
+        )
+        .unwrap();
+        world.player_mut(a).unwrap().rts.mSlot = 5;
+        world.player_mut(b).unwrap().rts.mSlot = 1;
+        shift.apply_in(&mut world);
+        visibility.apply_in(&mut world);
+        report.apply_in(&mut world);
+        decode(2, t::EXIT_SHIFT_MODE).apply_in(&mut world);
+        let first = world.player(a).unwrap();
+        assert!(!first.fields.mShiftMode && !first.rts.mSeesAll);
+        let moved = world.player(b).unwrap();
+        assert!(moved.fields.mShiftMode && moved.rts.mSeesAll);
+        assert_eq!((moved.stats_store.last(0x14), moved.stats_store.last(0x15)), (9, 8));
+        decode(1, t::EXIT_SHIFT_MODE).apply_in(&mut world);
+        assert!(!world.player(b).unwrap().fields.mShiftMode);
+    }
+
+    #[test]
     fn player_edits_commit_before_feedback_and_jit_visits_units_first() {
         let mut h = Script::default();
         let sender = h.simulation_owner().update(|world| {
             let id = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = 3;
             player.fields.mJITManufacturing = false;
             player.rts.mSeesAll = false;
             player.saved.mSendChatMessage[2] = false;
@@ -2830,6 +2880,26 @@ mod tests {
     }
 
     #[test]
+    fn sphere_edit_uses_the_first_member_of_the_borrowed_group() {
+        let mut h = Script::default().on(Question::Network(NetworkField::CollisionSphereMode), 9);
+        let id = crate::ids::ClassId::new(1);
+        let group = h.simulation_owner().update(|world| {
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mInnerCollisionSphere = 1.0;
+            world.unit_classes_mut().insert(id, class);
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.unit.mUnitClass = Some(id);
+            let (_, handle) = world.units_mut().insert(unit, false);
+            world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() })
+        });
+        h.answers.push((Question::Group, group.to_raw() as i64));
+        let kind = t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE;
+        run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[]);
+        assert_eq!(h.inspections, 0);
+        assert_eq!(h.simulation_owner().inspect(|world| world.class(id).unwrap().fields.mInnerCollisionSphere), 1.05);
+    }
+
+    #[test]
     fn a_disband_refunds_the_living_scaled_by_health() {
         let mut h = Script::default()
             .on(Question::Sender, 0x50)
@@ -2959,6 +3029,7 @@ mod tests {
                     ]);
                 },
             );
+            assert_eq!(b.h.inspections, 2);
             if recount {
                 assert_eq!(visited, [(10, 15)]);
             } else {

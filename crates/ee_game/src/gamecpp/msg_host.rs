@@ -177,9 +177,15 @@ impl Network<'_> {
                         self.apply(frame);
                     }
                 }
-                SelectionStep::Copy => copy_local_selection(self.owner, sender as P),
-                SelectionStep::Reset => reset_local_selection(self.owner, sender as P),
-                SelectionStep::DisableJit => disable_player_jit(sender as P),
+                SelectionStep::Copy => FastSelection::copy_local(self.owner, sender),
+                SelectionStep::Reset => FastSelection::reset(self.owner, sender),
+                SelectionStep::DisableJit => {
+                    if let Some(notice) =
+                        self.owner.update(Location::caller(), |world| FastSelection::disable_jit(world, sender))
+                    {
+                        notice.deliver(self);
+                    }
+                }
             }
         }
     }
@@ -209,6 +215,17 @@ impl Network<'_> {
             Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(world(), input),
+            Some(AcceptedEdit::Resign(input)) => {
+                if let Some(result) = self.owner.update(Location::caller(), |world| input.begin(world)) {
+                    if let Some((id, player)) = result.departed {
+                        super::world::publish_departure(id, player);
+                    }
+                    let player = result.finish(self.owner);
+                    if player != self.current() {
+                        self.world_command(message, WorldCommand::ResignText { player });
+                    }
+                }
+            }
             None => {}
         }
     }

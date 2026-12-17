@@ -20,9 +20,9 @@ use ee_data::tables::EeDataSoundFields;
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
 
 use ee_base::fs::ResultCode as _;
-use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
-use ee_sim::geom::{graphic::Tags, graphic_store::part_snapshot};
+use ee_sim::geom::graphic::Tags;
+use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
 use ee_sim::world::unit_fields::EeUnitsWheel;
 
@@ -908,6 +908,9 @@ pub(crate) fn load_graphic_objects(session: &ee_sim::world::game_hooks::SharedWo
 
 // Keep the registry that owns this table's model IDs through deferred loads.
 fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<GraphicTable>) {
+    use ee_render::openformats::find::{FsPathHost, TurretLayouts};
+    let path = crate::gamecpp::startup::data_path();
+    let mut layouts = TurretLayouts::new(FsPathHost(path.as_deref()));
     let mut next = GraphicTable::default();
     let mut started = false;
     let result = read_table(
@@ -935,7 +938,10 @@ fn read_graphics(file: FileHandle, collision: &CollisionStore) -> (i32, Option<G
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            next.push(owner, collision);
+            // CollectParts walks only the shared model. Skip unused media
+            // rows and never touch the animation, texture or shadow names.
+            let layout = if obj.fields.mMediaIndex == 0 { Default::default() } else { layouts.layout(&owner.names[0]) };
+            next.push_with_layout(owner, collision, layout);
         },
     );
     (result, started.then_some(next))
@@ -1413,14 +1419,19 @@ mod tests {
             mTransformation: Default::default(),
             mModel: Some(model),
         });
-        let missing = part_snapshot(&row, usize::MAX, Tags::Count);
+        let graphics = GraphicLibrary::new();
+        let mut table = GraphicTable::default();
+        row.record.fields.mMediaIndex = 1;
+        let handle = table.push(row, &CollisionStore::new()) as u64;
+        drop(graphics.replace(table, |_| {}));
+        let missing = graphics.part(handle, usize::MAX, Tags::Count);
         assert_eq!(missing.model, None);
         assert_eq!(missing.main, Some(model));
         assert_eq!(missing.sounds, [0, 0]);
         assert_eq!(missing.turrets, 1);
         assert!(missing.turret_models.is_empty());
-        let part = part_snapshot(&row, 3, Tags::WeaponWithTurrets);
-        drop(row);
+        let part = graphics.part(handle, 3, Tags::WeaponWithTurrets);
+        drop(graphics);
         assert_eq!(part.model, Some(model));
         assert_eq!(part.sounds, [15, 32]);
         assert_eq!(part.top[2], 4.0);
