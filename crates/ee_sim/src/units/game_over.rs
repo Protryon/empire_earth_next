@@ -92,6 +92,20 @@ pub struct Migration {
 }
 
 impl Migration {
+    /// Replay has no callbacks between removal, result and slot release.
+    pub(crate) fn replay(self, world: &mut World, input: VictoryInput) {
+        if self.begin(world).is_none() {
+            return;
+        }
+        let seat = u32::from(self.seat);
+        let handle = player(world, seat).expect("active migration seat").handle();
+        input.departure(seat, LOST).record(world, handle, seat);
+        if let Some(loss) = GameResult::prepare_for(world, handle, LOST, input.local(seat)) {
+            loss.store(world);
+        }
+        world.player_by_handle_mut(handle).expect("departed player").rts.mSlot = self.slot;
+    }
+
     /// Ordinary transfers and dropped observers only change the slot.
     /// For an active loss, let the driver publish departure before chat.
     pub fn begin(self, world: &mut World) -> Option<SeatResult> {

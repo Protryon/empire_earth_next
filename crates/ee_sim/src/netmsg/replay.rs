@@ -337,6 +337,10 @@ impl Message<'_> {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
             }
+            None if self.kind == t::MIGRATION_SLOT_INFO => {
+                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+                migration.replay(world, rules.victory.ok_or(())?.input(world));
+            }
             // Only a recorded server approval commits the upgrades.
             None if self.kind == t::CIV_UPGRADES_REQUESTED => {}
             None if self.kind == t::CIV_UPGRADES_PURCHASED => {
