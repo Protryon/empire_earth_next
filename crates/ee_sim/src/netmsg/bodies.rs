@@ -70,9 +70,7 @@ impl GateOrder {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
-    Edict { edict: i64 },
     EndCinematic,
-    GameSpeed { speed: f32 },
     MigratingOff,
     Lag { status: i64, detail: i64 },
     LoadPercent { player: i64, percent: i64 },
@@ -516,6 +514,9 @@ pub fn execute<'r>(
         slot,
         m: Record::new(message_type, record),
     };
+    if let Some(speed) = GameSpeed::decode(&b.m) {
+        return Some(AcceptedEdit::Speed(speed));
+    }
     if message_type == t::INCREMENT_EPIC {
         return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
     }
@@ -1297,6 +1298,31 @@ pub enum AcceptedEdit<'r> {
     Selection(AcceptedSelection),
     Improve(AcceptedImprovement),
     Epoch(AcceptedEpoch),
+    Speed(GameSpeed),
+}
+
+/// A speed change uses the driver's current tick rate. Reconstructing that
+/// input from the old rounded tick interval would lose precision.
+pub struct GameSpeed(pub f32);
+
+impl GameSpeed {
+    pub fn decode(record: &Record<'_>) -> Option<Self> {
+        (record.message_type == t::GAME_SPEED).then(|| Self(record.f32(1)))
+    }
+
+    pub fn apply(
+        self,
+        clock: &crate::units::physics_save::SessionClock,
+        ticks_per_second: u32,
+        published: Option<&mut crate::records::EeRtsWorldFields>,
+    ) {
+        if let Some(header) = published {
+            header.mGameSpeed = self.0;
+            clock.set_rate(ticks_per_second, self.0);
+        } else {
+            clock.set_standalone_rate(ticks_per_second, self.0);
+        }
+    }
 }
 
 /// EEMIncrementEpic (0x4c0150). Bind the sender's live tree before
@@ -1555,9 +1581,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
             }
         }
         // the world's one-call bodies
-        t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
         t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
-        t::GAME_SPEED => b.h.world_command(b.message, WorldCommand::GameSpeed { speed: b.m.f32(1) }),
         t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff),
         t::LAG_STATUS => {
             b.h.world_command(b.message, WorldCommand::Lag { status: b.m.u16(1) as i64, detail: b.m.u8(2) as i64 })
@@ -2074,6 +2098,54 @@ mod tests {
                 notice.deliver(h);
             }
         }
+    }
+
+    #[test]
+    fn a_busy_edict_keeps_the_first_vote_but_still_resets_the_timer() {
+        let mut live = Script::default();
+        let mut replay = crate::World::new();
+        let kind = t::EDICT_PROPOSAL;
+        for edict in [0x8003u16, 42] {
+            live.simulation_owner().inspect(|world| world.shared.clock.update(|s| s.mF84 = 3.5));
+            replay.shared.clock.update(|s| s.mF84 = 5.0);
+            let mut bytes = record(kind, &[(1, &edict.to_le_bytes())]);
+            run(&mut live, kind, &mut bytes, &[]);
+            AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
+            live.simulation_owner().inspect(|world| {
+                assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
+                assert_eq!(world.shared.clock.saved().mF84, 0.0);
+                assert_eq!(replay.voting, world.voting);
+                assert_eq!(replay.shared.clock.saved().mF84, 0.0);
+            });
+        }
+        assert!(live.world.is_empty());
+        replay.clear();
+        assert_eq!(replay.voting, Default::default());
+        assert_ne!(live.simulation_owner().inspect(|world| world.voting), replay.voting);
+    }
+
+    #[test]
+    fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
+        let mut host = Script::default();
+        let live = crate::units::physics_save::SessionClock::default();
+        let offline = crate::units::physics_save::SessionClock::default();
+        let mut header = crate::records::EeRtsWorldFields::default();
+        let kind = t::GAME_SPEED;
+        for speed in [1.5f32, 0.875] {
+            let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
+            let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
+                panic!("expected speed command")
+            };
+            input.apply(&live, 23, Some(&mut header));
+            GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply(&offline, 23, None);
+            assert_eq!(header.mGameSpeed, speed);
+            assert_eq!(live.standalone_speed(), None);
+            assert_eq!(offline.standalone_speed(), Some(speed));
+            assert_eq!(live.saved().mTicksPerGameSecond, 23.0 / speed);
+            assert_eq!(offline.saved().mTickTime, live.saved().mTickTime);
+            assert_eq!(offline.saved().mTickTimeMs, live.saved().mTickTimeMs);
+        }
+        assert!(host.world.is_empty());
     }
 
     #[test]

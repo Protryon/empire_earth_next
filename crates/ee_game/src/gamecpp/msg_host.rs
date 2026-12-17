@@ -208,6 +208,7 @@ impl Network<'_> {
             Some(AcceptedEdit::Selection(input)) => apply_selection(self.owner, input, self.shared),
             Some(AcceptedEdit::Improve(input)) => input.apply(self.owner),
             Some(AcceptedEdit::Epoch(input)) => input.apply(self.owner),
+            Some(AcceptedEdit::Speed(input)) => super::app_direct::set_game_speed(world(), input),
             None => {}
         }
     }
