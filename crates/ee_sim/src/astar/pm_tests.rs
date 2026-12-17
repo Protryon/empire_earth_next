@@ -1,7 +1,7 @@
 //! The path manager over a fake host: the queues, the pools, the budgets, the cancels, the saved game's layouts.
 
 use super::*;
-use crate::world::game_hooks::TestOwner;
+use crate::world::game_hooks::{GameWorld, TestOwner};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -395,13 +395,11 @@ fn stranded_report_uses_the_controller_installed_after_cancellation() {
     let (id, unit) = w.units_mut().insert(obj, false);
     install(&mut w, unexpected_tile);
     let running = w.path_manager.as_mut().unwrap().reserve().unwrap();
-    let owner = &TestOwner::default();
     let mut pending = None;
     let report = PathMutation::Schedule(PathBatch {
         report: Some(unit),
         schedule: PathSchedule {
             running: &running,
-            owner,
             work: &mut pending,
             scope: None,
             resume: Some(Resume::AfterStranded(vec![76].into_iter())),
@@ -460,7 +458,6 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
     let edit = PathMutation::Schedule(PathBatch {
         schedule: PathSchedule {
             running: &tick.running,
-            owner,
             work: &mut pending,
             scope: None,
             resume: Some(Resume::AfterStranded(vec![ids[0] as i32].into_iter())),
@@ -503,7 +500,8 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         nested.next_region_time = 88;
     })
     .expect("published while the writer can reenter");
-    assert!(output.commit().is_none());
+    let finish = output.commit().expect("finish after the final sector output");
+    assert!(owner.update(|world| finish.advance(world)).is_none());
     assert!(tick.run().is_none());
     drop(tick);
     assert_eq!(with_manager(owner, |m, _| (m.next_region_time, m.updating_regions)), Some((88, false)));
@@ -555,7 +553,8 @@ fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
         m.next_region_time = 777;
     })
     .expect("nested manager during repair");
-    assert!(output.commit().is_none());
+    let finish = output.commit().expect("finish after the final sector output");
+    assert!(owner.update(|world| finish.advance(world)).is_none());
     assert!(with_manager(owner, |_, _| ()).is_none());
     owner.inspect(|world| {
         let m = world.path_manager.as_ref().unwrap().manager.as_ref().unwrap();
@@ -565,6 +564,24 @@ fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
     assert!(tick.run().is_none());
     drop(tick);
     assert_eq!(with_manager(owner, |m, _| m.next_region_time), Some(777));
+}
+
+#[test]
+fn sector_completion_cannot_finalize_a_replacement_installation() {
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    with_manager(owner, |m, _| m.updating_regions = true).unwrap();
+    let mut tick = PathUpdate::begin(owner).unwrap();
+    let Some(PathPhase::Edit(repair)) = tick.run() else { panic!("repair due") };
+    let finish = owner.update(|world| repair.advance(world)).unwrap().commit().unwrap();
+    owner.update(|world| {
+        world.path_manager = None;
+        install(world, unexpected_tile);
+        world.path_manager.as_mut().unwrap().queues_mut().unwrap().updating_regions = true;
+        assert!(finish.advance(world).is_none());
+        assert!(world.path_manager.as_ref().unwrap().queues().unwrap().updating_regions);
+    });
+    assert!(tick.run().is_none());
 }
 
 /// The dump's lines.
