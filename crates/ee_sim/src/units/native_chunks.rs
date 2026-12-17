@@ -106,7 +106,7 @@ impl NativeChunks {
         let seed = setup.gameplay_seed();
         let setup = setup.stage_weather(self, display_weather)?;
         debug_assert_eq!(setup.gameplay_seed(), seed);
-        Ok(setup)
+        setup.stage_calamities(&self.calamities)?.stage_scenario(&self.scenario)
     }
 
     pub fn terrain_types(&self) -> Result<&[u8], &'static str> {
