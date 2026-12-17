@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 188, 2026-12-17. Simulation checkpoint `474bdbcabd`. Fetch `origin/rust`
+Round 190, 2026-12-17. Simulation checkpoint `60e6cb22a8`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -160,6 +160,7 @@ removed from the count before measuring round 65.
 | 181–183 (`61a5d546b7`) | 0 | 0 | 0 | 0 | 0 |
 | 184–186 (`33b685248d`) | 0 | 0 | 0 | 0 | 0 |
 | 187–188 (`474bdbcabd`) | 0 | 0 | 0 | 0 | 0 |
+| 189–190 (`60e6cb22a8`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -618,6 +619,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 181–183 | 22 | 46 | 68 | 1,131 |
 | 184–186 | 22 | 46 | 68 | 1,127 |
 | 187–188 | 21 | 45 | 66 | 1,125 |
+| 189–190 | 20 | 43 | 63 | 1,123 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1390,6 +1392,25 @@ from 238 to 227 and WorldStore inspect/update from 6/10 to 5/8. The
 production scanner still reports zero mutable globals. Session-local
 locks and indirect access remain.
 
+## Rounds 189–190
+
+MatchArchive::resume checks the installed roster, ledger and units,
+then restores turn, scenario, strategy and controller state. The two-seat
+worker now starts from an issued order with no prepared route. It requests
+one path, walks through the saved waypoints and finishes the order. Portable
+unit saves include attack targets, mixed queues and attacker counts.
+Group targets and pending searches remain outside this codec.
+
+Projectile tags use the simulation clock. Visual shots retain the
+calculated path and speed. A device failing to load a sample leaves the
+simulation upgrade link unchanged. Casterless earthquakes no longer look
+up an origin after loading media. See the [scenario coverage
+audit](ee-sim-scenario-coverage.md) for the remaining standalone actions.
+
+The compiler reports 63 direct GameWorld sites and 221 UnitStep::for_owner
+calls, down from 66 and 227. WorldStore inspect/update stays at 5/8.
+The production mutable-global scan remains clear.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1450,6 +1471,10 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 189–190 evidence.** Linux Rust gates passed with 9,351 and 9,365 tests respectively, eight ignored each. Round 190 passed Windows x64 cross-target Clippy, both 4,096-tick replays, the Linux tour, two-AI, LAN, editor, 28 scenarios, the 686-tick restore and eight save/load checks. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 187–188 evidence.** Linux Rust gate passed with 9,341 tests and eight ignored. Windows x64 cross-target Clippy passed at 5e52c56bea before a standalone clock fixture-only correction. Both 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 188. All 12 seed-2 profiles passed, matching 662 C++
 golden digests. All 451 unbaselined streams shared with round 159
