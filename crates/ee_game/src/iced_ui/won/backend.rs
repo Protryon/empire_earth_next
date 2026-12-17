@@ -73,6 +73,8 @@ pub struct LobbyState {
     pub staging_chat: Vec<Chat>,
     /// This client's build and data (what a joined game must match).
     pub identity: Option<Identity>,
+    /// The staging room's scenario or saved game once this client holds it (shared or fetched): its name and bytes.
+    pub game_file: Option<(String, ee_net::lobby::FileData)>,
 }
 
 impl LobbyState {

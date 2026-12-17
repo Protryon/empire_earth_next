@@ -480,3 +480,31 @@ fn passwords_stay_out_of_debug() {
         assert!(!text.contains("hunter22"), "{text}");
     }
 }
+
+#[test]
+fn a_settings_change_keeps_the_rooms_file_unless_the_game_type_changes() {
+    let mut b = signed_in();
+    staging(&mut b, &user("Max"));
+    let settings = &mut b.state.staging.as_mut().unwrap().settings;
+    settings.mode = Some(ee_lobby_api::GameMode::Scenario);
+    settings.file = Some("a".repeat(64).parse().unwrap());
+    settings.file_name = Some("Island.scn".into());
+    let held = settings.clone();
+    let mut l = lobby(b);
+    l.staging_action(ws::Action::SetMapSize(2));
+    l.staging_action(ws::Action::SetGameMode(ws::GameMode::Scenario));
+    l.staging_action(ws::Action::SetGameMode(ws::GameMode::RandomMap));
+    let patches: Vec<_> = l
+        .backend()
+        .sent
+        .iter()
+        .filter_map(|a| match a {
+            LobbyAction::SetSettings(patch) => Some(patch.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(patches.len(), 3);
+    assert_eq!((&patches[0].file, &patches[0].file_name), (&held.file, &held.file_name), "an option keeps it");
+    assert_eq!(patches[1].file, held.file, "the same game type keeps it");
+    assert_eq!((&patches[2].file, &patches[2].file_name), (&None, &None), "another game type clears it");
+}

@@ -125,6 +125,7 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
         staging: state.staging.clone(),
         staging_chat,
         identity: local.identity.clone(),
+        game_file: state.game_file().map(|(name, data)| (name.to_owned(), data.clone())),
     }
 }
 

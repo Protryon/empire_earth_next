@@ -49,6 +49,31 @@ fn settings_map_as_the_lans_room_options() {
 }
 
 #[test]
+fn a_scenario_or_saved_game_names_its_file() {
+    let file = "a".repeat(64);
+    let named = |mode: &str, file: Option<&str>| {
+        options(
+            &serde_json::from_value(json!({"mode": mode, "file": file, "fileName": "Island.scn", "mapType": 4}))
+                .unwrap(),
+        )
+    };
+    let scenario = named("scenario", Some(&file));
+    assert_eq!((scenario.load_type, scenario.file_name.as_deref()), (1, Some("Island.scn")));
+    assert_eq!(named("saved_game", Some(&file)).file_name.as_deref(), Some("Island.scn"));
+    assert_eq!(named("random_map", Some(&file)).file_name, None, "a random map has no file");
+    assert_eq!(named("scenario", None).file_name, None, "no file shared yet");
+    assert_eq!((file_folder(1), file_folder(2), file_folder(0)), (Some("Scenarios"), Some("Saved Games"), None));
+}
+
+#[test]
+fn only_plain_file_names_are_written() {
+    assert_eq!(safe_file_name("Island Wars.scn"), Some("Island Wars.scn"));
+    for bad in ["", "../x.scn", "a/b.scn", "a\\b.sav", "C:x.sav", ".hidden", " padded.scn", "nul\0.scn"] {
+        assert_eq!(safe_file_name(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
 fn players_host_first_by_name() {
     let s = staging(
         json!([

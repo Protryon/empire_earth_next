@@ -759,8 +759,21 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             | A::Browse(_)
             | A::AnswerJoin { .. } => None,
         };
-        if let Some(action) = action {
+        if let Some(mut action) = action {
+            if let LobbyAction::SetSettings(patch) = &mut action {
+                self.keep_file(patch);
+            }
             self.send(action);
+        }
+    }
+
+    /// A settings patch keeps the room's scenario or saved game (the patch's `file` and `fileName` are always sent:
+    /// null would clear them), unless it changes the game type.
+    fn keep_file(&self, patch: &mut ApiSettings) {
+        let Some(current) = self.state().staging.as_ref().map(|staging| &staging.settings) else { return };
+        if patch.mode.is_none() || patch.mode == current.mode {
+            patch.file.clone_from(&current.file);
+            patch.file_name.clone_from(&current.file_name);
         }
     }
 

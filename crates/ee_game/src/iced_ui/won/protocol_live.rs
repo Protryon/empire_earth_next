@@ -60,14 +60,14 @@ static LAUNCHED: AtomicBool = AtomicBool::new(false);
 
 /// Once a pump: the service's notices.
 pub(in super::super) fn poll() {
-    let (launches, staging, me) = with(|l| {
+    let (launches, staging, me, file) = with(|l| {
         let launches = l.poll();
         let state = l.state();
-        (launches, state.staging.clone(), state.me().cloned())
+        (launches, state.staging.clone(), state.me().cloned(), state.game_file.clone())
     });
     for launch in launches {
         LAUNCHED.store(true, Ordering::Release);
-        super::internet_launch::begin(launch, staging.as_ref(), me.as_ref());
+        super::internet_launch::begin(launch, staging.as_ref(), me.as_ref(), file.as_ref());
     }
 }
 

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use ee_lobby_api::{Id, Launch, Staging};
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
+use ee_net::lobby::FileData;
 
 use crate::won_glue::internet::{self, session, Plan};
 
@@ -56,12 +57,23 @@ pub fn connect_status(connected: bool) {
     CONNECTION.store(if connected { 1 } else { 2 }, Ordering::Release);
 }
 
-/// Starts `launch` of `staging` for the account `me`: the relay opens on a thread of its own; [`pump`] goes on.
-pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>) {
+/// Starts `launch` of `staging` for the account `me`: the game's file (a scenario or saved game the room names,
+/// held as `file`) written where the game loads it, then the relay opens on a thread of its own; [`pump`] goes on.
+pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, file: Option<&(String, FileData)>) {
     let Some(plan) = staging.zip(me).and_then(|(staging, me)| internet::plan(staging, me)) else {
         eprintln!("lobby: the launch of {} has no seat for this player: dropped", launch.game_id);
         return;
     };
+    if let Some(name) = &plan.options.file_name {
+        let written = file
+            .filter(|(held, _)| held == name)
+            .ok_or_else(|| "the file is not here".to_owned())
+            .and_then(|(_, data)| write_game_file(plan.options.load_type, name, data.bytes()));
+        if let Err(error) = written {
+            *phase() = Phase::Failed(format!("the game's file {name}: {error}"));
+            return;
+        }
+    }
     let Some(handle) = ee_net::net::tokio_host::runtime_handle() else {
         eprintln!("lobby: no network runtime: the launch of {} is dropped", launch.game_id);
         return;
@@ -80,6 +92,16 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>) 
     if let Err(error) = spawned {
         *phase() = Phase::Failed(error.to_string());
     }
+}
+
+/// Writes a scenario's or saved game's bytes where the game loads it by name (`Data\Scenarios\`,
+/// `Data\Saved Games\`; the game runs in its data root).
+fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let folder = internet::file_folder(load_type).ok_or("not a scenario or saved game")?;
+    let name = internet::safe_file_name(name).ok_or("not a plain file name")?;
+    let directory = std::path::Path::new("Data").join(folder);
+    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    std::fs::write(directory.join(name), bytes).map_err(|e| e.to_string())
 }
 
 /// Once a pump (the UI thread): the next step of the launch.
