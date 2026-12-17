@@ -1042,7 +1042,7 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         c.mIsDeletable = true;
         if marker {
             c.mFamily = ee_sim::unit_ids::EEUnitFamily::kUnitFamilyAmbient as u32;
-            c.mIsDecoration = id == 476;
+            c.mIsDecoration = matches!(id, 476 | 477);
             c.mBlocksTile = id == 237;
         } else if ship {
             c.mDomains = EEUnitMovementFlag::kMovementSea as u8;
@@ -1192,22 +1192,30 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
 
 #[test]
 fn conversion_retargets_the_installed_scenario_at_physics_flush() {
-    assert_transfer(false);
+    assert_transfer(31, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand, false);
 }
 
 #[test]
 fn conversion_rebuilds_a_dynamic_selection_before_moving_the_unit() {
-    assert_transfer(true);
+    assert_transfer(31, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand, true);
 }
 
-fn assert_transfer(rebuild: bool) {
+#[test]
+fn conversion_retargets_both_campaign_flares_after_flush() {
+    for id in [476, 477] {
+        assert_transfer(id, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding, false);
+    }
+}
+
+fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
         units::player_units::player_unit_in,
         world::UnitClassUpgrade,
     };
-    let mut s = assert_created_unit(31, EEUnitCategory::kUnitCategoryLand);
+    let mut s = assert_created_unit(id, category);
+    let class = ClassId::new(id);
     let target = PlayerId::new(2).unwrap();
     let saved = SavedUnitId::from_parts(PlayerId::new(1).unwrap(), 6).raw();
     let convert = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 9, mNewOwner: 8, ..Default::default() });
@@ -1231,11 +1239,11 @@ fn assert_transfer(rebuild: bool) {
         world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, citizen);
-        let mut stats = UnitClassUpgrade::new(Some(ClassId::new(31)));
+        let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.mMaxHitPoints = 100;
         stats.fields.mScale = 1.;
-        player.objects.upgrades.resize(32, 0);
-        player.objects.upgrades[31] = world.register_upgrade(stats);
+        player.objects.upgrades.resize(class.index() + 1, 0);
+        player.objects.upgrades[class.index()] = world.register_upgrade(stats);
         world.set_player(target, player);
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -1259,6 +1267,17 @@ fn assert_transfer(rebuild: bool) {
             object.mUnits.items.clear();
         }
     });
+    if category == EEUnitCategory::kUnitCategoryBuilding {
+        // A blocking building cannot share this conversion path. Reject
+        // before consuming the recipient's first free ID or touching the map.
+        s.owner.update(|world| world.class_mut(class).unwrap().fields.mBlocksTile = true);
+        assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(target).unwrap().rts.mNextUniqueID, 15);
+            world.class_mut(class).unwrap().fields.mBlocksTile = false;
+        });
+    }
     run(&mut s).unwrap();
     s.owner.inspect(|world| {
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
@@ -1271,7 +1290,7 @@ fn assert_transfer(rebuild: bool) {
         let owner = world.player(target).unwrap();
         let unit = player_unit_in(world, owner.as_handle(), replacement).unwrap();
         assert_eq!(unit.rts.mPlayer, Some(target));
-        assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
+        assert_eq!(unit.unit.mUnitClass, Some(class));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
         assert_eq!(unit.unit.mHitPoints, 50);
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
