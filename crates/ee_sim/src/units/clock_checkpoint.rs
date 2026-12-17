@@ -7,44 +7,41 @@ use crate::World;
 
 const MAGIC: &[u8] = b"EECL\x01";
 
-struct ClockImage {
+struct StandaloneTiming {
     saved: EeUnitsPhysicsSaved,
     speed: f32,
+}
+
+struct ClockImage {
+    timing: StandaloneTiming,
     seed: u32,
     effects: u32,
     jitter: u32,
 }
 
 impl World {
-    fn checkpoint_state(&self) -> Result<std::sync::MutexGuard<'_, ClockState>, &'static str> {
+    fn check_pending_load(&self) -> Result<(), &'static str> {
         if !self.fixups.is_empty() || !self.restorables.is_empty() {
             return Err("pending load repairs");
         }
         if self.loaded_seed.is_some() {
             return Err("pending load seed");
         }
-        let state = self.shared.clock.state.lock().unwrap_or_else(|e| e.into_inner());
-        if self.shared.clock.published_time.game_ms().is_some() {
-            return Err("clock is published");
-        }
-        Ok(state)
+        Ok(())
     }
 
     /// Call between standalone steps, even when a batch still owes ticks.
     /// The caller must pause all draws and load work during the snapshot.
     pub fn checkpoint_clock(&self) -> Result<Vec<u8>, &'static str> {
-        let (saved, speed) = {
-            let state = self.checkpoint_state()?;
-            (state.saved, state.standalone_speed.ok_or("standalone rate not installed")?)
-        };
+        self.check_pending_load()?;
+        let clock = &self.shared.clock;
+        let timing = clock.read_state(|state| state.checkpoint_timing(clock.published_time.game_ms().is_some()))?;
         let image = ClockImage {
-            saved,
-            speed,
+            timing,
             seed: self.shared.random.seed(),
             effects: self.shared.effect_random.random_seed(),
             jitter: self.shared.effect_random.jitter().seed,
         };
-        image.validate()?;
         Ok(image.encode())
     }
 
@@ -52,13 +49,9 @@ impl World {
     /// Reject the entire image before changing either timing or randomness.
     pub fn restore_clock(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
         let image = ClockImage::decode(bytes)?;
-        image.validate()?;
-        {
-            let mut state = self.checkpoint_state()?;
-            state.saved = image.saved;
-            state.standalone_speed = Some(image.speed);
-            self.shared.clock.publish_step(&state);
-        }
+        self.check_pending_load()?;
+        let clock = &self.shared.clock;
+        clock.try_update_state(|state| state.restore_timing(clock.published_time.game_ms().is_some(), image.timing))?;
         self.shared.random.set_seed(image.seed);
         self.shared.effect_random.set_random_seed(image.effects);
         self.shared.effect_random.jitter().seed = image.jitter;
@@ -66,26 +59,48 @@ impl World {
     }
 }
 
-impl ClockImage {
-    fn validate(&self) -> Result<(), &'static str> {
-        let s = &self.saved;
-        if ![self.speed, s.mTicksPerGameSecond, s.mTickSeconds, s.mTickTime]
-            .into_iter()
-            .all(|x| x.is_finite() && x > 0.)
-            || ![s.mGameClock, s.mTimeOfDayStep, s.mAreaEffectsClock, s.mShiftModeClock].into_iter().all(f32::is_finite)
-        {
-            return Err("invalid standalone timing");
+impl ClockState {
+    // Sample publication inside the same session guard as the state access.
+    fn require_unpublished(published: bool) -> Result<(), &'static str> {
+        if published {
+            return Err("clock is published");
         }
         Ok(())
     }
 
+    fn checkpoint_timing(&self, published: bool) -> Result<StandaloneTiming, &'static str> {
+        Self::require_unpublished(published)?;
+        StandaloneTiming::checked(self.saved, self.standalone_speed.ok_or("standalone rate not installed")?)
+    }
+
+    fn restore_timing(&mut self, published: bool, timing: StandaloneTiming) -> Result<(), &'static str> {
+        Self::require_unpublished(published)?;
+        self.saved = timing.saved;
+        self.standalone_speed = Some(timing.speed);
+        Ok(())
+    }
+}
+
+impl StandaloneTiming {
+    fn checked(saved: EeUnitsPhysicsSaved, speed: f32) -> Result<Self, &'static str> {
+        let s = &saved;
+        if ![speed, s.mTicksPerGameSecond, s.mTickSeconds, s.mTickTime].into_iter().all(|x| x.is_finite() && x > 0.)
+            || ![s.mGameClock, s.mTimeOfDayStep, s.mAreaEffectsClock, s.mShiftModeClock].into_iter().all(f32::is_finite)
+        {
+            return Err("invalid standalone timing");
+        }
+        Ok(Self { saved, speed })
+    }
+}
+
+impl ClockImage {
     fn encode(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
-        out.extend(self.speed.to_le_bytes());
+        out.extend(self.timing.speed.to_le_bytes());
         out.extend(self.seed.to_le_bytes());
         out.extend(self.effects.to_le_bytes());
         out.extend(self.jitter.to_le_bytes());
-        let s = &self.saved;
+        let s = &self.timing.saved;
         out.extend(s.mCurrentTick.to_le_bytes());
         out.extend(s.mF84.to_le_bytes());
         out.extend(s.mTicksPerGameSecond.to_le_bytes());
@@ -180,6 +195,53 @@ impl ClockImage {
         if !body.is_empty() {
             return Err("trailing clock data");
         }
-        Ok(Self { saved, speed, seed, effects, jitter })
+        Ok(Self { timing: StandaloneTiming::checked(saved, speed)?, seed, effects, jitter })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn timing_transfer_works_without_session_observers() {
+        let mut source = ClockState::default();
+        source.configure_rate(16, 1.5, true);
+        source.saved.mTicksToProcess = 7;
+        let mut target = ClockState::default();
+        assert_eq!(target.restore_timing(true, source.checkpoint_timing(false).unwrap()), Err("clock is published"));
+        assert!(target.standalone_speed.is_none());
+        assert_eq!(target.saved, EeUnitsPhysicsSaved::default());
+        target.restore_timing(false, source.checkpoint_timing(false).unwrap()).unwrap();
+        assert_eq!(target.saved, source.saved);
+        assert_eq!(target.standalone_speed, source.standalone_speed);
+        target.saved.mShiftModeClock = f32::INFINITY;
+        assert!(target.checkpoint_timing(false).is_err());
+    }
+
+    #[test]
+    fn only_a_successful_clock_install_updates_the_capture_step() {
+        let mut world = World::new();
+        world.shared.clock.set_standalone_rate(16, 1.5);
+        world.shared.clock.update(|saved| saved.mNumTicksDone = 37);
+        let step = world.shared.clock.capture_step.clone();
+        // A distinct sentinel detects even republication of the unchanged record.
+        step.store(91, Ordering::Release);
+        let image = world.checkpoint_clock().unwrap();
+        assert_eq!(step.load(Ordering::Acquire), 91);
+        world.shared.clock.update(|saved| saved.mNumTicksDone = 10);
+        world.shared.clock.publish();
+        step.store(91, Ordering::Release);
+        let mut invalid = image.clone();
+        invalid[MAGIC.len()..MAGIC.len() + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(world.restore_clock(&invalid), Err("invalid standalone timing"));
+        assert_eq!(world.restore_clock(&image), Err("clock is published"));
+        assert_eq!(step.load(Ordering::Acquire), 91);
+        assert_eq!(world.shared.clock.saved().mNumTicksDone, 10);
+        world.retire_clock();
+        world.restore_clock(&image).unwrap();
+        assert_eq!(step.load(Ordering::Acquire), 37);
+        assert_eq!(world.checkpoint_clock().unwrap(), image);
     }
 }
