@@ -96,10 +96,7 @@ impl Server {
             // A map can already be installed while still missing its unit
             // identities. Reject it before replacing clock or RNG state.
             if let Some(units) = placed {
-                let installed = match units.player() {
-                    Some(id) => UnitArchive::capture_player(world, id)?,
-                    None => UnitArchive::capture(world)?,
-                };
+                let installed = units.recapture(world)?;
                 if &installed != units {
                     return Err("restore placed units before the server turn");
                 }

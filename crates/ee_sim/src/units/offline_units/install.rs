@@ -31,6 +31,9 @@ impl UnitArchive {
             }
         }
         if world.units().entries().any(|(_, entry)| {
+            if self.roster_only && Self::detached(world, entry) {
+                return self.rows.contains_key(&SavedUnitId::new(entry.unit.rts.mUnitID));
+            }
             let r = &entry.unit.rts;
             self.player.is_none_or(|slot| r.mPlayer == Some(slot) || SavedUnitId::new(r.mUnitID).player() == Some(slot))
         }) {
