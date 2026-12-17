@@ -1177,3 +1177,55 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     assert_eq!(save(&live, &running), save(&replay, &resumed));
     assert_eq!(next_effect(&live), next_effect(&replay));
 }
+
+#[test]
+fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() {
+    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
+    for (enabled, deadline, due) in [(false, 0, false), (true, 1501, false), (true, 1500, true)] {
+        let session = Session::new();
+        install_terrain(&session.store);
+        let shared = session.store.shared();
+        session.store.update(|world| {
+            world.install_legacy_physics(EeUnitsPhysicsSaved {
+                mGameClock: 1000.,
+                mTicksToProcess: 1,
+                mTimeOfDayRuns: true,
+                mTimeOfDayStep: 0.125,
+                ..world.shared.clock.saved()
+            });
+        });
+        let mut file = MemoryBuffer::new(128, true, 1);
+        save_storms(&mut file, std::iter::empty()).unwrap();
+        EeEnvironmentFields {
+            mNextStep: deadline,
+            mInterval: 2000,
+            mWind: 1.25e-6,
+            mWindTarget: 1.25e-6,
+            ..Default::default()
+        }
+        .save_weather_fields(&mut file)
+        .unwrap();
+        shared.random.set_seed(8);
+        let schedule = StormSchedule::restore_native(&session.store, 1, enabled, 3, file.contents(), &[]).unwrap();
+        let manager = WeatherManager::Installed { manager: 1, schedule };
+        let tick = TickDriver::begin(&session.store, 0).unwrap();
+        let (resources, _) = tick.civilization(CivilizationInputs::default());
+        let (storms, weather) = resources.after_civilization().weather(0.5, 0., Some(manager));
+        let mut expected = URandom::new(8);
+        expected.generate(); // tick
+        let yaw = (expected.generate() * 2. - 1.) * 500. * 0.005;
+        assert_eq!(weather.yaw, yaw);
+        assert_eq!(weather.daylight, Some(0.5 + (0.125 + 0.5 * 0.0016666667)));
+        assert_eq!(weather.environment_ms, due.then_some(1500));
+        assert_eq!(shared.random.seed(), expected.seed);
+        let (_paths, update) = storms.advance_storms();
+        assert_eq!(update.is_some(), due);
+        if let Some(update) = update {
+            assert!(expected.generate() < 0.19);
+            expected.generate(); // successful rain roll
+            assert_eq!(update.schedule.target, expected.generate_range(1.25e-6, 1.4285714e-6));
+            assert_eq!(update.schedule.next_step, 4500);
+        }
+        assert_eq!(shared.random.seed(), expected.seed);
+    }
+}
