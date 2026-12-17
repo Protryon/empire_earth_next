@@ -217,6 +217,17 @@ impl dyn GameWorld + '_ {
         }
     }
 
+    /// Only the session, never a borrow of the arena, survives into a tick.
+    #[track_caller]
+    pub(crate) fn tick_session(&self) -> Arc<SharedWorld> {
+        match self.access(Location::caller()) {
+            Access::Standalone(store) | Access::Connected { store, .. } => store.shared(),
+            Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").shared(),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => self.inspect(|world| world.shared.clone()),
+        }
+    }
+
     #[track_caller]
     pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
         let caller = Location::caller();
@@ -289,6 +300,9 @@ thread_local! {
 /// Standalone drivers should consume [`crate::World::take_outputs`] between
 /// operations. No renderer answers are supplied by this store.
 pub struct WorldStore {
+    // Session identity is fixed at installation, just as it is for WorldAccess.
+    // Reading it must not wait for an arena edit or output delivery.
+    session: Arc<SharedWorld>,
     arena: parking_lot::ReentrantMutex<WorldAccess>,
     has_teams: std::sync::atomic::AtomicBool,
 }
@@ -296,6 +310,7 @@ pub struct WorldStore {
 impl WorldStore {
     pub fn new(world: crate::World) -> Self {
         Self {
+            session: world.shared.clone(),
             has_teams: std::sync::atomic::AtomicBool::new(world.has_teams()),
             arena: parking_lot::ReentrantMutex::new(WorldAccess::new(world)),
         }
@@ -308,7 +323,7 @@ impl WorldStore {
     }
 
     pub fn shared(&self) -> Arc<SharedWorld> {
-        self.arena.lock().shared()
+        Arc::clone(&self.session)
     }
 
     /// Collect owned notifications from connected edits until the host
@@ -606,6 +621,26 @@ impl GameSession {
         world.published_rts = Some(records);
         Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
     }
+}
+
+#[test]
+fn tick_inputs_do_not_wait_for_world_edits_and_follow_the_installed_table() {
+    use std::{sync::mpsc, time::Duration};
+    let store = WorldStore::default();
+    let other = WorldStore::default();
+    let data = Arc::new(ee_data::tables::SimulationData::default());
+    store.update(|world| world.install_data(data.clone()));
+    let owner: &dyn GameWorld = &store;
+    std::thread::scope(|scope| {
+        let (send, receive) = mpsc::channel();
+        let guard = store.arena.lock();
+        scope.spawn(move || send.send(owner.tick_session()).unwrap());
+        let session = receive.recv_timeout(Duration::from_secs(5));
+        drop(guard);
+        let session = session.expect("session lookup blocked on the world");
+        assert!(Arc::ptr_eq(&data, &session.data()));
+        assert!(!Arc::ptr_eq(&session, &other.shared()));
+    });
 }
 
 #[test]

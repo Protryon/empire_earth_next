@@ -123,8 +123,9 @@ pub struct TickCompletion<'a>(TickDriver<'a>);
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
-        // Draw after releasing the arena. The trace sink may reenter the world.
-        let (session, data) = owner.inspect(|world| (world.shared.clone(), world.data().clone()));
+        // Snapshot the installed table before the draw. Its trace sink may reenter.
+        let session = owner.tick_session();
+        let data = session.data();
         let timing = PhysicsTick::begin(&session, start_ms)?;
         active::update_active_units(owner);
         Some(Self { owner, timing, data, session })
