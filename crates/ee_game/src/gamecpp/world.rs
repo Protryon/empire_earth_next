@@ -811,7 +811,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     progress(18);
     super::app_direct::continents_clear(owner, map());
     progress(19);
-    super::app_direct_ops::w_create_minimap(&owner.shared().minimap, w);
+    super::app_direct_ops::w_create_minimap(&owner.shared().minimap);
     progress(20);
     crate::gamecpp::records::with_world_fields_mut(|r| {
         r.mUsingCarbon = crate::gamecpp::records::state_record(st).mUsingCarbon

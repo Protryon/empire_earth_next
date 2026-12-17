@@ -77,7 +77,7 @@ mod stubs {
     pub(crate) fn screen_release_window() {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P) {}
     pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell) {}
-    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _: P) {}
+    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
     }
@@ -158,7 +158,7 @@ mod imp {
         RastActivateScreen(bool, ee_render::gestate::PixelFormatId),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
+        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap),
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -350,8 +350,8 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::WCreateMiniMap(minimap, w) => {
-                    let map = rec::world_rts(w).mMap;
+                AppCmd::WCreateMiniMap(minimap) => {
+                    let map = rec::world_rts().mMap;
                     crate::rts::minimap::install(minimap);
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
@@ -514,8 +514,8 @@ mod imp {
     pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell) {
         st_delete_scenario(owner, crate::gamecpp::records::world_fields().mScenarioManager.addr());
     }
-    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
-        exec(AppCmd::WCreateMiniMap(minimap, w));
+    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap) {
+        exec(AppCmd::WCreateMiniMap(minimap));
     }
     pub(crate) fn ge_initialize() -> i64 {
         exec(AppCmd::GeInitialize)
