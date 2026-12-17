@@ -110,9 +110,9 @@ impl Cursor {
         if !valid_counts(header, messages.len(), local.fields.len()) {
             return Err(Error::Count);
         }
-        let batch = store.shared().clock.admit_replay_batch(header, rules.ticks_per_second);
-        let frames = batch.zip(messages).map(|(input, message)| (Admission::Batch(input), message));
-        self.drain(store, rules, local, frames)
+        let frames =
+            (0..header.inputs).zip(messages).map(|(index, message)| (Admission::Batch(Input { index }), message));
+        self.drain(store, rules, local, Some(header), frames)
     }
 
     pub fn execute(
@@ -135,7 +135,7 @@ impl Cursor {
         message: &mut Message<'_>,
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
-        self.drain(store, rules, local, std::iter::once((Admission::Direct(index, frame), message)))
+        self.drain(store, rules, local, None, std::iter::once((Admission::Direct(index, frame), message)))
     }
 
     /// Only callbacks need to release the standalone world. Run adjacent
@@ -146,6 +146,7 @@ impl Cursor {
         store: &WorldStore,
         rules: Rules,
         local: LocalInputs<'_>,
+        mut header: Option<TickHeader>,
         frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
     ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
@@ -154,9 +155,14 @@ impl Cursor {
         // Completions are host inputs, never network messages. They precede
         // the first frame and must run even in a zero-input, zero-tick batch.
         let mut dialog = local.dialog.zip(rules.victory);
-        let mut opening = Some(rules.victory);
-        while dialog.is_some() || pending.is_some() || frames.peek().is_some() {
+        // Even a batch with no messages installs debt and speed. Preserve
+        // the current round when there is no command or dialog to bind.
+        let mut opening = (dialog.is_some() || frames.peek().is_some()).then_some(rules.victory);
+        while header.is_some() || dialog.is_some() || pending.is_some() || frames.peek().is_some() {
             let next = store.update(|world| loop {
+                if let Some(batch) = header.take() {
+                    world.admit_replay_batch(batch, rules.ticks_per_second);
+                }
                 // Direct playback can bypass Server::step. Bind once before
                 // admission, never again after a command has reentered.
                 if let Some(round) = opening.take() {
