@@ -48,6 +48,22 @@ pub(super) trait Machine: Sized {
     fn pool(world: &mut World) -> &mut Pool<Self>;
     fn reserve_handle(&mut self, world: &mut World) -> u64;
 
+    /// Continue a queued search that needs neither host setup nor output.
+    /// A running machine's larger next budget is visible with the result.
+    fn advance_queue(
+        world: &mut World,
+        handle: u64,
+        ready: impl FnOnce(&Self) -> Option<CaptureRun>,
+        run: impl FnOnce(&World, &mut Self, CaptureRun) -> (bool, i64),
+    ) -> Option<(bool, i64)> {
+        let pool = Self::pool(world);
+        let capture = ready(pool.get(handle)?)?;
+        let (_, mut machine) = pool.take(handle)?;
+        let result = run(world, &mut machine, capture);
+        Self::pool(world).machines.insert(handle, machine);
+        Some(result)
+    }
+
     /// A phase may start from a queued machine or a machine that has just
     /// finished a host call. Keep the machine detached only for a subsequent
     /// callback (or destruction). Otherwise publish it in the same edit.

@@ -451,6 +451,35 @@ impl PathSearch {
         }
     }
 
+    fn grow_limit(&mut self) {
+        let mut goal = self.goal_mut();
+        if (goal.rev_limit as u32) < STEP_BUDGET as u32 {
+            goal.rev_limit += 1;
+        }
+    }
+
+    pub(super) fn resume_queued(world: &mut crate::World, h: u64) -> Option<(bool, i64)> {
+        Self::advance_queue(
+            world,
+            h,
+            |search| {
+                // A fresh search still needs the walker's footprint and
+                // blocking contacts. Only a continuation can skip setup.
+                if !search.m.found {
+                    return None;
+                }
+                CaptureRun::quiet(&search.search_view.as_ref()?.notes)
+            },
+            |world, search, cap| {
+                search.expand(world, (false, cap));
+                if search.m.found {
+                    search.grow_limit();
+                }
+                (search.m.found, i64::from(search.m.steps))
+            },
+        )
+    }
+
     /// Prepare unit facts, blocked tiles and the capture before borrowing
     /// the expansion's terrain. These host calls may reenter.
     fn begin_run(&mut self, world: &mut dyn TileWorld, size: i32) -> (bool, CaptureRun) {
@@ -1018,12 +1047,7 @@ impl<T: TileWorld> TileMachines for T {
         (run.running, run.steps)
     }
     fn grow_tile_limit(&mut self, h: u64) {
-        configure(self.session(), Some(h), |_, s| {
-            let mut goal = s.goal_mut();
-            if (goal.rev_limit as u32) < STEP_BUDGET as u32 {
-                goal.rev_limit += 1;
-            }
-        });
+        configure(self.session(), Some(h), |_, s| s.grow_limit());
     }
     fn release_tile(&mut self, h: u64, keep: bool) {
         try_with_search(self, Some(h), |s, host| {
@@ -1584,6 +1608,30 @@ mod tests {
         assert!(configure(fake.session(), None, |_, s| s.bounded_modifier.is_none()));
         fake.delete_tile(first);
         fake.free_bounded();
+    }
+
+    #[test]
+    fn borrowed_tile_resume_matches_detached_growth_then_yields_to_capture() {
+        let mut fake = Fake { map_size: 32, ..Default::default() };
+        let spec = TileSpec { map: 0x5000, kind: 1 };
+        let first = fake.new_tile(spec);
+        let second = fake.new_tile(spec);
+        for h in [first, second] {
+            assert!(fake.session().update(|world| PathSearch::resume_queued(world, h)).is_none());
+            assert!(
+                fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (28, 3)], limit: 1, max_revs: Some(-1) })
+            );
+        }
+        let expected = fake.run_tile(first, false);
+        assert!(expected.0);
+        fake.grow_tile_limit(first);
+        let actual = fake.session().update(|world| PathSearch::resume_queued(world, second));
+        assert_eq!(actual, Some(expected));
+        let info = |h| fake.session().inspect(|world| tile_info_in(world, h, true));
+        assert_eq!(info(first), info(second));
+        fake.session().inspect(|world| world.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
+        assert!(fake.session().update(|world| PathSearch::resume_queued(world, second)).is_none());
+        assert_eq!(info(first), info(second));
     }
 
     #[test]

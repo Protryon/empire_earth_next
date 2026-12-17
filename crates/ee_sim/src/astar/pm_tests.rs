@@ -550,7 +550,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
         .unwrap();
     // A queue with no entries left after its search normally resumes here.
     // Both notices and the first repair must fit in this one World borrow.
-    tick.work = Some(Work::Tiles(0));
+    tick.work = Some(Work::Tiles(0, QueuePass::default()));
     let Some(batch) = tick.run() else { panic!("pruning due") };
     let output = owner.update(|world| {
         let output = batch.advance(world).expect("repair started without another phase");
