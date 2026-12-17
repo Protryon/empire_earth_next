@@ -942,9 +942,21 @@ impl PathManager {
 
     /// `FinishPath` on the node's machine and unit (pm_bounded.rs).
     fn finish_path(&mut self, host: &mut dyn PathHost, n: u32) {
-        let m = self.node(n).path_machine;
-        let walker = super::path_search::TileWalker::Held(self.node(n).unit);
-        self.during_callback(host, |host| crate::astar::pm_bounded::finish_path(host, m, walker));
+        use super::path_search::{TileResult, TileWalker};
+        let machine = self.node(n).path_machine;
+        let id = self.node(n).unit;
+        let Some(generation) = self.live_generation(host) else {
+            self.during_callback(host, |host| super::pm_bounded::finish_path(host, machine, TileWalker::Held(id)));
+            return;
+        };
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        // A missing walker consumes the path cursor without yielding the queues.
+        // A failed search marks the path complete before any detour can reenter.
+        if let Some(result) = self.publish(host.session(), destination, |world, _| TileResult::held(world, machine, id))
+        {
+            self.resume_after(host, generation, saved, |host| super::pm_bounded::deliver(host, machine, result));
+        }
     }
 
     /// Only unit paths can insert goals and reenter. A group request can

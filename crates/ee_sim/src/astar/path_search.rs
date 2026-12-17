@@ -1206,6 +1206,47 @@ pub enum TileResult {
     Failed { unit: u64, points: Vec<EePathPoint>, position: super::pm_host::PathPosition },
 }
 
+impl PathSearch {
+    fn delivery_points(&mut self) -> (bool, Vec<EePathPoint>) {
+        let found = {
+            let g = self.goal();
+            g.flags[ACCEPT_NEAREST] && !g.flags[TOOK_NEAREST]
+        };
+        (found, self.points())
+    }
+}
+
+impl TileResult {
+    pub(super) fn held(world: &mut crate::World, machine: u64, id: u32) -> Option<Self> {
+        let search = world.tile_searches.machines.get_mut(machine).expect("live path search handle");
+        let points = search.delivery_points();
+        Self::complete(world, TileWalker::Held(id), points)
+    }
+
+    fn complete(
+        world: &mut crate::World,
+        walker: TileWalker,
+        (found, points): (bool, Vec<EePathPoint>),
+    ) -> Option<Self> {
+        let unit = match walker {
+            TileWalker::Short(unit) => unit,
+            TileWalker::Held(super::pm::EE_PATH_NO_UNIT) => 0,
+            TileWalker::Held(id) => super::pm_host::resolve(world, id),
+        };
+        if unit == 0 {
+            return None;
+        }
+        // Found paths complete only once the unit installs the route.
+        // Failed paths complete immediately, before the detour check.
+        if found {
+            Some(Self::Found { unit, points })
+        } else {
+            let position = super::pm_host::PathPosition::complete(world, unit);
+            Some(Self::Failed { unit, points, position })
+        }
+    }
+}
+
 /// The reusable bounded search and the tile results used to splice a path.
 pub trait Bounded {
     fn prepare_bounded(&mut self, map: u64) -> u64;
@@ -1381,29 +1422,7 @@ impl<T: TileWorld> Bounded for T {
         configure(self.session(), None, |_, s| s.points())
     }
     fn tile_result(&mut self, machine: u64, walker: TileWalker) -> Option<TileResult> {
-        configure(self.session(), Some(machine), |world, s| {
-            let unit = match walker {
-                TileWalker::Short(unit) => unit,
-                TileWalker::Held(super::pm::EE_PATH_NO_UNIT) => 0,
-                TileWalker::Held(id) => super::pm_host::resolve(world, id),
-            };
-            let found = {
-                let g = s.goal();
-                g.flags[ACCEPT_NEAREST] && !g.flags[TOOK_NEAREST]
-            };
-            let points = s.points();
-            if unit == 0 {
-                return None;
-            }
-            // Found paths complete only once the unit installs the route.
-            // Failed paths complete immediately, before the detour check.
-            if found {
-                Some(TileResult::Found { unit, points })
-            } else {
-                let position = super::pm_host::PathPosition::complete(world, unit);
-                Some(TileResult::Failed { unit, points, position })
-            }
-        })
+        configure(self.session(), Some(machine), |world, s| TileResult::complete(world, walker, s.delivery_points()))
     }
 }
 

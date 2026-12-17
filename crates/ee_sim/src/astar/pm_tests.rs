@@ -1452,6 +1452,58 @@ fn cancelling_still_releases_the_request_when_the_manager_is_missing_or_busy() {
 }
 
 #[test]
+fn tile_delivery_publishes_only_after_completing_a_live_failed_search() {
+    use crate::astar::path_search::TileMachines;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        cell: Arc<TestOwner>,
+        unit: u64,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.cell.write(caller, edit);
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            let owner: &dyn GameWorld = self.cell.as_ref();
+            owner.inspect(|world| {
+                if world.path_manager.as_ref().unwrap().queues().is_some() {
+                    let row = world.units().get_by_handle(self.unit).unwrap();
+                    assert!(row.complex.mIsPathDone);
+                    assert!(row.complex.mBoundedPathTiles.is_empty());
+                }
+            });
+        }
+    }
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let unit = owner.update(|world| {
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mUnitID = 17;
+        row.complex.mIsPathDone = false;
+        row.complex.mBoundedPathTiles.push(Default::default());
+        let (_, handle) = world.units_mut().insert(row, false);
+        world.unit_ids.register(17, handle as usize);
+        handle
+    });
+    let probe = Probe { cell: cell.clone(), unit, writes: AtomicUsize::new(0) };
+    with_manager(&probe, |m, host| {
+        let machine = host.new_tile(TileSpec { map: 0x77, kind: 1 });
+        let node = m.new_node(host, 0, 0);
+        m.node_mut(node).path_machine = machine;
+        probe.writes.store(0, Ordering::Relaxed);
+        m.finish_path(host, node);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert!(!owner.inspect(|w| w.units().get_by_handle(unit).unwrap().complex.mIsPathDone));
+        m.release_node(host, node);
+        let live = m.new_node(host, 0, unit);
+        m.node_mut(live).path_machine = machine;
+        m.finish_path(host, live);
+        assert!(owner.inspect(|w| w.units().get_by_handle(unit).unwrap().complex.mIsPathDone));
+    })
+    .unwrap();
+}
+
+#[test]
 fn completion_returns_the_position_before_any_detour_or_snap() {
     use crate::astar::path_search::{Bounded, TileResult, TileWalker};
     let owner: &dyn GameWorld = &TestOwner::default();
