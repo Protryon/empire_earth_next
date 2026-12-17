@@ -980,3 +980,91 @@ fn mixed_graph_checkpoint_preserves_owners_completed_results_and_rotation() {
     }
     assert_eq!(schedule.checkpoint(&live.store, 7).unwrap(), loaded.checkpoint(&other.store, 1).unwrap());
 }
+
+#[test]
+fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
+    use ee_sim::{
+        ids::PlayerId,
+        units::tick_driver::{
+            offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, Turn},
+            WeatherManager,
+        },
+    };
+    use std::sync::Arc;
+
+    let live = Arc::new(extended_route(false).store);
+    let seat = Seat::human(PlayerId::new(1).unwrap());
+    let roster = Roster { seats: vec![seat], teams: vec![] };
+    live.update(|world| roster.install(world)).unwrap();
+    let session = live.shared();
+    session.clock.set_standalone_rate(1, 1.);
+    session.clock.update(|s| s.mTicksToProcess = 96);
+    session.random.set_seed(27);
+    session.environment.install_manager(1);
+    // Keep both storms above the 45-tile dissipation threshold so each
+    // follows the long route across several 15-second movement deadlines.
+    for kind in [STORM_RAIN, STORM_SNOW] {
+        let route = StormRoute { start: [0, 0], goal: [11, 11] };
+        let handle = route.footprint(live.as_ref(), kind.into(), &session.random).handle;
+        let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };
+        state.begin(live.as_ref(), (0..7).flat_map(|x| (0..7).map(move |y| [x, y])).collect());
+        session.environment.add_state(1, handle as usize, state);
+    }
+    let schedule = StormSchedule { interval: 1000, ..Default::default() };
+    let mut running =
+        Server { weather: Some(WeatherManager::Installed { manager: 1, schedule }), ..Default::default() };
+    let save = |store: &WorldStore, server: &Server| {
+        let sections = MatchSections { terrain: true, units: MatchUnits::All, round: None, ai: false };
+        MatchArchive::save(store, server, sections).unwrap()
+    };
+    let reload = |bytes: &[u8], manager| {
+        let mut archive = MatchArchive::decode(bytes).unwrap();
+        let mut world = World::new();
+        archive.roster.install(&mut world).unwrap();
+        archive.install_terrain_and_units(&mut world).unwrap();
+        let store = Arc::new(WorldStore::new(world));
+        let server = archive.restore_turn(&store, Some((manager, schedule.max_storms))).unwrap();
+        assert_eq!(save(&store, &server), bytes);
+        (store, server)
+    };
+
+    // The first physics tick spends part of the shared graph budget. No
+    // direct path calls or clock and RNG copies participate in either reload.
+    let first = running.step(&live, None, Turn::default()).tick.unwrap().unwrap().storms.unwrap();
+    assert_eq!(first.changes.len(), 2);
+    assert!(first.changes.iter().all(|entry| entry.state.request != 0));
+    let bytes = save(&live, &running);
+    assert!(bytes.windows(4).any(|tag| tag == b"SP01"));
+    let (mut replay, mut resumed) = reload(&bytes, 2);
+    let mut moves = [0; 2];
+    let mut reloaded = false;
+    for tick in 2..=96 {
+        let a = running.step(&live, None, Turn::default());
+        let b = resumed.step(&replay, None, Turn::default());
+        assert_eq!(a.outputs, b.outputs, "ordered outputs at tick {tick}");
+        let a = a.tick.unwrap().unwrap();
+        let b = b.tick.unwrap().unwrap();
+        assert_eq!(a.weather, b.weather);
+        let left = a.storms.unwrap();
+        let right = b.storms.unwrap();
+        assert_eq!(left.schedule, right.schedule);
+        assert_eq!(left.changes.len(), right.changes.len());
+        for (x, y) in left.changes.iter().zip(&right.changes) {
+            assert_eq!((x.handle, x.moved, x.expired), (y.handle, y.moved, y.expired));
+            assert_eq!(x.state.center, y.state.center);
+            assert_eq!(x.state.tiles, y.state.tiles);
+            assert_eq!(x.state.path, y.state.path);
+            if x.moved {
+                moves[x.handle - 1] += 1;
+            }
+        }
+        assert_eq!(running.checkpoint_turn(&live).unwrap(), resumed.checkpoint_turn(&replay).unwrap(), "tick {tick}");
+        if !reloaded && moves.iter().all(|&n| n > 0) {
+            (replay, resumed) = reload(&save(&replay, &resumed), 3);
+            reloaded = true;
+        }
+    }
+    assert!(reloaded && moves.iter().all(|&n| n >= 2));
+    assert_eq!(save(&live, &running), save(&replay, &resumed));
+    assert_eq!(next_effect(&live), next_effect(&replay));
+}
