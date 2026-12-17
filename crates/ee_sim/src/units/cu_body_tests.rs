@@ -871,3 +871,26 @@ fn displacement_drops_the_path_before_even_a_rejected_idle_change() {
     assert!(row.waypoints.as_ref().unwrap().is_empty());
     assert_eq!(row.complex.mCollisionResolutionCount, 0.);
 }
+
+#[test]
+fn invalidated_building_unloads_buttons_only_when_built_or_clearing_a_foundation() {
+    let mut w = crate::World::new();
+    let slot = crate::ids::ClassId::new(1);
+    let mut building = crate::world::UnitClass::new();
+    building.fields.mCategory = 2;
+    w.unit_classes_mut().insert(slot, building);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(slot);
+    unit.complex.mIsBuilt = false;
+    unit.complex.mIsFoundation = true;
+    let (id, handle) = w.units_mut().insert(unit, true);
+    assert!(!UnloadButtons.resolve(&w, handle));
+    w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+    assert!(UnloadButtons.resolve(&w, handle));
+    w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = false;
+    w.shared.begin_shutdown();
+    assert!(UnloadButtons.resolve(&w, handle));
+    w.units_mut().get_mut(id).unwrap().complex.mIsFoundation = false;
+    assert!(!UnloadButtons.resolve(&w, handle));
+}

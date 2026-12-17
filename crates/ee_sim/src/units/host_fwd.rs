@@ -406,9 +406,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
         UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
-    fn create_remains_unit(&mut self, unit: u64) {
+    fn try_create_remains(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         let site = super::rec::with_unit_and_class_in(owner, unit, |world, u, class| {
+            use super::cu_records::RecordQuery;
+            if !super::cu_body::DeathObject::Remains.resolve(world, unit) {
+                return None;
+            }
             super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()
         })
         .flatten();

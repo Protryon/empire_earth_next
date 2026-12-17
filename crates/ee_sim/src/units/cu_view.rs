@@ -188,14 +188,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
     }
-    fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64) {
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let Some(record) = step.world.units().get_by_handle(unit) else { return };
-            if let Some(control) = atc::controller(step.world, record, traffic_type) {
-                atc::remove_cargo_weight(step.world, control, p(unit));
-            }
-        });
-    }
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
         crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
             let Some(record) = step.world.units().get_by_handle(unit) else { return };
