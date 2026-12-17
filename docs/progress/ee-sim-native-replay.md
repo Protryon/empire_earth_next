@@ -15,31 +15,13 @@ Keep the saves until the standalone check finishes.
 python3 -I tools/sim_oracle.py saveload native-probe --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --expect tools/saveload_expect.txt
 ```
 
-With Python on Linux or Windows, the following script resolves paths before
-Cargo changes working directory. Replace the data path if the game used a
-different content tree. Use the collection's actual name in place of
-`native-probe`.
+Run the standalone test against all eight files. The command checks that
+the test actually visited every requested archive. Use `--root PATH` for
+saves from another checkout and `--data-root PATH` to select its matching
+Data directory explicitly. The Rust code always builds from this checkout.
 
-```python
-from pathlib import Path
-import os
-import subprocess
-
-root = Path.cwd()
-data = root / "build/data-root/Data"
-saves = [
-    root / f"build/rust_oracle/native-probe-{profile}/save-2-{second}.ees"
-    for profile in ("oracle", "late", "space", "next")
-    for second in (1000, 1900)
-]
-for path in [data / "ai/ais.json", *saves]:
-    if not path.is_file():
-        raise FileNotFoundError(path)
-env = dict(os.environ, EE_SIM_TERRAIN_SAVE=os.pathsep.join(map(str, saves)),
-           EE_SIM_DATA_ROOT=str(data))
-subprocess.run(["cargo", "test", "--locked", "--target-dir", "build/rust",
-                "-p", "ee_sim", "--test", "standalone_native_terrain",
-                "--", "--nocapture"], env=env, check=True)
+```sh
+python3 -I tools/sim_oracle.py native native-probe
 ```
 
 ## What the evidence covers
