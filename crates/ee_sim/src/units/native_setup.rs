@@ -27,10 +27,10 @@ mod native_effects;
 mod native_images;
 #[path = "native_paths.rs"]
 mod native_paths;
-#[path = "native_technologies.rs"]
-mod native_technologies;
 #[path = "native_placement.rs"]
 mod native_placement;
+#[path = "native_technologies.rs"]
+mod native_technologies;
 #[path = "native_terrain.rs"]
 mod native_terrain;
 pub use native_terrain::NativeTerrain;
@@ -156,6 +156,29 @@ impl NativeSetup {
         }
         self.phase = Phase::Repaired;
         Ok(self)
+    }
+
+    /// EEPChecksum includes the initial UI seed, independent of the saved
+    /// physics RNG. Iterate the saved slots, including the neutral seat.
+    pub fn save_checksum(
+        &self,
+        seed: u32,
+        verbose: bool,
+    ) -> Result<ee_base::error::checksum::ErrorChecksum, &'static str> {
+        if self.phase != Phase::Repaired {
+            return Err("native checksum requires completed repairs");
+        }
+        let mut checksum = ee_base::error::checksum::ErrorChecksum::new(verbose);
+        for (state, _) in &self.pending.players {
+            let player = self.player(state.staged.player.player).ok_or("missing native checksum player")?;
+            let pending = crate::units::player_rest::checksum(&self.world, player.as_handle(), &mut checksum);
+            for (label, value) in pending.verified() {
+                checksum.add(label, value);
+            }
+        }
+        checksum.add(b"RTSWorld", self.pending.seats.count as u32);
+        checksum.add(b"EEWorld", seed);
+        Ok(checksum)
     }
 
     pub fn physics_tick(&self) -> u32 {

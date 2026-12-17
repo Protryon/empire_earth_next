@@ -3,7 +3,7 @@
 //! display and still-uninstalled sections available to the caller.
 use super::{NativeHeader, NativeRoster, NativeSeats, NativeStart};
 use crate::units::save_prim::NativeFields;
-use ee_base::codec::compression;
+use ee_base::{codec::compression, error::checksum::ErrorChecksum};
 use std::collections::BTreeMap;
 
 pub struct NativeChunks {
@@ -11,7 +11,7 @@ pub struct NativeChunks {
     pub seats: NativeSeats,
     pub start: NativeStart,
     pub roster: NativeRoster,
-    pub checksum: Vec<u8>,
+    pub checksum: ErrorChecksum,
     /// Initial game seed. The resumed random stream is in `physics`.
     pub seed: u32,
     pub camera: [f32; 3],
@@ -67,7 +67,7 @@ impl NativeChunks {
             seats,
             start,
             roster,
-            checksum: take(1)?,
+            checksum: read_checksum(&take(1)?)?,
             seed,
             camera,
             map: take(4)?,
@@ -103,6 +103,48 @@ impl NativeChunks {
     pub fn terrain_types(&self) -> Result<&[u8], &'static str> {
         self.world.get(self.world_suffix..).ok_or("truncated native terrain types")
     }
+}
+
+fn read_checksum(bytes: &[u8]) -> Result<ErrorChecksum, &'static str> {
+    let mut input = NativeFields(bytes);
+    let mut sum = ErrorChecksum::new(input.flag()?);
+    let count = input.number()? as usize;
+    // Every entry needs a length, terminal NUL and a 32-bit value.
+    if count == 0 || count > input.0.len() / 9 || (!sum.verbose && count != 1) {
+        return Err("invalid native checksum count");
+    }
+    for _ in 0..count {
+        let name = input.text()?;
+        if name.contains(&0) {
+            return Err("embedded zero in native checksum name");
+        }
+        sum.push(name, input.number()?);
+    }
+    if !input.0.is_empty() {
+        return Err("trailing native checksum bytes");
+    }
+    Ok(sum)
+}
+
+#[test]
+fn checksum_entries_preserve_labels_order_and_wrapping_totals() {
+    let mut bytes = vec![1, 2, 0, 0, 0];
+    for (label, value) in [(b'A', u32::MAX), (b'B', 2u32)] {
+        bytes.extend([2, 0, 0, 0, label, 0]);
+        bytes.extend(value.to_le_bytes());
+    }
+    let sum = read_checksum(&bytes).unwrap();
+    assert_eq!(sum.total(), 1);
+    assert_eq!(sum.entries[0].description, b"A");
+    assert_eq!(sum.entries[1].description, b"B");
+    for end in 0..bytes.len() {
+        assert!(read_checksum(&bytes[..end]).is_err());
+    }
+    bytes[0] = 0;
+    assert!(read_checksum(&bytes).is_err());
+    bytes[0] = 1;
+    bytes.push(0);
+    assert!(read_checksum(&bytes).is_err());
 }
 
 fn sections(bytes: &[u8], version: (u32, u32), tags: &[i32]) -> Result<BTreeMap<i32, Vec<u8>>, &'static str> {
