@@ -1685,7 +1685,9 @@ with eight ignored. The simulation suite passed 5,234 with one ignored.
 Windows x64 cross-target Clippy, source checks and three 4,096-tick
 comparisons passed on `5b1c75181d`. Linux release checks at `4e17c7d963`
 passed the tour, two-AI game, LAN, 9,358-line editor comparison, all
-28 scenarios, eight save/load comparisons and 686-tick path continuation.
+28 scenarios, eight save/load comparisons and 686-tick path continuation. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 The release sweep precedes three equivalent clock read substitutions and
 the final standalone map fixture. Native Windows and the complete
 multi-seed merge sweep remain outstanding.
