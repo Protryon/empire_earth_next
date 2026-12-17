@@ -1266,6 +1266,21 @@ fn conversion_retargets_both_campaign_flares_after_flush() {
     }
 }
 
+#[test]
+fn conversion_keeps_campaign_land_specialists_and_their_scenario_variables() {
+    use ee_sim::unit_ids::EEUnitCategory::*;
+    for (id, category) in [
+        (32, kUnitCategoryLandCitizen),
+        (480, kUnitCategoryLandCitizen),
+        (216, kUnitCategoryLandPriest),
+        (303, kUnitCategoryLandPriest),
+        (160, kUnitCategoryLandMilitaryHero),
+        (685, kUnitCategoryLandMilitaryHero),
+    ] {
+        assert_transfer(id, category, false);
+    }
+}
+
 fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
@@ -1307,7 +1322,9 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
         let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
-        world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 35;
+        let source = world.units_mut().get_by_handle_mut(handle).unwrap();
+        source.unit.mHitPoints = 35;
+        source.complex.mUnitVariables = vec![3, 9, 12];
         other
     });
     s.owner.update(|world| {
@@ -1352,6 +1369,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         assert_eq!(unit.unit.mUnitClass, Some(class));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
         assert_eq!(unit.unit.mHitPoints, 50);
+        assert_eq!(unit.complex.mUnitVariables, [3, 9, 12]);
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
     });
 }

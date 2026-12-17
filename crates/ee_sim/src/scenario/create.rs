@@ -285,7 +285,17 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             && c.mDomains == 0
             && c.mIsDecoration
             && !c.mBlocksTile;
-        let land = c.mCategory == Category::kUnitCategoryLand as u32 && c.mDomains == kMovementLand as u8;
+        // Citizens, priests and military heroes use the same single-tile
+        // land copy. The recipient must still keep the source class below.
+        let land = c.mDomains == kMovementLand as u8
+            && [
+                Category::kUnitCategoryLand,
+                Category::kUnitCategoryLandCitizen,
+                Category::kUnitCategoryLandPriest,
+                Category::kUnitCategoryLandMilitaryHero,
+            ]
+            .iter()
+            .any(|category| *category as u32 == c.mCategory);
         // Copy scales health by the two player upgrades. The conversion
         // damage calculation also needs the current unit's linked stats.
         if !(land || flare)
