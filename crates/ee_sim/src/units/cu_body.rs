@@ -223,7 +223,6 @@ pub trait UnitProperties {
     fn drop_path(&mut self, unit: u64);
     fn drop_finished_goals(&mut self, unit: u64);
     fn is_air_base(&mut self, unit: u64) -> bool;
-    fn water_level(&mut self, unit: u64) -> Option<i8>;
     #[cfg(test)]
     fn game_time(&mut self, unit: u64) -> u32;
     #[cfg(test)]

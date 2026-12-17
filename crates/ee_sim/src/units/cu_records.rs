@@ -94,7 +94,6 @@ pub enum ClassField {
     GarrisonCapacity,
     TileSize,
     Domains,
-    WaterKind,
     IsWall,
     ShootsHigh,
     #[cfg(test)]
@@ -126,7 +125,6 @@ impl ClassField {
             Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
             Self::TileSize => i64::from(cls.fields.mTileSize),
             Self::Domains => i64::from(cls.fields.mDomains),
-            Self::WaterKind => i64::from(cls.fields.mWaterKind),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
             #[cfg(test)]
@@ -1366,8 +1364,6 @@ mod recording {
         DropFinishedGoals,
         IsTransport,
         IsAirBase,
-        TileTerrain,
-        TileLevel,
         GameTime,
         UnitGoalQueueCount,
         QueuedGoal,

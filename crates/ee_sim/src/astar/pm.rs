@@ -2438,16 +2438,18 @@ impl PathManager {
 
 /// The game's manager's call `c` in its PMRQ scope; [`PathReply::Done`] before the manager is made.
 pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> PathReply {
-    run_call(owner, |_| (), |_, _| (c, ())).map_or(PathReply::Done, |completed| completed.reply)
+    run_call(owner, |_| (), |_, _| Some((c, ()))).map_or(PathReply::Done, |completed| completed.reply)
 }
 
 /// Apply the unit's order and take the opening queue snapshot in one edit.
 /// The order is already committed if the manager cannot accept the call.
 pub(crate) fn issue_order(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    order: impl FnOnce(&mut crate::World) -> PathCall,
+    order: impl FnOnce(&mut crate::World) -> Option<PathCall>,
+    finish: impl FnOnce(&mut crate::World),
 ) {
-    drop(run_call(owner, order, |_, call| (*call, ())));
+    let result = run_call(owner, order, |_, call| call.map(|c| (c, ())));
+    retire_call(owner, result, |world, _| finish(world));
 }
 
 /// Load a pending path by resolving the unit ID when taking its path queues.
@@ -2457,7 +2459,7 @@ pub(crate) fn restore_pending(owner: &dyn crate::world::game_hooks::GameWorld, h
         |_| (),
         |world, _| {
             let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
-            (PathCall::AddPending { unit, tile }, ())
+            Some((PathCall::AddPending { unit, tile }, ()))
         },
     ));
 }
@@ -2475,18 +2477,19 @@ struct Completed<'a, T> {
 fn run_call<'a, I, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     begin: impl FnOnce(&mut crate::World) -> I,
-    inputs: impl FnOnce(&crate::World, &I) -> (PathCall, T),
+    inputs: impl FnOnce(&crate::World, &I) -> Option<(PathCall, T)>,
 ) -> Option<Completed<'a, T>> {
     let (_, prepared) = prepare_path_with_input(owner, None, begin, |world, m, host, input| {
-        let (c, data) = inputs(world, input);
+        let (c, data) = inputs(world, input)?;
         let mut scope = super::pm_capture::open_call(world, m, host, &c);
         let plan = m.prepare_call(world, c);
         if let (Some(s), CallPlan::Answer(reply, _)) = (&mut scope, &plan) {
             s.finish(world, m, Some((&c, reply)));
         }
-        (c, data, scope, plan)
+        Some((c, data, scope, plan))
     });
-    let (mut host, mut running, (c, data, mut scope, plan)) = prepared?.into_manager()?;
+    let (mut host, mut running, prepared_call) = prepared?.into_manager()?;
+    let (c, data, mut scope, plan) = prepared_call?;
     let reply = running.manager.run_plan(&mut host, plan);
     if let Some(s) = scope.as_mut().filter(|s| s.active()) {
         let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
@@ -2510,7 +2513,15 @@ pub(crate) fn call_then<T, R>(
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
 ) -> R {
-    let mut result = run_call(owner, |_| (), |world, _| inputs(world));
+    let result = run_call(owner, |_| (), |world, _| Some(inputs(world)));
+    retire_call(owner, result, consume)
+}
+
+fn retire_call<T, R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut result: Option<Completed<'_, T>>,
+    consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
+) -> R {
     let held = result.as_mut().and_then(|c| c.scope.as_mut()).map(|scope| scope.take_requests());
     request::release_then(owner, held.into_iter().flatten(), |world| {
         let reply = result.map(|completed| {
