@@ -118,6 +118,14 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 24 then
+                    local buildings = {0x01000002}
+                    local status, _, count = ai.train(buildings, 17, 2)
+                    memory.trained = status == "ok" and count == 1
+                    memory.exhausted = ai.research(buildings, 1074) == "refused"
+                    memory.cancelled = ai.cancel(buildings, 1074) == "ok"
+                    memory.replaced = ai.research(buildings, 1074) == "ok"
+                end
                 if memory.width == 22 then
                     local status, why, count = ai.farm({0x01000001}, 0x01000002, {queue=true})
                     memory.farm = status == "ok" and why == "none" and count == 1
@@ -1362,6 +1370,57 @@ fn add_granary(store: &WorldStore, player: u64, built: bool) -> u64 {
     });
     with_ref(&refs_of(store, player).unwrap(), |p| p.add_unit(store, granary, true));
     granary
+}
+
+#[test]
+fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
+    use ee_sim::{ids::ClassId, tech_tree_ids::EETechTreeTechID, unit_ids::EEUnitCategory};
+    let citizen = EETechTreeTechID::kTechCitizen as i32;
+    for built in [false, true] {
+        let (store, player, _) = citizen_session(24, false);
+        let building = add_granary(&store, player, built);
+        let seat = PlayerId::new(1).unwrap();
+        store.update(|world| {
+            let class = &mut world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields;
+            class.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+            class.mIsLandBuildingClass = true;
+            let producer = world.units_mut().get_by_handle_mut(building).unwrap();
+            producer.complex.mCurrentResearch = 100000;
+            producer.complex.mIsCommandable = true;
+            let owner = world.player(seat).unwrap();
+            let tree = owner.objects.mTechnologies.unwrap();
+            let stats = owner.objects.upgrades[17];
+            world.upgrade_mut(stats).unwrap().fields.mCostScale = 1.;
+            let node = world.tech().tree_get(tree, citizen).unwrap();
+            let data = world.tech_mut().node_data_mut(node).unwrap();
+            data.fields.mKind = 0;
+            data.fields.mMakesUnit = true;
+            data.fields.mCosts[3] = 7;
+            data.classes.classes.push(17);
+            let fields = world.tech_mut().fields_mut(node);
+            fields.mIsAvailable = true;
+            fields.mIsAllowed = true;
+        });
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        for (name, expected) in [("trained", built), ("exhausted", true), ("cancelled", built), ("replaced", built)] {
+            assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(expected))), "{values:?}");
+        }
+        store.inspect(|world| {
+            let queue = &world.units().get_by_handle(building).unwrap().complex.mBuildQueue;
+            assert_eq!(queue.len(), usize::from(built));
+            if built {
+                assert_eq!(queue[0].mTechnology, citizen);
+            }
+            assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], if built { 0 } else { 7 });
+        });
+        retire(&store, player);
+    }
 }
 
 fn add_field(store: &WorldStore, player: u64, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {

@@ -1918,7 +1918,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Citizen | Test::Mobile)
+            if (matches!(test, Test::Citizen | Test::Mobile | Test::Building)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2364,16 +2364,22 @@ fn lua_unload(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "unload", x, y)
 }
 
-fn queued_at(g: &Game<'_>, s: StateRef) -> i32 {
-    let mut n: i32 = 0;
-    let len = s.with(|st| st.ids2.len());
-    for k in 0..len {
-        let id = s.with(|st| st.ids2[k]);
-        if let Some(c) = g.own(s, id) {
-            n += c.build_queue_len() as i32 + (c.current_research() != NO_RESEARCH) as i32;
+// Read each side of the message loop as one snapshot. Executing the
+// order can change both the active selection and production queues.
+fn queued_at(g: &Seat<'_>, s: StateRef) -> (i64, i32) {
+    s.read(|world, state| {
+        let mut first = 0;
+        let mut count = 0;
+        for (index, &id) in state.ids2.iter().enumerate() {
+            if let Some(c) = g.own_in(world, state, id) {
+                if index == 0 {
+                    first = c.id() as i64;
+                }
+                count += c.build_queue_len() as i32 + i32::from(c.current_research() != NO_RESEARCH);
+            }
         }
-    }
-    n
+        (first, count)
+    })
 }
 
 fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
@@ -2384,7 +2390,10 @@ fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
 /// `ai.train(buildings, type, n)` / `ai.research(buildings, tech)`: the queue of the least busy of the buildings
 fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
     let verb = if train { "train" } else { "research" };
-    command!(l, input, g, s, false, Test::Building, verb);
+    let (g, s) = match begin_selection(l, input, Test::Building, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let mut tech: i32 = -1;
     if train {
         let ty = class_arg(l, s, 2);
@@ -2399,9 +2408,7 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     // one building of the same type at a time: the message queues at the selected buildings of the clicked one's type
-    let first_raw = s.with(|st| st.ids2[0]);
-    let first = g.own(s, first_raw).map_or(0, |c| c.id() as i64);
-    let before = queued_at(&g, s);
+    let (first, before) = queued_at(&g, s);
     for _ in 0..n {
         run(
             &g,
@@ -2414,7 +2421,7 @@ fn queue(l: LuaCtx<'_>, input: BindingWorld<'_>, train: bool) -> i32 {
             false,
         );
     }
-    let queued = queued_at(&g, s) - before;
+    let queued = queued_at(&g, s).1 - before;
     let reason = if queued > 0 { OK } else { CANNOT_AFFORD };
     trace_cmd(&g, s, verb, reason, queued, tech, n);
     result(l, reason, queued.max(0), 0)
@@ -2517,7 +2524,10 @@ fn lua_rally(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.cancel(buildings, type or tech)`: one of it out of their queues
 fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Building, "cancel");
+    let (g, s) = match begin_selection(l, input, Test::Building, "cancel") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     let mut tech: i32 = -1;
     if l.type_of(2) == LUA_TSTRING {
         let ty = class_arg(l, s, 2);
