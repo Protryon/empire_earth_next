@@ -275,6 +275,23 @@ impl SessionClock {
 }
 
 impl crate::World {
+    /// The host finishes creating players and their resource centers
+    /// before arming the first completed tick's game-start notification.
+    pub fn mark_game_started(&mut self, session: &crate::world::game_hooks::SharedWorld) {
+        if std::ptr::eq(session, self.shared.as_ref()) {
+            self.shared.clock.update(|saved| {
+                saved.mGameStarted = true;
+                saved.mAutoSaveClock = 0;
+            });
+        }
+    }
+
+    /// Live input takes the debt and publishes the previous averages
+    /// before the host runs timer callbacks and returns its actual rate.
+    pub fn admit_live_batch(&mut self, ticks: u8) -> crate::netmsg::batch::TickAdvance {
+        self.shared.clock.update(|saved| crate::netmsg::batch::TickAdvance::admit(saved, ticks))
+    }
+
     /// A validated replay header already contains the complete batch.
     /// No host timer callbacks separate its debt and rate changes.
     pub(crate) fn admit_replay_batch(&mut self, header: crate::netmsg::batch::TickHeader, ticks_per_second: u32) {
@@ -480,6 +497,32 @@ pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
 mod tests {
     use super::*;
     use crate::units::save_prim::Primitive;
+    #[test]
+    fn start_notice_and_live_debt_belong_to_the_receiving_world() {
+        let mut world = crate::World::new();
+        let other = crate::World::new();
+        let session = world.shared.clone();
+        session.clock.update(|saved| {
+            saved.mCurrentTick = u32::MAX;
+            saved.mAutoSaveClock = 100;
+            saved.mAveragePhysicsUpdateTime = 21;
+            saved.mAverageTimeBetweenPhysicsTicks = 31;
+        });
+        world.mark_game_started(&other.shared);
+        let before = session.clock.saved();
+        assert!(!before.mGameStarted);
+        assert_eq!(before.mAutoSaveClock, 100);
+        world.mark_game_started(&session);
+        let advance = world.admit_live_batch(3);
+        assert_eq!((advance.average_update_ms, advance.average_gap_ms), (21, 31));
+        let saved = session.clock.saved();
+        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
+        assert_eq!(saved.mAutoSaveClock, 0);
+        assert!(session.clock.finish_tick(10));
+        assert!(!session.clock.finish_tick(11));
+        assert_eq!(other.shared.clock.saved(), Default::default());
+    }
+
     #[test]
     fn empty_replay_batch_installs_wrapping_debt_and_speed_together() {
         let mut world = crate::World::new();

@@ -401,7 +401,7 @@ mod tests {
         let receiver = world.shared.clone();
         for debt in [0, 3] {
             let tick = receiver.clock.saved().mCurrentTick;
-            receiver.clock.update(|saved| crate::netmsg::batch::TickAdvance::admit(saved, debt));
+            world.admit_live_batch(debt);
             // A timer callback changes the multiplier and may replace the session.
             receiver.clock.set_rate(16, 0.5);
             replacement.admit_timer_rate(&receiver, 16, 1.5);

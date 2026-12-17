@@ -1238,7 +1238,10 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
 fn drain_input(p: P, frame: PhysicsFrame<'_>) {
     use ee_sim::netmsg::batch::{Framing, Removal, Step, TickAdvance, TickHeader};
     let physics = object(p);
-    let shared = physics.shared.clone();
+    let shared = frame.owner.shared();
+    if !std::ptr::eq(physics.owner, frame.owner) || !std::sync::Arc::ptr_eq(&physics.shared, &shared) {
+        return;
+    }
     let queue_lock = physics.rts.mServerMessageQueueLock.clone().expect("live server queue lock");
     let _queue = queue_lock.lock();
     while crate::rts::physics::server_queue_len(p) > 0 {
@@ -1280,7 +1283,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
         }
         gc::net::global().increment_cts();
         let ticks = ne_get(message, 1, 1) as u8;
-        let advance = shared.clock.update(|saved| TickAdvance::admit(saved, ticks));
+        let advance = frame.owner.update(std::panic::Location::caller(), |world| world.admit_live_batch(ticks));
         let net = gc::net::global();
         net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
         net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
