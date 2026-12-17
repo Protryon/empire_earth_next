@@ -105,6 +105,20 @@ pub enum RoundError {
     Effect(super::effect::EffectError),
 }
 
+/// Both a recorded end request and a standalone round close the same
+/// manager. The next tick still observes the cinematic transition.
+pub(crate) fn end_cinematic(
+    world: &mut crate::World,
+    victory: crate::units::game_over::OfflineVictory,
+) -> Result<bool, RoundError> {
+    let manager = world.scenario().manager(victory.manager).ok_or(RoundError::MissingManager)?;
+    if !victory.cinematic || manager.fields.mIsEndingCinematic {
+        return Ok(false);
+    }
+    super::cinematic::end_offline(world, victory.manager);
+    Ok(true)
+}
+
 impl OfflineRound {
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
@@ -121,12 +135,7 @@ impl OfflineRound {
     /// Request an immediate end. Move timers and drop cinematic messages
     /// once now. The update still runs in cinematic mode until its final step.
     pub fn end_cinematic(&self, world: &mut crate::World) -> Result<bool, RoundError> {
-        let manager = world.scenario().manager(self.victory.manager).ok_or(RoundError::MissingManager)?;
-        if !self.victory.cinematic || manager.fields.mIsEndingCinematic {
-            return Ok(false);
-        }
-        super::cinematic::end_offline(world, self.victory.manager);
-        Ok(true)
+        end_cinematic(world, self.victory)
     }
 
     /// Run one unpaused tick without a published world header. Earlier work
