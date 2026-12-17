@@ -1644,6 +1644,47 @@ pub(crate) struct Installed {
     closest_tile: Option<ClosestTile>,
 }
 
+impl Installed {
+    /// Queue order is part of the next update's shared expansion budget.
+    pub(crate) fn graph_passes(&self) -> Option<Vec<(u64, i32)>> {
+        let slot = self.slot.lock().unwrap();
+        let m = slot.as_ref()?;
+        if !m.active.is_empty() {
+            return None;
+        }
+        Some(
+            m.auto_paths
+                .iter()
+                .map(|&n| {
+                    let node = m.node(n);
+                    (node.request, node.passes)
+                })
+                .collect(),
+        )
+    }
+}
+
+/// Rebuild one freshly issued standalone request without spending another
+/// queue's update budget. Each resume must grow its normal per-pass limit.
+/// A completed request can still be waiting for the next weather sweep.
+pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request: u64, pending: Option<i32>) -> bool {
+    with_manager(owner, |m, host| {
+        let Some(n) = m.auto_paths.iter().copied().find(|&n| m.node(n).request == request) else {
+            return pending.is_none();
+        };
+        loop {
+            if Some(m.node(n).passes) == pending {
+                return true;
+            }
+            m.advance(host, Queue::Graph, n, false);
+            if !m.auto_paths.contains(&n) {
+                return pending.is_none();
+            }
+        }
+    })
+    .unwrap_or(false)
+}
+
 /// Keep the first host registered for this world.
 pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
     install_paths(world, Some(closest_tile), None);
