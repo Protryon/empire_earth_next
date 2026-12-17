@@ -21,6 +21,7 @@ pub(super) trait AreaMap {
 pub(super) struct Geography<'a, 'view> {
     world: &'a crate::World,
     view: Option<crate::world::WorldView<'view>>,
+    pub(super) continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
 }
 
 pub(super) enum AreaPoint {
@@ -37,7 +38,19 @@ pub(super) fn area_id(world: &crate::World, index: u32) -> Option<crate::ids::Sc
 
 impl<'a, 'view> Geography<'a, 'view> {
     pub(super) fn new(world: &'a crate::World, view: Option<crate::world::WorldView<'view>>) -> Self {
-        Self { world, view }
+        Self { world, view, continents: None }
+    }
+
+    fn manager(&self) -> Option<&crate::astar::cm::EeAStarCmRecord> {
+        self.continents.or_else(|| crate::astar::world_view::RegisteredManager::in_world(self.world).record())
+    }
+    #[cfg(not(test))]
+    pub(super) fn has_continents(&self) -> bool {
+        self.manager().is_some()
+    }
+    #[cfg(not(test))]
+    pub(super) fn has_map(&self) -> bool {
+        self.world.map().is_some()
     }
 
     fn player(&self, index: i32) -> Option<crate::world::PlayerView<'_>> {
@@ -50,10 +63,11 @@ impl<'a, 'view> Geography<'a, 'view> {
 
     pub(super) fn query(
         &mut self,
+        lists: &super::store::ScenarioLists<'_>,
         index: u32,
         point: AreaPoint,
     ) -> Option<(crate::ids::ScenarioElementId, bool, super::sm_capture::AreaResult)> {
-        let id = area_id(self.world, index)?;
+        let id = *lists.list(super::lists::ScenarioElementKind::Areas).get(index as usize)?;
         let (hit, result) = self.probe(id, point);
         Some((id, hit, result))
     }
@@ -125,15 +139,11 @@ impl AreaMap for Geography<'_, '_> {
         })
     }
     fn continent(&mut self, x: i32, y: i32) -> i32 {
-        let manager =
-            crate::astar::world_view::RegisteredManager::in_world(self.world).record().expect("live continent manager");
+        let manager = self.manager().expect("live continent manager");
         i32::from(manager.continent_id_at_in(self.world, ee_base::sparse::TilePoint { x, y }))
     }
     fn continent_center(&self, id: i32) -> Point {
-        let center = crate::astar::world_view::RegisteredManager::in_world(self.world)
-            .record()
-            .expect("live continent manager")
-            .continent_center_in(self.world, id as u16);
+        let center = self.manager().expect("live continent manager").continent_center_in(self.world, id as u16);
         (center.x, center.y)
     }
     fn town_center(&self, player: i32, town: i32) -> Point {
@@ -146,8 +156,7 @@ impl AreaMap for Geography<'_, '_> {
         }
     }
     fn continent_tiles(&self, id: i32) -> Vec<Point> {
-        crate::astar::world_view::RegisteredManager::in_world(self.world)
-            .record()
+        self.manager()
             .expect("live continent manager")
             .continent_tiles_in(self.world, id as u16, &[])
             .unwrap_or_default()
@@ -523,7 +532,7 @@ mod tests {
             mBottom: 4.,
         });
         let mut map = Geography::new(&world, None);
-        assert!(map.query(0, AreaPoint::Tile(2, 4)).is_none());
+        assert!(map.query(&super::super::store::ScenarioLists::current(&world), 0, AreaPoint::Tile(2, 4)).is_none());
         assert!(matches!(map.probe(id, AreaPoint::Unit(7)), (false, AreaResult::Unit { id: -1, hit: false })));
         assert!(matches!(map.probe(id, AreaPoint::Tile(2, 4)), (true, AreaResult::Tile { x: 2, y: 4, hit: true })));
     }
@@ -531,7 +540,7 @@ mod tests {
     #[test]
     fn borrowed_geography_handles_missing_towns_and_map_without_an_owner() {
         let world = crate::World::new();
-        let mut map = Geography { world: &world, view: None };
+        let mut map = Geography::new(&world, None);
         assert!(!map.tile_exists(0, 0));
         assert!(!map.contains(1, 0, (1, 1)));
         assert!(map.town_tiles(-1, 2).is_empty());

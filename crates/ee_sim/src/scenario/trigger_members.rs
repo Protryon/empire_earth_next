@@ -235,29 +235,67 @@ pub enum TriggerError {
     UnsupportedCondition { index: u32, kind: u32 },
 }
 
-// Parent selection can recursively rebuild other objects. Check that entire
-// chain before the first edit, including malformed parent cycles.
+// Parent selection and proximity both evaluate other objects. Validate
+// dependencies before rebuilding any lists. Only an edge to an active
+// ancestor is a cycle, two checks may legitimately share the same target.
 #[cfg(not(test))]
-fn supported_object(lists: &store::ScenarioLists<'_>, mut index: u32) -> bool {
-    for _ in 0..=lists.list(super::lists::ScenarioElementKind::Objects).len() {
-        let Some(object) = lists.object(index as usize) else { return true };
+pub(super) fn supported_object(
+    lists: &store::ScenarioLists<'_>,
+    geography: &super::area::Geography<'_, '_>,
+    index: u32,
+) -> bool {
+    enum Visit {
+        Enter(u32),
+        Leave(u32),
+    }
+    let mut pending = Vec::new();
+    let mut visited = std::collections::BTreeMap::new();
+    let mut next = Some(Visit::Enter(index));
+    while let Some(visit) = next.take().or_else(|| pending.pop()) {
+        let index = match visit {
+            Visit::Leave(id) => {
+                visited.insert(id, true);
+                continue;
+            }
+            Visit::Enter(id) => id,
+        };
+        if let Some(&done) = visited.get(&index) {
+            if done {
+                continue;
+            }
+            return false;
+        }
+        let Some(object) = lists.object(index as usize) else { continue };
         let f = &object.mFields;
-        // Visibility and proximity still have paths through the published map.
-        if f.mNearCheck != 0 || f.mVisibleByCheck != 0 {
+        if f.mVisibleByCheck != 0 && !geography.has_map() {
             return false;
         }
-        if f.mInAreaCheck != 0 && lists.area(f.mArea as usize).is_some_and(|a| a.mFields.mSelectMode == 1) {
+        if f.mInAreaCheck != 0
+            && lists.area(f.mArea as usize).is_some_and(|area| {
+                let a = &area.mFields;
+                a.mSelectMode == 1 && !a.is_unset() && !a.is_off_map()
+            })
+            && !geography.has_continents()
+        {
             return false;
         }
-        if f.mIsSelectOnMap || (!f.mIsDynamic && !object.mUnits.items.is_empty()) || f.mParent == 0 {
-            return true;
+        let parent = !f.mIsSelectOnMap && (f.mIsDynamic || object.mUnits.items.is_empty()) && f.mParent != 0;
+        if !parent && f.mNearCheck == 0 {
+            continue;
         }
-        index = f.mParent;
-        if lists.object(index as usize).is_none() {
-            return false;
+        visited.insert(index, false);
+        pending.push(Visit::Leave(index));
+        if f.mNearCheck != 0 {
+            pending.push(Visit::Enter(f.mNearObject));
+        }
+        if parent {
+            if lists.object(f.mParent as usize).is_none() {
+                return false;
+            }
+            pending.push(Visit::Enter(f.mParent));
         }
     }
-    false
+    true
 }
 
 #[cfg(not(test))]
@@ -267,6 +305,27 @@ impl OfflineTrigger {
     /// and runs due effects separately. An unsupported condition stops this
     /// trigger before committing state or drawing an effect group.
     pub fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, index: usize) -> Result<bool, TriggerError> {
+        self.evaluate_in(owner, index, None)
+    }
+
+    /// Use the session's A* manager for continent area checks without
+    /// installing an address in the world. Sparse tables reference areas
+    /// in this same world. Recursive object checks share this record.
+    pub fn evaluate_with_continents(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        continents: &crate::astar::cm::EeAStarCmRecord,
+    ) -> Result<bool, TriggerError> {
+        self.evaluate_in(owner, index, Some(continents))
+    }
+
+    fn evaluate_in(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        continents: Option<&crate::astar::cm::EeAStarCmRecord>,
+    ) -> Result<bool, TriggerError> {
         use super::condition::Evaluation as Condition;
         use super::condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
         use super::entry::{game::resolve_condition, Offline};
@@ -280,6 +339,7 @@ impl OfflineTrigger {
             Ok::<_, TriggerError>((id, Evaluation::read(store, id), time, world.shared.clone()))
         })?;
         let scene = super::world_views::ScenarioContext {
+            continents,
             offline: Some(self),
             owner: Some(owner),
             shared: Some(&shared),
@@ -299,7 +359,11 @@ impl OfflineTrigger {
                     Condition::Players(c) if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
                         c.attribute == 8 || (c.uses_player_attribute && c.other_attribute == 8)
                     }
-                    Condition::Object(object) => !supported_object(&lists, *object),
+                    Condition::Object(object) => {
+                        let mut geography = records.geography();
+                        geography.continents = continents;
+                        !supported_object(&lists, &geography, *object)
+                    }
                     _ => false,
                 };
                 if unsupported {

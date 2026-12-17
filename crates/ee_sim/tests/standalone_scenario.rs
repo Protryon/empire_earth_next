@@ -455,3 +455,107 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     assert_eq!(input.evaluate(&owner, 0), Ok(true));
     assert_eq!(input.evaluate(&owner, 0), Ok(false));
 }
+
+#[test]
+fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
+    use ee_sim::astar::cm::EeAStarCmRecord;
+    use ee_sim::ids::SavedUnitId;
+    use ee_sim::scenario::condition::EE_SCENARIO_CONDITION_OBJECT;
+    use ee_sim::scenario::lists::ScenarioElementKind::{Areas, Conditions, Objects, Triggers};
+    use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError};
+    use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use ee_sim::world::{Map, Unit};
+
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 4;
+    map.reserve_tiles(16);
+    map.reset_grid(16);
+    for y in 0..4 {
+        for x in 0..4 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    map.tile_mut(1, 1).unwrap().resize_visibility(1);
+    world.install_map(map);
+    let seat = PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.rts.mSaveVisMap = true;
+    let mut insert = |number: u32, x| {
+        let mut unit = Box::new(Unit::new(true));
+        let id = SavedUnitId::from_parts(seat, number);
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mUnitID = id.raw();
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mTileX = x;
+        unit.rts.mTileY = 1;
+        unit.unit.mHitPoints = 20;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        player.buckets[number as usize].first = handle as usize;
+        player.buckets[number as usize].count = 1;
+        (id.raw(), key)
+    };
+    let (source, _) = insert(1, 1);
+    let (target, key) = insert(2, 3);
+    world.set_player(seat, player);
+
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let trigger = store.new_element(Triggers);
+    let condition = store.new_element(Conditions);
+    let area = store.new_element(Areas);
+    let a = store.new_element(Objects);
+    let b = store.new_element(Objects);
+    let active = store.manager_mut(manager).unwrap();
+    active.lists.list_mut(Triggers).push(trigger);
+    active.lists.list_mut(Conditions).push(condition);
+    active.lists.list_mut(Areas).push(area);
+    active.lists.list_mut(Objects).extend([a, b]);
+    let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+    fields.mType = EE_SCENARIO_CONDITION_OBJECT;
+    fields.mObjectIndex = 0;
+    let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+    region.mSelectMode = 1;
+    region.set_anchor(0, 0);
+    let first = store.element_mut(a).unwrap().as_object_mut().unwrap();
+    first.mUnits.items.push(source);
+    first.mFields.mVisibleByCheck = 1;
+    first.mFields.mVisibleByPlayer = 7;
+    first.mFields.mInAreaCheck = 1;
+    first.mFields.mArea = 0;
+    first.mFields.mNearCheck = 1;
+    first.mFields.mNearObject = 1;
+    first.mFields.mNearMode = 2;
+    let second = store.element_mut(b).unwrap().as_object_mut().unwrap();
+    second.mUnits.items.push(target);
+    second.mFields.mNearCheck = 1;
+    second.mFields.mNearObject = 0;
+
+    let session = WorldStore::new(world);
+    let input = OfflineTrigger { manager, difficulty: 1, cinematic: false, time_of_day: 0. };
+    let unavailable = Err(TriggerError::UnsupportedCondition { index: 0, kind: EE_SCENARIO_CONDITION_OBJECT });
+    let mut islands = EeAStarCmRecord::new();
+    islands.width = 4;
+    islands.height = 4;
+    islands.continent_ids = Some(vec![1; 16].into_boxed_slice());
+    // Reject the dependency cycle before entering either scan.
+    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), unavailable);
+    session.update(|w| w.scenario_mut().element_mut(b).unwrap().as_object_mut().unwrap().mFields.mNearCheck = 0);
+    assert_eq!(input.evaluate(&session, 0), unavailable);
+    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
+    // Two tiles apart fails the adjacency test even when visible.
+    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    session.update(|w| w.units_mut().get_mut(key).unwrap().rts.mTileX = 2);
+    islands.continent_ids.as_mut().unwrap()[5] = 2;
+    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    islands.continent_ids.as_mut().unwrap()[5] = 1;
+    session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 1 << 16));
+    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(false));
+    session.update(|w| w.map_mut().unwrap().tile_mut(1, 1).unwrap().set_visibility_word(0, 2 << 16));
+    assert_eq!(input.evaluate_with_continents(&session, 0, &islands), Ok(true));
+    assert_eq!(input.evaluate(&session, 0), Ok(false)); // fired once, no borrowed grid retained
+}
