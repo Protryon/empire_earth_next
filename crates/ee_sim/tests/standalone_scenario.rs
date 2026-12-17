@@ -963,7 +963,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     use ee_sim::{
         ids::SavedUnitId,
         scenario::{
-            lists::ScenarioElementKind::Objects,
+            lists::ScenarioElementKind::{Conditions, Objects},
             round::{OfflineInputs, OfflineRound},
         },
         units::{game_over::OfflineVictory, kinds::EE_OBJECT_COMPLEX_UNIT},
@@ -993,6 +993,14 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     let object = store.element_mut(speaker).unwrap().as_object_mut().unwrap();
     object.mFields.mL64 = 42;
     object.mUnits.items.push(saved);
+    // The player-condition ID overlaps the object ID, but an object count
+    // token does not require this condition's population settings.
+    let condition = store.new_element(Conditions);
+    let c = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
+    c.mID = 42;
+    c.mType = 2;
+    c.mAttribute = 8;
+    c.mPlayer = 7;
     let text = store.new_element(Effects);
     let edit = store.element_mut(text).unwrap().as_effect_mut().unwrap();
     edit.mFields.mType = 4;
@@ -1021,6 +1029,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     day.mFields.mDaylightHour = 12;
     let manager = store.manager_mut(id).unwrap();
     manager.lists.list_mut(Objects).push(speaker);
+    manager.lists.list_mut(Conditions).push(condition);
     manager.lists.list_mut(Effects).extend([text, line, exit, daylight]);
     for index in 0..3 {
         manager.timed.add(index, 500, true);
