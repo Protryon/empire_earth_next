@@ -1232,7 +1232,15 @@ impl crate::units::selection::SelectionRecords for World {
 
 impl crate::units::selection::SelectionHost for World {
     fn edit_members(&mut self, player: u64, requests: crate::units::selection::SelectionMembers<'_>) -> u64 {
-        use crate::units::selection::MemberChange;
+        use crate::units::selection::{MemberChange, SelectionMembers};
+        let picked: Vec<u32>;
+        let requests = match requests {
+            SelectionMembers::Pick { group, ids } => {
+                picked = ids.iter().copied().filter(|i| i % 2 == 1).collect();
+                SelectionMembers::Pick { group, ids: &picked }
+            }
+            other => other,
+        };
         let mut last = 0;
         for i in 0..requests.count() {
             match self.inspect(|world, records| requests.resolve(i, world, records, player)) {
@@ -1276,9 +1284,6 @@ impl crate::units::selection::SelectionHost for World {
         }
         let unit = self.inspect(|world, _| speaker.resolve(world));
         self.log.push(format!("sound {cue:?} {unit:#x}"));
-    }
-    fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
-        ids.iter().copied().filter(|i| i % 2 == 1).collect()
     }
 }
 

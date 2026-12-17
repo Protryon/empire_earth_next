@@ -28,9 +28,24 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
         Self: Sized,
     {
         let mut last = 0;
+        let mut picked = None;
         let mut indices = 0..requests.count();
-        while !indices.is_empty() {
-            let pause = self.update_world(|world| {
+        // Pick once, including an empty box for USPK. When recording, release
+        // the world and commit the capture before publishing the first member.
+        while !indices.is_empty() || (picked.is_none() && matches!(requests, SelectionMembers::Pick { .. })) {
+            let pause: Result<_, super::ffi::SelectedMembers> = self.update_world(|world| {
+                let requests = match requests {
+                    SelectionMembers::Pick { group, ids } => {
+                        if picked.is_none() {
+                            let result = super::ffi::Selection::Pick(player).read(world, ids);
+                            let ready = result.into_unrecorded()?;
+                            indices = 0..ready.len();
+                            picked = Some(ready);
+                        }
+                        SelectionMembers::Pick { group, ids: picked.as_deref().unwrap() }
+                    }
+                    other => other,
+                };
                 for i in indices.by_ref() {
                     let Some(change) = requests.resolve(i, world, world, player) else { continue };
                     match change {
@@ -38,24 +53,27 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
                             last = unit;
                             let after = go::MemberSource::Unit(unit).publish_in(world, group);
                             if !matches!(after, go::AddedMember::Done) {
-                                return Some((change, after));
+                                return Ok(Some((change, after)));
                             }
                         }
-                        MemberChange::Remove(..) => return Some((change, go::AddedMember::Done)),
+                        MemberChange::Remove(..) => return Ok(Some((change, go::AddedMember::Done))),
                     }
                 }
-                None
+                Ok(None)
             });
             match pause {
-                Some((MemberChange::Add(group, _), after)) => after.finish(self, group),
-                Some((MemberChange::Remove(group, unit), _)) => go::remove_unit(self, group, unit),
-                None => break,
+                Err(capture) => {
+                    let ready = capture.finish();
+                    indices = 0..ready.len();
+                    picked = Some(ready);
+                }
+                Ok(Some((MemberChange::Add(group, _), after))) => after.finish(self, group),
+                Ok(Some((MemberChange::Remove(group, unit), _))) => go::remove_unit(self, group, unit),
+                Ok(None) => break,
             }
         }
         last
     }
-    /// Finish the USPK capture before adding any members.
-    fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32>;
 }
 
 /// `kUnitTypePathPoint`, `kUnitTypeVolcano`, `kUnitTypeFarm`
@@ -96,6 +114,7 @@ impl ViewReplacement {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum SelectionMembers<'a> {
     Join(u64),
     Pick { group: G, ids: &'a [u32] },
@@ -325,8 +344,7 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
     let group = h.replace_view(player, 0);
     go::clear(h, group);
     let ids32: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
-    let picked = h.select_pick(player, &ids32);
-    let last = h.edit_members(player, SelectionMembers::Pick { group, ids: &picked });
+    let last = h.edit_members(player, SelectionMembers::Pick { group, ids: &ids32 });
     if last != 0 {
         h.play_sound(player, Speaker::Unit(last), Sound::Selection);
     }
