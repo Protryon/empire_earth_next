@@ -143,6 +143,37 @@ fn retire(store: &WorldStore) {
 }
 
 #[test]
+fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
+    use ee_sim::units::player_econ::PopulationRules;
+    let seats = [2, 3].map(|slot| Seat::computer(id(slot), ComputerSeat { active: true, ..Default::default() }));
+    let store = install_roster(Roster { seats: seats.into(), teams: vec![] });
+    let [first, second] = store.update(|world| {
+        world.standalone_options = Some(Default::default());
+        world.population_rules =
+            Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+        schedule::start_installed_players(world).unwrap();
+        [2, 3].map(|slot| CpHandle::from(world.player_handle(id(slot))))
+    });
+    next_game::next_state_set_ai(store.as_ref(), first, b"first");
+    next_game::next_state_set_ai(store.as_ref(), second, b"missing");
+    let saved = |player| {
+        let mut bytes = vec![];
+        assert!(next_game::next_save(store.as_ref(), player, &mut bytes));
+        next_save::decode(&bytes, 0).unwrap()
+    };
+    assert!(tick(&store, ReplyReplay::default()).is_empty());
+    assert_eq!(saved(first).script, b"probe");
+    assert!(!saved(first).failed);
+    assert!(saved(second).script.is_empty());
+    assert!(!saved(second).failed);
+    // The second engine only fails when its deadline actually arrives.
+    assert!(tick(&store, ReplyReplay::default()).is_empty());
+    assert!(saved(second).failed);
+    assert!(!saved(first).failed);
+    retire(&store);
+}
+
+#[test]
 fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     let live = install(&[2, 3]);
     start(&live);
