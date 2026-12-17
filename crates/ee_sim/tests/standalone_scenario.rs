@@ -307,3 +307,74 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     assert_eq!(terrain(&offline, other), [(1, 9)]);
     assert_eq!(terrain(&live, published), [(1, 7)]);
 }
+
+#[test]
+fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_conditions() {
+    use ee_sim::scenario::condition::{EE_SCENARIO_CONDITION_GAME_ATTRIBUTE, EE_SCENARIO_CONDITION_OBJECT};
+    use ee_sim::scenario::lists::ScenarioElementKind::{Conditions, Triggers};
+    use ee_sim::scenario::trigger::EE_SCENARIO_OPERATOR_OR;
+    use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError, TriggerList};
+
+    let mut world = World::new();
+    world.shared.random.set_seed(17);
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let trigger = store.new_element(Triggers);
+    let elapsed = store.new_element(Conditions);
+    let object = store.new_element(Conditions);
+    let effects = [store.new_element(Effects), store.new_element(Effects)];
+    let active = store.manager_mut(manager).unwrap();
+    active.lists.list_mut(Triggers).push(trigger);
+    active.lists.list_mut(Conditions).extend([elapsed, object]);
+    active.lists.list_mut(Effects).extend(effects);
+    active.fields.mTime = 1000.;
+    let condition = &mut store.element_mut(elapsed).unwrap().as_condition_mut().unwrap().mFields;
+    condition.mType = EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
+    condition.mUsesElapsedTime = true;
+    condition.mMinTime = 1;
+    condition.mMaxTime = 5;
+    condition.mUsesDifficulty = true;
+    condition.mDifficulty = 2;
+    store.element_mut(object).unwrap().as_condition_mut().unwrap().mFields.mType = EE_SCENARIO_CONDITION_OBJECT;
+    store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionDuration = 1;
+    let mut entries = store.trigger_entries(trigger);
+    entries.set_operator(TriggerList::Conditions, 0, EE_SCENARIO_OPERATOR_OR);
+    entries.set_condition(1, false, 1);
+    entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
+    entries.set_effect(0, 2, 0);
+    entries.set_effect(1, 3, 1);
+
+    let session = WorldStore::new(world);
+    let input = OfflineTrigger { manager, difficulty: 2, cinematic: false, time_of_day: 0. };
+    let fields = || session.inspect(|world| world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields);
+    let time = |ms| session.update(|world| world.scenario_mut().manager_mut(manager).unwrap().fields.mTime = ms);
+    assert_eq!(input.evaluate(&session, 1), Err(TriggerError::MissingTrigger));
+    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    assert_eq!(fields().mConditionStartTime, 1000);
+    // Selecting the wrong difficulty reaches the unsupported OR branch.
+    // Do not reset the duration or spend the random group draw on error.
+    time(1500.);
+    assert_eq!(
+        OfflineTrigger { difficulty: 1, ..input }.evaluate(&session, 0),
+        Err(TriggerError::UnsupportedCondition { index: 1, kind: EE_SCENARIO_CONDITION_OBJECT })
+    );
+    assert_eq!(fields().mConditionStartTime, 1000);
+    time(2000.);
+    assert_eq!(OfflineTrigger { cinematic: true, ..input }.evaluate(&session, 0), Ok(false));
+    assert_eq!(session.shared().random.seed(), 17);
+    assert_eq!(input.evaluate(&session, 0), Ok(true));
+    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    assert!(fields().mHasFired);
+    assert!(!fields().mIsOn);
+    assert_eq!(fields().mConditionStartTime, 0);
+    let mut draws = ee_base::random::URandom::new(17);
+    let chosen = draws.generate_int(0, 1) as u32;
+    assert_eq!(session.shared().random.seed(), draws.seed);
+    session.inspect(|world| {
+        let queued = &world.scenario().manager(manager).unwrap().timed.entries;
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].mEffectIndex, chosen);
+        assert_eq!(queued[0].mTime, 4000 + 1000 * chosen);
+        assert!(!queued[0].mHasRun);
+    });
+}
