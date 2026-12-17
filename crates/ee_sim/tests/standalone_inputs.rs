@@ -230,19 +230,6 @@ const SECOND: u32 = 0x0100_0002;
 const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
 const LOCK: u8 = EEMessageID::kMessageLockUnlock as u8;
 
-fn install_groups(world: &mut World, player: &mut Player) {
-    let owner = player.as_handle();
-    let mut group = |kind| {
-        let group = Group { player: owner, kind, references: 1, ..Default::default() };
-        world.groups_mut().alloc(group).to_raw() as usize
-    };
-    player.objects.mActiveGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    player.objects.mSelectedGroup = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
-    player.objects.mGroups = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
-    player.group_lists = Some(Default::default());
-    player.lists = Some(Box::default());
-}
-
 impl Session {
     fn gates(&self) -> [UnitId; 2] {
         self.store.update(|world| {
