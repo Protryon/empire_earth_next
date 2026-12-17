@@ -823,15 +823,9 @@ pub(crate) fn sub_move(c: &mut Ctx, u: EeUnitsPmUnit) {
             ok = false;
         }
         if ok {
-            c.h.set_location_xy(u.obj, p.x, p.y);
-            let elapsed = c.t.tick_time;
-            write_cx(c, u, |cx| {
-                if cx.mCurrentPhysicsAction == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
-                    cx.mAngularVelocity = Default::default();
-                }
-                cx.mCollisionResolutionCount += elapsed;
-            });
-            let mut l = position(&c.h.location(u.obj));
+            let result =
+                c.h.push_to(u.obj, PushMove { xy: [p.x, p.y], elapsed: c.t.tick_time, kind: PushKind::Submerged });
+            let mut l = result.point.unwrap_or_default();
             c.h.adjust_dive_depth(u.obj, &mut l);
             c.h.set_location_point(u.obj, l);
         }

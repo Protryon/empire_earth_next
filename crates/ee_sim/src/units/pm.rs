@@ -602,8 +602,8 @@ pub trait PmHost {
     fn set_location(&mut self, obj: u64, t: &GeTransformation);
     /// `SetLocation(point, true)`
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint);
-    /// `SetLocationXY(x, y, true)`
-    fn set_location_xy(&mut self, obj: u64, x: f32, y: f32);
+    /// Move past tile/contact callbacks, then update the pose and collision state together.
+    fn push_to(&mut self, obj: u64, push: PushMove) -> PushResult;
     /// `EEUpdateUnitTile(&t, unit, ...)`
     fn update_tile(&mut self, obj: u64, t: &GeTransformation);
     /// `mPhysicalModel.SetScale(s)`
@@ -665,8 +665,6 @@ pub trait PmHost {
     fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
-    /// Recheck the selected graphic after a shuffle callback before advancing collision time.
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
     fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
     fn motion_goal(&mut self, obj: u64) -> MotionGoal;
     /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
@@ -1606,6 +1604,62 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, limit: PushLimit) -> crat
 
 // ---- the base model's bodies
 
+#[derive(Clone, Copy)]
+pub enum PushKind {
+    Base { time: f32, past_move: bool, on_ground: bool },
+    Helicopter,
+    Submerged,
+}
+
+#[derive(Clone, Copy)]
+pub struct PushMove {
+    pub xy: [f32; 2],
+    pub elapsed: f32,
+    pub kind: PushKind,
+}
+
+#[derive(Default)]
+pub struct PushResult {
+    pub point: Option<Ge3DPoint>,
+    pub stopped: bool,
+}
+
+#[derive(PartialEq, Debug)]
+pub(super) enum PushAnimation {
+    StartShuffle,
+    Stopped,
+    Continue,
+}
+
+impl PushMove {
+    pub(super) fn apply(self, cx: &mut EeUnitsComplexUnitFields, idle: bool, inner_sphere: f32) -> PushAnimation {
+        let radius = match self.kind {
+            PushKind::Helicopter => inner_sphere,
+            _ => cx.mCollisionRadius,
+        };
+        if cx.mCurrentPhysicsAction == 5 && radius >= MINIMUM_SPEED {
+            cx.mAngularVelocity = GeOrientation::default();
+        }
+        let PushKind::Base { time, past_move, .. } = self.kind else {
+            cx.mCollisionResolutionCount += self.elapsed;
+            return PushAnimation::Continue;
+        };
+        cx.mCollisionResolutionCount = time;
+        if !matches!(cx.mCurrentPhysicsAction, 0 | 5) {
+            if !past_move {
+                return PushAnimation::Stopped;
+            }
+            if idle && matches!(cx.mAnimation, 0 | 7 | 8) {
+                return PushAnimation::StartShuffle;
+            }
+            if cx.mAnimation == 0xd && cx.mIsAnimationPaused {
+                cx.mIsAnimationPaused = false;
+            }
+        }
+        PushAnimation::Continue
+    }
+}
+
 pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>, elapsed: f32) {
     if let Some(time) = frame {
         cx.mIsAnimationPaused = false;
@@ -1615,6 +1669,39 @@ pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>,
 }
 
 impl super::step::UnitStep<'_> {
+    /// Return None only when an animation change is needed. After that
+    /// callback, resume from the new model without resetting the timer.
+    #[cfg(not(test))]
+    pub(super) fn apply_push(&mut self, push: PushMove, shuffled: bool) -> Option<PushResult> {
+        let mut stopped = false;
+        if !shuffled {
+            if let Some((row, class)) = super::rec::unit_and_class_in(self.world, self.handle) {
+                let action = row.complex.mCurrentPhysicsAction;
+                let idle = matches!(push.kind, PushKind::Base { past_move: true, .. })
+                    && !matches!(action, 0 | 5)
+                    && crate::world::UnitView::from_world_handle(self.world, self.handle)
+                        .is_some_and(|v| v.command_type() == ACTION_IDLE);
+                let sphere = class.map_or(0., |c| c.fields.mInnerCollisionSphere);
+                let row = self.world.units_mut().get_by_handle_mut(self.handle).expect("resolved pushed unit");
+                match push.apply(&mut row.complex, idle, sphere) {
+                    PushAnimation::StartShuffle => return None,
+                    PushAnimation::Stopped => stopped = true,
+                    PushAnimation::Continue => {}
+                }
+            }
+        }
+        let point = match push.kind {
+            PushKind::Base { on_ground, .. } => self
+                .finish_push(shuffled, push.elapsed, on_ground)
+                .filter(|_| !super::pm_host::is_swimming_in(self.world, self.handle)),
+            PushKind::Submerged => {
+                self.key.and_then(|id| self.world.units().get(id)).map(|row| position(&row.physical_model.location))
+            }
+            PushKind::Helicopter => None,
+        };
+        Some(PushResult { point, stopped })
+    }
+
     pub(super) fn finish_push(&mut self, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
         let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
@@ -1634,7 +1721,7 @@ impl super::step::UnitStep<'_> {
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
-    let mut stopped = false;
+    let stopped;
     let p = push_step(c, u, PushLimit::Maximum);
     if p.moving != 0 {
         let ty = floor(p.y);
@@ -1655,31 +1742,16 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
             if (tx != tile_x || ty != tile_y) && time == 0.0 && delay != 0.0 {
                 time = c.t.tick_time + delay;
             }
-            c.h.set_location_xy(u.obj, p.x, p.y);
-            let mut action = 0;
-            let mut animation = 0;
-            write_cx(c, u, |cx| {
-                cx.mCollisionResolutionCount = time;
-                action = cx.mCurrentPhysicsAction;
-                animation = cx.mAnimation;
-                if action == 5 && cx.mCollisionRadius >= MINIMUM_SPEED {
-                    cx.mAngularVelocity = GeOrientation::default();
-                }
-            });
-            let mut started_shuffle = false;
-            if action != 5 && action != 0 {
-                if p.past_move != 0 {
-                    if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
-                        c.h.set_animation(u.obj, 0xd, -1, true);
-                        started_shuffle = true;
-                    } else if rd!(c, u, mAnimation) == 0xd && rb!(c, u, mIsAnimationPaused) {
-                        wr!(c, u, mIsAnimationPaused, false);
-                    }
-                } else {
-                    stopped = true;
-                }
-            }
-            if let Some(at) = c.h.finish_push(u.obj, started_shuffle, c.t.tick_time, on_ground) {
+            let result = c.h.push_to(
+                u.obj,
+                PushMove {
+                    xy: [p.x, p.y],
+                    elapsed: c.t.tick_time,
+                    kind: PushKind::Base { time, past_move: p.past_move != 0, on_ground },
+                },
+            );
+            stopped = result.stopped;
+            if let Some(at) = result.point {
                 c.h.place_on_ground(u.obj, at);
             }
             c.h.refresh_transformation(u.obj);
