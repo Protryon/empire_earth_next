@@ -182,6 +182,7 @@ impl OfflineRound {
                     world.scenario().manager(id).ok_or(RoundError::MissingManager)?;
                 }
                 let (_, schedule) = state.get_or_insert_with(|| {
+                    world.bind_offline_round(Some(self.victory));
                     self.speed = self.current_speed(world);
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });

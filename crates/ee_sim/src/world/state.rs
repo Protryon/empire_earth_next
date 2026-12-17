@@ -110,6 +110,9 @@ pub struct World {
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
     /// Variant-only installations may not know the rest of the match options.
     pub(super) standalone_variant: u32,
+    /// The active standalone round owns the cinematic flag. Keep only its
+    /// generational manager ID here so nested gameplay sees transitions too.
+    pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
@@ -282,6 +285,7 @@ impl World {
             data: shared.data(),
             standalone_options: None,
             standalone_variant: 0,
+            standalone_cinematic: None,
             shared,
             published_rts: None,
             ai_session,
@@ -367,6 +371,7 @@ impl World {
         self.ai_game_seed = 0;
         self.standalone_options = None;
         self.standalone_variant = 0;
+        self.standalone_cinematic = None;
         self.llm.clear();
         self.goals.clear();
         #[cfg(test)]

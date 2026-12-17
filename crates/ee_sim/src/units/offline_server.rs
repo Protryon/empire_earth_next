@@ -65,7 +65,9 @@ impl Server {
     /// queued outputs even after a partially committed turn.
     pub fn step(&mut self, store: &Arc<WorldStore>, batch: Option<Batch<'_, '_>>, turn: Turn<'_>) -> Step {
         let skipped_dumps =
-            crate::world::game_hooks::LoadQueue::server_records(store).map(|RestoreRecord::Dump(path)| path).collect();
+            crate::world::game_hooks::LoadQueue::server_records(store, turn.round.as_ref().map(|r| r.victory))
+                .map(|RestoreRecord::Dump(path)| path)
+                .collect();
         let tick = self.run(store, batch, turn);
         let outputs = store.update(crate::World::take_outputs).unwrap_or_default();
         Step { skipped_dumps, outputs, tick }

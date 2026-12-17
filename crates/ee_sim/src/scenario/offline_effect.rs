@@ -541,7 +541,10 @@ pub fn apply_offline_with_inputs(
 ) -> Result<(), EffectError> {
     let mut effect = TimedEffect::new(id, cinematic);
     loop {
-        let next = owner.update(|world| effect.advance(world, victory, time_of_day, inputs, None))?;
+        let next = owner.update(|world| {
+            world.bind_offline_round(Some(*victory));
+            effect.advance(world, victory, time_of_day, inputs, None)
+        })?;
         let Some(more) = next.and_then(|call| call.run(owner, inputs)) else { return Ok(()) };
         effect = more;
     }

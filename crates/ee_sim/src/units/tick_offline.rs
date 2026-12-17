@@ -69,7 +69,10 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
-    store.update(crate::World::start_offline_projectiles);
+    store.update(|world| {
+        world.bind_offline_round(input.round.as_ref().map(|round| round.victory));
+        world.start_offline_projectiles();
+    });
     advance_started(store, input)
 }
 

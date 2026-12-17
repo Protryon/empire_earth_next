@@ -357,6 +357,7 @@ impl OfflineRound {
             local,
             wonders,
         };
+        world.bind_offline_round(Some(victory));
         Ok(Self { victory, difficulty, time_of_day, speed })
     }
 }

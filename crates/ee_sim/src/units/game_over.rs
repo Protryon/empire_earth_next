@@ -163,6 +163,12 @@ pub struct OfflineVictory {
     pub wonders: u32,
 }
 
+impl World {
+    pub(crate) fn bind_offline_round(&mut self, victory: Option<OfflineVictory>) {
+        self.standalone_cinematic = victory.filter(|v| v.cinematic).map(|v| v.manager);
+    }
+}
+
 impl OfflineVictory {
     pub(crate) fn input(self, world: &World) -> VictoryInput {
         VictoryInput {

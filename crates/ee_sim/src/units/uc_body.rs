@@ -88,11 +88,10 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
             return Self::Disabled;
         }
         let time = u.complex.mProductionTime;
-        let view = crate::world::WorldView::from_world(world);
-        if time <= 0 || view.as_ref().is_some_and(|w| w.in_cinematic()) {
+        if time <= 0 || world.in_cinematic() {
             return Self::Running;
         }
-        let tick = view.map_or(0, |w| w.tick_ms() as i32);
+        let tick = world.unit_clock().map_or(0, |p| p.mTickTimeMs);
         let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
         if let Some(left) = remaining_production(time, tick, instant) {
             UnitEdit::ProductionTime(left).apply_in(world, unit);
@@ -2136,11 +2135,10 @@ pub(crate) mod game {
         ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
             self.records.records(|world| {
                 let step = crate::units::step::UnitStep::for_tick(world, unit);
-                let world = crate::world::WorldView::from_world(step.world);
-                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
+                if step.world.in_cinematic() {
                     return None;
                 }
-                let tick_ms = world.map(|v| v.tick_ms() as i32);
+                let tick_ms = step.world.unit_clock().map(|p| p.mTickTimeMs);
                 let trace = FormulaTrace::for_session(&step.world.shared);
                 let interval = step.world.data.rules.combat.regeneration_interval;
                 let mut input = step.regeneration(garrison, tick_ms)?;
