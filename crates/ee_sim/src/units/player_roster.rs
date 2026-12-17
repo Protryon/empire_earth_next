@@ -9,7 +9,9 @@ use crate::World;
 /// The published slot can refer to a staged player while loading. Its
 /// header must be resolved in the same world as the saved owner chain.
 fn player_at(w: &World, index: u32) -> Option<&crate::world::Player> {
-    let header = crate::world::WorldView::from_world(w)?;
+    let Some(header) = crate::world::WorldView::from_world(w) else {
+        return w.player(crate::ids::PlayerId::from_index(index as usize)?);
+    };
     let handle = header.player(index as usize)?.handle();
     w.player_by_handle(handle)
 }

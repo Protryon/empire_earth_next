@@ -32,6 +32,8 @@ pub enum Occupant {
     Human(Member),
     Computer,
     Observer(Member),
+    /// A seat a saved game keeps for its player of this name ([`Game::saved_seats`]): only that player joins it.
+    Reserved(String),
 }
 
 /// One slot's state.
@@ -46,6 +48,8 @@ pub struct SlotState {
     pub ready: bool,
     /// Whether a human or an observer has the game's file (always, when the game names none).
     pub has_files: bool,
+    /// A saved game's seat taken by its player: the name it is kept for again when the player leaves.
+    pub reserved: Option<String>,
 }
 
 impl SlotState {
@@ -59,6 +63,7 @@ impl SlotState {
             civilization: None,
             ready: false,
             has_files: false,
+            reserved: None,
         }
     }
 
@@ -77,6 +82,15 @@ impl SlotState {
             Occupant::Human(_) => SlotKind::Human,
             Occupant::Computer => SlotKind::Computer,
             Occupant::Observer(_) => SlotKind::Observer,
+            Occupant::Reserved(_) => SlotKind::Reserved,
+        }
+    }
+
+    /// The saved game's player a reserved seat is kept for, or the reserved seat's player who took it.
+    pub fn reserved_name(&self) -> Option<&str> {
+        match &self.occupant {
+            Occupant::Reserved(name) => Some(name),
+            _ => self.reserved.as_deref(),
         }
     }
 }
@@ -155,9 +169,14 @@ impl Game {
     pub fn status(&self) -> GameStatus {
         match self.phase {
             Phase::InProgress => GameStatus::InProgress,
-            Phase::Staging if self.free_slot(false).is_none() => GameStatus::Full,
+            Phase::Staging if self.free_slot(false).is_none() && !self.has_reserved_seat() => GameStatus::Full,
             Phase::Staging => GameStatus::Open,
         }
+    }
+
+    /// Whether a saved game keeps a player seat for a player who has not joined.
+    pub fn has_reserved_seat(&self) -> bool {
+        self.slots[..usize::from(self.max_players)].iter().any(|slot| matches!(slot.occupant, Occupant::Reserved(_)))
     }
 
     /// The first open player slot, or (for an observer) the first free observer seat.
@@ -187,6 +206,32 @@ impl Game {
     /// Whether a player that joins now has the game's files already (true when the game names none).
     pub fn files_needed(&self) -> bool {
         self.settings.file.is_some()
+    }
+
+    /// Whether the game plays a saved game (its file named): its players join only into the seats it keeps for
+    /// their names ([`Occupant::Reserved`]), as the original lobby's saved games.
+    pub fn saved_seats(&self) -> bool {
+        self.settings.mode == Some(ee_lobby_api::GameMode::SavedGame) && self.settings.file.is_some()
+    }
+
+    /// The reserved player seat kept for `name` (names compare case-insensitively).
+    pub fn reserved_seat(&self, name: &str) -> Option<usize> {
+        (0..usize::from(self.max_players)).find(
+            |&index| matches!(&self.slots[index].occupant, Occupant::Reserved(kept) if kept.eq_ignore_ascii_case(name)),
+        )
+    }
+
+    /// Not a saved game any more: its reserved seats open, and its players keep no seat.
+    pub fn release_reserved(&mut self) {
+        if self.saved_seats() {
+            return;
+        }
+        for slot in &mut self.slots {
+            slot.reserved = None;
+            if matches!(slot.occupant, Occupant::Reserved(_)) {
+                *slot = SlotState::new(Occupant::Open);
+            }
+        }
     }
 
     pub fn summary(&self) -> GameSummary {
@@ -229,6 +274,7 @@ impl Game {
             civilization: slot.civilization.clone(),
             ready: computer || (slot.member().is_some() && slot.ready),
             has_files: computer || (slot.member().is_some() && slot.has_files),
+            reserved_name: slot.reserved_name().map(str::to_owned),
         }
     }
 
@@ -297,6 +343,12 @@ impl Games {
             let slot = std::mem::replace(&mut game.slots[index], SlotState::new(Occupant::Open));
             if let Some(member) = slot.member() {
                 out.place(member, None);
+            }
+            // a saved game's seat is kept for its player again, with its team and colour
+            if let Some(name) = slot.reserved.clone().filter(|_| game.saved_seats()) {
+                game.slots[index] = SlotState { occupant: Occupant::Reserved(name), reserved: None, ..slot };
+                game.slots[index].ready = false;
+                game.slots[index].has_files = false;
             }
         }
     }

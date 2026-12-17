@@ -331,6 +331,9 @@ fn poll(dir: &str, last: &mut u64) {
             if let Some(mode) = crate::iced_ui::fixture_modal_dialog_mode() {
                 out.push_str(&super::force::modal_dialog_line(mode));
             }
+            if let Some(text) = crate::iced_ui::fixture_modal_dialog_text() {
+                out.push_str(&super::force::modal_dialog_text_line(&text));
+            }
         }
         #[cfg(not(test))]
         if form_id == crate::iced_ui::FORM_SPLASH {

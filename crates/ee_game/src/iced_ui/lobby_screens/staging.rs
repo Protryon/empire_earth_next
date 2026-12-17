@@ -44,7 +44,10 @@ pub(in super::super) fn read_lobby_staging_snapshot() -> ws::Snapshot {
 
 pub(in super::super) fn dispatch_lobby_staging_action(action: ws::Action) {
     if super::protocol_live::active() {
-        return super::protocol_live::with(|l| l.staging_action(action));
+        return super::protocol_live::with(|l| {
+            let command = l.staging_action(action);
+            super::protocol_live::carry_out_staging(l, command);
+        });
     }
     if super::lan_protocol_live::in_staging() {
         super::lan_protocol_live::staging_action(action);

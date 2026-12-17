@@ -865,7 +865,6 @@ impl AreaLinks {
         }
         self.release(owner);
     }
-    #[cfg(not(test))]
     pub(crate) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         for effect in self.items {
             self.records.release(owner, effect);

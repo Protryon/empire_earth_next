@@ -213,7 +213,7 @@ pub(super) fn selected_owner_in(
 
 /// Activation is a local list edit. Only a selected unit needs a UI post
 /// after the caller releases the World, even when the value did not change.
-pub(super) fn set_points_in(
+pub(crate) fn set_points_in(
     world: &mut crate::World,
     unit: u64,
     points: i64,

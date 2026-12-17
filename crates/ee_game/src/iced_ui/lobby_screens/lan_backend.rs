@@ -46,9 +46,6 @@ pub trait LanSession {
     fn host(&mut self, form: LanHostForm);
     /// Joins the LAN game whose pocket lobby is at `lobby`, by `player_name` (`password` empty: none).
     fn join(&mut self, lobby: Url, player_name: &str, password: &str);
-    /// The host plays the saved game `name` (`bytes`): it is uploaded to the pocket lobby and named in the game's
-    /// settings; every other player's service fetches it before the launch.
-    fn share_saved_game(&mut self, name: &str, bytes: Vec<u8>);
     /// A join without a password was refused for the game's password: its lobby and LAN name, to ask for one and
     /// join again (once).
     fn password_needed(&mut self) -> Option<(Url, String)>;
@@ -168,13 +165,6 @@ impl LanSession for LanBackend {
         let identity = identity(&self.local);
         let request = LanJoinRequest { lobby, name: player_name.to_owned(), password, identity };
         self.service.act(service::LobbyAction::JoinLan(request));
-        self.remap();
-    }
-
-    fn share_saved_game(&mut self, name: &str, bytes: Vec<u8>) {
-        let data = service::FileData::new(bytes);
-        let mode = ee_lobby_api::GameMode::SavedGame;
-        self.service.act(service::LobbyAction::ShareFile { mode, name: name.to_owned(), data });
         self.remap();
     }
 

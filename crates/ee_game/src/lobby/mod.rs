@@ -4,6 +4,7 @@
 //! Internet page is the lobby service's, the LAN page the pocket lobby's (docs/progress/lan-on-lobby-protocol-plan.md).
 
 pub mod filters;
+pub mod game_files;
 pub mod help;
 pub mod launch;
 pub mod plaintext;

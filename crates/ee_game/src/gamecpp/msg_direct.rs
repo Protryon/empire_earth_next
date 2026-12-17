@@ -192,13 +192,6 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
     let _ = crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
 }
 
-/// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).
-pub(crate) fn voting_propose(edict: u16) {
-    let voting = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mVoting);
-    // SAFETY: the world's live vote (its record at the member's address)
-    ee_sim::app::voting::propose(super::records::at_head_mut(voting, 0), edict, 15);
-}
-
 /// Update the scenario with the received chat text.
 pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::GameWorld, text: &[u8]) {
     #[cfg(not(test))]

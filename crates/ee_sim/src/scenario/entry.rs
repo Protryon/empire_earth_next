@@ -331,12 +331,22 @@ pub mod game {
             let evaluation = crate::scenario::condition::Evaluation::prepare(&lists, id, test, day, difficulty);
             Some((id, seed, evaluation))
         })?;
+        Some(resolve_condition::<G>(scene, difficulty, id, seed, evaluation))
+    }
+
+    pub(in crate::scenario) fn resolve_condition<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        difficulty: i32,
+        id: crate::ids::ScenarioElementId,
+        seed: Option<u32>,
+        evaluation: crate::scenario::condition::Evaluation,
+    ) -> bool {
         let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
         let result = evaluation.resolve(&mut host::<G>(&mut ctx, scene));
         if let Some(seed) = seed {
             cap::ee_scenario_cap_condition::<G>(scene, id, result, seed);
         }
-        Some(result)
+        result
     }
 
     // ------------------------------------------------------------------------------------------ the object
@@ -566,7 +576,11 @@ pub mod game {
 
     /// The scheduler selected the ID and fields together. Execute outside
     /// its borrow and resolve the live element again during capture.
-    fn execute_effect<G: ScenarioGame>(scene: v::ScenarioContext<'_>, effect: mc::ScheduledEffect, cinematic: bool) {
+    pub(crate) fn execute_effect<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        effect: mc::ScheduledEffect,
+        cinematic: bool,
+    ) {
         let e = elem_ptr(effect.id);
         let mut run = || with_run::<G>(e, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic));
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
@@ -793,7 +807,9 @@ pub mod game {
     /// Missing areas suppress capture. A missing unit still records a miss.
     fn contains(scene: v::ScenarioContext<'_>, index: u32, point: area::AreaPoint) -> Option<bool> {
         let (hit, record) = scene.records(|records| {
-            let (id, hit, result) = records.geography().query(index, point)?;
+            let mut geography = records.geography();
+            geography.continents = scene.continents;
+            let (id, hit, result) = geography.query(&records.current_lists(), index, point)?;
             let record = if scene.capturing() {
                 sm_capture::area(scene.capture_scope, &records.lists(), id, result)
             } else {
