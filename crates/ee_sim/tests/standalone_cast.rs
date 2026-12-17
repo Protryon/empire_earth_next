@@ -205,7 +205,7 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
     second.check(0, true, [1; 3]);
 }
 
-fn restore_part_cast(session: &Session, class: u32, age: f32, applied: bool) {
+fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     use ee_sim::tech::calamity_class::ClassKey;
     use ee_sim::world::heads::CalamityHead;
 
@@ -216,7 +216,8 @@ fn restore_part_cast(session: &Session, class: u32, age: f32, applied: bool) {
     let mut head = Box::new(CalamityHead::empty());
     head.fields.mInitialized = true;
     head.fields.mTimeAlive = age;
-    head.fields.mBoolPlaceHolder1 = applied;
+    head.fields.mBoolPlaceHolder1 = flags[0];
+    head.fields.mBoolPlaceHolder2 = flags[1];
     head.fields.mHasTargetUnit = true;
     head.fields.mTargetUnitID = PART;
     head.fields.mOriginatingUnitID = CASTER;
@@ -239,7 +240,7 @@ fn restore_part_cast(session: &Session, class: u32, age: f32, applied: bool) {
 fn restored_conscription_releases_repaired_links_without_repeating_start() {
     let session = Session::new(PRICE, true);
     let db = session.store.shared().environment.calamities.clone();
-    restore_part_cast(&session, 0, 0., false);
+    restore_part_cast(&session, 0, 0., [false; 2]);
     session.check(PRICE, false, [2, 1, 2]);
 
     let mut tick = CalamityTick::begin(&db, 16.);
@@ -460,7 +461,7 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
             parent.mNegativeMorale = 1;
         });
         let age = if applied { 4. } else { 2. };
-        restore_part_cast(&session, POSITIVE, age, applied);
+        restore_part_cast(&session, POSITIVE, age, [applied, false]);
         session.check_morale([2 + i32::from(applied), 1], 1);
         session.advance_casts(1.);
         session.check_morale([3, 1], 1);
@@ -553,6 +554,21 @@ fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
             world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 10;
         });
         session.advance_casts(1.);
+        session.check_bomb(None, None);
+    }
+}
+
+#[test]
+fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
+    for fired in [false, true] {
+        let session = Session::with_logic_bomb();
+        // An intervening action has cleared the original disable. Only a
+        // pending bomb should apply it on crossing the five-second threshold.
+        let age = if fired { 6. } else { 4. };
+        restore_part_cast(&session, 0, age, [true, fired]);
+        session.advance_casts(1.);
+        session.check_bomb(Some(PART), (!fired).then_some(0x1c));
+        session.advance_casts(8. - age);
         session.check_bomb(None, None);
     }
 }
