@@ -177,7 +177,8 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
         assert_eq!(actual.processed, processed, "tick {tick}, input count");
         assert_eq!(
             (other.collision.unit(), other.collision.flags(), other.processed),
-            (16, 15, 0),
+            // All sessions receive purchases and refunds. Only this one skips collision commands.
+            (16, 15, tick / 2 + (tick - 1) / 8),
             "tick {tick}, unrelated settings"
         );
         let expected_period = if actual.collision.unit() == 1 && actual.order.len() == 2 { 2 } else { 1 };
