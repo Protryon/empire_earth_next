@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 126, 2026-12-17. Code checkpoint `45c6a3488a`. Fetch `origin/rust`
+Round 127, 2026-12-17. Code checkpoint `d5f1dc8ab7`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -130,6 +130,7 @@ removed from the count before measuring round 65.
 | 124 (`14e5abdac0`) | 0 | 0 | 0 | 0 | 0 |
 | 125 (`26066cf32a`) | 0 | 0 | 0 | 0 | 0 |
 | 126 (`45c6a3488a`) | 0 | 0 | 0 | 0 | 0 |
+| 127 (`d5f1dc8ab7`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -558,6 +559,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 124 | 13 | 15 | 28 | 996 |
 | 125 | 13 | 15 | 28 | 994 |
 | 126 | 13 | 15 | 28 | 994 |
+| 127 | 17 | 18 | 35 | 1,000 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -901,6 +903,10 @@ Patrol goal creation, saving queues, loading unit records, CP favorites and pass
 
 Integrated the base file API changes through 91f99dfcbe. Patrol and swap restoration, passenger placement, combat goal cloning, splash resolution, resource-center loading and terrain search now retain borrowed state through consecutive operations. Repaired the two cargo death fixtures using live complex units and checked the retired base before collecting class statistics.
 
+## Round 127
+
+Game and replay share TickDriver admission, active queues, path scheduling, area and shift timing, player sweeps and flush. Collision settings are per session. VictoryCheck owns recovery, standings and departures. The core checksum, storm route draws, scenario schedule and calamity updates moved toward the same boundary. The seven extra direct calls are in the transferred tick and storm work. See [the engine plan](ee-sim-deterministic-engine.md) for why static site totals and phase coverage are both tracked.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -961,6 +967,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 127 evidence.** The focused suite passed 4,495 tests with one ignored. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. All 28 scenarios, the 686-tick continuation, live tour, two-AI game and LAN passed. The standalone fixture matched through 4,096 ticks with three restores and 2,046 ordered events. The first workspace gate caught the stale count of legacy game symbols after removal of gCollisionDetectionUnit. The corrected assertion checks the count and the removed name. See round 128 for the combined gate.
 
 **Round 126 evidence.** The Linux Rust gate and 4,476 focused tests passed with one ignored. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. All 28 scenarios, 16 reloads and the 686-tick continuation matched.
 
