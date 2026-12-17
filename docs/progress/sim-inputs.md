@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 218. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 222. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,14 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 218
+## Match inputs through round 222
+
+Tick admission and the one-shot start notification use shared saved-state
+operations. Compare the clock bytes across restore before and after the
+first completed tick. The map includes live sight references. Parent and
+child transport manifests must agree in both directions and form an acyclic
+graph. Volcano jitter, impact and wall draws leave saved effect state alone.
+Earthquake growth samples space on the step even when hidden.
 
 Replay command admission, daylight edits and clock resets now use simulation
 operations. Shared map dimensions and edge calculations also apply to the
