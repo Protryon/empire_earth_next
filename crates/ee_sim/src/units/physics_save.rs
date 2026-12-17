@@ -221,8 +221,12 @@ impl SessionClock {
     /// Sample both fields under one guard. A staged live session has no
     /// standalone rate even when its saved clock is already populated.
     pub(crate) fn standalone_time_and_speed(&self) -> Option<(u32, f32)> {
+        self.read_state(|state| state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed)))
+    }
+
+    fn read_state<R>(&self, read: impl FnOnce(&ClockState) -> R) -> R {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed))
+        read(&state)
     }
 
     pub(super) fn configure_rate(&self, ticks_per_second: u32, speed: f32, standalone: bool) {
@@ -230,13 +234,20 @@ impl SessionClock {
     }
 
     fn update_state<R>(&self, edit: impl FnOnce(&mut ClockState) -> R) -> R {
+        self.try_update_state(|state| Ok::<_, std::convert::Infallible>(edit(state)))
+            .unwrap_or_else(|never| match never {})
+    }
+
+    /// Reject before writing any fields. A rejected edit does not publish
+    /// a timestamp or a capture step.
+    fn try_update_state<R, E>(&self, edit: impl FnOnce(&mut ClockState) -> Result<R, E>) -> Result<R, E> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let result = edit(&mut state);
+        let result = edit(&mut state)?;
         if self.published_time.game_ms().is_some() {
             self.published_time.publish(state.saved.mGameTime);
         }
         self.publish_step(&state);
-        result
+        Ok(result)
     }
 }
 
