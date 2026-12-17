@@ -179,3 +179,67 @@ fn unsupported_effect_stays_queued_without_replaying_prior_effects() {
     assert_eq!(round.time_of_day, 0.75);
     store.inspect(|world| assert!(world.scenario().manager(victory.manager).unwrap().timed.entries.is_empty()));
 }
+
+#[test]
+fn dialog_completion_advances_the_queue_once_and_respects_pause() {
+    let (mut world, victory) = game();
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
+    world.shared.clock.update(|clock| clock.mTickSeconds = 0.125);
+    world.scenario_mut().manager_mut(victory.manager).unwrap().messages.resize(3);
+    let store = WorldStore::new(world);
+    assert_eq!(round.run(&store), Ok(0));
+    store.update(|world| {
+        let showing = |world: &World| world.scenario().manager(victory.manager).unwrap().fields.mShowingDialog;
+        let first = showing(world).unwrap();
+        assert!(round.complete_dialog(world, first, false));
+        let second = showing(world).unwrap();
+        assert_ne!(first, second);
+        assert!(!round.complete_dialog(world, first, false));
+        assert_eq!(showing(world), Some(second));
+        assert!(round.complete_dialog(world, second, true));
+        assert_eq!(showing(world), None);
+        let m = world.scenario().manager(victory.manager).unwrap();
+        assert_eq!(m.fields.mTime, 125.);
+        assert_eq!(m.messages.items.len(), 1);
+    });
+    assert_eq!(round.run(&store), Ok(0));
+    store.inspect(|world| {
+        let m = world.scenario().manager(victory.manager).unwrap();
+        assert_eq!(m.fields.mTime, 250.);
+        assert!(m.fields.mShowingDialog.is_some());
+        assert!(m.messages.items.is_empty());
+    });
+}
+
+#[test]
+fn cinematic_exit_shifts_timers_once_and_exposes_a_win_after_the_scaled_tick() {
+    let (mut world, mut victory) = game();
+    victory.cinematic = true;
+    let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 2. };
+    world.shared.clock.update(|clock| clock.mTickSeconds = 0.25);
+    let m = world.scenario_mut().manager_mut(victory.manager).unwrap();
+    m.fields.mTime = 700.;
+    m.fields.mCinematicStartTime = 200.;
+    m.fields.mGameResult = 1;
+    m.messages.resize(2);
+    m.messages.items[1].mFields.mIsCinematic = true;
+    m.timed.add(0, 800, false);
+    assert_eq!(round.end_cinematic(&mut world), Ok(true));
+    assert_eq!(round.end_cinematic(&mut world), Ok(false));
+    let m = world.scenario().manager(victory.manager).unwrap();
+    assert_eq!(m.timed.entries[0].mTime, 4300);
+    assert!(m.fields.mIsEndingCinematic);
+    assert_eq!(m.messages.items.len(), 1);
+    assert!(!m.messages.items[0].mFields.mIsCinematic);
+    let store = WorldStore::new(world);
+    assert_eq!(round.run(&store), Ok(1));
+    assert!(!round.victory.cinematic);
+    store.inspect(|world| {
+        let m = world.scenario().manager(victory.manager).unwrap();
+        assert!(!m.fields.mIsEndingCinematic);
+        assert_eq!(m.fields.mTime, 825.);
+        assert!(m.fields.mShowingDialog.is_none());
+        assert!(world.shared.clock.saved().mGameOver);
+        assert!(world.players().all(|(_, player)| player.saved.mGameResult == 1));
+    });
+}
