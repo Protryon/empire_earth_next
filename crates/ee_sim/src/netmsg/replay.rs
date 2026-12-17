@@ -153,6 +153,7 @@ impl Message<'_> {
                 let Some(victory) = rules.victory else { return false };
                 store.update(|world| order.apply_offline(world, victory.input(world)));
             }
+            None if super::unit_walk::replay(store, slot, &record) => {}
             None => {
                 if let Some(order) = decode_order(&record, self.kind) {
                     let route = order.route(&record);
