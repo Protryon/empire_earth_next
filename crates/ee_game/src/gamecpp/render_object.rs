@@ -462,7 +462,8 @@ pub fn frame_clocks_and_camera(
     let elapsed = now.wrapping_sub(last) as f32;
     *SCENE_LAST.lock().unwrap() = Some(now);
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let wind = super::weather::ef(crate::gamecpp::records::world_fields().mEnvironmentManager as P).mWind;
+    let manager = crate::gamecpp::records::world_fields().mEnvironmentManager as P;
+    let wind = crate::gamecpp::records::with_environment(manager, |e| e.mWind);
     let grid = super::globals::get!(gU4E9330);
     let zoom = super::globals::get!(gF4BE374);
     let (grid_next, step) = with_env(|e| {

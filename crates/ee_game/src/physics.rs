@@ -1450,8 +1450,9 @@ fn update_weather(step: WeatherStep<'_>) -> PathStep<'_> {
     let input = if manager == 0 {
         None
     } else {
-        let env = crate::gamecpp::records::env_mut(manager);
-        Some(WeatherManager::Installed { manager, schedule: ee_sim::app::storm::StormSchedule::from(&*env) })
+        let schedule =
+            crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
+        Some(WeatherManager::Installed { manager, schedule })
     };
     let time_of_day = crate::gamecpp::records::world_fields().mTimeOfDay;
     let yaw = crate::gamecpp::records::world_fields().mWindYaw;

@@ -1081,7 +1081,7 @@ fn load_world(f: FileHandle) -> i32 {
         ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32,
     )
     .mFloatValue;
-    super::records::state_mut(super::global_objects::gGameState.as_mut_ptr() as P).mGameSpeed = speed;
+    crate::gamecpp::records::edit_state(super::global_objects::gGameState.as_mut_ptr() as P, |r| r.mGameSpeed = speed);
     res as i32
 }
 fn load_family(cell: &crate::sim_world::WorldCell, owner: &ee_sim::app::capture::Recording, f: FileHandle) -> i32 {

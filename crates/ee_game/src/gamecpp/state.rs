@@ -3,7 +3,8 @@
 //! `Init`, `Clear`, `Reset`, `RepairRestorables` and the two manager setters. Each C++ call or member is a case of
 //! EEGameState.cpp's `EEGameStateOp` ([`super::EeGameCpp`]); EEGameState's methods forward here.
 //!
-//! The state's pointers and scalars from `mMap` to `mRevealMap` are read and written in place ([`EeGameStateTail`]).
+//! The state's pointers and scalars from `mMap` to `mRevealMap` are read as copies and written through
+//! `records::edit_state` ([`ee_sim::records::EeGameStateFields`]).
 
 #![allow(non_snake_case)]
 // the C++'s own casts and loops, kept as written
@@ -91,9 +92,6 @@ pub fn ee_gamecpp_state_player(i: i32) -> *mut c_void {
     player(i as usize) as *mut c_void
 }
 
-/// `EEGameState`'s plain members (its record, ee_sim records.rs).
-pub(crate) use ee_sim::records::EeGameStateFields as EeGameStateTail;
-
 /// `kSlotNone`, `kSlotServer`.
 const ST_SLOT_NONE: u8 = 0xff;
 const ST_SLOT_SERVER: u8 = 0xfe;
@@ -105,11 +103,6 @@ const KEE_COULDNT_OPEN_FILE: i64 = 0x1bf0;
 const KEESL_SAVE_GAME_INVALID: i64 = 0x1bf1;
 /// `kWorldCivilizationBuilderPoints`.
 const WORLD_CIVILIZATION_BUILDER_POINTS: i64 = 76;
-
-fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
-    // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    crate::gamecpp::records::state_mut(st)
-}
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
 fn opt_slot(opt: P, i: u32) -> P {
@@ -127,12 +120,6 @@ fn player_at(_st: P, i: u32) -> P {
 
 fn player_count(_st: P) -> u32 {
     players_len() as u32
-}
-
-/// The state's `mMapCenter`.
-fn center<'a>(st: P) -> &'a mut Ge3DPoint {
-    // SAFETY: the state's record, used before the next C++ call
-    &mut super::records::state_mut(st).mMapCenter
 }
 
 /// `gResource->GetString(keeCouldntOpenFile, outError)` then `"%s\n\"%s\""` of it and the file.
@@ -187,35 +174,36 @@ fn add_archive(archive: P, file: FileHandle) {
 /// fresh checksum).
 pub fn ee_gamecpp_state_init(st: *mut c_void) {
     let st = st as P;
-    let t = tail(st);
-    if t.mLock.is_null() {
-        // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-        t.mLock = Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())).cast();
-    }
-    t.mGameSpeed = 1.0;
-    t.mMap = core::ptr::null_mut();
-    t.mZoom = 1.0;
-    t.mScenarioManager = core::ptr::null_mut();
-    t.mEnvironmentManager = core::ptr::null_mut();
-    t.mEffectManager = core::ptr::null_mut();
-    t.mCalamityHelper = core::ptr::null_mut();
-    t.mLocalPlayer = 0;
-    t.mRandomSeed = 0;
-    t.mMajorVersion = 0;
-    t.mMinorVersion = 0;
-    t.mTimeOfDay = 0.35;
-    t.mNumPlayersMade = 3;
-    t.mC4FA = 0;
-    t.mB4FB = false;
-    t.mIsLoadedGame = false;
-    t.mInScenarioEditor = false;
-    t.mTeamsLocked = true;
-    t.mUnitImprovementsAllowed = true;
-    t.mUsingCarbon = false;
-    t.mRevealMap = false;
-    t.mB501 = false;
-    t.mTownIDCounter = 0;
-    t.mHerdIDCounter = 0;
+    crate::gamecpp::records::edit_state(st, |t| {
+        if t.mLock.is_null() {
+            // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
+            t.mLock = Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())).cast();
+        }
+        t.mGameSpeed = 1.0;
+        t.mMap = core::ptr::null_mut();
+        t.mZoom = 1.0;
+        t.mScenarioManager = core::ptr::null_mut();
+        t.mEnvironmentManager = core::ptr::null_mut();
+        t.mEffectManager = core::ptr::null_mut();
+        t.mCalamityHelper = core::ptr::null_mut();
+        t.mLocalPlayer = 0;
+        t.mRandomSeed = 0;
+        t.mMajorVersion = 0;
+        t.mMinorVersion = 0;
+        t.mTimeOfDay = 0.35;
+        t.mNumPlayersMade = 3;
+        t.mC4FA = 0;
+        t.mB4FB = false;
+        t.mIsLoadedGame = false;
+        t.mInScenarioEditor = false;
+        t.mTeamsLocked = true;
+        t.mUnitImprovementsAllowed = true;
+        t.mUsingCarbon = false;
+        t.mRevealMap = false;
+        t.mB501 = false;
+        t.mTownIDCounter = 0;
+        t.mHerdIDCounter = 0;
+    });
     super::teams::state_clear();
     lists(|l| l.loaded.clear());
     let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(st, gobj::STATE_CHECKSUM);
@@ -227,29 +215,30 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).
 pub fn ee_gamecpp_state_reset(st: *mut c_void) {
     let st = st as P;
-    let t = tail(st);
-    t.mMap = core::ptr::null_mut();
-    t.mScenarioManager = core::ptr::null_mut();
-    t.mEnvironmentManager = core::ptr::null_mut();
-    t.mEffectManager = core::ptr::null_mut();
+    crate::gamecpp::records::edit_state(st, |t| {
+        t.mMap = core::ptr::null_mut();
+        t.mScenarioManager = core::ptr::null_mut();
+        t.mEnvironmentManager = core::ptr::null_mut();
+        t.mEffectManager = core::ptr::null_mut();
+    });
     lists(|l| l.players.clear());
-    tail(st).mCalamityHelper = core::ptr::null_mut();
+    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = core::ptr::null_mut());
 }
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
 pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_void) {
     let st = st as P;
-    super::app_direct_ops::st_delete_map(owner, tail(st).mMap as P);
-    tail(st).mMap = core::ptr::null_mut();
-    super::app_direct_ops::st_delete_scenario(owner, tail(st).mScenarioManager as P);
-    tail(st).mScenarioManager = core::ptr::null_mut();
-    super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
-    tail(st).mEffectManager = core::ptr::null_mut();
-    super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
-    tail(st).mCalamityHelper = core::ptr::null_mut();
-    super::delete_environment(tail(st).mEnvironmentManager as P);
-    tail(st).mEnvironmentManager = core::ptr::null_mut();
+    super::app_direct_ops::st_delete_map(owner, crate::gamecpp::records::state_record(st).mMap as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mMap = core::ptr::null_mut());
+    super::app_direct_ops::st_delete_scenario(owner, crate::gamecpp::records::state_record(st).mScenarioManager as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = core::ptr::null_mut());
+    super::app_direct_ops::st_delete_effects(crate::gamecpp::records::state_record(st).mEffectManager as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = core::ptr::null_mut());
+    super::persist_parts::delete_calamities(crate::gamecpp::records::state_record(st).mCalamityHelper as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = core::ptr::null_mut());
+    super::delete_environment(crate::gamecpp::records::state_record(st).mEnvironmentManager as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = core::ptr::null_mut());
     // Clear abandons the loaded state. Reset alone hands it to the world
     // and must retain the work scheduled for the first physics tick.
     owner.shared().abandon_load();
@@ -301,19 +290,19 @@ pub fn ee_gamecpp_state_repair_restorables(
 /// EEGameState::SetCalamityHelper: the old helper reset and deleted (unless it is the new one).
 pub fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void) {
     let st = st as P;
-    let old = tail(st).mCalamityHelper as P;
+    let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
     if helper as usize == old {
         return;
     }
     super::persist_parts::delete_calamities(old);
-    tail(st).mCalamityHelper = helper as *mut _;
+    crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = helper as *mut _);
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
 pub fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
-    super::delete_environment(tail(st).mEnvironmentManager as P);
-    tail(st).mEnvironmentManager = manager as *mut _;
+    super::delete_environment(crate::gamecpp::records::state_record(st).mEnvironmentManager as P);
+    crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = manager as *mut _);
 }
 
 /// Not in the original (PR #4): the campaign archive keeps its scenarios under
@@ -508,7 +497,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         }
     }
     players_resize(1);
-    tail(st).mNumPlayersMade = 1;
+    crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = 1);
     player_set(
         owner,
         0,
@@ -565,7 +554,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
                 player_id as u32,
             );
             if crate::gamecpp::records::options_player(l.slot.0).mIsLocal {
-                tail(st).mLocalPlayer = player_id as i32;
+                crate::gamecpp::records::edit_state(st, |r| r.mLocalPlayer = player_id as i32);
             }
             if kind == 2 {
                 super::records::with_player_mut(pl, |p| p.rts.mObserverMode = true);
@@ -586,7 +575,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             caps: std::array::from_fn(|index| super::app_direct::resource_level_amount(level, index) as i32),
         };
         players_resize(player_id as usize + 1);
-        tail(st).mNumPlayersMade = (player_id + 1) as i32;
+        {
+            let value = (player_id + 1) as i32;
+            crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = value)
+        };
         store_player(owner, player_id as usize, pl, Some(initial));
         player_id += 1;
     }
@@ -633,30 +625,48 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     } else {
         rules.speed_default as u32
     };
-    tail(st).mGameSpeed = {
-        let n = ee_data::ffi::game_rules().game_options.speeds[speed as usize].factor;
-        if n.world_row < 0 {
-            n.float
-        } else {
-            let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
-            if n.world_value == 0 {
-                e.mFloatValue
+    {
+        let value = {
+            let n = ee_data::ffi::game_rules().game_options.speeds[speed as usize].factor;
+            if n.world_row < 0 {
+                n.float
             } else {
-                e.mFloatValue2
+                let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
+                if n.world_value == 0 {
+                    e.mFloatValue
+                } else {
+                    e.mFloatValue2
+                }
             }
-        }
+        };
+        crate::gamecpp::records::edit_state(st, |r| r.mGameSpeed = value)
     };
     let (width, height) = super::options::map_dimensions_of(opt);
     let terrain = super::globals::get!(gDefaultTerrain);
     let (map, session) = super::map_more::map_new(owner, width, height, player_count(st), terrain);
-    tail(st).mMap = map.cast();
+    {
+        let value = map.cast();
+        crate::gamecpp::records::edit_state(st, |r| r.mMap = value)
+    };
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
-    *center(st) = Ge3DPoint::new(middle, middle, 0.0);
-    tail(st).mScenarioManager = super::new_scenario_manager(owner) as *mut _;
+    crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = Ge3DPoint::new(middle, middle, 0.0));
+    {
+        let value = super::new_scenario_manager(owner) as *mut _;
+        crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = value)
+    };
     let environment = session.environment.clone();
-    tail(st).mEffectManager = super::persistent::new_effect_manager(owner, session).cast();
-    tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
-    tail(st).mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
+    {
+        let value = super::persistent::new_effect_manager(owner, session).cast();
+        crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
+    };
+    {
+        let value = super::persist_parts::new_calamities() as *mut _;
+        crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = value)
+    };
+    {
+        let value = super::weather::new_manager(environment) as *mut _;
+        crate::gamecpp::records::edit_state(st, |r| r.mEnvironmentManager = value)
+    };
     let mut i: u32 = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);
@@ -676,16 +686,22 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             let pl = player_at(st, i);
             if !super::records::player_rts(pl).mObserverMode {
                 rmap_players.push(pl);
-                if i as i32 == tail(st).mLocalPlayer {
+                if i as i32 == crate::gamecpp::records::state_record(st).mLocalPlayer {
                     local_index = (rmap_players.len() - 1) as u32;
                 }
             }
             i += 1;
         }
         let interface = super::records::user_interface();
-        tail(st).mRandomSeed = interface.seed() as i64 as i32;
+        {
+            let value = interface.seed() as i64 as i32;
+            crate::gamecpp::records::edit_state(st, |r| r.mRandomSeed = value)
+        };
         let mut place = [0.0f32; 3];
-        let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
+        let (seed, map) = (
+            crate::gamecpp::records::state_record(st).mRandomSeed,
+            crate::gamecpp::records::state_record(st).mMap as P,
+        );
         let generator = super::wstr::c_string(opt + super::global_objects::OPT_MAP_TYPE);
         let catalog = interface.generators.clone();
         drop(interface);
@@ -698,10 +714,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             (seed as u32, map),
             &mut place,
         );
-        *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
+        crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = Ge3DPoint { x: place[0], y: place[1], z: place[2] });
     }
     if crate::gamecpp::records::options(opt).mLoadType == 3 {
-        tail(st).mNumPlayersMade = 3;
+        crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = 3);
     }
     let mine = crate::gamecpp::records::state_options_ptr(st);
     super::options::assign(owner, mine, opt);
@@ -730,7 +746,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         };
     }
     if crate::gamecpp::records::options(opt).mRevealMap {
-        tail(st).mRevealMap = true;
+        crate::gamecpp::records::edit_state(st, |r| r.mRevealMap = true);
     }
     if crate::gamecpp::records::options(opt).mLoadType == 3 {
         let (reads, writes) = crate::sim_world::held_depths();
@@ -812,10 +828,10 @@ mod tests {
         // +0x4c0..+0x502 of the 32-bit original; the pointers' and longs' widths are the platform's
         let p = std::mem::size_of::<usize>();
         let l = std::mem::size_of::<i32>();
-        assert_eq!(offset_of!(EeGameStateTail, mZoom), 5 * p);
-        assert_eq!(offset_of!(EeGameStateTail, mLocalPlayer), 5 * p + 12);
-        assert_eq!(offset_of!(EeGameStateTail, mHerdIDCounter), 5 * p + 12 + 6 * l);
-        assert_eq!(offset_of!(EeGameStateTail, mRevealMap), 5 * p + 12 + 6 * l + 10);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mZoom), 5 * p);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mLocalPlayer), 5 * p + 12);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mHerdIDCounter), 5 * p + 12 + 6 * l);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mRevealMap), 5 * p + 12 + 6 * l + 10);
     }
 
     #[test]

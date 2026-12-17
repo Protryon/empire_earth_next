@@ -421,6 +421,8 @@ thread_local! {
     static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static OPTIONS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static CALAMITIES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static STATES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static ENVIRONMENTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
 /// gGamePreferences.mSettings' plain members.
@@ -435,6 +437,10 @@ static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTION
 /// Every calamity record (`CalamityHead`), calamity class record (`EeCalamityClassFields`) and its contagion
 /// functor (`ContagionFunctor`).
 static CALAMITIES: RecordLock = RecordLock::new("the calamity records", &CALAMITIES_HELD);
+/// Every game state's record (`EeGameStateFields`: gGameState's and the ones the loaders and the lobby make).
+static STATES: RecordLock = RecordLock::new("the game state records", &STATES_HELD);
+/// Every environment manager's record (`EeEnvironmentFields`).
+static ENVIRONMENTS: RecordLock = RecordLock::new("the environment manager records", &ENVIRONMENTS_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
 /// object at PREFS_SETTINGS, so as aligned as the storage).
@@ -575,6 +581,31 @@ pub fn edit_contagion_functor<R>(
     edit_record(&CALAMITIES, fu, 0, f)
 }
 
+/// Read the plain members of the game state at `st`.
+pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFields) -> R) -> R {
+    read_record(&STATES, st, offset_of!(ee_sim::world::heads::GameStateHead, fields), f)
+}
+
+/// Change the plain members of the game state at `st`.
+pub fn edit_state<R>(st: usize, f: impl FnOnce(&mut ee_sim::records::EeGameStateFields) -> R) -> R {
+    edit_record(&STATES, st, offset_of!(ee_sim::world::heads::GameStateHead, fields), f)
+}
+
+/// A copy of the plain members of the game state at `st`.
+pub fn state_record(st: usize) -> ee_sim::records::EeGameStateFields {
+    with_state(st, |r| *r)
+}
+
+/// Read the environment manager's record at `m`.
+pub fn with_environment<R>(m: usize, f: impl FnOnce(&ee_sim::records::EeEnvironmentFields) -> R) -> R {
+    read_record(&ENVIRONMENTS, m, offset_of!(ee_sim::world::heads::EnvironmentManagerHead, fields), f)
+}
+
+/// Change the environment manager's record at `m`.
+pub fn edit_environment<R>(m: usize, f: impl FnOnce(&mut ee_sim::records::EeEnvironmentFields) -> R) -> R {
+    edit_record(&ENVIRONMENTS, m, offset_of!(ee_sim::world::heads::EnvironmentManagerHead, fields), f)
+}
+
 /// The settings allocation is fixed at startup. Limit this access to the
 /// options' scalar base, leaving strings and player slots untouched.
 fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
@@ -584,7 +615,9 @@ fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
 // ---- records the game hands out by address: the `EEGameOptions` records (the plain members at an options record's
 // address, a slot's at a slot's) and the calamity and calamity class records. Their owners: gWorld (game and lobby
 // options), the game states, the settings and the screens' copies for the options; ee_sim's `Calamities` (the
-// active list's boxed records, the class rows) and the game's staged copies for the calamities. Each is live while
+// active list's boxed records, the class rows) and the game's staged copies for the calamities; the game states
+// (gGameState, the loaders' and the lobby's) and the environment managers (boxed by weather.rs, owned by their
+// game state) for theirs. Each is live while
 // its address is handed out; one RecordLock per family separates the accesses. Later: gWorld's options and the
 // calamities are sim state (ee_sim reads them through its own views), candidates for World.
 
@@ -602,9 +635,9 @@ fn read_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f
     // aligned. Exclusivity: in ee_game only read_record and edit_record make references to these parts, each under
     // the family's lock, and a writer holds the write lock and marks its thread, so no `&mut` is live while this `&`
     // is. The closure keeps the reference inside the access. Outside the lock: ee_sim reads gWorld's options through
-    // its WorldView and steps the active calamities under its own list lock, and app::game_options' copy and default
-    // calls take options records by address; none of them runs while an ee_game writer is live (no game code runs
-    // under ee_sim's calamity locks, and these closures call nothing).
+    // its WorldView and steps the active calamities under its own list lock; neither runs while an ee_game writer is
+    // live (no game code runs under ee_sim's calamity locks, and these closures call no other record access: at most
+    // pure ee_sim arithmetic or the file reads and writes of a record's own fields).
     f(unsafe { &*record_place(address, offset) })
 }
 
@@ -1057,6 +1090,29 @@ mod tests {
         CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
         assert_eq!(class.mClassFlags, 5);
         assert_eq!(functor.fields.mUpdates, 3);
+    }
+
+    #[test]
+    fn state_and_environment_records_are_borrowed_one_writer_at_a_time() {
+        let state = Box::new(ee_sim::records::EeGameStateFields::default());
+        let st = &*state as *const ee_sim::records::EeGameStateFields as usize;
+        edit_state(st, |r| r.mNumPlayersMade = 4);
+        assert_eq!(state_record(st).mNumPlayersMade, 4);
+        assert!(with_state(st, |a| with_state(st, |b| a.mNumPlayersMade == b.mNumPlayersMade)));
+        assert!(std::panic::catch_unwind(|| edit_state(st, |_| state_record(st))).is_err());
+        assert!(std::panic::catch_unwind(|| with_state(st, |_| edit_state(st, |_| ()))).is_err());
+        STATES_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(state.mNumPlayersMade, 4);
+
+        let environment = Box::new(ee_sim::records::EeEnvironmentFields::default());
+        let m = &*environment as *const ee_sim::records::EeEnvironmentFields as usize;
+        edit_environment(m, |e| e.mWind = 2.5);
+        assert_eq!(with_environment(m, |e| e.mWind), 2.5);
+        assert!(std::panic::catch_unwind(|| edit_environment(m, |_| with_environment(m, |e| e.mWind))).is_err());
+        // separate families: a state edit inside an environment edit is fine
+        assert_eq!(edit_environment(m, |_| state_record(st).mNumPlayersMade), 4);
+        ENVIRONMENTS_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(environment.mWind, 2.5);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use crate::rts::physics::EeRtsPhysicsFields;
 use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
-use ee_sim::world::heads::{CalamityHead, EnvironmentManagerHead, GameStateHead};
+use ee_sim::world::heads::CalamityHead;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -47,20 +47,11 @@ pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields 
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
 }
 
-/// The environment manager's numbers (`EeEnvironmentFields`).
-pub fn env_mut<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
-    at_head_mut(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
-}
-
-/// The game state's plain members (`EeGameStateFields`).
-pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
-    at_head_mut(st, core::mem::offset_of!(GameStateHead, fields))
-}
-
 pub use super::global_objects::{
     calamity_class, calamity_fields, calamity_links, contagion_functor, edit_calamity, edit_calamity_class,
     edit_contagion_functor, with_calamity,
 };
+pub use super::global_objects::{edit_environment, edit_state, state_record, with_environment, with_state};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
 
 /// A copy of the world's game options' plain members.
@@ -205,16 +196,6 @@ pub fn cal_tile(c: P) -> [u32; 2] {
 /// record is at the class's address; game core round 25, was the KlFields case).
 pub fn kl_fields(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFields {
     kl as *mut _
-}
-
-/// The environment manager's numbers (`EeEnvironmentFields`, after `FSPersistent`).
-pub fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
-    at_head(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
-}
-
-/// The game state's plain members (`EeGameStateFields`, after `TSLockable`).
-pub fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
-    at_head(st, core::mem::offset_of!(GameStateHead, fields))
 }
 
 /// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).

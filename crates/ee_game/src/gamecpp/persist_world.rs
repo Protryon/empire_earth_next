@@ -283,24 +283,23 @@ pub fn ee_gamecpp_pwh_restore(owner: &crate::sim_world::WorldCell, helper: *mut 
     }
     super::teams::helper_to_state(helper);
     let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
-    let t = crate::gamecpp::records::state_mut(st);
-    let o = crate::gamecpp::records::at_head_mut::<ee_sim::app::options_fields::EeAppOptionsFields>(
-        crate::gamecpp::records::state_options_ptr(st),
-        0,
-    );
-    o.mWondersForVictory = f.mNumberOfWondersToWin;
-    t.mTimeOfDay = f.mTimeOfDay;
-    t.mC4FA = f.mC36;
-    t.mZoom = f.mZoom;
-    o.mUnitLimit = f.mPopulationLimit;
-    t.mGameSpeed = f.mGameSpeed;
-    o.mVictory = f.mVictoryEnabled;
-    t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-    o.mCheatCodes = f.mCheatsEnabled;
-    t.mTeamsLocked = f.mTeamsLocked;
-    t.mTownIDCounter = f.mTownIDCounter;
-    t.mHerdIDCounter = f.mHerdIDCounter as i16;
-    t.mUsingCarbon = f.mUsingCarbon;
+    crate::gamecpp::records::edit_state_options(st, |o| {
+        o.mWondersForVictory = f.mNumberOfWondersToWin;
+        o.mUnitLimit = f.mPopulationLimit;
+        o.mVictory = f.mVictoryEnabled;
+        o.mCheatCodes = f.mCheatsEnabled;
+    });
+    crate::gamecpp::records::edit_state(st, |t| {
+        t.mTimeOfDay = f.mTimeOfDay;
+        t.mC4FA = f.mC36;
+        t.mZoom = f.mZoom;
+        t.mGameSpeed = f.mGameSpeed;
+        t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
+        t.mTeamsLocked = f.mTeamsLocked;
+        t.mTownIDCounter = f.mTownIDCounter;
+        t.mHerdIDCounter = f.mHerdIDCounter as i16;
+        t.mUsingCarbon = f.mUsingCarbon;
+    });
 }
 
 fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
