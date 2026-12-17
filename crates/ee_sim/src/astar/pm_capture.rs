@@ -61,6 +61,7 @@ impl Drop for ActivePath {
 }
 
 pub(crate) struct Scope<'a> {
+    installation: Option<std::sync::Weak<()>>,
     owner: &'a dyn GameWorld,
     active: Option<ActivePath>,
     emit: bool,
@@ -79,7 +80,11 @@ impl Scope<'_> {
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        request::release_many(self.owner, self.before.iter().map(|e| e.request));
+        // Replacement worlds can reuse every arena index. Their requests
+        // never held these references.
+        if self.installation.as_ref().is_none_or(|w| w.strong_count() != 0) {
+            request::release_many(self.owner, self.before.iter().map(|e| e.request));
+        }
     }
 }
 
@@ -175,7 +180,7 @@ fn open<'a>(
             request::reference_in(world, e.request);
         }
     }
-    Some(Scope { owner, active: Some(active), emit: false, kind, rec, before })
+    Some(Scope { installation: m.installation.clone(), owner, active: Some(active), emit: false, kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
@@ -342,7 +347,6 @@ pub(super) fn bounded<I, R>(
 ) -> (I, Option<R>) {
     let ((map, input), prepared) = prepare_path_with_input(
         owner,
-        None,
         |world| select_map(world),
         |world, m, host, _| {
             open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
@@ -355,10 +359,13 @@ pub(super) fn bounded<I, R>(
         return (input, Some(search(&mut host, map, None)));
     };
     let result = search(&mut host, map, Some(&mut scope.rec));
+    if scope.installation.as_ref().is_some_and(|w| w.strong_count() == 0) {
+        return (input, Some(result));
+    }
     // Reacquiring the queue and taking its closing snapshot are one edit.
     // Keep it unavailable until the writer and release of retained requests finish.
     if let Some((_, _running, ())) =
-        prepare_path(owner, None, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
+        prepare_path(owner, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
     {
         scope.commit();
         drop(scope);

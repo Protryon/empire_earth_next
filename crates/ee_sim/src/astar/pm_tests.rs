@@ -1211,6 +1211,30 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
 }
 
 #[test]
+fn stale_capture_does_not_release_a_reused_request_in_a_new_session() {
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    let request = request::new(owner, 4, 1, [1, 2], [2, 1], &[false; 17]);
+    with_manager(owner, |m, host| {
+        let n = m.new_node(host, request, 0);
+        m.auto_paths.push_back(n);
+    })
+    .unwrap();
+    owner.inspect(|w| w.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
+    let result = run_call(owner, |_| Some((PathCall::PathGoal { unit: 0 }, ())));
+    assert!(result.is_some());
+    assert_eq!(request::references(owner, request), Some(3));
+    owner.update(|world| {
+        *world = crate::World::new();
+        install(world, unexpected_tile);
+    });
+    let replacement = request::new(owner, 5, 1, [1, 2], [2, 1], &[false; 17]);
+    assert_eq!(replacement, request);
+    retire_call(owner, result, |_, reply| assert!(reply.is_none()));
+    assert_eq!(request::references(owner, replacement), Some(1));
+}
+
+#[test]
 fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
     struct Probe {
         cell: Weak<TestOwner>,
@@ -1283,9 +1307,9 @@ fn order_edits_survive_absent_and_busy_queues() {
         assert_eq!(w.goals().get(goal).unwrap().path_attempts, 1);
         install(w, unexpected_tile);
     });
-    let queues = prepare_path(owner, None, |_, _, _| ()).unwrap();
+    let queues = prepare_path(owner, |_, _, _| ()).unwrap();
     issue();
-    assert!(prepare_path(owner, None, |_, _, _| ()).unwrap().queues.is_none());
+    assert!(prepare_path(owner, |_, _, _| ()).unwrap().queues.is_none());
     drop(queues);
     issue();
     assert_eq!(owner.inspect(|w| w.goals().get(goal).unwrap().path_attempts), 3);
@@ -1315,12 +1339,11 @@ fn bounded_searches_use_the_manager_session_recording() {
     let owner: &dyn GameWorld = cell.as_ref();
     let recording = owner.inspect(|world| world.shared.recording.clone());
     let unrelated = crate::World::new();
-    let Prepared { host, queues } = prepare_path(owner, None, |_, _, _| ()).unwrap();
+    let Prepared { host, queues } = prepare_path(owner, |_, _, _| ()).unwrap();
     assert!(std::sync::Arc::ptr_eq(&recording, &host.recording));
     assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &host.recording));
     let (sample, busy) = prepare_path_with_input(
         owner,
-        None,
         |world| world.shared.recording.clone(),
         |_, _, _, _| panic!("busy queues have no opening snapshot"),
     );
