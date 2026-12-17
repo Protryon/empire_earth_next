@@ -796,12 +796,13 @@ impl Retirement<'_> {
 }
 
 impl Calamities {
-    /// Save formats before 0.30 did not restore contagion helpers.
-    pub fn restore(&self, handle: usize, kind: i32, version: (u32, u32)) {
+    /// Before 0.30 the save cannot reconnect these contagions. Keep an
+    /// empty file slot so helpers still resolve later records by index,
+    /// and reject the record before acquiring unit references or media.
+    pub fn stage_restore(&self, record: CalamityHead, version: (u32, u32)) -> Option<CalamityHead> {
         use super::calamity_update::kind::{FIRE, LEPROSY, PLAGUE};
-        if version >= (0, 30) || !matches!(kind, PLAGUE | LEPROSY | FIRE) {
-            self.add_active(handle, kind);
-        }
+        let class = self.class(ClassKey::Handle(record.links.mClass as u64))?;
+        (version >= (0, 30) || !matches!(class.kind, PLAGUE | LEPROSY | FIRE)).then_some(record)
     }
 
     pub fn loaded(&self) -> bool {
