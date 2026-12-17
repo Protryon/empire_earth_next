@@ -694,6 +694,15 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
         assert!(world.restore_native_effects(&bytes[..end]).is_err());
     }
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
+    let mut unsupported = bytes.clone();
+    unsupported[8..12].copy_from_slice(&0x41u32.to_le_bytes()); // never saved
+    assert_eq!(world.restore_native_effects(&unsupported).err(), Some("unsupported native effect kind"));
+    // The beam and the shot both own the target. A final late overflow
+    // must leave all holds and the saved handle counter uncommitted.
+    assert!(world.units_mut().set_holders(b, u32::MAX - 1));
+    assert_eq!(world.restore_native_effects(&bytes).err(), Some("native effect holder overflow"));
+    assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, u32::MAX - 1]);
+    assert!(world.units_mut().set_holders(b, 1));
     assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 4]);
     assert!(world.restore_native_effects(&bytes).is_err());
