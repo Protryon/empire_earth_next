@@ -4,6 +4,7 @@ use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
 use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
 use ee_sim::records::EeEnvironmentFields;
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
 #[path = "../examples/support/climate.rs"]
@@ -230,9 +231,12 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     });
 
     assert_eq!(shared.clock.saved().mTickTime, 500.);
-    shared.clock.update(|clock| {
-        clock.mGameClock = 0.;
-        clock.mTicksToProcess = 5;
+    session.store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved {
+            mGameClock: 0.,
+            mTicksToProcess: 5,
+            ..world.shared.clock.saved()
+        })
     });
     shared.random.set_seed(17);
     let mut draws = URandom::new(17);
@@ -523,10 +527,13 @@ mod offline_weather {
             let store = Arc::new(WorldStore::new(World::new()));
             let shared = store.shared();
             shared.random.set_seed(27);
-            shared.clock.update(|clock| {
-                clock.mGameClock = time;
-                clock.mTicksToProcess = ticks;
-                clock.mTimeOfDayRuns = true;
+            store.update(|world| {
+                world.install_legacy_physics(EeUnitsPhysicsSaved {
+                    mGameClock: time,
+                    mTicksToProcess: ticks,
+                    mTimeOfDayRuns: true,
+                    ..world.shared.clock.saved()
+                })
             });
             let climate = Climate::install(&store, None).unwrap();
             Self { store, climate, time_of_day: 0.25, yaw: 0.125 }
@@ -556,7 +563,7 @@ mod offline_weather {
             let store = Arc::new(WorldStore::new(World::new()));
             let target = store.shared();
             let saved = self.store.shared().clock.saved();
-            target.clock.update(|clock| *clock = saved);
+            store.update(|world| world.install_legacy_physics(saved));
             target.random.set_seed(self.store.shared().random.seed());
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
@@ -744,7 +751,9 @@ fn turn_rejects_a_different_storm_cap_before_changing_the_clock_or_rng() {
     live.store.update(World::start_offline_projectiles);
     let _ = live.store.update(World::take_outputs);
     live.store.shared().random.set_seed(438);
-    live.store.shared().clock.update(|s| s.mTicksToProcess = 12);
+    live.store.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 12, ..world.shared.clock.saved() })
+    });
     live.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule { max_storms: 0, ..Default::default() };
     let server = Server { weather: Some(WeatherManager::Installed { manager: 1, schedule }), ..Default::default() };
@@ -1086,7 +1095,9 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     live.update(|world| roster.install(world)).unwrap();
     let session = live.shared();
     session.clock.set_standalone_rate(1, 1.);
-    session.clock.update(|s| s.mTicksToProcess = 96);
+    live.update(|world| {
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 96, ..world.shared.clock.saved() })
+    });
     session.random.set_seed(27);
     live.update(|world| world.storms.install_manager(1));
     // Keep both storms above the 45-tile dissipation threshold so each
