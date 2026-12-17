@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 186, 2026-12-17. Simulation checkpoint `33b685248d`. Fetch `origin/rust`
+Round 201, 2026-12-17. Simulation checkpoint `674a0de3fd`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -159,6 +159,13 @@ removed from the count before measuring round 65.
 | 179–180 (`bcc161e8a2`) | 0 | 0 | 0 | 0 | 0 |
 | 181–183 (`61a5d546b7`) | 0 | 0 | 0 | 0 | 0 |
 | 184–186 (`33b685248d`) | 0 | 0 | 0 | 0 | 0 |
+| 187–188 (`474bdbcabd`) | 0 | 0 | 0 | 0 | 0 |
+| 189–190 (`60e6cb22a8`) | 0 | 0 | 0 | 0 | 0 |
+| 191 (`0abc09b1a4`) | 0 | 0 | 0 | 0 | 0 |
+| 192–193 (`ed9651d75e`) | 0 | 0 | 0 | 0 | 0 |
+| 194–196 (`44af244513`) | 0 | 0 | 0 | 0 | 0 |
+| 197–198 (`ac137a48e1`) | 0 | 0 | 0 | 0 | 0 |
+| 199–201 (`674a0de3fd`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -616,6 +623,13 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 179–180 | 22 | 46 | 68 | 1,130 |
 | 181–183 | 22 | 46 | 68 | 1,131 |
 | 184–186 | 22 | 46 | 68 | 1,127 |
+| 187–188 | 21 | 45 | 66 | 1,125 |
+| 189–190 | 20 | 43 | 63 | 1,123 |
+| 191 | 20 | 42 | 62 | 1,113 |
+| 192–193 | 20 | 44 | 64 | 1,111 |
+| 194–196 | 19 | 41 | 60 | 1,109 |
+| 197–198 | 19 | 41 | 60 | 1,107 |
+| 199–201 | 18 | 38 | 56 | 1,109 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1373,6 +1387,121 @@ inspect/update counts fell from 7/11 to 6/10. Direct GameWorld sites
 remain at 22/46. The production global scan still finds no mutable state.
 These results leave session locks and shared gameplay helpers to remove.
 
+## Rounds 187–188
+
+The two-seat replay restores the worker on a precomputed route and
+checks the route, motion and arrival against uninterrupted play. Each
+child passes its own save and all eight fixture words to its successor.
+Compare the terminal save as well. Location orders now have portable
+identities. The installed AI test follows the worker through the end of
+its route. Weather restores exercise a 96-tick sequence including storm
+limits. These fixtures still require explicit content and script setup.
+
+Direct GameWorld calls fell from 68 to 66. UnitStep::for_owner fell
+from 238 to 227 and WorldStore inspect/update from 6/10 to 5/8. The
+production scanner still reports zero mutable globals. Session-local
+locks and indirect access remain.
+
+## Rounds 189–190
+
+MatchArchive::resume checks the installed roster, ledger and units,
+then restores turn, scenario, strategy and controller state. The two-seat
+worker now starts from an issued order with no prepared route. It requests
+one path, walks through the saved waypoints and finishes the order. Portable
+unit saves include attack targets, mixed queues and attacker counts.
+Group targets and pending searches remain outside this codec.
+
+Projectile tags use the simulation clock. Visual shots retain the
+calculated path and speed. A device failing to load a sample leaves the
+simulation upgrade link unchanged. Casterless earthquakes no longer look
+up an origin after loading media. See the [scenario coverage
+audit](ee-sim-scenario-coverage.md) for the remaining standalone actions.
+
+The compiler reports 63 direct GameWorld sites and 221 UnitStep::for_owner
+calls, down from 66 and 227. WorldStore inspect/update stays at 5/8.
+The production mutable-global scan remains clear.
+
+## Round 191
+
+The server comparison interleaves two instances from identical setups and
+admits ordered batches alone. It compares every archive byte on all 4,096
+ticks. One instance resumes from its own bytes five times. The separate
+fresh-process scenario retains the scripted refund counter outside the match.
+Portable saves validate retained projectile endpoints and support ground
+attacks and healing. Migration resolves seats from the installed roster.
+Scenario placement registers eligible land reinforcements before later
+actions can refer to them. Graph restore resolves request owners after load.
+
+The compiler found 220 UnitStep::for_owner calls, five concrete WorldStore
+reads and eight writes. Count each family separately from the direct sites.
+
+## Rounds 192–193
+
+The combined tree includes the renderer changes at `4803a440c8`.
+Gathering orders restore current and previous resource claims separately
+from storage links. Projectile updates carry their borrow to the next
+recoil draw or final release. Installed players can scout water and terrain,
+place markers and eligible land units, and transfer ownership through
+the scenario swap phase. See the [coverage audit](ee-sim-scenario-coverage.md)
+for selector and class restrictions.
+
+The compiler found 211 UnitStep::for_owner calls, five concrete WorldStore
+reads and eight writes. Two new direct writes brought the direct total
+back to 64. The shared helper counts overlap with direct acquisitions.
+
+## Rounds 194–196
+
+The admitted tick supplies effect timing and batches apply first-tick repairs.
+Standalone saves carry all units in the two-seat replay, including temporarily
+inactive ones. The tests also cover active build, repair, gather and boarding
+orders, cargo slots, off-map membership and transfers. The combined comparison
+now checks transient storm changes alongside the complete match archive.
+
+Storm creation shares the simulation route and footprint sequence. Typed
+weather and spell choices replace host decisions. The simulation owns active
+area effects and emits chat, local flares and fades. UnitStep callers fell
+from 211 to 191 and direct World sites from 64 to 60. The store has five
+inspect and seven update callers. These counts overlap.
+
+The first gate exposed a lobby test using a synthetic epoch catalog with
+the live fallback for an out-of-range selection. The catalog now carries its
+own fallback base. Live title IDs and the golden are unchanged.
+
+## Rounds 197–198
+
+Live and standalone scenario entry points now execute the same concrete code
+without an injected game implementation. Camera, cinematic, player, weather
+and graphics presentation uses ordered outputs. The game finishes SMEW with
+camera path progress. The simulation computes trigger checksums from the
+supplied physics inputs. It resolves graphic definitions and advances the
+same random stream without a renderer. Tests exercise reentry during placement.
+
+Installed AI seats start from explicit match options and difficulty. Keep
+that path separate from restoring running controllers. Saves now retain
+selection order, fixed groups, formations, movement groups, pending promotion
+aliases, reserved destinations and finished group references. Requests still
+owned by the path manager require the following checkpoint work.
+
+Direct World access stayed at 60. UnitStep callers fell from 191 to 190.
+Typed media submission sites rose from 21 to 29 as game calls became outputs.
+The store still has five inspect and seven update callers. Area templates
+no longer need their own mutex. Mutable effect records still use a lock.
+
+## Rounds 199–201
+
+Standalone dialog output carries the posted message and its logical ID.
+Recorded completions precede the batch, including zero-tick batches. A
+stale receipt cannot dismiss a later dialog. Two interleaved servers now
+exercise repeated receipts and save across both messages. Installed AI
+restores its initial seed before loading scripts. Full match saves restore
+group routes in manager order together with land and weather work.
+
+The shared command pass covers member walks. Storm planning samples the
+map and initial draw under the same borrow. Six instant turns and Carrier
+Strike's unset attribute now use the live behavior. The compiler reports
+188 UnitStep sites and five reads and eight writes through WorldStore.
+These families overlap the remaining work and should be tracked separately.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1433,6 +1562,34 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 199–201 evidence.** Linux Rust gate passed with 9,476 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 201. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Rounds 197–198 evidence.** Linux Rust gate passed with 9,459 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 198. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Rounds 194–196 evidence.** Linux Rust gate passed with 9,432 tests and eight ignored at 44af244513. At d833932bce, before the epoch catalog fallback correction, Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 196. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Rounds 192–193 evidence.** Linux Rust gate passed with 9,391 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 193. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Round 191 evidence.** Linux Rust gate passed with 9,378 tests and eight ignored. Windows x64 cross-target Clippy, three 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 191. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Rounds 189–190 evidence.** Linux Rust gates passed with 9,351 and 9,365 tests respectively, eight ignored each. Round 190 passed Windows x64 cross-target Clippy, both 4,096-tick replays, the Linux tour, two-AI, LAN, editor, 28 scenarios, the 686-tick restore and eight save/load checks. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
+
+**Rounds 187–188 evidence.** Linux Rust gate passed with 9,341 tests and eight ignored. Windows x64 cross-target Clippy passed at 5e52c56bea before a standalone clock fixture-only correction. Both 4,096-tick replays, Linux tour, two-AI, LAN, editor, all 28 scenarios, 686-tick restore and eight save/load comparisons passed for round 188. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 184–186 evidence.** Linux Rust gates passed with 9,297 tests at e5a8f9b331 and 9,316 at 33b685248d, eight ignored each. Windows x64 cross-target Clippy and both 4,096-tick replays passed. The live tour, two-AI, LAN, 28 scenarios, editor, 686-tick restore and eight save/load comparisons passed for round 186. All 12 seed-2 profiles passed, matching 662 C++
 golden digests. All 451 unbaselined streams shared with round 159

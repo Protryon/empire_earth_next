@@ -197,6 +197,18 @@ EERN version 4 records the consumed flags in queue order. This preserves
 an interrupted scene without replaying canceled effects. Other rounds
 retain the prior version 1 or 2 encoding. The game save format is unchanged.
 
+## Turns and unset attributes at round 201
+
+Six linked instant turns in four scenarios now use terrain placement.
+The standalone executor checks the terrain and rejects cross-tile changes
+before mutating the unit. Carrier Strike effect 42 sends action 8 with
+attribute 0xffffffff, mode 2 and amount 200 to selection 10, the six
+88 mm AA guns. The live unsigned comparison sends the unset attribute
+through the class path. It leaves health unchanged and records one pending
+change per selected player and class. The [object test](../../crates/ee_sim/tests/standalone_object_effects.rs)
+checks both consequences. These seven handlers bring the round 201
+snapshot to 5,243 of 5,314 linked effects before validation.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
