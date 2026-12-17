@@ -1,6 +1,7 @@
 //! Standalone checkpoint layout: enabled byte, legacy manager chunk, then
 //! each effect's footprint in manager order. Only unfinished searches or
-//! external request owners add a continuation block.
+//! external request owners add a continuation block. Optional prefixes
+//! preserve the effect sequence (SH01) and land queue (SL01).
 #[path = "checkpoint_requests.rs"]
 mod requests;
 use super::archive::{load_footprint, save_footprint, StormRecord};
@@ -50,7 +51,7 @@ impl StormSchedule {
     }
 
     /// Save between ticks after the path phase. The caller checkpoints
-    /// map inputs, RNG, effect numbering, clock and queued commands separately.
+    /// map inputs, RNG, clock and queued commands separately.
     pub fn checkpoint(&self, store: &WorldStore, manager: usize) -> Result<Vec<u8>> {
         self.checkpoint_with_requests(store, manager, &[])
     }
@@ -85,7 +86,15 @@ impl StormSchedule {
         requests: &[(u32, u64)],
         include_land: bool,
     ) -> Result<Vec<u8>> {
-        store.inspect(|world| self.save_routes_in(world, manager, requests, include_land))
+        store.inspect(|world| {
+            self.save_routes_in(
+                world,
+                manager,
+                requests,
+                include_land,
+                Some(world.shared.effect_handles.last_reserved()),
+            )
+        })
     }
 
     pub(crate) fn save_routes_in(
@@ -94,6 +103,7 @@ impl StormSchedule {
         manager: usize,
         requests: &[(u32, u64)],
         include_land: bool,
+        sequence: Option<u32>,
     ) -> Result<Vec<u8>> {
         let environment = world.shared.environment.clone();
         let (enabled, records) = environment.checkpoint_storms(manager).ok_or(Error::Failed)?;
@@ -102,6 +112,13 @@ impl StormSchedule {
         let pending = Continuation::capture(world, &records, requests, land.is_some())?;
 
         let mut file = MemoryBuffer::new(2048, true, 1);
+        // The original layout identifies the last allocation while that storm
+        // is still active. A full turn stores the sequence with projectiles.
+        let active = records.iter().map(|record| record.effect).max().unwrap_or(0);
+        if let Some(last) = sequence.filter(|&last| last > active) {
+            file.write_value(b"SH01")?;
+            file.write_u32(last)?;
+        }
         if let Some(bytes) = land {
             file.write_value(b"SL01")?;
             file.write_u32(u32::try_from(bytes.len()).map_err(|_| Error::Failed)?)?;
@@ -156,6 +173,12 @@ impl StormSchedule {
         if manager == 0 {
             return Err(Error::Failed);
         }
+        let (sequence, bytes) = if let Some(data) = bytes.strip_prefix(b"SH01") {
+            let (last, data) = data.split_first_chunk::<4>().ok_or(Error::Failed)?;
+            (Some(u32::from_le_bytes(*last)), data)
+        } else {
+            (None, bytes)
+        };
         let (land, bytes) = if let Some(data) = bytes.strip_prefix(b"SL01") {
             let (length, data) = data.split_first_chunk::<4>().ok_or(Error::Failed)?;
             let (land, archive) = data.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or(Error::Failed)?;
@@ -175,8 +198,14 @@ impl StormSchedule {
             record.read(&mut file, bytes.len() / 8)?;
             records.push(record);
         }
+        let active = records.iter().map(|record| record.effect).max().unwrap_or(0);
+        if sequence.is_some_and(|last| last <= active) {
+            return Err(Error::Failed);
+        }
+        let last = sequence.unwrap_or(active);
+        let shared = store.shared();
         let mut fields = EeEnvironmentFields {
-            environment: store.shared().environment.clone(),
+            environment: shared.environment.clone(),
             mMaxStorms: max_storms,
             ..Default::default()
         };
@@ -239,7 +268,7 @@ impl StormSchedule {
         let publish = |records| {
             fields
                 .environment
-                .install_checkpoint(manager, enabled, records)
+                .install_checkpoint(manager, enabled, records, &shared.effect_handles, last)
                 .map_err(|records| (Error::AlreadyExists, records))
         };
         let result = if let Some(bytes) = land {
