@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 204. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 212. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,18 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 204
+## Match inputs through round 212
+
+* Supply weather, cinematic state, roster and accepted commands in order.
+  Restore the pending shift, unit arena, group path phases and production
+  clocks with the match. Restored paid orders must not charge again.
+* Check both complete match bytes and the live lockstep checksum each
+  turn and immediately across restores. Compare ordered effects separately
+  from when the presentation consumer drains them. Group recall must
+  resolve the restored worker even when receiver handles differ.
+* Decode saved groups and area effects before borrowing the destination.
+  Queue complete records on its first-tick repair list. Discard both
+  repair phases on aborted loads.
 
 * EERS version 3 preserves player modifiers separately from technology
   definitions. Do not apply a saved technology bonus twice on installation.
