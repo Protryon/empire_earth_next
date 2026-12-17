@@ -62,6 +62,8 @@ impl Idle {
         // cargo and links all have to be in their pristine state.
         // Validate the two aliases against their owned queues once all owners are known.
         let mut restored = idle.fields(cx.mCommand);
+        // Each counted attacker must match a retained target in the complete goal archive.
+        restored.mNumAttackers = cx.mNumAttackers;
         restored.mGoalState = cx.mGoalState;
         restored.mActiveGoal = cx.mActiveGoal;
         if !idle.heal_search.is_finite() || &restored != cx {

@@ -42,6 +42,7 @@ impl UnitArchive {
         if self.player.is_none() && !world.goals().is_empty() {
             return Err("destination has live goals");
         }
+        self.queued.check_content(world, self, None)?;
         if !super::Activity::capture(world, self.player)?.is_empty() {
             return Err("destination has pending unit activity");
         }
@@ -131,7 +132,7 @@ impl UnitArchive {
                 order.attach(world, &ids);
             }
             if self.player.is_none() {
-                self.locations.apply(world, &ids);
+                self.queued.apply(world, &ids);
             }
         }
         self.publish_units(world);
