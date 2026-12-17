@@ -12,6 +12,8 @@ use ee_sim::{
     World,
 };
 
+#[path = "support/advance_paths.rs"]
+mod advance_paths;
 #[path = "support/graph.rs"]
 mod graph;
 use graph::{area, words, Block};
@@ -343,9 +345,12 @@ fn region_deadline_requires_the_matching_pending_tiles() {
     assert_eq!(pm::land::checkpoint(&target).unwrap(), land);
     assert!(pm::land::restore(&mut target, &land).is_err());
     let target = WorldStore::new(target);
-    target.shared().clock.update(|c| c.mGameTime = 10_119);
-    assert!(pm::PathUpdate::begin(&target).unwrap().run().is_none());
-    assert_eq!(target.inspect(pm::land::checkpoint).unwrap(), land);
+    for store in [&source, &target] {
+        advance_paths::at(store, 10_119);
+        assert_eq!(store.inspect(pm::land::checkpoint).unwrap(), land);
+        advance_paths::at(store, 10_120);
+        assert!(store.inspect(pm::land::checkpoint).unwrap().starts_with(b"LR01"));
+    }
 
     for tile in [None, Some((0, 0))] {
         let mut wrong = installed(tile);

@@ -16,6 +16,9 @@ use ee_sim::{
     World,
 };
 
+#[path = "support/advance_paths.rs"]
+mod advance_paths;
+
 fn buffer(bytes: &[u8]) -> MemoryBuffer {
     MemoryBuffer::over(bytes.into(), 1024, true)
 }
@@ -179,14 +182,7 @@ fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize) {
         let time = round as i32 * 100;
         for now in [time, time + 1] {
             for store in [source, target] {
-                store.shared().clock.update(|clock| clock.mGameTime = now);
-                let mut tick = pm::PathUpdate::begin(store).unwrap();
-                while let Some(mut edit) = tick.run() {
-                    while let Some(output) = store.update(|world| edit.advance(world)) {
-                        let Some(repair) = output.commit() else { break };
-                        edit = pm::PathMutation::Repair(repair);
-                    }
-                }
+                advance_paths::at(store, now);
             }
             let remaining = repairs - round - usize::from(now > time);
             let graph = source.inspect(TerrainArchive::save).unwrap();
