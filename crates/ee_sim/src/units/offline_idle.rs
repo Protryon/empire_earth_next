@@ -38,6 +38,9 @@ pub(super) struct Idle {
     paid: bool,
     research_cleared: bool,
     pub(super) roll_bits: u32,
+    // Independent of active area links. One surviving icon consumes
+    // one positive pending count when it steps on the owning unit.
+    pending_icons: u32,
     pub(super) jobs: Option<Box<super::production::Production>>,
     // Script detachment can target a producer or a unit without a
     // movement model. Workers already store their own AI state.
@@ -86,6 +89,7 @@ impl Idle {
             paid: cx.mIsPaidFor,
             research_cleared: cx.mCurrentResearch == TECH_NONE,
             roll_bits: cx.mRoll.to_bits(),
+            pending_icons: cx.mNumAreaEffects,
             jobs: super::production::Production::capture(world, unit)?,
             production: cx.mProductionTime,
             foundation: cx.mIsFoundation,
@@ -126,6 +130,7 @@ impl Idle {
             mAIState: self.ai_state,
             mIsAnimationPaused: self.paused,
             mRoll: f32::from_bits(self.roll_bits),
+            mNumAreaEffects: self.pending_icons,
             mProductionTime: self.production,
             mIsFoundation: self.foundation,
             mHasShiftQueuedBuild: self.shift,
@@ -216,7 +221,8 @@ impl Idle {
                     | u8::from(self.ai_state != 0) << 3
                     | u8::from(self.paused) << 4
                     | u8::from(self.last_attacker.is_some()) << 5
-                    | u8::from(self.initial_angle.is_some()) << 6,
+                    | u8::from(self.initial_angle.is_some()) << 6
+                    | u8::from(self.pending_icons != 0) << 7,
             )?;
             if let Some(jobs) = &self.jobs {
                 jobs.write(file)?;
@@ -234,6 +240,9 @@ impl Idle {
                     file.write_f32(angle)?;
                 }
             }
+            if self.pending_icons != 0 {
+                file.write_u32(self.pending_icons)?;
+            }
         }
         Ok(())
     }
@@ -247,6 +256,7 @@ impl Idle {
             || self.paused
             || self.last_attacker.is_some()
             || self.initial_angle.is_some()
+            || self.pending_icons != 0
     }
     pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
         let has_roll = kind & super::WITH_ROLL != 0;
@@ -269,6 +279,7 @@ impl Idle {
         }
         let mut state = Self {
             initial_angle: None,
+            pending_icons: 0,
             last_attacker: None,
             jobs: None,
             ai_state: 0,
@@ -335,7 +346,13 @@ impl Idle {
                 }
                 state.initial_angle = Some(angle);
             }
-            if bits > 127 || (state.paused && state.worker.is_some()) || !state.has_extension() {
+            if bits & 128 != 0 {
+                state.pending_icons = file.read_u32()?;
+                if state.pending_icons == 0 {
+                    return Err(Error::Failed);
+                }
+            }
+            if (state.paused && state.worker.is_some()) || !state.has_extension() {
                 return Err(Error::Failed);
             }
         }
