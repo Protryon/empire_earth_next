@@ -661,6 +661,90 @@ fn movement_map(world: &mut crate::World) -> u64 {
 }
 
 #[test]
+fn short_search_keeps_pmsp_before_asrn_and_abandons_a_replacement() {
+    use crate::astar::path_search::{tile_info_in, PathSearch, ShortPath};
+    use crate::astar::search_note::TAG_TILE_RUN;
+    const PMSP: u32 = 0x5053_4d50;
+    struct Writer {
+        owner: Weak<TestOwner>,
+        replace_at: Option<u32>,
+        tags: Arc<Mutex<Vec<u32>>>,
+    }
+    impl std::io::Write for Writer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let tag = u32::from_le_bytes(bytes[..4].try_into().unwrap());
+            self.tags.lock().unwrap().push(tag);
+            let owner = self.owner.upgrade().unwrap();
+            let mut world = owner.0.try_lock().expect("short path writer outside World");
+            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
+            assert_eq!(tile_info_in(&world, 1, false).machine_type == 0, tag == TAG_TILE_RUN);
+            if self.replace_at == Some(tag) {
+                world.path_manager = None;
+                install(&mut world);
+                world.tile_searches = Default::default();
+                assert_eq!(world.tile_searches.insert(PathSearch::new(true, 77, 0)), 1);
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut quiet = None;
+    for (capture, replace_at) in [(false, None), (true, None), (true, Some(PMSP)), (true, Some(TAG_TILE_RUN))] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let map = owner.update(movement_map);
+        let tags = Arc::new(Mutex::new(Vec::new()));
+        if capture {
+            let recording = owner.inspect(|world| world.shared.recording.clone());
+            recording.attach(Writer { owner: Arc::downgrade(&cell), replace_at, tags: tags.clone() }, &[]).unwrap();
+        }
+        let request = ShortPath { unit: 0, spec: TileSpec { map, kind: 1 }, tiles: [(1, 3), (6, 3)], queued: 0 };
+        let result = with_manager(owner, |m, host| m.launch_short(host, request)).flatten();
+        let info = owner.inspect(|world| tile_info_in(world, 1, true));
+        if capture {
+            let expected = if replace_at == Some(PMSP) { vec![PMSP] } else { vec![PMSP, TAG_TILE_RUN] };
+            assert_eq!(*tags.lock().unwrap(), expected);
+        }
+        if replace_at.is_some() {
+            assert_eq!(result, None);
+            assert_eq!(info.machine_type, 77);
+        } else if capture {
+            assert_eq!(quiet, Some((result, info)));
+        } else {
+            assert!(result.is_some());
+            quiet = Some((result, info));
+        }
+    }
+}
+
+#[test]
+fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery() {
+    use crate::astar::path_search::{ShortPath, ShortStep};
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (map, id, unit) = owner.update(|world| {
+        let map = movement_map(world);
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.complex.mIsPathDone = false;
+        let (id, unit) = world.units_mut().insert(row, false);
+        (map, id, unit)
+    });
+    let request = ShortPath { unit, spec: TileSpec { map, kind: 1 }, tiles: [(1, 3), (6, 3)], queued: 0 };
+    let step = owner.update(|world| request.start(world)).continue_value().unwrap();
+    assert!(matches!(step, ShortStep::Deliver(_, _)));
+    assert_eq!(owner.inspect(|world| world.units().holders(id)), Some(3));
+    let mut services = test_services(owner);
+    assert!(super::super::pm_bounded::try_short_path(&mut services, request, step, None).is_some());
+    owner.inspect(|world| {
+        assert_eq!(world.units().holders(id), Some(1));
+        assert!(world.units().get(id).unwrap().complex.mIsPathDone);
+    });
+}
+
+#[test]
 fn first_tile_run_matches_capture_and_keeps_a_replacement_machine() {
     use crate::astar::path_search::{tile_info_in, PathSearch, TileMachines};
     use crate::astar::search_note::TAG_TILE_RUN;

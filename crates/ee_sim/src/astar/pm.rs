@@ -1044,6 +1044,39 @@ impl PathManager {
         }
     }
 
+    fn launch_short(
+        &mut self,
+        host: &mut dyn PathHost,
+        request: super::path_search::ShortPath,
+    ) -> Option<(bool, (i32, i32))> {
+        use super::path_search::ShortStep;
+        use super::pm_bounded::try_short_path;
+        use std::ops::ControlFlow;
+        let Some(generation) = self.live_generation(host) else {
+            return self.during_callback(host, |host| try_short_path(host, request, ShortStep::Start, None));
+        };
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let mut quiet = None;
+        let step = self.publish(host.session(), destination, |world, _| match request.start(world) {
+            ControlFlow::Break(result) => {
+                quiet = Some(result);
+                None
+            }
+            ControlFlow::Continue(step) => Some(step),
+        });
+        let Some(step) = step else { return quiet };
+        let pool = self.pool;
+        let result = self.resume_after(host, generation.clone(), saved, |host| {
+            try_short_path(host, request, step, Some(&generation))
+        });
+        if self.retired() || self.pool != pool {
+            None
+        } else {
+            result
+        }
+    }
+
     fn launch_tile(&mut self, host: &mut dyn PathHost, machine: u64, args: TileStart) -> bool {
         let Some(generation) = self.live_generation(host) else {
             return self.during_callback(host, |host| host.start_tile(machine, args));
@@ -1148,15 +1181,14 @@ impl PathManager {
                 || unit == 0
                 || if cancelled { host.path_position(unit, None).count < 7 } else { request.waypoint_count < 7 })
         {
-            let queued = self.paths.len() as i32;
-            let mut short = to;
-            let done = self.during_callback(host, |host| {
-                crate::astar::pm_bounded::try_short_path(host, unit, map, kind, from, &mut short, queued)
-            });
-            from = short;
-            if done {
-                return;
-            }
+            let short = super::path_search::ShortPath {
+                unit,
+                spec: TileSpec { map, kind },
+                tiles: [from, to],
+                queued: self.paths.len() as i32,
+            };
+            let Some((false, reached)) = self.launch_short(host, short) else { return };
+            from = reached;
         }
         if graph != GraphAttempt::Started {
             let n = self.new_node(host, 0, 0);

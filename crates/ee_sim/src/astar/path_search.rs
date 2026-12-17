@@ -1201,12 +1201,13 @@ impl<T: TileWorld> TileMachines for T {
     }
 }
 
+fn fresh_bounded(map: u64) -> PathSearch {
+    let mut search = PathSearch::new(true, TYPE_BOUNDED, map);
+    search.m.check_corners = true;
+    search
+}
+
 fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
-    let fresh = |map| {
-        let mut s = PathSearch::new(true, TYPE_BOUNDED, map);
-        s.m.check_corners = true;
-        s
-    };
     // Reuse or allocate under a single borrow. When replacing a machine,
     // keep its old slot visible to cleanup callbacks. Freeing clears it first.
     let result = PathSearch::phase(
@@ -1220,7 +1221,7 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
             if let Some(old) = searches.machines.take(current) {
                 return Some(old);
             }
-            let mut machine = fresh(map?);
+            let mut machine = fresh_bounded(map?);
             let h = machine.reserve_handle(sim);
             Some((h, machine))
         },
@@ -1238,7 +1239,7 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
         Some((_, Some(mut old))) => {
             old.reset(world);
             old.destroy(world);
-            map.map_or(0, |map| fresh(map).publish(world.session(), None, |_, _| ()).0)
+            map.map_or(0, |map| fresh_bounded(map).publish(world.session(), None, |_, _| ()).0)
         }
     }
 }
@@ -1321,6 +1322,79 @@ impl TileResult {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct ShortPath {
+    pub unit: u64,
+    pub spec: TileSpec,
+    pub tiles: [Tile; 2],
+    pub queued: i32,
+}
+
+pub(super) enum ShortStep {
+    Start,
+    Deliver(u64, TileResult),
+}
+
+impl PathSearch {
+    fn set_window(&mut self, [from, to]: [Tile; 2], limit: i32) {
+        {
+            let mut g = self.goal_mut();
+            g.start = point(from);
+            g.goal = point(to);
+            g.max_revs = limit;
+        }
+        (self.m.tile_x, self.m.tile_y) = to;
+    }
+}
+
+impl ShortPath {
+    pub(super) fn revs(self) -> i32 {
+        super::path_splice::short_path_revs(self.queued, self.tiles[0], self.tiles[1])
+    }
+
+    /// An old walker may have a destructor. A recording needs PMSP
+    /// before the search and ASRN before delivery. Leave both paths
+    /// untouched until the manager publishes its live queues.
+    pub(super) fn start(self, world: &mut crate::World) -> std::ops::ControlFlow<(bool, Tile), ShortStep> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let Some(capture) = CaptureRun::without_writer(Some(&world.shared.recording)) else {
+            return Continue(ShortStep::Start);
+        };
+        let Self { unit, spec, tiles, .. } = self;
+        let slot = world.tile_searches.bounded;
+        if world.tile_searches.machines.get(slot).is_some_and(|s| s.map != spec.map || s.goal().unit != 0) {
+            return Continue(ShortStep::Start);
+        }
+        let (machine, mut search) = world.tile_searches.take(None).unwrap_or_else(|| {
+            let mut search = fresh_bounded(spec.map);
+            (search.reserve_handle(world), search)
+        });
+        search.type_modifier(world, spec.kind);
+        search.bind_fresh(world, unit);
+        if unit != 0 {
+            // The implicit node holder outlives the bounded goal.
+            crate::units::step::UnitStep::for_tick(world, unit).retain();
+        }
+        let revs = self.revs();
+        search.set_window(tiles, revs);
+        let size = search.map_size(world);
+        search.set_bounds(super::path_splice::bounds_around(tiles[0], revs.wrapping_add(1), size));
+        search.run_quiet(world, size, capture);
+        let next = match TileResult::complete(world, TileWalker::Short(unit), search.delivery_points()) {
+            Some(result) => Continue(ShortStep::Deliver(machine, result)),
+            None => {
+                let answer = (search.goal().flags[TOOK_NEAREST], (search.m.tile_x, search.m.tile_y));
+                search.st.reset_nodes();
+                search.m.found = false;
+                search.reset_unbound();
+                Break(answer)
+            }
+        };
+        world.tile_searches.machines.restore(machine, search);
+        next
+    }
+}
+
 /// The reusable bounded search and the tile results used to splice a path.
 pub trait Bounded {
     fn prepare_bounded(&mut self, map: u64) -> u64;
@@ -1398,14 +1472,7 @@ impl<T: TileWorld> Bounded for T {
                 BoundedBudget::Find { unit: 0, .. } => 200,
                 BoundedBudget::Find { unit, .. } => super::pm_host::path_budget(world, unit, tiles).min(200),
             };
-            let [from, to] = tiles;
-            {
-                let mut g = s.goal_mut();
-                g.start = point(from);
-                g.goal = point(to);
-                g.max_revs = limit;
-            }
-            (s.m.tile_x, s.m.tile_y) = to;
+            s.set_window(tiles, limit);
             limit
         })
     }
