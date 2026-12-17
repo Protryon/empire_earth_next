@@ -722,8 +722,7 @@ impl DropPlan {
             None
         } else {
             let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(target));
-            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
-            part.main.map(|_| part.default_point)
+            model.assets.graphics.shared_default(model.handle)
         };
         #[cfg(test)]
         let offset = None;

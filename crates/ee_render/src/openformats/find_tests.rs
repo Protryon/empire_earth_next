@@ -388,7 +388,7 @@ fn model_geometry_matches_imported_radii_and_part_zero_selection() {
 }
 
 #[test]
-fn declared_radius_uses_scene_root_and_does_not_fetch_external_geometry() {
+fn declared_radius_uses_scene_root_when_external_geometry_is_incomplete() {
     let model = br#"{
         "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[1]}],
         "nodes":[
@@ -402,7 +402,7 @@ fn declared_radius_uses_scene_root_and_does_not_fetch_external_geometry() {
     let host = TestHost::new(&[("m.gltf", model), ("a.bin", b"abc")]);
     let mut definitions = GraphicDefinitions::new(host);
     assert_eq!(definitions.geometry(b"m", [b"".as_slice(); EE_DATA_GRAPHIC_STATES]).initial_radius, Some(6.5));
-    assert_eq!(definitions.host.take_log(), ["read m.glb false", "read m.gltf true"]);
+    assert_eq!(definitions.host.take_log(), ["read m.glb false", "read m.gltf true", "read a.bin true"]);
 }
 
 #[test]
@@ -431,6 +431,15 @@ fn weapon_counts_follow_the_mesh_tree_and_animation_overrides() {
     names[4] = b"n";
     let graphic = definitions.geometry(b"m", names);
     assert_eq!(graphic.initial_radius, Some(2.));
+    let expected = find_model(&TestHost::new(&[("m.gltf", root.as_bytes())]), b"m", &[]).unwrap();
+    let info = ModelInfo::from_cem(&expected, &[]);
+    for frame in [0, 1, 2, u32::MAX] {
+        assert_eq!(
+            graphic.targets.box_top(0, frame),
+            info.bounding_box(frame as usize).unwrap_or_default().top_right_back
+        );
+        assert_eq!(graphic.targets.box_top(3, frame), Ge3DPoint::default());
+    }
     assert_eq!(graphic.weapons[0].chain(1, 0).unwrap().offset(), Ge3DPoint::new(5., 0., 1.));
     assert_eq!(graphic.weapons[0].turret_for(1), Some(0));
     assert_eq!(graphic.weapons[2].turret_for(0), None);
@@ -505,11 +514,21 @@ fn installed_weapon_geometry_retail_timing() {
     let mut totals = Vec::new();
     for pass in 1..=2 {
         let start = std::time::Instant::now();
-        let count: usize = names.iter().map(|name| definitions.model(name, &[]).weapons[0].len()).sum();
-        eprintln!("weapon definitions pass {pass}, {} files, {count} mounts, {:?}", names.len(), start.elapsed());
-        totals.push(count);
+        let mut mounts = 0;
+        let mut bounded = 0;
+        for name in &names {
+            let model = definitions.model(name, &[]);
+            mounts += model.weapons[0].len();
+            bounded += usize::from(model.targets.box_top(0, 0) != Ge3DPoint::default());
+        }
+        eprintln!(
+            "geometry pass {pass}, {} files, {mounts} mounts, {bounded} nonzero bounds, {:?}",
+            names.len(),
+            start.elapsed()
+        );
+        totals.push((mounts, bounded));
     }
-    assert!(totals[0] > 0);
+    assert!(totals[0].0 > 0 && totals[0].1 > 0);
     assert_eq!(totals[0], totals[1]);
 }
 

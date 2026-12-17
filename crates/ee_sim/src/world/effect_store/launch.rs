@@ -34,9 +34,7 @@ fn model(world: &crate::World, unit: &UnitView<'_>) -> usize {
 /// Attack points are selected by game time, independently of both RNGs.
 pub fn attack_point(world: &crate::World, unit: &UnitView<'_>, time: i32) -> Ge3DPoint {
     let row = world.shared.graphics.lookup(model(world, unit)).expect("target graphic");
-    let storage = row.storage.lock().unwrap();
-    let graphic = &storage.record;
-    graphic.mTags.as_ref().and_then(|tags| tags.pick(time).copied()).unwrap_or(graphic.mDefaultPoint)
+    row.attack_point(time)
 }
 
 /// Return the start and whether the target's sampled offset should be scaled.
@@ -77,7 +75,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
             "weapon tag for active animation"
         );
         if let Some(row) = world.shared.graphics.lookup(graphic) {
-            let point = row.storage.lock().unwrap().record.mDefaultPoint;
+            let point = row.default_point();
             input.top = [point.x, point.y, point.z];
         }
         Vec::new()
@@ -147,6 +145,8 @@ mod tests {
         graphic.record.mDefaultPoint = Ge3DPoint::new(1., 0., 2.);
         let handle = table.push(graphic, &world.shared.collision);
         drop(world.shared.graphics.replace(table, |_| {}));
+        let row = world.shared.graphics.lookup(handle).unwrap();
+        row.storage.lock().unwrap().record.mDefaultPoint = Ge3DPoint::new(90., 90., 90.);
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
         let stats = StatsHandle::from_u64(world.register_upgrade(stats));
