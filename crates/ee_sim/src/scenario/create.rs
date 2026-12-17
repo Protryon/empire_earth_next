@@ -87,15 +87,51 @@ fn rectangle_tiles(area: &super::elements::EESMArea, valid: impl Fn(i32, i32) ->
             .all(|x| (super::ftol(rect.mTop)..=super::ftol(rect.mBottom)).all(|y| valid(x, y)))
 }
 
+/// Validate both the current cache and the source the placement loop
+/// will use if that cache expires. Read the sparse set directly to leave
+/// the recorded GetContinentTiles query at its original execution point.
+#[cfg(not(test))]
+fn installed_continent(
+    world: &crate::World,
+    map: &crate::world::Map,
+    area: &super::elements::EESMArea,
+    continents: Option<&crate::astar::cm::EeAStarCmRecord>,
+) -> bool {
+    use crate::astar::{area_ops::GeometryCapture, continent_grid::TilePoint, sparse::PointList};
+    use crate::world::unit_arrays::VecMember;
+    let f = &area.mFields;
+    let Some(grid) = continents.or_else(|| crate::units::rec::order_terrain(world)) else { return false };
+    if f.is_unset() || f.is_off_map() || i64::from(grid.width) != map.size() || i64::from(grid.height) != map.size() {
+        return false;
+    }
+    let anchor = TilePoint { x: f.mAnchor.mX, y: f.mAnchor.mY };
+    let id = grid.continent_id_with_capture(world, anchor, GeometryCapture::Suppressed);
+    let Some(continent) = world.areas().continent(grid.continent_of_id(id)) else { return false };
+    let tiles = &continent.base.tiles.set;
+    if !tiles.contains(anchor) {
+        return false;
+    }
+    let valid = |x: i32, y: i32| {
+        map.tile(i64::from(x), i64::from(y)).is_some() && map.terrain.is_valid_tile(x as u32, y as u32)
+    };
+    if !area.mTiles.as_slice().iter().all(|p| valid(p.mX, p.mY)) {
+        return false;
+    }
+    let mut points = Vec::new();
+    tiles.points(PointList::All(1), &mut points);
+    points.into_iter().all(|p| valid(p.x, p.y))
+}
+
 /// The count draw precedes placement. Validate the full construction path
 /// before consuming it, including the owner's upgrade and roster tables.
-/// Restrict the installed path to new units inside a rectangle. Copies,
+/// Accept new units in rectangles and land units on continents. Copies,
 /// walls and proximity searches have additional placement dependencies.
 #[cfg(not(test))]
 pub(super) fn installed_area_creation(
     world: &crate::World,
     lists: &super::store::ScenarioLists<'_>,
     object: &super::elements::EESMObject,
+    continents: Option<&crate::astar::cm::EeAStarCmRecord>,
 ) -> bool {
     use crate::unit_ids::{
         EEUnitCategory as Category,
@@ -117,9 +153,6 @@ pub(super) fn installed_area_creation(
     }
     let Some(map) = world.map() else { return false };
     let Some(area) = lists.area(f.mArea as usize) else { return false };
-    if !installed_rectangle(map, area) {
-        return false;
-    }
     let Some(class) = world.unit_classes().at(f.mClass as usize) else { return false };
     let c = &class.fields;
     // Flags and flares are stationary ambient buildings. They go through
@@ -137,6 +170,13 @@ pub(super) fn installed_area_creation(
         ]
         .iter()
         .any(|category| *category as u32 == c.mCategory);
+    if area.mFields.mSelectMode == 1 {
+        if !land || !installed_continent(world, map, area, continents) {
+            return false;
+        }
+    } else if !installed_rectangle(map, area) {
+        return false;
+    }
     // Surface ships use the existing water-plane constructor. Submarines
     // need a separate seabed search and naval buildings need a footprint.
     let ship = c.mDomains == kMovementSea as u8

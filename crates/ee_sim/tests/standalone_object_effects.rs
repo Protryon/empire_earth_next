@@ -1043,6 +1043,77 @@ fn space_placement_registers_campaign_ships_transports_and_planet_fighters() {
 }
 
 #[test]
+fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
+    use ee_sim::{
+        astar::{
+            cm::{EeAStarCmRecord, EeAStarCmTable},
+            cm_io,
+            continent_grid::TilePoint,
+        },
+        ids::TilePos,
+        scenario::{effect::apply_offline_with_inputs, lists::ScenarioElementKind::Areas, round::OfflineInputs},
+        unit_ids::EEUnitCategory::kUnitCategoryLand,
+    };
+    let mut s = assert_created_unit(31, kUnitCategoryLand);
+    let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+    let slot = PlayerId::new(1).unwrap();
+    let seed = s.owner.shared().random.seed();
+    let mut grid = EeAStarCmRecord::new();
+    grid.width = 8;
+    grid.height = 8;
+    grid.continent_ids = Some(vec![1; 64].into());
+    let handle = s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let area = store.manager(s.round.victory.manager).unwrap().lists.list(Areas)[0];
+        let f = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        f.set_anchor(4, 5);
+        f.mSelectMode = 1;
+        store.element_mut(s.object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
+        world.shared.clock.update(|clock| clock.mCurrentTick = 4000);
+        world.areas_mut().alloc(EeAStarCmTable::Continents).1
+    });
+    let apply = |s: &mut Session, continents: Option<&EeAStarCmRecord>| {
+        apply_offline_with_inputs(
+            &s.owner,
+            &mut s.round.victory,
+            effect,
+            false,
+            &mut 0.,
+            OfflineInputs { continents, ..Default::default() },
+        )
+    };
+    let unsupported = Err(EffectError::Unsupported { kind: 1, action: 0 });
+    assert_eq!(apply(&mut s, None), unsupported);
+    assert_eq!(apply(&mut s, Some(&grid)), unsupported);
+    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+    assert_eq!(apply(&mut s, Some(&grid)), unsupported);
+    // Restore the continent through the same sparse area codec used by saves.
+    let restore = |world: &mut World, points: &[TilePoint]| {
+        let (_, source) = world.towns_mut().alloc_town(0);
+        world.towns_mut().get_mut(source).unwrap().area.tiles.set.create(points);
+        let bytes = cm_io::area_bytes(world, source);
+        world.towns_mut().remove_town(source);
+        assert!(cm_io::read_area_bytes_in(world, handle, &bytes));
+    };
+    let anchor = TilePoint { x: 4, y: 5 };
+    s.owner.update(|world| restore(world, &[anchor, TilePoint { x: 0, y: 0 }]));
+    assert_eq!(apply(&mut s, Some(&grid)), unsupported);
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.player(slot).unwrap().rts.mNextUniqueID, 7);
+        restore(world, &[anchor]);
+    });
+    apply(&mut s, Some(&grid)).unwrap();
+    s.owner.inspect(|world| {
+        let player = world.player(slot).unwrap();
+        let saved = SavedUnitId::from_parts(slot, 7).raw();
+        let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(4, 5)));
+        assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
+    });
+}
+
+#[test]
 fn campaign_buildings_complete_and_occupy_the_whole_footprint() {
     for id in [34, 35, 36, 54, 62, 63, 64, 69, 245, 462, 830] {
         assert_created_unit(id, ee_sim::unit_ids::EEUnitCategory::kUnitCategoryBuilding);
