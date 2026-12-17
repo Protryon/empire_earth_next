@@ -838,8 +838,7 @@ pub fn ee_gamecpp_startup_change_screen(
 /// The settings' `mGameBitDepth`, `mTextureBitDepth`.
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 fn select_rasterizer(index: usize) {
-    let rasterizer = ee_render::ge::rastobj::list::rasterizer(index);
-    crate::gamecpp::globals::set!(gRasterizer, rasterizer);
+    super::rast::select(ee_render::ge::rastobj::list::get(index));
 }
 
 /// `GERasterizer::GetRasterizerCount()`.

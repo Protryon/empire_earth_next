@@ -79,6 +79,24 @@ def instrument(root, probes):
     return labels
 
 
+def add_control(root, labels):
+    # A successful build can replay cached diagnostics or suppress warnings.
+    # Demand a marker unique to this probe before accepting any zero counts.
+    import secrets
+    token = "control_" + secrets.token_hex(8)
+    with (root / "lib.rs").open("a", encoding="utf-8") as file:
+        file.write(f'\n#[deprecated(note="ee-owner-{token}!")] const OWNER_CHECK: () = ();\n'
+                   'const _: () = OWNER_CHECK;\n')
+    return [*labels, token]
+
+
+def checked_sites(messages, labels, control):
+    sites = collect(messages, labels)
+    if not any(site[-1] == control for site in sites):
+        raise ValueError("missing compiler control diagnostic, owner counts unavailable")
+    return [site for site in sites if site[-1] != control]
+
+
 def collect(messages, labels):
     sites = set()
     for line in messages:
@@ -118,11 +136,14 @@ def main():
         with zipfile.ZipFile(archive) as files:
             files.extractall(root)
         labels = instrument(root / "crates/ee_sim/src", BOUNDARIES if args.boundaries else (DIRECT,))
+        marked = add_control(root / "crates/ee_sim/src", labels)
         env = dict(os.environ, EE_TOOLCHAIN=str(toolchain.resolve()), CARGO_TARGET_DIR=str(root / "target"))
         check = subprocess.run(["cargo", "check", "--locked", "--lib", "-p", "ee_sim", "--message-format=json"],
                                cwd=root, env=env, stdout=subprocess.PIPE, text=True)
-        sites = collect(check.stdout.splitlines(), labels)
-        check.check_returncode()
+        if check.returncode:
+            collect(check.stdout.splitlines(), marked)
+            check.check_returncode()
+        sites = checked_sites(check.stdout.splitlines(), marked, marked[-1])
     counts = collections.Counter(row[-1] for row in sites)
     for path, line, col, method in sites:
         print(f"{path}:{line}:{col}: {method}")

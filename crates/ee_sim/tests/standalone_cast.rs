@@ -895,12 +895,14 @@ fn cloak_checkpoint_resumes_the_original_countdown_and_releases_the_restored_gen
     let bytes = live.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap();
     let spells = live.store.inspect(CalamityCheckpoint::capture).unwrap();
     let replay = Session::with_cloaking();
-    replay.store.update(|world| {
+    let areas = AreaCheckpoint::decode(&bytes).unwrap();
+    let loads = replay.store.update(|world| {
         // The unit archive owns gameplay flags, not effect references.
         world.units_mut().get_mut(replay.ids[0]).unwrap().complex.mCloaked = 1;
         spells.restore(world).unwrap();
+        areas.restore(world).unwrap()
     });
-    AreaCheckpoint::decode(&bytes).unwrap().restore(&replay.store).unwrap();
+    loads.deliver(&replay.store);
     assert_eq!(replay.store.inspect(AreaCheckpoint::capture).unwrap().encode().unwrap(), bytes);
     assert!(replay.store.update(World::take_outputs).is_none());
     for session in [&live, &replay] {

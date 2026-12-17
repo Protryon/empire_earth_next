@@ -88,8 +88,42 @@ fn arrival_health(points: i32, share: f32) -> i32 {
     lrintf(points as f32 * share).max(1)
 }
 
-/// Read health only after the group reservation and arrival visual. Both
-/// the effect and the health notification can deliver outputs immediately.
+enum Arrival {
+    Notify(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Enabled((u64, i64)),
+}
+
+/// The visual can change the arrival health or even retire this generation.
+/// Only a selected unit needs another callback between the health and
+/// disabled-state changes.
+fn settle_arrival(
+    owner: &dyn GameWorld,
+    key: crate::ids::UnitId,
+    destination: [f32; 3],
+    effect: EffectRequest<'static>,
+    share: f32,
+) -> Option<Arrival> {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut landing = Some((destination, effect));
+    loop {
+        let done = UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
+            if let Some((at, request)) = landing.take() {
+                step.reserve_destination(at).emit_effect(request);
+                return Continue(());
+            }
+            let Some(unit) = step.world.units().get(key) else { return Break(None) };
+            let points = arrival_health(unit.unit.mHitPoints, share);
+            if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
+                return Break(Some(Arrival::Notify(ui)));
+            }
+            Break(step.set_disabled(false, 0).map(Arrival::Enabled))
+        });
+        if let Break(change) = done {
+            return change;
+        }
+    }
+}
+
 #[cfg(not(test))]
 fn arrive(
     owner: &dyn GameWorld,
@@ -101,17 +135,21 @@ fn arrive(
     let unit = request.unit;
     let Some(transform) = calamity_placement::find_placement(owner, &request) else { return false };
     calamity_placement::set_transformation(owner, unit, &transform);
-    UnitStep::for_owner(owner, StepUnit::Retained(key), |step| {
-        UnitStep::retained(step.world, key).reserve_destination([transform.x(), transform.y(), transform.z()]);
-        step.world.emit_effect(visual(caster, class.effects[1]));
-    });
-    let Some(points) = rec::with_world_unit_in(owner, key, |_, _, unit| {
-        arrival_health(unit.unit.mHitPoints, class.teleport_damage_share)
-    }) else {
-        return true;
-    };
-    crate::units::eu_body::game::set_hit_points_in(owner, unit, i64::from(points));
-    enable(owner, StepUnit::Retained(key));
+    let destination = [transform.x(), transform.y(), transform.z()];
+    let effect = visual(caster, class.effects[1]);
+    match settle_arrival(owner, key, destination, effect, class.teleport_damage_share) {
+        Some(Arrival::Notify(ui)) => {
+            crate::units::host_fwd::post_424(&ui);
+            enable(owner, StepUnit::Retained(key));
+        }
+        Some(Arrival::Enabled(change)) => crate::units::cu_misc::finish_disabled(
+            &mut crate::units::cu_body::game::Game::for_owner(owner),
+            change,
+            false,
+            0,
+        ),
+        None => {}
+    }
     true
 }
 
@@ -187,6 +225,64 @@ mod tests {
         });
         stop(owner, caster);
         assert!(!owner.inspect(|w| w.units().get(head).unwrap().complex.mIsDisabled));
+    }
+
+    #[test]
+    fn arrival_resamples_health_after_the_visual_and_ignores_a_recycled_slot() {
+        use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+
+        struct Session {
+            store: WorldStore,
+            key: crate::ids::UnitId,
+            recycle: bool,
+        }
+        impl GameWorld for Session {
+            fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+                Access::Connected { store: &self.store, sink: self }
+            }
+        }
+        impl OutputSink for Session {
+            fn deliver(&self, batch: OutputBatch<'_>) {
+                assert!(matches!(batch.records(), [Output::Effect { .. }]));
+                self.store.update(|world| {
+                    let item = world.units_mut().get_mut(self.key).unwrap();
+                    assert_eq!(item.unit.mHitPoints, 40);
+                    assert!(item.complex.mIsDisabled);
+                    item.unit.mHitPoints = 14;
+                    if self.recycle {
+                        world.units_mut().remove(self.key);
+                        let mut replacement = Box::new(Unit::new(true));
+                        replacement.unit.mHitPoints = 90;
+                        world.units_mut().insert(replacement, true);
+                    }
+                });
+            }
+        }
+        for recycle in [false, true] {
+            let mut world = crate::World::new();
+            let mut unit = Box::new(Unit::new(true));
+            unit.unit.mHitPoints = 40;
+            unit.complex.mIsDisabled = true;
+            let (key, handle) = world.units_mut().insert(unit, true);
+            let session = Session { store: WorldStore::new(world), key, recycle };
+            let result = settle_arrival(&session, key, [1., 2., 0.], visual(handle, 91), 0.5);
+            match result {
+                None => assert!(recycle),
+                Some(Arrival::Enabled((unit, _))) => {
+                    assert!(!recycle);
+                    assert_eq!(unit, handle);
+                    session.store.inspect(|world| {
+                        let arrived = world.units().get(key).unwrap();
+                        assert_eq!(arrived.unit.mHitPoints, 7);
+                        assert!(!arrived.complex.mIsDisabled);
+                    });
+                }
+                Some(Arrival::Notify(ui)) => {
+                    drop(ui);
+                    panic!("no selected unit in this session");
+                }
+            }
+        }
     }
 
     #[test]

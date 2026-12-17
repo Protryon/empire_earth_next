@@ -339,3 +339,52 @@ fn pool_policy_belongs_to_the_publishing_world() {
         drop(heap.world.units_mut().drain_all());
     }
 }
+
+#[test]
+fn simple_free_and_base_retirement_share_one_borrow_only_on_last_release() {
+    use crate::units::{step::UnitStep, unit_calls::NodeRelease};
+    let mut h = Fixture::new();
+    let (id, handle) = h.add();
+    initialize_rts(&mut h.world, handle, true);
+    let begin = |world: &mut crate::World, last| NodeRelease::begin(UnitStep::for_tick(world, handle), last);
+    assert!(matches!(begin(&mut h.world, true), NodeRelease::Verify(key) if key == id));
+    let unit = h.world.units_mut().get_mut(id).unwrap();
+    assert!(unit.rts.mTileNode.is_some());
+    unit.rts.mIsValid = false;
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    assert!(matches!(begin(&mut h.world, true), NodeRelease::Model(model) if model.key == id));
+    h.world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    assert!(matches!(begin(&mut h.world, false), NodeRelease::Done));
+    assert!(h.unit(handle).rts.mIsNodeFreed);
+    assert!(h.world.units().contains(id));
+    let NodeRelease::Base(BaseDestruction(Ok(Some(entry)))) = begin(&mut h.world, true) else {
+        panic!("base retirement should finish before leaving the arena");
+    };
+    assert!(!h.world.units().contains(id));
+    assert_eq!(entry.holders, 0);
+    assert_eq!(entry.unit.rts.mObjectKind.mValue, 0);
+}
+
+#[test]
+fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
+    use crate::units::{ffi::UnitLookup, step::UnitStep, unit_calls::NodeRelease};
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    let key = 137;
+    let row = h.world.units_mut().get_mut(id).unwrap();
+    row.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    row.rts.mUnitID = key;
+    row.rts.mInUnitStore = true;
+    row.rts.mIsValid = false;
+    h.world.unit_ids.register(key, unit as usize);
+    h.world.with_unit_store_ctx(|store, _| {
+        store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
+    });
+    let NodeRelease::Base(base) = NodeRelease::begin(UnitStep::for_tick(&mut h.world, unit), true) else {
+        panic!("simple last release should not call back");
+    };
+    assert!(!h.world.units().contains(id));
+    assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
+    assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), 0);
+    base.retire(&mut h);
+}

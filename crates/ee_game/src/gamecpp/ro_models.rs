@@ -388,7 +388,7 @@ mod live {
                 frame_format: load.frame_format,
                 use_pack: load.use_pack,
             };
-            let pack = texture_files::with_pack(|p| p.clone());
+            let pack = crate::gamecpp::texture_manager::pack();
             let path = crate::gamecpp::startup::data_path();
             let files = texture_files::texture_files(name, &request, &pack, |file| {
                 let found = ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok();

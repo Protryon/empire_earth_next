@@ -6,17 +6,16 @@
 //! tour). The textures' stage setters and `Reference` likewise (`tex_*`), and the
 //! terrain render state's reads.
 
-use std::ffi::c_void;
-
 use ee_base::math::types::GeRectangle;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
-use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
+use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer, RasterizerId};
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `kZBufferDisabled`.
 #[cfg(test)]
@@ -43,17 +42,30 @@ pub(crate) struct Rast {
     screen: u32,
 }
 
-/// `gRasterizer`'s two Rust objects (its GE and DX7 rasterizers); null before the start-up selects one.
-pub(crate) fn rasterizer_objects() -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
-    objects_of(super::globals::get!(gRasterizer))
+/// `gRasterizer`: the rasterizer the start-up or the settings selected (its record's address; 0 for none).
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
+
+/// `gRasterizer` (None before the start-up selects one).
+pub(crate) fn current() -> Option<RasterizerId> {
+    RasterizerId::from_address(CURRENT.load(Ordering::Relaxed))
 }
 
-/// A `GERasterizer*`'s two Rust objects (null for null). The address must be one the start-up handed out.
-pub(crate) fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
-    if rasterizer.is_null() {
+/// `gRasterizer = rasterizer`.
+pub(crate) fn select(rasterizer: Option<RasterizerId>) {
+    CURRENT.store(rasterizer.map_or(0, RasterizerId::address), Ordering::Relaxed);
+}
+
+/// `gRasterizer`'s two Rust objects (its GE and DX7 rasterizers); null before the start-up selects one.
+pub(crate) fn rasterizer_objects() -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
+    objects_of(current())
+}
+
+/// A rasterizer's two Rust objects (null for none). It must be one the start-up made.
+fn objects_of(rasterizer: Option<RasterizerId>) -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
+    let Some(rasterizer) = rasterizer else {
         return (std::ptr::null_mut(), std::ptr::null_mut());
-    }
-    let game = ee_render::ge::startup::game_rasterizer(rasterizer as usize).expect("a rasterizer of the start-up's");
+    };
+    let game = rasterizer.record().expect("a rasterizer of the start-up's");
     (game.rust, game.dx7)
 }
 
@@ -67,8 +79,8 @@ pub(crate) fn rast() -> Rast {
     rast_on(screen_index())
 }
 
-/// A `GERasterizer*` (one of `GERasterizer::GetRasterizer`'s) on a screen.
-pub(crate) fn rast_of(rasterizer: *mut c_void, screen: u32) -> Rast {
+/// A rasterizer (one of `GERasterizer::GetRasterizer`'s) on a screen.
+pub(crate) fn rast_of(rasterizer: Option<RasterizerId>, screen: u32) -> Rast {
     let (ge, dx7) = objects_of(rasterizer);
     Rast { dx7, ge, screen }
 }

@@ -1000,7 +1000,7 @@ pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
 pub(crate) fn target_pixel_format(screen: u32) -> ee_render::gestate::PixelFormatId {
     #[cfg(not(test))]
     {
-        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target();
+        let rt = rast::rast_on(screen).render_target();
         let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         crate::rts::ge_direct::desc(rt).mPixelFormat
     }
@@ -1015,7 +1015,7 @@ pub(crate) fn target_pixel_format(screen: u32) -> ee_render::gestate::PixelForma
 pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
     #[cfg(not(test))]
     {
-        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target();
+        let rt = rast::rast_on(screen).render_target();
         let rt = rt.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         crate::rts::ge_direct::desc(rt).mPixelDepth as i64
     }

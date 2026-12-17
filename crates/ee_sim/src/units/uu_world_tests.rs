@@ -569,7 +569,7 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     let map = world.install_map(footprint_map());
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut tiles = footprint_order([0, 0], 3);
-    assert!(!link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true));
+    assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true).is_none());
     assert_eq!(world.units().holders(id), Some(5));
     for [x, y] in footprint_order([0, 0], 2) {
         assert_eq!(world.map().unwrap().tile(x.into(), y.into()).unwrap().units(), &[unit]);
@@ -577,7 +577,8 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     // Remove the external reference and leave only the four tile holders.
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let mut tiles = footprint_order([0, 0], 3);
-    assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false));
+    let pending = link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false).unwrap();
+    assert_eq!(pending.unit, unit);
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(tiles.next(), Some([1, 2]));
     for [x, y] in footprint_order([0, 0], 2) {
@@ -586,7 +587,7 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     // A callback can replace the active map. The old footprint must not
     // acquire any occupants in the replacement.
     world.install_map(footprint_map());
-    assert!(!link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut footprint_order([0, 0], 2), true));
+    assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut footprint_order([0, 0], 2), true).is_none());
     assert_eq!(world.units().holders(id), Some(1));
     assert!(world.map().unwrap().tile(0, 0).unwrap().units().is_empty());
 }

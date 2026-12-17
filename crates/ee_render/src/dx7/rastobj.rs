@@ -9,12 +9,11 @@
 //! re-reads what a call may have changed.
 #![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
 use std::ffi::CString;
 
 use crate::ge::cppobj::made::OwnedScreen;
 use crate::ge::cppobj::{ManagerShell, ScreenShell, SurfaceShell, WindowShell};
-use crate::ge::rastobj::{set_active, EeGeRastScreen, EeGeRasterizer};
+use crate::ge::rastobj::{set_active, EeGeRastScreen, EeGeRasterizer, RasterizerId};
 use crate::ge::viewport::GeViewport;
 
 use crate::dx7::api::*;
@@ -445,6 +444,6 @@ impl EnumerationHost for Enumeration<'_> {
         drop(screen); // not kept
     }
     fn set_active(&mut self) {
-        set_active(self.0.owner as *mut c_void)
+        set_active(RasterizerId::from_address(self.0.owner))
     }
 }

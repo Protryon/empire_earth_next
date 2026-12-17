@@ -10,6 +10,9 @@ scan = runpy.run_path(str(Path(__file__).with_name("sim_owner_calls.py")))
 
 
 class OwnerCalls(unittest.TestCase):
+    def instrument(self, path):
+        return scan["instrument"](path.parent, (("lib.rs", *scan["DIRECT"][1:]),))
+
     def test_resolution(self):
         # The two inspect calls have different columns. The unrelated
         # method, test-only call and mere type mentions must not count.
@@ -32,12 +35,15 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
         with tempfile.TemporaryDirectory(dir=".") as folder:
             path = Path(folder) / "lib.rs"
             path.write_text(source, encoding="utf-8")
-            scan["instrument"](path)
+            labels = self.instrument(path)
+            marked = scan["add_control"](path.parent, labels)
             cmd = ["rustc", "--crate-type=lib", "--emit=metadata", "--error-format=json", "lib.rs"]
             out = subprocess.run(cmd, cwd=folder, text=True, stderr=subprocess.PIPE, check=True)
             messages = [json.dumps({"reason": "compiler-message", "message": json.loads(line)})
                         for line in out.stderr.splitlines()]
-        sites = scan["collect"](messages + messages)
+        sites = scan["checked_sites"](messages + messages, marked, marked[-1])
+        with self.assertRaisesRegex(ValueError, "control diagnostic"):
+            scan["checked_sites"](messages, marked, "different_run")
         self.assertEqual(sites, [("lib.rs", 10, 11, "inspect"), ("lib.rs", 10, 25, "inspect"),
                                  ("lib.rs", 12, 10, "update")])
 
@@ -47,7 +53,7 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
             source = "impl dyn GameWorld + '_ {\n    pub fn inspect<R>() {}\n}\n"
             path.write_text(source, encoding="utf-8")
             with self.assertRaises(ValueError):
-                scan["instrument"](path)
+                self.instrument(path)
             self.assertEqual(path.read_text(encoding="utf-8"), source)
 
 

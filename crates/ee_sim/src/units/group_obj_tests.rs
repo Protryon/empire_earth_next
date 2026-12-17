@@ -1570,12 +1570,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn plan_patrol(&mut self, group: u64) {
         self.log.push(format!("body plan {:#x} 0 0", group));
     }
-    fn kill_stranded(&mut self, unit: u64) {
-        self.log.push(format!("body kill {:#x} 0 0", unit));
-    }
-    fn kill_unit(&mut self, _player: u64, unit: u64) {
-        self.log.push(format!("body kill_unit {:#x} 0 0", unit));
-    }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         if self.answer("has_camouflage") == 0 {
@@ -1945,24 +1939,9 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
 }
 
 #[test]
-fn the_stranded_units_die_and_the_media_unload_last_first() {
+fn the_media_unload_last_first() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_lists.insert(PlayerList::Stranded, vec![0x10, 0, 0x20]);
-    kill_stranded_units(&mut w, PLAYER);
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            "body kill 0x20 0 0".to_owned(),
-            "body kill_unit 0x20 0 0".to_owned(),
-            "body unit_dereference 0x20 0 0".to_owned(),
-            "body kill 0x10 0 0".to_owned(),
-            "body kill_unit 0x10 0 0".to_owned(),
-            "body unit_dereference 0x10 0 0".to_owned(),
-            format!("list clear {:?} false", PlayerList::Stranded),
-        ]
-    );
-    w.log.clear();
     w.body_lists.insert(PlayerList::Media, vec![0xa, 0xb]);
     unload_all_media(&mut w, PLAYER);
     assert_eq!(

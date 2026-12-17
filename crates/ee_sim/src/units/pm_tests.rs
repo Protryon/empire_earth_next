@@ -1345,3 +1345,16 @@ fn changing_rates_after_steering_preserves_heading() {
     let cx = &w.u(obj).cx;
     assert_eq!((cx.mOrientation.yaw, cx.mOrientation.pitch, cx.mAngularVelocity.roll), (4., 5., 8.));
 }
+
+#[test]
+fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
+    let world = crate::World::new();
+    world.shared.clock.update(|clock| clock.mGameTime = 1234);
+    assert_eq!(EeUnitsPmTick::from_world(&world).game_time, 0);
+    world.shared.clock.set_standalone_rate(4, 2.);
+    let tick = EeUnitsPmTick::from_world(&world);
+    assert_eq!(tick.game_time, 1234);
+    assert_eq!(tick.tick_seconds, 0.5);
+    assert_eq!(tick.ticks_per_second, 2.);
+    assert_eq!(tick.tick_time, 500.);
+}

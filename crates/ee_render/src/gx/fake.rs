@@ -1,11 +1,10 @@
 //! Test doubles: a [`Backend`] that records its calls and a [`Platform`] driven by fields.
 #![allow(clippy::type_complexity)]
 
+use ee_base::plat_winit::GameWindow;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_void;
 
-use crate::gx::abi::NativeWindow;
 use crate::gx::gx::*;
 use crate::gx::modes::DisplayInfo;
 use crate::gx::surface::SurfaceId;
@@ -29,15 +28,11 @@ impl Platform for FakePlatform {
     fn log(&self, line: &str) {
         self.logs.borrow_mut().push(line.to_owned());
     }
-    fn client_size(&self, _window: *mut c_void) -> (i32, i32) {
+    fn client_size(&self, _window: GameWindow) -> (i32, i32) {
         self.client
     }
     fn display_info(&self) -> DisplayInfo {
         DisplayInfo { logical: self.logical, pixels: self.pixels }
-    }
-    fn native_window(&self, _window: *mut c_void) -> NativeWindow {
-        let window = raw_window_handle::Win32WindowHandle::new(std::num::NonZeroIsize::new(2).unwrap());
-        NativeWindow::from_raw(raw_window_handle::WindowsDisplayHandle::new().into(), window.into()).unwrap()
     }
     fn now_ms(&self) -> u64 {
         self.now_ms.get()
@@ -65,14 +60,11 @@ impl Platform for PlatformBase {
     fn log(&self, line: &str) {
         crate::gx::plat::gx_log(line);
     }
-    fn client_size(&self, _window: *mut c_void) -> (i32, i32) {
+    fn client_size(&self, _window: GameWindow) -> (i32, i32) {
         (0, 0)
     }
     fn display_info(&self) -> DisplayInfo {
         DisplayInfo { logical: None, pixels: self.pixels }
-    }
-    fn native_window(&self, _window: *mut c_void) -> NativeWindow {
-        NativeWindow::default()
     }
     fn now_ms(&self) -> u64 {
         ee_base::plat_core::time::milliseconds64()
@@ -88,11 +80,11 @@ impl Platform for PlatformBase {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     Start,
-    CreateTexture(SurfaceId, u32, u32, u32, bool),
+    CreateTexture(SurfaceId, TextureDesc),
     Release(SurfaceId),
     WriteUniforms(u64, usize),
-    UploadLevel(SurfaceId, u32, u32, u32),
-    ReadTexture(SurfaceId, u32, u32),
+    UploadLevel(SurfaceId, u32, TexSize),
+    ReadTexture(SurfaceId, TexSize),
     BeginPass(SurfaceId, Option<SurfaceId>),
     EndPass,
     Submit,
@@ -125,8 +117,8 @@ impl Backend for FakeBackend {
             None => Ok(self.info.clone()),
         }
     }
-    fn create_texture(&mut self, id: SurfaceId, w: u32, h: u32, mips: u32, is_z: bool) -> bool {
-        self.calls.push(Call::CreateTexture(id, w, h, mips, is_z));
+    fn create_texture(&mut self, id: SurfaceId, desc: TextureDesc) -> bool {
+        self.calls.push(Call::CreateTexture(id, desc));
         !self.refuse_texture
     }
     fn release_surface(&mut self, id: SurfaceId) {
@@ -136,13 +128,14 @@ impl Backend for FakeBackend {
         self.calls.push(Call::WriteUniforms(offset, data.len()));
         self.uniforms.insert(offset, data.to_vec());
     }
-    fn upload_level(&mut self, top: SurfaceId, mip: u32, w: u32, h: u32, bgra: &[u8]) {
-        self.calls.push(Call::UploadLevel(top, mip, w, h));
+    fn upload_level(&mut self, top: SurfaceId, mip: u32, size: TexSize, bgra: &[u8]) {
+        self.calls.push(Call::UploadLevel(top, mip, size));
         self.uploads.insert((top, mip), bgra.to_vec());
     }
-    fn read_texture(&mut self, id: SurfaceId, w: u32, h: u32) -> ReadBack {
-        self.calls.push(Call::ReadTexture(id, w, h));
-        self.readback.remove(&id).unwrap_or(ReadBack::Pixels(vec![0xab; w as usize * h as usize * 4]))
+    fn read_texture(&mut self, id: SurfaceId, size: TexSize) -> ReadBack {
+        self.calls.push(Call::ReadTexture(id, size));
+        let bytes = size.width as usize * size.height as usize * 4;
+        self.readback.remove(&id).unwrap_or(ReadBack::Pixels(vec![0xab; bytes]))
     }
     fn begin_pass(&mut self, target: SurfaceId, depth: Option<SurfaceId>) {
         self.calls.push(Call::BeginPass(target, depth));

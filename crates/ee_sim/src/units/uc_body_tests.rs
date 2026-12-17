@@ -461,6 +461,18 @@ fn an_animal_fires_on_its_attack_frames() {
 }
 
 #[test]
+fn sound_visibility_keeps_the_scheduled_frame_without_a_live_unit() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.physical_model.frame = 13;
+    let (id, _) = world.units_mut().insert(unit, false);
+    let view = SoundView::read(&world.units().get(id).unwrap().physical_model);
+    world.units_mut().remove(id);
+    assert_eq!(view.frame, 13);
+    assert!(!view.visible(&world.shared));
+}
+
+#[test]
 fn the_sound_is_refreshed_on_its_ticks() {
     let base = || Mock { playing: Some(9), ..Default::default() }.with_count(21).with_number(42);
     let mut h = base();

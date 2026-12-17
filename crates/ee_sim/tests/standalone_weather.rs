@@ -474,13 +474,11 @@ mod offline_weather {
         offline::{advance, Inputs, Outcome},
         WeatherManager,
     };
-    use ee_sim::world::effect_store::EffectStore;
     use std::sync::Arc;
 
     struct Replay {
         store: Arc<WorldStore>,
         climate: Climate,
-        handles: EffectStore,
         time_of_day: f32,
         yaw: f32,
     }
@@ -495,8 +493,6 @@ mod offline_weather {
         fn start_at(time: f32, ticks: u32) -> Self {
             let store = Arc::new(WorldStore::new(World::new()));
             let shared = store.shared();
-            let mut handles = EffectStore::new();
-            handles.activate(&shared.effect_handles);
             shared.random.set_seed(27);
             shared.clock.update(|clock| {
                 clock.mGameClock = time;
@@ -504,7 +500,7 @@ mod offline_weather {
                 clock.mTimeOfDayRuns = true;
             });
             let climate = Climate::install(&store, None).unwrap();
-            Self { store, handles, climate, time_of_day: 0.25, yaw: 0.125 }
+            Self { store, climate, time_of_day: 0.25, yaw: 0.125 }
         }
 
         fn tick(&mut self) -> Option<Outcome> {
@@ -533,9 +529,6 @@ mod offline_weather {
             let saved = self.store.shared().clock.saved();
             target.clock.update(|clock| *clock = saved);
             target.random.set_seed(self.store.shared().random.seed());
-            let mut handles = EffectStore::new();
-            handles.set_last_handle(self.handles.last_handle());
-            handles.activate(&target.effect_handles);
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
                 target.clock.set_standalone_rate(3, 1.5);
@@ -543,7 +536,7 @@ mod offline_weather {
             assert_eq!(target.clock.saved(), saved);
             assert_eq!(target.random.seed(), self.store.shared().random.seed());
             assert_eq!(climate.save(&store).unwrap(), bytes);
-            Self { store, climate, handles, time_of_day: self.time_of_day, yaw: self.yaw }
+            Self { store, climate, time_of_day: self.time_of_day, yaw: self.yaw }
         }
 
         fn observation(&self) -> Vec<u32> {
@@ -642,10 +635,76 @@ mod offline_weather {
             }
         }
         assert_eq!(live.store.shared().clock.saved().mNumTicksDone, 100);
-        assert_eq!(live.handles.last_handle(), replay.handles.last_handle());
+        assert_eq!(next_effect(&live.store), 3);
+        assert_eq!(next_effect(&replay.store), 3);
         assert!(live.tick().is_none());
         assert!(replay.tick().is_none());
     }
+}
+
+fn next_effect(store: &WorldStore) -> u32 {
+    StormRoute { start: [2, 6], goal: [10, 6] }.footprint(store, STORM_RAIN.into(), &store.shared().random).handle
+}
+
+#[test]
+fn weather_only_restore_preserves_retired_effects_and_never_rewinds_the_session() {
+    let session = || {
+        let session = Session::new();
+        install_terrain(&session.store);
+        session
+    };
+    let source = session();
+    let env = source.store.shared().environment.clone();
+    env.install_manager(1);
+    let snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    env.add_state(1, next_effect(&source.store) as usize, snow);
+    assert_eq!(next_effect(&source.store), 2); // No longer in the active list.
+    let bytes = StormSchedule::default().checkpoint(&source.store, 1).unwrap();
+    assert!(bytes.starts_with(b"SH01"));
+
+    let restored = session();
+    StormSchedule::restore_checkpoint(&restored.store, 2, 3, &bytes).unwrap();
+    assert_eq!(next_effect(&restored.store), 3);
+
+    let advanced = session();
+    for id in 1..=3 {
+        assert_eq!(next_effect(&advanced.store), id);
+    }
+    StormSchedule::restore_checkpoint(&advanced.store, 2, 3, &bytes).unwrap();
+    assert_eq!(next_effect(&advanced.store), 4);
+
+    let rejected = session();
+    let mut invalid = bytes.clone();
+    invalid[4..8].copy_from_slice(&1u32.to_le_bytes());
+    assert!(StormSchedule::restore_checkpoint(&rejected.store, 2, 3, &invalid).is_err());
+    rejected.store.shared().environment.install_manager(9);
+    assert!(StormSchedule::restore_checkpoint(&rejected.store, 2, 3, &bytes).is_err());
+    assert_eq!(next_effect(&rejected.store), 1);
+}
+
+#[test]
+fn full_turn_restores_weather_and_projectile_effect_numbers_only_once() {
+    use ee_sim::units::tick_driver::{offline::Server, WeatherManager};
+
+    let live = Session::new();
+    install_terrain(&live.store);
+    live.store.update(World::start_offline_projectiles);
+    let env = live.store.shared().environment.clone();
+    env.install_manager(1);
+    let snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    env.add_state(1, next_effect(&live.store) as usize, snow);
+    assert_eq!(next_effect(&live.store), 2);
+    let _ = live.store.update(World::take_outputs);
+    let server = Server {
+        weather: Some(WeatherManager::Installed { manager: 1, schedule: StormSchedule::default() }),
+        ..Default::default()
+    };
+    let bytes = server.checkpoint_turn(&live.store).unwrap();
+    let target = Session::new();
+    install_terrain(&target.store);
+    let restored = Server::restore_turn(&target.store, &bytes, Some((2, StormSchedule::default().max_storms))).unwrap();
+    assert_eq!(restored.checkpoint_turn(&target.store).unwrap(), bytes);
+    assert_eq!(next_effect(&target.store), 3);
 }
 
 #[test]

@@ -407,7 +407,6 @@ pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: Wayp
 /// Group route insertion can invoke order callbacks. Plan from the old
 /// queue, release the owner for insertion, then inspect the resulting front.
 struct GroupPath<'a> {
-    map: Option<&'a crate::astar::cm::EeAStarCmRecord>,
     path: &'a [[f32; 3]],
 }
 
@@ -417,8 +416,14 @@ struct Route {
     points: Vec<[f32; 3]>,
 }
 
-fn sector_at(map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
+fn sector_at(world: &crate::World, map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
     let Some(r) = map else { return 0 };
+    // The installed graph may have irregular sectors described only by
+    // its tile-to-subsector grid. Use the same parents as the path search.
+    if r.sector_size == 0 && r.sub_sector_ids.is_some() {
+        let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
+        return world.areas().sub(r.sub_sector_at_in(world, point)).map_or(0, |s| s.sector);
+    }
     match r.sector_index(x as i32, y as i32) {
         Some(i) => {
             r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
@@ -468,10 +473,11 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
             return None;
         }
         let points = if self.path.len() >= 2 {
-            let center = sector_center(world, sector_at(self.map, tx, ty));
+            let map = crate::astar::world_view::search_terrain(world);
+            let center = sector_center(world, sector_at(world, map, tx, ty));
             skip_near_start(self.path, &mut |i| {
                 let p = self.path[i];
-                let sector = sector_at(self.map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
+                let sector = sector_at(world, map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
                 distance_squared(center, sector_center(world, sector)) < 2
             })
         } else {
@@ -527,8 +533,7 @@ impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
     type Output = Delivery;
     fn apply(self, world: &mut crate::World, unit: u64) -> Delivery {
         if let GroupDelivery::Start(path) = self {
-            let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
-            let Some(route) = (GroupPath { map, path }).apply(world, unit) else {
+            let Some(route) = (GroupPath { path }).apply(world, unit) else {
                 crate::units::goals::refresh_both_in(world, unit);
                 return Delivery::Done;
             };
@@ -729,7 +734,7 @@ mod game {
             return false;
         };
         // The archived region size can differ from the live influence map.
-        let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+        let manager = crate::astar::world_view::search_terrain(world);
         let region_size = manager.map_or(5, |cm| cm.archive_region_size());
         let n = list.len() as i32;
         if n <= region_size || n <= 0 {
@@ -738,8 +743,8 @@ mod game {
         let back = list.back().expect("a waypoint").location;
         let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
         let (tx, ty) = u.tile_xy();
-        let from = sector_at(manager, tx, ty);
-        let to = sector_at(manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+        let from = sector_at(world, manager, tx, ty);
+        let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
         if from == 0 || to == 0 {
             return false;
         }

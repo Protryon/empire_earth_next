@@ -266,7 +266,7 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
     let mut delivery = GroupDelivery::Start(&points);
     assert!(matches!(delivery.apply(&mut world, handle), Delivery::Goal { keep_attack: false, .. }));
     assert_eq!(delivery.apply(&mut world, handle), Delivery::Move);
-    let route = GroupPath { map: None, path: &points }.apply(&mut world, handle).unwrap();
+    let route = GroupPath { path: &points }.apply(&mut world, handle).unwrap();
     assert_eq!(route.original, Some(first.to_raw()));
     assert!(!route.keep_attack);
     assert_eq!(route.points, &points[3..]);

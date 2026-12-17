@@ -5,6 +5,7 @@
 #![allow(non_snake_case)]
 
 use core::ffi::c_void;
+pub use ee_base::plat_winit::GameWindow;
 
 pub use crate::gestate::{PixelFormatId, SurfaceType};
 
@@ -269,8 +270,8 @@ pub trait Gx {
     fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError>;
     fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError>;
     fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError>;
-    /// `window` is the platform window (`HWND`, ...).
-    fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError>;
+    /// `window` is the platform window (none: the desktop).
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError>;
     fn test_cooperative_level(&mut self, dd: GxDisplay) -> Result<(), GxError>;
     fn restore_all_surfaces(&mut self, dd: GxDisplay) -> Result<(), GxError>;
     fn device_caps(&mut self, d: GxDevice) -> DevCaps;
@@ -419,8 +420,9 @@ pub(crate) mod test_recorder {
             self.line(format!("dd_set_display_mode {} {w} {h} {bits} {rate} {flags}", hx(dd)));
             self.result("set_mode")
         }
-        fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
-            self.line(format!("dd_set_cooperative_level {} {} {flags:x}", hx(dd), hx(window)));
+        fn dd_set_cooperative_level(&mut self, dd: H, window: Option<GameWindow>, flags: u32) -> i32 {
+            let window = window.map_or(0, GameWindow::to_raw);
+            self.line(format!("dd_set_cooperative_level {} {window} {flags:x}", hx(dd)));
             self.result("coop")
         }
         fn dd_test_cooperative_level(&mut self, dd: H) -> i32 {
@@ -639,7 +641,12 @@ pub(crate) mod test_recorder {
         fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
             GxError::check(self.dd_set_display_mode(dd.h(), mode.width, mode.height, mode.bits, mode.refresh_rate, 0))
         }
-        fn set_cooperative_level(&mut self, dd: GxDisplay, window: H, flags: u32) -> Result<(), GxError> {
+        fn set_cooperative_level(
+            &mut self,
+            dd: GxDisplay,
+            window: Option<GameWindow>,
+            flags: u32,
+        ) -> Result<(), GxError> {
             GxError::check(self.dd_set_cooperative_level(dd.h(), window, flags))
         }
         fn test_cooperative_level(&mut self, dd: GxDisplay) -> Result<(), GxError> {

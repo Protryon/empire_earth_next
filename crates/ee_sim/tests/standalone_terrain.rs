@@ -10,7 +10,7 @@ use ee_sim::{
         offline::{self, TerrainArchive},
         WeatherManager,
     },
-    world::{effect_store::EffectStore, game_hooks::WorldStore},
+    world::game_hooks::WorldStore,
     World,
 };
 use std::sync::Arc;
@@ -28,8 +28,6 @@ fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
 #[test]
 fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let source = Arc::new(WorldStore::new(World::new()));
-    let mut effects = EffectStore::new();
-    effects.activate(&source.shared().effect_handles);
     source.shared().random.set_seed(27);
     source.shared().clock.update(|c| c.mTicksToProcess = 10);
     let mut weather = Climate::install(&source, None).unwrap();
@@ -37,9 +35,6 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let storms = weather.save(&source).unwrap();
 
     let target = Arc::new(WorldStore::new(World::new()));
-    let mut restored_effects = EffectStore::new();
-    restored_effects.set_last_handle(effects.last_handle());
-    restored_effects.activate(&target.shared().effect_handles);
     target.shared().clock.set_standalone_rate(1, 1.);
     target.shared().clock.update(|c| *c = source.shared().clock.saved());
     target.shared().random.set_seed(source.shared().random.seed());

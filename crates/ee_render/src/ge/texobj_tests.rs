@@ -98,6 +98,9 @@ struct Replay {
     world: World,
     mgr: *mut EeGeTextureManager<Mock>,
     last_dump: usize,
+    /// The driver's texture pack (`ext pack`), carried from sequence to sequence as the original's statics were;
+    /// the manager loads through it from its next call.
+    pack: TexturePack,
 }
 
 thread_local! {
@@ -210,7 +213,7 @@ impl Replay {
                     let (_, dir, after) = split_named(line);
                     let dir = if dir == b"(null)" { Vec::new() } else { dir };
                     let (s, m) = (num(after[0]) as i32, num(after[1]) as i32);
-                    with_pack(|k| k.set(&dir, s, m));
+                    self.pack.set(&dir, s, m);
                 }
                 _ => {}
             },
@@ -331,12 +334,14 @@ impl Replay {
         let t = words(&line);
         let me = self as *mut Replay as usize;
         if t[1] == b"new" {
-            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref()));
+            let pack = self.pack.clone();
+            self.mgr = Box::into_raw(EeGeTextureManager::new(&MOCK, me, MockPath::of(t[2]).as_ref(), pack));
             self.expect(b"ret");
             return;
         }
         // SAFETY: the replay's manager, made by its `new` call and live until its `free` call
         let m = unsafe { &mut *self.mgr };
+        m.pack_mut().clone_from(&self.pack);
         let code = |r: Result<(), i32>| r.err().unwrap_or(OK).to_string().into_bytes();
         let ret: Vec<u8> = match t[1] {
             b"free" => {
@@ -542,12 +547,13 @@ impl ManagerHost for Mock {
     fn dump_text(&self, file: usize, text: &[u8]) {
         replay().world.dumps.entry(file).or_default().extend_from_slice(text);
     }
-    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, i32> {
+    fn find_file(&self, path: Option<&MockPath>, name: &[u8]) -> Result<usize, FindError> {
         let path = path.map_or(0, |path| path.id);
         let r = replay().expect_answer(&cat(&[b"TexFindFile ", &tok(path), b" [", name, b"]"]));
+        // The golden's statuses: 0, else a missing file.
         match num(&r[0]) as i32 {
             OK => Ok(id(&r[1])),
-            e => Err(e),
+            _ => Err(FindError::NotFound),
         }
     }
     fn free_file(&self, file: usize) {
@@ -664,19 +670,20 @@ fn the_texture_managers_golden_sequences_replay() {
     assert!(seqs.len() >= 40);
     let _globals = managers::test_globals();
     let mut lines_replayed = 0;
+    let mut pack = TexturePack::default();
     for (n, lines) in seqs {
         let count = lines.len();
-        let mut r = Replay { lines, at: 0, world: World::default(), mgr: std::ptr::null_mut(), last_dump: 0 };
+        let mut r = Replay { lines, at: 0, world: World::default(), mgr: std::ptr::null_mut(), last_dump: 0, pack };
         REPLAY.with(|c| c.set(&mut r));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| replay().sequence()));
         REPLAY.with(|c| c.set(std::ptr::null_mut()));
+        pack = r.pack;
         if let Err(e) = result {
             let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
             panic!("sequence {n}: {}", what.unwrap_or_default());
         }
         lines_replayed += count;
     }
-    with_pack(|k| k.set(b"", 0, 0));
     assert!(lines_replayed > 10000, "{lines_replayed}");
 }
 

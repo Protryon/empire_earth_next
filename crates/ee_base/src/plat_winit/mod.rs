@@ -18,7 +18,9 @@ mod window;
 
 pub use mouse::{mouse_desktop_state, mouse_state, reset_cursor, set_mouse_relative, show_cursor};
 pub use services::{clipboard_text, open_url, set_app_name, set_clipboard_text};
-pub use window::{primary_display_logical_size, primary_display_size, GameWindow, WindowError, WindowOptions};
+pub use window::{
+    primary_display_logical_size, primary_display_size, GameWindow, SurfaceWindow, WindowError, WindowOptions,
+};
 
 #[derive(Default)]
 struct State {
