@@ -1131,9 +1131,9 @@ fn load_ai_targeting(f: FileHandle) -> i32 {
     super::db_media::read_records(
         f,
         ee_data::tables::DbAiTargeting::SIZE,
-        &mut |count| ee_data::tables::ee_data_ai_targeting_begin(count as usize),
+        &mut |count| ee_data::tables::ai_targeting_begin(count as usize),
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_ai_targeting_load(i as usize, rec),
+        &mut |i, rec| ee_data::tables::ai_targeting_load(i as usize, rec),
         false,
     ) as i32
 }
@@ -1143,7 +1143,7 @@ fn load_weapon_to_hit(f: FileHandle) -> i32 {
         ee_data::tables::DbToHit::SIZE,
         &mut |count| count == 6,
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_to_hit_load(i as usize, rec),
+        &mut |i, rec| ee_data::tables::to_hit_load(i as usize, rec),
         false,
     ) as i32
 }
@@ -1176,7 +1176,7 @@ fn load_cp_behavior(f: FileHandle) -> i32 {
         ee_data::tables::EeDataCpBehavior::SIZE,
         &mut |_| true,
         &mut |_| {},
-        &mut |_, rec| ee_data::tables::ee_data_cp_behavior_load(rec),
+        &mut |_, rec| ee_data::tables::cp_behavior_load(rec),
         false,
     ) as i32
 }
@@ -1431,7 +1431,7 @@ fn ee_gamecpp_startup_delete_database(
     crate::preload_media::unload_sounds(&shared);
     use ee_data::tables::EeDataList;
     EeDataList::Colors.clear();
-    ee_data::tables::ee_data_ai_targeting_unload();
+    ee_data::tables::ai_targeting_unload();
     super::db_media::ee_gamecpp_db_terrain_unload();
     super::db_media::ee_gamecpp_db_colors_unload();
     EeDataList::TerrainTypes.clear();

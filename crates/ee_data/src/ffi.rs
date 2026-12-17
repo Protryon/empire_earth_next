@@ -50,11 +50,6 @@ pub fn game_rules_mut() -> RwLockWriteGuard<'static, Rules> {
     game_rules_lock().write().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The number of unit category names (`rules_gen::UNIT_CATEGORY_NAMES`), for a consistency check in tests.
-pub fn ee_data_rule_category_count() -> usize {
-    crate::generated::rules_gen::UNIT_CATEGORY_NAMES.len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -249,7 +249,7 @@ pub fn weapon_to_hit_factor(weapon: usize, kind: usize) -> f32 {
 }
 
 /// `EEToHitTable::Load`'s row `index` (below 6) of `gWeaponToHitFactors` from one record.
-pub fn ee_data_to_hit_load(index: usize, bytes: &[u8]) {
+pub fn to_hit_load(index: usize, bytes: &[u8]) {
     if index >= 6 {
         return;
     }
@@ -526,14 +526,14 @@ fn ai_targeting() -> std::sync::MutexGuard<'static, Option<[[i32; 10]; 3]>> {
 }
 
 /// `EEAIUnitTargetingTable::Load`'s start: the table is emptied; it is read only from three records (false: not read).
-pub fn ee_data_ai_targeting_begin(count: usize) -> bool {
+pub fn ai_targeting_begin(count: usize) -> bool {
     let mut t = ai_targeting();
     *t = (count == 3).then_some([[0; 10]; 3]);
     t.is_some()
 }
 
 /// `EEAIUnitTargetingTable::Load`'s row `index` (0..2) from one record.
-pub fn ee_data_ai_targeting_load(index: usize, bytes: &[u8]) {
+pub fn ai_targeting_load(index: usize, bytes: &[u8]) {
     let row = ai_targeting_row(&DbAiTargeting::from_bytes(bytes));
     if let Some(t) = ai_targeting().as_mut() {
         if let Some(r) = t.get_mut(index) {
@@ -543,17 +543,18 @@ pub fn ee_data_ai_targeting_load(index: usize, bytes: &[u8]) {
 }
 
 /// `EEAIUnitTargetingTable::Unload`
-pub fn ee_data_ai_targeting_unload() {
+pub fn ai_targeting_unload() {
     *ai_targeting() = None;
 }
 
-/// The table's 30 weights, row by row, as 32-bit values into `out` (false, `out` untouched: not loaded).
-pub fn ee_data_ai_targeting_table(out: &mut [i32; 30]) -> bool {
-    let Some(t) = *ai_targeting() else { return false };
+/// The table's 30 weights, row by row (None: not loaded).
+pub fn ai_targeting_table() -> Option<[i32; 30]> {
+    let t = (*ai_targeting())?;
+    let mut out = [0; 30];
     for (k, v) in t.iter().flatten().enumerate() {
-        out[k] = i64::from(*v) as i32;
+        out[k] = *v;
     }
-    true
+    Some(out)
 }
 
 // ---- EETerrainTypeTable (db\dbterraintype)
@@ -2513,7 +2514,7 @@ impl EeDataCpBehavior {
     pub const SIZE: usize = core::mem::size_of::<Self>();
 }
 
-pub fn ee_data_cp_behavior_load(bytes: &[u8]) {
+pub fn cp_behavior_load(bytes: &[u8]) {
     let mut raw = [0u8; 56];
     let n = bytes.len().min(56);
     raw[..n].copy_from_slice(&bytes[..n]);
@@ -2846,16 +2847,14 @@ mod tests_more {
         r.mAttackerBonus = 5;
         r.mMaxValue = -7;
         let bytes = r.to_bytes();
-        let mut out = [9i32; 30];
-        assert!(!ee_data_ai_targeting_begin(2));
-        assert!(!ee_data_ai_targeting_table(&mut out));
-        assert_eq!(out, [9; 30]);
-        assert!(ee_data_ai_targeting_begin(3));
-        ee_data_ai_targeting_load(1, &bytes);
-        assert!(ee_data_ai_targeting_table(&mut out));
+        assert!(!ai_targeting_begin(2));
+        assert_eq!(ai_targeting_table(), None);
+        assert!(ai_targeting_begin(3));
+        ai_targeting_load(1, &bytes);
+        let out = ai_targeting_table().unwrap();
         assert_eq!((out[0], out[10], out[19], out[20]), (0, 5, -7, 0));
-        ee_data_ai_targeting_unload();
-        assert!(!ee_data_ai_targeting_table(&mut out));
+        ai_targeting_unload();
+        assert_eq!(ai_targeting_table(), None);
     }
 
     #[test]
