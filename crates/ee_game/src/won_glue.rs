@@ -808,7 +808,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::HostRequest => {
             let me = gobj::opt_player_name(lobby_host_me() as usize);
             let m = crate::gamecpp::server_direct::connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
-            crate::gamecpp::net::global().local_input(m, 0xff);
+            crate::gamecpp::net::global().local_input(m, 0xff).ok();
             0
         }
         Op::JoinSetService | Op::JoinSetGameName | Op::JoinSetAddress | Op::JoinSetName => {
@@ -832,8 +832,10 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
             // No live client: no connection made.
-            let r = client.and_then(|c| c.connect_text(&j.address, &j.service, &j.game_name));
-            (r == Some(0)) as isize
+            let r = client
+                .ok_or(ee_net::net::NetError::Gone)
+                .and_then(|c| c.connect_text(&j.address, &j.service, &j.game_name));
+            r.is_ok() as isize
         }
         Op::JoinRequestNew => {
             let name = JOIN.lock().unwrap_or_else(|e| e.into_inner()).name.clone();
@@ -856,7 +858,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             if let Some(request) = request {
                 let net = crate::gamecpp::net::global();
                 if net.is_client() {
-                    net.local_input(request.into_message(), 0xff);
+                    net.local_input(request.into_message(), 0xff).ok();
                 }
             }
             0

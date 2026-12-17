@@ -978,7 +978,7 @@ pub(crate) fn server_set_multiplayer(multiplayer: bool) {
 }
 pub(crate) fn client_disconnect() {
     if let Some(c) = comms().client {
-        c.disconnect();
+        c.disconnect().ok();
     }
 }
 pub(crate) fn client_start_threads() {

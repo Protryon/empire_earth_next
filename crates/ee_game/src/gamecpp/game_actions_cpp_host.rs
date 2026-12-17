@@ -12,6 +12,7 @@ use std::thread::ThreadId;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle};
 use ee_base::time::{current_time, TimePoll};
+use ee_net::net::{status_code, NetError};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -275,7 +276,7 @@ pub(crate) fn ga(
     let cur_pl = || rec::g_player(rec::g_fields().mCurrentPlayer as usize);
     match op {
         EE_SCREENS_GA_OP_SEND | EE_SCREENS_GAH_N_INPUT => {
-            crate::gamecpp::net::global().local_input(p, 0xff);
+            crate::gamecpp::net::global().local_input(p, 0xff).ok();
             0
         }
         EE_SCREENS_GA_OP_MESSAGE_RELEASE => {
@@ -707,10 +708,11 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_N_SEARCH_OFF => {
             let c = super::net::global();
+            // (stopping the search: its status is not reported)
             if let Some(s) = c.server {
-                s.search_for_game(false);
+                s.search_for_game(false).ok();
             } else if let Some(c) = c.client {
-                c.search_for_game(false);
+                c.search_for_game(false).ok();
             }
             0
         }
@@ -725,8 +727,8 @@ pub(crate) fn ga(
                     &b.addr[..end]
                 };
                 // No live client: the connection fails (kErrorNotFound), so no request is sent.
-                let gone = ee_net::net::NetError::Gone.code();
-                c.client.and_then(|c| c.connect_text(addr, b"EEService", b"")).unwrap_or(gone) as i64
+                let client = c.client.ok_or(NetError::Gone);
+                status_code(client.and_then(|c| c.connect_text(addr, b"EEService", b""))) as i64
             })
         }
         EE_SCREENS_GAH_N_NEW_REQUEST => {
@@ -749,24 +751,23 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED) => {
             // No live client: not found, which ends the walk over the detected games.
-            let gone = (ee_net::net::NetError::Gone.code(), None);
-            let (res, game) = super::net::global().client.and_then(|c| c.detected_game(i[1] as u32)).unwrap_or(gone);
-            if let Some((name, host, address)) = game {
-                r.data.file_name = name;
-                r.data.description = host;
-                r.data.detected_name = address;
+            let client = super::net::global().client.ok_or(NetError::Gone);
+            match client.and_then(|c| c.detected_game(i[1] as u32)) {
+                Ok((name, host, address)) => {
+                    r.data.file_name = name;
+                    r.data.description = host;
+                    r.data.detected_name = address;
+                    0
+                }
+                Err(e) => e.code() as i64,
             }
-            res as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_CONNECT_DETECTED) => {
             // No live client: the connection fails (kErrorNotFound), so no request is sent.
-            let gone = ee_net::net::NetError::Gone.code();
-            super::net::global()
-                .client
-                .and_then(|c| {
-                    c.connect_text(r.data.file_name.as_slice(), &r.data.description, r.data.detected_name.as_slice())
-                })
-                .unwrap_or(gone) as i64
+            let client = super::net::global().client.ok_or(NetError::Gone);
+            status_code(client.and_then(|c| {
+                c.connect_text(r.data.file_name.as_slice(), &r.data.description, r.data.detected_name.as_slice())
+            })) as i64
         }
         EE_SCREENS_GAH_N_SEND_TO_SERVER => {
             if let Some(s) = super::net::global().server {

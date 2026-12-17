@@ -1,6 +1,5 @@
 //! The lock-step server's handle and the game's services (`server.rs`, `NESynchronousServer` whole in Rust).
 
-use ee_base::lle_enums::ErrorCode;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Weak};
@@ -648,8 +647,9 @@ impl ServerId {
     pub fn abort_xfer(self, id: u32) -> Result<(), NetError> {
         self.op(|srv| srv.abort_xfer(id))
     }
-    pub fn broadcast_message(self, msg: usize) -> Option<i32> {
-        self.live().map(|srv| srv.broadcast_message(msg))
+    /// `BroadcastMessage`: the first failed send's status as [`NetError::Engine`].
+    pub fn broadcast_message(self, msg: usize) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.broadcast_message(msg))
     }
     pub fn message_manager_current_number(self) -> Option<u32> {
         self.live().map(|srv| srv.mm().current_number())
@@ -666,8 +666,9 @@ impl ServerId {
     pub fn pause_game(self, pause: bool) -> Result<(), NetError> {
         self.op(|srv| srv.pause_game(pause))
     }
-    pub fn process_local_user_input(self, msg: usize, player: u8) -> Option<i32> {
-        self.live().map(|srv| srv.process_local_user_input(msg, player))
+    /// `ProcessLocalUserInput`: the input queued, or released when it may not be sent now.
+    pub fn process_local_user_input(self, msg: usize, player: u8) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.process_local_user_input(msg, player))
     }
     pub fn register_slot(self, slot: u8) -> Result<(), NetError> {
         self.op(|srv| srv.register_slot(slot))
@@ -684,8 +685,9 @@ impl ServerId {
     ) -> Result<(), NetError> {
         self.op(|srv| srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting))
     }
-    pub fn search_for_game(self, start: bool) -> Option<i32> {
-        self.live().map(|srv| srv.search_for_game(start))
+    /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
+    pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.search_for_game(start))
     }
     pub fn send_message_to(self, slot: u8, msg: usize, guaranteed: bool) -> Option<u32> {
         self.live().map(|srv| srv.send_message_to(slot, msg, guaranteed))
@@ -693,8 +695,9 @@ impl ServerId {
     pub fn send_message_to_all(self, msg: usize, guaranteed: bool) -> Option<u32> {
         self.live().map(|srv| srv.send_message_to_all(msg, guaranteed))
     }
-    pub fn send_to_all_and_wait(self, msg: usize, timeout: u32, retries: u32) -> Option<i32> {
-        self.live().map(|srv| srv.send_to_all_and_wait(msg, timeout, retries))
+    /// `SendToAllAndWait`: queued for the next tick.
+    pub fn send_to_all_and_wait(self, msg: usize, timeout: u32, retries: u32) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.send_to_all_and_wait(msg, timeout, retries))
     }
     /// Queue the producer's reference, or drop it if the server has already closed.
     pub fn enqueue_owned(
@@ -712,16 +715,15 @@ impl ServerId {
     pub fn tune_server(self) -> Option<bool> {
         self.live().map(|srv| srv.tune_server())
     }
-    pub fn xfer_file_to_client(self, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> i32 {
-        let Some(srv) = self.live() else {
-            return ErrorCode::NotFound as i32;
-        };
-        let mut x = 0;
-        if !srv.xfer_file_to_client(spec, user_data, slot, &mut x) {
-            return ErrorCode::NotFound as i32;
+    /// `XferFileToClient`: the transfer's id, or [`NetError::XferRefused`] when the slot takes no transfer.
+    pub fn xfer_file_to_client(self, spec: usize, user_data: u32, slot: u8) -> Result<u32, NetError> {
+        let srv = self.live().ok_or(NetError::Gone)?;
+        let mut id = 0;
+        if srv.xfer_file_to_client(spec, user_data, slot, &mut id) {
+            Ok(id)
+        } else {
+            Err(NetError::XferRefused)
         }
-        *id = x;
-        ErrorCode::Ok as i32
     }
     pub fn queue_lengths(self) -> Option<(u32, u32)> {
         self.live().map(|srv| {
@@ -912,15 +914,13 @@ mod tests {
         assert_eq!(gone.queue_lengths(), None);
         assert_eq!(gone.tune_server(), None);
         assert_eq!(gone.main_thread(), None);
-        assert_eq!(gone.process_local_user_input(5, 0), None);
-        assert_eq!(gone.broadcast_message(5), None);
-        assert_eq!(gone.search_for_game(true), None);
+        assert_eq!(gone.process_local_user_input(5, 0), Err(NetError::Gone));
+        assert_eq!(gone.broadcast_message(5), Err(NetError::Gone));
+        assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
         assert_eq!(gone.send_message_to(1, 5, true), None);
         assert_eq!(gone.send_message_to_all(5, true), None);
-        assert_eq!(gone.send_to_all_and_wait(5, 1, 1), None);
-        let mut id = 7;
-        assert_eq!(gone.xfer_file_to_client(1, 2, 3, &mut id), ErrorCode::NotFound as i32);
-        assert_eq!(id, 7);
+        assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
+        assert_eq!(gone.xfer_file_to_client(1, 2, 3), Err(NetError::Gone));
         assert!(gone.downgrade().upgrade().is_none());
         assert_eq!(gone.pause_game(true), Err(NetError::Gone));
         assert_eq!(gone.start_threads(), Err(NetError::Gone));

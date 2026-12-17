@@ -86,7 +86,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::NumPlayers => rec::g_rts().mNumPlayers as i64,
         O::SendToAllAndWait => {
             if let Some(s) = gc::net::global().server {
-                s.send_to_all_and_wait(cpp as usize, 15000, 12);
+                s.send_to_all_and_wait(cpp as usize, 15000, 12).ok();
             }
             0
         }

@@ -495,7 +495,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(super::records::g_fields().mCurrentPlayer as i64),
             ],
         );
-        super::net::global().local_input(response, MSG_SLOT_SERVER);
+        super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
     }
 }
 
@@ -882,7 +882,7 @@ pub fn msg_world_act(
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
@@ -909,7 +909,7 @@ pub fn msg_world_act(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);

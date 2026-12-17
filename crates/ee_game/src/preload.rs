@@ -235,7 +235,7 @@ fn load_game(
             ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,
             &values,
         );
-        net.local_input(response, SLOT_NONE);
+        net.local_input(response, SLOT_NONE).ok();
         if net.is_client() {
             crate::gamecpp::session_objs::with_client_tail(
                 crate::gamecpp::globals::get!(gCommunications) as usize,

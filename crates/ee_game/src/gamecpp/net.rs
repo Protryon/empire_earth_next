@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use ee_net::net::ffi_client::ClientId;
 use ee_net::net::ffi_comms::{CommsId, EeNetCommsField};
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet, ServerId};
+use ee_net::net::NetError;
 
 /// The handles of a communications object: its fields, and its server or client (never both).
 #[derive(Clone, Copy, Default)]
@@ -101,24 +102,30 @@ impl Net {
         // A freed server or client has no tick left to set.
         set.ok();
     }
-    /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed).
-    pub fn local_input(self, message: usize, player: u8) -> i32 {
-        let status = match (self.server, self.client) {
+    /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed);
+    /// [`NetError::Gone`] with no session to send through (the input dropped).
+    pub fn local_input(self, message: usize, player: u8) -> Result<(), NetError> {
+        match (self.server, self.client) {
             (Some(s), _) => s.process_local_user_input(message, player),
             (None, Some(c)) => c.process_user_input(message, player, false),
-            (None, None) => None,
-        };
-        // No session to send through: the input is dropped and the call answers kErrorOK, as it always has.
-        status.unwrap_or(0)
+            (None, None) => Err(NetError::Gone),
+        }
     }
     /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
-    pub fn guaranteed_local_input(self, message: usize, player: u8) -> i32 {
-        let status = match (self.server, self.client) {
+    pub fn guaranteed_local_input(self, message: usize, player: u8) -> Result<(), NetError> {
+        match (self.server, self.client) {
             (Some(s), _) => s.process_local_user_input(message, player),
             (None, Some(c)) => c.process_user_input(message, player, true),
-            (None, None) => None,
-        };
-        // No session to send through: the input is dropped and the call answers kErrorOK, as it always has.
-        status.unwrap_or(0)
+            (None, None) => Err(NetError::Gone),
+        }
+    }
+}
+
+/// An input's status for a caller that passes it on: the engine's code, but `kErrorOK` with no session to send
+/// through, the answer the game's input calls have always given there.
+pub fn input_status(r: Result<(), NetError>) -> i32 {
+    match r {
+        Err(NetError::Gone) => 0,
+        r => ee_net::net::status_code(r),
     }
 }

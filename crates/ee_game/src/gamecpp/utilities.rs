@@ -441,7 +441,7 @@ pub fn ee_gamecpp_exit_game() {
             } else {
                 let val: u32 = 1;
                 let msg = crate::lle::nemsg::make_fixed(36, &[val]);
-                super::net::global().local_input(msg, 0xff);
+                super::net::global().local_input(msg, 0xff).ok();
             }
         }
     } else {

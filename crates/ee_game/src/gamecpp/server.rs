@@ -68,12 +68,12 @@ fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
         let loaded =
             super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void) == 0;
         if loaded && !lobby_options().mIsMultiplayer {
-            let mut xfer_id: u32 = 0;
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
             let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
             if let Some(s) = n(f).server {
-                s.xfer_file_to_client(file, checksum, send_to, &mut xfer_id);
+                // (nothing waits on the transfer's id; a slot that takes none gets no file)
+                s.xfer_file_to_client(file, checksum, send_to).ok();
             }
         }
     }
@@ -316,7 +316,7 @@ impl SessHost for session_objs::Frame {
         if from_server {
             crate::lle::nemsg::set_originating_slot(info as usize, session_objs::SLOT_SERVER);
         }
-        n(self).local_input(info, slot);
+        n(self).local_input(info, slot).ok();
     }
     fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields) {
         ee_gamecpp_client_slot_update(slot, player);
@@ -334,10 +334,10 @@ impl SessHost for session_objs::Frame {
     }
     fn local_response(&mut self, error: i64, slots: ResponseSlots) {
         let response = sd::new_connection_response(self.comms, error, slots.send_to, slots.lobby);
-        n(self).local_input(response, slots.origin);
+        n(self).local_input(response, slots.origin).ok();
     }
     fn send_options(&mut self, slot: u8) {
-        net::global().local_input(super::mrecord::new_full_options(), slot);
+        net::global().local_input(super::mrecord::new_full_options(), slot).ok();
     }
     fn new_record(&mut self, message_type: u8, values: &[i64]) -> u64 {
         let fields: Vec<_> = values.iter().copied().map(super::mrecord::EeGamecppMrValue::integer).collect();
@@ -356,7 +356,7 @@ impl SessHost for session_objs::Frame {
             }
             sd::new_slot_info(player, send_to, address.0)
         };
-        net::global().local_input(message, SS_SLOT_NONE as u8);
+        net::global().local_input(message, SS_SLOT_NONE as u8).ok();
     }
     fn physics_tick(&mut self, values: [u32; 5]) -> u64 {
         crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values) as u64
@@ -364,7 +364,7 @@ impl SessHost for session_objs::Frame {
     fn check_response(&mut self, id: u32) {
         let response =
             crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
-        n(self).local_input(response, 0xff);
+        n(self).local_input(response, 0xff).ok();
     }
 
     fn message_type(&mut self, m: u64) -> u8 {
@@ -413,7 +413,7 @@ impl SessHost for session_objs::Frame {
     fn broadcast(&mut self, m: u64) {
         crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
         if let Some(s) = n(self).server {
-            s.broadcast_message(m as usize);
+            s.broadcast_message(m as usize).ok();
         }
     }
     fn send_all(&mut self, m: u64) {
@@ -430,7 +430,7 @@ impl SessHost for session_objs::Frame {
         m != 0 && crate::lle::nemsg::is_game(m as usize)
     }
     fn local_input(&mut self, m: u64, slot: u8) {
-        n(self).local_input(m as P, slot);
+        n(self).local_input(m as P, slot).ok();
     }
     fn take_request(&mut self, m: u64) {
         session_objs::take_connection_request(self.comms, m as P);
@@ -583,7 +583,7 @@ impl SessHost for session_objs::Frame {
     }
     fn disconnect(&mut self) {
         if let Some(c) = n(self).client {
-            c.disconnect();
+            c.disconnect().ok();
         }
     }
     fn set_local_out(&mut self, out: bool) {
@@ -705,7 +705,7 @@ impl SessHost for session_objs::Frame {
             sd::display_message(&wstr::bytes(shown), false, true);
         }
         if let Some(c) = n(self).client {
-            c.disconnect();
+            c.disconnect().ok();
         }
     }
     fn play_server_sound(&mut self, out_of_sync: bool) {

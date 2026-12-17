@@ -237,7 +237,7 @@ mod answers {
                 0
             }
             // gCommunications->ProcessLocalUserInput(message, slot)
-            O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
+            O::ProcessLocalInput => i64::from(gc::net::input_status(gc::net::global().local_input(p, a[0] as u8))),
             // SERVER->LogResponse(message)
             O::LogResponse => {
                 if let Some(s) = gc::net::global().server {
@@ -430,7 +430,7 @@ fn send_auto_save(name: &[u8]) {
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
     if let Some(s) = net.server {
-        s.send_to_all_and_wait(record, 15000, 12);
+        s.send_to_all_and_wait(record, 15000, 12).ok();
     }
 }
 

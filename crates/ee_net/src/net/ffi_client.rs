@@ -10,7 +10,7 @@ use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
 use crate::net::handles::{NetError, Table};
 use crate::net::native;
-use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny};
+use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny, ERROR_ALREADY_EXISTS};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -389,23 +389,34 @@ impl ClientId {
     pub fn send_start_connect_message(self, msg: usize) -> Result<(), NetError> {
         self.op(|client| client.send_start_connect_message(msg))
     }
-    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> Option<i32> {
-        self.live().map(|client| client.connect(name, host, address))
+    /// `Connect`: the plug-in's status as [`NetError::Engine`] when it failed.
+    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.connect(name, host, address))
     }
-    pub fn disconnect(self) -> Option<i32> {
-        self.live().map(|client| client.disconnect())
+    /// `Disconnect`: [`NetError::NotConnected`] with no connection open, else the close's status.
+    pub fn disconnect(self) -> Result<(), NetError> {
+        match self.live().ok_or(NetError::Gone)?.disconnect() {
+            ERROR_ALREADY_EXISTS => Err(NetError::NotConnected),
+            code => NetError::check(code),
+        }
     }
-    pub fn detected_game(self, index: u32) -> Option<(i32, Option<DetectedGameInfo>)> {
-        self.live().map(|client| client.detected_game(index))
+    /// `GetDetectedGame(index)`: the game's name, host and address, or the plug-in's status (past the last).
+    pub fn detected_game(self, index: u32) -> Result<DetectedGameInfo, NetError> {
+        match self.live().ok_or(NetError::Gone)?.detected_game(index) {
+            (_, Some(game)) => Ok(game),
+            (code, None) => Err(NetError::Engine(code)),
+        }
     }
     pub fn detected_game_count(self) -> Option<u32> {
         self.live().map(|client| client.detected_game_count())
     }
-    pub fn search_for_game(self, start: bool) -> Option<i32> {
-        self.live().map(|client| client.search_for_game(start))
+    /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
+    pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.search_for_game(start))
     }
-    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> Option<i32> {
-        self.live().map(|client| client.process_user_input(msg, player, guaranteed))
+    /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
+    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed))
     }
     pub fn connection(self) -> Option<usize> {
         self.live().map(|client| client.connection())
@@ -574,12 +585,12 @@ mod tests {
         let gone = ClientId::from_raw(usize::MAX).unwrap();
         assert_eq!(gone.main_thread(), None);
         assert_eq!(gone.receive_thread(), None);
-        assert_eq!(gone.connect_text(b"n", b"EEService", b""), None);
-        assert_eq!(gone.disconnect(), None);
-        assert_eq!(gone.detected_game(0), None);
+        assert_eq!(gone.connect_text(b"n", b"EEService", b""), Err(NetError::Gone));
+        assert_eq!(gone.disconnect(), Err(NetError::Gone));
+        assert_eq!(gone.detected_game(0), Err(NetError::Gone));
         assert_eq!(gone.detected_game_count(), None);
-        assert_eq!(gone.search_for_game(true), None);
-        assert_eq!(gone.process_user_input(5, 0, true), None);
+        assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
+        assert_eq!(gone.process_user_input(5, 0, true), Err(NetError::Gone));
         assert_eq!(gone.connection(), None);
         assert_eq!(gone.current_communications_tick(), None);
         assert_eq!(gone.current_physics_tick(), None);
