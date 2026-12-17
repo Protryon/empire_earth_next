@@ -1,11 +1,7 @@
 //! The earthquake's crack (`src/Empire Earth/Graphics Thread/EEE3DEarthquake.cpp`): the strip's triangles (eight per
 //! segment over five vertices across), its texture rows as `BuildModel` lays them, `Queue`'s rows (each segment's
-//! front and texture row as the crack grows) and the hold time a crack stopped over space keeps. The C++ keeps the
-//! model and the ground: it places the five vertices across each row on the terrain (`GetGroundPoint`) and asks
-//! the middle one's tile about space.
-//!
-//! This is the renderer's, not the simulation's: nothing here is simulation state (the hold time and the growing
-//! flag are the effect's, set by its `Queue` as the original did).
+//! front and texture row as the crack grows) and the hold time a crack stopped over space keeps. The effect step samples
+//! the center tile of each distinct row. The render queue uses the same rows to build the visible strip.
 
 /// The texture's u across the five vertices of a row.
 pub const EE_GFX_QUAKE_ROW_U: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
@@ -57,25 +53,31 @@ pub fn build_rows(out: &mut [f32]) {
     }
 }
 
-/// `Queue`'s rows for a crack whose front is `distance` along it: each row up to the front at the front, the
-/// rest at their own end, the texture's v following.
-pub fn queue_rows(distance: f32, out: &mut [EeGfxQuakeRow]) {
+/// Each segment ends at its own far edge or the front of the crack, whichever comes first.
+pub(super) fn rows(distance: f32, count: usize) -> impl Iterator<Item = EeGfxQuakeRow> {
     let mut v = 0.25f32;
     let mut end = 1.0f32;
-    for r in out {
-        if distance < end {
-            r.y = distance;
-            r.front_v = (1.0 - (end - distance)) * 0.25 + v - 0.25;
+    (0..count).map(move |_| {
+        let row = if distance < end {
+            EeGfxQuakeRow { y: distance, front_v: (1.0 - (end - distance)) * 0.25 + v - 0.25 }
         } else {
-            r.y = end;
-            r.front_v = v;
-        }
+            EeGfxQuakeRow { y: end, front_v: v }
+        };
         end += 1.0;
         v += 0.25;
+        row
+    })
+}
+
+#[cfg(test)]
+pub fn queue_rows(distance: f32, out: &mut [EeGfxQuakeRow]) {
+    let source = rows(distance, out.len());
+    for (r, row) in out.iter_mut().zip(source) {
+        *r = row;
     }
 }
 
-/// The hold time of a growing crack that reached space (`Queue`): twice the time it still had to grow, and 15 s.
+/// The hold time of a growing crack that reached space: twice the time it still had to grow, and 15 s.
 pub fn hold_time(length: f32, distance: f32, speed: f32) -> f32 {
     (length - distance) / speed * 2.0 + 15000.0
 }

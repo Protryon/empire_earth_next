@@ -131,10 +131,14 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 /// the same edit. Duplicate handles represent independent references.
 pub(super) fn release_then<R>(
     owner: &dyn GameWorld,
+    spares: Option<super::pm::SpareSearches<'_>>,
     previous: impl IntoIterator<Item = u64>,
     publish: impl FnOnce(&mut crate::World) -> R,
 ) -> R {
     owner.update(|world| {
+        if let Some(spares) = spares {
+            spares.retire(world);
+        }
         for h in previous {
             release_in(world, h);
         }
@@ -142,15 +146,30 @@ pub(super) fn release_then<R>(
     })
 }
 
-/// Keep release before retain, including for a stale or null handle.
+/// Request references change alongside a node's walker, after the old
+/// walker's final release has returned. Even equal handles release first.
+#[derive(Clone, Copy, Default)]
+pub struct NodeRequests {
+    pub previous: u64,
+    pub next: u64,
+}
+
+impl NodeRequests {
+    pub(super) fn apply(self, world: &mut crate::World) {
+        release_in(world, self.previous);
+        reference_in(world, self.next);
+    }
+}
+
+#[cfg(test)]
 pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64) {
-    release_then(owner, [previous], |world| reference_in(world, next));
+    owner.update(|world| NodeRequests { previous, next }.apply(world));
 }
 
 pub(super) fn release_many(owner: &dyn GameWorld, handles: impl IntoIterator<Item = u64>) {
     let mut pending = handles.into_iter().filter(|&h| h != 0).peekable();
     if pending.peek().is_some() {
-        release_then(owner, pending, |_| ());
+        release_then(owner, None, pending, |_| ());
     }
 }
 
@@ -221,7 +240,7 @@ pub(crate) fn displace(world: &mut crate::World, id: i64) -> Option<Attach> {
 
 pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
     world.path_waits.awaited.insert(id, owner);
-    world.shared.fixups.queue_graphs();
+    world.fixups.queue_graphs();
 }
 
 #[cfg(test)]
@@ -467,8 +486,8 @@ mod tests {
         let mut first = crate::World::new();
         register(&mut first, 7, Attach::Group { group: 3, key: 17 });
         let second = crate::World::new();
-        assert!(second.shared.fixups.is_empty());
-        assert!(!first.shared.fixups.is_empty());
+        assert!(second.fixups.is_empty());
+        assert!(!first.fixups.is_empty());
         assert!(second.path_waits.awaited.is_empty());
         assert!(first.path_waits.awaited.contains_key(&7));
     }

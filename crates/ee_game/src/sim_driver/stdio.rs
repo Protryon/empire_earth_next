@@ -198,11 +198,13 @@ mod tests {
         game.clock.update(|s| s.mGameTime = 601);
         other.random.generate();
         assert!(!path.exists());
-        game.stepping_unit.store(15, std::sync::atomic::Ordering::Relaxed);
+        let trace = game.random.trace_units().unwrap();
+        trace.set_unit(15);
         game.random.generate();
         let recorded_seed = game.random.seed();
         game.clock.retire();
         game.random.generate();
+        drop(trace);
         game.random.set_draw_trace(None);
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(path).unwrap();

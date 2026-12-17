@@ -75,6 +75,12 @@ pub enum Error {
     Unsupported { index: u32, kind: u8 },
 }
 
+/// Supplemental fields are indexed by command. Trailing defaults may
+/// be omitted, but every supplied field must have a command on the tape.
+pub(crate) fn valid_counts(header: TickHeader, messages: usize, fields: usize) -> bool {
+    header.inputs as usize == messages && fields <= messages
+}
+
 impl Cursor {
     /// Path destinations and created classes are written back into the
     /// executed messages. Skipped messages retain their original fields.
@@ -101,15 +107,12 @@ impl Cursor {
         messages: &mut [Message<'_>],
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
-        if header.inputs as usize != messages.len() {
+        if !valid_counts(header, messages.len(), local.fields.len()) {
             return Err(Error::Count);
         }
-        let clock = &store.shared().clock;
-        let batch = header.begin(clock.saved().mCurrentTick);
-        clock.update(|p| batch.install(p));
-        clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
-        let frames = batch.zip(messages).map(|(input, message)| (Admission::Batch(input), message));
-        self.drain(store, rules, local, frames)
+        let frames =
+            (0..header.inputs).zip(messages).map(|(index, message)| (Admission::Batch(Input { index }), message));
+        self.drain(store, rules, local, Some(header), frames)
     }
 
     pub fn execute(
@@ -132,7 +135,7 @@ impl Cursor {
         message: &mut Message<'_>,
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
-        self.drain(store, rules, local, std::iter::once((Admission::Direct(index, frame), message)))
+        self.drain(store, rules, local, None, std::iter::once((Admission::Direct(index, frame), message)))
     }
 
     /// Only callbacks need to release the standalone world. Run adjacent
@@ -143,6 +146,7 @@ impl Cursor {
         store: &WorldStore,
         rules: Rules,
         local: LocalInputs<'_>,
+        mut header: Option<TickHeader>,
         frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
     ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
@@ -151,8 +155,19 @@ impl Cursor {
         // Completions are host inputs, never network messages. They precede
         // the first frame and must run even in a zero-input, zero-tick batch.
         let mut dialog = local.dialog.zip(rules.victory);
-        while dialog.is_some() || pending.is_some() || frames.peek().is_some() {
+        // Even a batch with no messages installs debt and speed. Preserve
+        // the current round when there is no command or dialog to bind.
+        let mut opening = (dialog.is_some() || frames.peek().is_some()).then_some(rules.victory);
+        while header.is_some() || dialog.is_some() || pending.is_some() || frames.peek().is_some() {
             let next = store.update(|world| loop {
+                if let Some(batch) = header.take() {
+                    world.admit_replay_batch(batch, rules.ticks_per_second);
+                }
+                // Direct playback can bypass Server::step. Bind once before
+                // admission, never again after a command has reentered.
+                if let Some(round) = opening.take() {
+                    world.bind_offline_round(round);
+                }
                 if let Some((completion, victory)) = dialog.take() {
                     completion.apply(world, victory);
                 }
@@ -339,13 +354,16 @@ impl Message<'_> {
         let slot = self.slot;
         let record = Record::new(self.kind, &mut self.fields);
         match accepted_edit(slot, &record, self.list, || false) {
-            Some(AcceptedEdit::Speed(speed)) => speed.apply(&world.shared.clock, rules.ticks_per_second, None),
+            Some(AcceptedEdit::Speed(speed)) => speed.apply_in(world, rules.ticks_per_second),
             Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Unload(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Selection(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
             Some(AcceptedEdit::Player(order)) => return Ok(order.apply_in(world).map(Work::Player)),
             Some(AcceptedEdit::Daylight(command)) => pending.push(command),
             Some(AcceptedEdit::Cheat(order)) => return Ok(order.resolve(world, rules.cheats_enabled).map(Work::Cheat)),
+            Some(AcceptedEdit::EndCinematic) => {
+                crate::scenario::round::end_cinematic(world, rules.victory.ok_or(())?).map_err(|_| ())?;
+            }
             Some(AcceptedEdit::Resign(order)) => {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
@@ -371,7 +389,7 @@ impl Message<'_> {
                 let grant = GrantRules { can_buy, allow_custom, local };
                 return Ok(Some(Work::Grant(seat, choice, grant)));
             }
-            None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT | t::END_CINEMATIC) => {
+            None if matches!(self.kind, t::CIV_TIMER_EXPIRED | t::CHAT | t::IN_GAME_CHAT) => {
                 if !apply_local(world, slot, &record, local, rules.victory, extra) {
                     return Err(());
                 }
@@ -459,10 +477,6 @@ fn apply_local(
             let Supplement::Chat(text) = extra else { return false };
             let Some(manager) = world.scenario_mut().manager_mut(manager) else { return false };
             manager.data.mLastChatText.assign_bytes(text.split(|&b| b == 0).next().unwrap_or_default());
-        }
-        t::END_CINEMATIC => {
-            let Some(victory) = victory else { return false };
-            return crate::scenario::round::end_cinematic(world, victory).is_ok();
         }
         _ => unreachable!(),
     }

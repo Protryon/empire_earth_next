@@ -87,6 +87,24 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 }
 
 #[test]
+fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
+    let plot = FarmPlot { kind: 42, class: 0, center: [10, 20], size: 5, owner: 0, technology: 0 };
+    assert_eq!(
+        plot.positions().collect::<Vec<_>>(),
+        [
+            (0, [0, 30]),
+            (1, [5, 30]),
+            (2, [10, 30]),
+            (3, [0, 25]),
+            (4, [5, 25]),
+            (5, [10, 25]),
+            (6, [0, 20]),
+            (7, [5, 20]),
+        ]
+    );
+}
+
+#[test]
 fn replant_farm_stops_when_the_player_cannot_produce() {
     let mut h = Mock::default().tile_size(1);
     h.takes = true;

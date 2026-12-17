@@ -121,9 +121,7 @@ impl Departure {
     /// Finish marks the player as observing before team changes. Disconnect
     /// checks the old observer state and releases the slot after team changes.
     pub fn record(self, world: &mut crate::World, handle: u64, slot: u32) -> bool {
-        if matches!(self, Self::Finished { won: false, local: true, .. })
-            && world.shared.defeat_guard.prevent_local_defeat()
-        {
+        if matches!(self, Self::Finished { won: false, local: true, .. }) && world.defeat_guard.prevent_local_defeat() {
             return false;
         }
         let Some(player) = world.player_by_handle_mut(handle) else { return false };

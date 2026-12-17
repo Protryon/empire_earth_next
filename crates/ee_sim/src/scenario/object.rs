@@ -95,16 +95,6 @@ impl ClassPick {
             Self::Draw(classes)
         }
     }
-
-    pub(super) fn choose(self, random: Option<&ee_base::random::RandomStream>) -> i32 {
-        match self {
-            Self::Fixed(class) => class,
-            Self::Draw(classes) => {
-                let stream = random.expect("scenario execution requires its simulation stream");
-                classes[stream.generate_int(0, classes.len() as i32 - 1) as usize]
-            }
-        }
-    }
 }
 
 /// Collect type numbers in table order. Keep duplicates and signed values so
@@ -201,16 +191,19 @@ mod tests {
     #[test]
     fn pick_draws_once_from_matching_classes_in_table_order() {
         let mut w = world();
-        assert_eq!(ClassPick::filtered(&mut w, f(9, 0, 0)).choose(None), 9);
-        assert_eq!(ClassPick::filtered(&mut w, f(0, 0x30, 0)).choose(None), -1);
-        let stream = ee_base::random::RandomStream::default();
+        use crate::scenario::world_views::ScenarioContext;
+        let empty = ScenarioContext::default();
+        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(9, 0, 0))), 9);
+        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(0, 0x30, 0))), -1);
+        let world = crate::World::new();
+        let scene = ScenarioContext { shared: Some(&world.shared), ..empty };
         let reference = ee_base::random::RandomStream::default();
         for (family, choices) in [(0, vec![0, 1, 3, 5]), (0x75, vec![3, 5]), (6, vec![5])] {
             let pick = ClassPick::filtered(&mut w, f(0, family, 0));
             let expected = choices[reference.generate_int(0, choices.len() as i32 - 1) as usize];
             assert_eq!(pick, ClassPick::Draw(choices));
-            assert_eq!(pick.choose(Some(&stream)), expected);
-            assert_eq!(stream.seed(), reference.seed());
+            assert_eq!(scene.choose_class(pick), expected);
+            assert_eq!(scene.seed(), reference.seed());
         }
     }
 }

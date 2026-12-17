@@ -285,6 +285,18 @@ impl Map {
         std::ptr::from_ref(self) as usize as u64
     }
 
+    /// Set the playable diamond and player count as in RTSMap::Create.
+    /// Width and height are the mesh dimensions. Their sum determines the
+    /// side of the tile grid. Reserve tiles after changing these fields.
+    pub fn configure_dimensions(&mut self, width: i32, height: i32, players: u32) {
+        self.rts.mL195608 = height - 1;
+        self.rts.mL195614 = width;
+        self.rts.mSize = width + height;
+        self.rts.mL195610 = height;
+        self.rts.mU19561C = players;
+        self.rts.mL19560C = self.rts.mSize + width - 1;
+    }
+
     /// Map side length in tiles (`mSize`).
     #[inline]
     pub fn size(&self) -> i64 {
@@ -504,6 +516,31 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playable_edges_follow_the_diamond() {
+        use crate::terrain::ground::is_edge_tile;
+        let mut map = Map::new(1.);
+        map.configure_dimensions(7, 5, 3);
+        map.terrain.create_flat_mesh(7, 5);
+        assert_eq!(map.size(), 12);
+        assert_eq!(map.player_count(), 3);
+        assert_eq!(map.rts.mL195614, 7);
+        assert_eq!(map.terrain.edges(), [map.rts.mL195608, map.rts.mL195610, map.rts.mL19560C, map.rts.mL195610]);
+        for (x, y) in [(2, 2), (9, 9), (1, 6), (6, 1)] {
+            assert!(is_edge_tile(&map.rts, x, y));
+        }
+        assert!(!is_edge_tile(&map.rts, 5, 5));
+        assert!(!is_edge_tile(&map.rts, 6, 6));
+    }
+
+    #[test]
+    fn map_dimensions_preserve_native_arithmetic_for_degenerate_inputs() {
+        let mut map = Map::new(1.);
+        map.configure_dimensions(-1, 0, 0);
+        assert_eq!((map.rts.mSize, map.rts.mL195608, map.rts.mL19560C), (-1, -1, -3));
+        assert_eq!((map.rts.mL195614, map.rts.mL195610), (-1, 0));
+    }
 
     #[test]
     fn snapshots_drop_expired_highlights_without_reversing_stored_order() {

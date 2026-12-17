@@ -144,20 +144,20 @@ impl CastScan {
         world: &mut crate::World,
         state: &EeScenarioRunState,
         kind: CalamityIndex,
+        offline: Option<super::trigger_members::OfflineTrigger>,
     ) -> Option<CastStep> {
         match self {
             Self::At { tile, destination } => {
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), 0, *destination))
             }
             Self::Object { object, index, mode } => {
-                let id = *super::store::ScenarioLists::current(world)
-                    .object(*object as usize)
-                    .expect("live object")
-                    .mUnits
-                    .items
-                    .get(*index)?;
+                let lists = match offline {
+                    Some(trigger) => super::store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
+                    None => super::store::ScenarioLists::current(world),
+                };
+                let id = *lists.object(*object as usize)?.mUnits.items.get(*index)?;
                 *index += 1;
-                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                let handle = crate::tech::calamity_record::cast_unit(world, id);
                 let Some(unit) = world.units().get_by_handle(handle) else { return Some(CastStep::Skip) };
                 let tile = [unit.rts.mTileX, unit.rts.mTileY];
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), handle, mode.destination(id, tile)))
@@ -507,7 +507,7 @@ mod tests {
         let created = record(*b"CALC", &[1, 1, u32::MAX, 0, 1, 0, 0, 1]);
         assert_eq!(bytes, [expected(0, 1, 1), expected(1, 0, 0), started, created].concat());
         owner.inspect(|w| {
-            let db = &w.shared.environment.calamities;
+            let db = &w.active_casts;
             assert_eq!(db.active_count(), 1);
             let (_, kind, _, links) = db.order(0).expect("simulation-owned earthquake");
             assert_eq!((kind, links.mClass), (kind::EARTHQUAKE, 9));
@@ -519,7 +519,7 @@ mod tests {
         // a unit. The issued order still completes before the next scan.
         let mut rejected = CastScan::At { tile: [1, 0], destination: CastTarget::Unit(3) };
         assert_eq!(rejected.issue_next(owner.scene(), &state, CalamityIndex(1)), Some(false));
-        assert_eq!(owner.inspect(|w| w.shared.environment.calamities.active_count()), 1);
+        assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 1);
     }
 
     #[test]

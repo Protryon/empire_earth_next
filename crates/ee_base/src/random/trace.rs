@@ -3,8 +3,8 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 const LIMIT: u64 = 50_000;
 const UNPUBLISHED: i64 = i64::MIN;
@@ -36,7 +36,7 @@ impl PublishedTime {
 
 pub struct DrawTrace {
     clock: Weak<PublishedTime>,
-    unit: Weak<AtomicU32>,
+    unit: u32,
     after_ms: i32,
     path: PathBuf,
     file: Option<File>,
@@ -44,14 +44,14 @@ pub struct DrawTrace {
 }
 
 impl DrawTrace {
-    pub fn new(path: PathBuf, after_ms: i32, clock: &Arc<PublishedTime>, unit: &Arc<AtomicU32>) -> Self {
-        Self { clock: Arc::downgrade(clock), unit: Arc::downgrade(unit), after_ms, path, file: None, lines: 0 }
+    pub fn new(path: PathBuf, after_ms: i32, clock: &Arc<PublishedTime>) -> Self {
+        Self { clock: Arc::downgrade(clock), unit: 0, after_ms, path, file: None, lines: 0 }
     }
 
     /// Return false to detach on shutdown, file creation failure or the line limit.
     #[inline(never)]
     pub(super) fn record(&mut self, seed: u32) -> bool {
-        let (Some(clock), Some(unit)) = (self.clock.upgrade(), self.unit.upgrade()) else { return false };
+        let Some(clock) = self.clock.upgrade() else { return false };
         let Some(ms) = clock.game_ms() else { return true };
         if ms <= self.after_ms {
             return true;
@@ -64,11 +64,40 @@ impl DrawTrace {
             self.file = Some(file);
         }
         self.lines += 1;
-        let draw = Draw { number: self.lines, seed, ms, unit: unit.load(Ordering::Relaxed) };
+        let draw = Draw { number: self.lines, seed, ms, unit: self.unit };
         if let Some(file) = &mut self.file {
             let _ = file.write_all(draw.line(&callers()).as_bytes());
         }
         self.lines < LIMIT
+    }
+}
+
+/// A sweep can span callbacks. Store its diagnostic label only on the
+/// active trace and restore the enclosing label on exit, including early exits.
+pub struct UnitTrace {
+    trace: Arc<Mutex<DrawTrace>>,
+    previous: u32,
+}
+
+impl UnitTrace {
+    pub(super) fn enter(trace: Arc<Mutex<DrawTrace>>) -> Self {
+        let previous = trace.lock().unwrap_or_else(|e| e.into_inner()).unit;
+        Self { trace, previous }
+    }
+
+    pub fn set_unit(&self, id: u32) {
+        self.trace.lock().unwrap_or_else(|e| e.into_inner()).unit = id;
+    }
+
+    #[cfg(any(test, feature = "test-rng"))]
+    pub fn unit(&self) -> u32 {
+        self.trace.lock().unwrap_or_else(|e| e.into_inner()).unit
+    }
+}
+
+impl Drop for UnitTrace {
+    fn drop(&mut self) {
+        self.set_unit(self.previous);
     }
 }
 

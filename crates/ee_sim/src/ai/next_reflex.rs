@@ -99,9 +99,7 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
             }
             return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
         }
-        let human =
-            if g.t.view().is_some() { !foe.player().objects.mHumanPlayer.is_null() } else { foe.player().is_human() };
-        if !human && !experiment(&g.session, g.id(), c"flee") {
+        if !g.human_controller(&foe) && !experiment(&g.session, g.id(), c"flee") {
             return None;
         }
         let (cx, cy) = xy(&citizen);

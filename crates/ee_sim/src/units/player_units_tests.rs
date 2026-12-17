@@ -656,14 +656,14 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     crate::units::player_civ::grant_for_test(&mut world, player, POWER_SLAVERY);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
     assert_eq!(world.player_by_handle(player).unwrap().saved.mFreeUnitCounter, 1);
+    use std::ops::ControlFlow::{Break, Continue};
+    let seed = world.shared.random.seed();
     let mut phase = FreeUnitPower::Tick;
     for (producer, draw, made) in [(capitol.1, 0.7, TYPE_CITIZEN), (center.1, 0.2, TYPE_FEMALE_CITIZEN)] {
-        let Some(FreeUnitAction::Draw(cursor, stream)) = phase.advance(&mut world, player) else {
-            panic!("missing draw")
-        };
+        let Some(Continue(cursor)) = phase.advance(&mut world, player) else { panic!("missing draw") };
         assert_eq!(cursor.previous, producer);
-        assert!(std::sync::Arc::ptr_eq(&stream, &world.shared.random));
-        let Some(FreeUnitAction::Produce(cursor, order)) =
+        assert_eq!(world.shared.random.seed(), seed);
+        let Some(Break(FreeUnitAction::Produce(cursor, order))) =
             FreeUnitPower::Drawn(cursor, draw).advance(&mut world, player)
         else {
             panic!("missing order")
@@ -672,7 +672,9 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         assert_eq!(Some(order.product_class), world.unit_classes().handle_at(made as usize));
         phase = if producer == capitol.1 { FreeUnitPower::Search(cursor) } else { FreeUnitPower::Created };
     }
-    let Some(FreeUnitAction::Announce(sounds)) = phase.advance(&mut world, player) else { panic!("missing sound") };
+    let Some(Break(FreeUnitAction::Announce(sounds))) = phase.advance(&mut world, player) else {
+        panic!("missing sound")
+    };
     assert!(std::sync::Arc::ptr_eq(&sounds, &world.shared.sounds));
     let saved = &mut world.player_by_handle_mut(player).unwrap().saved;
     assert_eq!((saved.mFreeUnitCounter, saved.mFreeUnitInterval), (0, 2));
@@ -701,9 +703,7 @@ fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     let mut p = Box::new(crate::world::Player::new());
     p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first.1 as usize);
     let player = w.register_unplaced_player(p);
-    let find = |w: &crate::World, previous, producer| {
-        NextProducer { previous, producer }.read(w, player).map(|(unit, _)| unit)
-    };
+    let find = |w: &crate::World, previous, producer| NextProducer { previous, producer }.read(w, player);
     assert_eq!(find(&w, 0, TYPE_CAPITOL), Some(second.1));
     assert_eq!(find(&w, second.1, TYPE_CAPITOL), None);
     w.units_mut().get_mut(second.0).unwrap().rts.mNext = Some(replacement.0);

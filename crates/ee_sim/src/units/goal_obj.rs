@@ -622,36 +622,28 @@ impl GoalFile for ee_base::fs::FileHandle {
     }
 }
 
-/// Choose the actor from the same world that receives the new goal.
-struct GoalAllocation<U> {
-    kind: u8,
-    arg: bool,
-    actor: U,
+/// Resolve and retain the transport while allocating its goal. Empty
+/// transports have no class callbacks, so all their state is installed here.
+pub(super) struct UnloadOrder<U> {
+    pub transport: U,
+    pub arg: bool,
+    pub tile: [i32; 2],
 }
 
-impl<U: super::unit_queries::UnitAddress> GoalMutation for GoalAllocation<U> {
-    type Pending = (u64, u64);
+impl<U: super::unit_queries::UnitAddress> GoalMutation for UnloadOrder<U> {
+    type Pending = (u64, Option<super::unload::Unload>);
 
     fn prepare_in(self, world: &mut World) -> Self::Pending {
-        let actor = self.actor.handle(world);
-        let goal = GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("a resolved goal needs no targets");
-        (goal, actor)
+        let transport = self.transport.handle(world);
+        let goal = GoalSeed::Bare(super::rust_goal::GOAL_UNLOAD_TRANSPORT)
+            .insert_in(world, self.arg)
+            .expect("an unload order has a resolved transport");
+        #[cfg(test)]
+        if !world.goals().executes_orders() {
+            return (goal, None);
+        }
+        (goal, super::unload::prepare_in(world, (goal, transport), self.tile))
     }
-}
-
-/// No callback separates allocation from initialization. Dispatch with the
-/// allocated kind, leaving all world borrows behind before the constructor.
-pub(super) fn construct_goal_for_owner(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    spec: (u8, bool),
-    action: GoalAction,
-    (actor, target): (impl super::unit_queries::UnitAddress, u64),
-    io: &mut EeUnitsGoalIo,
-) -> u64 {
-    let (kind, arg) = spec;
-    let (goal, actor) = GoalAllocation { kind, arg, actor }.commit_for(owner);
-    initialize_for_owner(owner, goal, kind, action, (actor, target), io);
-    goal
 }
 
 pub(super) fn initialize_for_owner(
@@ -1182,6 +1174,7 @@ struct CloneOrder {
 
 enum PreparedClone {
     Copied(u64),
+    Unload(u64, super::unload::Unload),
     Dispatch(Dispatch, bool),
 }
 
@@ -1203,6 +1196,16 @@ impl CloneOrder {
         }
         if let Some(seed) = record.and_then(copy_seed) {
             return seed.insert_in(world, arg).map(PreparedClone::Copied);
+        }
+        if let Some(crate::world::GoalKind::Unload(order)) =
+            record.filter(|r| r.kind == super::rust_goal::GOAL_UNLOAD_TRANSPORT).map(|r| &r.state)
+        {
+            let (copy, pending) =
+                UnloadOrder { transport: order.transport(), arg, tile: order.destination().into() }.prepare_in(world);
+            return Some(match pending {
+                Some(search) => PreparedClone::Unload(copy, search),
+                None => PreparedClone::Copied(copy),
+            });
         }
         // Copy dispatch data before the reference-owning constructor can run.
         Some(PreparedClone::Dispatch(resolve_dispatch(record, GoalAction::Clone), arg))
@@ -1232,6 +1235,10 @@ pub(super) fn clone_order_for_owner(
     let (prepared, append) = (CloneOrder { goal, dispatch_missing }, queue).commit_for(owner);
     let copy = match prepared {
         Some(PreparedClone::Copied(copy)) => copy,
+        Some(PreparedClone::Unload(copy, search)) => {
+            search.finish_placement(owner, copy);
+            copy
+        }
         Some(PreparedClone::Dispatch(dispatch, arg)) => {
             GoalCall { goal, action: GoalAction::Clone, dispatch }.invoke_in(owner, (0, u64::from(arg))) as u64
         }
@@ -1273,16 +1280,45 @@ mod tests {
     fn goal_allocation_distinguishes_saved_and_live_targets() {
         use crate::units::unit_queries::{SavedComplex, UnitQueries};
         let mut world = World::new();
-        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.unit_ids.register(7, unit as usize);
-        let kind = crate::units::rust_goal::GOAL_HEAL_UNIT;
-        let (first, saved) = GoalAllocation { kind, arg: true, actor: SavedComplex(7) }.prepare_in(&mut world);
-        let (second, live) =
-            GoalAllocation { kind, arg: true, actor: UnitQueries::order(7).unit }.prepare_in(&mut world);
-        assert_eq!((saved, live), (0, unit));
-        assert_ne!(first, second);
-        assert_eq!(world.goals().get_raw(first).unwrap().kind, kind);
-        assert_eq!(world.goals().get_raw(second).unwrap().kind, kind);
+        world.goals_mut().enable_fixture_orders();
+        let mut add = || {
+            let mut carrier = Box::new(crate::world::Unit::new(true));
+            carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (key, handle) = world.units_mut().insert(carrier, true);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            (key, handle)
+        };
+        let (loaded, saved) = add();
+        let (registered, live) = add();
+        let id = 0x0100_0007;
+        world.units_mut().get_mut(loaded).unwrap().rts.mUnitID = id;
+        let mut player = Box::new(crate::world::Player::new());
+        player.buckets[7].first = saved as usize;
+        player.buckets[7].count = 1;
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+        world.unit_ids.register(id, live as usize);
+        let holders = world.units().holders(loaded).unwrap();
+        let live_holders = world.units().holders(registered).unwrap();
+        let (first, pending) =
+            UnloadOrder { transport: SavedComplex(id), arg: true, tile: [-3, 4] }.prepare_in(&mut world);
+        assert!(pending.is_none());
+        let (second, pending) =
+            UnloadOrder { transport: UnitQueries::order(id).unit, arg: false, tile: [2, 1] }.prepare_in(&mut world);
+        assert!(pending.is_none());
+        let Some(PreparedClone::Copied(copy)) =
+            (CloneOrder { goal: first, dispatch_missing: false }).prepare_in(&mut world)
+        else {
+            panic!("empty carrier clone should be installed")
+        };
+        for (goal, transport, tile, arg) in
+            [(first, saved, (-3, 4), true), (second, live, (2, 1), false), (copy, saved, (-3, 4), true)]
+        {
+            let record = world.goals().get_raw(goal).unwrap();
+            let crate::world::GoalKind::Unload(u) = &record.state else { panic!("expected unload state") };
+            assert_eq!((u.transport(), u.destination(), record.b1c), (transport, tile, arg));
+        }
+        assert_eq!(world.units().holders(loaded), Some(holders + 2));
+        assert_eq!(world.units().holders(registered), Some(live_holders + 1));
     }
 
     #[test]

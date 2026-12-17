@@ -346,7 +346,20 @@ mod tests {
             });
             (handle, world.shared.random.clone())
         });
-        let draw = |region| sample_for_test(owner, AreaSample::terrain(region, &random));
+        // Terrain selection draws from the request. Its chosen point belongs
+        // to the live map and consumes the sparse column, run and tile draws.
+        let request = ee_base::random::RandomStream::default();
+        request.set_seed(123);
+        random.set_seed(91);
+        let sampled = sample_for_test(owner, AreaSample::terrain(TerrainRegion::Hill), Some(&request));
+        assert_eq!(sampled, Some(EeHerdPoint::new(2, 4)));
+        assert_eq!(request.seed(), ee_base::random::URandom::new(123).next_in_series());
+        let mut expected = ee_base::random::URandom::new(91);
+        for _ in 0..3 {
+            expected.next_in_series();
+        }
+        assert_eq!(random.seed(), expected.seed);
+        let draw = |region| sample_for_test(owner, AreaSample::terrain(region), Some(&random));
         assert_eq!(draw(TerrainRegion::Hill), Some(EeHerdPoint::new(2, 4)));
         let other = cell.clone();
         random.set_trace(Some(Arc::new(move |_, _| {

@@ -454,6 +454,45 @@ mod tests {
     }
 
     #[test]
+    fn shore_uses_visible_land_and_matches_both_region_filters() {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        let handle = map.as_handle();
+        map.rts.mSize = 2;
+        map.reserve_tiles(2);
+        map.reset_grid(4);
+        let mut terrain = EeAStarCmRecord::new();
+        terrain.width = 2;
+        terrain.height = 2;
+        terrain.sub_sector_ids = Some(Box::new([1, 0, 2, 0]));
+        let tables = &mut terrain.tables_mut().tables;
+        tables[Table::PathSubSectors as usize].push(0);
+        tables[Table::PathAreas as usize].push(0);
+        for (x, land, sea) in [(0, 4, 0), (1, 0, 9)] {
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, 0, Some(tile));
+            let (key, area) = world.areas_mut().alloc(Table::PathAreas);
+            let record = &mut world.areas_mut().path_area_mut(key).unwrap().rec;
+            record.land_mass = land;
+            record.water_body = sea;
+            let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+            let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+            record.path_area_id = x as u16 + 1;
+            record.is_stale = false;
+            tables[Table::PathSubSectors as usize].push(sub);
+            tables[Table::PathAreas as usize].push(area);
+        }
+        world.install_map(map);
+        crate::astar::pm::install_standalone(&mut world, terrain);
+        let areas = Areas::in_world(&world).unwrap();
+        let pick = |all, filters| areas.shore(handle, (1, all), [1, 0], filters, 1);
+        assert_eq!(pick(false, [0, 0]), None);
+        assert_eq!(pick(true, [9, 4]), Some([0, 0, 9, 4]));
+        assert_eq!(pick(true, [8, 4]), None);
+        assert_eq!(pick(true, [9, 3]), None);
+    }
+
+    #[test]
     fn feature_picks_preserve_scan_cost_ties_and_negative_indices() {
         let (world, cm) = fixture(2);
         let a = Areas { world: &world, cm: &cm };

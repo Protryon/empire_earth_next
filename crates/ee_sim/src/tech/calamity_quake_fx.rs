@@ -64,7 +64,7 @@ pub(super) fn cracks(step: &mut DisasterStep<'_>) {
     // Each angle rotates the previous transform. Keep the radial draw
     // before the angular one, and deliver the crack before the next pair.
     for _ in 0..count {
-        let random = &step.random;
+        let random = step.random;
         let radius = random.generate() - 0.5 + step.class.radius;
         let yaw = (random.generate() * 0.5 - 0.25) * spacing + spacing;
         transform.rotate(yaw, 0., 0.);
@@ -163,7 +163,8 @@ mod tests {
         links.mCasterUnit = caster as usize;
         let to = Ge3DPoint::new(7., 5., 2.);
         links.mTargetLocation = to;
-        let mut step = DisasterStep::fixture(&store, &class, links);
+        let stream = ee_base::random::RandomStream::default();
+        let mut step = DisasterStep::fixture(&store, &class, links, &stream);
         source(&mut step);
         assert_eq!(step.fields.mFloatPlaceHolder2, 2.5);
         assert_eq!(step.links.mRectangle, GeRectangle { left: 4., right: 10., top: 2., bottom: 8. });
@@ -203,7 +204,8 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = caster as usize;
         links.mTargetLocation = Ge3DPoint::new(0., 6., 8.);
-        let mut step = DisasterStep::fixture(&scene, &class, links);
+        let stream = ee_base::random::RandomStream::default();
+        let mut step = DisasterStep::fixture(&scene, &class, links, &stream);
         source(&mut step);
         assert_eq!(step.fields.mFloatPlaceHolder2, 5.);
         assert!(scene.store.inspect(|world| world.units().get(key).is_none()));
@@ -213,7 +215,8 @@ mod tests {
     fn absent_graphics_and_camera_do_not_suppress_draws() {
         let store = WorldStore::new(World::new());
         let class = ClassSnapshot { crack_count: 3, quake_shake_interval: 0.5, ..Default::default() };
-        let mut step = DisasterStep::fixture(&store, &class, CalamityHead::empty().links);
+        let stream = ee_base::random::RandomStream::default();
+        let mut step = DisasterStep::fixture(&store, &class, CalamityHead::empty().links, &stream);
         let random = ee_base::random::RandomStream::default();
         random.set_seed(17);
         step.random.set_seed(17);
@@ -245,7 +248,8 @@ mod tests {
         let from = Ge3DPoint::new(8., 6., 1.);
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = from;
-        let mut step = DisasterStep::fixture(&scene, &class, links);
+        let stream = ee_base::random::RandomStream::default();
+        let mut step = DisasterStep::fixture(&scene, &class, links, &stream);
         step.capture = true;
         step.random.set_seed(361);
         let random = ee_base::random::RandomStream::default();

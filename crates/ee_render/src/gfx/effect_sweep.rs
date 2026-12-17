@@ -282,7 +282,7 @@ fn sweep_case(
     }
     token.graphic(g).set_kind(own_kind);
     for _ in 0..3 {
-        m.update(token.world, (obj::world().tick)());
+        m.update(token.world, (obj::world().tick)(token));
     }
     let made = m.find(handle);
     let (mut load, mut repair) = (-1, -1);
@@ -313,12 +313,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        m.update(token.world, (obj::world().tick)());
+        m.update(token.world, (obj::world().tick)(token));
     }
     if handle != 0 {
         m.destroy(handle);
     }
-    m.update(token.world, (obj::world().tick)());
+    m.update(token.world, (obj::world().tick)(token));
     let mut words = vec![
         kind as u32,
         row,

@@ -507,16 +507,31 @@ pub(super) fn attack_factor_in(
     let (kind, class, players) = attack_pair(w, source, target, ammo)?;
     let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
     if input.attackable != 0 {
+        // Never fill a missing published seat with a staged player. An
+        // installed match has its own roster and optional difficulty rules.
         let view = crate::world::WorldView::from_world(w);
-        let [p, q] = players.map(|id| view.as_ref().and_then(|v| v.player(id as usize)).map_or(0, |p| p.handle()));
+        let [p, q] = if let Some(view) = &view {
+            players.map(|id| view.player(id as usize).map_or(0, |p| p.handle()))
+        } else if w.standalone_match() {
+            players.map(|id| {
+                crate::ids::PlayerId::from_index(id as usize)
+                    .and_then(|seat| w.player(seat))
+                    .map_or(0, |p| p.as_handle())
+            })
+        } else {
+            [0; 2]
+        };
         if p != 0 && q != 0 {
             let human = |handle, id| {
                 id != 0
                     && w.player_by_handle(handle)
                         .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
             };
-            let difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
-            if let Some(rule) = w.data.rules.game_options.difficulties.get(difficulty) {
+            let difficulty = match view {
+                Some(view) => Some(view.game_options().get().mDifficulty),
+                None => w.standalone_options.as_ref().map(|options| options.mDifficulty),
+            };
+            if let Some(rule) = difficulty.and_then(|d| w.data.rules.game_options.difficulties.get(d as usize)) {
                 input.has_rule = 1;
                 input.scale_human_target = w.data.rule_float(&rule.scale_human_target);
                 input.scale_human_attacker = w.data.rule_float(&rule.scale_human_attacker);
@@ -579,6 +594,42 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].tag, tag(b"CBTM"));
         assert_eq!(replay(&records[0]), Some(Ok(true)));
+    }
+
+    #[test]
+    fn attack_factor_uses_installed_roster_only_after_standalone_startup() {
+        use crate::{
+            combat::{damage_table::DamageTables, DAMAGE_COLUMNS},
+            ids::{ClassId, PlayerId},
+            world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, UnitClass, WorldView},
+        };
+        let header = FakeWorld::default();
+        let mut world = crate::World::new();
+        let class = ClassId::new(17);
+        let mut row = UnitClass::new();
+        row.fields.mFamily = 0;
+        world.unit_classes_mut().insert(class, row);
+        DamageTables::build(&[[75; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(&mut world);
+        let [source, target] = [1, 2].map(|seat| {
+            let id = PlayerId::new(seat).unwrap();
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(seat);
+            world.set_player(id, player);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mPlayer = Some(id);
+            unit.unit.mUnitClass = Some(class);
+            world.units_mut().insert(unit, false).1
+        });
+        let factor = |w: &crate::World, ammo| {
+            let row = w.units().get_by_handle(target).unwrap();
+            attack_factor(&attack_factor_in(w, source, row, ammo).unwrap().0)
+        };
+        assert_eq!(factor(&world, Some(0)), 0.);
+        world.shared.clock.set_standalone_rate(1, 1.);
+        assert_eq!(factor(&world, Some(0)), 0.75);
+        assert_eq!(factor(&world, None), 0.75);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        assert_eq!(factor(&world, Some(0)), 0.);
     }
 
     #[test]

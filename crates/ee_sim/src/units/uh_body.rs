@@ -113,7 +113,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries {
         player: u64,
         technology: i32,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
-    fn mesh_height(&mut self, point: [f32; 2]) -> f32;
     fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64;
     /// Register the route after the last point callback.
     fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64;
@@ -159,11 +158,6 @@ pub fn farm_order(cx: i32, cy: i32, a: &FarmKey, b: &FarmKey, greater: bool) -> 
         return greater;
     }
     near
-}
-
-/// `ee_units_host_map_height`: the map's height at (x, y).
-pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
-    h.mesh_height([x, y])
 }
 
 impl super::unit_queries::Target<'_> {
@@ -379,7 +373,11 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
     {
         return NONE;
     }
-    part.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(NONE, |unit| unit.rts.mUnitID)
+    let Some(owner) = part.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return NONE };
+    if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.as_handle()) {
+        return NONE;
+    }
+    owner.rts.mUnitID
 }
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
@@ -549,9 +547,6 @@ pub(crate) mod game {
                 .1
         }
 
-        fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
-            crate::units::rec::MapSource::Order.read(self.0, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
-        }
         fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64 {
             let class =
                 crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0));

@@ -11,7 +11,7 @@ use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
-use crate::gamecpp::records::{g_physics_saved, g_player, rts};
+use crate::gamecpp::records::{g_player, rts};
 use crate::gamecpp::{wstr, P};
 
 pub(crate) fn camera_move_to(
@@ -264,10 +264,17 @@ pub(crate) fn update_manager(
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
     let prefix = sound_prefix(view);
-    let mut round =
-        entry::begin_round(manager, difficulty, view, owner, shared, view.game_speed(), g_physics_saved().mTickSeconds)
-            .with_physics(scenario_physics())
-            .with_sound_prefix(&prefix);
+    let mut round = entry::begin_round(
+        manager,
+        difficulty,
+        view,
+        owner,
+        shared,
+        view.game_speed(),
+        shared.clock.saved().mTickSeconds,
+    )
+    .with_physics(scenario_physics())
+    .with_sound_prefix(&prefix);
     loop {
         match round.run() {
             Continue(Dialog) => present_dialog(owner, shared, view, manager),

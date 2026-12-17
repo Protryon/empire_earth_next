@@ -14,6 +14,7 @@ use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 use std::sync::Arc;
+mod checkpoint;
 
 /// `kActionFindUnexploredArea`; the triggers the goal answers
 const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
@@ -100,18 +101,23 @@ pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, Tile
 }
 
 /// Immutable inputs for one sweep. The ring shuffler may reenter the world.
-pub struct RingSearch {
+pub(super) struct RingSearch {
     center: (i32, i32),
     maximum: u32,
     sight: f32,
-    recording: Arc<crate::app::capture::Recording>,
-    random: Arc<ee_base::random::RandomStream>,
 }
 
 /// Re-read the map and the unit after the last search callback.
-pub enum Fallback<T = Option<(i32, i32)>> {
-    OnMap(T),
-    OffMap { limits: [i32; 2], random: Arc<ee_base::random::RandomStream> },
+pub(super) enum Fallback {
+    OnMap(Option<crate::astar::cm_inline::ContinentChoice>),
+    OffMap { limits: [i32; 2] },
+}
+
+/// Draw both axes in order even for the zero limits of a missing map.
+pub(super) fn off_map([across, down]: [i32; 2], mut draw: impl FnMut(i32, i32) -> i32) -> (i32, i32) {
+    let rx = draw(0, across.wrapping_sub(1));
+    let ry = draw(0, down.wrapping_sub(1));
+    (ry.wrapping_add(rx), ry.wrapping_add(down.wrapping_sub(rx)))
 }
 
 fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
@@ -150,20 +156,10 @@ impl Explore {
             }
         }
         let bounds = if small_group(world, u) { area_bounds(world, u.handle()) } else { None };
-        Some(RingSearch {
-            center,
-            maximum: widest(bounds),
-            sight: super::unit_geom::line_of_sight(u),
-            recording: world.shared.recording.clone(),
-            random: world.shared.random.clone(),
-        })
+        Some(RingSearch { center, maximum: widest(bounds), sight: super::unit_geom::line_of_sight(u) })
     }
 
-    pub(super) fn fallback_in(
-        &mut self,
-        world: &crate::World,
-        u: &crate::world::UnitView,
-    ) -> Fallback<Option<crate::astar::cm_inline::ContinentChoice>> {
+    pub(super) fn fallback_in(&mut self, world: &crate::World, u: &crate::world::UnitView) -> Fallback {
         self.no_unexplored |= small_group(world, u);
         let (x, y) = u.tile_xy();
         let map = crate::astar::world_view::search_map_in(world);
@@ -171,7 +167,7 @@ impl Explore {
         if (x as u32) < width && (y as u32) < height {
             Fallback::OnMap(crate::astar::cm_inline::ContinentChoice::read(world, u))
         } else {
-            Fallback::OffMap { limits: map.limits, random: map.random }
+            Fallback::OffMap { limits: map.limits }
         }
     }
 }
@@ -186,24 +182,14 @@ pub trait ExploreHost: GoalHost {
     /// Publish the new search state and reset path attempts before the next action.
     fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>);
 
-    fn rings(&mut self, unit: u64, search: &mut Explore) -> Option<RingSearch>;
-    fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback;
-    /// `EEGetSquareRingTiles(x, y, ring)` shuffled by `EEAIRandomShuffle`
-    fn ring_tiles(
-        &mut self,
-        center: (i32, i32),
-        ring: i32,
-        random: &ee_base::random::RandomStream,
-        recording: &crate::app::capture::Recording,
-    ) -> Vec<(i32, i32)>;
+    fn scan_rings(&mut self, unit: u64, search: &mut Explore) -> RingOutcome;
+    fn fallback(&mut self, unit: u64, search: &mut Explore) -> Option<(i32, i32)>;
     /// Screen hidden tiles against both rejected destinations and current group claims.
     fn tile_screen(&mut self, unit: u64, tile: (i32, i32), rejected: bool) -> bool;
     /// `EECanStandOn(tile, unit)`
     fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// A reachable path, or both tiles still in the same path area after release.
     fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
-    /// `gPhysics->GetRandom(low, high)`
-    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
     fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore>;
 }
 
@@ -243,11 +229,23 @@ fn widest(bounds: Option<[i32; 4]>) -> u32 {
     lrintf(distance) as u32
 }
 
-/// `FindNextTile`: an unseen, reachable tile on rings round the unit that widen by 5 per call up to the path area's
-/// size (false while rings remain), else a random continent point; a nearby foreigner noticed, the group told.
-fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> bool {
-    let mut found = false;
-    if let Some(RingSearch { center: (cx, cy), maximum, sight, random, recording }) = host.rings(unit, e) {
+pub enum RingOutcome {
+    Found,
+    Widen,
+    Fallback,
+}
+
+impl RingSearch {
+    /// Generate each ring only after checking every rejected tile on its predecessor.
+    /// A reachable destination consumes no draws from later rings.
+    pub(super) fn scan<H: ExploreHost>(
+        self,
+        host: &mut H,
+        unit: u64,
+        e: &mut Explore,
+        mut ring_tiles: impl FnMut(&mut H, (i32, i32), i32) -> Vec<(i32, i32)>,
+    ) -> RingOutcome {
+        let Self { center: (cx, cy), maximum, sight } = self;
         if (cx, cy) != (e.x, e.y) {
             Arc::make_mut(&mut e.bad).insert(point(e.x, e.y));
         }
@@ -257,8 +255,8 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             e.radius = maximum.wrapping_sub(sight);
         }
         let mut ring = e.radius.wrapping_sub(5).wrapping_add(sight);
-        while !found && ring < e.radius.wrapping_add(sight) {
-            let tiles = host.ring_tiles((cx, cy), ring as i32, &random, &recording);
+        while ring < e.radius.wrapping_add(sight) {
+            let tiles = ring_tiles(host, (cx, cy), ring as i32);
             for &(tx, ty) in tiles.iter().rev() {
                 (e.x, e.y) = (tx, ty);
                 if host.tile_screen(unit, (tx, ty), e.bad.contains(point(tx, ty))) {
@@ -272,24 +270,27 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
-                found = true;
-                break;
+                return RingOutcome::Found;
             }
             ring = ring.wrapping_add(1);
         }
-        if !found && ring < maximum {
-            return false;
+        if ring < maximum {
+            RingOutcome::Widen
+        } else {
+            RingOutcome::Fallback
         }
     }
-    if !found {
-        match host.fallback(unit, e) {
-            Fallback::OnMap(Some(point)) => (e.x, e.y) = point,
-            Fallback::OnMap(None) => {}
-            Fallback::OffMap { limits: [across, down], random } => {
-                let rx = host.random(0, across.wrapping_sub(1), &random);
-                let ry = host.random(0, down.wrapping_sub(1), &random);
-                e.x = ry.wrapping_add(rx);
-                e.y = ry.wrapping_add(down.wrapping_sub(rx));
+}
+
+/// `FindNextTile`: an unseen, reachable tile on rings round the unit that widen by 5 per call up to the path area's
+/// size (false while rings remain), else a random continent point; a nearby foreigner noticed, the group told.
+fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> bool {
+    match host.scan_rings(unit, e) {
+        RingOutcome::Widen => return false,
+        RingOutcome::Found => {}
+        RingOutcome::Fallback => {
+            if let Some(point) = host.fallback(unit, e) {
+                (e.x, e.y) = point;
             }
         }
     }
@@ -679,40 +680,35 @@ mod tests {
     }
 
     impl ExploreHost for World {
-        fn rings(&mut self, unit: u64, search: &mut Explore) -> Option<RingSearch> {
+        fn scan_rings(&mut self, unit: u64, search: &mut Explore) -> RingOutcome {
             if !search.needs_rings(self.human, || self.sees_all) {
-                return None;
+                return RingOutcome::Fallback;
             }
             let (x, y) = self.unit_tile(unit);
             let center = if x as i32 == TILE_NONE || y as i32 == TILE_NONE { (7, 7) } else { (x as i32, y as i32) };
-            Some(RingSearch {
+            RingSearch {
                 center,
                 maximum: widest(if self.group < GROUP_LARGE { self.bounds } else { None }),
                 sight: self.sight,
-                recording: Default::default(),
-                random: Default::default(),
+            }
+            .scan(self, unit, search, |host, (x, y), ring| {
+                host.log.push(format!("ring {ring}"));
+                // The test ring is the top row, from the left.
+                (0..=2 * ring).map(|i| (x - ring + i, y + ring)).collect()
             })
         }
-        fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback {
+        fn fallback(&mut self, unit: u64, search: &mut Explore) -> Option<(i32, i32)> {
             search.no_unexplored |= self.group < GROUP_LARGE;
             let (x, y) = self.unit_tile(unit);
             if (x as u32) < 100 && (y as u32) < 100 {
                 self.log.push("continent".into());
-                Fallback::OnMap(self.continent)
+                self.continent
             } else {
-                Fallback::OffMap { limits: [140, 140], random: Default::default() }
+                Some(off_map([140, 140], |low, high| {
+                    self.log.push(format!("random {low} {high}"));
+                    self.draws.remove(0)
+                }))
             }
-        }
-        fn ring_tiles(
-            &mut self,
-            (x, y): (i32, i32),
-            ring: i32,
-            _: &ee_base::random::RandomStream,
-            _: &crate::app::capture::Recording,
-        ) -> Vec<(i32, i32)> {
-            self.log.push(format!("ring {ring}"));
-            // the ring's tiles (no shuffle): the top row, from the left
-            (0..=2 * ring).map(|i| (x - ring + i, y + ring)).collect()
         }
         fn tile_screen(&mut self, _unit: u64, tile: (i32, i32), rejected: bool) -> bool {
             self.screened.contains(&tile) || rejected
@@ -722,10 +718,6 @@ mod tests {
         }
         fn reachable(&mut self, _unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
             !self.unreachable.contains(&to) || self.other_area.contains(&to) == self.other_area.contains(&from)
-        }
-        fn random(&mut self, low: i32, high: i32, _: &ee_base::random::RandomStream) -> i32 {
-            self.log.push(format!("random {low} {high}"));
-            self.draws.remove(0)
         }
         fn finish_search(&mut self, goal: u64, state: Explore, claim: Option<u64>) {
             if let Some(unit) = claim {
@@ -781,14 +773,40 @@ mod tests {
         let (key, _) = world.units_mut().insert(actor, true);
         let mut search = Explore::default();
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
+        let seed = world.shared.random.seed();
         let scan = search.rings_in(&world, &u).unwrap();
         assert_eq!((scan.center, scan.maximum, scan.sight), ((7, 9), 30, 3.));
-        assert!(Arc::ptr_eq(&scan.random, &world.shared.random));
-        assert!(Arc::ptr_eq(&scan.recording, &world.shared.recording));
+        assert_eq!(world.shared.random.seed(), seed);
         world.player_mut(id).unwrap().rts.mSeesAll = true;
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
         assert!(search.rings_in(&world, &u).is_none());
         assert!(search.no_nonvisible);
+    }
+
+    #[test]
+    fn exploration_stops_drawing_after_the_first_usable_ring() {
+        let mut world = human();
+        let mut search = Explore::default();
+        let mut rng = ee_base::random::LcgRandom::default();
+        let mut rings = Vec::new();
+        let plan = RingSearch { center: (50, 50), maximum: 30, sight: 2. };
+        let result = plan.scan(&mut world, 0x900, &mut search, |world, _, ring| {
+            rings.push(ring);
+            let mut tiles = vec![(49, 50 + ring), (50, 50 + ring), (51, 50 + ring)];
+            if ring == 2 {
+                world.screened.extend_from_slice(&tiles);
+            }
+            crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| rng.generate_int(lo, hi));
+            tiles
+        });
+        assert!(matches!(result, RingOutcome::Found));
+        assert_eq!(rings, [2, 3]);
+        assert_eq!(search.y, 53);
+        let mut expected = ee_base::random::LcgRandom::default();
+        for _ in 0..4 {
+            expected.generate();
+        }
+        assert_eq!(rng.seed, expected.seed);
     }
 
     #[test]

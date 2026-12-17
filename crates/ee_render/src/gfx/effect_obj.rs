@@ -25,6 +25,7 @@ use std::sync::Arc;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_sim::ids::UnitId;
+use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_common::{EeGfxEffectFile, File};
@@ -233,6 +234,17 @@ pub struct EeGfxEffectAsk {
 }
 
 impl EeGfxEffectAsk {
+    /// Only initialization and restoration may select fallback media. A
+    /// queue, draw, step or save must reuse the media already on the effect.
+    fn media_setup<'a>(&self, token: EffectScope<'a>) -> Option<EffectMediaSetup<'a>> {
+        use EeGfxEffect3DOp::{Load, Rebuild, Repair, SetUp};
+        if !matches!(self.op, SetUp | Load | Repair | Rebuild) {
+            return None;
+        }
+        let graphic = self.head().graphic_effect;
+        token.world.effect_media_setup(token.session, graphic_handle(graphic))
+    }
+
     /// The effect's head, for the length of one answer's read or write.
     pub fn head(&self) -> std::cell::RefMut<'_, EeGfxEffectHead> {
         self.head.borrow_mut()
@@ -283,8 +295,8 @@ pub struct EeGfxEffectWorld {
         fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool,
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
-    /// the tick's facts
-    pub tick: fn() -> EeGfxEffectTick,
+    /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
+    pub tick: fn(EffectScope<'_>) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
@@ -633,7 +645,9 @@ fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead) {
 }
 
 fn leave_region(e: EffectId, fx: &mut Effect) {
-    let (x, y) = (fx.record.tile_x, fx.record.tile_y);
+    let (x, y) = fx.record.display_region();
+    fx.record.particle_view = None;
+    fx.record.marching.lists = None;
     if x != -1 && y != -1 {
         regions_remove(x as i64, y as i64, e);
     }
@@ -677,12 +691,6 @@ impl EffectId {
             fx.record.tile_y = -1;
         });
     }
-}
-
-/// `GetGraphicObject`: the graphic effect's object (`GetMedia`: a random one of its kind without one; 0 without a
-/// graphic effect).
-fn graphic_object_of(token: EffectScope<'_>, graphic_effect: Option<GraphicEffectId>) -> u64 {
-    token.session.effect_media(graphic_handle(graphic_effect)) as u64
 }
 
 /// The 3D kinds' tile test (`EEEffect3D` 0x105429: the current player sees the tile at (x, y)); the farm's
@@ -731,7 +739,7 @@ impl EeGfxEffectRecord {
     /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
     pub fn base_queue(&mut self, token: EffectScope<'_>, ask: &EeGfxEffectAsk, in_view: bool) -> i32 {
         let w = world();
-        if self.local_only && self.player != (w.tick)().viewer {
+        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token)).viewer {
             return 10;
         }
         if !in_view {
@@ -743,6 +751,7 @@ impl EeGfxEffectRecord {
         } else {
             Ge3DPoint { x: self.transformation.x(), y: self.transformation.y(), z: self.transformation.z() }
         };
+        let at = self.display_position(at);
         let (x, y) = (um::floor(at.x) as i64, um::floor(at.y) as i64);
         let seen = (w.tile_seen)(x, y);
         if seen < 0 {
@@ -846,12 +855,12 @@ fn regions_add(x: i64, y: i64, e: EffectId) {
 pub(crate) fn move_to_region(e: EffectId, r: &mut EeGfxEffectRecord, x: f32, y: f32) {
     let Some(size) = with_regions(|t| t.size) else { return };
     let (rx, ry) = EeGfxEffectRecord::region_of(x, y, size);
-    if rx == r.tile_x && ry == r.tile_y {
+    let (old_x, old_y) = r.display_region();
+    if (rx, ry) == (old_x, old_y) {
         return;
     }
-    regions_remove(r.tile_x as i64, r.tile_y as i64, e);
-    r.tile_x = rx;
-    r.tile_y = ry;
+    regions_remove(old_x as i64, old_y as i64, e);
+    r.set_display_region((rx, ry));
     regions_add(rx as i64, ry as i64, e);
 }
 
@@ -1047,14 +1056,14 @@ impl EffectId {
 /// The 2D parts as `effect_state.rs`' Load and Save use them: a loaded part takes the effect's graphic object and is
 /// kept when its media loads.
 struct LoadParts<'a> {
-    token: EffectScope<'a>,
-    graphic_effect: Option<GraphicEffectId>,
+    media: Option<EffectMediaSetup<'a>>,
     parts: &'a mut Vec<Part>,
 }
 
 impl EffectParts for LoadParts<'_> {
     fn push(&mut self, p: &EeGfxEffectPart) -> i32 {
-        let object = graphic_object_of(self.token, self.graphic_effect);
+        let Some(media) = &self.media else { return 10 };
+        let object = media.select() as u64;
         let res = (world().media_load)(object);
         if res == 0 {
             self.parts.push(Part {
@@ -1120,7 +1129,8 @@ impl EffectId {
             return file_op(token, self, EeGfxEffect3DOp::Load, f, base, major, minor);
         }
         let base = arena::with(self, |fx| {
-            let mut parts = LoadParts { token, graphic_effect: fx.head.graphic_effect, parts: &mut fx.parts };
+            let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
+            let mut parts = LoadParts { media, parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
@@ -1157,7 +1167,7 @@ impl EffectId {
             return file_op(token, self, EeGfxEffect3DOp::Save, f, base, major, minor);
         }
         let base = arena::with(self, |fx| {
-            let mut parts = LoadParts { token, graphic_effect, parts: &mut fx.parts };
+            let mut parts = LoadParts { media: None, parts: &mut fx.parts };
             effect_state::save_2d(&fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
@@ -1285,6 +1295,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 position.z = z + lift;
             }
         }
+        let Some(media) = ask.media_setup(token) else { return EeGfx2DPlace { position, height } };
         match list.filter(|l| !l.is_empty()) {
             Some(list) => {
                 let (mut t, scale, frame) = match physical {
@@ -1300,7 +1311,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
                 for i in 0..list.len() {
-                    let object = graphic_object_of(token, graphic_effect);
+                    let object = media.select() as u64;
                     (w.media_load)(object);
                     let point = effect_reads::tag_point(list, i, frame, &t, None);
                     let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
@@ -1319,7 +1330,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32) -> EeGf
                 height = (f64::from(maximum)).sqrt() as f32 + size;
             }
             None => {
-                let object = graphic_object_of(token, graphic_effect);
+                let object = media.select() as u64;
                 (w.media_load)(object);
                 let start = Gobj(object as usize).fields().mStartFrames[0] as u32;
                 ask.parts.borrow_mut().push(Part {
@@ -1442,16 +1453,17 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
     let texture = object.and_then(|o| o.texture((world().screen)(false) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
-/// likewise under `GetGraphicObject()`'s texture for the preferences' screen
-pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
-    let g = ask.head().graphic_effect;
-    let object = Gobj::of(graphic_object_of(token, g) as usize);
+/// Icon setup already selected and loaded the object. Drawing another
+/// frame must neither reroll its material nor advance the physics stream.
+pub(super) fn a_queue_screen(ask: &EeGfxEffectAsk, index: u32) {
+    let object = Gobj::of(ask.head().graphic_object as usize);
     let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    let object = graphic_object_of(token, ask.head().graphic_effect);
+    let Some(media) = ask.media_setup(token) else { return 10 };
+    let object = media.select() as u64;
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -1464,11 +1476,9 @@ pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 }
 /// the icon's set-up: the new object loaded, then the one it replaces unloaded (shared media stays loaded)
 pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
-    let (previous, g) = {
-        let h = ask.head();
-        (h.graphic_object, h.graphic_effect)
-    };
-    let object = graphic_object_of(token, g);
+    let Some(media) = ask.media_setup(token) else { return 10 };
+    let previous = ask.head().graphic_object;
+    let object = media.select() as u64;
     ask.head().graphic_object = object;
     let res = (world().media_load)(object);
     if previous != 0 {
@@ -1665,7 +1675,7 @@ pub(super) fn particle_tick(
     ask: &EeGfxEffectAsk,
     position: Ge3DPoint,
 ) -> effect_state::EeGfxParticleTick {
-    let tick = ask.tick.unwrap_or_else(world().tick);
+    let tick = ask.tick.unwrap_or_else(|| (world().tick)(token));
     let g = ask.head().graphic_effect;
     let f = token.graphic(g).fields();
     effect_state::EeGfxParticleTick {
@@ -1682,8 +1692,8 @@ pub(super) fn particle_tick(
         flag2: f.mFlag2,
     }
 }
-pub(super) fn a_wind(ask: &EeGfxEffectAsk) -> Ge3DPoint {
-    ask.tick.unwrap_or_else(world().tick).wind
+pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> Ge3DPoint {
+    ask.tick.unwrap_or_else(|| (world().tick)(token)).wind
 }
 
 // the terrain the particles bounce off (the map's mesh)
@@ -1792,7 +1802,7 @@ fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the answers that need it).
 pub fn call_op(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg) -> i32 {
-    call_at(token, e, op, arg, (world().tick)()).0
+    call_at(token, e, op, arg, (world().tick)(token)).0
 }
 
 pub(super) fn step_at(token: EffectScope<'_>, e: EffectId, tick: EeGfxEffectTick) -> (i32, Option<Ge3DPoint>) {
@@ -1988,7 +1998,12 @@ fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
     let damaged = r.damaged.lists.take();
     let storm = r.storm.lists.take();
     let mesh = r.volcano.mesh.take();
-    let copy = r.clone();
+    let particle = r.particle_view.take();
+    let mut copy = r.clone();
+    if let Some(view) = &particle {
+        copy.particle = view.motion;
+    }
+    r.particle_view = particle;
     r.damaged.lists = damaged;
     r.storm.lists = storm;
     r.volcano.mesh = mesh;
@@ -2078,15 +2093,17 @@ pub fn queues_fill(token: EffectScope<'_>, rows: &[[i32; 3]]) {
         let key = y / size;
         keyed.entry(key).and_modify(|v| *v = (v.0.min(first), v.1.max(last))).or_insert((first, last));
     }
-    let current = (world().tick)().viewer;
+    // All visibility decisions, timing facts and queued draw copies in
+    // this pass observe the same viewer and clock, including after reentry.
+    let frame = (world().tick)(token);
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = with_regions(|t| t.region(x, key).map(|l| l.clone())).flatten() else { continue };
             for e in effects {
-                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != current).unwrap_or(true) {
+                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
                     continue;
                 }
-                call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None);
+                call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame);
             }
         }
     }

@@ -7,7 +7,7 @@
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
-use crate::scenario::effect_types::{AiToggle, Favorite};
+use crate::scenario::effect_types::{AiToggle, Favorite, TriggerChange};
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
@@ -236,12 +236,16 @@ pub(crate) fn players<H: EffectHost>(h: &mut H, kind: u32) -> Vec<i32> {
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
+    Trigger { index: u32, changes: &'static [TriggerChange] },
     Gameplay(EeScenarioEffectFields),
     Media(super::media_effects::MediaAction),
 }
 
 impl Action {
     pub(super) fn read(fields: &EeScenarioEffectFields, filename: &[u8], message: &[u8]) -> Self {
+        if fields.mType == 3 {
+            return Self::Trigger { index: fields.mTrigger, changes: trigger_changes(fields.mTriggerState) };
+        }
         match super::media_effects::MediaAction::read(fields, filename, message) {
             Some(action) => Self::Media(action),
             None => Self::Gameplay(*fields),
@@ -253,6 +257,12 @@ impl Action {
 /// after the corresponding callback has completed.
 pub(super) fn execute<H: EffectHost>(h: &mut H, action: &Action, cinematic: bool) {
     let e = match action {
+        Action::Trigger { index, changes } => {
+            if !changes.is_empty() {
+                h.change_trigger(*index, changes);
+            }
+            return;
+        }
         Action::Media(action) => return media_effect(h, action, cinematic),
         Action::Gameplay(fields) => fields,
     };
@@ -275,11 +285,6 @@ pub(super) fn execute<H: EffectHost>(h: &mut H, action: &Action, cinematic: bool
             _ => {}
         },
         2 => player_effect(h, e),
-        3 => {
-            for &change in trigger_changes(e.mTriggerState) {
-                h.change_trigger(e.mTrigger, change);
-            }
-        }
         5 => game_effect(h, e),
         6 => match e.mAIAction {
             0 => crate::scenario::effect_ai::modify_ai_military_target(h, e),
@@ -425,6 +430,12 @@ fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAc
 /// `1.0f / 24.0f` (the original's .rdata float).
 const HOUR_FRACTION: f32 = 1.0 / 24.0;
 
+fn cinematic_speed(e: &EeScenarioEffectFields) -> f32 {
+    // Round the multiplication before the addition, as the game does.
+    let speed = e.mDaylightHour as f32 * 0.1f32;
+    speed + 0.1f32
+}
+
 fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     match e.mGameAction {
         0 => {
@@ -437,10 +448,7 @@ fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         3 => graphic_effect(h, e),
         4 => {
             h.start_cinematic();
-            // the original rounds x * 0.1f, then adds 0.1f
-            let mut speed = e.mDaylightHour as f32 * 0.1f32;
-            speed += 0.1f32;
-            h.set_game_speed(speed);
+            h.set_game_speed(cinematic_speed(e));
         }
         5 => h.end_after_dialogue(),
         6 => {

@@ -135,10 +135,7 @@ impl StatusHost for UnitStep<'_> {
 
 fn clock_in(world: &crate::World) -> Clock {
     // Standalone setup can update a citizen before publishing a physics clock.
-    let Some(world) = crate::world::WorldView::from_world(world) else {
-        return Clock::default();
-    };
-    let Some(p) = world.physics() else {
+    let Some(p) = world.unit_clock() else {
         return Clock { cinematic: world.in_cinematic(), ..Default::default() };
     };
     Clock {

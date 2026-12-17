@@ -334,7 +334,7 @@ pub struct EeGfxEffectRefs<'a> {
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
     pub world: &'a ee_sim::world::WorldRead<'a>,
-    pub session: &'a ee_sim::world::game_hooks::SharedWorld,
+    pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
 
 impl<'a> EffectScope<'a> {

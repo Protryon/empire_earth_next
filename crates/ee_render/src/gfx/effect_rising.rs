@@ -401,7 +401,10 @@ pub trait Effect3DHost {
     }
     fn with_farm<R>(
         &mut self,
-        _f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+        _f: impl FnOnce(
+            &mut Option<Box<ee_sim::geom::farm::FarmGeometry>>,
+            &ee_sim::world::game_hooks::EffectResources,
+        ) -> R,
     ) -> R
     where
         Self: Sized,
@@ -622,7 +625,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         self.unit.with_views(|v| effect_views::market_unbuilt(v.world, v.source()))
     }
     fn queue_screen(&mut self, index: u32) {
-        crate::gfx::effect_obj::a_queue_screen(self.unit.token, self.call, index)
+        crate::gfx::effect_obj::a_queue_screen(self.call, index)
     }
     fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds {
         let impact = self.call.tick.and_then(|tick| tick.linked_impact);
@@ -673,7 +676,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     }
     fn with_farm<R>(
         &mut self,
-        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::EffectResources) -> R,
     ) -> R {
         f(&mut self.call.farm.borrow_mut(), self.unit.token.session)
     }

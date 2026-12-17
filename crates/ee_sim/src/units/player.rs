@@ -1072,7 +1072,11 @@ struct Scenario;
 impl PlayerQuery for Scenario {
     type Output = bool;
     fn read(self, world: &crate::World, player: u64) -> bool {
-        published_for(world, player, |view| view.game_options().get().mIsScenarioGame).unwrap_or(false)
+        published_for(world, player, |view| view.game_options().get().mIsScenarioGame).unwrap_or_else(|| {
+            super::rec::standalone_orders(world)
+                && world.player_by_handle(player).is_some()
+                && world.standalone_options.is_some_and(|options| options.mIsScenarioGame)
+        })
     }
 }
 
@@ -1394,9 +1398,13 @@ pub(super) struct CitizenContains(pub(super) i32);
 impl PlayerQuery for CitizenContains {
     type Output = bool;
     fn read(self, w: &crate::World, p: u64) -> bool {
-        let node =
-            PlayerNode(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32).read(w, p).expect("the citizen");
-        w.tech().node_data(node).expect("the citizen's data").contains_class(self.0)
+        let node = PlayerNode(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32).read(w, p);
+        // Standalone resource owners can have no technology tree. There
+        // are then no citizen producers whose capitol permissions change.
+        if super::rec::standalone_orders(w) {
+            return node.and_then(|id| w.tech().node_data(id)).is_some_and(|data| data.contains_class(self.0));
+        }
+        w.tech().node_data(node.expect("the citizen")).expect("the citizen's data").contains_class(self.0)
     }
 }
 

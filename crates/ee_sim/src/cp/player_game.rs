@@ -1101,11 +1101,7 @@ fn nearest_base(world: &crate::World, slot: i32, uid: crate::ids::UnitId) -> Opt
         ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
         _ => return None,
     };
-    // Like Roster::Slot use the published player list even during loading.
-    let mut sorted = WorldView::from_world(world)
-        .and_then(|header| header.player(slot as usize))
-        .map(|owner| ops::base_tiles(world, owner, base))
-        .unwrap_or_default();
+    let mut sorted = ops::base_tiles(world, slot as usize, base);
     let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
     let session = crate::units::uu_note::Session::from_world(world);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
@@ -1811,8 +1807,7 @@ impl<'a> ComputerArchive<'a> {
         let mut c = SaveCtx { owner, cp, placement, file, major, minor };
         let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
         let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
-        let pending = c.cp.notify(change);
-        pending.enqueue();
+        c.cp.notify(change);
         r
     }
 }

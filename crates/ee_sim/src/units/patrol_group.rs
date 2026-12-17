@@ -248,6 +248,28 @@ impl PatrolGroups {
         self.arena.iter()
     }
 
+    /// Route numbers are global to the session. The first route is
+    /// numbered zero, distinct from a null arena handle.
+    pub(crate) fn by_id(&self, saved: u32) -> Option<PatrolGroupId> {
+        self.iter().find_map(|(id, route)| (route.fields.id == saved).then_some(id))
+    }
+
+    pub(crate) fn cursor(&self) -> u32 {
+        self.next_id
+    }
+
+    /// The archive has validated the complete set, including holes from
+    /// retired routes. Replaying allocations would lose the saved high water mark.
+    pub(crate) fn restore_cursor(&mut self, next: u32) {
+        self.next_id = next;
+    }
+
+    /// One list reference and one backlink per point. Goals acquire their
+    /// own references when they resolve this number in the new world.
+    pub(crate) fn restore_listed(&mut self, fields: GroupFields, points: Vec<u64>) -> PatrolGroupId {
+        self.alloc(EeUnitsPatrolGroup { refs: 1 + points.len() as u64, fields, points })
+    }
+
     /// Creates an empty patrol-group arena.
     pub fn new() -> Self {
         Self { arena: Arena::new(), next_id: 0 }
@@ -371,6 +393,10 @@ pub fn dereference(
 }
 
 impl EeUnitsPatrolGroup {
+    pub(crate) fn references(&self) -> u64 {
+        self.refs
+    }
+
     pub(super) fn retain(&mut self) {
         self.refs = self.refs.wrapping_add(1);
     }
@@ -967,3 +993,21 @@ pub fn game_save(
 #[cfg(test)]
 #[path = "patrol_group_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn restored_patrol_list_counts_backlinks_before_goals_and_keeps_the_allocator_gap() {
+    let mut routes = PatrolGroups::new();
+    let zero = routes.restore_listed(GroupFields { id: 0, is_loop: true, is_town_patrol: false }, vec![91, 27]);
+    routes.restore_cursor(8);
+    assert_eq!(routes.by_id(0), Some(zero));
+    assert_eq!(routes.by_id(1), None);
+    let route = routes.get_raw_mut(zero.to_raw()).unwrap();
+    assert_eq!(route.points(), &[91, 27]);
+    assert_eq!(route.references(), 3);
+    route.retain();
+    assert_eq!(route.references(), 4);
+    let next = new_group_in(&mut routes);
+    assert_eq!(routes.get_raw(next).unwrap().id(), 8);
+    assert_eq!(routes.cursor(), 9);
+}

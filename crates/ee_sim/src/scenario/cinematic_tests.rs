@@ -267,6 +267,10 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     player.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle);
     let scene = published_player(&player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let (other, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut unpublished = Box::new(crate::world::Player::new());
+    unpublished.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(second);
+    world.set_player(crate::ids::PlayerId::new(16).unwrap(), unpublished);
     let m = world.scenario_mut().manager_mut(fixture.id).unwrap();
     m.fields.mCinematicStartTime = 50.;
     m.messages.resize(2);
@@ -277,4 +281,11 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     assert_eq!(m.fields.mCinematicStartTime, 0.);
     assert_eq!(m.messages.items.len(), 1);
     assert_eq!(world.units().get(unit).unwrap().complex.mCloaked, 13);
+    assert_eq!(world.units().get(other).unwrap().complex.mCloaked, 0);
+
+    world.scenario_mut().manager_mut(fixture.id).unwrap().fields.mTime = 7.;
+    end_offline(world, fixture.id);
+    end_offline(world, fixture.id);
+    assert_eq!(world.units().get(unit).unwrap().complex.mCloaked, 20);
+    assert_eq!(world.units().get(other).unwrap().complex.mCloaked, 7);
 }

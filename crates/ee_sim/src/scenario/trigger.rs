@@ -3,7 +3,9 @@
 //! outputs the C++ applies (`AddTimedEffect` in order, the trigger's state).
 
 use crate::scenario::ftol;
+#[cfg(test)]
 use crate::scenario::host::ScenarioRead;
+#[cfg(test)]
 use crate::scenario::host::*;
 
 /// `kSMTriggerOperator*`.
@@ -47,6 +49,7 @@ pub struct EeScenarioTimedEffect {
 
 /// `EESMTConditionWrapper::Evaluate`: the entry's condition (negated if set); `next` whether the chain goes on (AND:
 /// the result, OR: its negation, end: never; another operator leaves it).
+#[cfg(test)]
 pub fn entry<H: Host>(host: &mut H, e: &EeScenarioConditionEntry, next: &mut bool) -> bool {
     let result = host.read(ScenarioRead::Condition(e.condition as i32)) == 1;
     combine(e, result, next)
@@ -66,6 +69,7 @@ fn combine(e: &EeScenarioConditionEntry, mut result: bool, next: &mut bool) -> b
 }
 
 /// `EESMTrigger::Evaluate(inTime)`: the new state, and the effects to schedule in order.
+#[cfg(test)]
 pub fn evaluate<H: Host>(
     host: &mut H,
     state: &mut EeScenarioTriggerState,

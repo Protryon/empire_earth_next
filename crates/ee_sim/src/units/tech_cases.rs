@@ -612,12 +612,9 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
 pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32) -> Option<(i32, bool)> {
     let owner = ResearchOwner::read(world, unit)?;
     let node = owner.technology(world, technology)?;
-    let effect = world
-        .tech()
-        .research_step(node, Some(0), None)
-        .1
-        .and_then(|step| step.effect)
-        .expect("researched event effect");
+    let effect = world.tech().research_step(node, Some(0), None).1.and_then(|step| step.effect);
+    // An installed tree can contain an epoch without a replacement event.
+    let effect = if super::rec::standalone_orders(world) { effect? } else { effect.expect("researched event effect") };
     let upgrade = effect.mNewUnitClass;
     let available = class_slot(world, upgrade)
         .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))

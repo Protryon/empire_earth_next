@@ -9,26 +9,17 @@ use crate::app::storm::{StormOutput, StormSchedule, StormState, STORM_BLIZZARD, 
 use crate::astar::storage::AStarRect;
 use crate::tech::calamity_record::Calamities;
 use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Environment {
-    pub random: Arc<ee_base::random::RandomStream>,
     /// Weather and calamity actions share area templates and their graphics.
     pub areas: Arc<crate::tech::area_records::AreaRecords>,
     pub calamities: Arc<Calamities>,
-    storms: RwLock<Storms>,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        let calamities = Arc::new(Calamities::default());
-        Self { random: calamities.random.clone(), calamities, storms: Default::default(), areas: Default::default() }
-    }
 }
 
 #[derive(Debug, Default)]
-struct Storms {
+pub struct Storms {
     current: usize,
     enabled: bool,
     managers: BTreeMap<usize, Vec<StormEntry>>,
@@ -78,155 +69,181 @@ impl Environment {
     pub fn graphic_effects(&self) -> &Arc<super::graphic_effects::GraphicEffects> {
         &self.areas.graphic_effects
     }
+}
 
-    pub fn install_manager(&self, manager: usize) {
+impl Storms {
+    pub fn install_manager(&mut self, manager: usize) {
         self.install_manager_with_weather(manager, true);
     }
 
-    pub fn install_manager_with_weather(&self, manager: usize, enabled: bool) {
-        let mut storms = self.storms.write().unwrap();
-        storms.current = manager;
-        storms.enabled = enabled;
+    pub fn install_manager_with_weather(&mut self, manager: usize, enabled: bool) {
+        self.current = manager;
+        self.enabled = enabled;
     }
 
     /// Scenario weather can re-enable an installed but disabled manager.
     #[cfg(not(test))]
     pub(crate) fn has_manager(&self) -> bool {
-        self.storms.read().unwrap().current != 0
+        self.current != 0
     }
 
     pub fn enabled_manager(&self) -> Option<usize> {
-        let storms = self.storms.read().unwrap();
-        (storms.current != 0 && storms.enabled).then_some(storms.current)
+        (self.current != 0 && self.enabled).then_some(self.current)
+    }
+}
+
+/// Pending route cancellations own the retired storms until the caller
+/// releases the arena. Their visuals stay alive until cancellation finishes.
+#[must_use]
+pub struct WeatherChange {
+    manager: usize,
+    enabled: bool,
+    retired: Vec<StormEntry>,
+}
+
+impl WeatherChange {
+    /// Only route cancellation needs to leave the borrowed scenario phase.
+    pub(crate) fn try_project(self) -> Result<WeatherProjection, Self> {
+        if self.retired.iter().any(|entry| entry.state.request != 0) {
+            return Err(self);
+        }
+        Ok(self.project())
     }
 
-    /// A staged load may share this environment. Retire only the installed
-    /// storms and release the lock before cancelling their path requests.
-    pub fn set_weather(&self, owner: &dyn GameWorld, enabled: bool) -> Option<WeatherProjection> {
-        let (manager, retired) = {
-            let mut storms = self.storms.write().unwrap();
-            let manager = storms.current;
-            if manager == 0 || storms.enabled == enabled {
-                return None;
-            }
-            storms.enabled = enabled;
-            let retired = if enabled { Vec::new() } else { storms.managers.remove(&manager).unwrap_or_default() };
-            (manager, retired)
-        };
-        let removed = retired
-            .into_iter()
-            .rev()
-            .map(|mut storm| {
-                storm.state.cancel(owner);
-                storm.handle
-            })
-            .collect();
-        Some(WeatherProjection { manager, enabled, removed })
+    fn project(self) -> WeatherProjection {
+        let removed = self.retired.into_iter().rev().map(|storm| storm.handle).collect();
+        WeatherProjection { manager: self.manager, enabled: self.enabled, removed }
+    }
+
+    pub fn finish(mut self, owner: &dyn GameWorld) -> WeatherProjection {
+        for storm in self.retired.iter_mut().rev() {
+            storm.state.cancel(owner);
+        }
+        self.project()
+    }
+}
+
+impl Storms {
+    /// Detach only the active manager's storms. Staged managers retain
+    /// their paths and visuals even when the current game disables weather.
+    pub fn set_weather(&mut self, enabled: bool) -> Option<WeatherChange> {
+        let manager = self.current;
+        if manager == 0 || self.enabled == enabled {
+            return None;
+        }
+        self.enabled = enabled;
+        let retired = if enabled { Vec::new() } else { self.managers.remove(&manager).unwrap_or_default() };
+        Some(WeatherChange { manager, enabled, retired })
     }
 
     /// Deleting a staged save or an old manager after replacement must
     /// leave the currently installed manager intact.
-    pub fn uninstall_manager(&self, manager: usize) {
-        let mut storms = self.storms.write().unwrap();
-        if storms.current == manager {
-            storms.current = 0;
+    pub fn uninstall_manager(&mut self, manager: usize) {
+        if self.current == manager {
+            self.current = 0;
         }
     }
 
-    pub fn add_state(&self, manager: usize, handle: usize, state: StormState) {
-        self.storms.write().unwrap().managers.entry(manager).or_default().push(StormEntry { handle, state });
+    pub fn add_state(&mut self, manager: usize, handle: usize, state: StormState) {
+        self.managers.entry(manager).or_default().push(StormEntry { handle, state });
     }
 
     /// The snapshot has no ownership of the live route request.
     pub fn storm_state(&self, manager: usize, handle: usize) -> Option<StormState> {
-        let storms = self.storms.read().unwrap();
-        let storm = storms.managers.get(&manager)?.iter().find(|storm| storm.handle == handle)?;
+        let storm = self.managers.get(&manager)?.iter().find(|storm| storm.handle == handle)?;
         Some(storm.state.clone())
     }
 
-    pub fn restore_storm(&self, manager: usize, handle: usize, center: [i32; 2], tiles: &[[i32; 2]]) {
-        let mut storms = self.storms.write().unwrap();
-        let list = storms.managers.get_mut(&manager).expect("staged environment");
+    pub fn restore_storm(&mut self, manager: usize, handle: usize, center: [i32; 2], tiles: &[[i32; 2]]) {
+        let list = self.managers.get_mut(&manager).expect("staged environment");
         let storm = list.iter_mut().find(|storm| storm.handle == handle).expect("staged storm");
         storm.state.restore(center, tiles);
     }
 
     /// Transfer the route request to the caller for cancellation without
-    /// holding the manager lock.
-    pub fn remove_storm(&self, manager: usize, index: usize) -> StormState {
-        let mut storms = self.storms.write().unwrap();
-        let list = storms.managers.get_mut(&manager).expect("live environment");
+    /// holding the world borrow.
+    pub fn remove_storm(&mut self, manager: usize, index: usize) -> StormState {
+        let list = self.managers.get_mut(&manager).expect("live environment");
         let storm = list.remove(index);
         if list.is_empty() {
-            storms.managers.remove(&manager);
+            self.managers.remove(&manager);
         }
         storm.state
     }
 
     /// Storms can be disabled without changing which manager is installed.
-    pub fn clear_storms(&self, manager: usize) -> Vec<(usize, StormState)> {
-        let entries = self.storms.write().unwrap().managers.remove(&manager).unwrap_or_default();
+    pub fn clear_storms(&mut self, manager: usize) -> Vec<(usize, StormState)> {
+        let entries = self.managers.remove(&manager).unwrap_or_default();
         entries.into_iter().map(|s| (s.handle, s.state)).collect()
     }
 
     pub fn storm_handles(&self, manager: usize) -> Vec<usize> {
-        let storms = self.storms.read().unwrap();
-        storms.managers.get(&manager).into_iter().flatten().map(|s| s.handle).collect()
+        self.managers.get(&manager).into_iter().flatten().map(|s| s.handle).collect()
     }
 
     /// The effect archive belongs to the installed manager, never a
     /// replacement being staged by the loader.
     pub fn active_storm_states(&self) -> Vec<(usize, StormState)> {
-        let storms = self.storms.read().unwrap();
-        storms.managers.get(&storms.current).into_iter().flatten().map(|s| (s.handle, s.state.clone())).collect()
+        self.storm_states(self.current)
+    }
+
+    pub fn storm_states(&self, manager: usize) -> Vec<(usize, StormState)> {
+        self.managers.get(&manager).into_iter().flatten().map(|s| (s.handle, s.state.clone())).collect()
     }
 
     pub(crate) fn checkpoint_storms(&self, manager: usize) -> Option<(bool, Vec<StormRecord>)> {
-        let storms = self.storms.read().unwrap();
-        if manager == 0 || manager != storms.current {
+        if manager == 0 || manager != self.current {
             return None;
         }
         let mut records = Vec::new();
-        for entry in storms.managers.get(&manager).into_iter().flatten() {
+        for entry in self.managers.get(&manager).into_iter().flatten() {
             records.push(StormRecord { effect: u32::try_from(entry.handle).ok()?, state: entry.state.clone() });
         }
-        Some((storms.enabled, records))
+        Some((self.enabled, records))
     }
 
     /// Install a complete checkpoint into an empty replay session. Caller
     /// cancels any requests it issued if another manager is already present.
     pub(crate) fn install_checkpoint(
-        &self,
+        &mut self,
         manager: usize,
         enabled: bool,
         records: Vec<StormRecord>,
         handles: &super::effect_store::EffectHandles,
         last: u32,
     ) -> Result<(), Vec<StormRecord>> {
-        let mut storms = self.storms.write().unwrap();
-        if storms.current != 0 || storms.managers.contains_key(&manager) {
+        if self.current != 0 || self.managers.contains_key(&manager) {
             return Err(records);
         }
         let entries = records.into_iter().map(|r| StormEntry { handle: r.effect as usize, state: r.state }).collect();
         handles.restore_floor(last);
-        storms.managers.insert(manager, entries);
-        storms.current = manager;
-        storms.enabled = enabled;
+        self.managers.insert(manager, entries);
+        self.current = manager;
+        self.enabled = enabled;
         Ok(())
     }
 
-    fn publish(&self, manager: usize, index: usize, snapshot: &StormEntry) {
-        let mut storms = self.storms.write().unwrap();
-        let entry = &mut storms.managers.get_mut(&manager).expect("live environment")[index];
+    fn publish(&mut self, manager: usize, index: usize, snapshot: &StormEntry) {
+        let entry = &mut self.managers.get_mut(&manager).expect("live environment")[index];
         assert_eq!(entry.handle, snapshot.handle);
         entry.state.clone_from(&snapshot.state);
     }
 
+    pub fn in_snow(&self, tile: [i32; 2]) -> bool {
+        self.managers.get(&self.current).is_some_and(|list| {
+            list.iter().rev().any(|storm| {
+                matches!(storm.state.fields.mType, STORM_SNOW | STORM_BLIZZARD)
+                    && storm.state.area.bounds().contains(tile)
+            })
+        })
+    }
+}
+
+impl Storms {
     /// Step newest first. Publish geometry before a stay/pause random draw,
     /// and commit STRM before cancellation or stepping the next storm. World
     /// access, draw observers and capture can all query the installed snow.
     pub(crate) fn step_storms(
-        &self,
         owner: &dyn GameWorld,
         manager: usize,
         time: u32,
@@ -235,28 +252,43 @@ impl Environment {
     ) -> Vec<StormProjection> {
         use crate::app::storm::{StormAction, StormInput};
         use std::ops::ControlFlow::{Break, Continue};
-        let start = |index: usize| {
-            let mut entry = self.storms.read().unwrap().managers[&manager][index].clone();
+        let start = |world: &crate::World, index: usize| {
+            let mut entry = world.storms.managers[&manager][index].clone();
             let input = entry.state.prepare_step(time, recording);
             (entry, false, input)
         };
-        let mut remaining = self.storms.read().unwrap().managers.get(&manager).map_or(0, Vec::len);
+        let Some((random, mut remaining, mut resume)) = owner.inspect(|world| {
+            if schedule.is_some() && world.storms.enabled_manager() != Some(manager) {
+                return None;
+            }
+            let count = world.storms.managers.get(&manager).map_or(0, Vec::len);
+            Some((world.shared.random.clone(), count, count.checked_sub(1).map(|index| start(world, index))))
+        }) else {
+            return Vec::new();
+        };
         let mut projections = Vec::with_capacity(remaining);
-        let mut resume = None;
         let mut survivors = 0;
-        while remaining != 0 || schedule.is_some() {
+        let mut retire = false;
+        while remaining != 0 || retire || schedule.is_some() {
             // The last storm may have required capture or cancellation, or
             // the sweep may need a rain/wind draw before sampling game speed.
-            let drawn = remaining == 0;
+            let drawn = remaining == 0 && !retire;
             if drawn {
-                schedule.as_mut().expect("pending weather schedule").draw(&self.random, survivors);
+                schedule.as_mut().expect("pending weather schedule").draw(&random, survivors);
             }
             // Fold consecutive ready requests, deadlines and retirements
             // into one edit. Stop before each externally visible operation.
-            let next = resume.take().or_else(|| remaining.checked_sub(1).map(start));
+            let next = resume.take();
             let work = match next {
                 Some((snapshot, moved, Break(action))) => Some((snapshot, moved, action)),
-                mut next => owner.update(|world| {
+                next => owner.update(|world| {
+                    // The just-cancelled storm is still at the old index.
+                    // Retire it before reading the next entry or rolling for rain.
+                    if retire {
+                        world.storms.remove_storm(manager, remaining);
+                        retire = false;
+                    }
+                    let mut next = next.or_else(|| remaining.checked_sub(1).map(|index| start(world, index)));
                     while let Some((mut snapshot, moved, input)) = next {
                         let index = remaining - 1;
                         let action = match input {
@@ -264,13 +296,13 @@ impl Environment {
                             Continue(input) => snapshot.state.advance_in(world, time, recording, input),
                         };
                         if let StormAction::Complete(output) = action {
-                            self.publish(manager, index, &snapshot);
+                            world.storms.publish(manager, index, &snapshot);
                             let expired = snapshot.state.is_over();
                             if recording.active() || (expired && snapshot.state.request != 0) {
                                 return Some((snapshot, moved, StormAction::Complete(output)));
                             }
                             if expired {
-                                self.remove_storm(manager, index);
+                                world.storms.remove_storm(manager, index);
                             }
                             survivors += usize::from(!expired);
                             projections.push(StormProjection {
@@ -281,8 +313,11 @@ impl Environment {
                                 expired,
                             });
                             remaining -= 1;
-                            next = remaining.checked_sub(1).map(start);
+                            next = remaining.checked_sub(1).map(|index| start(world, index));
                         } else {
+                            if matches!(action, StormAction::Draw { moved: true }) {
+                                world.storms.publish(manager, index, &snapshot);
+                            }
                             return Some((snapshot, moved, action));
                         }
                     }
@@ -300,16 +335,12 @@ impl Environment {
             let Some((mut snapshot, mut moved, action)) = work else {
                 continue;
             };
-            let index = remaining - 1;
             let input = match action {
                 StormAction::Tile(i) => StormInput::Clip { index: i, at: snapshot.state.candidate(recording, i) },
                 StormAction::Draw { moved: changed } => {
                     moved = changed;
-                    if moved {
-                        self.publish(manager, index, &snapshot);
-                    }
                     let moving = snapshot.state.fields.mState == 3;
-                    StormInput::Delay { moving, delay: snapshot.state.draw_delay(&self.random) }
+                    StormInput::Delay { moving, delay: snapshot.state.draw_delay(&random) }
                 }
                 StormAction::Request => {
                     snapshot.state.request_route(owner);
@@ -321,7 +352,7 @@ impl Environment {
                     let expired = state.is_over();
                     if expired {
                         state.cancel(owner);
-                        self.remove_storm(manager, index);
+                        retire = true;
                     }
                     survivors += usize::from(!expired);
                     projections.push(StormProjection { handle, moved, state, output, expired });
@@ -335,27 +366,13 @@ impl Environment {
     }
 
     pub fn advance_storms(
-        &self,
         owner: &dyn GameWorld,
         manager: usize,
         time: u32,
         recording: &Recording,
         schedule: &mut StormSchedule,
     ) -> Vec<StormProjection> {
-        if self.enabled_manager() != Some(manager) {
-            return Vec::new();
-        }
-        self.step_storms(owner, manager, time, recording, Some(schedule))
-    }
-
-    pub fn in_snow(&self, tile: [i32; 2]) -> bool {
-        let storms = self.storms.read().unwrap();
-        storms.managers.get(&storms.current).is_some_and(|list| {
-            list.iter().rev().any(|storm| {
-                matches!(storm.state.fields.mType, STORM_SNOW | STORM_BLIZZARD)
-                    && storm.state.area.bounds().contains(tile)
-            })
-        })
+        Self::step_storms(owner, manager, time, recording, Some(schedule))
     }
 }
 
@@ -392,6 +409,52 @@ impl StormRect {
 }
 
 #[test]
+fn resetting_the_match_discards_staged_weather_and_pending_routes() {
+    let mut world = crate::World::new();
+    world.storms.install_manager(1);
+    for manager in [1, 2] {
+        let request = crate::astar::request::from_record_in(&mut world, Default::default());
+        world.storms.add_state(manager, 11, StormState { request, ..Default::default() });
+    }
+    let change = world.storms.set_weather(false).unwrap();
+    assert!(change.try_project().is_err());
+    world.storms.install_manager(2);
+    world.clear();
+    assert!(world.path_requests.is_empty());
+    assert_eq!(world.storms.enabled_manager(), None);
+    for manager in [1, 2] {
+        world.storms.install_manager(manager);
+        assert!(world.storms.storm_handles(manager).is_empty());
+        world.storms.add_state(manager, 11, StormState::default());
+        let change = world.storms.set_weather(false).unwrap();
+        assert_eq!(change.try_project().ok().unwrap().removed, [11]);
+    }
+}
+
+#[test]
+fn shared_assets_do_not_share_installed_or_staged_storms() {
+    use crate::world::game_hooks::TestOwner;
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    second.shared = first.shared.clone();
+    for (world, handle) in [(&mut first, 11), (&mut second, 22)] {
+        world.storms.install_manager(1);
+        world.storms.add_state(1, handle, StormState::default());
+        world.storms.add_state(2, handle + 1, StormState::default());
+    }
+    let pending = first.storms.set_weather(false).unwrap();
+    let owner = TestOwner(std::sync::Mutex::new(first));
+    let retired = pending.finish(&owner);
+    assert_eq!(retired.removed, [11]);
+    let first = owner.0.lock().unwrap();
+    assert_eq!(first.storms.enabled_manager(), None);
+    assert_eq!(first.storms.storm_handles(2), [12]);
+    assert_eq!(second.storms.enabled_manager(), Some(1));
+    assert_eq!(second.storms.storm_handles(1), [22]);
+    assert_eq!(second.storms.storm_handles(2), [23]);
+}
+
+#[test]
 fn snow_tracks_only_installed_storms_as_they_move_and_load() {
     use crate::app::storm::{new_fields, STORM_HURRICANE, STORM_RAIN};
     let state = |kind| {
@@ -399,7 +462,7 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
         state.area.set(StormRect::at([5, 5]).grown(2, 10));
         state
     };
-    let env = Environment::default();
+    let mut env = Storms::default();
     env.install_manager(1);
     env.add_state(1, 11, state(STORM_RAIN));
     env.add_state(1, 12, state(STORM_HURRICANE));
@@ -439,8 +502,8 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     };
     use crate::world::game_hooks::TestOwner;
 
-    let owner = TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let env = Environment::default();
+    let mut world = crate::World::new();
+    let env = &mut world.storms;
     let storm = |kind, phase| {
         let mut state = StormState { fields: new_fields(kind), ..Default::default() };
         state.fields.mState = phase;
@@ -453,8 +516,9 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     env.add_state(1, 13, storm(STORM_BLIZZARD, 6));
     env.add_state(2, 21, storm(STORM_SNOW, 5));
     assert!(env.in_snow([4, 5]));
+    let owner = TestOwner(std::sync::Mutex::new(world));
     let bytes = recorded(|recording| {
-        let results = env.step_storms(&owner, 1, 42, recording, None);
+        let results = Storms::step_storms(&owner, 1, 42, recording, None);
         let ids: Vec<_> = results.iter().map(|row| (row.handle, row.expired)).collect();
         assert_eq!(ids, [(13, true), (12, false), (11, true)]);
         assert!(results[0].output.end_effect);
@@ -473,6 +537,7 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     });
     assert!(!bytes.is_empty());
     assert_eq!(bytes, expected);
+    let env = &mut owner.0.lock().unwrap().storms;
     assert!(!env.in_snow([4, 5]));
     assert_eq!(env.storm_handles(1), [12]);
     assert_eq!(env.storm_state(1, 12).unwrap().fields.mState, 3);
@@ -502,8 +567,7 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         }
         world.install_map(map);
         world.shared.clock.set_standalone_rate(1, 1.);
-        let env = world.shared.environment.clone();
-        let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
+        let random = world.shared.random.clone();
         let mut moving = StormState {
             fields: new_fields(STORM_RAIN),
             center: [2, 2],
@@ -515,15 +579,16 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         moving.route.goal = [10, 2];
         let mut ready = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
         ready.fields.mState = 2;
-        env.install_manager(1);
-        env.add_state(1, 1, ready.clone());
-        env.add_state(1, 2, moving);
-        env.add_state(1, 3, ready);
-        env.random.set_seed(6000);
+        world.storms.install_manager(1);
+        world.storms.add_state(1, 1, ready.clone());
+        world.storms.add_state(1, 2, moving);
+        world.storms.add_state(1, 3, ready);
+        let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
+        random.set_seed(6000);
         let probe = owner.clone();
-        env.random.set_trace(Some(Arc::new(move |_, _| {
+        random.set_trace(Some(Arc::new(move |_, _| {
             let world = probe.0.try_lock().expect("release storm world for draw");
-            let weather = &world.shared.environment;
+            let weather = &world.storms;
             assert_eq!(weather.storm_state(1, 3).unwrap().fields.mState, 3);
             assert_eq!(weather.storm_state(1, 1).unwrap().fields.mState, 2);
             let moving = weather.storm_state(1, 2).unwrap();
@@ -531,13 +596,13 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
             assert_eq!(moving.fields.mNextMoveTime, 0);
             world.shared.clock.set_standalone_rate(3, 1.5);
         })));
-        let changes = env.step_storms(owner.as_ref(), 1, 100, recording, None);
-        env.random.set_trace(None);
+        let changes = Storms::step_storms(owner.as_ref(), 1, 100, recording, None);
+        random.set_trace(None);
         assert_eq!(changes.len(), 3);
         assert_eq!(changes[1].state.fields.mNextMoveTime, 22600);
         assert!(changes[1].moved);
         assert_eq!(changes[2].state.fields.mState, 3);
-        (changes[1].state.tiles.clone(), changes[1].state.fields, env.random.seed())
+        (changes[1].state.tiles.clone(), changes[1].state.fields, random.seed())
     };
     let expected = run(&crate::World::new().shared.recording);
     let bytes = recorded(|recording| assert_eq!(run(recording), expected));
@@ -555,42 +620,62 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
         edits: AtomicUsize,
     }
     impl GameWorld for Sweep {
+        fn read(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.owner.read(caller, f);
+        }
         fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
             self.edits.fetch_add(1, Ordering::Relaxed);
             self.owner.write(caller, f);
         }
     }
 
-    let world = crate::World::new();
+    let mut world = crate::World::new();
     world.shared.clock.set_standalone_rate(1, 1.);
-    let env = world.shared.environment.clone();
+    let random = world.shared.random.clone();
     let recording = world.shared.recording.clone();
-    let owner = Arc::new(Sweep { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
-    env.install_manager(1);
+    world.storms.install_manager(1);
     let mut storm = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
     storm.fields.mState = 2;
-    env.add_state(1, 1, storm);
-    env.random.set_seed(17);
+    world.storms.add_state(1, 1, storm);
+    let owner = Arc::new(Sweep { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
+    random.set_seed(17);
     let mut schedule =
         StormSchedule { wind: 2., target: 1., rate: 0.25, max_storms: 1, interval: 100, ..Default::default() };
-    let changes = env.advance_storms(owner.as_ref(), 1, 100, &recording, &mut schedule);
+    let changes = Storms::advance_storms(owner.as_ref(), 1, 100, &recording, &mut schedule);
     assert!(!changes[0].expired);
     assert_eq!(owner.edits.load(Ordering::Relaxed), 1);
-    assert_eq!((env.random.seed(), schedule.wind, schedule.next_step), (17, 1.75, 200));
+    assert_eq!((random.seed(), schedule.wind, schedule.next_step), (17, 1.75, 200));
 
-    let mut storm = env.remove_storm(1, 0);
-    storm.fields.mState = 5;
-    env.add_state(1, 1, storm);
+    {
+        let mut world = owner.owner.0.lock().unwrap();
+        let mut storm = world.storms.remove_storm(1, 0);
+        storm.fields.mState = 5;
+        world.storms.add_state(1, 1, storm);
+    }
     let probe = owner.clone();
-    env.random.set_trace(Some(Arc::new(move |_, _| {
+    random.set_trace(Some(Arc::new(move |_, _| {
         let world = probe.owner.0.try_lock().expect("rain observer runs after retirement");
-        assert!(world.shared.environment.storm_handles(1).is_empty());
+        assert!(world.storms.storm_handles(1).is_empty());
         world.shared.clock.set_standalone_rate(2, 1.5);
     })));
-    let changes = env.advance_storms(owner.as_ref(), 1, 200, &recording, &mut schedule);
-    env.random.set_trace(None);
+    let changes = Storms::advance_storms(owner.as_ref(), 1, 200, &recording, &mut schedule);
     assert!(changes[0].expired);
     assert_eq!((schedule.wind, schedule.next_step), (1.5, 350));
+
+    // With a writer, retirement waits for STRM. It must still precede
+    // the rain probe, even if the final storm was the only one.
+    let mut expired = changes.into_iter().next().unwrap().state;
+    expired.fields.mState = 5;
+    owner.owner.0.lock().unwrap().storms.add_state(1, 2, expired);
+    random.set_seed(17);
+    let bytes = crate::app::capture::tests::recorded(|capture| {
+        let changes = Storms::advance_storms(owner.as_ref(), 1, 350, capture, &mut schedule);
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].expired);
+    });
+    random.set_trace(None);
+    assert!(!bytes.is_empty());
+    assert_eq!((schedule.wind, schedule.next_step), (1.25, 500));
 }
 
 #[test]
@@ -602,32 +687,43 @@ fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
         writes: AtomicUsize,
     }
     impl GameWorld for Probe {
+        fn read(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.owner.read(caller, f);
+        }
         fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
             self.writes.fetch_add(1, Ordering::Relaxed);
             self.owner.write(caller, f);
         }
     }
-    let world = crate::World::new();
+    let mut world = crate::World::new();
+    // A staged environment may share the live catalog, never its draw stream.
+    let other = crate::World::new();
+    world.shared = Arc::new(super::game_hooks::SharedWorld {
+        environment: other.shared.environment.clone(),
+        ..Default::default()
+    });
+    other.shared.random.set_seed(123);
     world.shared.clock.set_standalone_rate(1, 1.);
-    let env = world.shared.environment.clone();
+    let random = world.shared.random.clone();
     let recording = world.shared.recording.clone();
-    let owner = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), writes: AtomicUsize::new(0) });
-    env.install_manager(1);
+    world.storms.install_manager(1);
     let mut storm = StormState { fields: crate::app::storm::new_fields(STORM_SNOW), ..Default::default() };
     storm.fields.mState = 4;
-    env.add_state(1, 1, storm);
-    env.random.set_seed(17);
+    world.storms.add_state(1, 1, storm);
+    let owner = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), writes: AtomicUsize::new(0) });
+    random.set_seed(17);
     let probe = owner.clone();
-    env.random.set_trace(Some(Arc::new(move |_, _| {
+    random.set_trace(Some(Arc::new(move |_, _| {
         assert_eq!(probe.writes.load(Ordering::Relaxed), 0);
         let world = probe.owner.0.try_lock().unwrap();
         world.shared.clock.set_standalone_rate(2, 1.5);
     })));
-    let changes = env.step_storms(owner.as_ref(), 1, 100, &recording, None);
-    env.random.set_trace(None);
+    let changes = Storms::step_storms(owner.as_ref(), 1, 100, &recording, None);
+    random.set_trace(None);
     let mut expected = ee_base::random::URandom::new(17);
     expected.generate();
-    assert_eq!(env.random.seed(), expected.seed);
+    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(other.shared.random.seed(), 123);
     assert_eq!(owner.writes.load(Ordering::Relaxed), 1);
     assert_eq!(changes[0].state.fields.mNextMoveTime, 22600);
 }

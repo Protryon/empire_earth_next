@@ -72,6 +72,11 @@ fn source() -> (WorldStore, Server, OfflineRound) {
 #[test]
 fn restored_sections_rebind_before_turn_and_scenario_replay() {
     let (source, server, round) = source();
+    source.update(|world| {
+        let fields = &mut world.player_mut(human()).unwrap().fields;
+        fields.mTributeFee = 0.25;
+        fields.mPopulationLimitBonus = 12;
+    });
     let sections = MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&round), ai: false };
     let bytes = MatchArchive::save(&source, &server, sections).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
@@ -92,6 +97,17 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     assert_eq!(unit.rts.mUnitID, SavedUnitId::from_parts(human(), 1).raw());
     units.restore(&mut world).unwrap();
     let destination = WorldStore::new(world);
+    // Installing a tech tree must not apply the saved bonus twice.
+    destination.update(|world| {
+        let fields = &mut world.player_mut(human()).unwrap().fields;
+        assert_eq!(fields.mTributeFee, 0.25);
+        assert_eq!(fields.mPopulationLimitBonus, 12);
+        fields.mPopulationLimitBonus += 12;
+    });
+    let seed = destination.shared().random.seed();
+    assert_eq!(archive.restore_turn(&destination, None).err(), Some("restore the roster before the server turn"));
+    assert_eq!(destination.shared().random.seed(), seed);
+    destination.update(|world| world.player_mut(human()).unwrap().fields.mPopulationLimitBonus = 12);
     let resumed = archive.restore_turn(&destination, None).unwrap();
     let scenario = destination.update(|world| {
         let existing = new_offline_manager(world.scenario_mut());

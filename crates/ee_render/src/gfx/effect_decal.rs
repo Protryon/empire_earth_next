@@ -117,7 +117,7 @@ fn particle<H: Effect2DHost>(
         EeGfxEffect3DOp::Queue => {
             let mut res = h.base_queue(r);
             if res == 0 {
-                let tick = h.particle_tick(r.position);
+                let tick = h.particle_tick(r.display_position(r.position));
                 let ground = h.particle_ground();
                 res = particle_update(r, &tick, &mut Ground(&ground));
                 if res == 0 {
@@ -129,7 +129,7 @@ fn particle<H: Effect2DHost>(
         // 0xe5078: a sprite in the effect's colour from the start size to the size, fading with age (flag 1: glowing,
         // else blended)
         EeGfxEffect3DOp::DrawPass6 => {
-            let p = r.particle;
+            let p = r.display_particle();
             let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
             let size = (g.size - g.start_size) * p.draw_age + g.start_size;
             let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
@@ -148,13 +148,12 @@ fn particle<H: Effect2DHost>(
         // 0xe520d: 7 once its duration is over; else at the position the move left
         EeGfxEffect3DOp::Step => {
             let now = h.particle_tick(r.position).now;
-            let mut moved = false;
-            let res = particle_step(r, now, &mut moved);
-            if moved {
-                r.position = r.particle.draw_position;
-                h.move_to_position(r);
+            match particle_step(r, now) {
+                Err(result) => return result,
+                Ok(Some(at)) => h.move_to_point(r, at),
+                Ok(None) => {}
             }
-            res
+            0
         }
         _ => 0,
     }

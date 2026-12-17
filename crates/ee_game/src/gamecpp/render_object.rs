@@ -293,7 +293,7 @@ fn camera_direction() -> GeVector {
 
 enum RoCmd<'a> {
     EffectQueuesClear(bool),
-    EffectQueuesFill(&'a ee_sim::world::game_hooks::SharedWorld, &'a [[i32; 3]]),
+    EffectQueuesFill(&'a ee_sim::world::game_hooks::EffectResources, &'a [[i32; 3]]),
 }
 
 fn exec_ro(cmd: RoCmd<'_>) -> usize {
@@ -644,7 +644,7 @@ fn load_cliff_textures() {
 pub fn queue_effects(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     // Release the mesh before replacing the queues, which can reenter rendering.
     let rows = world_render_terrain(owner).visible_rows().to_vec();
-    exec_ro(RoCmd::EffectQueuesFill(session, &rows));
+    exec_ro(RoCmd::EffectQueuesFill(session.effect_resources(), &rows));
 }
 
 // ---------------------------------------------------------------------------------------------- the lighting
@@ -870,7 +870,7 @@ impl FillHost for GameFill<'_> {
     }
     fn morale(&mut self, unit: UnitId) -> Option<u32> {
         let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
-        let records = &self.0.shared.areas;
+        let records = &self.0.area_effects;
         list.items().iter().find_map(|&effect| {
             let snapshot = records.snapshot(effect.raw());
             RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.0))

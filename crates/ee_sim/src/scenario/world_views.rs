@@ -75,15 +75,10 @@ pub(super) struct AttackPlan {
     time: u32,
     epochs: i32,
     deathmatch: bool,
-    interval: (i32, i32),
-    random: std::sync::Arc<ee_base::random::RandomStream>,
+    pub(super) interval: (i32, i32),
 }
 #[cfg(not(test))]
 impl AttackPlan {
-    pub(super) fn draw(self) -> (Self, i32) {
-        let minutes = self.random.generate_int(self.interval.0, self.interval.1);
-        (self, minutes)
-    }
     pub(super) fn commit(self, edit: &mut ScenarioEdit<'_, '_>, minutes: i32) {
         if let Some(cp) = edit.world.player_by_handle_mut(self.player).and_then(|p| p.computer_mut()) {
             cp.fields.apply_attack_time(self.time, self.epochs, self.deathmatch, minutes);
@@ -101,6 +96,16 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    #[cfg(not(test))]
+    pub(super) fn change_weather(self, enabled: bool) -> Option<crate::world::environment::WeatherChange> {
+        let projection = match self.world.storms.set_weather(enabled)?.try_project() {
+            Ok(projection) => projection,
+            Err(change) => return Some(change),
+        };
+        crate::world::outputs::MediaRequest::scenario_weather(projection).queue(self.world);
+        None
+    }
+
     #[cfg(not(test))]
     pub(super) fn population_limit(self, slot: i32, rules: Option<crate::units::player_econ::PopulationRules>) -> i32 {
         use crate::cp::player_game::PopulationSeat;
@@ -141,7 +146,6 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             epochs: options.mEpochEnd - options.mEpochStart + 1,
             deathmatch: crate::cp::player_game::is_deathmatch(&options),
             interval: owner.computer().expect("computer player").fields.attack_interval(),
-            random: owner.ai_session().shared.random.clone(),
         }
     }
 
@@ -315,7 +319,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         state: &mut super::run_state::EeScenarioRunState,
         task: super::group_orders::GroupTask,
     ) -> Option<crate::units::goal_spec::PendingGoal> {
-        task.install(self.world, state)
+        task.install(self.world, state, self.offline.is_some())
     }
 
     pub(super) fn prepare_task(
@@ -776,12 +780,15 @@ pub(super) fn line_of_sight(world: &crate::World, handle: u64) -> f32 {
 
 pub(super) fn placement_source(
     world: &crate::World,
-    view: WorldView<'_>,
+    view: Option<WorldView<'_>>,
     id: u32,
     mode: u32,
 ) -> super::placement::PlacementSource {
     use super::placement::PlacementSource;
-    let handle = crate::units::uu_cases::world_unit_in_view(world, view, id);
+    let handle = match view {
+        Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
+        None => crate::units::uu_cases::scenario_unit_in(world, id),
+    };
     let Some(unit) = UnitView::from_world_handle(world, handle) else { return PlacementSource::Reuse };
     if unit.hit_points() as i32 <= 0 {
         return PlacementSource::Reuse;
@@ -888,7 +895,7 @@ impl<'a> ScenarioRecords<'a> {
         effect: &super::fields::EeScenarioEffectFields,
         players: &[u64],
         physics: Option<super::entry::ScenarioPhysics>,
-    ) {
+    ) -> bool {
         // SMEW excludes the rolling map window. Read the lockstep inputs
         // directly without publishing a temporary network checksum.
         let sum = physics.map_or(0, |input| {
@@ -896,7 +903,8 @@ impl<'a> ScenarioRecords<'a> {
                 .finish_in(self.world, 0)
         });
         record.u32(sum);
-        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
+        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players);
+        self.world.storms.enabled_manager().is_some()
     }
 
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
@@ -945,10 +953,9 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
-        let view = self.view.expect("placement world");
         let lists = self.lists();
         let units = &lists.object(object).expect("live object").mUnits.items;
-        units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
+        units.iter().map(|&id| placement_source(self.world, self.view, id, mode)).collect()
     }
 
     /// Resolve the active part and its complex unit without passing the
@@ -1272,7 +1279,7 @@ impl ScenarioEdit<'_, '_> {
         // Only a skipped target can continue under the same borrow. Every
         // issued order, including a rejected one, crosses the delivery boundary.
         loop {
-            match scan.step(self.world, state, kind)? {
+            match scan.step(self.world, state, kind, self.offline)? {
                 CastStep::Skip if matches!(scan, CastScan::At { .. }) => return None,
                 CastStep::Skip => {}
                 CastStep::Issued(admission) => return Some(admission),
@@ -1575,10 +1582,11 @@ impl ScenarioRecords<'_> {
     }
 
     /// Existence and hit points come from the installed bucket. The class
-    /// and owner follow the scenario publication, including its zero defaults.
+    /// and owner follow the retained publication in live sessions. Standalone
+    /// copies use the same installed record as the hit-point check.
     pub(super) fn copy_source(&self, id: u32) -> Option<super::create::Source> {
         let saved = UnitView::from_world_handle(self.world, self.saved(id).handle)?;
-        let retained = self.retained_unit(id);
+        let retained = if self.offline.is_some() { Some(saved) } else { self.retained_unit(id) };
         Some(super::create::Source {
             player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
             class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type() as i32),
@@ -1587,7 +1595,7 @@ impl ScenarioRecords<'_> {
     }
 
     pub(super) fn copy_player(&self, slot: i32) -> bool {
-        slot >= 0 && self.view.and_then(|w| w.player(slot as usize)).is_some()
+        (self.offline.is_some() || self.view.is_some()) && roster_player(self.world, self.view, slot).is_some()
     }
 }
 
@@ -1608,10 +1616,8 @@ pub(crate) struct ScenarioContext<'w> {
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
     pub(super) owner: Option<&'w dyn crate::world::game_hooks::GameWorld>,
-    #[cfg(not(test))]
     pub(super) shared: Option<&'w crate::world::game_hooks::SharedWorld>,
     pub view: Option<WorldView<'w>>,
-    pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
     pub(super) calamities: Option<&'w crate::tech::calamity_record::Calamities>,
     pub(super) capture_scope: super::sm_capture::CaptureScope,
@@ -1642,7 +1648,6 @@ impl<'w> ScenarioContext<'w> {
             owner: Some(owner),
             shared: Some(shared),
             view: Some(view),
-            random: Some(&shared.random),
             recording: Some(&shared.recording),
             calamities: Some(&shared.environment.calamities),
             ..Default::default()
@@ -1676,10 +1681,19 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub fn seed(self) -> u32 {
-        self.random.map_or(0, ee_base::random::RandomStream::seed)
+        self.shared.map_or(0, |session| session.random.seed())
     }
     pub fn draw(self, low: i32, high: i32) -> i32 {
-        self.random.expect("scenario execution requires its simulation stream").generate_int(low, high)
+        self.shared.expect("scenario execution requires its session").random.generate_int(low, high)
+    }
+
+    /// The table scan is complete and its borrow released before an observer can run.
+    pub(super) fn choose_class(self, pick: super::object::ClassPick) -> i32 {
+        use super::object::ClassPick;
+        match pick {
+            ClassPick::Fixed(class) => class,
+            ClassPick::Draw(classes) => classes[self.draw(0, classes.len() as i32 - 1) as usize],
+        }
     }
 
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
@@ -1730,7 +1744,7 @@ pub(crate) fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(scene: ScenarioContext<'_>, weather: bool) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
     if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
         return CaptureClock {
@@ -1738,20 +1752,18 @@ pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_c
             speed: scene.offline_speed.or_else(|| shared.clock.standalone_speed()).unwrap_or_default(),
             running: shared.clock.saved().mTimeOfDayRuns,
             cinematic: input.cinematic,
-            weather: shared.environment.enabled_manager().is_some(),
+            weather,
         };
     }
     let Some(w) = scene.view else { return CaptureClock::default() };
     let fields = w.fields().get();
-    let mut state = CaptureClock {
+    CaptureClock {
         time: fields.mTimeOfDay,
         speed: w.game_speed(),
         running: w.physics().is_some_and(|r| r.mTimeOfDayRuns),
         cinematic: w.in_cinematic(),
-        ..Default::default()
-    };
-    state.weather = scene.shared.is_some_and(|shared| shared.environment.enabled_manager().is_some());
-    state
+        weather,
+    }
 }
 
 #[derive(Default)]
@@ -1946,7 +1958,7 @@ fn scenario_draws_only_advance_the_selected_session() {
     let ctx = ScenarioContext {
         owner: None,
         view: None,
-        random: Some(&a.shared.random),
+        shared: Some(&a.shared),
         recording: Some(&a.shared.recording),
         ..Default::default()
     };

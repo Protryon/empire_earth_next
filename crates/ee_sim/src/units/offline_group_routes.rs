@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type LiveRequests = Vec<(u32, u64)>;
 
 #[derive(Default)]
-pub(super) struct GroupRoutes {
+pub(crate) struct GroupRoutes {
     next: i32,
     owners: BTreeMap<u32, Vec<i32>>,
 }
@@ -118,6 +118,12 @@ impl GroupRoutes {
         Ok(Self { next, owners })
     }
 
+    /// Reject stale holders or a mismatched graph before spending any
+    /// request IDs. Re-resolve members during installation after callbacks.
+    pub(crate) fn accepts(&self, world: &World, keys: &BTreeSet<u32>) -> bool {
+        self.owners.keys().eq(keys) && self.bindings(world, true).is_ok()
+    }
+
     pub fn install(self, w: &mut World, handles: &BTreeMap<u32, u64>) -> Result<(), &'static str> {
         if self.owners.keys().ne(handles.keys()) {
             return Err("group path set mismatch");
@@ -130,7 +136,7 @@ impl GroupRoutes {
                 return Err("restored path player mismatch");
             }
         }
-        if !w.path_manager.as_ref().is_some_and(|pm| pm.restore_request_cursor(self.next)) {
+        if !w.path_manager.as_mut().is_some_and(|pm| pm.restore_request_cursor(self.next)) {
             return Err("invalid group path cursor");
         }
         for (key, unit_ids) in self.owners {

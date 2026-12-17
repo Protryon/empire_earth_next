@@ -316,9 +316,8 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         })
         .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
-            let Some((records, effect)) = unit_effect(owner, p, a[0], true) else { return Some(0) };
-            let unit =
-                ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(&records, effect).mUnit);
+            let Some(effect) = unit_effect(owner, p, a[0], true) else { return Some(0) };
+            let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(effect.mUnit);
             rec::try_with_unit_in(owner, unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
         }
         O::PlayerSetStance => {
@@ -410,23 +409,21 @@ fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goa
     }
 }
 
-/// Keep the effect identity paired with its table. The effect store and
-/// the owner unit are accessed separately, never with the world still held.
+/// Resolve the unit and its effect together in the owning world.
 fn unit_effect(
     owner: &crate::sim_world::WorldCell,
     unit: usize,
     index: i64,
     affecting: bool,
-) -> Option<(std::sync::Arc<ee_sim::tech::area_records::AreaRecords>, usize)> {
+) -> Option<ee_sim::tech::area_effect::EeAreaEffectFields> {
     let index = usize::try_from(index).ok()?;
     if unit == 0 {
         return None;
     }
     gc::records::read_unit_in(owner, gc::records::UnitKey::Handle(unit), |world, u| {
         let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
-        effects.items().get(index).map(|item| (world.shared.areas.clone(), item.raw()))
+        effects.items().get(index).map(|item| world.area_effects.fields(item.raw()))
     })
-    .filter(|(_, item)| *item != 0)
 }
 
 /// Floating-point simulation probes. Missing units and rows read as zero.
@@ -435,8 +432,8 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
     let owner = crate::sim_world::cell();
     Some(match op {
         O::DmCxAeX | O::DmCxAeY => {
-            let Some((records, effect)) = unit_effect(owner, p, a[0], false) else { return Some(0.0) };
-            let point = crate::screens::area_effect_obj::fields(&records, effect).mLocation;
+            let Some(effect) = unit_effect(owner, p, a[0], false) else { return Some(0.0) };
+            let point = effect.mLocation;
             f64::from(if op == O::DmCxAeX { point.x } else { point.y })
         }
         O::DmCxWpX | O::DmCxWpY | O::DmCxWpZ | O::DmCxWpDistance | O::DmCxWpStart => {

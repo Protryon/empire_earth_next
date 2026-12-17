@@ -4,7 +4,9 @@
 //! later tick's first note ends. Every 20,000 ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is
 //! noted unless the capture runs.
 
-use super::notes::{Active, NoteStream};
+use super::notes::{Active, NoteStream, Output};
+use crate::app::capture::Recording;
+use std::sync::Arc;
 
 /// "UCBD"
 pub const UCBD: u32 = 0x4442_4355;
@@ -12,13 +14,6 @@ pub const UCBD: u32 = 0x4442_4355;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 #[cfg(test)]
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-/// Read the completion tick and publish a completed note batch.
-pub trait UcbdWorld {
-    fn ticks(&mut self) -> u32;
-    fn record(&mut self, tick: u32, calls: u32, digest: u64);
-    fn counts(&mut self, tick: u32, kinds: &[u32; 64]);
-}
 
 /// What a note reads of the world: the units' ids, the classes' types, a unit's path, location and goal, the C++
 /// vectors' elements (the game: the views; the tests: a mock).
@@ -89,7 +84,7 @@ impl NoteWorld for crate::World {
 pub struct Note {
     scope: Option<Active<64>>,
     words: Vec<u32>,
-    owner: Option<game::Sink>,
+    owner: Option<Arc<Recording>>,
 }
 
 impl Note {
@@ -203,69 +198,42 @@ impl Note {
         let (amount, kind) = n.resource(unit);
         self.i(i64::from(amount)).i(i64::from(kind))
     }
-    /// The note's end (`~EEUCNote`): its words folded.
-    pub fn end<W: UcbdWorld + ?Sized>(self, w: &mut W) {
-        let Some(scope) = self.scope else { return };
-        let tick = w.ticks();
-        let output = scope.finish(tick, &self.words);
+    /// Fold only after the body and its nested callbacks return.
+    fn end(self, tick: u32) -> Option<Output<64>> {
+        Some(self.scope?.finish(tick, &self.words))
+    }
+
+    pub(crate) fn for_session(
+        kind: u32,
+        diagnostics: &crate::units::notes::Diagnostics,
+        recording: &Arc<Recording>,
+    ) -> Note {
+        if !recording.active() {
+            return Note::begin(None, kind);
+        }
+        let stream = diagnostics.class_bodies.get_or_init(Default::default);
+        let mut note = Note::begin(Some(stream), kind);
+        if note.is_on() {
+            note.owner = Some(recording.clone());
+        }
+        note
+    }
+
+    pub(crate) fn commit(mut self) {
+        let Some(owner) = self.owner.take() else { return };
+        let tick = owner.unit_step.sample();
+        let Some(output) = self.end(tick) else { return };
         if let Some((previous, calls, digest)) = output.record {
-            w.record(previous, calls, digest);
-        }
-        if let Some(counts) = output.counts {
-            w.counts(tick, &counts);
-        }
-    }
-}
-
-mod game {
-    use super::*;
-    use std::sync::Arc;
-
-    pub(super) struct Sink {
-        recording: Arc<crate::app::capture::Recording>,
-    }
-
-    impl Note {
-        /// Bind a note to the session that supplied its diagnostics, including
-        /// the clock sampled on return. Disabled sessions never allocate a stream.
-        pub(crate) fn for_session(
-            kind: u32,
-            diagnostics: &crate::units::notes::Diagnostics,
-            recording: &Arc<crate::app::capture::Recording>,
-        ) -> Note {
-            if !recording.active() {
-                return Note::begin(None, kind);
-            }
-            let stream = diagnostics.class_bodies.get_or_init(Default::default);
-            let mut note = Note::begin(Some(stream), kind);
-            if note.is_on() {
-                note.owner = Some(Sink { recording: recording.clone() });
-            }
-            note
-        }
-
-        pub(crate) fn commit(mut self) {
-            if let Some(mut owner) = self.owner.take() {
-                self.end(&mut owner);
-            }
-        }
-    }
-
-    impl UcbdWorld for Sink {
-        fn ticks(&mut self) -> u32 {
-            self.recording.clock.simulation_snapshot().map_or(0, |p| p.mNumTicksDone)
-        }
-        fn record(&mut self, tick: u32, calls: u32, digest: u64) {
-            let mut r = crate::app::capture_record::Record::for_recording(UCBD, self.recording.clone());
-            r.u32(tick);
+            let mut r = crate::app::capture_record::Record::for_recording(UCBD, owner);
+            r.u32(previous);
             r.u32(calls);
             r.u32(digest as u32);
             r.u32((digest >> 32) as u32);
             r.commit();
         }
-        fn counts(&mut self, tick: u32, kinds: &[u32; 64]) {
+        if let Some(counts) = output.counts {
             let mut line = format!("EE-UCBD-COUNT {tick}");
-            for (i, n) in kinds.iter().enumerate().take(50).skip(1) {
+            for (i, n) in counts.iter().enumerate().take(50).skip(1) {
                 line.push_str(&format!(" {i}:{n}"));
             }
             eprintln!("{line}");

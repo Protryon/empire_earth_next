@@ -4,7 +4,7 @@ use super::{daylight_hour, requested_attribute, trigger_changes};
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
-use crate::scenario::lists::ScenarioElementKind::{Effects, Triggers};
+use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;
 use crate::scenario::{round::PopulationRules, trigger_members::OfflineTrigger, world_views::ScenarioEdit};
@@ -170,7 +170,17 @@ fn check_object(
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mObjectAction };
     match e.mObjectAction {
         0..=4 | 9..=11 => {}
-        5 if e.mTaskAction == 2 => {}
+        5 if e.mTaskAction <= 3 => {}
+        5 if e.mTaskAction > 6 => {
+            use crate::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION};
+            // A location spell aimed at an object still prepares the group.
+            // object_order then skips the cast. Unit casts require the caster's tech nodes.
+            let key = ClassKey::Index(e.mTaskAction - 6);
+            let class = world.shared.environment.calamities.class(key).ok_or(unsupported)?;
+            if class.handle == 0 || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
+                return Err(unsupported);
+            }
+        }
         6 if matches!(e.mTaskAction, 0..=2 | 4) => {}
         7 => match e.mStance {
             0..=4 => {}
@@ -212,7 +222,15 @@ fn check_object(
     let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
     if e.mObjectAction == 0 {
-        return crate::scenario::create::installed_area_creation(world, &lists, object)
+        // Reset installs the None object at slot zero. It is an empty map
+        // selection, so the ordinary copy walk ends before any draw.
+        if e.mObject == 0
+            && object.mUnits.items.is_empty()
+            && object.mFields == crate::scenario::fields::object_defaults()
+        {
+            return Ok(());
+        }
+        return crate::scenario::create::installed_creation(world, trigger, object, inputs.continents)
             .then_some(())
             .ok_or(unsupported);
     }
@@ -240,10 +258,48 @@ fn check_object(
     }
     let stance_order = e.mObjectAction == 7 && matches!(e.mStance, 0 | 1 | 4);
     if stance_order || matches!(e.mObjectAction, 5 | 6 | 11) {
+        let mut land_speed: Option<f32> = None;
         if e.mObjectAction == 5 {
             lists.object(e.mTaskObject as usize).ok_or(EffectError::MissingObject(e.mTaskObject))?;
             if !supported_object(&lists, &geography, e.mTaskObject) {
                 return Err(EffectError::UnsupportedObject(e.mTaskObject));
+            }
+            // Check all possible targets before selecting or shuffling either object.
+            if matches!(e.mTaskAction, 0 | 1 | 3) {
+                let records = crate::scenario::world_views::ScenarioRecords::installed(world, trigger);
+                let targets = records.rebuild_candidates(e.mTaskObject, &mut geography).ok_or(unsupported)?;
+                for id in targets.members {
+                    let saved = records.saved(id);
+                    let Some(target) = saved.effect() else { continue };
+                    if e.mTaskAction == 1 {
+                        let (x, y) = target.tile;
+                        if target.on_tile
+                            && !world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
+                        {
+                            return Err(unsupported);
+                        }
+                        continue;
+                    }
+                    let unit = world.units().get_by_handle(saved.handle).ok_or(unsupported)?;
+                    let class = unit.unit.mUnitClass.and_then(|key| world.class(key)).ok_or(unsupported)?;
+                    if e.mTaskAction == 3 && target.transport && target.complex() {
+                        let carrier = world.units().get_by_handle(target.complex_handle).ok_or(unsupported)?;
+                        if target.category == crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32 {
+                            let speed = class.fields.mMaxVelocity;
+                            if !speed.is_finite() || speed < 0. {
+                                return Err(unsupported);
+                            }
+                            land_speed = Some(land_speed.unwrap_or_default().max(speed));
+                        }
+                        if carrier.owned_goal_queue(0).is_none()
+                            || world.upgrade(crate::ids::StatsHandle::opt_u64(carrier.unit.mStats)).is_none()
+                            || !crate::units::rec::standalone_orders(world)
+                            || crate::astar::world_view::search_terrain(world).is_none()
+                        {
+                            return Err(unsupported);
+                        }
+                    }
+                }
             }
         } else if e.mObjectAction == 6 {
             let destination = lists.area(e.mTaskArea as usize).ok_or(unsupported)?;
@@ -308,7 +364,7 @@ fn check_object(
             let slot = if stance_order { root.rts.mPlayer } else { PlayerId::from_index(unit.player_index as usize) };
             let slot = slot.ok_or(unsupported)?;
             let owner = world.player(slot).ok_or(unsupported)?;
-            if e.mObjectAction == 6
+            if matches!(e.mObjectAction, 5 | 6)
                 && e.mTaskAction == 1
                 && !crate::scenario::create::installed_patrol(world, slot, root)
             {
@@ -319,6 +375,14 @@ fn check_object(
             }
             // Formation layout reads the complex root's class and stats.
             let class = root.unit.mUnitClass.and_then(|id| world.class(id)).ok_or(unsupported)?;
+            // The land rendezvous indexes a line by the carrier's share of
+            // the combined speed. A share of one would index past the end.
+            if let Some(speed) = land_speed {
+                let passenger = class.fields.mMaxVelocity;
+                if class.fields.mCanEnterLandTransports && (!passenger.is_finite() || speed + passenger <= speed) {
+                    return Err(unsupported);
+                }
+            }
             // A loaded transport builds and tests the unload goal before
             // clearing any old orders. Land carriers compare continent IDs.
             // A missing terrain table would make two unknown regions equal.
@@ -353,11 +417,10 @@ fn check_object(
     Ok(())
 }
 
-/// Visual effects can still change the simulation. An ordinary placement
-/// shuffles area tiles and object evaluation can rebuild a stored selection.
-/// Check those inputs before issuing a load or consuming any random draws.
+/// Graphics and immediate spells use the same place selectors. Validate
+/// their inputs before loading media, shuffling tiles or changing a selection.
 #[cfg(not(test))]
-fn check_graphic(
+fn check_placement(
     world: &crate::World,
     trigger: OfflineTrigger,
     e: &EeScenarioEffectFields,
@@ -365,14 +428,31 @@ fn check_graphic(
 ) -> Result<(), EffectError> {
     use crate::scenario::{trigger_members::supported_object, world_views::ScenarioRecords};
     let unsupported = EffectError::Unsupported { kind: e.mType, action: e.mGameAction };
-    let table = &world.shared.graphic_effects;
-    if table.count() == 0 {
-        return Err(unsupported);
-    }
-    // In a populated catalog an absent row is a defined no-op. The live
-    // loader never reaches the object or area in this case.
-    if table.get(e.mPlacedEffect) == 0 {
-        return Ok(());
+    if e.mGameAction == 2 {
+        use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+        // Row zero draws a random class, which can require other systems.
+        // Do not consume that draw until all possible classes are supported.
+        let db = &world.shared.environment.calamities;
+        let class = db.class(ClassKey::Index(e.mPlacedEffect)).ok_or(unsupported)?;
+        if e.mPlacedEffect == 0
+            || !matches!(class.kind, kind::PLAGUE | kind::LEPROSY)
+            || class.handle == 0
+            || class.functor.is_none()
+            || !crate::units::rec::standalone_orders(world)
+            || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize) == 0
+            || (class.kind == kind::LEPROSY && world.map().and_then(|map| map.unit_regions_ref()).is_none())
+        {
+            return Err(unsupported);
+        }
+    } else {
+        let table = &world.shared.graphic_effects;
+        if table.count() == 0 {
+            return Err(unsupported);
+        }
+        // In a populated catalog an absent graphic row is a defined no-op.
+        if table.get(e.mPlacedEffect) == 0 {
+            return Ok(());
+        }
     }
     let records = ScenarioRecords::installed(world, trigger);
     let lists = records.current_lists();
@@ -469,8 +549,14 @@ pub fn apply_offline_with_inputs(
 ) -> Result<(), EffectError> {
     let mut effect = TimedEffect::new(id, cinematic);
     loop {
-        let next = owner.update(|world| effect.advance(world, victory, time_of_day, inputs, None))?;
-        let Some(more) = next.and_then(|call| call.run(owner, inputs)) else { return Ok(()) };
+        let next = owner.update(|world| {
+            world.bind_offline_round(Some(*victory));
+            effect
+                .advance(world, victory, time_of_day, inputs, None)
+                .map(|next| next.map(|call| (call, world.shared.clone())))
+        })?;
+        let Some((call, session)) = next else { return Ok(()) };
+        let Some(more) = call.run(owner, &session, inputs) else { return Ok(()) };
         effect = more;
     }
 }
@@ -481,13 +567,22 @@ pub(in crate::scenario) struct TimedEffect {
     pub(in crate::scenario) id: ScenarioElementId,
     #[cfg(not(test))]
     cinematic: bool,
+    #[cfg(not(test))]
+    entrance: Option<Entrance>,
     players: Option<Players>,
+}
+
+#[cfg(not(test))]
+struct Entrance {
+    previous: f32,
+    speed: f32,
+    next_slot: usize,
+    copy: bool,
 }
 
 struct Players {
     action: PlayerAction,
     trigger: OfflineTrigger,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
     targets: std::vec::IntoIter<i32>,
     drawn: Option<(PlayerId, SetAttribute)>,
 }
@@ -498,9 +593,14 @@ enum Call {
     Select(TimedEffect, PlayerChoice),
     Resource(TimedEffect, PlayerId, SetAttribute),
     #[cfg(not(test))]
+    Selection {
+        effect: TimedEffect,
+        player: u64,
+        copy: bool,
+    },
+    #[cfg(not(test))]
     Gameplay {
         effect: Box<crate::scenario::manager_compose::ScheduledEffect>,
-        shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
         trigger: OfflineTrigger,
         options: Option<Box<crate::app::options_fields::EeAppOptionsFields>>,
         speed: Option<f32>,
@@ -516,8 +616,39 @@ impl TimedEffect {
             id,
             #[cfg(not(test))]
             cinematic: _cinematic,
+            #[cfg(not(test))]
+            entrance: None,
             players: None,
         }
+    }
+
+    /// Selection callbacks can release units or replace a seat. Resolve
+    /// each selection against the installed roster after the previous call.
+    #[cfg(not(test))]
+    fn enter(
+        mut self,
+        world: &mut crate::World,
+        manager: crate::ids::ScenarioManagerId,
+        speed: Option<&mut f32>,
+    ) -> Result<Option<EffectCall>, EffectError> {
+        use crate::scenario::cinematic;
+        let pending = self.entrance.as_mut().expect("pending cinematic");
+        world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
+        for (slot, player) in world.players() {
+            if slot.index() < pending.next_slot || player.objects.mActiveGroup.raw() == 0 {
+                continue;
+            }
+            let copy = pending.copy && slot.index() == pending.next_slot;
+            pending.next_slot = slot.index() + usize::from(copy);
+            pending.copy = !copy;
+            return Ok(Some(EffectCall(Call::Selection { effect: self, player: player.as_handle(), copy })));
+        }
+        cinematic::finish_entry(world, manager);
+        world.change_cinematic_speed(pending.previous, pending.speed);
+        if let Some(speed) = speed {
+            *speed = pending.speed;
+        }
+        Ok(None)
     }
 
     pub(in crate::scenario) fn advance(
@@ -526,8 +657,12 @@ impl TimedEffect {
         victory: &mut OfflineVictory,
         time_of_day: &mut f32,
         inputs: crate::scenario::round::OfflineInputs<'_>,
-        round: Option<(i32, f32)>,
+        round: Option<(i32, &mut f32)>,
     ) -> Result<Option<EffectCall>, EffectError> {
+        #[cfg(not(test))]
+        if self.entrance.is_some() {
+            return self.enter(world, victory.manager, round.map(|(_, speed)| speed));
+        }
         if self.players.is_some() {
             return self.apply_players(world, victory);
         }
@@ -536,8 +671,9 @@ impl TimedEffect {
         // Snapshot the match options alongside the effect. Its RNG draws can
         // reenter the session and install different options for a later action.
         let options = inputs.game_options.copied().or(world.standalone_options);
-        let difficulty =
-            round.map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| difficulty);
+        let difficulty = round
+            .as_ref()
+            .map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| *difficulty);
         let trigger = OfflineTrigger { manager, difficulty, time_of_day: *time_of_day, cinematic: victory.cinematic };
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
@@ -551,7 +687,7 @@ impl TimedEffect {
                 || (kind == 4 && e.mMediaAction <= 3)
                 || (kind == 2
                     && (matches!(e.mPlayerAction, 1 | 5..=8 | 11) || (e.mPlayerAction == 3 && e.mDiplomacy <= 2)))
-                || (kind == 5 && matches!(e.mGameAction, 3 | 6)) =>
+                || (kind == 5 && matches!(e.mGameAction, 2 | 3 | 6)) =>
             {
                 if e.mType == 1 {
                     check_object(world, trigger, &e, inputs)?;
@@ -560,10 +696,10 @@ impl TimedEffect {
                         let text = store.element(id).and_then(|element| element.as_effect()).unwrap().mMessage.bytes();
                         check_message(world, trigger, inputs, (e.mMediaAction == 2).then_some(e.mObject), text)?;
                     }
-                } else if e.mType == 5 && e.mGameAction == 3 {
-                    check_graphic(world, trigger, &e, inputs)?;
+                } else if e.mType == 5 && matches!(e.mGameAction, 2 | 3) {
+                    check_placement(world, trigger, &e, inputs)?;
                 } else if e.mType == 5 {
-                    if !world.shared.environment.has_manager() {
+                    if !world.storms.has_manager() {
                         return Err(EffectError::Unsupported { kind, action: e.mGameAction });
                     }
                 } else if e.mType == 2 && e.mPlayerAction == 1 {
@@ -656,10 +792,9 @@ impl TimedEffect {
                 }
                 return Ok(Some(EffectCall(Call::Gameplay {
                     effect: Box::new(effect),
-                    shared: world.shared.clone(),
                     trigger,
                     options: options.map(Box::new),
-                    speed: round.map(|(_, speed)| speed),
+                    speed: round.map(|(_, speed)| *speed),
                     local: victory.local,
                     population: inputs.population.or(world.population_rules),
                     cinematic: self.cinematic,
@@ -677,13 +812,7 @@ impl TimedEffect {
                         }
                     })
                 });
-                self.players = Some(Players {
-                    action,
-                    trigger,
-                    random: world.shared.random.clone(),
-                    targets: Vec::new().into_iter(),
-                    drawn: None,
-                });
+                self.players = Some(Players { action, trigger, targets: Vec::new().into_iter(), drawn: None });
                 match choice.fixed() {
                     Ok(slots) => {
                         self.players.as_mut().unwrap().targets = slots.into_iter();
@@ -693,18 +822,48 @@ impl TimedEffect {
                 }
             }
             3 if !trigger_changes(e.mTriggerState).is_empty() => {
-                lists
-                    .list(Triggers)
-                    .get(e.mTrigger as usize)
-                    .and_then(|id| store.element(*id))
-                    .and_then(|e| e.as_trigger())
-                    .ok_or(EffectError::MissingTrigger(e.mTrigger))?;
-                for &change in trigger_changes(e.mTriggerState) {
-                    change_trigger_in(world.scenario_mut(), manager, e.mTrigger, change);
+                if !change_trigger_in(world.scenario_mut(), manager, e.mTrigger, trigger_changes(e.mTriggerState)) {
+                    return Err(EffectError::MissingTrigger(e.mTrigger));
                 }
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
-            5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
+            5 if e.mGameAction == 1 => world.set_scenario_cycle(e.mCycleTime),
+            #[cfg(not(test))]
+            5 if e.mGameAction == 4 => {
+                let unsupported = EffectError::Unsupported { kind: 5, action: 4 };
+                let speed = round.map(|(_, speed)| speed);
+                let previous = speed
+                    .as_deref()
+                    .copied()
+                    .or_else(|| world.shared.clock.standalone_speed())
+                    .filter(|s| s.is_finite() && *s > 0.)
+                    .ok_or(unsupported)?;
+                let next = super::cinematic_speed(&e);
+                if !victory.cinematic {
+                    // A player with no installed selection groups and no
+                    // viewed unit is already clear. Partial pairs are invalid.
+                    for (_, p) in world.players().filter(|(slot, _)| slot.index() != 0) {
+                        let active = p.objects.mActiveGroup.raw() as u64;
+                        let selected = p.objects.mSelectedGroup.raw() as u64;
+                        if active == 0 && selected == 0 && p.objects.mViewedUnit.raw() == 0 {
+                            continue;
+                        }
+                        if world.groups().get_raw(active).is_none() || world.groups().get_raw(selected).is_none() {
+                            return Err(unsupported);
+                        }
+                    }
+                    crate::scenario::cinematic::enter_offline(world, manager, previous);
+                    victory.cinematic = true;
+                    self.entrance = Some(Entrance { previous, speed: next, next_slot: 1, copy: false });
+                    return self.enter(world, manager, speed);
+                }
+                // StartCinematic itself is idempotent. The speed instruction
+                // following it still applies on repeated requests.
+                world.change_cinematic_speed(previous, next);
+                if let Some(speed) = speed {
+                    *speed = next;
+                }
+            }
             5 if e.mGameAction == 5 => {
                 crate::scenario::cinematic::end_offline_after_dialogue(world, manager, id, victory.cinematic)
             }
@@ -730,7 +889,7 @@ impl TimedEffect {
     ) -> Result<Option<EffectCall>, EffectError> {
         let id = self.id;
         let manager = victory.manager;
-        let Players { action, trigger, targets, drawn, .. } = self.players.as_mut().expect("player effect");
+        let Players { action, trigger, targets, drawn } = self.players.as_mut().expect("player effect");
         let trigger = *trigger;
         world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
         if let Some((slot, request)) = drawn.take() {
@@ -777,23 +936,34 @@ impl EffectCall {
     pub(in crate::scenario) fn run(
         self,
         _owner: &dyn GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
         _inputs: crate::scenario::round::OfflineInputs<'_>,
     ) -> Option<TimedEffect> {
         match self.0 {
             Call::Select(mut effect, choice) => {
                 let players = effect.players.as_mut().expect("player selector");
-                let (_, targets) = choice.resolve(true, |low, high| players.random.generate_int(low, high));
+                let (_, targets) = choice.resolve(true, |low, high| shared.random.generate_int(low, high));
                 players.targets = targets.into_iter();
                 Some(effect)
             }
             Call::Resource(mut effect, slot, request) => {
                 let players = effect.players.as_mut().expect("resource draw");
                 players.drawn =
-                    Some((slot, SetAttribute { attribute: players.random.generate_int(2, 6) as u32, ..request }));
+                    Some((slot, SetAttribute { attribute: shared.random.generate_int(2, 6) as u32, ..request }));
                 Some(effect)
             }
             #[cfg(not(test))]
-            Call::Gameplay { effect, shared, trigger, options, speed, local, population, cinematic } => {
+            Call::Selection { effect, player, copy } => {
+                let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
+                if copy {
+                    crate::units::group_obj::copy_player_selection(&mut groups, player);
+                } else {
+                    crate::units::player_body::unselect_all_units(&mut groups, player);
+                }
+                Some(effect)
+            }
+            #[cfg(not(test))]
+            Call::Gameplay { effect, trigger, options, speed, local, population, cinematic } => {
                 use crate::scenario::{entry::execute_effect, world_views::ScenarioContext};
                 let scene = ScenarioContext {
                     inputs: crate::scenario::round::OfflineInputs {
@@ -805,8 +975,8 @@ impl EffectCall {
                     offline_local: local,
                     offline: Some(trigger),
                     owner: Some(_owner),
-                    shared: Some(&shared),
-                    random: Some(&shared.random),
+                    shared: Some(shared),
+                    calamities: Some(&shared.environment.calamities),
                     recording: Some(&shared.recording),
                     ..Default::default()
                 };

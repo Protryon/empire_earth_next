@@ -180,9 +180,9 @@ pub(crate) fn seax(
             let old = rec::world_fields().mEnvironmentManager as P;
             let manager = super::weather::new_manager(environment);
             rec::with_world_fields_mut(|f| f.mEnvironmentManager = manager as *mut _);
-            super::weather::install_manager(manager as P);
+            super::weather::install_manager(cell, manager as P);
             if old != 0 {
-                crate::gamecpp::delete_environment(old);
+                crate::gamecpp::delete_environment(cell, old);
             }
             0
         }
