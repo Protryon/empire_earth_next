@@ -1015,8 +1015,10 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         let mut citizen_stats = UnitClassUpgrade::new(Some(ClassId::new(17)));
         citizen_stats.fields.mMaxVelocity = 1.;
         citizen_stats.fields.mAcceleration = 2.;
+        citizen_stats.fields.mInverseAcceleration = 0.5;
         citizen_stats.fields.mMaxAngularVelocity = 8.;
         citizen_stats.fields.mAngularAcceleration = 8.;
+        citizen_stats.fields.mInverseAngularAcceleration = 0.125;
         citizen_stats.fields.mTerrainMask = 1;
         citizen_stats.fields.mMaxHitPoints = 50;
         citizen_stats.fields.mScale = 1.;
@@ -1722,18 +1724,25 @@ fn installed_citizen_walks_after_a_scripted_move() {
         // Start with no orders or waypoints. Only the Lua order can enter
         // PrepareToMove, and only a delivered path can enable Advance.
         let mut script = Box::new(script::Script::default());
-        let prepare = script::action_id(b"PrepareToMove");
-        let mut action = script::Action::new(prepare as u32);
-        action.triggers.push(script::Trigger {
-            conditions: vec![i64::from(script::trigger_id(b"MovePreparationComplete"))],
-            any_of: true,
-            true_id: script::action_id(b"Advance"),
-            ..Default::default()
-        });
-        script.actions.insert(prepare, Box::new(action));
+        let mut action = |name: &[u8], trigger: &[u8], yes: &[u8], no: &[u8]| {
+            let command = script::action_id(name);
+            let mut action = script::Action::new(command as u32);
+            action.triggers.push(script::Trigger {
+                conditions: vec![i64::from(script::trigger_id(trigger))],
+                any_of: true,
+                true_id: script::action_id(yes),
+                false_id: script::action_id(no),
+                ..Default::default()
+            });
+            script.actions.insert(command, Box::new(action));
+        };
+        action(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
+        action(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
+        action(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
         script::link(&mut script);
         let movement = script.install(world, b"worker");
         let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
+        row.fields.mInnerCollisionSphere = 0.25;
         row.links.mAIScript = movement;
         row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
         let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
@@ -1750,20 +1759,45 @@ fn installed_citizen_walks_after_a_scripted_move() {
         world.units_mut().add_holder(key);
         world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
     });
+    let clock = &store.shared().clock;
+    clock.set_standalone_rate(10, 1.);
     let mut replies = ReplyReplay::default();
-    for tick in 1..=8 {
+    let mut changes = Vec::new();
+    let mut idle = None;
+    for tick in 1..=60 {
         play(&store, tick, &mut replies);
+        let now = clock.saved().mGameTime;
+        assert_eq!(now, tick as i32 * 100);
+        store.inspect(|world| {
+            let unit = world.units().get_by_handle(worker).unwrap();
+            let command = script::registered_command(world, unit.complex.mCommand).unwrap();
+            if changes.last() != Some(&command) {
+                changes.push(command);
+            }
+            if command == script::action_id(b"Idle") as u32 {
+                let first = *idle.get_or_insert(now);
+                assert_eq!(unit.complex.mNextTriggerTime, first as u32 + 350);
+            }
+        });
     }
     store.inspect(|world| {
         let unit = world.units().get_by_handle(worker).unwrap();
-        assert!(
-            unit.physical_model.location.m[1][3] > 1.5,
-            "worker did not advance: action {}, command {:?}, path {:?}",
-            unit.complex.mCurrentPhysicsAction,
-            script::registered_command(world, unit.complex.mCommand),
+        let expected = ["PrepareToMove", "Advance", "GetNextMoveWaypoint", "Advance", "GetNextMoveWaypoint", "Idle"];
+        assert_eq!(
+            changes,
+            expected.map(|name| script::action_id(name.as_bytes()) as u32),
+            "position {:?}, velocity {}, path {:?}",
+            unit.physical_model.location.m,
+            unit.complex.mVelocity,
             unit.waypoints
         );
-        assert!(unit.rts.mTileY > 1);
+        assert!(idle.unwrap() < 5500);
+        assert_eq!(unit.complex.mCurrentPhysicsAction, 3);
+        assert_eq!(unit.complex.mVelocity, 0.);
+        assert!(unit.waypoints.as_ref().unwrap().is_empty());
+        assert!(unit.owned_goal_queue(0).unwrap().goals.is_empty());
+        assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 3));
+        assert!((unit.physical_model.location.m[1][3] - 3.5).abs() < 0.1);
         let map = world.map().unwrap();
         let tile = unit.rts.mTile.unwrap();
         assert_eq!(i32::from(tile.y), unit.rts.mTileY);
