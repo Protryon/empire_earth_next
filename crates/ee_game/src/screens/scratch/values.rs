@@ -1,6 +1,7 @@
 //! Plain screen state. Each static fixes the type at the declaration site.
 //! Handle lifetimes still belong to the UI flow that created the object.
 use ee_base::fs::path_obj::FsPath;
+use ee_base::fs::FileHandle;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -22,19 +23,32 @@ impl Handle {
 macro_rules! handles {
     ($($name:ident),* $(,)?) => {$(pub(crate) static $name: Handle = Handle::new();)*};
 }
-handles!(
-    LOBBY_FILE,
-    LOBBY_HEADER,
-    LOBBY_COPY,
-    CAMPAIGN_EDITOR_SPEC,
-    CAMPAIGN_EDITOR_FILE,
-    SHIM_PROTOCOL,
-    PGS_PROTOCOL,
-    ADAPTERS_PROTOCOL,
-    LL_CHECK,
-    DEBUG_SOUND,
-    DSU_UNIT
-);
+handles!(LOBBY_HEADER, LOBBY_COPY, SHIM_PROTOCOL, PGS_PROTOCOL, ADAPTERS_PROTOCOL, DEBUG_SOUND, DSU_UNIT);
+
+/// A file a screen keeps between calls (`FileHandle::NULL`: none).
+pub(crate) struct FileSlot(Mutex<FileHandle>);
+impl FileSlot {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(FileHandle::NULL))
+    }
+    fn lock(&self) -> std::sync::MutexGuard<'_, FileHandle> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub(crate) fn get(&self) -> FileHandle {
+        *self.lock()
+    }
+    pub(crate) fn set(&self, file: FileHandle) {
+        *self.lock() = file;
+    }
+    pub(crate) fn take(&self) -> FileHandle {
+        std::mem::take(&mut *self.lock())
+    }
+}
+/// The lobby's loaded file, the start check's, the campaign editor's spec and scenario file.
+pub(crate) static LOBBY_FILE: FileSlot = FileSlot::new();
+pub(crate) static LL_CHECK: FileSlot = FileSlot::new();
+pub(crate) static CAMPAIGN_EDITOR_SPEC: FileSlot = FileSlot::new();
+pub(crate) static CAMPAIGN_EDITOR_FILE: FileSlot = FileSlot::new();
 pub(crate) static CEM_BYTE: AtomicU8 = AtomicU8::new(0);
 pub(crate) static LOBBY_START_TIME: AtomicU32 = AtomicU32::new(0);
 pub(crate) static SERVER: Mutex<([u8; 32], [u8; 20])> = Mutex::new(([0; 32], [0; 20]));

@@ -5,7 +5,7 @@
 
 use crate::screens::campaign_editor::*;
 use crate::screens::campaign_model::*;
-use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
+use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// One model op (`text` the op's text); 0 for an op the host does not know.
 pub(crate) fn call(c: &mut impl Cpp, op: u32, a: u32, text: &[u8]) -> u32 {
@@ -101,10 +101,9 @@ fn check(c: &mut impl Cpp, quiet: u32, t: EeScreensShimText) -> bool {
         return false;
     }
     let archive = c.cem_archive_new();
-    if c.cem_archive_open(archive) == 0 && c.cem_archive_find(archive, t) == 0 {
-        if c.cem_file_open() == 0 {
-            let mut length: u32 = 0;
-            if c.cem_file_length(EeScreensShimULongOut::of(&mut length)) == 0 {
+    if c.cem_archive_open(archive).is_ok() && c.cem_archive_find(archive, t).is_ok() {
+        if c.cem_file_open().is_ok() {
+            if let Ok(length) = c.cem_file_length() {
                 let mut sum: u32 = 0;
                 for _ in 0..length {
                     c.cem_file_read();

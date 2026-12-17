@@ -154,12 +154,12 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
 /// The load thread and localization file operations.
 pub(crate) fn seltx(
     op: u32,
-    p: [usize; 2],
+    _p: [usize; 2],
     a: [i64; 2],
     transfer: crate::screens::editor_selt::Transfer<'_>,
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
-    let file = ee_base::fs::FileHandle::from_raw(p[1] as usize);
+    let file = transfer.file();
     if op == EE_SCREENS_SELTX_POST_TEXT {
         let Transfer::Text(text) = transfer else { return None };
         // Each queued notification owns its text until the UI consumes it.
@@ -173,7 +173,7 @@ pub(crate) fn seltx(
     }
     Some(match op {
         EE_SCREENS_SELTX_FGETS => {
-            let Transfer::Line(line) = transfer else { return None };
+            let Transfer::FileLine(_, line) = transfer else { return None };
             i64::from(file.with(|f| f.spec_mut().read_stream_line(line)))
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
@@ -194,14 +194,28 @@ pub(crate) fn seltx(
             let _ = file.close();
             0
         }
+        // a new spec, its volume the startup volume, its directory the scenarios', its file
+        EE_SCREENS_SELTX_SPEC_NEW => {
+            let Transfer::NewFile(out) = transfer else { return None };
+            *out = crate::screens::fs_direct::spec_new();
+            0
+        }
+        EE_SCREENS_SELTX_SPEC_VOLUME => {
+            crate::screens::fs_direct::set_volume_startup(file);
+            0
+        }
+        EE_SCREENS_SELTX_SPEC_DIRECTORY => {
+            crate::screens::fs_direct::set_directory_startup(file, b"data\\Scenarios\\");
+            0
+        }
         EE_SCREENS_SELTX_SPEC_FILE => {
-            let Transfer::Text(bytes) = transfer else { return None };
+            let Transfer::FileName(_, bytes) = transfer else { return None };
             let t = crate::screens::game_cpp::EeScreensShimText::of(bytes);
-            crate::screens::fs_direct::spec_set_file(p[1], t);
+            crate::screens::fs_direct::spec_set_file(file, t);
             0
         }
         EE_SCREENS_SELTX_SPEC_DELETE => {
-            crate::screens::fs_direct::spec_delete(p[1]);
+            crate::screens::fs_direct::spec_delete(file);
             0
         }
         _ => return None,

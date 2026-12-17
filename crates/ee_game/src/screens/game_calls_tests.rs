@@ -82,7 +82,7 @@ fn the_briefing_sound() {
     assert_eq!(run(&mut f, EE_SCREENS_GAME_SI_PLAY_SOUND, 5, 0, 0), Some(77));
     assert_eq!(
         f.calls(),
-        "spec_new()\nintro_get_sound(70)\nspec_file(70, out)\nspec_delete(70)\nsound_set_latency(500)\n\
+        "spec_new()\nintro_get_sound(FileHandle(70))\nspec_file(FileHandle(70), out)\nspec_delete(FileHandle(70))\nsound_set_latency(500)\n\
          load_sound(\"Sounds\\\\brief\", out, out)\nsound_register_one_shot(12, 77)"
     );
 }
@@ -133,7 +133,7 @@ fn the_campaign_backdrop() {
     let mut selected = Vec::new();
     campaign_backdrop(&mut f, |_, file| selected = file.to_vec());
     assert_eq!(selected, b"Scenarios\\bg.jpg");
-    assert_eq!(f.log[3], "spec_delete(66)");
+    assert_eq!(f.log[3], "spec_delete(FileHandle(66))");
 }
 
 #[test]

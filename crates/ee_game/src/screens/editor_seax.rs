@@ -7,6 +7,7 @@
 //! `editor_whole_ffi.rs`) call [`sea`], [`sew`], [`sep`] and [`seu`] first and the C++ host for the ops they leave
 //! (`None`), so the older modules and their recorded-stream tests see the same ops.
 
+use ee_base::fs::FileHandle;
 use ee_base::math::types::GeTransformation;
 
 use crate::screens::editor_actions::{
@@ -301,9 +302,16 @@ pub trait SeaxHost {
     fn place_camera(&mut self, unit: usize, t: &GeTransformation);
     fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
-    /// Assign the complete file name to one live elevation file spec.
-    fn set_file(&mut self, spec: usize, file: &[u8]);
-    fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize;
+    /// The elevation files: a new spec (`_SPEC_NEW`) in the elevation maps' directory (`_SPEC_DIRECTORY`), its
+    /// complete file name, its open for reading (`_SPEC_OPEN`), reads, close (`_SPEC_CLOSE`) and deletion
+    /// (`_SPEC_DELETE`).
+    fn new_spec(&mut self) -> FileHandle;
+    fn spec_directory(&mut self, spec: FileHandle);
+    fn set_file(&mut self, spec: FileHandle, file: &[u8]);
+    fn open_spec(&mut self, spec: FileHandle) -> ee_base::fs::Result<()>;
+    fn read_file(&mut self, spec: FileHandle, buf: &mut [u8]) -> usize;
+    fn close_spec(&mut self, spec: FileHandle);
+    fn delete_spec(&mut self, spec: FileHandle);
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize;
 }
 
@@ -602,7 +610,7 @@ fn scan_two(line: &[u8]) -> (u32, u32) {
 
 /// Elevation maps contain signed little-endian samples. Decode bounded reads so an
 /// incomplete file cannot force an allocation based solely on its dimensions.
-fn read_heights(h: &mut (impl SeaxHost + ?Sized), map: usize, width: u32, height: u32) -> Option<Vec<i16>> {
+fn read_heights(h: &mut (impl SeaxHost + ?Sized), map: FileHandle, width: u32, height: u32) -> Option<Vec<i16>> {
     let mut remaining = width.checked_mul(height)?.checked_mul(2)? as usize;
     if remaining == 0 {
         return None;
@@ -628,19 +636,19 @@ pub(crate) fn elevation<H: SeaxHost + ?Sized>(
     input: Option<crate::screens::editor_map::MapElevation>,
 ) -> Option<SewElevation> {
     let mut input = input?;
-    let map = c(h, EE_SCREENS_SEAX_SPEC_NEW, 0, 0, &[]) as usize;
-    let info = c(h, EE_SCREENS_SEAX_SPEC_NEW, 0, 0, &[]) as usize;
-    c(h, EE_SCREENS_SEAX_SPEC_DIRECTORY, map, 0, &[]);
+    let map = h.new_spec();
+    let info = h.new_spec();
+    h.spec_directory(map);
     let base = input.file.len();
     input.file.extend_from_slice(b".dat");
     h.set_file(map, &input.file);
-    c(h, EE_SCREENS_SEAX_SPEC_DIRECTORY, info, 0, &[]);
+    h.spec_directory(info);
     input.file.truncate(base);
     input.file.extend_from_slice(b".txt");
     h.set_file(info, &input.file);
     let mut result = None;
-    if c(h, EE_SCREENS_SEAX_SPEC_OPEN, map, 0, &[]) == 0 {
-        if c(h, EE_SCREENS_SEAX_SPEC_OPEN, info, 0, &[]) == 0 {
+    if h.open_spec(map).is_ok() {
+        if h.open_spec(info).is_ok() {
             let mut line = [0u8; 32];
             let read = h.read_file(info, &mut line);
             let (width, height) = scan_two(&line[..read.min(line.len())]);
@@ -655,12 +663,12 @@ pub(crate) fn elevation<H: SeaxHost + ?Sized>(
                     land_cutoff: input.land_cutoff,
                 });
             }
-            c(h, EE_SCREENS_SEAX_SPEC_CLOSE, info, 0, &[]);
+            h.close_spec(info);
         }
-        c(h, EE_SCREENS_SEAX_SPEC_CLOSE, map, 0, &[]);
+        h.close_spec(map);
     }
-    c(h, EE_SCREENS_SEAX_SPEC_DELETE, info, 0, &[]);
-    c(h, EE_SCREENS_SEAX_SPEC_DELETE, map, 0, &[]);
+    h.delete_spec(info);
+    h.delete_spec(map);
     result
 }
 
