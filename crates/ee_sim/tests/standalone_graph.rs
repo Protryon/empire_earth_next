@@ -53,14 +53,18 @@ fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
 }
 
 fn source_world() -> World {
+    square(2)
+}
+
+fn square(side: usize) -> World {
     let mut source = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
-    map.reserve_tiles(4);
-    map.reset_grid(4);
-    for i in 0..4 {
+    map.rts.mSize = side as i32;
+    map.reserve_tiles(side * side);
+    map.reset_grid(side * side);
+    for i in 0..side * side {
         let (index, _) = map.take_next_tile(0.).unwrap();
-        map.set_grid_slot(i % 2, i / 2, Some(index));
+        map.set_grid_slot(i % side, i / side, Some(index));
     }
     source.install_map(map);
     source
@@ -281,41 +285,49 @@ fn native_path_holes_are_allowed_only_outside_the_playable_mesh() {
 }
 
 #[test]
-fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
+fn repaired_subsector_keeps_its_center_and_any_contained_land_patch() {
     use ee_sim::astar::cm_host;
-    let center = TilePoint { x: 1, y: 0 };
-    let edge = TilePoint { x: 1, y: 1 };
-    for (kind, singleton, mass, valid) in [
-        (1, edge, 1i32, true),
-        (1, edge, 2, true),
-        (1, edge, 0, false),
-        (1, edge, 3, false),
-        (1, center, 1, false),
-        (10, edge, 1, false),
+    let center = TilePoint { x: 1, y: 1 };
+    let edge = TilePoint { x: 1, y: 2 };
+    let inside = TilePoint { x: 2, y: 2 };
+    let outside = TilePoint { x: 0, y: 2 };
+    for (kind, patch, mass, valid) in [
+        (1, vec![edge], 1i32, true),
+        (1, vec![edge], 2, true),
+        (1, vec![edge, inside], 2, true),
+        (1, vec![edge, outside], 2, false),
+        (1, vec![edge], 0, false),
+        (1, vec![edge], 3, false),
+        (1, vec![center], 1, false),
+        (10, vec![edge], 1, false),
     ] {
-        let mut source = source_world();
+        let mut source = square(3);
         let mut record = EeAStarCmRecord::new();
-        let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
-        let mut original = graph::regions(2, [left, Block { x: 1, kind, ..left }], &COLUMNS, false, None);
+        let left = Block { x: 0, y: 0, width: 1, height: 3, kind: 1 };
+        let mut original = graph::regions(
+            3,
+            [left, Block { x: 1, width: 2, kind, ..left }],
+            &[1, 1, 1, 2, 2, 2, 2, 2, 2],
+            false,
+            None,
+        );
         // A repair can leave two distinct land masses on the same surface.
-        // Allocate IDs 1 and 2, then set the singleton's land mass.
+        // Allocate IDs 1 and 2, then set the secondary patch's land mass.
         let mut area = Vec::new();
         words(&mut area, &[1, 1, 1, 2, kind, -1, 1, 0, 1, 0]);
         let offset = original.windows(area.len()).position(|b| b == area).unwrap() + 8 * 4;
         original[offset..offset + 4].copy_from_slice(&mass.to_le_bytes());
-        // Both sub-sectors now point to area 1. The area owning the
-        // second cell of the right column still has its own serial.
+        // Both centers point to area 1. Area 2 keeps its own serial.
         let mut fields = Vec::new();
-        words(&mut fields, &[1, 0, 2, 1, 2, 2, kind, -1]);
+        words(&mut fields, &[1, 1, 6, 1, 2, 2, kind, -1]);
         let at = original.windows(fields.len()).rposition(|b| b == fields).unwrap();
         original[at + 16..at + 20].copy_from_slice(&1i32.to_le_bytes());
         let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
         record.finish_region_restore(loaded);
         record.next_land_mass = 3;
-        let other = if singleton == center { edge } else { center };
-        let [a, b] = column(0);
-        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &[a, b, other]);
-        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &[singleton]);
+        let primary: Vec<_> = (0..9).map(|i| TilePoint { x: i / 3, y: i % 3 }).filter(|p| !patch.contains(p)).collect();
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &primary);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &patch);
         pm::install_standalone(&mut source, record);
         let bytes = TerrainArchive::save(&source);
         if !valid {
