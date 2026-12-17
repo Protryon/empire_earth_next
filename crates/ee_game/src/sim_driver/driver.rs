@@ -121,7 +121,6 @@ impl TextFile {
 struct Out {
     /// The same recording spans a whole batch. Do not keep its session alive.
     recording: Weak<ee_sim::app::capture::Recording>,
-    defeat_guard: Weak<ee_sim::units::player_rest::DefeatGuard>,
     trace: Option<TextFile>,
     log: Option<TextFile>,
     checksum: Option<TextFile>,
@@ -187,6 +186,7 @@ pub struct Driver {
     batch: bool,
     games: Mutex<Option<Box<dyn BufRead + Send>>>,
     out: Mutex<Out>,
+    defeat_report: ee_sim::units::player_rest::DefeatReport,
     run: Mutex<Run>,
     done: Condvar,
     observe_ticks: std::sync::atomic::AtomicBool,
@@ -229,7 +229,6 @@ pub fn install(
     let open = TextFile::create;
     let mut out = Out {
         recording: Weak::new(),
-        defeat_guard: Weak::new(),
         trace: None,
         log: None,
         checksum: None,
@@ -261,6 +260,7 @@ pub fn install(
         batch,
         games: Mutex::new(games),
         out: Mutex::new(out),
+        defeat_report: Default::default(),
         run: Mutex::new(new_run()),
         done: Condvar::new(),
         observe_ticks: Default::default(),
@@ -410,7 +410,7 @@ impl Driver {
             let t = lock(&self.times);
             (t.start.elapsed().as_secs_f64(), t.game.map(|g| g.elapsed().as_secs_f64()), t.phases.clone())
         };
-        let hits = lock(&self.out).defeat_guard.upgrade().map_or(0, |guard| guard.hits());
+        let hits = self.defeat_report.hits();
         let text = {
             let run = lock(&self.run);
             report::report(&ReportInput {
@@ -1189,9 +1189,11 @@ impl Driver {
         *lock(&self.game_index) = index;
         *self.opt() = game.clone();
         self.reset_run();
-        if let Some(guard) = lock(&self.out).defeat_guard.upgrade() {
-            guard.reset_hits();
-            guard.configure(game.no_human_defeat);
+        {
+            let scope = crate::sim_world::WorldScope::write();
+            if let Some(owner) = scope.owner {
+                super::sim_host::configure_defeat_guard(owner, game.no_human_defeat, Some(&self.defeat_report));
+            }
         }
         self.game.set_switches(&self.switches());
         if after_game {
@@ -1547,13 +1549,14 @@ impl Driver {
     /// The driver starts before the game installs its World. Apply the hold to
     /// the registered recording before any startup activity can emit a record.
     #[cfg(not(test))]
-    pub(crate) fn prepare_recording(&self, shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
-        shared.defeat_guard.configure(self.opt().no_human_defeat);
-        {
-            let mut out = lock(&self.out);
-            out.defeat_guard = std::sync::Arc::downgrade(&shared.defeat_guard);
-            out.recording = std::sync::Arc::downgrade(&shared.recording);
-        }
+    pub(crate) fn prepare_recording(
+        &self,
+        owner: &crate::sim_world::WorldCell,
+        shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+        let enabled = self.opt().no_human_defeat;
+        super::sim_host::configure_defeat_guard(owner, enabled, Some(&self.defeat_report));
+        lock(&self.out).recording = std::sync::Arc::downgrade(&shared.recording);
         if let Some((ms, path)) = &self.process.rng_trace {
             shared.trace_draws(path.into(), *ms);
         }

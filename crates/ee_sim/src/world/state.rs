@@ -129,6 +129,8 @@ pub struct World {
     pub area_ids: crate::units::player_areas::AreaIds,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
     scenario: ScenarioStore,
+    /// Test-run policy survives map clear until the driver begins its next game.
+    pub defeat_guard: crate::units::player_rest::DefeatGuard,
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
@@ -296,6 +298,7 @@ impl World {
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
+            defeat_guard: Default::default(),
             active_casts: Default::default(),
             contagions: Default::default(),
             tick_count: 0,

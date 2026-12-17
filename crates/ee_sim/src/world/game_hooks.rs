@@ -21,7 +21,6 @@ pub struct SharedWorld {
     pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
-    pub defeat_guard: Arc<crate::units::player_rest::DefeatGuard>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
@@ -82,7 +81,6 @@ impl Default for SharedWorld {
             shutdown: Default::default(),
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
-            defeat_guard: Default::default(),
             clock: environment.calamities.recording.clock.clone(),
             farm_sway: Default::default(),
             effect_handles: Default::default(),
