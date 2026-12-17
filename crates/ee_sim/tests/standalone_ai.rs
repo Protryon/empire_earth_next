@@ -1263,34 +1263,29 @@ fn installed_gather_orders_require_explored_registered_resources() {
         gather, group_obj,
         player::{refs_of, with_ref},
     };
-    for (visible, registered, corner, reason) in [
-        (false, false, false, "unexplored"),
-        (true, false, false, "bad_argument"),
-        (true, true, true, "bad_argument"),
-        (true, true, false, "none"),
+    enum Patch {
+        Hidden,
+        Unregistered,
+        OffMesh,
+        Classless,
+        Ready,
+    }
+    for (patch, reason) in [
+        (Patch::Hidden, "unexplored"),
+        (Patch::Unregistered, "bad_argument"),
+        (Patch::OffMesh, "bad_argument"),
+        (Patch::Classless, "bad_argument"),
+        (Patch::Ready, "none"),
     ] {
+        let visible = !matches!(patch, Patch::Hidden);
+        let registered = !matches!(patch, Patch::Hidden | Patch::Unregistered);
         let (store, player, worker) = citizen_session(18, false);
         let (neutral, resource) = store.update(|world| {
             world.player_by_handle_mut(player).unwrap().rts.mSeesAll = visible;
             world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
-            let resource = if registered {
-                let resource = resource_on_map(world);
-                // AddUnit accounts for the owner's citizen technologies,
-                // including when the new unit belongs to Gaia.
-                let tree = world.tech_mut().new_tree();
-                let epoch = world.tech_mut().prepare_epoch(tree, 0);
-                let node = world.tech_mut().prepare_node(epoch);
-                let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-                fields.mID = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
-                fields.mUnitClass = 17;
-                world.tech_mut().index_database_node(epoch, 0, node);
-                world.tech_mut().finish_database(tree, 1);
-                world.player_mut(PlayerId::new(0).unwrap()).unwrap().objects.mTechnologies = Some(tree);
-                resource
-            } else {
-                install_resource(world)
-            };
-            if corner {
+            // Gaia has no citizen technology in this standalone match.
+            let resource = if registered { resource_on_map(world) } else { install_resource(world) };
+            if matches!(patch, Patch::OffMesh) {
                 let rts = &mut world.units_mut().get_by_handle_mut(resource).unwrap().rts;
                 rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
                 rts.mTileX = 0;
@@ -1300,6 +1295,9 @@ fn installed_gather_orders_require_explored_registered_resources() {
         });
         if registered {
             with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| p.add_unit(store.as_ref(), resource, true));
+            if matches!(patch, Patch::Classless) {
+                store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.mUnitClass = None);
+            }
         }
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
