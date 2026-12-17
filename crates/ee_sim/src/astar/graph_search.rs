@@ -894,7 +894,7 @@ pub enum GraphRun {
 
 pub enum GraphClaim<'a> {
     Fresh(GraphSpec),
-    Saved(&'a SavedGraph),
+    Saved(&'a SavedGraph, Option<super::request::NodeRequests>),
     #[cfg(test)]
     Fixture(GraphSpec, GraphLoad<'a>),
 }
@@ -913,7 +913,7 @@ impl<'a> GraphClaim<'a> {
     fn resolve(self, world: &crate::World, walker: &mut u64) -> Option<(GraphSpec, Option<GraphLoad<'a>>)> {
         match self {
             Self::Fresh(spec) => Some((spec, None)),
-            Self::Saved(s) => {
+            Self::Saved(s, _) => {
                 let resolve = |id: i32| {
                     if id == -1 {
                         return Some(0);
@@ -1044,8 +1044,13 @@ pub trait GraphMachines {
 }
 impl<T: GraphWorld> GraphMachines for T {
     fn claim_graph(&mut self, spares: &mut std::collections::VecDeque<u64>, source: GraphClaim<'_>) -> ClaimedSearch {
+        let binding = match &source {
+            GraphClaim::Saved(_, binding) => *binding,
+            _ => None,
+        };
         let mut unit = 0;
         let mut ready = false;
+        let mut bound_unit = None;
         let machine = GraphSearch::phase(
             self.session(),
             |world| {
@@ -1063,12 +1068,15 @@ impl<T: GraphWorld> GraphMachines for T {
                     machine.restore_endpoints(world, input.saved);
                     true
                 });
+                if ready {
+                    bound_unit = binding.and_then(|requests| requests.bind_saved(world, unit));
+                }
                 Some((h, machine))
             },
             |_, h, machine| (Some(machine), h),
         )
         .unwrap_or_default();
-        ClaimedSearch { unit, machine, ready }
+        ClaimedSearch { unit, machine, ready, bound_unit }
     }
     fn delete_graph(&mut self, h: u64) {
         let last = GraphSearch::phase(
@@ -1314,6 +1322,40 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_partial_graph_restore_leaves_the_free_nodes_request_until_retry() {
+        use crate::astar::{pm::EE_PATH_NO_UNIT, request};
+        let mut row = Row { owner: Default::default(), n: 5 };
+        let handles = row.session().update(|world| install_row(world, 5));
+        let mut search = GraphSearch::new(1, 7);
+        search.st.init(7);
+        search.goal.from = handles[0];
+        search.goal.to = handles[4];
+        let mut record = SavedGraph { unit: -1, ..Default::default() };
+        assert!(row.session().inspect(|world| search.save(world, &mut record.g, &mut record.storage)));
+        let previous = request::new(row.session(), 1, 1, [0, 0], [1, 1], &[false; 17]);
+        let next = request::new(row.session(), 2, 1, [0, 0], [2, 2], &[false; 17]);
+        let binding = Some(request::NodeRequests { previous, next });
+        let storage = std::mem::take(&mut record.storage);
+        let failed = row.claim_graph(&mut Default::default(), GraphClaim::Saved(&record, binding));
+        assert_ne!(failed.machine, 0);
+        assert!(!failed.ready);
+        assert_eq!(failed.bound_unit, None);
+        assert_eq!(request::references(row.session(), previous), Some(1));
+        assert_eq!(request::references(row.session(), next), Some(1));
+        row.release_graph(failed.machine);
+        record.storage = storage;
+        let loaded = row.claim_graph(&mut [failed.machine].into(), GraphClaim::Saved(&record, binding));
+        assert!(loaded.ready);
+        assert_eq!(loaded.machine, failed.machine);
+        assert_eq!(loaded.bound_unit, Some(EE_PATH_NO_UNIT));
+        assert_eq!(request::references(row.session(), previous), None);
+        assert_eq!(request::references(row.session(), next), Some(2));
+        row.delete_graph(loaded.machine);
+        request::dereference(row.session(), next);
+        request::dereference(row.session(), next);
+    }
+
+    #[test]
     fn a_saved_planner_restores_its_influence_weights() {
         let mut row = Row { owner: Default::default(), n: 5 };
         let mut search = GraphSearch::new(1, 7);
@@ -1333,7 +1375,7 @@ pub(super) mod tests {
         assert_eq!(saved.weights[6], 9.5);
         let record = SavedGraph { unit: -1, g: saved, storage: bytes, ..Default::default() };
         let ClaimedSearch { machine: h, ready: loaded, .. } =
-            row.claim_graph(&mut Default::default(), GraphClaim::Saved(&record));
+            row.claim_graph(&mut Default::default(), GraphClaim::Saved(&record, None));
         assert!(loaded);
         let SavedGraph { g: saved, storage: bytes, .. } = record;
         let spec = GraphSpec { kind: 1, count: 7 };
@@ -1348,14 +1390,14 @@ pub(super) mod tests {
         let input = GraphLoad { modifier: None, unit, saved: &saved, storage: &bytes };
         assert_eq!(
             row.claim_graph(&mut [h].into(), GraphClaim::Fixture(spec, input)),
-            ClaimedSearch { unit: 0, machine: h, ready: true }
+            ClaimedSearch { unit: 0, machine: h, ready: true, bound_unit: None }
         );
         assert_eq!(row.session().inspect(|w| w.units().holders(id)), Some(2));
         row.release_graph(h);
         let failed = GraphLoad { modifier: None, unit, saved: &saved, storage: &[] };
         assert_eq!(
             row.claim_graph(&mut [h].into(), GraphClaim::Fixture(spec, failed)),
-            ClaimedSearch { unit: 0, machine: h, ready: false }
+            ClaimedSearch { unit: 0, machine: h, ready: false, bound_unit: None }
         );
         assert_eq!(row.session().inspect(|w| w.units().holders(id)), Some(1));
         assert!(configure(row.session(), h, |_, s| s.goal().unit).is_some_and(|u| u == 0));

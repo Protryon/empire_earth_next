@@ -143,6 +143,9 @@ pub struct ClaimedSearch {
     pub unit: u64,
     pub machine: u64,
     pub ready: bool,
+    /// The node holder was retained with the machine. None keeps the
+    /// ordinary release path for a slot with a still-live walker.
+    pub bound_unit: Option<u32>,
 }
 
 /// Identity of the world that owns a host's search machines and requests.
@@ -1953,21 +1956,47 @@ impl PathManager {
         }
     }
 
+    /// The queues are private until a callback runs. A free slot without
+    /// a walker needs no destructor, so its old request can be exchanged
+    /// at the end of a successful load. Failed loads leave the slot alone.
+    fn saved_binding(&self, next: u64) -> Option<request::NodeRequests> {
+        let previous = match self.free.last() {
+            Some(&n) if self.node(n).unit != EE_PATH_NO_UNIT => return None,
+            Some(&n) => self.node(n).request,
+            None => 0,
+        };
+        Some(request::NodeRequests { previous, next })
+    }
+
+    fn restored_node(&mut self, host: &mut dyn PathHost, request: u64, claim: ClaimedSearch) -> u32 {
+        let Some(id) = claim.bound_unit else {
+            return self.new_node(host, request, claim.unit);
+        };
+        let n = self.take_node();
+        let node = self.node_mut(n);
+        debug_assert_eq!(node.unit, EE_PATH_NO_UNIT);
+        node.unit = id;
+        node.request = request;
+        node.reset_search();
+        n
+    }
+
     /// The loaded tile searches back at the queue's front (the loaded game's first tick).
     pub fn restore_searches(&mut self, host: &mut dyn PathHost) {
         let searches = std::mem::take(&mut self.loaded_searches);
         let mut restored = Vec::new();
         for s in &searches {
-            let ClaimedSearch { unit, machine, ready } = host.claim_tile(&mut self.spare_paths, TileClaim::Saved(s));
-            if !ready {
-                if machine != 0 {
-                    self.retire_machine(host, MachineEnd::Release(Queue::Tile), machine, None);
+            let source = TileClaim::Saved(s, self.saved_binding(0));
+            let claim = host.claim_tile(&mut self.spare_paths, source);
+            if !claim.ready {
+                if claim.machine != 0 {
+                    self.retire_machine(host, MachineEnd::Release(Queue::Tile), claim.machine, None);
                 }
                 continue;
             }
-            let n = self.new_node(host, 0, unit);
+            let n = self.restored_node(host, 0, claim);
             let node = self.node_mut(n);
-            node.path_machine = machine;
+            node.path_machine = claim.machine;
             node.tile = (s.tile[0], s.tile[1]);
             [node.passes, node.l04, node.l20, node.l24, node.l28, node.l2c] = s.node;
             restored.push(n);
@@ -2012,10 +2041,11 @@ impl PathManager {
         let mut restored = Vec::new();
         for (s, request) in searches {
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let ClaimedSearch { unit, machine, ready: ok } =
-                host.claim_graph(&mut self.spare_graphs, GraphClaim::Saved(&s));
+            let source = GraphClaim::Saved(&s, self.saved_binding(request));
+            let claim = host.claim_graph(&mut self.spare_graphs, source);
+            let ClaimedSearch { unit, machine, ready: ok, .. } = claim;
             if ok {
-                let n = self.new_node(host, request, unit);
+                let n = self.restored_node(host, request, claim);
                 let node = self.node_mut(n);
                 node.graph_machine = machine;
                 let v = s.node;
