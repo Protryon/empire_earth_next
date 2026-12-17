@@ -13,7 +13,7 @@ use ee_base::math::{types::Ge2DPoint, um::floor};
 
 /// Keep the tile walk separate from the unit search. It produces UUTL and
 /// continent queries even when only the units will receive the spell.
-fn tiles(world: &World, step: &InfectionStep<'_>) -> Vec<[i32; 2]> {
+pub(super) fn tiles(world: &World, step: &InfectionStep<'_>) -> Vec<[i32; 2]> {
     let at = step.links.mTargetLocation;
     let radius = step.class.radius_tiles;
     let mut tiles = Vec::new();
@@ -40,11 +40,6 @@ fn tiles(world: &World, step: &InfectionStep<'_>) -> Vec<[i32; 2]> {
         tiles.retain(|&[x, y]| search.find_in(world, Ge2DPoint { x: x as f32, y: y as f32 }).is_none());
     }
     tiles
-}
-
-/// Leprosy draws a random point per tile, including tiles over immune units.
-pub(super) fn leprosy_tiles(step: &InfectionStep<'_>) -> Vec<[i32; 2]> {
-    step.owner.inspect(|world| tiles(world, step))
 }
 
 #[derive(Debug, PartialEq)]
@@ -95,21 +90,23 @@ pub(super) fn apply(step: &InfectionStep<'_>) {
         OrderObservation::ApplyEffect.emit(step.owner);
     }
     let mut candidates = None;
-    while let Some(action) = step.owner.inspect(|world| {
+    while let Some(action) = step.owner.update(|world| {
         let units = candidates.get_or_insert_with(|| {
             drop(tiles(world, step));
             let at = step.links.mTargetLocation;
             crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], step.class.radius_tiles as f32)
         });
-        next(world, step.class, step.links.mCasterUnit as u64, units)
+        let action = next(world, step.class, step.links.mCasterUnit as u64, units)?;
+        if let Action::ShowImmunity { unit, graphic } = action {
+            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+            world.emit_effect(EffectRequest { graphic_effect: graphic, place });
+        }
+        Some(action)
     }) {
-        match action {
-            Action::Infect(unit) => calamity_infection::add_target(step, step.fields.mIntPlaceHolder1, unit),
-            Action::ShowImmunity { unit, graphic } => {
-                let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
-                crate::world::outputs::MediaRequest::effect(EffectRequest { graphic_effect: graphic, place })
-                    .submit(step.owner);
-            }
+        // The previous immunity effect or infection must finish before
+        // reading any more candidates.
+        if let Action::Infect(unit) = action {
+            calamity_infection::add_target(step, step.fields.mIntPlaceHolder1, unit);
         }
     }
 }
@@ -160,7 +157,7 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(0.75, 0.5, 0.);
         let step = InfectionStep::fixture(&owner, &class, links);
-        assert_eq!(leprosy_tiles(&step), [[0, 1], [1, 0], [1, 1]]);
+        assert_eq!(step.owner.inspect(|world| tiles(world, &step)), [[0, 1], [1, 0], [1, 1]]);
     }
 
     #[test]
