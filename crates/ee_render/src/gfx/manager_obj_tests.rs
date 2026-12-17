@@ -21,9 +21,8 @@ fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld) -> u32 {
 }
 fn no_units(
     _: &dyn ee_sim::world::game_hooks::GameWorld,
-    _: u32,
-) -> (Option<ee_sim::ids::GroupId>, crate::gfx::goal_markers::EeGfxGoalPlayer) {
-    (None, crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 })
+) -> (u32, Option<ee_sim::ids::GroupId>, crate::gfx::goal_markers::EeGfxGoalPlayer) {
+    (0, None, crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 })
 }
 
 fn world_once() {
@@ -33,15 +32,11 @@ fn world_once() {
             damaged_tick: unused(),
             current: current_manager,
             goals: EeGfxGoalHost {
-                current_player: player_zero,
                 player_count: player_zero,
                 player: no_units,
                 unit: unused(),
                 goal_count: unused(),
                 goal: unused(),
-                goal_location: unused(),
-                unit_location: unused(),
-                target: unused(),
                 ground: unused(),
             },
             memory_file: unused(),
