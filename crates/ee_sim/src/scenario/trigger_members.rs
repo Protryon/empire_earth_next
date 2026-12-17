@@ -305,7 +305,7 @@ impl OfflineTrigger {
     /// and runs due effects separately. An unsupported condition stops this
     /// trigger before committing state or drawing an effect group.
     pub fn evaluate(self, owner: &dyn crate::world::game_hooks::GameWorld, index: usize) -> Result<bool, TriggerError> {
-        self.evaluate_in(owner, index, None)
+        self.evaluate_with_inputs(owner, index, Default::default())
     }
 
     /// Use the session's A* manager for continent area checks without
@@ -317,14 +317,19 @@ impl OfflineTrigger {
         index: usize,
         continents: &crate::astar::cm::EeAStarCmRecord,
     ) -> Result<bool, TriggerError> {
-        self.evaluate_in(owner, index, Some(continents))
+        self.evaluate_with_inputs(
+            owner,
+            index,
+            super::round::OfflineInputs { continents: Some(continents), ..Default::default() },
+        )
     }
 
-    fn evaluate_in(
+    /// Evaluate a trigger against the current installed seats with explicit match rules.
+    pub fn evaluate_with_inputs(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         index: usize,
-        continents: Option<&crate::astar::cm::EeAStarCmRecord>,
+        inputs: super::round::OfflineInputs<'_>,
     ) -> Result<bool, TriggerError> {
         use super::condition::Evaluation as Condition;
         use super::condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
@@ -339,7 +344,7 @@ impl OfflineTrigger {
             Ok::<_, TriggerError>((id, Evaluation::read(store, id), time, world.shared.clone()))
         })?;
         let scene = super::world_views::ScenarioContext {
-            continents,
+            inputs,
             offline: Some(self),
             owner: Some(owner),
             shared: Some(&shared),
@@ -357,11 +362,14 @@ impl OfflineTrigger {
                 let unsupported = match &check {
                     // The base population limit comes from the game options header.
                     Condition::Players(c) if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
-                        c.attribute == 8 || (c.uses_player_attribute && c.other_attribute == 8)
+                        (c.attribute == 8 && !records.supports_population(c.player, inputs.population))
+                            || (c.uses_player_attribute
+                                && c.other_attribute == 8
+                                && !records.supports_population(c.other_player, inputs.population))
                     }
                     Condition::Object(object) => {
                         let mut geography = records.geography();
-                        geography.continents = continents;
+                        geography.continents = inputs.continents;
                         !supported_object(&lists, &geography, *object)
                     }
                     _ => false,

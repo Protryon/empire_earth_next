@@ -81,7 +81,10 @@ fn standings_in(world: &crate::World, needed: usize) -> Vec<Standing> {
 
 pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
     let Some(view) = crate::world::WorldView::from_world(w) else { return false };
-    let needed = view.wonders_to_win() as u32;
+    meets_wonder_goal(w, team, view.wonders_to_win() as u32)
+}
+
+pub(crate) fn meets_wonder_goal(w: &crate::World, team: usize, needed: u32) -> bool {
     needed != 0
         && players_in(w, team).iter().fold(0u32, |count, &id| count.wrapping_add(wonders(w, id).len() as u32)) >= needed
 }

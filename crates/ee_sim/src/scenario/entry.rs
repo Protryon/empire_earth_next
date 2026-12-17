@@ -808,7 +808,7 @@ pub mod game {
     fn contains(scene: v::ScenarioContext<'_>, index: u32, point: area::AreaPoint) -> Option<bool> {
         let (hit, record) = scene.records(|records| {
             let mut geography = records.geography();
-            geography.continents = scene.continents;
+            geography.continents = scene.inputs.continents;
             let (id, hit, result) = geography.query(&records.current_lists(), index, point)?;
             let record = if scene.capturing() {
                 sm_capture::area(scene.capture_scope, &records.lists(), id, result)

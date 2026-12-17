@@ -77,6 +77,16 @@ pub(super) fn advance(manager: &mut ScenarioManager, tick_ms: f32, speed: f32, c
     }
 }
 
+pub use crate::units::player_econ::PopulationRules;
+
+/// Optional session data for headerless conditions and effects. Missing
+/// dependencies are errors only when their predicates are reached.
+#[derive(Clone, Copy, Default)]
+pub struct OfflineInputs<'a> {
+    pub continents: Option<&'a crate::astar::cm::EeAStarCmRecord>,
+    pub population: Option<PopulationRules>,
+}
+
 /// Standalone inputs for the manager update. The caller advances the physics
 /// clock first and retains this state between ticks for daylight and cinematics.
 pub struct OfflineRound {
@@ -122,6 +132,16 @@ impl OfflineRound {
     /// match result is not resolved on that tick.
     #[cfg(not(test))]
     pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> Result<i64, RoundError> {
+        self.run_with_inputs(owner, OfflineInputs::default())
+    }
+    /// Run with the same borrowed scenario data throughout the tick,
+    /// including recursively evaluated objects and due effects.
+    #[cfg(not(test))]
+    pub fn run_with_inputs(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        inputs: OfflineInputs<'_>,
+    ) -> Result<i64, RoundError> {
         let id = self.victory.manager;
         let mut state = None;
         let mut rejected = None;
@@ -164,12 +184,17 @@ impl OfflineRound {
                         time_of_day: self.time_of_day,
                         cinematic: self.victory.cinematic,
                     };
-                    trigger.evaluate(owner, index).map_err(RoundError::Trigger)?;
+                    trigger.evaluate_with_inputs(owner, index, inputs).map_err(RoundError::Trigger)?;
                 }
                 std::ops::ControlFlow::Continue(Due::Effect(effect, cinematic)) => {
-                    if let Err(error) =
-                        super::effect::apply_offline(owner, &mut self.victory, effect, cinematic, &mut self.time_of_day)
-                    {
+                    if let Err(error) = super::effect::apply_offline_with_inputs(
+                        owner,
+                        &mut self.victory,
+                        effect,
+                        cinematic,
+                        &mut self.time_of_day,
+                        inputs,
+                    ) {
                         rejected = Some((error, effect));
                     }
                 }
