@@ -138,3 +138,7 @@ pub use ai_checkpoint::AiCheckpoint;
 #[path = "offline_units.rs"]
 mod ordinary;
 pub use ordinary::UnitArchive;
+
+#[path = "offline_match.rs"]
+mod archive;
+pub use archive::{MatchArchive, MatchSections, MatchUnits};

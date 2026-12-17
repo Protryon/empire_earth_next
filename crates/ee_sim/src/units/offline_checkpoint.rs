@@ -12,7 +12,7 @@ use crate::{
     tech::{area_records::AreaCheckpoint, calamity_record::CalamityCheckpoint},
 };
 
-const MAGIC: &[u8] = b"EETR\x01";
+pub(super) const MAGIC: &[u8] = b"EETR\x01";
 
 impl Server {
     /// Save between steps, after delivering outputs. A batch can still owe ticks.
@@ -117,7 +117,7 @@ use crate::{
     World,
 };
 
-const ROUND: &[u8] = b"EERN\x01";
+pub(super) const ROUND: &[u8] = b"EERN\x01";
 
 impl OfflineRound {
     /// Preserve the victory rules and trigger timing alongside the game's

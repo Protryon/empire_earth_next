@@ -137,6 +137,10 @@ impl<'a> AiCheckpoint<'a> {
         Ok(Self { cursor, players, replies })
     }
 
+    pub(super) fn matches_players(&self, ids: impl Iterator<Item = PlayerId>) -> bool {
+        self.players.iter().map(|p| p.id).eq(ids)
+    }
+
     /// Check the assignment before installing this checkpoint in a match
     /// whose scenario fixes the controller for a particular seat.
     pub fn engine(&self, id: PlayerId) -> Option<&'a [u8]> {
@@ -160,7 +164,7 @@ impl<'a> AiCheckpoint<'a> {
         });
         let players = store.update(|world| {
             let installed = fresh_controllers(world)?;
-            if !installed.iter().map(|(id, _)| *id).eq(self.players.iter().map(|saved| saved.id)) {
+            if !self.matches_players(installed.iter().map(|(id, _)| *id)) {
                 return Err("AI checkpoint roster mismatch");
             }
             schedule::restore_installed_players(world, self.cursor)?;
