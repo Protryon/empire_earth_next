@@ -102,23 +102,25 @@ pub(super) fn return_target(
     if target == 0 {
         return None;
     }
-    let (key, complex) = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |step| {
+    let (key, complex, placement) = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |step| {
         let key = step.key?;
         step.world.units_mut().get_mut(key)?.complex.mIsTinted = true;
-        Some((key, step.handle))
+        let unit = step.world.units().get(key)?;
+        let placement = calamity_placement::search(step.world, class, unit, [tile.mX, tile.mY]);
+        Some((key, step.handle, placement))
     })?;
-    let Some(mut transform) = calamity_placement::find_placement(owner, class, complex, [tile.mX, tile.mY]) else {
+    let Some(mut transform) = placement.and_then(|request| calamity_placement::find_placement(owner, &request)) else {
         crate::units::unit_calls::game::kill_for(owner, complex, true, false, false);
         return None;
     };
     // Placement can run unit callbacks. Read the live class on resumption.
-    rec::with_world_unit_in(owner, key, |world, _, unit| {
+    let pose = rec::with_world_unit_in(owner, key, |world, id, unit| {
         let class = world.class(unit.unit.mUnitClass?)?;
         adjust_height(world, class, &mut transform, fields.mFloatPlaceHolder1);
-        Some(())
+        let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
+        Some(calamity_warp_fx::Pose::read(world, id, unit, Some(at)))
     })??;
-    let at = Ge3DPoint::new(transform.x(), transform.y(), transform.z());
-    let effect = calamity_warp_fx::arrival(owner, complex, at, class);
+    let effect = calamity_warp_fx::arrival(owner, pose, class);
     Some(Arrival { effect, complex, transform, yaw: fields.mFloatPlaceHolder2 })
 }
 
