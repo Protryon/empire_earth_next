@@ -66,6 +66,10 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance", b"");
     transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b"");
     transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
+    let battle = world.player(slot).unwrap().saved.mEnemies[2] != 0;
+    if battle {
+        transition(b"InitialAttackState", b"AlwaysTrue", b"AttackEnemyUnit", b"");
+    }
     script::link(&mut script);
     let mut class = UnitClass::new();
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
@@ -87,6 +91,23 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     stats.fields.mTerrainMask = 1;
     stats.fields.mMaxHitPoints = 50;
     stats.fields.mScale = 1.;
+    if battle {
+        use ee_sim::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
+        class.fields.mAttack = 4;
+        class.fields.mRange = 1.;
+        stats.fields.mAttack = 4.;
+        stats.fields.mRange = 1.;
+        let mut data = world.data().as_ref().clone();
+        data.hit_factors[0][0] = 1.;
+        world.install_data(data.into());
+        DamageTables::build(&[[100; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(world);
+        let mut other = UnitClassUpgrade::new(Some(id));
+        other.fields = stats.fields;
+        let upgrade = world.register_upgrade(other);
+        let upgrades = &mut world.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.upgrades;
+        upgrades.resize(id.index() + 1, 0);
+        upgrades[id.index()] = upgrade;
+    }
     world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(stats);
     let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
