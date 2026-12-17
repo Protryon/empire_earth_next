@@ -85,15 +85,8 @@ impl CppCounted {
     }
 }
 
-/// The GX for a release whose caller has none in reach yet (the system's, locked per call), until the frame hands
-/// one down (the graphics-system plan's step (c)). Never inside a call that already holds the system. Under
-/// `cargo test`, a recorder (no game surface is made there).
-#[cfg(not(test))]
-pub fn outer_gx() -> crate::dx7::gx::RawGx {
-    crate::dx7::gx::RawGx
-}
-
-/// The GX for a release whose caller has none in reach yet: under `cargo test`, a recorder.
+/// The unit tests' GX: a recorder (no game surface is made under `cargo test`). The game's calls take theirs from
+/// the caller.
 #[cfg(test)]
 pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
     crate::dx7::api::test_recorder::Recorder::default()
@@ -255,32 +248,34 @@ impl SurfaceShell {
         self.surface().size_in_bytes()
     }
 
-    /// `CopyTo(target, source, destination)` without transparency, through the game's GX.
+    /// `CopyTo(target, source, destination)` without transparency, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_to(
         self,
+        mut gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) -> i32 {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::surfobj::EeDx7Surface;
         let from: &EeDx7Surface = self.surface();
         let to: &EeDx7Surface = if target == self { from } else { target.surface() };
-        from.blit_to(&mut RawGx, &mut RawHost, to, source, destination, false)
+        from.blit_to(&mut gx, &mut RawHost, to, source, destination, false)
     }
 
-    /// `CopyWithFilter(target, source, destination)`, through the game's GX.
+    /// `CopyWithFilter(target, source, destination)`, through the caller's GX.
     #[cfg(not(test))]
     pub fn copy_with_filter(
         self,
+        mut gx: &mut dyn crate::dx7::api::Gx,
         target: SurfaceShell,
         source: ee_base::math::types::GeRectangle,
         destination: ee_base::math::types::GeRectangle,
     ) {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         let to = (target != self).then(|| target.surface());
-        self.surface().filter_to(&mut RawGx, &mut RawHost, to, source, destination);
+        self.surface().filter_to(&mut gx, &mut RawHost, to, source, destination);
     }
 }
 
@@ -329,7 +324,7 @@ impl<T> Slot<T> {
     }
 }
 
-/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::probe_new_window`).
+/// A `GEWindow*`: the address of its boxed [`GameWindow`] (`game_hosts::create_game_window`).
 ///
 /// [`GameWindow`]: crate::ge::smallobj::GameWindow
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,7 +370,9 @@ impl ScreenShell {
     /// The screen at `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
+    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used. (The tests' fakes
+    /// only: the game holds its screens as shells.)
+    #[cfg(test)]
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
     }
@@ -417,7 +414,7 @@ pub mod made {
     #[cfg(not(test))]
     pub fn texture_make_on_surface(surface: SurfaceShell, manager: usize) -> TextureShell {
         let texture = texture_make(manager);
-        texture.get().construct_on_surface(surface.handle());
+        texture.get().construct_on_surface(surface);
         texture
     }
 
@@ -436,46 +433,58 @@ pub mod made {
         SurfaceShell(surface)
     }
 
-    /// A `GEScreen` its maker owns: `delete (GEScreen*)p` when dropped. [`ScreenShell`] is its view.
+    /// A `GEScreen` its maker owns, given back with [`OwnedScreen::destroy`] (`delete (GEScreen*)p`). [`ScreenShell`]
+    /// is its view.
     #[derive(Debug)]
-    pub struct OwnedScreen(super::ScreenShell);
+    pub struct OwnedScreen(Option<super::ScreenShell>);
 
     impl OwnedScreen {
         /// The screen's view (live while this owner is).
         pub fn shell(&self) -> super::ScreenShell {
-            self.0
+            self.0.expect("a screen not yet given back")
         }
-    }
 
-    impl Drop for OwnedScreen {
-        fn drop(&mut self) {
-            // SAFETY: the owner holds the screen `screen_make` boxed, freed once here
-            let mut b = unsafe { Box::from_raw(self.0 .0.as_ptr()) };
-            if let Some(screen) = b.dx7.take() {
-                #[cfg(not(test))]
-                screen.destroy(&mut crate::dx7::gx::RawGx);
-                #[cfg(test)]
-                drop(screen);
+        /// The screen's box, taken once.
+        fn take(&mut self) -> Option<Box<super::GameScreen>> {
+            let screen = self.0.take()?;
+            // SAFETY: the owner holds the screen `screen_make` boxed; `take` leaves none, so it is freed once
+            Some(unsafe { Box::from_raw(screen.0.as_ptr()) })
+        }
+
+        /// `delete (GEScreen*)p`: the DX7 screen's display released on `gx`, then the screen freed.
+        pub fn destroy<G: crate::dx7::api::Gx>(mut self, gx: &mut G) {
+            if let Some(screen) = self.take().and_then(|mut b| b.dx7.take()) {
+                screen.destroy(gx);
             }
         }
     }
 
-    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
+    impl Drop for OwnedScreen {
+        /// A screen dropped without [`OwnedScreen::destroy`]: freed, its display left to the process (no GX here).
+        fn drop(&mut self) {
+            if let Some(b) = self.take() {
+                debug_assert!(b.dx7.is_none(), "a screen dropped without OwnedScreen::destroy");
+            }
+        }
+    }
+
+    /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`, started through the caller's GX.
     #[cfg(not(test))]
-    pub fn screen_make(
+    pub fn screen_make<G: crate::dx7::api::Gx>(
+        gx: &mut G,
         dd: crate::dx7::api::GxDisplay,
         name: &str,
         attached: bool,
         shares_primary: bool,
     ) -> OwnedScreen {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::scrobj::EeDx7Screen;
         use crate::dx7::surfobj::GameObjects;
         let owner = ScreenShell(NonNull::from(Box::leak(Box::new(GameScreen { rasterizer_index: 0, dx7: None }))));
         let dx7 = EeDx7Screen::create(&GameObjects, owner, dd, name, attached, shares_primary);
         let dx7 = owner.get().dx7.insert(Box::new(dx7));
-        dx7.start(&mut RawGx, &mut RawHost);
-        OwnedScreen(owner)
+        dx7.start(gx, &mut RawHost);
+        OwnedScreen(Some(owner))
     }
 }
 

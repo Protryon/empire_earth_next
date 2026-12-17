@@ -9,7 +9,6 @@
 //! reference.
 
 use ee_base::ustring::UString;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -49,7 +48,6 @@ pub struct EeGeRastScreen {
     pub primary_surface: Option<SurfaceShell>,
     pub secondary_surface: Option<SurfaceShell>,
     pub render_target: Option<SurfaceShell>,
-    pub texture: *mut c_void,
     pub window: Option<crate::ge::cppobj::WindowShell>,
     pub alpha_testing_ref_value: f32,
     pub drawn_poly_area: f32,
@@ -97,7 +95,6 @@ impl EeGeRastScreen {
             primary_surface: None,
             secondary_surface: None,
             render_target: None,
-            texture: std::ptr::null_mut(),
             window: None,
             alpha_testing_ref_value: 0.0,
             drawn_poly_area: 0.0,
@@ -138,11 +135,9 @@ impl EeGeRastScreen {
 pub trait RasterizerHost: Sync {
     /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status and the screens it found valid
     /// (`AddValidScreen`'s), in their order, as fresh screen records.
-    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>);
+    fn activate(&self, gx: &mut dyn Gx, owner: usize) -> (isize, Vec<EeGeRastScreen>);
     /// `surface->Dereference()`.
-    fn surface_release(&self, gx: &mut dyn Gx, surface: usize);
-    /// `texture->Dereference()` (GETexture's own).
-    fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize);
+    fn surface_release(&self, gx: &mut dyn Gx, surface: SurfaceShell);
 }
 
 /// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
@@ -159,7 +154,7 @@ pub struct RasterizerRecord {
 #[cfg(not(test))]
 pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
 #[cfg(test)]
-pub type RecordDx7 = c_void;
+pub type RecordDx7 = std::ffi::c_void;
 
 /// The game's objects: the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
@@ -167,23 +162,16 @@ pub struct GameRasterizerHost;
 
 #[cfg(not(test))]
 impl RasterizerHost for GameRasterizerHost {
-    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+    fn activate(&self, mut gx: &mut dyn Gx, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
             return (0, Vec::new());
         };
         // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
-        let (status, screens) = unsafe { (*game.dx7).activate_rasterizer() };
+        let (status, screens) = unsafe { (*game.dx7).activate_rasterizer(&mut gx) };
         (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
-    fn surface_release(&self, gx: &mut dyn Gx, surface: usize) {
-        // SAFETY: a surface a screen record holds referenced
-        let shared = unsafe { crate::ge::cppobj::Shared::from_handle(surface) };
-        shared.expect("a surface").release(gx);
-    }
-    fn texture_dereference(&self, gx: &mut dyn Gx, texture: usize) {
-        // SAFETY: the texture a screen record holds referenced
-        let shell = unsafe { crate::ge::cppobj::TextureShell::from_handle(texture) };
-        shell.expect("a texture").dereference(gx);
+    fn surface_release(&self, gx: &mut dyn Gx, surface: SurfaceShell) {
+        surface.shared().release(gx);
     }
 }
 
@@ -291,8 +279,8 @@ impl EeGeRasterizer {
 
     /// `Activate()`: the plug-in's `ActivateRasterizer`, its valid screens added, then activated (and the active
     /// rasterizer) on success.
-    pub fn activate(&mut self) -> isize {
-        let (result, screens) = self.host.activate(self.owner);
+    pub fn activate(&mut self, gx: &mut dyn Gx) -> isize {
+        let (result, screens) = self.host.activate(gx, self.owner);
         self.screens.extend(screens.into_iter().map(Box::new));
         let activated = result == ERROR_OK;
         self.is_activated = activated;
@@ -300,14 +288,11 @@ impl EeGeRasterizer {
         result
     }
 
-    /// `Deactivate()`: every screen's record deleted (releasing its surfaces and texture), no active rasterizer.
+    /// `Deactivate()`: every screen's record deleted (releasing its surfaces; the original's screen texture was never set), no active rasterizer.
     pub fn deactivate(&mut self, gx: &mut dyn Gx) {
         for state in std::mem::take(&mut self.screens) {
             for surface in [state.primary_surface, state.secondary_surface, state.render_target].into_iter().flatten() {
-                self.host.surface_release(gx, surface.handle());
-            }
-            if !state.texture.is_null() {
-                self.host.texture_dereference(gx, state.texture as usize);
+                self.host.surface_release(gx, surface);
             }
         }
         ACTIVE.store(0, Ordering::SeqCst);

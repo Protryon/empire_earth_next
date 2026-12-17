@@ -7,6 +7,7 @@
 //! terrain render state's reads.
 
 use ee_base::math::types::GeRectangle;
+use ee_render::dx7::gx::RawGx;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer, RasterizerId};
@@ -101,9 +102,15 @@ fn borrow_for_call<T, R>(object: *mut T, f: impl FnOnce(&mut T) -> R) -> R {
 }
 
 impl Rast {
-    /// The DX7 rasterizer, borrowed for one call.
-    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer) -> R) -> R {
-        borrow_for_call(self.dx7, f)
+    /// The DX7 rasterizer, borrowed for one call, with the GX it calls (each GX call locks the graphics system until
+    /// the frame driver hands it down: design note "the graphics system without a global", step (c)).
+    fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut RawGx) -> R) -> R {
+        borrow_for_call(self.dx7, |d| f(d, &mut RawGx))
+    }
+
+    /// The DX7 rasterizer and its GE base (two objects), borrowed for one call, with the GX it calls.
+    fn with_dx7_base<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer, &mut EeGeRasterizer, &mut RawGx) -> R) -> R {
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| f(d, base, &mut RawGx)))
     }
 
     /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
@@ -149,25 +156,25 @@ impl Rast {
     }
     /// `ShowScene`.
     pub(crate) fn show_scene(self) -> i32 {
-        self.with_dx7(|d| d.show_scene(self.screen))
+        self.with_dx7_base(|d, base, gx| d.show_scene(gx, base, self.screen))
     }
     /// `BeginScene(secondary)`: the scene on the screen's secondary surface.
     #[cfg(not(test))]
     pub(crate) fn begin_scene(self) -> i32 {
-        self.with_dx7(|d| d.begin_scene(self.screen))
+        self.with_dx7_base(|d, base, gx| d.begin_scene(gx, base, self.screen))
     }
     /// `Activate`.
-    pub(crate) fn activate(self) -> i64 {
-        self.with_base(EeGeRasterizer::activate) as i64
+    pub(crate) fn activate(self, gx: &mut dyn ee_render::dx7::api::Gx) -> i64 {
+        self.with_base(|base| base.activate(gx)) as i64
     }
     /// `EndScene`.
     #[cfg(not(test))]
     pub(crate) fn end_scene(self) -> i32 {
-        self.with_dx7(|d| d.end_scene(self.screen))
+        self.with_dx7(|d, gx| d.end_scene(gx, self.screen))
     }
     /// `Deactivate`.
-    pub(crate) fn deactivate(self) {
-        self.with_dx7(EeDx7Rasterizer::deactivate);
+    pub(crate) fn deactivate(self, mut gx: &mut dyn ee_render::dx7::api::Gx) {
+        borrow_for_call(self.dx7, |d| borrow_for_call(self.ge, |base| d.deactivate(&mut gx, base)));
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
@@ -205,7 +212,7 @@ impl Rast {
     }
     /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.
     pub(crate) fn total_video_memory(self) -> Option<u32> {
-        self.with_dx7(|d| d.total_video_memory(self.screen).ok())
+        self.with_dx7(|d, gx| d.total_video_memory(gx, self.screen).ok())
     }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
@@ -213,19 +220,19 @@ impl Rast {
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        self.with_dx7(|d| d.clear_z(clear_rect(rectangle), z, self.screen));
+        self.with_dx7(|d, gx| d.clear_z(gx, clear_rect(rectangle), z, self.screen));
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        self.with_dx7(|d| d.clear(clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
+        self.with_dx7(|d, gx| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
     }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
-        self.with_dx7(|d| d.can_modulate_texture_alpha(self.screen))
+        self.with_dx7(|d, _| d.can_modulate_texture_alpha(self.screen))
     }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {
-        self.with_dx7(|d| d.set_viewport(viewport, self.screen));
+        self.with_dx7_base(|d, base, gx| d.set_viewport(gx, base, viewport, self.screen));
     }
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]
@@ -240,7 +247,12 @@ impl Rast {
 /// set (the lighting set-ups, the render objects' scenes, the command units' arrow) and the renderer's recorders read.
 /// The `Rast` setters above write GE's screen records and DX7's device: the old UI's 2D draws' state.
 pub(crate) fn scene<R>(f: impl FnOnce(&mut SceneState) -> R) -> R {
-    ee_render::gx::ffi::with_renderer(|r| f(r.scene_state_mut()))
+    ee_render::renderer::system::with_system(|g| scene_in(g, f))
+}
+
+/// [`scene`] for a caller that holds the graphics system.
+pub(crate) fn scene_in<R>(g: &mut ee_render::renderer::system::System, f: impl FnOnce(&mut SceneState) -> R) -> R {
+    f(g.renderer().scene_state_mut())
 }
 
 /// A viewport set for the 3D scene (its view rectangle and depth range), as `SetViewport` sets it on the rasterizer.

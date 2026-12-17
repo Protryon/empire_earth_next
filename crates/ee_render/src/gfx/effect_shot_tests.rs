@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_rising::effect3d;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
@@ -74,7 +75,7 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 }
 
 /// A shot made from (1, 2, 3) to `end`.
-fn made(kind: i32, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
+fn made(kind: EffectKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(kind);
     r.shot.path.start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     if kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
@@ -384,6 +385,13 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     // the media is loaded first through the host, and its result ignored
     let mut f = Mem(m.0.clone(), 0);
     let mut h = Host::default();
-    let res = crate::gfx::effect_rising::effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut f, 0, 0, &mut h);
+    let res = crate::gfx::effect_rising::effect3d_file(
+        EeGfxEffect3DOp::Load,
+        4,
+        &mut back,
+        &mut f,
+        SaveVersion::default(),
+        &mut h,
+    );
     assert_eq!((res, h.calls.as_slice()), (0, &["media".to_string()][..]));
 }

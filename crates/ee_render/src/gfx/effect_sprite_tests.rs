@@ -312,15 +312,15 @@ fn impact_files_keep_the_tag_from_0_245() {
     r.sprite.tag_index = 2;
     let mut h = Host::default();
     let mut m = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(m.items.len(), 7);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0x10c, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), 0);
     assert_eq!(back.sprite, r.sprite);
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
     old.sprite.tag_index = 9;
     m.at = 0;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, 0, 0xf4, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), 0);
     assert_eq!(old.sprite.tag_index, 0);
     assert_eq!(h.calls, ["media", "media"]);
 }
@@ -342,7 +342,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     assert_eq!(x.calls.len(), 12);
     let mut m = Mem { items: vec![0, 1], ..Default::default() };
     let mut failing = Host { media: 5, ..Default::default() };
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, 0, 0, &mut failing), 5);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, SaveVersion::default(), &mut failing), 5);
     assert_eq!(m.at, 0);
 }
 
@@ -393,9 +393,9 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     assert!(x.calls.contains(&"scale 4".to_string()));
     assert!(x.calls.iter().any(|c| c.starts_with("ambient 0.49") || c.starts_with("ambient 0.50")));
     let mut m = Mem::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, 0, 0, &mut h);
+    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_WAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.sprite.age, back.sprite.radius, back.sprite.hit_points), (r.sprite.age, r.sprite.radius, 10));
 }
 

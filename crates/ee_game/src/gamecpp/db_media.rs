@@ -26,7 +26,6 @@ use ee_data::tables::{
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
     EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::ge::cppobj::TextureShell;
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
@@ -192,10 +191,8 @@ fn use_count(usage: &MediaUse) -> u32 {
 
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
-    // SAFETY: a live GE texture held by the database media tables
-    unsafe { TextureShell::from_handle(texture) }
-        .expect("a texture")
-        .dereference(&mut ee_render::ge::cppobj::outer_gx());
+    // a live GE texture held by the database media tables
+    crate::rts::graphics::release(crate::rts::graphics::Release::Texture(texture));
 }
 
 /// `gTexturePixelDepth`.

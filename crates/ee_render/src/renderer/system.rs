@@ -12,14 +12,15 @@
 
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::{Mutex, MutexGuard};
 
 use crate::gx::ffi::Display;
-use crate::gx::gx::{OverlayTarget, PresentHook, PresentRequest, PresentedFrame};
+use crate::gx::gx::{OverlayTarget, PresentRequest, PresentedFrame};
 use crate::gx::plat::gx_log;
 use crate::renderer::present::{Present, Presenter};
+use crate::renderer::textures::TextureLibrary;
 use crate::renderer::{FrameTargets, Renderer};
 
 /// The renderer, the display and the presenter: a call borrows the ones it needs (a pass gets the first two). The
@@ -35,6 +36,13 @@ static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
 thread_local! {
     /// Whether this thread holds the system.
     static HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The game's textures: the renderer's, and its loaders' on any thread without the system. Made at first use; the
+/// session is to own it with the model cache (plan "the model cache as owned state"), the frame handing it down.
+pub fn texture_library() -> &'static Arc<TextureLibrary> {
+    static TEXTURES: OnceLock<Arc<TextureLibrary>> = OnceLock::new();
+    TEXTURES.get_or_init(Arc::default)
 }
 
 /// The system, locked by this thread.
@@ -70,13 +78,12 @@ fn guard(system: &'static Mutex<System>) -> SystemGuard {
 /// The system (made on first use).
 pub(crate) fn lock() -> SystemGuard {
     guard(SYSTEM.get_or_init(|| {
-        Mutex::new(System { renderer: Renderer::default(), display: Display::new(), presenter: Presenter::new(gx_log) })
+        Mutex::new(System {
+            renderer: Renderer::with_textures(Arc::clone(texture_library())),
+            display: Display::new(),
+            presenter: Presenter::new(gx_log),
+        })
     }))
-}
-
-/// The system if it was made: headless `ee-sim` never makes it.
-fn lock_made() -> Option<SystemGuard> {
-    SYSTEM.get().map(guard)
 }
 
 impl System {
@@ -106,44 +113,16 @@ pub fn with_system<R>(f: impl FnOnce(&mut System) -> R) -> R {
 }
 
 /// The renderer, on the graphics thread. `f` must not call the display's entry points except through
-/// [`draw_into_frame`].
+/// [`System::draw_into_frame`].
 pub fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> R {
     f(&mut lock().renderer)
-}
-
-/// Runs `f` on the renderer only when the game has an active graphics device (skips headless `ee-sim`, which never
-/// starts the display).
-pub fn with_active_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
-    let mut system = lock_made()?;
-    if !system.display.active() {
-        return None;
-    }
-    Some(f(&mut system.renderer))
-}
-
-/// Runs `f` on the renderer whenever the system exists, even with the display torn down (a mode switch, shutdown).
-/// `None` in headless `ee-sim`, which never starts it.
-pub fn with_initialized_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
-    Some(f(&mut lock_made()?.renderer))
-}
-
-/// One of the renderer's passes at its place in the frame: the display's work so far submitted, then `draw` gets
-/// the renderer and the scene's targets. False when there is no scene yet.
-pub fn draw_into_frame(draw: &mut dyn FnMut(&mut Renderer, &FrameTargets<'_>)) -> bool {
-    lock().draw_into_frame(draw)
-}
-
-/// The UI overlay (iced): `draw` gets the back buffer of the frame being built; false when there is none yet.
-/// `draw` must not call the display.
-pub fn draw_overlay(draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
-    lock().draw_overlay(draw)
 }
 
 /// A frame for its window: the capture hook sees it first (it may read the frame back), then the display makes it
 /// current on the GPU and the presenter shows it.
 pub(crate) fn present(system: &mut System, request: &PresentRequest) {
     let System { display, presenter, .. } = system;
-    if let Some(hook) = presenter.hook {
+    if let Some(hook) = display.gx.settings.capture_hook() {
         let source = request.source;
         hook(PresentedFrame::new(&mut || display.gx.read_frame(source)));
     }
@@ -163,11 +142,6 @@ pub(crate) fn present(system: &mut System, request: &PresentRequest) {
         },
     );
     display.gx.presented(shown);
-}
-
-/// TEST ONLY: the capture hook, run before every presented frame (ee_game's fixture writes `frame.bmp` from it).
-pub fn set_capture_hook(hook: Option<PresentHook>) {
-    lock().presenter.hook = hook;
 }
 
 /// A line in the game's log (the debugger's output): the renderer's stats.

@@ -8,7 +8,6 @@ use ee_base::ts::ReentrantMutex;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
-use ee_render::model_cache::set_placed_model;
 use ee_sim::geom::collision::{CollisionModelId, WeakCollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -74,7 +73,7 @@ pub(crate) fn pick_default_at(
 }
 
 fn set_entry_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-    set_placed_model(slot, model)
+    ee_render::model_cache::cache().set_placed_model(slot, model)
 }
 
 /// Release the previous frame's models and adopt the current frame's view.
@@ -339,9 +338,18 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
         .unwrap()
 }
 
-/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units inside a screen
-/// rectangle's frustum (`all`: every pickable unit, else `player`'s, a player handle or None for any, of a type).
-pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: Option<u64>, kind: i32) -> Vec<u32> {
+/// Whose units a box pick takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickScope {
+    /// Every pickable unit (`PickUnitsInRectangle`).
+    Pickable,
+    /// The units of a player, a player handle (none: any player's) (`PickUnits`).
+    Owned(Option<u64>),
+}
+
+/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units of `scope` and of
+/// a type inside a screen rectangle's frustum.
+pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
     let _guard = PickGuard::acquire();
     let mut picker = unit_picker();
@@ -350,10 +358,14 @@ pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: Option<u64>, kind: i
     if !entries.is_empty() {
         let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
-        if all {
-            pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), kind as u32);
-        } else {
-            pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, kind as u32);
+        let unit_type = Some(unit_type as u32).filter(|&t| t != 0);
+        match scope {
+            PickScope::Pickable => {
+                pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), unit_type);
+            }
+            PickScope::Owned(player) => {
+                pick_walk::pick_units(&mut host, &models, entries, Some(sides), player, unit_type);
+            }
         }
     }
     host.ids

@@ -1,6 +1,8 @@
 //! Energy wall host queries, save format and queued appearance. The
 //! simulation determines post geometry, scan timing and neighbor order.
 
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::world::effect_store::wall::EnergyWall;
 
@@ -10,7 +12,7 @@ use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, Effect
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect3DEnergyWall`
-pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: i32 = 0x34;
+pub const EE_GFX_EFFECT_KIND_ENERGY_WALL: EffectKind = EffectKind(0x34);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
@@ -335,15 +337,14 @@ pub fn wall_file<H: Effect3DHost, F: EffectFile>(
     base: i32,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     if !load {
         return if base != OK { base } else { save_wall(r, f) };
     }
     let media = h.load_media();
-    if major == 0 && minor < 0xfa {
+    if version < SaveVersion::minor(0xfa) {
         load_wall_old(r, f, media)
     } else {
         load_wall(r, f, media)
@@ -373,7 +374,7 @@ mod tests {
     }
 
     fn wall(gate: bool) -> EeGfxEffectRecord {
-        let mut r = EeGfxEffectRecord::new(0x37);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x37));
         r.wall.state.points[0] = Ge3DPoint { x: 10.5, y: 10.5, z: 1.0 };
         r.wall.state.points[9] = Ge3DPoint { x: 20.5, y: 10.5, z: 1.0 };
         r.wall.state.gate = gate;
@@ -479,11 +480,11 @@ mod tests {
         let mut m = Mem::default();
         assert_eq!(save_wall(&r, &mut m), 0);
         assert_eq!(m.items.len(), 1 + 30 + 3);
-        let mut back = EeGfxEffectRecord::new(0x37);
+        let mut back = EeGfxEffectRecord::new(EffectKind(0x37));
         assert_eq!(load_wall(&mut back, &mut m, 0), 0);
         assert_eq!(back.wall, r.wall);
         // a failed media load: nothing read
-        let mut none = EeGfxEffectRecord::new(0x37);
+        let mut none = EeGfxEffectRecord::new(EffectKind(0x37));
         let mut m2 = Mem::default();
         assert_eq!(load_wall(&mut none, &mut m2, 6), 6);
         assert_eq!(m2.at, 0);
@@ -503,7 +504,7 @@ mod tests {
         }
         m.items.push(('u', 0b11));
         m.items.push(('i', 250));
-        let mut r = EeGfxEffectRecord::new(0x37);
+        let mut r = EeGfxEffectRecord::new(EffectKind(0x37));
         assert_eq!(load_wall_old(&mut r, &mut m, 0), 0);
         assert_eq!(m.at, m.items.len());
         assert_eq!(
@@ -513,7 +514,7 @@ mod tests {
         assert_eq!(r.wall.state.points, [Ge3DPoint::default(); 10]);
         // a short file before the gate flag: no gate
         let mut short = Mem { items: vec![('f', 0)], at: 0 };
-        let mut s = EeGfxEffectRecord::new(0x37);
+        let mut s = EeGfxEffectRecord::new(EffectKind(0x37));
         s.wall.state.gate = true;
         assert_eq!(load_wall_old(&mut s, &mut short, 0), 3);
         assert!(!s.wall.state.gate);

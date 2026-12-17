@@ -48277,3 +48277,14 @@ reset came before the joiner's connection). The reset now empties each slot and 
   - `is_set()` is "the member is non-null";
   - `saved_value()` is "the member read back as a saved id", the pointer's low word for a live unit.
   `RepairPointers` and `set_end` then match the original exactly, even on paths the game never takes.
+
+### Typed effect kinds: a newtype, not an enum, when the data can extend the set (r4-gfx, 2026-12-17)
+
+- Effect kinds come from the database's graphic effect rows, and mods may add values outside the stock 0x48.
+- An enum would need an `Unknown(i32)` arm everywhere. A `#[derive(PartialEq, Eq)]` newtype keeps exhaustive-free
+  matching: its associated or module constants work as match patterns (structural equality), and integer literals
+  stop compiling, which finds every untyped arm.
+- Version pairs compared as `major > 0 || minor >= n` are lexicographic order: a derived `Ord` on
+  `SaveVersion { major, minor }` (fields in that order) states them exactly.
+- On Windows, a few source files are stored CRLF (`* -text`). Scripts that insert lines must keep each file's
+  own line ending. Check `git diff --shortstat` against `--ignore-cr-at-eol` before each commit.

@@ -8,6 +8,7 @@
 //! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the
 //! previous spot's: the original read an uninitialised local or the spot array's garbage).
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
@@ -17,7 +18,7 @@ use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DLightGlow`.
-pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: i32 = 0xd;
+pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: EffectKind = EffectKind(0xd);
 /// `GEColor()`.
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 

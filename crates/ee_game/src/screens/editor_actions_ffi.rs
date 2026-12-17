@@ -80,7 +80,7 @@ impl SeuHost for Selection<'_> {
         editor_seax_ffi::host(Some(self.0), op, unit, a as usize, None, &i, &mut f) as usize
     }
     fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32> {
-        crate::gamecpp::picker::pick_ids(&rectangle, true, None, unit_type)
+        crate::gamecpp::picker::pick_ids(&rectangle, crate::gamecpp::picker::PickScope::Pickable, unit_type)
     }
 }
 

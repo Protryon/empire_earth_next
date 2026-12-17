@@ -26,11 +26,16 @@ fn dx7_window_error(msg: &str) {
     ee_base::error::debug_out(&line);
 }
 
-/// A new `GEWindow*` over the platform window `window`: a boxed slot holding the window, whose owner is the slot.
+/// A new `GEWindow` over the platform window `window`, boxed: the game holds it by its address (the `GEWindow*`).
 #[cfg(not(test))]
-fn probe_new_window(window: *mut c_void, width: u32, height: u32, _style: u32) -> *mut c_void {
+fn new_window(
+    window: ee_base::plat_winit::GameWindow,
+    width: u32,
+    height: u32,
+    _style: u32,
+) -> Box<crate::ge::smallobj::GameWindow> {
     use crate::ge::smallobj::{GameWindow, Platform};
-    Box::into_raw(GameWindow::boxed(&Platform, window, width, height, true)).cast()
+    GameWindow::boxed(&Platform, window, width, height, true)
 }
 
 /// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust
@@ -46,7 +51,7 @@ pub fn create_game_window(
     out_window: &mut *mut c_void,
 ) -> i32 {
     let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
-    crate::dx7::scrobj::create_platform_window(
+    match crate::dx7::scrobj::create_platform_window(
         sim,
         x,
         y,
@@ -54,16 +59,29 @@ pub fn create_game_window(
         height,
         title,
         style,
-        out_window,
-        probe_new_window,
+        new_window,
         dx7_window_error,
-    )
+    ) {
+        Some(window) => {
+            *out_window = Box::into_raw(window).cast();
+            0
+        }
+        None => 1,
+    }
 }
 
-/// Deletes a Rust-allocated `GEWindow*` (from `create_game_window` / `probe_new_window`).
+/// The DX7 screen's 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`),
+/// owned by its caller (dropping it deletes it); none when the platform refuses.
+#[cfg(not(test))]
+pub fn create_probe_window() -> Option<Box<crate::ge::smallobj::GameWindow>> {
+    let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+    crate::dx7::scrobj::create_platform_window(sim, 0.0, 0.0, 16, 16, "", 2, new_window, dx7_window_error)
+}
+
+/// Deletes a Rust-allocated `GEWindow*` (from `create_game_window`).
 ///
 /// # Safety
-/// `win` is NULL or a live `GEWindow*` allocated by `probe_new_window`.
+/// `win` is NULL or a live `GEWindow*` allocated by `create_game_window`.
 #[cfg(not(test))]
 pub unsafe fn delete_game_window(win: *mut c_void) {
     if !win.is_null() {

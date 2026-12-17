@@ -161,20 +161,23 @@ mod imp {
         desc: &mut ee_render::dx7::api::SurfaceDescription,
         out: &mut *mut c_void,
     ) -> i32 {
-        ge::raster_create_surface(rasterizer(), screen.unwrap_or_else(screen_index), desc, out)
+        crate::rts::graphics::with_lent_gx(|gx| {
+            ge::raster_create_surface(gx, rasterizer(), screen.unwrap_or_else(screen_index), desc, out)
+        })
     }
 
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
     pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
         let file = ge::find_in_manager(texture_manager(), name)?;
-        Ok(ge::surf_load_png(surface, &file))
+        Ok(crate::rts::graphics::with_lent_gx(|gx| ge::surf_load_png(gx, surface, &file)))
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
         crate::gamecpp::game_window().map_or(0, |window| window.get().size(height))
     }
+    /// The surface locked or unlocked, the graphics system lent for it (the loaders' palette and volcano reads).
     pub(crate) fn surface_lock(p: P, lock: bool) {
-        ge::surface_lock(p, lock);
+        crate::rts::graphics::with_lent_gx(|gx| ge::surface_lock(gx, p, lock));
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {

@@ -261,8 +261,11 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     drop(session.graphics.replace(rows, |_| {}));
     let g = TestEffect::new(&table, Default::default(), object);
     let e = EffectId::new(&MockUnits);
-    assert_eq!((fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)), (1, 0, -1));
-    e.attach(token, 0x77, g.id(), 0x24, true);
+    assert_eq!(
+        (fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)),
+        (1, EffectKind(0), -1)
+    );
+    e.attach(token, 0x77, g.id(), EffectKind(0x24), true);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(g);
@@ -271,7 +274,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     assert!(table.read(handle, |_| ()).is_some());
     assert_eq!(
         (fx(e, |o| o.record.kind), fx(e, |o| o.record.keeps_unit), fx(e, |o| o.head.is_2d)),
-        (0x24, true, false)
+        (EffectKind(0x24), true, false)
     );
     e.reference();
     // SAFETY: a live effect, two references
@@ -319,7 +322,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
 fn an_effect_joins_and_leaves_the_region_under_it() {
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
-    e.begin(0x24);
+    e.begin(EffectKind(0x24));
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 15.0;
     t.m[1][3] = 27.0;
@@ -410,7 +413,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
     table.file_media(&[(addr(&*loaded) as usize, Some(4))]);
     let e = EffectId::new(&MockUnits);
-    e.begin(0x24);
+    e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
         assert_eq!(a_reload_media(token, ask), 0);
@@ -443,7 +446,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
         EffectScope { world: &ee_sim::world::WorldRead::unpublished_for(owner), session: session.effect_resources() };
     let (_l, _g, _o) = setup();
     let e = EffectId::new(&MockUnits);
-    e.begin(0x24);
+    e.begin(EffectKind(0x24));
     fx(e, |o| o.record.local_only = true);
     fx(e, |o| o.record.player = 1);
     assert_eq!(base_queue(token, e, false), 10, "a different viewer");
@@ -666,9 +669,10 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
     let token = EffectScope { world: &read, session: session.effect_resources() };
     for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
-        let graphic = session
-            .graphic_effects
-            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: k, mDuration: 1000, ..Default::default() }, 0);
+        let graphic = session.graphic_effects.fixture(
+            ee_data::tables::EeDataGraphicEffectFields { mKind: k.0, mDuration: 1000, ..Default::default() },
+            0,
+        );
         let e = EffectId::new(&MockUnits);
         e.attach(token, 0, GraphicEffectId::from_handle(graphic), k, false);
         let origin = Ge3DPoint { x: 2.0, y: 5.0, z: 1.0 };
@@ -688,7 +692,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
         });
         let save = || {
             let f = file();
-            assert_eq!(e.save(token, &f, 0, 0x100), 0);
+            assert_eq!(e.save(token, &f, SaveVersion::minor(0x100)), 0);
             with_bytes(f.context, |b| b.data.clone())
         };
         let hidden = save();
@@ -737,10 +741,10 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     });
     let saved = file();
     let mut expected = ee_base::random::LcgRandom::default();
-    assert_eq!(original.save(token, &saved, 0, 0x100), 0);
+    assert_eq!(original.save(token, &saved, SaveVersion::minor(0x100)), 0);
     assert_eq!(session.random.seed(), expected.seed);
-    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
-    assert_eq!(copy.load(token, &saved, 0, 0x100), 0);
+    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION).unwrap();
+    assert_eq!(copy.load(token, &saved, SaveVersion::minor(0x100)), 0);
     expected.next_in_series();
     expected.next_in_series();
     assert_eq!(session.random.seed(), expected.seed);
@@ -749,7 +753,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
         fx.head.unit = crate::gfx::effect_obj::EffectUnitSlot::Empty;
     });
     let restored = file();
-    assert_eq!(copy.save(token, &restored, 0, 0x100), 0);
+    assert_eq!(copy.save(token, &restored, SaveVersion::minor(0x100)), 0);
     assert_eq!(session.random.seed(), expected.seed);
     let bytes = |file: &EeGfxEffectFile| with_bytes(file.context, |b| b.data.clone());
     assert_eq!(bytes(&saved), bytes(&restored));
@@ -782,7 +786,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     take();
     let f = file();
     // SAFETY: a live effect; the test's file
-    assert_eq!(e.save(token, &f, 0, 0x100), 0);
+    assert_eq!(e.save(token, &f, SaveVersion::minor(0x100)), 0);
     // Restore by the saved slot, not the prior live row's address.
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
@@ -794,9 +798,9 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let restored = token.session.graphic_effects.get(42);
     assert_ne!(restored, 0);
     assert_ne!(restored, g.0);
-    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
+    let copy = EffectId::new_loaded(&MockUnits, kind::EXPLOSION).unwrap();
     // SAFETY: the copy; the test's file
-    assert_eq!(copy.load(token, &f, 0, 0x100), 0);
+    assert_eq!(copy.load(token, &f, SaveVersion::minor(0x100)), 0);
     let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));
     assert!(len != 0 && at == len, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);
@@ -827,7 +831,7 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
     let e = EffectId::new(&MockUnits);
     let f = EffectId::new(&MockUnits);
     for x in [e, f] {
-        x.begin(0x24);
+        x.begin(EffectKind(0x24));
     }
     queue_push(token, 1, 0x300, e);
     queue_push(token, 1, 0x100, f);
@@ -954,7 +958,7 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
                 assert_eq!(effect_state::save_base(r, &mut f, 42, 2), 0);
                 assert_eq!(effect_state::save_2d(r, &mut f, &mut parts), 0);
-                assert_eq!(effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, 0, 0, h), 0);
+                assert_eq!(effect_2d::effect2d_file(EeGfxEffect3DOp::Save, r, &mut f, SaveVersion::default(), h), 0);
                 f.items
             };
             let create = EeGfxEffect3DOp::Create;

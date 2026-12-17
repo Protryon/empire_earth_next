@@ -19,9 +19,7 @@ use crate::renderer::system::{self, System};
 
 pub use crate::gx::gx::{FrameImage, PresentHook, PresentedFrame};
 // The graphics system's entry points, here until their callers import them from `renderer::system`.
-pub use crate::renderer::system::{
-    draw_into_frame, draw_overlay, log_line, with_active_renderer, with_initialized_renderer, with_renderer,
-};
+pub use crate::renderer::system::{log_line, with_renderer};
 
 pub(crate) type GxCore = Gx<WgpuBackend, RealPlatform>;
 
@@ -93,10 +91,6 @@ impl<T> Slots<T> {
     fn remove(&mut self, index: usize) {
         self.0[index] = None;
     }
-
-    fn any(&self) -> bool {
-        self.0.iter().any(Option::is_some)
-    }
 }
 
 /// GX's state: the core over wgpu and its object tables.
@@ -116,11 +110,6 @@ impl Display {
             devices: Slots::default(),
             capture: CaptureState::default(),
         }
-    }
-
-    /// Whether a display object is live (the game has a graphics device).
-    pub(crate) fn active(&self) -> bool {
-        self.displays.any()
     }
 }
 
@@ -393,5 +382,5 @@ impl System {
 
 /// TEST ONLY: a callback before every presented frame (ee_game's fixture writes `frame.bmp` from it).
 pub fn test_set_present_hook(hook: Option<PresentHook>) {
-    system::set_capture_hook(hook);
+    settings().set_capture_hook(hook);
 }

@@ -32,7 +32,10 @@ use ee_render::renderer::Renderer;
 use super::map::world_terrain;
 use super::rast::{game_viewport, rast, world_render_terrain, world_render_terrain_mut};
 use super::records::{dop, read_unit_in, UnitKey};
-use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
+use super::ro_lists::{
+    insert, object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools, Layer,
+    RenderMap,
+};
 use super::{set_position, P};
 use ee_sim::ids::UnitId;
 
@@ -316,7 +319,7 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(&super::rast::game_viewport(), orthographic()).unwrap_or(false)
+    placed.visible(ee_render::model_cache::cache(), &super::rast::game_viewport(), orthographic()).unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
@@ -729,6 +732,14 @@ pub(super) fn apply_lighting_kind(kind: EeGfxLighting) {
     ee_render::renderer::system::with_renderer(|r| apply_lighting(r, &ops));
 }
 
+/// [`apply_lighting_kind`] for a caller that holds the graphics system (the raster table's replay). The lighting's
+/// inputs are leaf reads (the environment, the settings, the viewport), which never take the system.
+#[allow(dead_code, reason = "the raster table's replay calls it once it holds the system (r4-gfx)")]
+pub(crate) fn apply_lighting_kind_in(g: &mut ee_render::renderer::system::System, kind: EeGfxLighting) {
+    let ops = lighting_ops(kind);
+    apply_lighting(g.renderer(), &ops);
+}
+
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
 /// user interface's last (left out of the reset).
 pub fn post_render_objects(all: bool) {
@@ -934,11 +945,6 @@ fn unit_opacity(
     super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden)
 }
 
-/// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
-fn insert(objects: bool, k: i64, texture: Option<ee_render::renderer::textures::AnimatedTextureId>, item: P) {
-    super::ro_lists::insert(objects, k, texture, item);
-}
-
 /// Fill one live entry. Ambient counting and the primary model load precede
 /// the world read for both pools. Each pool has its own drawing and picker order.
 fn fill_live(
@@ -953,18 +959,18 @@ fn fill_live(
     }
     let unit = candidate.unit;
     let complex = candidate.complex;
-    let (pool_index, out, map) = if candidate.tree {
+    let (pool_index, out, layer) = if candidate.tree {
         let index = object_count();
         let out = object_at(index as usize) as P;
         let seen = unit_opacity(owner, camera, candidate);
         fill_object_at(out).opacity = seen.opacity;
-        (index, out, i64::from(seen.translucent))
+        (index, out, Layer::drawn(seen.translucent))
     } else {
         let index = unit_count();
         let out = unit_at(index as usize) as P;
         let seen = unit_opacity(owner, camera, candidate);
         list_unit_at(out).head.opacity = seen.opacity;
-        (index, out, i64::from(seen.translucent))
+        (index, out, Layer::drawn(seen.translucent))
     };
     if info.ambient {
         if candidate.tree || complex == 0 {
@@ -1030,15 +1036,15 @@ fn fill_live(
             }
             let head = fill_object_at(out);
             let (index, opacity) = (head.model_index, head.opacity);
-            insert(true, map, ee_render::gfx::effect_reads::Gobj(source).texture(index as usize), out);
+            insert(RenderMap::Objects(layer), Gobj(source).texture(index as usize), out);
             picker_add(owner, camera, unit, &transformation, opacity);
-            insert(true, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
+            insert(RenderMap::Objects(Layer::Shadow), Gobj(source).shadow_texture(), out);
             set_object_count(pool_index + 1);
         }
         Filled::Unit { fighting, circle_draw, is_foundation } => {
             info.fighting += fighting;
             if let Some((location, stats)) = circle_draw {
-                draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
+                draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange);
             }
             let head = &list_unit_at(out).head;
             let (source2, opacity, animation, transformation) =
@@ -1047,9 +1053,9 @@ fn fill_live(
                 super::media_load(source2, true);
             }
             picker_add(owner, camera, unit, &transformation, opacity);
-            insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(animation as usize), out);
+            insert(RenderMap::Units(layer), Gobj(source).texture(animation as usize), out);
             if complex != 0 && !is_foundation {
-                insert(false, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
+                insert(RenderMap::Units(Layer::Shadow), Gobj(source).shadow_texture(), out);
             }
             set_unit_count(pool_index + 1);
         }
@@ -1125,9 +1131,9 @@ fn fill_doppelganger_object(
     if info.ambient {
         super::ambient_io::game_count_tree(owner, unit);
     }
-    insert(true, 0, ee_render::gfx::effect_reads::Gobj(object).texture(0), out);
+    insert(RenderMap::Objects(Layer::Solid), Gobj(object).texture(0), out);
     picker_add(owner, camera, unit, &t, 1.0);
-    insert(true, 2, ee_render::gfx::effect_reads::Gobj(object).shadow_texture(), out);
+    insert(RenderMap::Objects(Layer::Shadow), Gobj(object).shadow_texture(), out);
     set_object_count(object_count() + 1);
 }
 
@@ -1142,7 +1148,7 @@ fn fill_doppelganger_unit(
     d: ee_sim::ids::DoppelgangerId,
     image: &dop::Image,
     out: P,
-    map: i64,
+    layer: Layer,
     x: i32,
     y: i32,
     info: &FrameInfo,
@@ -1232,8 +1238,8 @@ fn fill_doppelganger_unit(
         head.command_type = 0;
     }
     picker_add(owner, camera, unit, &t, 1.0);
-    insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(0), out);
-    insert(false, 2, ee_render::gfx::effect_reads::Gobj(source).shadow_texture(), out);
+    insert(RenderMap::Units(layer), Gobj(source).texture(0), out);
+    insert(RenderMap::Units(Layer::Shadow), Gobj(source).shadow_texture(), out);
     set_unit_count(unit_count() + 1);
 }
 
@@ -1439,7 +1445,12 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
-        let ids = super::picker::pick_ids(rectangle, player == 0, (player != 0).then_some(player as u64), 0);
+        let scope = if player == 0 {
+            super::picker::PickScope::Pickable
+        } else {
+            super::picker::PickScope::Owned(Some(player as u64))
+        };
+        let ids = super::picker::pick_ids(rectangle, scope, 0);
         with_pools(|p| p.picked = ids);
     };
     if !free_camera {
@@ -1521,8 +1532,7 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
                     }
                     if !tree {
                         let out = unit_at(unit_count() as usize) as P;
-                        let map = i64::from(obstacle);
-                        fill_doppelganger_unit(owner, camera, d, &image, out, map, x, y, &info);
+                        fill_doppelganger_unit(owner, camera, d, &image, out, Layer::drawn(obstacle), x, y, &info);
                     } else {
                         let out = object_at(object_count() as usize) as P;
                         fill_doppelganger_object(owner, camera, d, &image, out, x, y, &info);
@@ -1565,12 +1575,9 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
     }
 }
 
-/// EERenderObject::DrawGroundCircle: a 50-segment ground circle of a radius around a location queued as a 3D line
-/// with the area-effect texture (mode 2 only).
-fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
-    if mode == 1 || mode != 2 {
-        return;
-    }
+/// EERenderObject::DrawGroundCircle in mode 2, its only call's (the priest tower's range): a 50-segment ground circle
+/// of a radius around a location queued as a 3D line with the area-effect texture.
+fn draw_ground_circle(location: &GeTransformation, radius: f32) {
     let texture = super::ro_views::area_effect_texture();
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
     let ground = ee_render::gfx::effect_common::EeGfxParticleGround::terrain();

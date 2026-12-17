@@ -338,10 +338,10 @@ pub fn show_scene<G: Gx>(
     secondary_width: u32,
     secondary_height: u32,
     origin: [f32; 2],
-    flip: impl FnOnce() -> i32,
+    flip: impl FnOnce(&mut G) -> i32,
 ) -> i32 {
     if full_screen {
-        return flip();
+        return flip(gx);
     }
     let source = IRect { left: 0, top: 0, right: secondary_width as i32, bottom: secondary_height as i32 };
     let left = round_to_int(origin[0]);
@@ -550,10 +550,17 @@ pub fn activate_screen<R: RasterHost>(
 pub trait EnumerationHost {
     /// A screen the host makes (a `DX7Screen`).
     type Screen;
-    fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> Self::Screen;
-    fn screen_is_valid(&mut self, screen: &Self::Screen) -> bool; // the GetIsScreenValid virtual
+    fn new_screen<G: Gx>(
+        &mut self,
+        gx: &mut G,
+        dd: GxDisplay,
+        description: &[u8],
+        attached: bool,
+        primary: bool,
+    ) -> Self::Screen;
+    fn screen_is_valid<G: Gx>(&mut self, gx: &mut G, screen: &Self::Screen) -> bool; // the GetIsScreenValid virtual
     fn add_valid_screen(&mut self, screen: Self::Screen);
-    fn delete_screen(&mut self, screen: Self::Screen);
+    fn delete_screen<G: Gx>(&mut self, gx: &mut G, screen: Self::Screen);
     fn set_active(&mut self); // GERasterizer::sActiveRasterizer = this
 }
 
@@ -575,11 +582,11 @@ pub fn on_device_enumerated<G: Gx>(
     match gx.display_caps(dd) {
         // GXCAPS_3D
         Ok(caps) if caps.dwCaps & 1 == 1 => {
-            let screen = enumeration.new_screen(dd, description, attached, primary);
-            if enumeration.screen_is_valid(&screen) {
+            let screen = enumeration.new_screen(gx, dd, description, attached, primary);
+            if enumeration.screen_is_valid(gx, &screen) {
                 enumeration.add_valid_screen(screen);
             } else {
-                enumeration.delete_screen(screen);
+                enumeration.delete_screen(gx, screen);
             }
         }
         Ok(_) => gx.release_display(dd),
@@ -609,7 +616,7 @@ mod tests {
     use core::cell::RefCell;
     use std::rc::Rc;
 
-    fn fresh_state(_dd: H) -> ScreenState {
+    fn fresh_state() -> ScreenState {
         ScreenState::default()
     }
 
@@ -620,7 +627,7 @@ mod tests {
 
     fn tnl_ok() -> (Recorder, ScreenState, String) {
         let (mut gx, mut host) = Recorder::pair();
-        let mut state = fresh_state(100 as H);
+        let mut state = fresh_state();
         let result = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Tnl);
         assert_eq!(result, K_OK);
         let trace = gx.log.borrow().join("\n");
@@ -645,7 +652,7 @@ mod tests {
     fn create_device_failure_releases_and_records() {
         let (mut gx, mut host) = Recorder::pair();
         gx.queue("create_device", &[0x70]);
-        let mut state = fresh_state(100 as H);
+        let mut state = fresh_state();
         let r = activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 640, 480, Flavor::Tnl);
         assert_eq!(r, K_NATIVE);
         assert_eq!(
@@ -658,7 +665,7 @@ mod tests {
     fn query_failure_records_native_error() {
         let (mut gx, mut host) = Recorder::pair();
         gx.queue("query", &[0x71]);
-        let mut state = fresh_state(100 as H);
+        let mut state = fresh_state();
         assert_eq!(activate_the_screen(&mut gx, &mut host, &mut state, DD, target(), 1, 1, Flavor::Hal), K_NATIVE);
         assert_eq!(gx.log.borrow().join("\n"), "dd_query_interface 100 1\nnative_error 71");
     }
@@ -674,7 +681,7 @@ mod tests {
         for (name, vendor, device, can_modulate, dirty) in cases {
             let (mut gx, mut host) = Recorder::pair();
             gx.identifier = Identifier { description: name.to_vec(), vendor: *vendor, device: *device };
-            let mut state = fresh_state(100 as H);
+            let mut state = fresh_state();
             // the recorder's video memory is 0x1000000 by default: modulation is then decided by memory, not names
             // so exercise memory only when the name fully matches (RAGE && PRO) with < 8 MB
             gx.results.entry("vidmem").or_default().push_back(GX_OK);
@@ -757,7 +764,7 @@ mod tests {
         let mut run = 0;
         for section in &sections {
             let (mut gx, mut host) = Recorder::pair();
-            let mut state = fresh_state(100 as H);
+            let mut state = fresh_state();
             let Some(result) = run_golden(&section.name, &mut gx, &mut host, &mut state) else { continue };
             let got: Vec<String> = gx.log.borrow().clone();
             assert_eq!(got, section.trace, "trace of {}", section.name);
@@ -878,18 +885,18 @@ mod tests {
                 };
                 update_frame_stats(&mut b.stats, 777);
                 gx.queue("blt", &[WS as i32, 0]);
-                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], || 99)
+                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], |_| 99)
             }
             "show_windowed_elapsed_zero" => {
                 b.stats.frame_counter = 11;
                 b.stats.last_time = 777;
                 update_frame_stats(&mut b.stats, 777);
-                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], || 99)
+                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], |_| 99)
             }
             "show_windowed_err" => {
                 update_frame_stats(&mut b.stats, 777);
                 gx.queue("blt", &[0x7e]);
-                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], || 99)
+                show_scene(gx, h, false, GxSurface::new(20).unwrap(), GxSurface::new(21), 1024, 768, [3.4, 4.6], |_| 99)
             }
             "show_fullscreen" => {
                 update_frame_stats(&mut b.stats, 777);
@@ -903,7 +910,7 @@ mod tests {
                     1024,
                     768,
                     [3.4, 4.6],
-                    move || {
+                    move |_| {
                         log.borrow_mut().push("host_flip 20 0".to_string());
                         0
                     },
@@ -936,7 +943,7 @@ mod tests {
     #[test]
     fn matches_cpp_golden_scene_clear_target_show() {
         let sections = golden_sections(include_str!("golden_raster.txt"));
-        let mut state = fresh_state(100 as H);
+        let mut state = fresh_state();
         state.direct3d = Some(DD);
         state.device = GxDevice::new(9);
         state.viewport =
@@ -1214,24 +1221,31 @@ mod tests {
     }
 
     impl EnumerationHost for Enumerated {
-        type Screen = H;
-        fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H {
+        type Screen = usize;
+        fn new_screen<G: Gx>(
+            &mut self,
+            _: &mut G,
+            dd: GxDisplay,
+            description: &[u8],
+            attached: bool,
+            primary: bool,
+        ) -> usize {
             self.log.borrow_mut().push(format!(
                 "new_screen {} {} {attached} {primary}",
                 dd.get(),
                 String::from_utf8_lossy(description)
             ));
-            77 as H
+            77
         }
-        fn screen_is_valid(&mut self, &screen: &H) -> bool {
-            self.log.borrow_mut().push(format!("valid? {}", screen as usize));
+        fn screen_is_valid<G: Gx>(&mut self, _: &mut G, &screen: &usize) -> bool {
+            self.log.borrow_mut().push(format!("valid? {}", screen));
             self.valid
         }
-        fn add_valid_screen(&mut self, screen: H) {
-            self.log.borrow_mut().push(format!("add {}", screen as usize));
+        fn add_valid_screen(&mut self, screen: usize) {
+            self.log.borrow_mut().push(format!("add {}", screen));
         }
-        fn delete_screen(&mut self, screen: H) {
-            self.log.borrow_mut().push(format!("delete {}", screen as usize));
+        fn delete_screen<G: Gx>(&mut self, _: &mut G, screen: usize) {
+            self.log.borrow_mut().push(format!("delete {}", screen));
         }
         fn set_active(&mut self) {
             self.log.borrow_mut().push("active".to_string());

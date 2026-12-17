@@ -3,8 +3,6 @@
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
 use ee_render::gx::ffi::settings;
-#[cfg(not(test))]
-use ee_render::renderer::system::{draw_into_frame, with_renderer};
 use ee_render::renderer::system::{log_line, System};
 use ee_render::renderer::Pass;
 
@@ -12,8 +10,10 @@ use ee_render::renderer::Pass;
 /// meshes and model descriptions dropped first, so content-hashed procedural meshes do not accumulate across games
 /// while persistent static (glTF/CEM) models stay cached.
 pub fn begin(g: &mut System) {
-    ee_render::model_cache::cache().release_retired();
+    let models = ee_render::model_cache::cache();
+    models.release_retired();
     let r = g.renderer();
+    models.release_entries(r);
     if settings().take_map_released() {
         r.clear_dynamic_meshes();
     }
@@ -44,8 +44,8 @@ pub fn run_pass(g: &mut System, pass: Pass) {
 
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
 /// pointer (GX's back buffer until R4); false when nothing was presented yet. `draw` must not call GX.
-pub fn overlay(draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> bool {
-    ee_render::renderer::system::draw_overlay(draw)
+pub fn overlay(g: &mut System, draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> bool {
+    g.draw_overlay(draw)
 }
 
 /// Flushes any recorded in-world 2D draws (`Pass::World2d`).
@@ -69,8 +69,8 @@ pub fn is_wgpu_engine() -> bool {
 
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
 #[cfg(not(test))]
-fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
-    let (w, h) = with_renderer(|r| r.last_size());
+fn sync_minimap(g: &mut System, rect_w_frac: f32, rect_h_frac: f32) {
+    let (w, h) = g.renderer().last_size();
     if w == 0 || h == 0 {
         return;
     }
@@ -89,7 +89,7 @@ fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
             revision: 0,
         };
         desc.revision = desc.content_hash();
-        with_renderer(|r| r.update_minimap(desc));
+        g.renderer().update_minimap(desc);
     }
 }
 
@@ -107,10 +107,10 @@ pub enum GpuMinimapView {
 /// Composites and uploads at most once per frame (only when dirty), returns a cloned `wgpu::TextureView` with
 /// zero GPU readback, and returns [`GpuMinimapView::Inactive`] before the first minimap upload.
 #[cfg(not(test))]
-pub fn poll_gpu_minimap(last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) -> GpuMinimapView {
-    sync_minimap(rect_w_frac, rect_h_frac);
+pub fn poll_gpu_minimap(g: &mut System, last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) -> GpuMinimapView {
+    sync_minimap(g, rect_w_frac, rect_h_frac);
     let mut out = GpuMinimapView::Inactive;
-    draw_into_frame(&mut |r, targets| {
+    g.draw_into_frame(&mut |r, targets| {
         if let Some(desc) = r.frame_mut().and_then(|f| f.minimap.take()) {
             r.upload_minimap(&desc, targets.device, targets.queue);
         }
@@ -133,7 +133,7 @@ pub fn poll_gpu_minimap(last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) 
 }
 
 #[cfg(test)]
-pub fn poll_gpu_minimap(_last_revision: u64, _rect_w_frac: f32, _rect_h_frac: f32) -> GpuMinimapView {
+pub fn poll_gpu_minimap(_: &mut System, _last_revision: u64, _rect_w_frac: f32, _rect_h_frac: f32) -> GpuMinimapView {
     GpuMinimapView::Inactive
 }
 
@@ -165,9 +165,11 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
     let load = ee_render::renderer::textures::TextureLoad::default();
     let key = ee_render::renderer::pointer::POINTER_COLOR_KEY;
     let r = g.renderer();
-    let textures = r.textures_mut();
-    let Some(texture) = textures.named_keyed(file, key, load, || pointer_png(file)) else { return };
-    let overlay = overlay.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n)));
+    let (texture, overlay) = {
+        let mut textures = r.texture_library().textures();
+        let Some(texture) = textures.named_keyed(file, key, load, || pointer_png(file)) else { return };
+        (texture, overlay.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n))))
+    };
     if let Some(f) = r.frame_mut() {
         f.pointer = Some(ee_render::renderer::pointer::PointerDesc {
             position,

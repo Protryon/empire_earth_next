@@ -14,7 +14,7 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::golden_farm::dump_mesh;
 use crate::gfx::golden_mouse::{check, Log, Rng};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
-use crate::gfx::volcano::{build, image, sizes, EeGfxVolcanoArea, VolcanoTerrain};
+use crate::gfx::volcano::{build, image, sizes, Corner, EeGfxVolcanoArea, VolcanoTerrain};
 
 const GOLDEN: &str = include_str!("golden_volcano.txt");
 const MAP: usize = 64;
@@ -37,8 +37,9 @@ impl VolcanoTerrain for Terrain {
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         (y as usize) < MAP && x < self.counts[y as usize]
     }
-    fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor {
-        let h = (x.wrapping_mul(31).wrapping_add(y.wrapping_mul(17)).wrapping_add(corner.wrapping_mul(7)) as u32)
+    fn light(&mut self, x: i32, y: i32, corner: Corner) -> EeGfxColor {
+        let h = (x.wrapping_mul(31).wrapping_add(y.wrapping_mul(17)).wrapping_add((corner as i32).wrapping_mul(7))
+            as u32)
             .wrapping_add(self.salt);
         EeGfxColor {
             red: (h % 11) as f32 * 0.09375,

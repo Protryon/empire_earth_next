@@ -18,6 +18,7 @@ use ee_render::gfx::effect_obj::{
     EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::EeGfxObjectLayout;
+use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_sim::world::effect_store::EffectEntry;
@@ -281,8 +282,10 @@ fn manager_world() -> EeGfxManagerWorld {
         memory_file_data: ee_gamecpp_fx_memory_file_data,
         memory_file_rewind,
         memory_file_free,
-        save_major: super::global_objects::kSaveGameMajorVersion as u32,
-        save_minor: super::global_objects::kSaveGameMinorVersion as u32,
+        save_version: SaveVersion::new(
+            super::global_objects::kSaveGameMajorVersion as u32,
+            super::global_objects::kSaveGameMinorVersion as u32,
+        ),
     }
 }
 
@@ -361,24 +364,23 @@ fn file(handle: FileHandle) -> EeGfxEffectFile {
 fn manager_io(
     m: Option<&EeGfxEffectManager>,
     file_: FileHandle,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
 ) -> i32 {
     let Some(m) = m else { return 0 };
     let f = file(file_);
     crate::sim_world::WorldScope::with_current(|scope| {
         if let Some(owner) = save {
-            m.save(scope.token(), &f, major, minor, super::weather::missing_storms(owner, m))
+            m.save(scope.token(), &f, version, super::weather::missing_storms(owner, m))
         } else {
-            m.load(scope.token(), &f, major, minor)
+            m.load(scope.token(), &f, version)
         }
     })
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, major: u32, minor: u32) -> i32 {
-    manager_io(m, file_, major, minor, None)
+pub fn ee_gamecpp_fw_load(m: Option<&EeGfxEffectManager>, file_: FileHandle, version: SaveVersion) -> i32 {
+    manager_io(m, file_, version, None)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
@@ -386,10 +388,9 @@ pub fn ee_gamecpp_fw_save(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: Option<&EeGfxEffectManager>,
     file_: FileHandle,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
-    manager_io(m, file_, major, minor, Some(owner))
+    manager_io(m, file_, version, Some(owner))
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)

@@ -7,6 +7,7 @@
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -22,7 +23,7 @@ use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFF
 use crate::renderer::built_models::ModelCounts;
 
 /// `kEffect3DEarthquake`
-pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: i32 = 0x1a;
+pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: EffectKind = EffectKind(0x1a);
 
 const OK: i32 = 0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
