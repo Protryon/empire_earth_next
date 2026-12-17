@@ -54,7 +54,11 @@ impl Idle {
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
         // cargo and links all have to be in their pristine state.
-        if !idle.heal_search.is_finite() || &idle.fields(cx.mCommand) != cx {
+        // Validate the two aliases against their owned queues once all owners are known.
+        let mut restored = idle.fields(cx.mCommand);
+        restored.mGoalState = cx.mGoalState;
+        restored.mActiveGoal = cx.mActiveGoal;
+        if !idle.heal_search.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
         Ok(idle)
