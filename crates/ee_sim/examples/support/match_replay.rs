@@ -31,11 +31,10 @@ impl Match {
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
-    save_versions::LoadSource,
     scenario::{
         lists::ScenarioElementKind::{Conditions, Effects, Triggers},
         round::OfflineRound,
-        stream::{manager_load_bytes, manager_save_bytes, new_offline_manager},
+        stream::new_offline_manager,
     },
     units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
     world::{view::WorldView, Player},
@@ -75,12 +74,12 @@ pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Resu
             player.saved.mEndOfGameCount = 1;
             teams_ffi::set_team_in(world, team, &[slot.into()]);
         }
-        let manager = if let Some(bytes) = saved {
+        if let Some(bytes) = saved {
             let (wood, payload) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
             world.player_mut(opponent()).unwrap().saved.mResourceCaps[3] = i32::from_le_bytes(*wood);
-            manager_load_bytes(world.scenario_mut(), payload, LoadSource::SavedGame)
-                .map_err(|_| io::ErrorKind::InvalidData)?
-        } else {
+            return OfflineRound::restore(world, payload).map_err(io::Error::other);
+        }
+        let manager = {
             let store = world.scenario_mut();
             let id = new_offline_manager(store);
             let trigger = store.new_element(Triggers);
@@ -137,11 +136,14 @@ pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Resu
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
     let round = &state.round;
-    let scenario = driver.store.update(|world| {
-        let mut bytes = world.player(opponent()).unwrap().saved.mResourceCaps[3].to_le_bytes().to_vec();
-        bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
-        bytes
-    });
+    let scenario = driver
+        .store
+        .update(|world| {
+            let mut bytes = world.player(opponent()).unwrap().saved.mResourceCaps[3].to_le_bytes().to_vec();
+            bytes.extend(round.checkpoint(world)?);
+            Ok::<_, &'static str>(bytes)
+        })
+        .map_err(io::Error::other)?;
     let server = Server {
         cursor: state.cursor.clone(),
         weather: Some(state.climate.manager()),
