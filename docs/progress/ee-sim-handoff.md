@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 232, 2026-12-17. Simulation checkpoint `cd4de582b8`. Fetch `origin/rust`
+Round 234, 2026-12-17. Simulation checkpoint `e60521ebff`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -176,6 +176,7 @@ removed from the count before measuring round 65.
 | 227–228 (`4660cfa15f`) | 0 | 0 | 0 | 0 | 0 |
 | 229–230 (`d81069ae46`) | 0 | 0 | 0 | 0 | 0 |
 | 231–232 (`cd4de582b8`) | 0 | 0 | 0 | 0 | 0 |
+| 233–234 (`e60521ebff`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -650,6 +651,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 227–228 | 19 | 42 | 61 | 1,107 |
 | 229–230 | 19 | 42 | 61 | 1,107 |
 | 231–232 | 19 | 42 | 61 | 1,106 |
+| 233–234 | 19 | 42 | 61 | 1,110 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1704,6 +1706,20 @@ opponent reward checks use the installed roster. Research and epoch
 counters resume from saved selections. Gate terrain restoration still
 excludes routes that depend on changing gate ownership.
 
+## Rounds 233–234
+
+Speed changes require the receiving World. Clock completion rejects a
+replaced session. Weather and terrain sampling borrow the admitted random
+stream. Standalone combat now considers installed influence, visibility
+and terrain. Paid research and moving surface ships resume in a fresh
+session. Native probes restore weather, time, RNG and route history on
+eight saves. Full player restoration remains open.
+
+A release comparison caught a missing full route at tick 9. Publishing
+the short search moves its manager out. Save the pool before that move
+so a reset cannot silently cancel the continuation. The first corrected
+profiles were units and effects. No golden changed.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1764,6 +1780,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 233–234 evidence.** At `e60521ebff` the Linux Rust gate passed
+9,746 tests with 8 ignored. The simulation suite passed 5,363 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release passed the editor, 28 scenarios, the
+tour, two-AI and LAN games, the 2,100-second restore and the eight
+save/load expectations. All 12 seed-2 profiles matched 662 C++ golden
+digests. All 451 unbaselined rows shared with round 159 matched.
 
 **Rounds 231–232 evidence.** At `cd4de582b8` the Linux Rust gate passed
 9,691 tests with 8 ignored. The simulation suite passed 5,309 with 1 ignored.
