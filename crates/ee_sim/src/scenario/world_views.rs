@@ -1286,9 +1286,9 @@ pub(crate) fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
-    let Some(w) = world else { return CaptureClock::default() };
+    let Some(w) = scene.view else { return CaptureClock::default() };
     let fields = w.fields().get();
     let mut state = CaptureClock {
         time: fields.mTimeOfDay,
@@ -1297,7 +1297,7 @@ pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm
         cinematic: w.in_cinematic(),
         ..Default::default()
     };
-    state.weather = w.weather_enabled();
+    state.weather = scene.shared.is_some_and(|shared| shared.environment.enabled_manager().is_some());
     state
 }
 

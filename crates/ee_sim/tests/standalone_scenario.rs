@@ -54,6 +54,14 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         fields.mDaylightHour = hour;
         store.manager_mut(id).unwrap().lists.list_mut(list).push(effect);
     }
+    // This published world has no legacy environment pointer. The pending
+    // action targets the simulation manager installed below.
+    let weather = store.new_element(Pending);
+    let fields = &mut store.element_mut(weather).unwrap().as_effect_mut().unwrap().mFields;
+    fields.mType = 5;
+    fields.mGameAction = 6;
+    fields.mIsOn = false;
+    store.manager_mut(id).unwrap().lists.list_mut(Pending).push(weather);
     let manager = store.manager_mut(id).unwrap();
     manager.fields.mB234 = true;
     manager.fields.mIsMovingCamera = true;
@@ -75,7 +83,9 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let view = read.view().unwrap();
     let shared = owner.shared();
 
+    shared.environment.install_manager(1);
     Startup::new(view, &owner, &shared).apply_pending::<Offline>();
+    assert_eq!(shared.environment.enabled_manager(), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
     owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();

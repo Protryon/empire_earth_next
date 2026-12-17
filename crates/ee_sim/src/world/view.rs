@@ -1629,16 +1629,6 @@ impl<'t> WorldView<'t> {
     pub fn clearing(&self) -> bool {
         self.fields().get().mClearing
     }
-    /// Read the manager installed on this world while the view is live.
-    pub fn weather_enabled(&self) -> bool {
-        use super::heads::EnvironmentManagerHead;
-        let manager = self.fields().get().mEnvironmentManager;
-        if manager.is_null() {
-            return false;
-        }
-        let offset = core::mem::offset_of!(EnvironmentManagerHead, fields);
-        Record::<crate::records::EeEnvironmentFields>::at(manager as usize, offset as u64).get().mIsEnabled
-    }
     /// Take a fresh copy so callbacks cannot retain the clock lock.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
         self.clock?.snapshot()

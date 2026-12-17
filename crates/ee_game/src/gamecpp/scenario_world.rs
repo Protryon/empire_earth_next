@@ -1,5 +1,5 @@
 //! Game services used by the active scenario run.
-use super::records::{g_fields, g_world};
+use super::records::g_world;
 use crate::app::camera::EeAppCameraKey;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::scenario::store::ScenarioCameraKey;
@@ -20,8 +20,8 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     fn redraw_minimap() {
         super::minimap::redraw_if_installed();
     }
-    fn enable_environment(enabled: bool) {
-        super::weather::ee_gamecpp_env_set_enabled(g_fields().mEnvironmentManager as *mut c_void, enabled);
+    fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
+        super::weather::project_weather(change);
     }
     fn start_camera_path() {
         super::camera_io::start_path();

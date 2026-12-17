@@ -48,10 +48,10 @@ pub struct WeatherStep<'a> {
     pub resources_due: bool,
 }
 
-/// Supply no manager when weather is disabled. The synthetic clock replay
+/// The session admits only its enabled manager. The synthetic clock replay
 /// checks deadlines alone, without admitting storm work or extra draws.
 pub enum WeatherManager {
-    Enabled { manager: usize, schedule: StormSchedule },
+    Installed { manager: usize, schedule: StormSchedule },
     ClockOnly { deadline: u32 },
 }
 
@@ -162,13 +162,19 @@ impl<'a> WeatherStep<'a> {
     }
 
     pub fn weather(self, time_of_day: f32, yaw: f32, manager: Option<WeatherManager>) -> (StormStep<'a>, Weather) {
+        let manager = manager.filter(|input| match input {
+            WeatherManager::Installed { manager, .. } => {
+                self.tick.session.environment.enabled_manager() == Some(*manager)
+            }
+            WeatherManager::ClockOnly { .. } => true,
+        });
         let deadline = manager.as_ref().map(|input| match input {
-            WeatherManager::Enabled { schedule, .. } => schedule.next_step,
+            WeatherManager::Installed { schedule, .. } => schedule.next_step,
             WeatherManager::ClockOnly { deadline } => *deadline,
         });
         let weather = self.tick.timing.advance_weather(time_of_day, yaw, deadline);
         let due = match (manager, weather.environment_ms) {
-            (Some(WeatherManager::Enabled { manager, schedule }), Some(time)) => {
+            (Some(WeatherManager::Installed { manager, schedule }), Some(time)) => {
                 Some(DueStorms { manager, schedule, time })
             }
             _ => None,

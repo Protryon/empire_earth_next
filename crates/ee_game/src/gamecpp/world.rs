@@ -360,7 +360,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     }
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
-        super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
+        super::weather::set_weather(owner, env, false);
         delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
     }
@@ -949,7 +949,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     if (wf(w).mEnvironmentManager as P) != 0 {
         let enabled =
             super::records::with_settings(|s| s.mDisplayWeatherEffects) && !super::cheats::multiplayer_session();
-        super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
+        super::weather::set_weather(owner, wf(w).mEnvironmentManager as P, enabled);
     }
     set_calamity_helper(owner, w, sf(st).mCalamityHelper as P);
     let helper = super::persist_parts::pch(wf(w).mCalamityHelper as P);
