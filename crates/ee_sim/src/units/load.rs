@@ -842,10 +842,14 @@ pub fn checksum(goal: u64, host: &mut dyn LoadHost) -> i64 {
     state(host, goal).map_or(0, |l| manifest_checksum(&l, host))
 }
 fn manifest_checksum(l: &Load, host: &mut dyn LoadHost) -> i64 {
-    let id = match l.container {
-        Held::Object(c) => host.unit_id(c),
+    checksum_of(l, |held| match held {
+        Held::Object(handle) => host.unit_id(handle),
         _ => 0,
-    };
+    })
+}
+
+pub(super) fn checksum_of(l: &Load, identity: impl FnOnce(Held) -> u32) -> i64 {
+    let id = identity(l.container);
     let mut sum = l.destination.iter().fold(0u32, |s, v| s.wrapping_add(v.to_bits()));
     sum = sum.wrapping_add(l.units.len() as u32);
     for v in [l.unit_tile.1, l.unit_tile.0, l.container_tile.1, l.container_tile.0] {

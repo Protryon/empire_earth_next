@@ -297,7 +297,6 @@ pub trait UnitServices {
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
-    fn unit_checksum(&mut self, flags: i64) -> i32;
     #[cfg(test)]
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
     #[cfg(test)]
@@ -379,7 +378,6 @@ pub trait UnitActions {
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
-    fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32;
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
     #[cfg(test)]
     fn show_on_minimap(&mut self, unit: u64);

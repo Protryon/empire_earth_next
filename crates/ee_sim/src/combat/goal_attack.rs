@@ -337,23 +337,28 @@ struct AttackSnapshot {
 
 impl AttackSnapshot {
     fn read(h: &impl GoalHost, goal: u64) -> Self {
-        read_goal(h.session(), goal, |record| {
-            let state = record.attack();
-            let target = rec::unit_in(record.world, state.target);
-            let attacker = rec::unit_in(record.world, state.attacker);
-            Self {
-                state,
-                target: (state.target != 0).then(|| target.map_or(0, |u| u.rts.mUnitID)),
-                attacker: (state.attacker != 0).then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
-                alive: target.is_some_and(|u| u.unit.mHitPoints > 0),
-            }
-        })
+        read_goal(h.session(), goal, Self::from_record)
+    }
+    fn from_record(record: GoalRecord<'_>) -> Self {
+        let state = record.attack();
+        let target = rec::unit_in(record.world, state.target);
+        let attacker = rec::unit_in(record.world, state.attacker);
+        Self {
+            state,
+            target: (state.target != 0).then(|| target.map_or(0, |u| u.rts.mUnitID)),
+            attacker: (state.attacker != 0).then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
+            alive: target.is_some_and(|u| u.unit.mHitPoints > 0),
+        }
     }
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let AttackSnapshot { state, target, attacker, .. } = AttackSnapshot::read(h, goal);
+    read_goal(h.session(), goal, checksum_in)
+}
+
+pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
+    let AttackSnapshot { state, target, attacker, .. } = AttackSnapshot::from_record(record);
     let mut sum = target.unwrap_or_default().wrapping_add(attacker.unwrap_or_default());
     for bits in state.location {
         sum = sum.wrapping_add(bits);

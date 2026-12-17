@@ -343,11 +343,14 @@ fn replace_unit(state: &mut impl UnloadState, goal: u64, old: u64, new: u64, hos
 
 /// The checksum's part: the transport's id, the three tiles, the range's bits.
 fn checksum(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost) -> i64 {
-    let u = state.get(goal);
-    let id = match u.transport {
-        Held::Object(t) => host.unit_id(t),
+    checksum_of(state.get(goal), |held| match held {
+        Held::Object(handle) => host.unit_id(handle),
         _ => 0,
-    };
+    })
+}
+
+pub(super) fn checksum_of(u: Unload, identity: impl FnOnce(Held) -> u32) -> i64 {
+    let id = identity(u.transport);
     let sum = [u.destination.1, u.destination.0, u.first.1, u.first.0, u.unload.1, u.unload.0]
         .iter()
         .fold(id, |s, v| s.wrapping_add(*v as u32))

@@ -14,6 +14,15 @@ pub const GOAL_ATTACK_UNIT: u8 = 2;
 pub const GOAL_ATTACK_GROUND: u8 = 3;
 use crate::combat::goals::CombatGoal;
 
+/// Missing or unknown kinds use the attack-unit handler, as in body().
+pub(crate) fn checksum_in(record: crate::units::goal_obj::GoalRecord<'_>) -> i64 {
+    i64::from(match record.base.map(|g| g.kind) {
+        Some(GOAL_HEAL_UNIT) => heal::checksum_in(record),
+        Some(GOAL_ATTACK_GROUND) => record.ground().checksum(),
+        _ => attack::checksum_in(record),
+    })
+}
+
 fn bits_of(p: [f32; 3]) -> [u32; 3] {
     [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]
 }
