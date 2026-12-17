@@ -118,7 +118,7 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
-                if memory.width == 12 then
+                if memory.width == 12 and memory.moved == nil then
                     local _, invalid_formation = ai.formation(ids, 17)
                     local status, why, count = ai.formation(ids, 5)
                     memory.formed = invalid_formation == "bad_argument" and status == "ok" and why == "none" and count == 1
@@ -1097,24 +1097,48 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::astar::continent_grid::TilePoint;
     let (store, player, worker) = citizen_session(12, false);
+    // The only path follows a bend outside the issuing unit's sector.
+    // More than 15 expansions force the search past the issuing turn.
+    let corridor: Vec<_> = (2..=10)
+        .map(|y| [2, y])
+        .chain((3..=9).map(|x| [x, 10]))
+        .chain((3..10).rev().map(|y| [9, y]))
+        .chain((5..9).rev().map(|x| [x, 3]))
+        .collect();
+    let mut grid = [1u16; 144];
+    let mut links = vec![Vec::new(); corridor.len()];
+    for (i, &[x, y]) in corridor.iter().enumerate() {
+        let id = i as u16 + 1;
+        grid[(x * 12 + y) as usize] = id;
+        if i != 0 {
+            links[i - 1].push(id);
+            links[i].push(id - 1);
+        }
+    }
+    let sectors: Vec<_> = corridor
+        .iter()
+        .zip(&links)
+        .map(|(&center, neighbors)| StormSector { center, location: center, kind: 0, neighbors })
+        .collect();
     let graph = StormTerrain {
         continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
-        sectors: &[StormSector { center: [5, 3], location: [5, 3], kind: 0, neighbors: &[] }],
-        grid: &[1; 144],
+        sectors: &sectors,
+        grid: &grid,
     };
     store.update(|world| {
         graph.install(world).unwrap();
         let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
         unit.rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
     });
-    play(&store, 1, &mut ReplyReplay::default());
+    let mut replies = ReplyReplay::default();
+    play(&store, 1, &mut replies);
     let saved = script_save(&store, player);
     let state = next_save::decode(&saved.strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
     assert!(values.contains(&(OwnedKey::Str(b"formed".to_vec()), Value::Bool(true))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"moved".to_vec()), Value::Bool(true))), "{values:?}");
-    store.inspect(|world| {
+    let group_id = store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(p.rts.mSlot, 8);
         assert!(world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).unwrap().units.is_empty());
@@ -1133,6 +1157,32 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         };
         assert!(location.forced_move);
         assert_eq!(location.location[..2], [5.5, 3.5]);
+        assert_eq!(group.requests.len(), 1);
+        groups.running[0]
+    });
+    for tick in 2..=4 {
+        play(&store, tick, &mut replies);
+        if store.inspect(|world| world.groups().get_raw(group_id).unwrap().requests.is_empty()) {
+            break;
+        }
+    }
+    store.inspect(|world| {
+        let group = world.groups().get_raw(group_id).unwrap();
+        assert!(group.requests.is_empty());
+        let unit = world.units().get_by_handle(worker).unwrap();
+        let queue = unit.owned_goal_queue(0).unwrap();
+        let points: Vec<_> = queue
+            .goals
+            .iter()
+            .filter_map(|&key| {
+                let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(key)?.state else {
+                    return None;
+                };
+                location.auto_waypoint.then_some([location.location[0], location.location[1]])
+            })
+            .collect();
+        assert!(points.contains(&[2.5, 10.5]), "missing bend in route {points:?}");
+        assert!(points.contains(&[9.5, 3.5]), "missing return leg in route {points:?}");
     });
     retire(&store, player);
 }
