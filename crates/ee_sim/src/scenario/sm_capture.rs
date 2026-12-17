@@ -29,8 +29,6 @@ pub struct CaptureClock {
     pub running: bool,
     pub cinematic: bool,
     pub weather: bool,
-    pub keys: u32,
-    pub path: u32,
 }
 
 pub(super) fn capture_area(lists: &ScenarioLists<'_>, area: u64) -> Option<super::area_fields::EeScenarioAreaFields> {
@@ -85,6 +83,13 @@ pub(super) trait CaptureWorld {
 
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record);
+
+    /// A standalone trace has no active camera path.
+    fn commit_effect(&mut self, mut record: Record) {
+        record.u32(0);
+        record.u32(0);
+        self.commit(record);
+    }
 
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
@@ -637,9 +642,7 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     r.f32(clock.time);
     r.f32(clock.speed);
     r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));
-    r.u32(clock.keys);
-    r.u32(clock.path);
-    r.commit();
+    r.w.commit_effect(r.r);
 }
 
 /// SMEW always serializes these sections in one generation of the world.

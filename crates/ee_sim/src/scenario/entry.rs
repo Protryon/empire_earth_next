@@ -150,9 +150,11 @@ pub mod game {
     pub trait ScenarioGame:
         crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
     {
-        fn save_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
-        fn restore_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
-        fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32);
+    }
+
+    impl<T> ScenarioGame for T where
+        T: crate::scenario::effect_bindings::EffectBindings + crate::scenario::effect_bindings::ScenarioServices
+    {
     }
 
     impl<'w> v::ScenarioContext<'w> {
@@ -208,7 +210,8 @@ pub mod game {
             self.world().num_players() as u32
         }
         fn restore_camera(&mut self) {
-            G::restore_camera(self.scene.session(), self.manager);
+            use crate::world::outputs::{Output, ScenarioCamera};
+            self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Restore(self.manager)));
         }
         fn restore_game_speed(&mut self) {
             let speed = self.world().fields().get().mSavedGameSpeed;
@@ -220,7 +223,8 @@ pub mod game {
             v::put_rec(view.fields(), |fields| fields.mSavedGameSpeed = speed);
         }
         fn save_camera(&mut self) {
-            G::save_camera(self.scene.session(), self.manager);
+            use crate::world::outputs::{Output, ScenarioCamera};
+            self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Save(self.manager)));
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(

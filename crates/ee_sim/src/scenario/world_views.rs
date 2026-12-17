@@ -1705,7 +1705,6 @@ pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_c
             running: shared.clock.saved().mTimeOfDayRuns,
             cinematic: input.cinematic,
             weather: shared.environment.enabled_manager().is_some(),
-            ..Default::default()
         };
     }
     let Some(w) = scene.view else { return CaptureClock::default() };

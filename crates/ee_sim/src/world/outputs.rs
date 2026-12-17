@@ -68,6 +68,8 @@ pub enum CinematicCue {
 /// retain a simulation record across presentation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScenarioCamera {
+    Save(crate::ids::ScenarioManagerId),
+    Restore(crate::ids::ScenarioManagerId),
     ResetPath,
     CinematicMode,
     /// Reset rotation, optionally set the zoom, then visit keys in selection order.
@@ -139,6 +141,8 @@ pub enum Output {
     ScenarioDisplay(Vec<u8>),
     Cinematic(CinematicCue),
     ScenarioCamera(ScenarioCamera),
+    /// SMEW payload up to the live camera key count and path cursor.
+    ScenarioEffectTrace(Vec<u8>),
     ScenarioFade {
         visible: bool,
         duration_ms: u32,

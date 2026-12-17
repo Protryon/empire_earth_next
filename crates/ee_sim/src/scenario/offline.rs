@@ -2,8 +2,6 @@
 //! Effects still resolve graphic definitions because placement can evaluate
 //! objects and draw from the simulation random stream.
 
-use super::game::{ScenarioGame, ScenarioSession};
-use crate::ids::ScenarioManagerId;
 use crate::scenario::effect_bindings::{EffectBindings, ScenarioServices};
 use crate::world::graphic_effects::GraphicEffects;
 use ee_base::math::types::Ge3DPoint;
@@ -39,12 +37,4 @@ impl EffectBindings for Offline {
     fn placed(_: &Ge3DPoint, _: usize) {}
     fn between(_: [u64; 2], _: usize) {}
     fn on_unit(_: u64, _: usize) {}
-}
-
-impl ScenarioGame for Offline {
-    fn save_camera(_: ScenarioSession<'_>, _: ScenarioManagerId) {}
-    fn restore_camera(_: ScenarioSession<'_>, _: ScenarioManagerId) {}
-    fn camera_path_progress(_: ScenarioSession<'_>) -> (u32, u32) {
-        (0, 0)
-    }
 }

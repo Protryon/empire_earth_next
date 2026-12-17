@@ -77,11 +77,21 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
         self.scene.player(index).unwrap_or(0)
     }
     fn clock(&mut self) -> sm_capture::CaptureClock {
-        let mut clock = super::world_views::capture_clock(self.scene);
-        if self.scene.view.is_some() {
-            (clock.keys, clock.path) = G::camera_path_progress(self.scene.session());
+        super::world_views::capture_clock(self.scene)
+    }
+    fn commit_effect(&mut self, mut record: crate::app::capture_record::Record) {
+        use crate::world::{game_hooks::Access, outputs::Output};
+        // Sample the two presentation-only words at the original commit
+        // point, after any camera command from the effect has completed.
+        let owner = self.scene.owner();
+        if self.scene.view.is_some() && matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. })
+        {
+            owner.deliver_immediate(Output::ScenarioEffectTrace(record.data));
+        } else {
+            record.u32(0);
+            record.u32(0);
+            self.commit(record);
         }
-        clock
     }
 }
 

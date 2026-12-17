@@ -60,6 +60,8 @@ pub(crate) fn present_camera(owner: &crate::sim_world::WorldCell, command: ee_si
     let shared = owner.shared();
     let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared }) else { return };
     match command {
+        ScenarioCamera::Save(manager) => camera.save_camera(manager),
+        ScenarioCamera::Restore(manager) => camera.restore_camera(manager),
         ScenarioCamera::ResetPath => camera.reset_path(),
         ScenarioCamera::CinematicMode => camera.cinematic_mode(None),
         ScenarioCamera::Path { zoom, keys } => {
@@ -120,20 +122,14 @@ fn window_size(height: bool) -> u32 {
 
 use ee_sim::scenario::entry::ScenarioSession;
 pub(crate) struct Game;
-impl ee_sim::scenario::entry::ScenarioGame for Game {
-    fn save_camera(session: ScenarioSession<'_>, manager: ee_sim::ids::ScenarioManagerId) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.save_camera(manager);
-        }
-    }
-    fn restore_camera(session: ScenarioSession<'_>, manager: ee_sim::ids::ScenarioManagerId) {
-        if let Some(camera) = camera_io::scenario_controls(session) {
-            camera.restore_camera(manager);
-        }
-    }
-    fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32) {
-        camera_io::scenario_controls(session).map_or((0, 0), |camera| camera.path_progress())
-    }
+/// Append the two live viewer fields without feeding them back into simulation.
+pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: Vec<u8>) {
+    let shared = owner.shared();
+    let (keys, path) = camera_io::scenario_controls(ScenarioSession { owner, shared: &shared })
+        .map_or((0, 0), |camera| camera.path_progress());
+    payload.extend(keys.to_le_bytes());
+    payload.extend(path.to_le_bytes());
+    shared.recording.commit(u32::from_le_bytes(*b"SMEW"), &payload);
 }
 
 use ee_sim::world::outputs::CinematicCue;
