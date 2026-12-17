@@ -4,11 +4,22 @@
 use super::NativeSetup;
 use crate::{
     ids::PlayerId,
-    tech::nodes::{BoundTree, EeTechNodeFields},
+    tech::{
+        civ_session::{Replay, ReplayKind},
+        nodes::{BoundTree, EeTechNodeFields},
+    },
+    units::player_body::MapRestrictions,
     world::{game_hooks::WorldStore, outputs::Output},
+    World,
 };
 
 impl NativeSetup {
+    pub fn technology(&self, player: PlayerId, id: i32) -> Option<&EeTechNodeFields> {
+        let tree = self.player(player)?.objects.mTechnologies?;
+        let node = self.world.tech().tree_get(tree, id)?;
+        Some(self.world.tech().fields(node))
+    }
+
     pub fn epoch(&self, player: PlayerId, index: i32) -> Option<&EeTechNodeFields> {
         let node = self.research(player)?.epoch(index.into())?;
         Some(self.world.tech().fields(node))
@@ -28,7 +39,11 @@ impl NativeSetup {
             if !fields.mIsLoaded || fields.mSaved.is_none() {
                 return Err("missing native research state");
             }
-            plan.push((player.as_handle(), bound));
+            let handle = player.as_handle();
+            // Map restrictions precede research. There is no HUD to notify.
+            let mut docks = MapRestrictions::new(handle);
+            while docks.advance(&mut self.world).is_break() {}
+            plan.push((handle, bound));
         }
 
         // The tree walk must release its borrow for nested events. Transfer the
@@ -41,17 +56,59 @@ impl NativeSetup {
             tree.walk_in(&store).apply_saved_state(true, true);
             crate::units::uu_body::initialize_hit_points(&store, player);
         }
-        self.world = store.into_world();
-        self.world.native_restore = false;
-        if self
-            .world
-            .take_outputs()
-            .unwrap_or_default()
+        finish_replay(&mut self.world, store)
+    }
+
+    // Deferred population bonuses see the repaired roster and computer
+    // managers. Never spend points or duplicate a purchased entry on load.
+    pub(super) fn apply_deferred(&mut self) -> Result<(), &'static str> {
+        let players: Vec<_> = self
+            .pending
+            .players
             .iter()
-            .any(|output| !matches!(output, Output::ShowEpochName | Output::RefreshGroup | Output::UpdateJit))
-        {
-            return Err("unexpected native technology output");
+            .filter_map(|(state, _)| {
+                let player = self.player(state.staged.player.player)?;
+                (player.civilization.mDeferredUpgrades.mCount != 0).then(|| player.as_handle())
+            })
+            .collect();
+        if !players.is_empty() {
+            replay(&mut self.world, players, ReplayKind::Deferred)?;
         }
         Ok(())
     }
+}
+
+pub(super) fn reapply(world: &mut World, player: u64) -> Result<(), &'static str> {
+    let pl = world.player_by_handle(player).ok_or("missing native civilization owner")?;
+    if pl.civilization.mPurchasedUpgrades.mCount == 0 {
+        return Ok(());
+    }
+    replay(world, [player], ReplayKind::Reapply)
+}
+
+fn replay(world: &mut World, players: impl IntoIterator<Item = u64>, kind: ReplayKind) -> Result<(), &'static str> {
+    let mut candidate = std::mem::take(world);
+    candidate.native_restore = true;
+    let store = WorldStore::new(candidate);
+    for player in players {
+        // Live repair stops this player's replay at the first failed power
+        // but continues with the next player. No premade UI capture is needed.
+        let mut effects = Replay::new(kind, player);
+        while effects.advance(&store).is_continue() {}
+    }
+    finish_replay(world, store)
+}
+
+fn finish_replay(world: &mut World, store: WorldStore) -> Result<(), &'static str> {
+    *world = store.into_world();
+    world.native_restore = false;
+    if world
+        .take_outputs()
+        .unwrap_or_default()
+        .iter()
+        .any(|output| !matches!(output, Output::ShowEpochName | Output::RefreshGroup | Output::UpdateJit))
+    {
+        return Err("unexpected native technology output");
+    }
+    Ok(())
 }
