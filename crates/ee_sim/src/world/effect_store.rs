@@ -337,6 +337,7 @@ impl EffectStore {
 pub struct EffectTick {
     /// Set by EffectUpdate for the current projectile only.
     pub projectile: Option<tracer::ProjectileFrame>,
+    pub linked_impact: Option<tracer::LinkedImpact>,
     pub tick_seconds: f32,
     pub tick_time: f32,
     /// `(unsigned long)gPhysics->mGameTime`
@@ -454,15 +455,15 @@ impl EffectUpdate {
             self.phase = Phase::Walk(0);
             return None;
         }
-        let (projectile, victim, retire) = match store.projectiles.get_mut(&effect) {
+        let (projectile, victim, retire, linked_impact) = match store.projectiles.get_mut(&effect) {
             Some((handle, projectile)) => {
-                let (frame, victim) = projectile.advance(self.tick.tick_time);
-                (Some(frame), victim, frame.finished().then_some(*handle))
+                let (frame, victim, impact) = projectile.advance(self.tick.tick_time);
+                (Some(frame), victim, frame.finished().then_some(*handle), impact)
             }
-            None => (None, None, None),
+            None => (None, None, None, None),
         };
         self.phase = Phase::Stepping { effect, next: store.next(effect), victim, retire };
-        Some(EffectAction::Step(effect, EffectTick { projectile, ..self.tick }))
+        Some(EffectAction::Step(effect, EffectTick { projectile, linked_impact, ..self.tick }))
     }
 
     /// Complete any linked placement before settlement. A disconnected
@@ -634,6 +635,51 @@ mod tests {
         assert_eq!(update.advance(&mut store), Some(Step(33, next)));
         update.finish_step(&owner, None);
         assert_eq!(update.advance(&mut store), None);
+    }
+
+    #[test]
+    fn linked_impacts_without_rendering_follow_the_live_target_and_last_shot_position() {
+        use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+        use tracer::{BeamClock, ProjectileClock, ShotFlight, Tracer, TracerTick};
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = 2;
+        unit.physical_model.location = GeTransformation::IDENTITY;
+        let (id, _) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let mut store = EffectStore::new();
+        let path = Ge3DLine { start: Ge3DPoint::new(0., 2., 0.), direction: GeVector { x: 0., y: 8., z: 0. } };
+        let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.75 }).bind(None, None).with_impact(
+            11,
+            path,
+            path.start,
+            Default::default(),
+        );
+        let beam = ProjectileClock::Beam(BeamClock::new(
+            &Tracer { timed: true, ..Default::default() },
+            &TracerTick { duration: 4, impact_age: 0.25, has_impact: true, hit_age: 0.9, ..Default::default() },
+        ))
+        .bind(None, Some(id))
+        .with_impact(22, Default::default(), Default::default(), Ge3DPoint::new(1., 2., 0.));
+        store.admit(1, true, 0, Some(shot));
+        store.admit(2, true, 0, Some(beam));
+        let mut seen = Vec::new();
+        for pass in 1..=3 {
+            if pass == 2 {
+                owner.0.lock().unwrap().units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 10.;
+            }
+            let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
+            while let Some(action) = update.advance(&mut store) {
+                if let EffectAction::Step(_, tick) = action {
+                    if let Some(impact) = tick.linked_impact {
+                        seen.push((pass, impact.graphic, impact.position(&owner).unwrap()));
+                    }
+                    update.finish_step(&owner, None);
+                }
+            }
+        }
+        assert_eq!(seen, [(2, 22, Ge3DPoint::new(11., 2., 0.)), (2, 11, Ge3DPoint::new(0., 8., 0.))]);
     }
 
     #[test]

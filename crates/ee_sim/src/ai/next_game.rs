@@ -604,7 +604,7 @@ pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: i32
 
 fn tower_look(world: &crate::World) -> impl FnMut(i32) -> (i32, Option<i32>) + '_ {
     move |id| {
-        let u = super::next_scan::published_unit(world, id);
+        let u = super::next_scan::roster_unit(world, id);
         let range = shoot_range(u.as_ref());
         let half = u.as_ref().map(|u| u.class_in(world).map_or(0, |c| tile_size(&c) / 2));
         (range, half)
@@ -2639,18 +2639,23 @@ pub(super) enum SiteTarget {
 }
 
 /// Validate the resource before creating any strategy state.
-pub(super) struct SiteCheck<'a, 't>(pub &'a Game<'t>, pub SiteTarget);
+pub(super) struct SiteCheck<'a, 't>(pub &'a Seat<'t>, pub SiteTarget);
 
 impl crate::units::player::PlayerMutation for SiteCheck<'_, '_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         let Self(g, target) = self;
+        // A micro-only installation can omit the danger lists. Never
+        // send workers into a site whose safety cannot be established.
+        if g.t.view().is_none() && g.me.player().computer().is_none_or(|cp| cp.fields.mLists.is_none()) {
+            return BLOCKED_UNEXPLORED;
+        }
         match target {
             SiteTarget::Resource(id) => {
                 if id <= 0 {
                     return BLOCKED_UNEXPLORED;
                 }
-                let Some(unit) = super::next_scan::published_unit(world, id)
+                let Some(unit) = super::next_scan::roster_unit(world, id)
                     .filter(|u| u.valid() && u.tile_pos().is_some())
                     .and_then(|u| u.unit_id())
                 else {

@@ -133,7 +133,7 @@ fn installed_classes(
         ClassPick::Fixed(_) => return false,
         ClassPick::Draw(ids) => ids,
     };
-    PlayerChoice::installed_players(world, fields.mOwner).all(|player| {
+    PlayerChoice::installed_players(world, (fields.mOwner as i32).into()).all(|player| {
         classes.iter().all(|&ty| {
             if rename {
                 let Some(class) = u16::try_from(ty).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)))
@@ -313,7 +313,7 @@ pub(in crate::scenario) fn apply_timed(
             2 => {
                 let action = PlayerAction::read(&e, inputs.population.or(world.population_rules))?;
                 let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
-                let choice = PlayerChoice::read(e.mPlayer as i32, count, |slot, human| {
+                let choice = PlayerChoice::read((e.mPlayer as i32).into(), count, |slot, human| {
                     PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
                         if human {
                             p.is_human()

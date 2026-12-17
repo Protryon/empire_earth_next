@@ -506,8 +506,7 @@ fn remembered_alive(world: &crate::World, id: i32) -> bool {
     if id <= 0 {
         return false;
     }
-    let handle = crate::units::uu_cases::world_unit_in(world, id as u32);
-    crate::world::UnitView::from_world_handle(world, handle)
+    super::next_scan::roster_unit(world, id)
         .is_some_and(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some())
 }
 
