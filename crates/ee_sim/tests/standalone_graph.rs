@@ -285,11 +285,24 @@ fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
     use ee_sim::astar::cm_host;
     let center = TilePoint { x: 1, y: 0 };
     let edge = TilePoint { x: 1, y: 1 };
-    for (kind, singleton, valid) in [(1, edge, true), (1, center, false), (10, edge, false)] {
+    for (kind, singleton, mass, valid) in [
+        (1, edge, 1i32, true),
+        (1, edge, 2, true),
+        (1, edge, 0, false),
+        (1, edge, 3, false),
+        (1, center, 1, false),
+        (10, edge, 1, false),
+    ] {
         let mut source = source_world();
         let mut record = EeAStarCmRecord::new();
         let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
         let mut original = graph::regions(2, [left, Block { x: 1, kind, ..left }], &COLUMNS, false, None);
+        // A repair can leave two distinct land masses on the same surface.
+        // Allocate IDs 1 and 2, then set the singleton's land mass.
+        let mut area = Vec::new();
+        words(&mut area, &[1, 1, 1, 2, kind, -1, 1, 0, 1, 0]);
+        let offset = original.windows(area.len()).position(|b| b == area).unwrap() + 8 * 4;
+        original[offset..offset + 4].copy_from_slice(&mass.to_le_bytes());
         // Both sub-sectors now point to area 1. The area owning the
         // second cell of the right column still has its own serial.
         let mut fields = Vec::new();
@@ -298,6 +311,7 @@ fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
         original[at + 16..at + 20].copy_from_slice(&1i32.to_le_bytes());
         let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
         record.finish_region_restore(loaded);
+        record.next_land_mass = 3;
         let other = if singleton == center { edge } else { center };
         let [a, b] = column(0);
         cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &[a, b, other]);
