@@ -52,6 +52,7 @@ impl VmSource<'_> {
 pub struct ScriptInputs<'a> {
     pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
     source: VmSource<'a>,
+    installed_time: Option<i32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     world: &'a WorldRead<'a>,
 }
@@ -64,7 +65,7 @@ impl<'a> ScriptInputs<'a> {
         token: &'a WorldRead<'a>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner, source: VmSource::Game(owner), catalog, world: token }
+        Self { owner, source: VmSource::Game(owner), installed_time: None, catalog, world: token }
     }
 
     pub(crate) fn standalone(
@@ -72,7 +73,7 @@ impl<'a> ScriptInputs<'a> {
         world: &'a WorldRead<'a>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner: store.as_ref(), source: VmSource::Standalone(store), catalog, world }
+        Self { owner: store.as_ref(), source: VmSource::Standalone(store), installed_time: None, catalog, world }
     }
 }
 
@@ -2167,6 +2168,7 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
     let seat = Cp { owner: scripts.owner, ctx: me };
     let mut lua = new_host(session, seed, me, Some(scripts));
+    lua.set_installed_time(scripts.installed_time);
     let module = cstr(script);
     let name = String::from_utf8_lossy(script);
     if !lua.load(Some(&module), false) {
@@ -2354,6 +2356,7 @@ fn strategy_step(
             return;
         }
     };
+    lua.set_installed_time(scripts.installed_time);
     let value = {
         let source = lua.session();
         next_value::to_value(view, &results, &mut |t| class_name(&source, t))

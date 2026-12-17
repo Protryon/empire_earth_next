@@ -228,7 +228,7 @@ impl<'t> BindingWorld<'t> {
     fn time(self, l: LuaCtx<'_>) -> i32 {
         match self.world {
             Some(view) => view.game_time() as i32,
-            None if l.standalone() => crate::ai::lua_host::session(l).shared.clock.saved().mGameTime,
+            None if l.standalone() => crate::ai::lua_host::installed_time(l),
             None => 0,
         }
     }
