@@ -66,6 +66,7 @@ struct Catalog {
     tech: world_save::NativeTechnologies,
     events: Vec<u8>,
     effects: Vec<u8>,
+    area_effects: Vec<u8>,
     engines: Vec<manifest::Entry>,
     data: Arc<SimulationData>,
     families: Vec<u8>,
@@ -83,6 +84,7 @@ impl Catalog {
         ee_sim::scenario::event::EvTable::from_compiled(&self.events, &self.effects)
             .unwrap()
             .install_in(world.tech_mut());
+        world.install_native_area_templates(&self.area_effects).unwrap();
         let price = &self.data.rules.civ_builder.powers_cost;
         let cost = if price.world_row < 0 {
             price.long
@@ -587,6 +589,8 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             &std::fs::read(root.join("db/gameoptions.yaml")).unwrap(),
         )
         .unwrap();
+        data.install_game_variants(&compile(b"dbgamevariant")).unwrap();
+        let area_effects = compile(b"dbareaeffect");
         let events = compile(b"dbevents");
         let effects = compile(b"dbeffects");
         let families = compile(b"dbfamily");
@@ -624,6 +628,7 @@ fn native_diamond_path_resumes_from_a_saved_match() {
             tech,
             events,
             effects,
+            area_effects,
             engines: manifest.entries,
             data,
             families,
