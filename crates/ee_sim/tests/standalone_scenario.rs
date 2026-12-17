@@ -310,7 +310,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
 
 #[test]
 fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_conditions() {
-    use ee_sim::scenario::condition::{EE_SCENARIO_CONDITION_GAME_ATTRIBUTE, EE_SCENARIO_CONDITION_OBJECT};
+    use ee_sim::scenario::condition::{EE_SCENARIO_CONDITION_GAME_ATTRIBUTE, EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE};
     use ee_sim::scenario::lists::ScenarioElementKind::{Conditions, Triggers};
     use ee_sim::scenario::trigger::EE_SCENARIO_OPERATOR_OR;
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError, TriggerList};
@@ -321,11 +321,11 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     let manager = store.new_manager();
     let trigger = store.new_element(Triggers);
     let elapsed = store.new_element(Conditions);
-    let object = store.new_element(Conditions);
+    let limit = store.new_element(Conditions);
     let effects = [store.new_element(Effects), store.new_element(Effects)];
     let active = store.manager_mut(manager).unwrap();
     active.lists.list_mut(Triggers).push(trigger);
-    active.lists.list_mut(Conditions).extend([elapsed, object]);
+    active.lists.list_mut(Conditions).extend([elapsed, limit]);
     active.lists.list_mut(Effects).extend(effects);
     active.fields.mTime = 1000.;
     let condition = &mut store.element_mut(elapsed).unwrap().as_condition_mut().unwrap().mFields;
@@ -335,7 +335,9 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     condition.mMaxTime = 5;
     condition.mUsesDifficulty = true;
     condition.mDifficulty = 2;
-    store.element_mut(object).unwrap().as_condition_mut().unwrap().mFields.mType = EE_SCENARIO_CONDITION_OBJECT;
+    let cap = &mut store.element_mut(limit).unwrap().as_condition_mut().unwrap().mFields;
+    cap.mType = EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+    cap.mAttribute = 8;
     store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionDuration = 1;
     let mut entries = store.trigger_entries(trigger);
     entries.set_operator(TriggerList::Conditions, 0, EE_SCENARIO_OPERATOR_OR);
@@ -356,7 +358,7 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     time(1500.);
     assert_eq!(
         OfflineTrigger { difficulty: 1, ..input }.evaluate(&session, 0),
-        Err(TriggerError::UnsupportedCondition { index: 1, kind: EE_SCENARIO_CONDITION_OBJECT })
+        Err(TriggerError::UnsupportedCondition { index: 1, kind: EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE })
     );
     assert_eq!(fields().mConditionStartTime, 1000);
     time(2000.);
@@ -377,4 +379,79 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
         assert_eq!(queued[0].mTime, 4000 + 1000 * chosen);
         assert!(!queued[0].mHasRun);
     });
+}
+
+#[test]
+fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
+    use ee_sim::ids::SavedUnitId;
+    use ee_sim::scenario::condition::{EE_SCENARIO_CONDITION_OBJECT, EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE};
+    use ee_sim::scenario::lists::ScenarioElementKind::{Conditions, Objects, Triggers};
+    use ee_sim::scenario::trigger::EE_SCENARIO_OPERATOR_AND;
+    use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerList};
+    use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use ee_sim::world::Unit;
+
+    let mut world = World::new();
+    let first = PlayerId::new(1).unwrap();
+    let second = PlayerId::new(2).unwrap();
+    let id = SavedUnitId::from_parts(second, 5);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mUnitID = id.raw();
+    unit.rts.mPlayer = Some(second);
+    unit.unit.mHitPoints = 45;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let mut buyer = Box::new(Player::new());
+    buyer.rts.mPlayerID = 1;
+    buyer.saved.mResourceCaps[5] = 20;
+    world.set_player(first, buyer);
+    let mut seller = Box::new(Player::new());
+    seller.rts.mPlayerID = 2;
+    seller.saved.mResourceCaps[5] = 21;
+    seller.buckets[5].first = handle as usize;
+    seller.buckets[5].count = 1;
+    world.set_player(second, seller);
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let trigger = store.new_element(Triggers);
+    let gold = store.new_element(Conditions);
+    let target = store.new_element(Conditions);
+    let object = store.new_element(Objects);
+    let active = store.manager_mut(manager).unwrap();
+    active.lists.list_mut(Triggers).push(trigger);
+    active.lists.list_mut(Conditions).extend([gold, target]);
+    active.lists.list_mut(Objects).push(object);
+    let c = &mut store.element_mut(gold).unwrap().as_condition_mut().unwrap().mFields;
+    c.mType = EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+    c.mPlayer = 7;
+    c.mOtherPlayer = 8;
+    c.mOperator = 4; // strictly greater
+    c.mUsesPlayerAttribute = true;
+    c.mAttribute = 3; // gold
+    c.mOtherAttribute = 3;
+    let c = &mut store.element_mut(target).unwrap().as_condition_mut().unwrap().mFields;
+    c.mType = EE_SCENARIO_CONDITION_OBJECT;
+    c.mObjectIndex = 0;
+    let selection = store.element_mut(object).unwrap().as_object_mut().unwrap();
+    selection.mFields.mIsSelectOnMap = true;
+    selection.mFields.mHasAttributeCheck = 1;
+    selection.mFields.mAttribute = 0; // hit points
+    selection.mFields.mAttributeMin = 40;
+    selection.mFields.mAttributeMax = 50;
+    selection.mUnits.items.extend([SavedUnitId::from_parts(second, 133).raw(), id.raw()]);
+    let mut entries = store.trigger_entries(trigger);
+    entries.set_operator(TriggerList::Conditions, 0, EE_SCENARIO_OPERATOR_AND);
+    entries.set_condition(1, false, 1);
+    let owner = WorldStore::new(world);
+    let input = OfflineTrigger { manager, difficulty: 1, time_of_day: 0., cinematic: false };
+    assert_eq!(input.evaluate(&owner, 0), Ok(false));
+    owner.update(|w| {
+        w.player_mut(first).unwrap().saved.mResourceCaps[5] = 22;
+        w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 51;
+    });
+    assert_eq!(input.evaluate(&owner, 0), Ok(false));
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 50);
+    assert_eq!(input.evaluate(&owner, 0), Ok(true));
+    assert_eq!(input.evaluate(&owner, 0), Ok(false));
 }
