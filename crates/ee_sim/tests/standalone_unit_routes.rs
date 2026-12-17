@@ -1411,6 +1411,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
             units::{group::EE_MOVEMENT_LAND, pm},
             world::unit_class_fields::PhysicsModelHandle,
         };
+        w.initialize_player_groups(owner());
         let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
         transport.fields.mWeight = 2;
         transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
