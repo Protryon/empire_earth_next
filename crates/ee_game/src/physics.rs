@@ -918,7 +918,7 @@ pub(crate) fn post_daylight(command: DaylightCommand) {
 }
 
 fn apply_daylight(p: P, command: DaylightCommand) {
-    if let Some(hour) = command.apply(&object(p).shared.clock) {
+    if let Some(hour) = object(p).shared.clock.update(|saved| command.apply(saved)) {
         gc::world_write_lock(true);
         crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, hour);
         gc::world_write_lock(false);

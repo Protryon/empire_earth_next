@@ -94,7 +94,7 @@ impl Server {
             return Err(ServerError::MissingDialogContext);
         }
         for action in self.cursor.pending_daylight.drain(..) {
-            if let Some(hour) = action.apply(clock) {
+            if let Some(hour) = clock.update(|saved| action.apply(saved)) {
                 self.time_of_day = hour;
             }
         }

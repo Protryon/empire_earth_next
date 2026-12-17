@@ -107,14 +107,14 @@ impl DaylightCommand {
     /// A snap stops the clock and sets the world hour. Neither command
     /// clears the accumulated daylight step saved with the physics clock.
     #[must_use]
-    pub fn apply(self, clock: &crate::units::physics_save::SessionClock) -> Option<f32> {
+    pub fn apply(self, saved: &mut crate::units::physics_save::EeUnitsPhysicsSaved) -> Option<f32> {
         match self {
             Self::Toggle => {
-                clock.update(|s| s.mTimeOfDayRuns = !s.mTimeOfDayRuns);
+                saved.mTimeOfDayRuns = !saved.mTimeOfDayRuns;
                 None
             }
             Self::Snap => {
-                clock.update(|s| s.mTimeOfDayRuns = false);
+                saved.mTimeOfDayRuns = false;
                 Some(0.35)
             }
         }
@@ -126,7 +126,7 @@ impl DaylightCommand {
         clock: &crate::units::physics_save::SessionClock,
         input: &mut crate::units::tick_driver::offline::Inputs<'_>,
     ) {
-        if let Some(hour) = self.apply(clock) {
+        if let Some(hour) = clock.update(|saved| self.apply(saved)) {
             input.time_of_day = hour;
         }
     }
@@ -2152,7 +2152,7 @@ mod tests {
             };
             assert_eq!(input, expected);
             assert_eq!(clock.saved(), prior);
-            assert_eq!(input.apply(&clock), hour);
+            assert_eq!(clock.update(|saved| input.apply(saved)), hour);
             assert_eq!(clock.saved().mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());

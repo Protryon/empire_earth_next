@@ -194,6 +194,21 @@ impl SessionClock {
         state.standalone_speed.map(|speed| (state.saved.mGameTime as u32, speed))
     }
 
+    /// A validated replay header already contains the complete batch.
+    /// No host timer callbacks separate its debt and rate changes.
+    pub(crate) fn admit_replay_batch(
+        &self,
+        header: crate::netmsg::batch::TickHeader,
+        ticks_per_second: u32,
+    ) -> crate::netmsg::batch::Batch {
+        self.update_state(|state| {
+            let batch = header.begin(state.saved.mCurrentTick);
+            batch.install(&mut state.saved);
+            state.configure_rate(ticks_per_second, batch.speed, true);
+            batch
+        })
+    }
+
     pub(super) fn configure_rate(&self, ticks_per_second: u32, speed: f32, standalone: bool) {
         self.update_state(|state| state.configure_rate(ticks_per_second, speed, standalone));
     }
@@ -369,6 +384,18 @@ pub fn save(h: &mut impl PhysicsSave, r: &EeUnitsPhysicsSaved) -> i32 {
 mod tests {
     use super::*;
     use crate::units::save_prim::Primitive;
+    #[test]
+    fn empty_replay_batch_installs_wrapping_debt_and_speed_together() {
+        let clock = SessionClock::default();
+        clock.update(|saved| saved.mCurrentTick = u32::MAX);
+        let header = crate::netmsg::batch::TickHeader { inputs: 0, ticks: 3, speed_divisor: 2 };
+        assert_eq!(clock.admit_replay_batch(header, 16).count(), 0);
+        let saved = clock.standalone_snapshot().unwrap();
+        assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
+        assert_eq!(saved.mTickTime, 31.25);
+        assert_eq!(clock.standalone_speed(), Some(0.5));
+    }
+
     #[test]
     fn publication_gates_live_reads_and_daylight_edits_without_hiding_an_installed_session() {
         let clock = SessionClock::default();

@@ -110,10 +110,7 @@ impl Cursor {
         if !valid_counts(header, messages.len(), local.fields.len()) {
             return Err(Error::Count);
         }
-        let clock = &store.shared().clock;
-        let batch = header.begin(clock.saved().mCurrentTick);
-        clock.update(|p| batch.install(p));
-        clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
+        let batch = store.shared().clock.admit_replay_batch(header, rules.ticks_per_second);
         let frames = batch.zip(messages).map(|(input, message)| (Admission::Batch(input), message));
         self.drain(store, rules, local, frames)
     }

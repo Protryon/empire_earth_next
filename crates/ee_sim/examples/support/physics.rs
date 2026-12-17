@@ -480,7 +480,7 @@ impl Driver {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
                 for command in cursor.pending_daylight.drain(..) {
-                    if let Some(hour) = command.apply(&shared.clock) {
+                    if let Some(hour) = shared.clock.update(|saved| command.apply(saved)) {
                         self.time_of_day = hour;
                     }
                 }
