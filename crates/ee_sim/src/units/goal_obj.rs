@@ -722,6 +722,17 @@ impl<'w> GoalLink<'w> {
         }
     }
 
+    /// LocationRead::Location copies these coordinates without a handler.
+    /// Other kinds (including inherited movement fields) keep their own
+    /// location dispatch and can re-enter the simulation.
+    pub(super) fn stored_location(&self) -> Option<[f32; 3]> {
+        let record = self.record?;
+        match (record.kind, &record.state) {
+            (GOAL_LOCATION, crate::world::GoalKind::Location(location)) => Some(location.location),
+            _ => None,
+        }
+    }
+
     pub(super) fn movement(&self) -> Option<crate::units::location::EeUnitsLocationGoal> {
         self.record.and_then(crate::units::location::movement_of)
     }
