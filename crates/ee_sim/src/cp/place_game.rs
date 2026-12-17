@@ -45,7 +45,7 @@ pub struct EeCpPlaceCtx {
 }
 
 use super::{place_world as pw, player_world as players, Owner};
-use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::RegisteredManager};
+use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
 
 struct Game<'a> {
     cp: &'a Cp<'a>,
@@ -60,7 +60,7 @@ impl Selection for Regions {
     type Matched<'w> = &'w crate::astar::cm::EeAStarCmRecord;
 
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
-        RegisteredManager::in_world(world).record()
+        search_terrain(world)
     }
 }
 
@@ -189,9 +189,7 @@ impl PlaceHost for Game<'_> {
     }
     fn town_continents(&mut self, from: Tile) -> Vec<(u64, Tile)> {
         self.cp
-            .select(Owner::Player(self.cp.me()), |w, p| {
-                pw::town_continents_in(w, RegisteredManager::in_world(w).record(), p, from)
-            })
+            .select(Owner::Player(self.cp.me()), |w, p| pw::town_continents_in(w, search_terrain(w), p, from))
             .unwrap_or_default()
     }
     fn centers(&mut self) -> Vec<u64> {
@@ -267,9 +265,6 @@ impl PlaceHost for Game<'_> {
         self.cp
             .select(pw::Grid, |world, _| crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64)
             .unwrap_or(0)
-    }
-    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
-        self.cp.select(pw::Grid, |_, grid| grid.adjacent_footprints(ids)).unwrap_or_default()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -389,7 +384,7 @@ impl PlaceHost for Game<'_> {
         self.cp
             .select(pw::Grid, |world, grid| {
                 grid.terrain(t)?;
-                let manager = RegisteredManager::in_world(world).record().expect("live continent manager");
+                let manager = search_terrain(world).expect("live continent manager");
                 pw::citizen_connected(world, manager, self.cp.me(), center, super::place_host::CitizenTarget::Tile(t))
                     .then(|| crate::units::ucn_noted::facing_quarter_in(world, t[0], t[1]))
             })
@@ -640,21 +635,52 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
     sites
 }
 
-/// `EECPNextPlaceSearch`
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn next_place_search(
-    cp: &Cp<'_>,
-    placement: Option<&pl::EeCpPlacementObj>,
-    class: i32,
-    mode: pl::PlacementMode,
-    x: i32,
-    y: i32,
-    first: i32,
-    last: i32,
-    ids: &[i64],
-    site: i32,
-) -> EeCpPlaceResult {
-    pl::next_place_search(&mut game_in(cp), placement.map(|p| &p.rust), class, mode, [x, y], first, last, ids, site)
+/// Resolve the query before the search can call back into the map. Ring
+/// searches need the origin's region, adjacent ones the town's region.
+pub(crate) struct SiteSearch {
+    placement: std::sync::Arc<pl::EeCpPlacementObj>,
+    area: pl::SearchArea,
+}
+
+impl SiteSearch {
+    pub(crate) fn read(
+        world: &crate::World,
+        player: &crate::world::Player,
+        request: &pl::SiteRequest<'_>,
+    ) -> Option<Self> {
+        use pl::PlacementMode::*;
+        let placement = player.computer()?.objects.placement.clone()?;
+        let grid = pw::Terrain::from_world(world);
+        grid.map?;
+        let class = grid.classes.get(crate::ids::ClassId::new(request.class.try_into().ok()?))?;
+        let manager = search_terrain(world)?;
+        let town = placement.town_tile();
+        let region = |[x, y]: Tile| manager.region_id_in(world, TilePoint { x, y }, 2);
+        let mut area = pl::SearchArea { size: class.fields.mTileSize, town, ..Default::default() };
+        match request.mode {
+            Ring | Tower => {
+                area.continent = region(request.at);
+                if request.mode == Tower {
+                    area.range = player
+                        .objects
+                        .upgrades
+                        .get(request.class as usize)
+                        .and_then(|&id| world.upgrade(id))
+                        .map_or(0., |upgrade| upgrade.fields.mRange);
+                }
+            }
+            Adjacent => {
+                area.adjacent = grid.adjacent_footprints(request.units);
+                area.continent = region(town);
+            }
+            Centre | Classic | Dock => {}
+        }
+        Some(Self { placement, area })
+    }
+
+    pub(crate) fn run(self, cp: &Cp<'_>, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
+        pl::next_place_search(&mut game_in(cp), &self.placement.rust, request, &self.area)
+    }
 }
 
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres

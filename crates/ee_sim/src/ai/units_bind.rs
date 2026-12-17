@@ -842,17 +842,6 @@ fn is_int(l: LuaCtx<'_>, i: i32) -> bool {
 fn int_at(l: LuaCtx<'_>, i: i32) -> i32 {
     l.to_integer(i) as i32
 }
-fn read_ids(l: LuaCtx<'_>, index: i32, s: StateRef) -> usize {
-    // A Lua error can leave the callback nonlocally. Only borrow the World
-    // after the last Lua read, with plain stack storage across the reads.
-    let mut ids = [0; MAX_IDS];
-    let (n, _) = units_lua::read_ids(l, index, &mut ids);
-    s.with_mut(|st| {
-        st.ids.clear();
-        st.ids.extend_from_slice(&ids[..n]);
-    });
-    n
-}
 fn scan_cost(tested: i64, found: usize) -> i64 {
     COST_CALL + tested * COST_SCAN + found as i64 * COST_ID
 }
