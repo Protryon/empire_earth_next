@@ -308,7 +308,7 @@ mod game_host {
         fn surface_memory(&self, s: usize) -> (*mut u8, u32) {
             let shell = surface(s);
             let s = shell.surface();
-            (s.memory.cast(), s.bytes_per_row)
+            (s.memory, s.bytes_per_row)
         }
         fn surface_description(&self, s: usize) -> EeGeSurfaceDescription {
             surface(s).surface().desc.into()

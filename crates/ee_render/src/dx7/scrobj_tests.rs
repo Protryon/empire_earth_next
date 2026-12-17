@@ -92,15 +92,14 @@ impl DxObjects for TestObjects {
     fn surface_reference(&self, surface: usize) {
         record(surface, |s| s.refs += 1);
     }
-    fn surface_dereference(&self, surface: usize) {
+    fn surface_dereference(&self, gx: &mut dyn Gx, surface: usize) {
         let last = record(surface, |s| {
             s.refs -= 1;
             s.refs == 0
         });
         if last {
             let s = SURFACES.with(|s| s.borrow_mut().remove(&surface)).expect("a live test surface");
-            let (mut gx, _) = Recorder::pair();
-            s.object.expect("a surface not in use").delete(&mut gx);
+            s.object.expect("a surface not in use").delete(gx);
             event(format!("delete {}", surface));
         }
     }
@@ -140,7 +139,7 @@ impl DxObjects for TestObjects {
 
 /// Drops the test's reference to `h`.
 fn dereference(h: usize) {
-    TestObjects.surface_dereference(h);
+    TestObjects.surface_dereference(&mut Recorder::pair().0, h);
 }
 
 fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescription {

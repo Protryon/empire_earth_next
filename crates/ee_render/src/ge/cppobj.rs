@@ -433,39 +433,51 @@ pub mod made {
         SurfaceShell(surface)
     }
 
-    /// A `GEScreen` its maker owns: `delete (GEScreen*)p` when dropped. [`ScreenShell`] is its view.
+    /// A `GEScreen` its maker owns, given back with [`OwnedScreen::destroy`] (`delete (GEScreen*)p`). [`ScreenShell`]
+    /// is its view.
     #[derive(Debug)]
-    pub struct OwnedScreen(super::ScreenShell);
+    pub struct OwnedScreen(Option<super::ScreenShell>);
 
     impl OwnedScreen {
         /// The screen's view (live while this owner is).
         pub fn shell(&self) -> super::ScreenShell {
-            self.0
+            self.0.expect("a screen not yet given back")
+        }
+
+        /// The screen's box, taken once.
+        fn take(&mut self) -> Option<Box<super::GameScreen>> {
+            let screen = self.0.take()?;
+            // SAFETY: the owner holds the screen `screen_make` boxed; `take` leaves none, so it is freed once
+            Some(unsafe { Box::from_raw(screen.0.as_ptr()) })
+        }
+
+        /// `delete (GEScreen*)p`: the DX7 screen's display released on `gx`, then the screen freed.
+        pub fn destroy<G: crate::dx7::api::Gx>(mut self, gx: &mut G) {
+            if let Some(screen) = self.take().and_then(|mut b| b.dx7.take()) {
+                screen.destroy(gx);
+            }
         }
     }
 
     impl Drop for OwnedScreen {
+        /// A screen dropped without [`OwnedScreen::destroy`]: freed, its display left to the process (no GX here).
         fn drop(&mut self) {
-            // SAFETY: the owner holds the screen `screen_make` boxed, freed once here
-            let mut b = unsafe { Box::from_raw(self.0 .0.as_ptr()) };
-            if let Some(screen) = b.dx7.take() {
-                #[cfg(not(test))]
-                screen.destroy(&mut crate::dx7::gx::RawGx);
-                #[cfg(test)]
-                drop(screen);
+            if let Some(b) = self.take() {
+                debug_assert!(b.dx7.is_none(), "a screen dropped without OwnedScreen::destroy");
             }
         }
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
     #[cfg(not(test))]
-    pub fn screen_make(
+    pub fn screen_make<G: crate::dx7::api::Gx>(
+        gx: &mut G,
         dd: crate::dx7::api::GxDisplay,
         name: &str,
         attached: bool,
         shares_primary: bool,
     ) -> OwnedScreen {
-        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::gx::RawHost;
         use crate::dx7::scrobj::EeDx7Screen;
         use crate::dx7::surfobj::GameObjects;
         let s = Box::into_raw(Box::new(GameScreen {
@@ -477,8 +489,8 @@ pub mod made {
         let dx7 = EeDx7Screen::create(&GameObjects, owner, dd, name, attached, shares_primary);
         // SAFETY: the screen was just made; its record is borrowed for the constructor only
         let dx7 = unsafe { (*s).dx7.insert(Box::new(dx7)) };
-        dx7.start(&mut RawGx, &mut RawHost);
-        OwnedScreen(owner)
+        dx7.start(gx, &mut RawHost);
+        OwnedScreen(Some(owner))
     }
 }
 

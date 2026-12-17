@@ -198,7 +198,7 @@ pub trait SurfaceHost {
 /// Screen initialization and device probing.
 pub trait ScreenHost: SurfaceHost {
     fn surface_gx(&mut self, surface: Self::Surface) -> Option<GxSurface>; // the DX7Surface's GXSurface*
-    fn surface_dereference(&mut self, surface: Self::Surface);
+    fn surface_dereference(&mut self, gx: &mut dyn Gx, surface: Self::Surface);
 
     // the constructor
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool);
@@ -515,7 +515,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                             let mut texture = None;
                             let result = create_surface(gx, host, screen, dd, &mut texture_desc, &mut texture);
                             if let (K_OK, Some(texture)) = (result, texture) {
-                                screen.surface_dereference(texture);
+                                screen.surface_dereference(gx, texture);
                             } else {
                                 texture32 = false;
                             }
@@ -524,7 +524,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                     }
                     gx.release_display(direct3d);
                 }
-                screen.surface_dereference(surface);
+                screen.surface_dereference(gx, surface);
             }
             screen.release_window(gx, host, window);
         }
@@ -639,7 +639,7 @@ mod tests {
         fn surface_gx(&mut self, s: H) -> Option<GxSurface> {
             GxSurface::of(s)
         }
-        fn surface_dereference(&mut self, s: H) {
+        fn surface_dereference(&mut self, _gx: &mut dyn Gx, s: H) {
             self.log.borrow_mut().push(format!("surface_release {}", s as usize));
         }
         fn set_filter_caps(&mut self, min: bool, mag: bool) {

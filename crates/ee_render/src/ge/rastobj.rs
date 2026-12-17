@@ -172,7 +172,7 @@ impl RasterizerHost for GameRasterizerHost {
             return (0, Vec::new());
         };
         // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
-        let (status, screens) = unsafe { (*game.dx7).activate_rasterizer() };
+        let (status, screens) = unsafe { (*game.dx7).activate_rasterizer(&mut crate::dx7::gx::RawGx) };
         (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
     fn surface_release(&self, gx: &mut dyn Gx, surface: usize) {
