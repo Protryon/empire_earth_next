@@ -20,6 +20,7 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
         _ => None,
     }
 }
+use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FCommand, FPlayer, FStats};
 use ee_sim::world::unit::Unit;
@@ -233,25 +234,25 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: i32) -> World<
     }
 }
 
-fn refs(w: &World) -> EeGfxEffectRefs {
-    EeGfxEffectRefs {
+fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
+    std::cell::RefCell::new(EeGfxEffectHead {
         graphic_effect: w.effect.0 as u64,
-        graphic_object: &w.kept,
-        unit_model: &w.unit_model,
-        target: &w.target,
+        graphic_object: w.kept,
+        unit_model: w.unit_model,
+        target: w.target,
         target_id: None,
-        from_unit: &w.none,
-        to_unit: &w.none,
-        plane_model: ge(w.plane as u32),
-        volcano_model: &w.volcano,
-        unit_graphic,
-    }
+        from_unit: w.none,
+        to_unit: w.none,
+        model: ge(w.plane as u32),
+        volcano_model: w.volcano,
+        ..EeGfxEffectHead::default()
+    })
 }
 
-fn ask<'a>(w: &'a World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
+fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize) -> Ask<'a> {
     Ask {
         owner: w.owner,
-        refs: r,
+        refs: EeGfxEffectRefs { head: r, unit_graphic },
         unit: EffectUnit {
             token: EffectScope { world: &w.token, session: &w.session },
             handle: w.unit_handles[unit],
@@ -440,7 +441,8 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
         (&w.unit_handles[0], &w.none, [here, fixed]),
         (&w.unit_handles[0], &w.unit_handles[0], [here, here]),
     ] {
-        let r = EeGfxEffectRefs { from_unit: from, to_unit: to, ..refs(&w) };
+        let r = refs(&w);
+        (r.borrow_mut().from_unit, r.borrow_mut().to_unit) = (*from, *to);
         assert_eq!(ask(&w, &r, 0).march_ends(&fixed, &fixed), expected);
     }
 }
@@ -449,7 +451,8 @@ fn marching_lines_resolve_each_unit_endpoint_and_keep_the_fixed_point() {
 fn tracer_resolves_both_complex_endpoints_and_transforms_the_target_offset() {
     let owner = TestArena::new();
     let w = world(&owner, 0x40);
-    let r = EeGfxEffectRefs { target: &w.unit_handles[0], ..refs(&w) };
+    let r = refs(&w);
+    r.borrow_mut().target = w.unit_handles[0];
     let ends = ask(&w, &r, 0).tracer_ends(0, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     assert!(ends.has_target);
     assert_eq!(ends.end, Ge3DPoint { x: 11.0, y: 22.0, z: 4.0 });

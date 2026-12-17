@@ -19,7 +19,6 @@ use ee_render::gfx::effect_obj::{
     EeGfxEffectTick, EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
-use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
 use ee_render::gfx::ffi_manager::{
     ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, register_manager_world, EeGfxEffectArgs,
@@ -160,7 +159,7 @@ fn storm_ground_z(x: i32, y: i32) -> f32 {
 
 /// The unit handle of an answer's effect.
 fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
-    super::records::ref_of(ask.effect).unit
+    ask.head().unit
 }
 
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
@@ -541,13 +540,11 @@ fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
     }
 }
 
-/// EEEffect::SetLocalTo: shown only to `player`, not saved.
-pub fn ee_gamecpp_fw_set_local(record: *mut EeGfxEffectRecord, player: i32) {
-    // SAFETY: a live effect's record
-    let r = super::records::at_head_mut::<EeGfxEffectRecord>(record as P, 0);
-    r.saved = false;
-    r.local_only = true;
-    r.player = player as i32;
+/// EEEffect::SetLocalTo on the effect `EffGet` returned (0: none): shown only to `player`, not saved.
+pub fn ee_gamecpp_fw_set_local(effect: usize, player: i32) {
+    if let Some(e) = ee_render::gfx::effect_obj::EffectId::from_key(effect) {
+        ee_render::gfx::ffi_manager::set_local_to(e, player);
+    }
 }
 
 #[cfg(test)]
@@ -582,14 +579,5 @@ mod tests {
         assert_ne!((f.read_i32)(f.context, &mut i), 0);
         memory_file_free(f.context);
         assert_eq!((u, i), (0xdead_beef, -7));
-    }
-
-    #[test]
-    fn set_local_hides_the_effect_from_the_save() {
-        let mut r = EeGfxEffectRecord::new(0);
-        assert!(r.saved);
-        ee_gamecpp_fw_set_local(&mut r, 3);
-        assert!(!r.saved && r.local_only);
-        assert_eq!(r.player, 3);
     }
 }

@@ -24,7 +24,7 @@ use ee_sim::world::environment::{Environment, StormArea, StormRect};
 use super::persistent::Pf;
 use super::P;
 use ee_base::fs::ResultCode as _;
-use ee_render::gfx::effect_obj::EeGfxEffectHead;
+use ee_render::gfx::effect_obj::EffectId;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
 /// `kStormUnknown`, `kStormRain`, `kStormSnow`, `kStormHurricane`, `kStormBlizzard`.
@@ -82,24 +82,28 @@ fn request<'a>(s: P) -> &'a mut P {
     &mut sm(s).request
 }
 
-fn effect_head_record<'a>(eff: P) -> &'a mut EeGfxEffectRecord {
-    let p = super::records::at_head_mut::<EeGfxEffectHead>(eff, 0).record as P;
-    super::records::at_head_mut(p, 0)
+/// The storm's effect (`EffGet`'s store key).
+fn effect_id(eff: P) -> EffectId {
+    EffectId::from_key(eff).expect("the storm's effect")
+}
+
+/// `f` over the storm effect's record.
+fn with_effect_head_record<R>(eff: P, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
+    ee_render::gfx::effect_obj::with_record(effect_id(eff), f).expect("the storm's live effect")
 }
 
 /// `effect->GetCenterPoint()`: the storm effect's centre tile (its record's)
 fn storm_center(effect: P) -> [i32; 2] {
-    let s = &effect_head_record(effect).storm;
-    [s.center_x as i32, s.center_y as i32]
+    with_effect_head_record(effect, |r| [r.storm.center_x as i32, r.storm.center_y as i32])
 }
 
 fn area(s: P) -> StormRect {
     sm(s).area.bounds()
 }
 
-/// The storm's effect's record (its head's first member).
-fn effect_record<'a>(s: P) -> &'a mut EeGfxEffectRecord {
-    effect_head_record(*effect(s))
+/// `f` over the storm's effect's record.
+fn with_effect_record<R>(s: P, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
+    with_effect_head_record(*effect(s), f)
 }
 
 /// `new EEEMStorm(kind, manager)`.
@@ -136,16 +140,16 @@ fn largest_continent(world: &dyn ee_sim::world::game_hooks::GameWorld, continent
 }
 
 fn effect_reference(eff: P) {
-    ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
+    ee_render::gfx::effect_obj::ee_gfx_effect_reference(effect_id(eff));
 }
 
 fn effect_release(eff: P) {
-    // SAFETY: the storm holds a reference to this live effect until release.
-    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_release(eff as *mut EeGfxEffectHead) }
+    // the storm's reference
+    ee_render::gfx::effect_obj::ee_gfx_effect_release(effect_id(eff))
 }
 
 fn effect_tile_count(eff: P) -> u32 {
-    ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(effect_head_record(eff))
+    with_effect_head_record(eff, |r| ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(r))
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
@@ -241,7 +245,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[eff_handle as i64], &[]) as usize;
     effect_reference(*effect(s));
     effect_bounds(s);
-    effect_record(s).storm.sustained = true;
+    with_effect_record(s, |r| r.storm.sustained = true);
     storm_request_route(world, s);
     fields(s).mState = 2;
 }
@@ -288,7 +292,7 @@ fn storm_release(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     if *effect(s) == 0 {
         return;
     }
-    effect_record(s).storm.sustained = false;
+    with_effect_record(s, |r| r.storm.sustained = false);
     end_effect(s);
     effect_release(*effect(s));
     *effect(s) = 0;
@@ -347,7 +351,7 @@ fn storm_restore(s: P) -> i32 {
         result = 9;
     }
     if sm(s).path.is_empty() && *effect(s) != 0 {
-        effect_record(s).storm.sustained = false;
+        with_effect_record(s, |r| r.storm.sustained = false);
     }
     if fields(s).mState == 2 {
         fields(s).mState = 8;
@@ -374,7 +378,7 @@ fn storm_save(s: P, f: Pf) -> i32 {
     point_io(&mut sm(s).start, f, true);
     point_io(&mut sm(s).goal, f, true);
     rect_io(&mut area(s), f, true);
-    let handle = effect_record(s).handle;
+    let handle = with_effect_record(s, |r| r.handle);
     let k = *fields(s);
     if f.write_ulong(handle) == 0
         && f.write_f32(k.mTargetIntensity) == 0
@@ -432,7 +436,7 @@ impl StormHost for Host<'_> {
     fn move_to(&mut self, goal: bool) {
         let t = target(self.storm, goal);
         let mut bounds = area(self.storm);
-        super::ro_views::storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
+        super::ro_views::storm_move(effect_id(*effect(self.storm)), t[0], t[1], &mut bounds);
         sm(self.storm).area.set(bounds);
     }
     fn tile_count(&mut self) -> u32 {
@@ -443,7 +447,7 @@ impl StormHost for Host<'_> {
     }
     fn set_effect_intensity(&mut self, intensity: f32) {
         if *effect(self.storm) != 0 {
-            effect_record(self.storm).storm.intensity = intensity;
+            with_effect_record(self.storm, |r| r.storm.intensity = intensity);
         }
     }
     fn game_speed(&mut self) -> f32 {
@@ -473,15 +477,14 @@ fn target(s: P, goal: bool) -> [i32; 2] {
 
 /// The effect ended now (its elapsed time its duration).
 fn end_effect(s: P) {
-    let r = effect_record(s);
-    r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
+    // the C++'s implicit unsigned -> float
+    with_effect_record(s, |r| r.storm.elapsed = r.storm.duration as f32);
 }
 
 /// The storm's area from its effect's tiles (`storm_bounds`).
 fn effect_bounds(s: P) {
-    let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
     let mut bounds = area(s);
-    super::ro_views::storm_bounds(record, &mut bounds);
+    with_effect_record(s, |r| super::ro_views::storm_bounds(r, &mut bounds));
     sm(s).area.set(bounds);
 }
 

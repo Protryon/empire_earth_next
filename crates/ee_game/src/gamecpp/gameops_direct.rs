@@ -1124,7 +1124,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_gfx_manager_find(effects(), a[0] as u32) as i64
+        ee_gfx_manager_find(effects(), a[0] as u32).map_or(0, |e| e.key() as i64)
     }
 
     /// `SoundObjectGet`.

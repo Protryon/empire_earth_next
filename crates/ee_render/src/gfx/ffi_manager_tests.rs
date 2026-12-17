@@ -81,17 +81,17 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert_eq!(handle, 1);
     assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!(handle, 2);
-    let (first, second) = (ee_gfx_manager_find(m, 1), ee_gfx_manager_find(m, 2));
-    assert!(!first.is_null() && !second.is_null() && first != second);
-    assert_eq!((ee_gfx_manager_first(m), ee_gfx_manager_next(m, second)), (second, first));
-    // SAFETY: live effects
-    assert_eq!(unsafe { ((*first).references, (*(*first).record).handle) }, (2, 1), "the store's reference");
+    let (first, second) = (ee_gfx_manager_find(m, 1).unwrap(), ee_gfx_manager_find(m, 2).unwrap());
+    assert_ne!(first, second);
+    assert_eq!((ee_gfx_manager_first(m), ee_gfx_manager_next(m, second)), (Some(second), Some(first)));
+    let refs = crate::gfx::effect_arena::with(first, |fx| (fx.head.references, fx.record.handle));
+    assert_eq!(refs, (2, 1), "the store's reference");
     ee_gfx_manager_destroy(m, 1);
     assert_eq!(ee_gfx_manager_count(m, true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
     ee_gfx_manager_update(token.world, m, (obj::world().tick)());
     assert_eq!((ee_gfx_manager_count(m, false), ee_gfx_manager_count(m, true)), (0, 0));
-    assert!(ee_gfx_manager_find(m, 1).is_null() && ee_gfx_manager_find(m, 2).is_null());
+    assert!(ee_gfx_manager_find(m, 1).is_none() && ee_gfx_manager_find(m, 2).is_none());
     assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!((handle, ee_gfx_manager_count(m, false)), (3, 1));
     ee_gfx_manager_clear(token.world, m);
