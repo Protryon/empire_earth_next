@@ -1,4 +1,4 @@
-//! ffi_manager.rs' tests: the manager as a Rust object over effect_obj.rs' fake world (the effects' calls logged
+//! manager_obj.rs' tests: the manager as a Rust object over effect_obj.rs' fake world (the effects' calls logged
 //! there) and a fake manager world: the entry points' plans and registrations under new handles, the lookups, the
 //! destruction queue at the next update, the clear and the free; the sweep's case table.
 
@@ -50,8 +50,7 @@ fn world_once() {
             save_major: 0,
             save_minor: 0x100,
         }));
-        // SAFETY: a leaked world
-        unsafe { ee_gfx_manager_world_set(w) };
+        register_manager_world(w);
     });
 }
 
@@ -82,17 +81,17 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert_eq!(handle, 1);
     assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!(handle, 2);
-    let (first, second) = (ee_gfx_manager_find(m, 1), ee_gfx_manager_find(m, 2));
-    assert!(!first.is_null() && !second.is_null() && first != second);
-    assert_eq!((ee_gfx_manager_first(m), ee_gfx_manager_next(m, second)), (second, first));
-    // SAFETY: live effects
-    assert_eq!(unsafe { ((*first).references, (*(*first).record).handle) }, (2, 1), "the store's reference");
+    let (first, second) = (ee_gfx_manager_find(m, 1).unwrap(), ee_gfx_manager_find(m, 2).unwrap());
+    assert_ne!(first, second);
+    assert_eq!((ee_gfx_manager_first(m), ee_gfx_manager_next(m, second)), (Some(second), Some(first)));
+    let refs = crate::gfx::effect_arena::with(first, |fx| (fx.head.references, fx.record.handle));
+    assert_eq!(refs, (2, 1), "the store's reference");
     ee_gfx_manager_destroy(m, 1);
     assert_eq!(ee_gfx_manager_count(m, true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
     ee_gfx_manager_update(token.world, m, (obj::world().tick)());
     assert_eq!((ee_gfx_manager_count(m, false), ee_gfx_manager_count(m, true)), (0, 0));
-    assert!(ee_gfx_manager_find(m, 1).is_null() && ee_gfx_manager_find(m, 2).is_null());
+    assert!(ee_gfx_manager_find(m, 1).is_none() && ee_gfx_manager_find(m, 2).is_none());
     assert_eq!(create(token, m, &args, &mut handle, None), 0);
     assert_eq!((handle, ee_gfx_manager_count(m, false)), (3, 1));
     ee_gfx_manager_clear(token.world, m);

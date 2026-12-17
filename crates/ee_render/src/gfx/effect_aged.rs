@@ -49,11 +49,7 @@ pub(crate) fn aged<H: Effect3DHost>(
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
             r.transformation = t;
-            h.move_to(ee_base::math::types::Ge3DPoint {
-                x: r.transformation.x(),
-                y: r.transformation.y(),
-                z: r.transformation.z(),
-            });
+            h.move_to_transformation(r);
             0
         }
         EeGfxEffect3DOp::SetUp => {
@@ -64,17 +60,13 @@ pub(crate) fn aged<H: Effect3DHost>(
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
                 r.transformation = t;
-                h.move_to(ee_base::math::types::Ge3DPoint {
-                    x: r.transformation.x(),
-                    y: r.transformation.y(),
-                    z: r.transformation.z(),
-                });
+                h.move_to_transformation(r);
                 r.bounding_radius = g.size;
             }
             h.load_media()
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 r.aged.draw_age = r.aged.age;
                 h.queue(4);

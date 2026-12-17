@@ -32,10 +32,10 @@ const MAX_NEW_DROPS: u32 = 0x41;
 const MAX_DROPS: usize = 0x578;
 
 /// A storm's state (`EEE3DStorm`'s, `EEE3DRain`'s and `EEE3DSnow`'s plain members).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectStorm {
     /// the tiles and the drops (owned: made on first use, freed with the record)
-    pub lists: *mut EeGfxStormLists,
+    pub lists: Option<Box<EeGfxStormLists>>,
     /// `mCenter`: the tiles' mean (saved)
     pub center_x: i32,
     pub center_y: i32,
@@ -64,13 +64,13 @@ pub struct EeGfxEffectStorm {
     /// the rain's `mSoundID`, `mRumbleID1`, `mRumbleID2`: the graphic effect's int params 1-3 (sound object ids)
     pub sounds: [u32; 3],
     /// the drops `Queue` copied for this frame's draw (owned: made by the first queue, freed with the record)
-    pub draws: *mut EeGfxStormDraws,
+    pub draws: Option<Box<EeGfxStormDraws>>,
 }
 
 impl Default for EeGfxEffectStorm {
     fn default() -> EeGfxEffectStorm {
         EeGfxEffectStorm {
-            lists: std::ptr::null_mut(),
+            lists: None,
             center_x: 0,
             center_y: 0,
             fall_speed: 0.0,
@@ -86,7 +86,7 @@ impl Default for EeGfxEffectStorm {
             rumble_delay: 0.0,
             model: crate::gfx::raster::EeGfxModel::NULL,
             sounds: [0; 3],
-            draws: std::ptr::null_mut(),
+            draws: None,
         }
     }
 }
@@ -256,28 +256,30 @@ fn update_drops<H: RainHost>(
     host: &mut H,
 ) {
     let snow = r.kind == EE_GFX_EFFECT_KIND_SNOW;
-    let s = r.storm;
+    let s = &r.storm;
+    let (elapsed, density, duration, sustained, spawned, intensity, fall_speed) =
+        (s.elapsed, s.density, s.duration, s.sustained, s.count, s.intensity, s.fall_speed);
     let n = l.tiles.len() as f32;
     let (elapsed_s, target, fade) = if snow {
-        let time = if s.elapsed < SNOW_FADE_TIME { s.elapsed } else { SNOW_FADE_TIME };
-        (tick_time * 0.001 / game_speed, um::lrintf(time * 0.001 * n * s.density * SNOW_DENSITY), SNOW_FADE_TIME)
+        let time = if elapsed < SNOW_FADE_TIME { elapsed } else { SNOW_FADE_TIME };
+        (tick_time * 0.001 / game_speed, um::lrintf(time * 0.001 * n * density * SNOW_DENSITY), SNOW_FADE_TIME)
     } else {
-        let time = if s.elapsed < RAIN_FADE_TIME { s.elapsed } else { RAIN_FADE_TIME };
-        (tick_time * 0.001, um::lrintf(n * time * RAIN_DENSITY * s.density * 0.001), RAIN_FADE_TIME)
+        let time = if elapsed < RAIN_FADE_TIME { elapsed } else { RAIN_FADE_TIME };
+        (tick_time * 0.001, um::lrintf(n * time * RAIN_DENSITY * density * 0.001), RAIN_FADE_TIME)
     };
     let mut extra = 0u32;
-    if s.elapsed > fade {
-        let v = n * (s.density * ((s.elapsed - fade) * 0.001));
+    if elapsed > fade {
+        let v = n * (density * ((elapsed - fade) * 0.001));
         extra = um::lrintf(if v > 0.0 { v } else { 0.0 }) as u32;
     }
     let mut missing = 0u32;
-    if s.duration as f32 > s.elapsed || s.sustained {
-        missing = (target as u32).wrapping_sub(s.count).wrapping_add(extra);
+    if duration as f32 > elapsed || sustained {
+        missing = (target as u32).wrapping_sub(spawned).wrapping_add(extra);
         if (missing as i32) < 0 {
             missing = (missing as i32).wrapping_neg() as u32;
         }
     }
-    let mut count = um::lrintf(missing as f32 * s.intensity) as u32;
+    let mut count = um::lrintf(missing as f32 * intensity) as u32;
     if count >= MAX_NEW_DROPS {
         count = MAX_NEW_DROPS;
     }
@@ -288,7 +290,7 @@ fn update_drops<H: RainHost>(
         add_drop(rng, r, l, host);
         r.storm.count = r.storm.count.wrapping_add(1);
     }
-    let fall = elapsed_s * s.fall_speed;
+    let fall = elapsed_s * fall_speed;
     let mut i = 0;
     while i < l.drops.len() {
         let d = &mut l.drops[i];

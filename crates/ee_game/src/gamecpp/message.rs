@@ -158,11 +158,9 @@ fn unload_requires_a_live_enabled_carrier_and_matching_complex_cargo() {
     assert_eq!(unload_pair(&units, carrier, cargo), None);
 }
 
-/// `EEEffect::SetLocalTo(player)` on effect `e` (an `EEEffect*`: its head's record).
+/// `EEEffect::SetLocalTo(player)` on effect `e` (`EffGet`'s).
 fn set_local(e: P, player: i32) {
-    // SAFETY: a live effect (its head, ee_gfx effect_obj.rs)
-    let record = super::records::at_head_mut::<ee_render::gfx::effect_obj::EeGfxEffectHead>(e, 0).record;
-    super::fx_world::ee_gamecpp_fw_set_local(record, player);
+    super::fx_world::ee_gamecpp_fw_set_local(e, player);
 }
 
 // ---- the records

@@ -29,7 +29,7 @@ const BREATH_RISE: f32 = 0.0007;
 fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
@@ -135,7 +135,7 @@ pub fn trail<H: Effect2DHost>(
         }
         // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;

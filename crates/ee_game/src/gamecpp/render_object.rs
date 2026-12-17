@@ -300,22 +300,19 @@ enum RoCmd<'a> {
 }
 
 fn exec_ro(cmd: RoCmd<'_>) -> usize {
-    // SAFETY: live graphics-thread render objects, terrain mesh, effect queues, and picker
-    unsafe {
-        match cmd {
-            RoCmd::EffectQueuesClear(all) => {
-                ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all);
-                0
-            }
-            RoCmd::EffectQueuesFill(session, rows) => {
-                crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(
-                        ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session },
-                        rows,
-                    )
-                });
-                0
-            }
+    match cmd {
+        RoCmd::EffectQueuesClear(all) => {
+            ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all);
+            0
+        }
+        RoCmd::EffectQueuesFill(session, rows) => {
+            crate::sim_world::WorldScope::with_current(|scope| {
+                ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(
+                    ee_render::gfx::effect_reads::EffectScope { world: scope.token(), session },
+                    rows,
+                )
+            });
+            0
         }
     }
 }
