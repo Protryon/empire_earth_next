@@ -1264,6 +1264,13 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
         assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
     }
     assert!(!probe.owner.0.lock().unwrap().reported_missing_path_unit);
+
+    // Only opening/closing edits when command work or a replay inspection
+    // requires the manager but has no nested unit or machine actions.
+    assert_eq!(call(&probe, PathCall::RequestPendingPaths), PathReply::Done);
+    assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 2);
+    assert_eq!(with_manager(&probe, |m, _| m.paths.len()), Some(1));
+    assert_eq!(probe.writes.load(Ordering::Relaxed), 2);
 }
 
 #[test]
