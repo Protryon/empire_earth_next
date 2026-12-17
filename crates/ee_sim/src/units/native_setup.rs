@@ -77,9 +77,11 @@ impl NativeSetup {
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
+            state.stage_groups(&mut self.world)?;
             let owner = state.staged.player.player;
             let sight = state.stage_events(&mut self.world)?;
             self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
+            state.copy_selection(&mut self.world)?;
         }
         // Controllers may retain other seats' units. Finish every player's
         // own links first, including groups and pending alert records.
