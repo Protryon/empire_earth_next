@@ -1047,12 +1047,16 @@ mod tests {
         let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
         fields.lists_mut().kill.push(31);
         let cursor = finish_turn(None, false, Default::default(), 2, 500, 42);
+        let mut without_trace = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
+        without_trace.lists_mut().kill.push(31);
+        let expected = finish_turn(Some(&mut without_trace), false, cursor, 2, 500, 542);
         let paused = finish_turn(Some(&mut fields), true, cursor, 2, 500, 542);
         assert_eq!((paused.next_player, paused.next_time), (1, 542));
         assert!(fields.lists().kill.is_empty());
         fields.lists_mut().kill.push(43);
         let committed = finish_turn(None, false, paused, 2, 500, 542);
         assert_eq!((committed.next_player, committed.next_time), (0, 1042));
+        assert_eq!((committed.next_player, committed.next_time), (expected.next_player, expected.next_time));
         assert_eq!(fields.lists().kill, [43]);
     }
 
