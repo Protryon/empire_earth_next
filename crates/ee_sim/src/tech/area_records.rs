@@ -6,9 +6,7 @@ use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-#[cfg(test)]
-use crate::ids::AreaMediaHandle;
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaOwnerHandle, AreaTemplateHandle};
+use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
 use crate::tech::area_effect::{
     self as ae, EeAreaEffectFields, EeAreaEffectManagerFields, EeAreaEffectTemplateFields, UnitEffectList,
 };
@@ -425,27 +423,42 @@ fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(
     }
 }
 
+impl ae::EeAreaEffectData {
+    /// The game resolves this optional media row before handing the template
+    /// to the simulation. Empty slots never request media.
+    pub fn media_index(&self) -> Option<u32> {
+        (self.mID > 0 && self.mMedia > 0).then_some(self.mMedia as u32)
+    }
+}
+
 impl AreaRecords {
-    /// Populate both effect links before the game resolves the optional sound.
-    /// Only positive database indices replace an existing slot.
-    pub fn init_template_effects(&self, id: AreaTemplateHandle, data: &ae::EeAreaEffectData) {
-        self.templates.update(id.raw(), |t| ae::template_init(&mut t.fields, data));
-        for (secondary, index) in [(false, data.mGraphicEffect), (true, data.mGraphicEffect18)] {
-            if index <= 0 {
-                continue;
-            }
-            let effect = AreaGraphicHandle::from_raw(self.graphic_effects.get(index as u32));
-            self.templates.update(id.raw(), |t| {
-                if secondary {
-                    t.links.mGraphicEffect18 = effect;
-                } else {
-                    t.links.mGraphicEffect = effect;
+    /// Each database record occupies one slot, even when its ID is absent.
+    /// Build the complete template before publishing the manager's reference.
+    pub fn append_template(&self, data: &ae::EeAreaEffectData, media: Option<AreaMediaHandle>) {
+        let template = (data.mID > 0).then(|| {
+            let mut fields = ae::template_reset();
+            ae::template_init(&mut fields, data);
+            let graphic = |index: i32| {
+                if index <= 0 {
+                    return None;
                 }
+                let handle = AreaGraphicHandle::from_raw(self.graphic_effects.get(index as u32))?;
+                self.graphic_effects.retain(handle.raw());
+                Some(handle)
+            };
+            let links = ae::EeAreaEffectTemplateLinks {
+                mGraphicEffect: graphic(data.mGraphicEffect),
+                mGraphicEffect18: graphic(data.mGraphicEffect18),
+                mMedia: data.media_index().and(media),
+            };
+            let id = self.templates.insert(AreaEffectTemplateHead {
+                count: ae::EeAreaEffectCount { mReferenceCount: 1 },
+                fields,
+                links,
             });
-            if let Some(effect) = effect {
-                self.graphic_effects.retain(effect.raw());
-            }
-        }
+            AreaTemplateHandle::from_raw(id).expect("allocated area template")
+        });
+        self.manager.lock().unwrap().mTemplates.push(template);
     }
 
     /// Capture the links against the effect table that owns this template,
@@ -892,6 +905,50 @@ mod tests {
         fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
             self.0.lock().unwrap().write(caller, f);
         }
+    }
+
+    #[test]
+    fn template_rows_keep_empty_slots_and_retain_each_graphic_until_release() {
+        use crate::world::graphic_effects::EffectRow;
+        let records = AreaRecords::default();
+        let graphic = || Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
+        records.graphic_effects.replace(vec![None, graphic(), graphic()]);
+        let effects = [1, 2].map(|index| records.graphic_effects.get(index));
+        let media = AreaMediaHandle::from_raw(70);
+        let mut data = ae::EeAreaEffectData {
+            mKind: ae::EE_AREA_EFFECT_HEALING,
+            mRadius: 3.,
+            mGraphicEffect: 2,
+            mGraphicEffect18: 1,
+            mMedia: 7,
+            ..Default::default()
+        };
+        for id in [0, -1] {
+            data.mID = id;
+            assert_eq!(data.media_index(), None);
+            records.append_template(&data, media);
+        }
+        data.mID = 4;
+        assert_eq!(data.media_index(), Some(7));
+        records.append_template(&data, media);
+        data.mMedia = 0;
+        data.mGraphicEffect = -1;
+        data.mGraphicEffect18 = 5;
+        records.append_template(&data, media);
+        let slots = std::mem::take(&mut records.manager.lock().unwrap().mTemplates);
+        assert_eq!(&slots[..2], &[None, None]);
+        let template = slots[2].unwrap();
+        let (fields, graphics, sound) = records.capture_template(template);
+        assert_eq!((fields.mID, fields.mKind, fields.mRadius), (4, ae::EE_AREA_EFFECT_HEALING, 3.));
+        assert_eq!((graphics, sound), ([2, 1], 70));
+        let empty = slots[3].unwrap();
+        assert_eq!(records.templates.read(empty.raw(), |row| row.links), EeAreaEffectTemplateLinks::default());
+        records.release_template(empty);
+        records.graphic_effects.replace(Vec::new());
+        let live = || effects.map(|effect| records.graphic_effects.read(effect, |_| ()).is_some());
+        assert_eq!(live(), [true, true]);
+        records.release_template(template);
+        assert_eq!(live(), [false, false]);
     }
 
     #[test]

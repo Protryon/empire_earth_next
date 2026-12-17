@@ -141,12 +141,6 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
     }
 }
 
-/// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: ee_base::fs::FileHandle) -> i32 {
-    let ffi = &mut AreaFfi { owner: None, records };
-    crate::screens::area_effect_running::load_templates(ffi, crate::screens::ae_direct::aem_manager(records), file)
-}
-
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
 pub(crate) fn ee_screens_aes_save(
     owner: &crate::sim_world::WorldCell,

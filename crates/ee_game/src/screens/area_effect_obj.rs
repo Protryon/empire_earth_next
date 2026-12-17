@@ -1,4 +1,4 @@
-//! The game drives the area-effect manager passes, template initialization and
+//! The game drives the area-effect manager passes and
 //! capture. Effect lifetimes and unit lists belong to the simulation.
 #![allow(clippy::unnecessary_cast)]
 // c_long and c_ulong are 32 bits on Windows, 64 on LP64
@@ -7,8 +7,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_sim::tech::area_effect::{
-    self as ae, AreaEffectHost, EeAreaEffectCall, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectReply,
-    EeAreaEffectTemplateFields,
+    self as ae, AreaEffectHost, EeAreaEffectCall, EeAreaEffectFields, EeAreaEffectReply, EeAreaEffectTemplateFields,
 };
 
 use crate::screens::area_effect_lists;
@@ -76,22 +75,6 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(c: &mut C, effect: usize, unit: usize, e
     let e = fields(c.records(), effect);
     let t = template_of(c, effect);
     ae::tick(&mut Host { c, effect, target: unit }, &e, &t, elapsed);
-}
-
-/// `EEAreaEffectTemplate()`: the numbers reset, no graphic effects or media.
-pub(crate) fn template_construct<C: AreaCpp + ?Sized>(c: &mut C, t: usize) {
-    c.records().templates.update(t, |record| record.fields = ae::template_reset());
-    c.aet_set_effect(t, 0);
-    c.aet_set_effect18(t, 0);
-    c.aet_set_media(t, 0);
-}
-
-/// `Init(data)` 0x27c489: the numbers from the record, the graphic effects (referenced) and the media by index.
-pub(crate) fn template_init<C: AreaCpp + ?Sized>(c: &mut C, t: usize, d: &EeAreaEffectData) -> bool {
-    c.records().init_template_effects(ee_sim::ids::AreaTemplateHandle::from_raw(t).expect("live area template"), d);
-    let media = if d.mMedia > 0 { c.ae_media_get(d.mMedia) } else { 0 };
-    c.aet_set_media(t, media);
-    true
 }
 
 /// The manager's unit passes (`EEAEPassFunctor`'s pass): the original's functors, by their RTTI names.
@@ -212,26 +195,6 @@ mod tests {
         fake.answer("ae_template", &[template.id as i64]);
         let want = ae::strength(&mut Host { c: &mut Fake::default(), effect: 10, target: 0 }, &e, &t);
         assert_eq!(strength(&mut fake, effect.id), want);
-    }
-
-    #[test]
-    fn init_takes_the_records_effects_and_media() {
-        let mut fake = Fake::default();
-        let template = fixture::template(&fake.areas, Default::default());
-        let t = template.id;
-        let mut d = EeAreaEffectData {
-            mKind: EE_AREA_EFFECT_HEALING as i32,
-            mGraphicEffect18: 5,
-            mMedia: 7,
-            ..Default::default()
-        };
-        d.mRadius = 3.0;
-
-        fake.answer("ae_media_get", &[70]);
-        assert!(template_init(&mut fake, t, &d));
-        assert_eq!(tfields(&fake.areas, t).mRadius, 3.0);
-        assert!(fake.areas.templates.read(t, |row| row.links.mGraphicEffect18.is_none()));
-        assert!(fake.calls().ends_with(&format!("ae_media_get(7)\naet_set_media({t}, 70)")));
     }
 
     #[test]

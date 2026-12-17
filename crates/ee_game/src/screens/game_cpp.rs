@@ -2131,16 +2131,6 @@ shims! {
     fn aes_clear_effects() = [owner, records] civ_direct::aes_clear_effects;
     fn aes_add_active(effect: usize) = [records] civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ae_direct::aes_debug_lost;
-    fn aes_file_open(file: FileHandle) = ae_direct::aes_file_open;
-    fn aes_file_read_count(file: FileHandle, count: EeScreensShimULongOut) -> i32 = ae_direct::aes_file_read_count;
-    fn aes_data_clear() = ae_direct::aes_data_clear;
-    fn aes_data_read(file: FileHandle) -> i32 = ae_direct::aes_data_read;
-    fn aes_data_id() -> i64 = ae_direct::aes_data_id;
-    fn aes_template_new() -> usize = [records] ae_direct::aes_template_new;
-    fn aes_template_init(t: usize) -> bool = [records] ae_direct::aes_template_init;
-    fn aes_template_error() = ae_direct::aes_template_error;
-    fn aes_templates_push(manager: usize, t: usize) = [records] ae_direct::aes_templates_push;
-    fn aes_file_close(file: FileHandle) = ae_direct::aes_file_close;
     fn aem_manager() -> usize = [records] ae_direct::aem_manager;
     fn ael_count(list: EffectList) -> usize = [owner] ae_direct::ael_count;
     fn ael_at(list: EffectList, index: usize) -> usize = [owner] ae_direct::ael_at;
@@ -2150,10 +2140,6 @@ shims! {
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = [owner, records] crate::screens::area_effect_ffi::ee_screens_ae_tick;
     fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
-    fn aet_set_effect(t: usize, effect: usize) = [records] ae_direct::aet_set_effect;
-    fn aet_set_effect18(t: usize, effect: usize) = [records] ae_direct::aet_set_effect18;
-    fn aet_set_media(t: usize, media: usize) = [records] ae_direct::aet_set_media;
-    fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
     fn aem_for_each(pass: u32, arg: usize, elapsed: f32) = [owner, records] ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = [owner] ae_direct::aem_apply_area_effects;
     fn aem_remove_affecting(unit: usize) = [owner] ae_direct::aem_remove_affecting;
