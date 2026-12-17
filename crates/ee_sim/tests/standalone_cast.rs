@@ -322,3 +322,39 @@ fn sight_teardown_reverses_only_living_casters_and_always_releases_references() 
         }
     }
 }
+
+#[test]
+fn special_orders_install_goals_on_update_without_a_game_sink() {
+    use ee_sim::units::goals::EeUnitsGoalQueue;
+    const ATTACK: i32 = 18;
+    const LOCATION: i32 = 26;
+    for (class, target, issued) in [
+        (ATTACK, CastTarget::Unit(TARGET), true),
+        (ATTACK, CastTarget::Unit(PART), false),
+        (LOCATION, CastTarget::Location(3, 4), true),
+    ] {
+        let session = Session::with_class(0, true, class);
+        let db = session.store.shared().environment.calamities.clone();
+        let admission = session.store.update(|world| {
+            if class == LOCATION {
+                world.install_map(Session::sight_map());
+            }
+            let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
+            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.as_handle(), ..Default::default() }));
+            CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
+        });
+        assert!(admission.finish(&session.store));
+        let check = |has_goal: bool| {
+            session.store.inspect(|world| {
+                let actor = world.units().get(session.ids[0]).unwrap();
+                assert_eq!(actor.complex.mIsSpecialAttack, class == ATTACK && has_goal);
+                assert_eq!(actor.owned_goal_queue(0).unwrap().len(), usize::from(has_goal));
+            })
+        };
+        check(false);
+        assert_eq!(db.active_count(), 1);
+        assert!(CalamityTick::begin(&db, 16.).advance(&session.store).is_none());
+        assert_eq!(db.active_count(), 0);
+        check(issued);
+    }
+}
