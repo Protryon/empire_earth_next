@@ -139,19 +139,19 @@ pub struct TickCompletion<'a> {
 
 impl<'a> TickDriver<'a> {
     pub fn begin(owner: &'a dyn GameWorld, start_ms: u32) -> Option<Self> {
-        Self::admit(owner, start_ms, None, None).map(|(tick, _)| tick)
+        Self::admit(owner, start_ms, None, active::TurnSetup::Live).map(|(tick, _)| tick)
     }
 
     fn admit(
         owner: &'a dyn GameWorld,
         start_ms: u32,
         local: Option<crate::ids::PlayerId>,
-        round_speed: Option<&mut f32>,
+        setup: active::TurnSetup<'_>,
     ) -> Option<(Self, bool)> {
         // Snapshot the installed table before the draw. Its trace sink may reenter.
         let session = owner.tick_session()?;
         let data = session.data();
-        let (timing, choice) = active::activate_for_turn(owner, session, start_ms, local, round_speed)?;
+        let (timing, choice) = active::activate_for_turn(owner, session, start_ms, local, setup)?;
         Some((
             Self {
                 owner,

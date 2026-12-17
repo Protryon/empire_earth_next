@@ -461,6 +461,34 @@ impl From<Option<LastHolder>> for DrainStep {
     }
 }
 
+/// A server installed the round and projectile store before load repairs.
+/// Direct stepping must install them here, including on an idle turn.
+#[cfg(not(test))]
+pub(crate) enum TurnSetup<'a> {
+    Live,
+    Direct(Option<crate::units::game_over::OfflineVictory>),
+    Server(Option<&'a mut f32>),
+}
+
+#[cfg(not(test))]
+impl TurnSetup<'_> {
+    fn prepare(&mut self, world: &mut crate::World) {
+        match self {
+            Self::Live => {}
+            Self::Direct(victory) => {
+                world.bind_offline_round(*victory);
+                world.start_offline_projectiles();
+            }
+            Self::Server(speed) => {
+                // An idle batch can still change the scenario rate.
+                if let (Some(target), Some(value)) = (speed.take(), world.standalone_speed()) {
+                    *target = value;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 enum Phase<'a> {
     Placement {
@@ -477,7 +505,7 @@ enum Phase<'a> {
         session: &'a crate::world::game_hooks::SharedWorld,
         start_ms: u32,
         timing: &'a mut Option<PhysicsTick>,
-        round_speed: Option<&'a mut f32>,
+        setup: TurnSetup<'a>,
         choice: Option<&'a mut CivilizationChoice>,
         resumed: Option<(TickStart, f32)>,
     },
@@ -546,17 +574,13 @@ impl Phase<'_> {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
                     action => return action,
                 },
-                Self::Start { session, start_ms, timing, round_speed, choice, resumed } => {
+                Self::Start { session, start_ms, timing, setup, choice, resumed } => {
                     let session = *session;
                     if !std::ptr::eq(session, world.shared.as_ref()) {
                         return DrainStep::Done;
                     }
                     let Some((start, draw)) = resumed.take() else {
-                        // A zero-tick batch can still set the scenario rate. Read it
-                        // after the last command and before a draw can reenter.
-                        if let (Some(target), Some(speed)) = (round_speed.take(), world.standalone_speed()) {
-                            *target = speed;
-                        }
+                        setup.prepare(world);
                         return world.start_physics_tick().map_or(DrainStep::Done, DrainStep::Draw);
                     };
                     **timing = world.consume_physics_tick(start, *start_ms, draw);
@@ -676,11 +700,11 @@ pub(crate) fn activate_for_turn(
     session: &crate::world::game_hooks::SharedWorld,
     start_ms: u32,
     local: Option<crate::ids::PlayerId>,
-    round_speed: Option<&mut f32>,
+    setup: TurnSetup<'_>,
 ) -> Option<(PhysicsTick, CivilizationChoice)> {
     let mut choice = CivilizationChoice { local, ..Default::default() };
     let mut timing = None;
-    Phase::Start { session, start_ms, round_speed, timing: &mut timing, choice: Some(&mut choice), resumed: None }
+    Phase::Start { session, start_ms, setup, timing: &mut timing, choice: Some(&mut choice), resumed: None }
         .run(owner, None, None);
     Some((timing?, choice))
 }

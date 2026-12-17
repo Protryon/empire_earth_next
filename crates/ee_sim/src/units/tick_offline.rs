@@ -69,11 +69,8 @@ pub enum Error {
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
 pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
-    store.update(|world| {
-        world.bind_offline_round(input.round.as_ref().map(|round| round.victory));
-        world.start_offline_projectiles();
-    });
-    let admitted = TickDriver::admit(store.as_ref(), 0, input.local, None);
+    let setup = crate::app::active::TurnSetup::Direct(input.round.as_ref().map(|r| r.victory));
+    let admitted = TickDriver::admit(store.as_ref(), 0, input.local, setup);
     advance_started(store, input, admitted)
 }
 
