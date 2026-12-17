@@ -201,7 +201,7 @@ mod tests {
         };
         let first = session("full");
         let second = session("0");
-        let trace = |session| step_line(session, 2, "step", b"view", b"orders");
+        let trace = |session: &crate::ai::Session| step_line(session, 2, "step", b"view", b"orders");
         let full = trace(&first).unwrap();
         let hashes = trace(&session("hash")).unwrap();
         assert!(hashes.starts_with("EE-AIB step p2 "));
