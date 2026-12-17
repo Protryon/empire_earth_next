@@ -719,14 +719,24 @@ impl super::rec::ClassUnit<'_> {
     }
 }
 
-/// `CreateRemainsUnit(unit)`: the class's remains unit for the dead unit's player at a free spot near where it died.
-pub fn create_remains_unit<H: PlacementHost + UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if let Some(site) = h.remains_site(class, unit) {
-        spawn_remains(h, unit, site);
+impl super::unit_queries::Target<'_> {
+    /// Projectile eligibility and placement inputs must refer to the same
+    /// class after the death action. Ordinary dying units bypass this gate.
+    pub(crate) fn projectile_remains(&self) -> Option<RemainsSite> {
+        let source = self.dispatch()?;
+        if source.class.links.mRemainsClass.is_none()
+            || !source.class.fields.mIsProjectile
+            || crate::world::WorldView::from_world(self.world).is_some_and(|view| view.clearing())
+            || self.world.shared.camera.free()
+        {
+            return None;
+        }
+        source.remains()
     }
 }
 
-pub(super) fn spawn_remains<H: PlacementHost + UcRust + ?Sized>(h: &mut H, unit: u64, site: RemainsSite) {
+/// Spawn the class's remains at a free spot near where the unit died.
+pub(crate) fn spawn_remains<H: PlacementHost + UcRust + ?Sized>(h: &mut H, unit: u64, site: RemainsSite) {
     let RemainsSite { class: remains, transform: mut t, tile, size, human } = site;
     let p = FindPlacement {
         point: position(&t),

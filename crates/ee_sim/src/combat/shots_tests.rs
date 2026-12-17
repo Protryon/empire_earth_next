@@ -103,11 +103,10 @@ impl Shot<'_> {
     pub(super) fn unload(&mut self, x: i32, y: i32) {
         self.events.push(Unload(x, y));
     }
-    pub(super) fn has_cargo(&self) -> bool {
-        self.cargo != 0
-    }
     pub(super) fn kill_cargo(&mut self) {
-        self.events.push(KillCargo);
+        if self.cargo != 0 {
+            self.events.push(KillCargo);
+        }
     }
     pub(super) fn fire(&mut self) {
         self.events.push(Fire);
@@ -152,11 +151,10 @@ impl Shot<'_> {
     pub(super) fn action_changed(&mut self) {
         self.events.push(ActionChanged);
     }
-    pub(super) fn leaves_remains(&self) -> bool {
-        self.remains
-    }
     pub(super) fn create_remains(&mut self) {
-        self.events.push(Remains);
+        if self.remains {
+            self.events.push(Remains);
+        }
     }
 
     pub(super) fn attack_ground(&mut self, at: [f32; 3], flag: bool) {
@@ -244,6 +242,15 @@ fn a_projectile_hit_on_land() {
             Remains
         ]
     );
+}
+
+#[test]
+fn an_empty_parachute_finishes_unloading_without_kills() {
+    let mut shot = Shot::new(A_HIT_TARGET);
+    shot.state.unit_type = TYPE_PARACHUTE_BOMB;
+    shot.run(projectile_action);
+    assert!(shot.events.contains(&Unload(0, 0)));
+    assert!(!shot.events.contains(&KillCargo));
 }
 
 #[test]

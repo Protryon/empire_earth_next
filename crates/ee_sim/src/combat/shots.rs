@@ -135,9 +135,8 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
             if current.unit_type == TYPE_PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
                 shot.unload(x as i32, y as i32);
-                if shot.has_cargo() {
-                    shot.kill_cargo();
-                }
+                // CargoLoss reads the live tail after unloading and stops on an empty hold.
+                shot.kill_cargo();
             } else {
                 shot.fire();
             }
@@ -157,9 +156,7 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
             let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action);
             shot.action_changed();
-            if shot.leaves_remains() {
-                shot.create_remains();
-            }
+            shot.create_remains();
         }
         A_SELECT_NEW_TARGET => {
             let target = start.target;
