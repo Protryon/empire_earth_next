@@ -31,6 +31,7 @@ pub struct NativeSetup {
     phase: Phase,
     version: (u32, u32),
     pending_trim: Vec<SavedUnitId>,
+    pending_event_sight: Vec<(PlayerId, [i32; 2])>,
     world: World,
     pending: NativePlayers,
 }
@@ -70,9 +71,16 @@ impl NativeSetup {
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
+            let owner = state.staged.player.player;
+            let sight = state.stage_events(&mut self.world)?;
+            self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
         }
         self.phase = Phase::Linked;
         Ok(self)
+    }
+
+    pub fn pending_event_sight(&self) -> &[(PlayerId, [i32; 2])] {
+        &self.pending_event_sight
     }
 
     pub fn pending_waypoint_trims(&self) -> &[SavedUnitId] {
@@ -140,6 +148,7 @@ impl NativePlayers {
             phase: Phase::Players,
             version: header.version,
             pending_trim: Vec::new(),
+            pending_event_sight: Vec::new(),
         })
     }
 }
