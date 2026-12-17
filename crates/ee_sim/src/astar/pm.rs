@@ -78,6 +78,9 @@ pub enum GraphAttempt {
 }
 
 pub struct TileRequest {
+    pub waypoint_count: usize,
+    /// Available even when the unit is omitted from path history.
+    pub walker: Option<u32>,
     pub to: (i32, i32),
     pub kind: i64,
     /// Accepted request's unit id and time, sampled before cancellation.
@@ -87,9 +90,20 @@ pub struct TileRequest {
 /// Pending requests recover their origin and graph policy after dropping the old path.
 #[derive(Clone, Copy, Debug)]
 pub enum PathOrigin {
-    Pending { to: (i32, i32) },
+    Pending {
+        to: (i32, i32),
+    },
     AutoWaypoint,
-    Explicit { from: (i32, i32), to: (i32, i32), graph: bool },
+    /// Keep the map and clamped tiles chosen before the graph callback.
+    AfterGraph {
+        endpoints: Endpoints,
+        attempt: GraphAttempt,
+    },
+    Explicit {
+        from: (i32, i32),
+        to: (i32, i32),
+        graph: bool,
+    },
 }
 
 struct PathOptions {
@@ -499,13 +513,17 @@ impl PathManager {
         if auto_paths {
             self.cancel_auto_paths(host, unit);
         }
+        self.cancel_tile(host, unit, None);
+    }
+
+    fn cancel_tile(&mut self, host: &mut dyn PathHost, unit: u64, walker: Option<u32>) -> bool {
         if self.paths.is_empty() {
-            return;
+            return false;
         }
-        let id = Self::unit_id(host, unit);
-        if let Some(i) = self.find_in(&self.paths, unit, id) {
-            self.dequeue(host, Queue::Tile, i);
-        }
+        let id = walker.unwrap_or_else(|| Self::unit_id(host, unit));
+        let Some(i) = self.find_in(&self.paths, unit, id) else { return false };
+        self.dequeue(host, Queue::Tile, i);
+        true
     }
 
     /// `CancelAutoPath`: the unit's graph search finished at once, applied and dropped.
@@ -614,7 +632,11 @@ impl PathManager {
                 let started = self.start_graph_path(host, start, GraphSpec { kind: 1, count }, -1);
                 let attempt = if started { GraphAttempt::Started } else { GraphAttempt::Failed };
                 // Graph callbacks can replace both the unit's goal and its path.
-                let Some(request) = host.prepare_tile_request(unit, to, attempt) else { return };
+                let origin = PathOrigin::AfterGraph { endpoints: input.endpoints, attempt };
+                let Some(UnitStart { search: UnitSearch::Tile(request), .. }) = host.begin_unit_path(unit, origin)
+                else {
+                    return;
+                };
                 (request, attempt)
             }
         };
@@ -623,8 +645,13 @@ impl PathManager {
         if let Some((id, time)) = request.history {
             self.record.add_history(id as i32, input.raw_to.0, input.raw_to.1, time);
         }
-        self.cancel_paths(host, unit, false);
-        if !unlimited && (!arg8 || unit == 0 || host.path_position(unit, None).count < 7) {
+        // Only a dequeue can release the walker and change the route since admission.
+        let cancelled = self.cancel_tile(host, unit, request.walker);
+        if !unlimited
+            && (!arg8
+                || unit == 0
+                || if cancelled { host.path_position(unit, None).count < 7 } else { request.waypoint_count < 7 })
+        {
             let queued = self.paths.len() as i32;
             let mut short = to;
             let done = self.during_callback(|| {

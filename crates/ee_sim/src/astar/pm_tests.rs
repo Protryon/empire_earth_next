@@ -1134,6 +1134,11 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     assert_eq!(tile.endpoints, bound.endpoints);
     assert!(matches!(tile.search, UnitSearch::Tile(request) if request.to == tiles[1] && request.history.is_none()));
     owner.update(|world| world.remove_map(handle));
+    let resumed = services
+        .begin_unit_path(0, PathOrigin::AfterGraph { endpoints: bound.endpoints, attempt: GraphAttempt::Failed })
+        .unwrap();
+    assert_eq!(resumed.endpoints, bound.endpoints);
+    assert!(matches!(resumed.search, UnitSearch::Tile(request) if request.to == tiles[1]));
     let unbound = services.begin_unit_path(0, origin).unwrap();
     assert_eq!(unbound.endpoints, Endpoints { map: 0, tiles });
     let pending = services.begin_unit_path(0, PathOrigin::Pending { to: tiles[1] }).unwrap();
@@ -1259,14 +1264,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
             first: self.waypoints.first().map(|p| (p.x, p.y)),
         }
     }
-    fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest> {
-        self.calls += 1;
-        if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
-            return None;
-        }
-        let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, false) };
-        Some(TileRequest { to, kind: 1, history: Some((id, self.time as u32)) })
-    }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
         self.dropped += 1;
@@ -1291,7 +1288,12 @@ impl crate::astar::pm_host::PathUnits for Fake {
         }
     }
     fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart> {
+        let mut resumed = None;
         let (from, to, graph) = match origin {
+            PathOrigin::AfterGraph { endpoints, attempt } => {
+                resumed = Some((endpoints, attempt));
+                (endpoints.tiles[0], endpoints.tiles[1], false)
+            }
             PathOrigin::AutoWaypoint => {
                 self.calls += 1;
                 return None;
@@ -1303,11 +1305,23 @@ impl crate::astar::pm_host::PathUnits for Fake {
             }
             PathOrigin::Explicit { from, to, graph } => (from, to, graph),
         };
-        let endpoints = self.endpoints(0, [from, to]);
+        let (endpoints, attempt) = resumed.unwrap_or_else(|| (self.endpoints(0, [from, to]), GraphAttempt::Skipped));
         let search = if graph {
             UnitSearch::Graph { player: 1, count: 10 }
         } else {
-            UnitSearch::Tile(self.prepare_tile_request(unit, to, GraphAttempt::Skipped)?)
+            self.calls += 1;
+            let waypoint_count = if unit == 0 { 0 } else { self.waypoints.len() };
+            if attempt != GraphAttempt::Skipped && waypoint_count != 0 {
+                return None;
+            }
+            let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, false) };
+            UnitSearch::Tile(TileRequest {
+                to,
+                kind: 1,
+                history: Some((id, self.time as u32)),
+                walker: Some(id),
+                waypoint_count,
+            })
         };
         Some(UnitStart { from, raw_to: to, endpoints, search })
     }
