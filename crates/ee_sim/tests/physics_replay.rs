@@ -591,3 +591,48 @@ fn replay_retires_a_restored_conscription_before_the_log_phase() {
         assert_eq!(db.active_count(), 0);
     }
 }
+
+#[test]
+fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
+    use ee_sim::netmsg::batch::TickHeader;
+    use ee_sim::netmsg::bodies::DaylightCommand;
+    use ee_sim::units::tick_driver::offline::{Batch, Server, ServerError, Turn};
+    use ee_sim::world::game_hooks::RestoreRecord;
+    let driver = Driver::with_ticks(123, 0);
+    let store = &driver.store;
+    let shared = store.shared();
+    shared.clock.retire();
+    shared.fixups.restore_tick(40, 234);
+    shared.fixups.restore(RestoreRecord::Dump("unused".into()));
+    let mut server = Server::default();
+    let batch = |ticks| Batch {
+        header: TickHeader { inputs: 0, ticks, speed_divisor: 1 },
+        ticks_per_second: 1,
+        cheats_enabled: false,
+        messages: &mut [],
+    };
+    let step = server.step(store, Some(batch(0)), Turn::default());
+    assert_eq!(step.skipped_dumps, ["unused"]);
+    assert!(step.tick.unwrap().is_none());
+    assert_eq!(shared.random.seed(), 234);
+    assert_eq!(shared.clock.saved().mCurrentTick, 40);
+    let first = server.step(store, Some(batch(2)), Turn::default());
+    assert!(first.tick.unwrap().is_some());
+    assert!(first.skipped_dumps.is_empty());
+    assert_eq!(shared.clock.saved().mTicksToProcess, 1);
+    server.cursor.pending_daylight.push(DaylightCommand::Snap);
+    let before = shared.clock.saved();
+    let rejected = server.step(store, Some(batch(1)), Turn::default());
+    assert!(matches!(rejected.tick, Err(ServerError::OutstandingTicks)));
+    assert_eq!(shared.clock.saved(), before);
+    assert_eq!(server.cursor.pending_daylight, [DaylightCommand::Snap]);
+    let second = server.step(store, None, Turn::default()).tick.unwrap().unwrap();
+    assert_eq!(second.time_of_day, 0.35);
+    assert_eq!(server.time_of_day, second.time_of_day);
+    assert_eq!(server.yaw, second.weather.yaw);
+    assert_eq!(shared.clock.saved().mTicksToProcess, 0);
+    assert_eq!(shared.clock.saved().mNumTicksDone, 2);
+    assert_eq!(shared.clock.saved().mCurrentTick, 42);
+    assert!(shared.clock.snapshot().is_none());
+    assert!(store.update(World::take_outputs).is_none());
+}

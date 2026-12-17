@@ -2,7 +2,7 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, AcceptedImprovement, DeleteRefund, Improvement, Order, Record, ReplantOrders, Research,
+    decode_order, AcceptedImprovement, DeleteRefund, Improvement, Order, OrderRoute, Record, ReplantOrders, Research,
     SelectedAction, SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
@@ -55,15 +55,18 @@ impl Orders {
         record: &Record<'_>,
     ) -> Option<Action> {
         if let Some(order) = decode_order(record, kind as u8) {
-            let actor = match order {
-                Order::BuildGate(_) => None,
-                Order::BuildWall { .. } => roster?.player(record.i32(4) as usize),
-                _ => sender,
+            let route = order.route(record);
+            let actor = match route {
+                OrderRoute::Independent => None,
+                OrderRoute::NamedGroup(index) => roster?.player(index as usize),
+                OrderRoute::Sender | OrderRoute::SenderGroup => sender,
             };
             let player = actor.map_or(0, |p| p.handle());
-            let group = match order {
-                Order::SetRallyGoal { .. } | Order::HackNewUnit { .. } => 0,
-                _ => actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64),
+            let group = match route {
+                OrderRoute::Independent | OrderRoute::Sender => 0,
+                OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
+                    actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64)
+                }
             };
             return Some(Action::Unit { player, group, order });
         }

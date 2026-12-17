@@ -7,7 +7,7 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::lists::ScenarioElementKind::{Effects, Triggers};
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::{add_points, change_trigger_in};
-use crate::scenario::world_views::ScenarioEdit;
+use crate::scenario::{round::PopulationRules, trigger_members::OfflineTrigger, world_views::ScenarioEdit};
 use crate::units::game_over::OfflineVictory;
 use crate::world::game_hooks::GameWorld;
 
@@ -24,22 +24,22 @@ pub enum EffectError {
 
 enum PlayerAction {
     Result(bool),
-    Attribute(SetAttribute),
+    Attribute(SetAttribute, i32),
     Points(u32),
     Visibility(bool),
 }
 
 impl PlayerAction {
-    fn read(e: &EeScenarioEffectFields) -> Result<Self, EffectError> {
+    fn read(e: &EeScenarioEffectFields, population: Option<PopulationRules>) -> Result<Self, EffectError> {
         Ok(match e.mPlayerAction {
             0 | 2 => Self::Result(e.mPlayerAction == 0),
             4 => {
-                // Population needs the map limit and a pending effect. Tribute
-                // and statistic series require the published stats timeline.
-                if !matches!(e.mPlayerAttribute, 0..=6 | 10..=20 | 61) {
-                    return Err(EffectError::UnsupportedAttribute(e.mPlayerAttribute));
-                }
-                Self::Attribute(requested_attribute(e))
+                let limit = match e.mPlayerAttribute {
+                    8 => population.ok_or(EffectError::UnsupportedAttribute(8))?.player_limit,
+                    0..=6 | 10..=61 => 0, // These plans never consult the population limit.
+                    other => return Err(EffectError::UnsupportedAttribute(other)),
+                };
+                Self::Attribute(requested_attribute(e), limit)
             }
             6 => Self::Points(e.mCivPoints),
             9 | 10 => Self::Visibility(e.mPlayerAction == 9),
@@ -50,18 +50,31 @@ impl PlayerAction {
 
 /// Return the requested draw only for an existing seat. Re-read its values
 /// on resumption since an RNG observer can replace the player.
-fn attribute(world: &mut crate::World, slot: PlayerId, request: SetAttribute) -> Option<SetAttribute> {
+fn attribute(
+    world: &mut crate::World,
+    slot: PlayerId,
+    request: SetAttribute,
+    limit: i32,
+    trigger: OfflineTrigger,
+    source: ScenarioElementId,
+) -> Option<SetAttribute> {
     let player = world.player(slot)?;
-    match request.for_player(player, 0) {
+    match request.for_player(player, limit) {
         Plan::RandomResource => return Some(request),
         Plan::AllResources => {
             for index in 2..=6 {
-                if let Some(draw) = attribute(world, slot, SetAttribute { attribute: index, ..request }) {
+                if let Some(draw) =
+                    attribute(world, slot, SetAttribute { attribute: index, ..request }, limit, trigger, source)
+                {
                     return Some(draw);
                 }
             }
         }
-        Plan::Apply(change) => ScenarioEdit::new(world, None).attribute(i32::from(slot.raw()), None, change),
+        Plan::Apply(change) => {
+            let mut edit = ScenarioEdit::new(world, None);
+            edit.offline = Some(trigger);
+            edit.attribute(i32::from(slot.raw()), Some(source), change);
+        }
         Plan::Skip => {}
     }
     None
@@ -136,9 +149,9 @@ pub fn apply_offline_with_inputs(
     id: ScenarioElementId,
     _cinematic: bool,
     time_of_day: &mut f32,
-    _inputs: crate::scenario::round::OfflineInputs<'_>,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
-    apply_timed(owner, victory, id, _cinematic, time_of_day, _inputs, None)
+    apply_timed(owner, victory, id, _cinematic, time_of_day, inputs, None)
 }
 
 pub(in crate::scenario) fn apply_timed(
@@ -147,8 +160,8 @@ pub(in crate::scenario) fn apply_timed(
     id: ScenarioElementId,
     _cinematic: bool,
     time_of_day: &mut f32,
-    _inputs: crate::scenario::round::OfflineInputs<'_>,
-    _round: Option<(i32, f32)>,
+    inputs: crate::scenario::round::OfflineInputs<'_>,
+    round: Option<(i32, f32)>,
 ) -> Result<(), EffectError> {
     enum Work {
         Finished,
@@ -160,7 +173,11 @@ pub(in crate::scenario) fn apply_timed(
         ),
     }
     let manager = victory.manager;
+    // Snapshot the match options alongside the effect. Its RNG draws can
+    // reenter the session and install different options for a later action.
+    let mut options = inputs.game_options.copied();
     let work = owner.update(|world| {
+        options = options.or(world.standalone_options);
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
         if !lists.list(Effects).contains(&id) {
@@ -169,14 +186,25 @@ pub(in crate::scenario) fn apply_timed(
         let e = store.element(id).and_then(|e| e.as_effect()).ok_or(EffectError::MissingEffect)?.mFields;
         match e.mType {
             #[cfg(not(test))]
-            1 | 6 => {
+            kind if matches!(kind, 1 | 6) || (kind == 2 && e.mPlayerAction == 3 && e.mDiplomacy <= 2) => {
                 if e.mType == 1 {
-                    check_object(world, manager, &e, _inputs)?;
+                    check_object(world, manager, &e, inputs)?;
+                } else if e.mType == 2 {
+                    // Team reconciliation also recomputes share bonuses. Both
+                    // scenario conditions and stance edits need the same rules.
+                    let inconsistent = inputs.population.zip(world.population_rules).is_some_and(|(a, b)| a != b);
+                    let missing_limit = inputs.population.or(world.population_rules).is_none()
+                        && world.players().any(|(_, p)| p.fields.mWonderState.powers.contains(&4));
+                    let sight = || world.players().filter(|(_, p)| p.rts.mSaveVisMap);
+                    let missing_lists = sight().nth(1).is_some() && sight().any(|(_, p)| p.lists.is_none());
+                    if inconsistent || missing_limit || missing_lists {
+                        return Err(EffectError::Unsupported { kind, action: e.mPlayerAction });
+                    }
                 } else {
                     // Validate before any player selection or random draw.
                     let available = match e.mAIAction {
                         4 => e.mAIToggle <= 7,
-                        5 => crate::scenario::aivar::supported_variable(&e, _inputs.game_options),
+                        5 => crate::scenario::aivar::supported_variable(&e, options.as_ref()),
                         6 => true,
                         _ => false,
                     };
@@ -185,10 +213,13 @@ pub(in crate::scenario) fn apply_timed(
                     }
                 }
                 let effect = crate::scenario::manager_compose::ScheduledEffect::read(store, id);
+                if e.mType == 2 && world.population_rules.is_none() {
+                    world.population_rules = inputs.population;
+                }
                 return Ok(Work::Gameplay(Box::new(effect), world.shared.clone()));
             }
             2 => {
-                let action = PlayerAction::read(&e)?;
+                let action = PlayerAction::read(&e, inputs.population.or(world.population_rules))?;
                 let count = world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1);
                 let choice = PlayerChoice::read(e.mPlayer as i32, count, |slot, human| {
                     PlayerId::from_index(slot as usize).and_then(|id| world.player(id)).is_some_and(|p| {
@@ -213,6 +244,7 @@ pub(in crate::scenario) fn apply_timed(
                 }
             }
             5 if e.mGameAction == 0 => *time_of_day = daylight_hour(&e),
+            5 if e.mGameAction == 1 => world.shared.clock.update(|clock| clock.mTimeOfDayRuns = e.mCycleTime > 0),
             kind => {
                 let action = match kind {
                     1 => e.mObjectAction,
@@ -227,6 +259,16 @@ pub(in crate::scenario) fn apply_timed(
         }
         Ok(Work::Finished)
     })?;
+    let inputs = crate::scenario::round::OfflineInputs { game_options: options.as_ref(), ..inputs };
+    let trigger = OfflineTrigger {
+        manager,
+        difficulty: round.map_or_else(
+            || inputs.game_options.map_or(0, |options| options.mDifficulty as i32),
+            |(difficulty, _)| difficulty,
+        ),
+        time_of_day: *time_of_day,
+        cinematic: victory.cinematic,
+    };
     let (choice, action, random) = match work {
         Work::Finished => return Ok(()),
         Work::Players(choice, action, random) => (choice, action, random),
@@ -234,21 +276,12 @@ pub(in crate::scenario) fn apply_timed(
         Work::Gameplay(effect, shared) => {
             use crate::scenario::{
                 entry::{execute_effect, Offline},
-                trigger_members::OfflineTrigger,
                 world_views::ScenarioContext,
             };
             let scene = ScenarioContext {
-                inputs: _inputs,
-                offline_speed: _round.map(|(_, speed)| speed),
-                offline: Some(OfflineTrigger {
-                    manager,
-                    difficulty: _round.map_or_else(
-                        || _inputs.game_options.map_or(0, |options| options.mDifficulty as i32),
-                        |(difficulty, _)| difficulty,
-                    ),
-                    time_of_day: *time_of_day,
-                    cinematic: victory.cinematic,
-                }),
+                inputs,
+                offline_speed: round.map(|(_, speed)| speed),
+                offline: Some(trigger),
                 owner: Some(owner),
                 shared: Some(&shared),
                 random: Some(&shared.random),
@@ -266,12 +299,12 @@ pub(in crate::scenario) fn apply_timed(
         let pending = owner.update(|world| {
             world.scenario().manager(manager).ok_or(EffectError::MissingManager)?;
             if let Some((slot, request)) = drawn.take() {
-                let _ = attribute(world, slot, request);
+                let _ = attribute(world, slot, request, 0, trigger, id);
             }
             for slot in targets.by_ref() {
                 match action {
-                    PlayerAction::Attribute(request) => {
-                        if let Some(draw) = attribute(world, slot, request) {
+                    PlayerAction::Attribute(request, limit) => {
+                        if let Some(draw) = attribute(world, slot, request, limit, trigger, id) {
                             return Ok(Some((slot, draw)));
                         }
                     }

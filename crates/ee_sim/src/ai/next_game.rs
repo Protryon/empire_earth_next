@@ -1633,7 +1633,10 @@ impl<'t> Strategy<'t> {
             v.epoch = current;
             let epochs = store.epoch_count();
             if g.t.view().is_none() {
-                self.epoch_end = tree.and_then(|id| store.tree(id)).expect("admitted strategy tree").mEndEpoch;
+                self.epoch_end = world.standalone_options.as_ref().map_or_else(
+                    || tree.and_then(|id| store.tree(id)).expect("admitted strategy tree").mEndEpoch,
+                    |options| options.mEpochEnd,
+                );
             }
             self.inputs = Some(ViewInputs { town, tree, saved, epochs, roster: own, ready: drops, centers });
             let pending = crate::cp::events::pending_epoch(world, g.me.player());

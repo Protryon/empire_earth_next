@@ -1,6 +1,6 @@
 use super::*;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
-use crate::world::{game_hooks::WorldStore, Player};
+use crate::world::{game_hooks::WorldStore, unit_arrays::VecMember, Player};
 
 fn fixture(fields: EeScenarioEffectFields) -> (WorldStore, OfflineVictory, ScenarioElementId) {
     let mut world = crate::World::new();
@@ -133,4 +133,87 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
         let resources = &w.player(slot).unwrap().saved.mResourceCaps[2..];
         assert_eq!(resources.iter().sum::<i32>(), 403);
     });
+}
+
+#[test]
+fn population_updates_copy_the_source_for_each_seat_and_use_the_installed_limit() {
+    use crate::scenario::lists::ScenarioElementKind::Pending;
+    let (owner, mut victory, id) = fixture(EeScenarioEffectFields {
+        mType: 2,
+        mPlayer: 3,
+        mPlayerAction: 4,
+        mPlayerAttribute: 8,
+        mPlayerAttributeMode: 1,
+        mPlayerAttributeAmount: 12,
+        ..Default::default()
+    });
+    owner.update(|world| {
+        world.population_rules =
+            Some(PopulationRules { player_limit: 100, deathmatch: false, lobby_difficulty: 1, wonders_to_win: 0 });
+        world.player_mut(PlayerId::new(5).unwrap()).unwrap().fields.mShareBonus = 7;
+        world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mObjects.push(42);
+    });
+    apply_offline(&owner, &mut victory, id, false, &mut 0.).unwrap();
+    owner.inspect(|world| {
+        let store = world.scenario();
+        let pending = store.manager(victory.manager).unwrap().lists.list(Pending);
+        assert_eq!(pending.len(), 2);
+        let mut edits = Vec::new();
+        for &queued in pending {
+            assert_ne!(queued, id);
+            let effect = store.element(queued).unwrap().as_effect().unwrap();
+            assert_eq!(effect.mObjects.as_slice(), [42]);
+            let fields = effect.mFields;
+            assert_eq!(fields.mPlayerAttributeMode, 0);
+            edits.push((fields.mPlayer, fields.mPlayerAttributeAmount));
+        }
+        edits.sort_unstable();
+        assert_eq!(edits, [(7, 112), (11, 119)]);
+        assert_eq!(world.player(PlayerId::new(1).unwrap()).unwrap().fields.mShareBonus, 12);
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().fields.mShareBonus, 19);
+    });
+}
+
+#[test]
+fn tribute_and_statistics_share_the_session_timeline() {
+    let (owner, mut victory, id) =
+        fixture(EeScenarioEffectFields { mType: 2, mPlayer: 7, mPlayerAction: 4, ..Default::default() });
+    owner.shared().clock.set_standalone_rate(16, 1.);
+    for (attribute, mode, amount, time) in
+        [(21, 0, 50, 200), (22, 1, 12, 300), (21, 2, 7, 400), (60, 0, 28, 500), (60, 1, 7, 600)]
+    {
+        owner.update(|world| {
+            world.shared.clock.update(|clock| clock.mGameTime = time);
+            let e = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
+            e.mPlayerAttribute = attribute;
+            e.mPlayerAttributeMode = mode;
+            e.mPlayerAttributeAmount = amount;
+        });
+        apply_offline(&owner, &mut victory, id, false, &mut 0.).unwrap();
+    }
+    owner.inspect(|world| {
+        let p = world.player(PlayerId::new(1).unwrap()).unwrap();
+        assert_eq!((p.saved.mTributes[0], p.saved.mTributes[5]), (43, 12));
+        for (series, value, time) in [(17, 43, 400), (18, 12, 300), (30, 35, 600)] {
+            let point = p.stats_store.series[series].points.last().unwrap();
+            assert_eq!((point.value, point.time), (value, time));
+        }
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().stats_store.last(17), 0);
+    });
+}
+
+#[test]
+fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
+    let (owner, mut victory, id) = fixture(EeScenarioEffectFields { mType: 5, mGameAction: 1, ..Default::default() });
+    let mut phase = 0.25;
+    owner.shared().clock.update(|clock| clock.mTimeOfDayStep = 0.125);
+    for cycle in [3, 0, 1] {
+        owner.update(|world| {
+            world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mCycleTime = cycle
+        });
+        apply_offline(&owner, &mut victory, id, false, &mut phase).unwrap();
+        let clock = owner.shared().clock.saved();
+        assert_eq!(clock.mTimeOfDayRuns, cycle > 0);
+        assert_eq!((phase, clock.mTimeOfDayStep), (0.25, 0.125));
+    }
 }

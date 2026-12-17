@@ -67,26 +67,6 @@ pub enum ProjectileHit {
     Beam,
 }
 
-impl ProjectileHit {
-    /// Settle immediately after creating any linked impact and before the
-    /// manager releases the projectile. Linked creation still shares the
-    /// effect handle sequence, so settlement must wait for impact.
-    pub fn settle(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        attachment: Option<crate::ids::UnitId>,
-        beam_target: Option<crate::ids::UnitId>,
-    ) {
-        let victim = match self {
-            Self::Shot => attachment,
-            Self::Beam => beam_target,
-        };
-        if let Some(victim) = victim {
-            crate::units::cls_status::notify_damage(owner, victim);
-        }
-    }
-}
-
 /// Position and speed are both saved. For new shots the owner must supply
 /// the actual weapon tag and sampled model endpoint in the launch path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -304,7 +284,34 @@ pub enum ProjectileFrame {
     Beam(BeamFrame),
 }
 
+/// The manager owns the unit references. The simulation keeps the exact
+/// victim generation alongside the clock through load repair and swaps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Projectile {
+    clock: ProjectileClock,
+    victim: Option<crate::ids::UnitId>,
+}
+
+impl Projectile {
+    pub(super) fn rebind(&mut self, attachment: Option<crate::ids::UnitId>, beam_target: Option<crate::ids::UnitId>) {
+        self.victim = self.clock.bind(attachment, beam_target).victim;
+    }
+
+    pub(super) fn advance(&mut self, elapsed: f32) -> (ProjectileFrame, Option<crate::ids::UnitId>) {
+        let frame = self.clock.advance(elapsed);
+        let hit = self.victim.filter(|_| frame.hit(true).is_some());
+        (frame, hit)
+    }
+}
+
 impl ProjectileClock {
+    pub fn bind(self, attachment: Option<crate::ids::UnitId>, beam_target: Option<crate::ids::UnitId>) -> Projectile {
+        let victim = match self {
+            Self::Shot(_) => attachment,
+            Self::Beam(_) => beam_target,
+        };
+        Projectile { clock: self, victim }
+    }
     /// Admission follows setup (or file load), even if setup reported a
     /// media error. Use the record's kind, since a borrowed table row can
     /// revert to a different kind after construction.

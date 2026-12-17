@@ -576,6 +576,7 @@ fn off_map_projection_uses_published_terrain_and_only_reads_active_tiles() {
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-0.5, 2.5, 0.]);
     let center = (x as f32 + 0.5, y as f32 + 0.5);
     header.rts.mMap = world.install_map(map) as *mut _;
+    assert_eq!(UnitQueries::order(3).resolve(&world).path_to_point(-1.7, 2.5), (center.0, center.1, 2.));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     assert_eq!(UnitQueries::order(3).resolve(&world).path_to_point(-1.7, 2.5), (center.0, center.1, 2.));
     world.install_map(order_map());

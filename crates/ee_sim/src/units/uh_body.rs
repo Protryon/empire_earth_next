@@ -251,7 +251,14 @@ impl Target<'_> {
         } else {
             // The editor's published terrain may differ from the active grid.
             // Project onto the former and only read occupants from the latter.
-            let terrain = super::rec::MapSource::Published.select(world).expect("terrain map");
+            // Headerless replay has only its installed terrain. A published
+            // header with a missing map must not silently use another grid.
+            let terrain = if crate::world::WorldView::from_world(world).is_some() {
+                super::rec::MapSource::Published.select(world)
+            } else {
+                map
+            }
+            .expect("terrain map");
             let (handle, x, y) =
                 crate::terrain::ground::closest_tile_in(terrain, [tx as f32 + 0.5, ty as f32 + 0.5, 0.0]);
             let tile = map.and_then(|m| m.tile_by_array_index(m.array_index_of_handle(handle)? as usize));
