@@ -47,6 +47,7 @@ impl NativeSetup {
                 return Err("legacy native foundation media required");
             }
         }
+        self.elect_herd_leaders()?;
         self.phase = Phase::Finished;
         Ok(self)
     }
