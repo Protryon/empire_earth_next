@@ -754,16 +754,18 @@ pub fn post_render_objects(all: bool) {
 struct GameFill<'a>(&'a ee_sim::World);
 
 impl<'a> GameFill<'a> {
-    fn unit_rec(&self, unit: u64) -> &'a ee_sim::world::unit::Unit {
-        self.0.units().get_by_handle(unit).expect("live unit")
+    fn unit_rec(&self, unit: UnitId) -> &'a ee_sim::world::unit::Unit {
+        self.0.units().get(unit).expect("live unit")
     }
-    fn complex_rec(&self, unit: u64) -> &'a ee_sim::world::unit::Unit {
+    fn complex_rec(&self, unit: UnitId) -> &'a ee_sim::world::unit::Unit {
         let u = self.unit_rec(unit);
         u.unit.mComplexUnit.and_then(|id| self.0.units().get(id)).unwrap_or(u)
     }
-    fn complex_handle(&self, unit: u64) -> u64 {
-        let u = self.unit_rec(unit);
-        u.unit.mComplexUnit.and_then(|id| self.0.units().handle_of(id)).unwrap_or(unit)
+    /// The complex unit's handle, as the selected groups hold it.
+    fn complex_handle(&self, unit: UnitId) -> u64 {
+        let units = self.0.units();
+        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.handle_of(id));
+        complex.or_else(|| units.handle_of(unit)).expect("live unit")
     }
     fn player_rec(&self, player: u64) -> Option<&'a ee_sim::world::player::Player> {
         let id = self.0.player_id_of_addr(player as usize)?;
@@ -787,17 +789,17 @@ impl FillHost for GameFill<'_> {
     fn ground_z(&mut self, point: [f32; 3]) -> f32 {
         ground_z(point)
     }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
+    fn physical_scale(&mut self, unit: UnitId) -> f32 {
         self.complex_rec(unit).physical_model.scale
     }
-    fn physical_frame(&mut self, unit: u64) -> u32 {
+    fn physical_frame(&mut self, unit: UnitId) -> u32 {
         self.complex_rec(unit).physical_model.frame as u32
     }
-    fn tint(&mut self, unit: u64) -> EeGfxColor {
+    fn tint(&mut self, unit: UnitId) -> EeGfxColor {
         let mc = self.complex_rec(unit).complex.mColor;
         color([mc.red, mc.green, mc.blue])
     }
-    fn side_part(&mut self, unit: u64) -> bool {
+    fn side_part(&mut self, unit: UnitId) -> bool {
         let g = self.complex_rec(unit);
         let (next, previous) = (g.complex.mNextPart, g.complex.mPreviousPart);
         previous.is_some()
@@ -822,13 +824,13 @@ impl FillHost for GameFill<'_> {
         }
         point
     }
-    fn group_contains(&mut self, player: u64, unit: u64) -> bool {
+    fn group_contains(&mut self, player: u64, unit: UnitId) -> bool {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
         let g = p.objects.mSelectedGroup.raw() as u64;
         self.0.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&complex))
     }
-    fn parts(&mut self, ru: &mut EeGfxListUnit, unit: u64) {
+    fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
         let object = Gobj(ru.head.source as usize);
         object.with_parts(&self.0.shared.graphics, |parts| {
@@ -854,7 +856,7 @@ impl FillHost for GameFill<'_> {
             ru.wheel_models[i] = w.model;
         }
     }
-    fn stats_name(&mut self, unit: u64) -> Vec<u8> {
+    fn stats_name(&mut self, unit: UnitId) -> Vec<u8> {
         let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
         // the held World's upgrade (no second World access from inside the fill)
         self.0.upgrade(stats).map_or_else(Vec::new, |u| u.name().bytes().to_vec())
@@ -874,7 +876,7 @@ impl FillHost for GameFill<'_> {
         };
         super::ro_lists::set_label(std::ptr::from_ref(out) as usize, &bytes);
     }
-    fn morale(&mut self, unit: u64) -> Option<u32> {
+    fn morale(&mut self, unit: UnitId) -> Option<u32> {
         let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
         let records = &self.0.shared.areas;
         list.items().iter().find_map(|&effect| {
@@ -937,7 +939,7 @@ fn unit_opacity(
     candidate: &DrawnUnit,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let show_hidden = with_env(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(owner, camera, candidate.unit, candidate.scale, show_hidden)
+    super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.

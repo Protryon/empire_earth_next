@@ -189,7 +189,9 @@ pub(crate) fn physics_set_slow_playback(slow: bool) {
 
 /// `gGraphics->PostSetFlag5B(flag)` (0x40a).
 pub(crate) fn graphics_post_flag_5b(flag: bool) {
-    let _ = crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        let _ = crate::rts::graphics::post_direct(graphics, 0x40a, (flag as usize, 0));
+    }
 }
 
 /// Update the scenario with the received chat text.

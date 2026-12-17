@@ -110,8 +110,7 @@ pub(crate) fn present_camera(owner: &crate::sim_world::WorldCell, command: ee_si
 }
 
 pub(crate) fn graphics_post(msg: u32, value: usize) {
-    let gfx = g::get!(gGraphics) as usize;
-    if gfx != 0 {
+    if let Some(gfx) = crate::rts::graphics::GraphicsId::current() {
         let _ = crate::rts::graphics::post_direct(gfx, msg, (value, 0));
     }
 }
