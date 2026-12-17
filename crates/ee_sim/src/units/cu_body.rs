@@ -182,6 +182,7 @@ pub trait UnitProperties {
     fn pay_insurance(&mut self, unit: u64, amount: f32);
     #[cfg(test)]
     fn copy_animation(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn clear_holder(&mut self, unit: u64);
     fn set_owner(&mut self, unit: u64, owner: u64);
     fn release_heal_effect(&mut self, unit: u64);
@@ -299,6 +300,7 @@ pub trait UnitServices {
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
     #[cfg(test)]
     fn unit_container_dereference(&mut self, other: u64);
+    #[cfg(test)]
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
     #[cfg(test)]
@@ -1061,12 +1063,17 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     h.update_jit(unit);
     crate::units::cu_world::clear_contacts(h, unit);
     h.kill_cargo(unit);
-    h.write_record(unit, Change::Field(Field::ClearGarrison));
-    if h.read_record(unit, Query::Holder) != 0 {
-        h.holder_release(unit);
-        release_links(h, unit, &[LinkSlot::Holder]);
-    } else {
-        crate::units::cu_world::release_held_units(h, unit);
+    #[cfg(not(test))]
+    super::cu_world::HolderCleanup::Death.start(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        h.write_record(unit, Change::Field(Field::ClearGarrison));
+        if h.read_record(unit, Query::Holder) != 0 {
+            h.holder_release(unit);
+            release_links(h, unit, &[LinkSlot::Holder]);
+        } else {
+            crate::units::cu_world::release_held_units(h, unit);
+        }
     }
     h.cancel_paths(unit);
     h.drop_path(unit);
@@ -1161,14 +1168,14 @@ impl LinkSlot {
 }
 
 #[derive(Default)]
-struct LinkDrain {
+pub(super) struct LinkDrain {
     targets: Option<usize>,
     index: usize,
     resume: Option<crate::ids::UnitId>,
 }
 
 impl LinkDrain {
-    fn advance(
+    pub(super) fn advance(
         &mut self,
         mut step: super::step::UnitStep<'_>,
         slots: &[LinkSlot],
@@ -1303,15 +1310,21 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         ],
     );
     crate::units::cu_world::clear_contacts(h, unit);
-    h.write_records(unit, [Change::Field(Field::ClearActiveGoal), Change::Field(Field::ClearGoal)]);
-    if h.read_record(unit, Query::Holder) != 0 {
-        h.holder_release(unit);
-        h.clear_holder(unit);
-    } else {
-        crate::units::cu_world::release_held_units(h, unit);
-    }
-    h.write_record(unit, Change::Field(Field::ClearIgnored));
-    if h.read_record(unit, Query::Sound) != 0 {
+    #[cfg(not(test))]
+    let sound = super::cu_world::HolderCleanup::Invalidate.start(h.world_owner(), unit);
+    #[cfg(test)]
+    let sound = {
+        h.write_records(unit, [Change::Field(Field::ClearActiveGoal), Change::Field(Field::ClearGoal)]);
+        if h.read_record(unit, Query::Holder) != 0 {
+            h.holder_release(unit);
+            h.clear_holder(unit);
+        } else {
+            crate::units::cu_world::release_held_units(h, unit);
+        }
+        h.write_record(unit, Change::Field(Field::ClearIgnored));
+        h.read_record(unit, Query::Sound) != 0
+    };
+    if sound {
         h.stop_sound(unit, false);
         h.release_sound(unit);
     }

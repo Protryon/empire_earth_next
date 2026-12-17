@@ -243,9 +243,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
-    fn holder_release(&mut self, unit: u64) {
-        super::cu_world::detach_held(self.world_owner(), None, unit);
-    }
     fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
         let (kind, player) = identity;
         UnitStep::for_owner(self.world_owner(), unit, |step| {
