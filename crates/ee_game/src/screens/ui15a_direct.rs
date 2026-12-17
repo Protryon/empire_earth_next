@@ -1231,7 +1231,7 @@ pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead) {
 
 pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
     let scr = super::obj_direct::screen_index();
-    crate::rts::ge_direct::rs(get!(gRasterizer) as usize, scr).frames_per_second()
+    crate::gamecpp::rast::rast_on(scr).frames_per_second()
 }
 
 pub(crate) fn mff_read_bool(mut file: FileHandle, field: &mut bool) -> i64 {
@@ -1820,8 +1820,7 @@ pub(crate) fn verify_rasterizer_deactivated(result: i32) {
 
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 pub(crate) fn rasterizer_select(index: i32) {
-    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
-    crate::gamecpp::globals::set!(gRasterizer, r);
+    crate::gamecpp::rast::select(ee_render::ge::rastobj::list::get(index as usize));
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.

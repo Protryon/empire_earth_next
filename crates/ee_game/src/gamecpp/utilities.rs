@@ -194,12 +194,12 @@ pub fn enumerate_display_devices() {
         ..EeGamecppVideoMode::default()
     };
     use ee_render::ge::rastobj::{active, list};
-    if !active().is_null() {
+    if active().is_some() {
         return;
     }
     display_clear();
     for i in 0..list::count() as i64 {
-        let rasterizer = list::rasterizer(i as usize);
+        let rasterizer = list::get(i as usize);
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }

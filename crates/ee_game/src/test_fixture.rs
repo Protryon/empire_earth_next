@@ -193,7 +193,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             .unwrap_or(0)
         }
         Op::Window => {
-            if gc::globals::get!(gRasterizer).is_null() {
+            if gc::rast::current().is_none() {
                 return Some(0);
             }
             // There is no screen during rasterizer reactivation after settings changes.

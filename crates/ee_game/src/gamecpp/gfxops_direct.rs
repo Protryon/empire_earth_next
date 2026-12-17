@@ -82,7 +82,6 @@ mod imp {
     use std::ffi::{c_void, CStr};
 
     use super::super::global_objects as gobj;
-    use super::super::globals;
     use super::super::records as rec;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
@@ -96,7 +95,7 @@ mod imp {
     };
 
     fn rasterizer() -> usize {
-        globals::get!(gRasterizer) as usize
+        crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address)
     }
 
     /// The scene's one light (made on first use) and its slot in the renderer's scene lights (`LIGHT_SLOTS`: none).

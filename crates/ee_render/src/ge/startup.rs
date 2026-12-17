@@ -90,7 +90,7 @@ impl GeStart for GameStart {
     }
 
     fn add_rasterizer(&mut self, rasterizer: &'static RasterizerRecord) {
-        list::add(core::ptr::from_ref(rasterizer) as usize);
+        list::add(crate::ge::rastobj::RasterizerId::of(rasterizer));
     }
 }
 
