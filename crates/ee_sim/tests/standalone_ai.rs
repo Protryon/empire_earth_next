@@ -1,4 +1,4 @@
-//! An actual restored micro script, before the first strategy turn. The
+//! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::{
     ai::{
@@ -47,7 +47,14 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
         Some(
             br#"
         return {
-            step = function() return {} end,
+            step = function(view, memory)
+                memory.turns = (memory.turns or 0) + 1
+                memory.observed = view.time
+                memory.end_epoch = view.last_epoch
+                ai.reflex({danger = view.stock.food > 20, memory_ms = view.population_cap * 1000})
+                ai.mark(view.player, memory.turns, 2, view.stock.food, 5000)
+                return {}
+            end,
             micro = function(info, memory)
                 memory.me = ai.me()
                 memory.time = ai.time()
@@ -376,4 +383,81 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
     b.finish().unwrap();
     retire(&live, player);
     retire(&resumed, other);
+}
+
+#[test]
+fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
+    use ee_sim::{
+        ai::next_game::schedule,
+        cp::placement::EeCpPlacementObj,
+        units::{player_objects::UnitPtrHandle, world_save::SavedSchedule},
+        world::Unit,
+    };
+    let mut header = Box::<Header>::default();
+    header.options.mEpochEnd = 1;
+    let (live, player, _) = session(Some(&mut header));
+    let (restored, other, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    for store in [&live, &restored] {
+        store.update(|world| {
+            let tree = world.tech_mut().new_tree();
+            for i in 0..3 {
+                world.tech_mut().prepare_epoch(tree, i);
+            }
+            world.tech_mut().finish_database(tree, 3);
+            world.tech_mut().tree_mut(tree).unwrap().mEndEpoch = 1;
+            let mut unit = Box::new(Unit::new(false));
+            unit.rts.mPlayer = Some(slot);
+            unit.unit.mHitPoints = 10;
+            let (_, head) = world.units_mut().insert(unit, false);
+            let p = world.player_mut(slot).unwrap();
+            p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+            p.objects.mTechnologies = Some(tree);
+            let handle = p.as_handle();
+            let cp = p.computer_mut().unwrap();
+            cp.fields.mIsStarted = true;
+            cp.fields.mLists = Some(Box::default());
+            cp.fields.mPopulationCap = 31;
+            cp.fields.mNextPopulationTime = 60_000;
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
+        });
+    }
+    live.update(schedule::collect_computer_players);
+    // Reject a saved cursor from a different roster without scheduling a turn.
+    let invalid = SavedSchedule { next_player: 1, next_time: 0 };
+    assert!(restored.update(|world| schedule::restore_installed_players(world, invalid)).is_err());
+    restored.update(|world| schedule::restore_installed_players(world, SavedSchedule::default())).unwrap();
+
+    for (tick, food) in [(1, 11), (2, 22), (3, 33)] {
+        for store in [&live, &restored] {
+            store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[2] = food);
+        }
+        assert_eq!(play(&live, tick, &mut ReplyReplay::default()), play(&restored, tick, &mut ReplyReplay::default()));
+        let saved = script_save(&restored, other);
+        assert_eq!(saved, script_save(&live, player));
+        let limits = units_save::EeAiUnitsLimits {
+            max_events: 0,
+            max_remembered: 1,
+            max_trades: 0,
+            event_kind_min: 0,
+            event_kind_max: 0,
+        };
+        let units = units_save::decode(&saved.units, &limits).unwrap();
+        assert_eq!(units.memory_ms, 31_000);
+        assert_eq!(units.reflex_danger, tick == 3);
+        // At 2 Hz the AI runs on ticks one and three. The skipped turn's
+        // food stock must never produce a mark.
+        let marks: Vec<_> = units.marks.iter().map(|m| (m.x, m.y, m.value, m.until)).collect();
+        let expected = [(1, 1, 11, 5500), (1, 2, 33, 6500)];
+        assert_eq!(marks, &expected[..if tick == 3 { 2 } else { 1 }]);
+        let state = next_save::decode(&saved.strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else {
+            panic!("missing strategy memory")
+        };
+        assert!(values.contains(&(OwnedKey::Str(b"end_epoch".to_vec()), Value::Int(1))));
+        assert!(values.contains(&(OwnedKey::Str(b"observed".to_vec()), Value::Int(if tick == 3 { 1500 } else { 500 }))));
+    }
+    retire(&live, player);
+    retire(&restored, other);
 }

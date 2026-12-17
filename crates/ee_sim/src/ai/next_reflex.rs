@@ -60,7 +60,7 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
         let Self { g, citizen, foe, militia } = self;
         let citizen = UnitView::of_handle_in(g.t, world, citizen)?;
         if militia {
-            if world.reflexes.too_soon(g.id(), true, g.world.game_time() as u32, MILITIA_MS) {
+            if world.reflexes.too_soon(g.id(), true, g.game_time(), MILITIA_MS) {
                 return None;
             }
             return Some(Response::Militia(citizen));
@@ -95,7 +95,7 @@ impl<'t> PlayerMutation for CitizenHit<'_, 't> {
                 return None;
             }
         }
-        if !g.me_ptr.report_danger(world, [cx, cy], g.world.game_time() as u32, DANGER_RANGE) {
+        if !g.me_ptr.report_danger(world, [cx, cy], g.game_time(), DANGER_RANGE) {
             return None;
         }
         let attacker = citizen.complex_unit_in(world)?.complex_fields().mLastAttacker?;
@@ -332,7 +332,7 @@ fn militia(cp: &Cp<'_>, g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView
             }
         }
         if !citizens.is_empty() {
-            cp.notify(Retreat { me, tile: [x, y], time: g.world.game_time() as u32 });
+            cp.notify(Retreat { me, tile: [x, y], time: g.game_time() });
         }
     }
     if trace_on(&g.session) {
@@ -370,7 +370,7 @@ pub(crate) fn ee_ai_next_note_danger(
     if attacker == 0 || attacker as u64 >= g.players() {
         return;
     }
-    let Some(foe) = g.world.player(attacker as usize) else { return };
+    let Some(foe) = g.player(attacker as u64) else { return };
     let mobilize = g.session.switches().militia_on(u64::from(g.id())) && militia_enabled;
     if !mobilize && foe.player().objects.mHumanPlayer.is_null() && !experiment(&g.session, g.id(), c"flee") {
         return;
@@ -410,7 +410,7 @@ impl<'t> PlayerMutation for NavalHit<'_, 't> {
         let attacker = UnitView::of_handle_in(g.t, world, self.attacker)?;
         if hp(&attacker) <= 0
             || attacker.class_in(world).map(|k| k.category()) != Some(CAT_NAVAL)
-            || world.reflexes.too_soon(g.id(), false, g.world.game_time() as u32, NAVAL_FLEE_MS)
+            || world.reflexes.too_soon(g.id(), false, g.game_time(), NAVAL_FLEE_MS)
         {
             return None;
         }
@@ -488,7 +488,7 @@ pub(crate) fn ee_ai_next_naval_flee(
         count += 1;
     }
     if count > 0 {
-        cp.notify(Retreat { me, tile: [x, y], time: g.world.game_time() as u32 });
+        cp.notify(Retreat { me, tile: [x, y], time: g.game_time() });
     }
     trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
 }

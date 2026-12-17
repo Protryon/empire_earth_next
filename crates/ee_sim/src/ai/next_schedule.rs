@@ -15,6 +15,7 @@ use crate::world::{game_hooks::WorldStore, view::WorldPublication};
 #[derive(Debug)]
 pub(crate) struct Schedule {
     players: Vec<u64>,
+    installed: bool,
     interval: u32,
     cursor: SavedSchedule,
     // Restored VMs resolve permissions once on open. A later seat must
@@ -27,6 +28,7 @@ impl Schedule {
         Self {
             replay_catalog: None,
             players: Vec::new(),
+            installed: false,
             interval: 1000,
             cursor: SavedSchedule { next_time: 0, next_player: 0 },
         }
@@ -41,7 +43,51 @@ pub fn collect_computer_players(world: &mut crate::World) {
         schedule.interval = 1000 / players.len() as u32;
     }
     schedule.players = players;
+    schedule.installed = false;
     schedule.cursor = SavedSchedule::default();
+}
+
+/// Rebuild an already started match in slot order without a game header.
+/// Technology, placement and unit lists must be installed before the first
+/// turn. First-time lobby and civilization setup still use the game path.
+pub fn restore_installed_players(world: &mut crate::World, saved: SavedSchedule) -> Result<(), &'static str> {
+    if WorldView::from_world(world).is_some() {
+        return Err("AI replay already has a published roster");
+    }
+    let mut players = Vec::new();
+    for (slot, p) in world.players() {
+        if p.computer().is_some() && slot.index() != 0 {
+            check_installed(world, slot, p)?;
+            players.push(p.as_handle());
+        }
+    }
+    let mut cursor = SavedSchedule::default();
+    cursor.restore(saved, players.len())?;
+    let schedule = &mut world.ai_schedule;
+    schedule.interval = 1000 / players.len() as u32;
+    schedule.players = players;
+    schedule.installed = true;
+    schedule.cursor = cursor;
+    Ok(())
+}
+
+fn check_installed(
+    world: &crate::World,
+    slot: crate::ids::PlayerId,
+    player: &crate::world::Player,
+) -> Result<(), &'static str> {
+    let cp = player.computer().expect("computer seat");
+    if player.raw_id() as usize != slot.index() || slot.index() == 0 {
+        return Err("AI replay computer slot mismatch");
+    }
+    if !cp.fields.mIsStarted
+        || cp.fields.mLists.is_none()
+        || cp.objects.placement.is_none()
+        || player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).is_none()
+    {
+        return Err("AI replay requires restored computer managers");
+    }
+    Ok(())
 }
 
 enum Work {
@@ -183,16 +229,21 @@ impl Tick {
             return Err("AI replay roster changed");
         }
         let view = WorldView::from_world(world);
+        if !schedule.players.is_empty() && schedule.installed == view.is_some() {
+            return Err("AI replay roster source changed");
+        }
         for (slot, player) in world.players() {
             let Some(cp) = player.computer() else { continue };
             let scheduled = schedule.players.contains(&player.as_handle());
             let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && !cp.objects.mNextState.is_null();
-            // A restored micro script can run against installed slots before
-            // roster publication. Strategy still needs the game options.
+            // Check the restored managers again before issuing any command
+            // or consuming a reply. A micro-only seat needs no managers.
             if micro && view.is_none() && (slot.index() == 0 || player.rts.mPlayerID as usize != slot.index()) {
                 return Err("AI replay computer slot mismatch");
             }
-            if scheduled || (micro && view.is_some()) {
+            if scheduled && schedule.installed {
+                check_installed(world, slot, player)?;
+            } else if scheduled || (micro && view.is_some()) {
                 let published =
                     view.filter(|v| slot.index() < v.num_players() as usize).and_then(|v| v.player(slot.index()));
                 if published.is_none_or(|p| p.handle() != player.as_handle()) {
