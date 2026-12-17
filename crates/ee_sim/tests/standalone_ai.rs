@@ -1057,7 +1057,9 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let mut owner = Box::new(Player::new());
             owner.rts.mPlayerID = 4;
-            owner.lists = Some(Box::default());
+            // An offline round ends the match when no active human remains.
+            owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
+            install_groups(world, &mut owner);
             owner.lists.as_deref_mut().unwrap()[PlayerList::Wonders].push(handle);
             owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
             owner.objects.mLastUnit = owner.objects.mFirstUnit;
@@ -1067,7 +1069,6 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
                 header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).cast();
             }
             world.set_player(slot, owner);
-            world.initialize_player_groups(slot);
             world.scenario_mut().new_manager()
         });
         let victory =
@@ -1078,7 +1079,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             Scripts { catalog: &catalog, civilizations: &Default::default(), replies: &mut ReplyReplay::default() };
         store.shared().clock.update(|clock| clock.mTicksToProcess = 1);
         let input = TickInputs { scripts: Some(scripts), round: Some(&mut round), ..Default::default() };
-        advance(&store, input).unwrap().unwrap();
+        assert_eq!(advance(&store, input).unwrap().unwrap().result, Some(0));
         for explored in [false, true] {
             if explored {
                 store.update(|world| {
@@ -1155,6 +1156,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let mut enemy = Box::new(Player::new());
             enemy.rts.mPlayerID = 5;
+            install_groups(world, &mut enemy);
             enemy.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
             enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
             world.set_player(slot, enemy);
