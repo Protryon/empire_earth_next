@@ -87,10 +87,21 @@ impl Default for EeGameGraphicObject {
 pub struct GraphicRow {
     /// Fixed for the lifetime of this row, independent of renderer residency.
     geometry: GraphicGeometry,
+    targets: super::graphic::TargetPoints,
     /// The model registry belongs to the session that published this row.
     pub collision: super::collision::CollisionStore,
     pub usage: MediaUse,
     pub storage: Box<Mutex<GraphicAllocation>>,
+}
+
+impl GraphicRow {
+    pub fn default_point(&self) -> ee_base::math::types::Ge3DPoint {
+        self.targets.default
+    }
+
+    pub fn attack_point(&self, time: i32) -> ee_base::math::types::Ge3DPoint {
+        self.targets.pick(time)
+    }
 }
 
 /// Hold the exact row until delivery, even if the catalog changes
@@ -163,6 +174,7 @@ impl GraphicTable {
             return 0;
         }
         let row = Arc::new(GraphicRow {
+            targets: geometry.targets.points(&owner.record),
             geometry,
             usage: MediaUse::default(),
             storage: Box::new(Mutex::new(owner)),
@@ -268,6 +280,24 @@ impl GraphicLibrary {
         let row = self.lookup(handle as usize)?;
         let storage = row.storage.lock().unwrap();
         storage.record.mModel
+    }
+
+    pub fn box_top(&self, handle: u64, animation: usize, frame: u32) -> [f32; 3] {
+        let p =
+            self.lookup(handle as usize).map(|row| row.geometry.targets.box_top(animation, frame)).unwrap_or_default();
+        [p.x, p.y, p.z]
+    }
+
+    pub fn top_point(&self, handle: u64) -> Option<[f32; 3]> {
+        let row = self.lookup(handle as usize)?;
+        let p = row.targets.top;
+        row.targets.shared.then_some([p.x, p.y, p.z])
+    }
+
+    pub fn shared_default(&self, handle: u64) -> Option<[f32; 3]> {
+        let row = self.lookup(handle as usize)?;
+        let p = row.targets.default;
+        row.targets.shared.then_some([p.x, p.y, p.z])
     }
 
     pub fn initial_radius(&self, handle: u64) -> Option<f32> {
@@ -376,6 +406,39 @@ mod tests {
         let mut table = GraphicTable::default();
         let handle = table.push(allocation(), &super::super::collision::CollisionStore::new());
         table.lookup(handle).unwrap()
+    }
+
+    #[test]
+    fn target_scan_uses_model_order_and_fixed_frame_zero_transforms_without_media() {
+        use super::super::model_info::{self, ModelInfo};
+        use ee_base::math::types::Ge3DPoint;
+        let (mut model, shared) = model_info::tests::sample();
+        let mut geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &shared));
+        model.sub_models[0].tag_point_names[0] = b"attack_alt".to_vec();
+        let alternate = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &shared));
+        geometry.targets.replace_part(1, &alternate.targets);
+        geometry.targets.replace_part(2, &Default::default());
+        let mut alloc = allocation();
+        alloc.record.fields.mLastFrames[5] = 2;
+        let graphics = GraphicLibrary::new();
+        let mut table = GraphicTable::default();
+        let id = table.push_with_geometry(alloc, &super::super::collision::CollisionStore::new(), geometry);
+        drop(graphics.replace(table, |_| {}));
+        let row = graphics.lookup(id).unwrap();
+        let handle = id as u64;
+        // Animation one contributes both its root and child, animation two is absent.
+        let root = Ge3DPoint::new(1.5, 0., 0.);
+        let child = Ge3DPoint::new(2., 2., 3.);
+        assert_eq!(row.attack_point(0), root);
+        assert_eq!(row.attack_point(1), root);
+        assert_eq!(row.attack_point(2), child);
+        assert_eq!(row.attack_point(16), child);
+        assert_eq!(row.default_point(), root);
+        assert_eq!(graphics.top_point(handle), Some([7.5, 0., 0.]));
+        assert_eq!(graphics.box_top(handle, 0, 2), [2., 2., 4.]);
+        assert_eq!(graphics.box_top(handle, 1, 0), [1., 1., 2.]);
+        assert_eq!(graphics.box_top(handle, 2, 0), [0.; 3]);
+        assert_eq!(graphics.box_top(handle, 0, 3), [0.; 3]);
     }
 
     #[test]

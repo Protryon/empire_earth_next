@@ -122,24 +122,28 @@ impl ModelSource {
     fn geometry(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Option<GraphicGeometry> {
         let doc = super::document::parse(&self.source).ok()?;
         let root = super::import::root_node(&doc)?;
-        // Most shared models declare radii and have no mounts. These need
-        // neither external geometry buffers nor animation decoding.
-        let has_mounts =
+        // Even a model without tags needs its per-frame box. The importer
+        // derives it from corrected vertices, independent of declared radii.
+        // Keep the previous radius-only fallback for incomplete assets.
+        let has_turrets =
             doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
-        if !has_mounts && super::import::weapon_count(&doc, root).is_none() {
-            if let Some(radius) = super::import::declared_radius(&doc, root) {
-                return Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() });
-            }
-        }
+        let fallback = if !has_turrets && super::import::weapon_count(&doc, root).is_none() {
+            super::import::declared_radius(&doc, root)
+        } else {
+            None
+        };
         let directory = directory_of(&self.file);
         let mut fetch = |uri: &[u8]| {
             let mut buffer = directory.to_vec();
             buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
             host.read(&buffer)
         };
-        let model = super::import::document_to_model(doc, Some(&mut fetch), SharedFrames(shared)).ok()?;
-        model.result.ok()?;
-        Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, shared)))
+        match super::import::document_to_model(doc, Some(&mut fetch), SharedFrames(shared)) {
+            Ok(model) if model.result.is_ok() => {
+                Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, shared)))
+            }
+            _ => fallback.map(|radius| GraphicGeometry { initial_radius: Some(radius), ..Default::default() }),
+        }
     }
 }
 
@@ -199,8 +203,13 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
             // A named model is loaded on the first matching slot. Later
             // slots with the same name share its tag arrays.
             let first = parts.iter().position(|&part| part == name).unwrap();
-            let map = frames.get(slots[first] as usize).map_or(&[][..], Vec::as_slice);
+            let map = if fields.mFrameCounts[first] > 4 && fields.mSharesFrames[first] {
+                frames[slots[first] as usize].as_slice()
+            } else {
+                &[]
+            };
             let model = self.model(name, map);
+            geometry.targets.replace_part(slot, &model.targets);
             geometry.weapons[slot] = model.weapons[0].clone().for_separate_model(&geometry.layout);
             geometry.weapon_counts[slot] = model.weapon_counts[0];
             if slot == 0 {

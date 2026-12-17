@@ -500,13 +500,10 @@ mod game {
             });
         }
         fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]> {
-            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
-            part.main.is_some().then_some(part.top)
+            model.assets.graphics.top_point(model.handle)
         }
         fn box_top(&mut self, model: Self::Model) -> [f32; 3] {
-            let source = model.assets.graphics.model(model.handle, model.animation);
-            let pt = model.assets.models.frame(source, model.frame).bounds.top_right_back;
-            [pt.x, pt.y, pt.z]
+            model.assets.graphics.box_top(model.handle, model.animation, model.frame)
         }
         fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {
             let shape = read_records_in(self.0, |view| {
