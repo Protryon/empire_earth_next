@@ -127,6 +127,9 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 elseif memory.width == 32 then
                     memory.invalid = ai.attack_ground({0x01000001}, 1, 1) == "refused"
                     memory.order = ai.attack_ground({0x01000001}, 16, 15) == "ok"
+                elseif memory.width == 34 then
+                    memory.invalid = ai.patrol({0x01000001}, {{17,16},{1,1}}) == "refused"
+                    memory.order = ai.patrol({0x01000001}, {{17,16},{18,17}}) == "ok"
                 end
                 if memory.width == 26 then
                     local buildings = {0x01000002}
@@ -1480,7 +1483,7 @@ fn installed_rally_updates_only_the_production_goal_queue() {
     retire(&store, player);
 }
 
-fn run_order_probe(store: &Arc<WorldStore>, player: u64) {
+fn run_order_probe(store: &Arc<WorldStore>, player: u64, accepted: bool) {
     let (end, ai) = turn(store, 500);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
@@ -1488,8 +1491,8 @@ fn run_order_probe(store: &Arc<WorldStore>, player: u64) {
     let state = next_save::decode(&script_save(store, player).strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
-    for name in ["order", "invalid"] {
-        assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(true))), "{values:?}");
+    for (name, expected) in [("order", accepted), ("invalid", true)] {
+        assert!(values.contains(&(OwnedKey::Str(name.as_bytes().to_vec()), Value::Bool(expected))), "{values:?}");
     }
 }
 
@@ -1511,7 +1514,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
             actor.rts.mTileX = 14;
             actor.rts.mTileY = 14;
         });
-        run_order_probe(&store, player);
+        run_order_probe(&store, player, true);
         store.inspect(|world| {
             if width == 28 {
                 let actor = world.units().get_by_handle(worker).unwrap();
@@ -1533,6 +1536,68 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
                 }
                 other => panic!("unexpected goal {other:?}"),
             }
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_patrol_checks_every_point_before_creating_route_units() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        units::player_lists::PlayerList,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let seat = PlayerId::new(1).unwrap();
+    for (available, next, accepted) in [(false, 2, false), (true, 0xff_ffff, false), (true, 2, true)] {
+        let (store, player, worker) = citizen_session(34, false);
+        store.update(|world| {
+            let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+            class.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+            let actor = world.units_mut().get_by_handle_mut(worker).unwrap();
+            actor.rts.mTile = Some(TilePos::new(16, 16));
+            actor.rts.mTileX = 16;
+            actor.rts.mTileY = 16;
+            if available {
+                let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+                let mut point = UnitClass::new();
+                point.fields.mUnitType = id.index() as u32;
+                point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+                point.fields.mTileSize = 1;
+                point.fields.mHitPoints = 1;
+                point.fields.mTerrainTypes[0] = true;
+                world.unit_classes_mut().insert(id, point);
+                let mut stats = UnitClassUpgrade::new(Some(id));
+                stats.fields.mMaxHitPoints = 1;
+                stats.fields.mScale = 0.25;
+                let upgrade = world.register_upgrade(stats);
+                let owner = world.player_mut(seat).unwrap();
+                owner.objects.upgrades.resize(id.index() + 1, 0);
+                owner.objects.upgrades[id.index()] = upgrade;
+                owner.rts.mNextUniqueID = next;
+            }
+        });
+        run_order_probe(&store, player, accepted);
+        store.inspect(|world| {
+            let owner = world.player(seat).unwrap();
+            let routes = &owner.lists.as_deref().unwrap()[PlayerList::Patrols];
+            if !accepted {
+                assert!(routes.is_empty());
+                assert!(world.patrol_groups().is_empty());
+                assert_eq!(owner.rts.mNextUniqueID, next);
+                return;
+            }
+            let positions: Vec<_> = routes
+                .iter()
+                .flat_map(|&route| world.patrol_groups().get_raw(route).unwrap().points())
+                .map(|&handle| {
+                    let point = world.units().get_by_handle(handle).unwrap();
+                    assert_eq!(point.rts.mPlayer, Some(seat));
+                    (point.rts.mTileX, point.rts.mTileY)
+                })
+                .collect();
+            assert_eq!(positions, [(17, 16), (18, 17)]);
         });
         retire(&store, player);
     }
