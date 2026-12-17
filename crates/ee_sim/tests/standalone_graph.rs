@@ -1,0 +1,154 @@
+//! Unlike weather-only routing, one path sector can own multiple sub-sectors.
+//! Exercise both the sparse geometry and the direct lookup grids on restore.
+use ee_sim::{
+    astar::{
+        cm::{EeAStarCmRecord, EeAStarCmTable as Table},
+        cm_host, cm_io, cm_query,
+        continent_grid::TilePoint,
+        pm,
+    },
+    units::tick_driver::offline::TerrainArchive,
+    world::Map,
+    World,
+};
+
+fn words(out: &mut Vec<u8>, values: &[i32]) {
+    out.extend(values.iter().flat_map(|n| n.to_le_bytes()));
+}
+
+fn column(x: i32) -> [TilePoint; 2] {
+    [TilePoint { x, y: 0 }, TilePoint { x, y: 1 }]
+}
+
+// Use the game's sparse set and hull writer for the area body. The manager
+// assigns the serial separately from allocating a world-local area.
+fn area(out: &mut Vec<u8>, table: Table, serial: u32, points: &[TilePoint]) {
+    let mut world = World::new();
+    let (_, handle) = world.areas_mut().alloc(table);
+    cm_host::area_create_in(&mut world, handle, points);
+    let mut bytes = cm_io::area_bytes(&world, handle);
+    bytes[..4].copy_from_slice(&serial.to_le_bytes());
+    out.push(1);
+    out.extend(bytes);
+}
+
+/// A version-one CMRG save for one land continent. The left column is
+/// land, the right shore. Each column owns one path area and sub-sector.
+/// Keep the fixture independent of the private manager mutation APIs.
+fn regions() -> Vec<u8> {
+    let mut out = b"CMRG".to_vec();
+    words(&mut out, &[1, 2, 2]); // version, width, height
+    words(&mut out, &[0, 3, 0, 3, 2, 0]); // state, serial, spare, next path, last sub, checksum
+    words(&mut out, &[2, 1, 1, 2, 0, 4, 0, 0]); // region counters, tile counts, flag width
+    out.push(0); // clearing
+    words(&mut out, &[0; 7]);
+    words(&mut out, &[2, 4, 1, 1, 5]); // sector side and area, columns, rows, region size
+    out.push(0); // no transient tile values
+    for grid in [[1u16; 4], [1, 1, 2, 2]] {
+        out.push(1);
+        words(&mut out, &[8]);
+        out.extend(grid.into_iter().flat_map(u16::to_ne_bytes));
+    }
+    out.push(0); // no flags
+    out.extend([0; 4]); // AI values
+
+    words(&mut out, &[2]);
+    out.push(0); // continent slot zero
+    area(&mut out, Table::Continents, 1, &[column(0), column(1)].concat());
+    words(&mut out, &[0, 0, 0, 2, 1, 2]); // shore, chokes, forests, path IDs
+    words(&mut out, &[0; 6]); // remaining five ID lists and neighbors
+    words(&mut out, &[0; 7]); // counts
+    words(&mut out, &[1, 1]); // category and ID
+
+    words(&mut out, &[0, 3]); // no hills, three path slots
+    out.push(0);
+    let paths = [(1, 1), (2, 10)];
+    for (id, kind) in paths {
+        area(&mut out, Table::PathAreas, id as u32 + 1, &column(id - 1));
+        words(&mut out, &[1, 1, 1, id, kind, -1]); // sector list, continent, ID, kind, no wall
+        words(&mut out, &[1, 0, 1, 0]); // surface, water, land, space
+    }
+    words(&mut out, &[0, 0, 0]); // forests, chokes, rectangles
+    words(&mut out, &[2]);
+    out.extend([0, 1]); // sector slots
+    words(&mut out, &[1, 1, 0, 1, 0, 0, 0]); // ID, bounds, center
+    words(&mut out, &[1, 1, 2, 1, 2]); // neighboring continent, path IDs
+    words(&mut out, &[2, 1, 1, 2, 2]); // two held sub-sectors by ID and number
+
+    words(&mut out, &[2]);
+    for (id, kind) in paths {
+        let x = id - 1;
+        let other = 3 - id;
+        words(&mut out, &[1, x, 2, 1]); // parent sector, sparse offset, tiles, columns
+        out.push(1);
+        words(&mut out, &[2, 1, 0, 1]); // column of two tiles in a single inclusive run
+        words(&mut out, &[1, other, 1, other, 0, 0]); // reciprocal neighbor and straight link
+        words(&mut out, &[x, 0, 2, 1, id, id, kind, -1]); // location, count, continent, path, ID, kind, player
+        out.push(0); // current
+    }
+    words(&mut out, &[3, 0, 1, 2]); // sub-sector numbers by ID
+    words(&mut out, &[0; 5]); // both shores, both free lists, queued sector tiles
+    words(&mut out, &[3]); // serial table entries
+    for (serial, owner, index) in [(1, 1, 1), (2, 3, 1), (3, 3, 2)] {
+        words(&mut out, &[serial, owner, index, -1, serial]);
+    }
+    out
+}
+
+fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
+    let continent = terrain.continent_of_id(1);
+    let sector = terrain.sector_at(0, 0);
+    assert_ne!(sector, 0);
+    assert_eq!(terrain.tables().area(1), continent);
+    assert_eq!(cm_io::area_tile_count_in(world, continent), 4);
+    for x in 0..2 {
+        let id = x as usize + 1;
+        let path = terrain.table_at(Table::PathAreas, id);
+        let sub = terrain.table_at(Table::PathSubSectors, id);
+        assert_ne!(sub, 0);
+        assert_eq!(terrain.tables().area(id as u32 + 1), path);
+        assert_eq!(cm_io::area_tile_points_in(world, path), column(x));
+        for point in column(x) {
+            assert_eq!(terrain.sector_at(point.x, point.y), sector);
+            assert_eq!(terrain.find_sub_sector_in(world, point), sub);
+            assert_eq!(cm_query::path_area_at_in(world, terrain, point), path);
+            assert_eq!(cm_query::sector_path_area_at_in(world, terrain, sector, point), path);
+            assert_eq!(cm_query::continent_path_area_at_in(world, terrain, continent, point), path);
+        }
+    }
+}
+
+#[test]
+fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically() {
+    let mut source = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for i in 0..4 {
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(i % 2, i / 2, Some(index));
+    }
+    source.install_map(map);
+    let mut record = EeAStarCmRecord::new();
+    let original = regions();
+    let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+    record.finish_region_restore(loaded);
+    let first = pm::install_standalone(&mut source, record);
+    check_queries(&source, &first);
+    let bytes = TerrainArchive::save(&source).unwrap();
+    assert!(bytes.ends_with(&original));
+
+    let mut target = World::new();
+    let second = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    for kind in [Table::Continents, Table::PathSectors, Table::PathAreas, Table::PathSubSectors] {
+        assert_eq!(first.table(kind).len(), second.table(kind).len());
+        for (&old, &new) in first.table(kind).iter().zip(second.table(kind)).skip(1) {
+            assert_ne!(old, new);
+        }
+    }
+    drop(first);
+    drop(source);
+    check_queries(&target, &second);
+    assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+}
