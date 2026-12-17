@@ -3,7 +3,7 @@ two players through it, a game launched and played through the relay.
 
   python -I tools/harness/internet_game.py [--slot K] [--out DIR] [--no-build] [--relay-bytes N] [--timeout S]
   python -I tools/harness/internet_game.py --with-game [--exe EXE] [--data TREE] [--play-seconds 60]
-                                           [--no-return] [--again-seconds 20]
+                                           [--no-return] [--again-seconds 20] [--share-file saved]
 
 Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS internet-game` or
 `RESULT FAIL internet-game <stage>`:
@@ -21,10 +21,17 @@ Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS 
   game-chat   both in the room; a line typed in one is seen by the other
   game-host   the host creates a game; game-join: the joiner finds it in the game list and joins
   game-launch both ready, the host starts; game-play: --play-seconds of play, physics advancing on both ends
+  game-save   (with --share-file saved) the host saves the game from the pause menu as GateShare
   game-return (unless --no-return) the joiner, then the host, quit to the post-game summary and close it: both
               are back in the lobby, signed in, in the room, out of the staging room, and the server shows nobody
               in the room in a game (presence)
   game-again  a second game hosted, joined and launched as the first, --again-seconds of play
+  game-file   (with --share-file saved, in game-again before its launch) the host plays the saved game: Game Type
+              Saved Game lists the stage's saved games, its row, Load. The saved game's players are the room's two,
+              so each keeps their seat with their saved team and colour. The joiner may not ready until its service
+              has fetched the file (its Ready stays disabled, the server refuses it); both then hold it and the
+              server counts both. The save is deleted before the launch: the launch writes it again from the
+              lobby's bytes (checked), so the second game loads what the lobby carried
 
 Evidence: --out (default build/internet_game/<time>[-s<K>]): lobby-server.log, files/, bot-a.log, bot-b.log,
 host/ and joiner/ (with --with-game), summary.json. Exit 0 on PASS.
@@ -47,6 +54,7 @@ import slot as harness_slot
 ROOM = 'Gate Room'
 BOT_A, BOT_B = 'GateBotA', 'GateBotB'
 GAME_PLAYERS = ('GateHost', 'GateJoiner')   # the game instances' accounts (--with-game)
+SHARED_SAVE = 'GateShare'                    # --share-file saved: the multiplayer saved game's name
 # the steps each bot must report ok, by stage
 BOT_STAGES = (
     ('signup', dict(a=('info', 'signup'), b=('info', 'signup'))),
@@ -160,7 +168,8 @@ def run_bots(a, server, out, stages, summary):
 
 def parse_lobbynet(text):
     """The fixture's `lobbynet` line (README "The Internet game gate"): lobbynet signedin <0/1> room <0/1>
-    chat <lines> games <n> staging <players> ready <n> launched <launches> away <room members in a game>"""
+    chat <lines> games <n> staging <players> ready <n> launched <launches> away <room members in a game>
+    file <0/1: the staging room's file held> files <its people holding it>"""
     for line in text.splitlines():
         p = line.split()
         if p[:1] == ['lobbynet'] and len(p) >= 17:
@@ -212,8 +221,14 @@ def run_game(a, server, out, stages, summary):
             time.sleep(0.25)
 
     stage = 'game-signin'
+    shared = None
     try:
         summary['config'] = fixture_game.stage(a, fixture_game.data_tree(a))
+        if a.share_file == 'saved':
+            # the stage's saved games: the list's rows are these files, sorted as the game sorts them
+            saves = pathlib.Path(fixture_game.STAGE) / 'Data' / 'Saved Games'
+            shared = saves / (SHARED_SAVE + '.ees')
+            shared.unlink(missing_ok=True)
         host = lan_game.End(a, out, 'host')
         ends.append(host)
         time.sleep(3)   # the game log's name is the start second
@@ -300,6 +315,45 @@ def run_game(a, server, out, stages, summary):
                     raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
             return final
 
+        def save_game(g, name):
+            # the pause menu's Save Game: the name typed, Save; the save lands in the stage's Saved Games
+            fixture_driver.dismiss(g, g.state())
+            fixture_game.press(g, None, fixture_game.GAME, 'hud_options', (fixture_game.PAUSE,), 'the pause menu')
+            fixture_game.press(g, None, fixture_game.PAUSE, 'save_game', (fixture_game.SAVE_GAME,), 'Save Game')
+            g.itype('save_name', name, 'the save\'s name')
+            g.iclick('save', 'Save')
+            # back in the game once written; a message the game shows meanwhile is answered with its OK
+            end, size = time.monotonic() + 60, -1
+            while True:
+                g.check_alive()
+                st = g.state()
+                if 'ok' in lan_game.iced_keys(g.raw()):
+                    g.iclick('ok', 'the save\'s message')
+                elif st['form'] in (fixture_game.GAME, fixture_game.PAUSE) and shared.is_file():
+                    if shared.stat().st_size == size and size > 0:
+                        break
+                    size = shared.stat().st_size
+                if time.monotonic() > end:
+                    raise RuntimeError(f'no {shared} after the save (form {st["form"]})')
+                time.sleep(1)
+            fixture_driver.dismiss(g, g.state())
+            return size
+
+        def share_saved_game():
+            # Game Type: Random Map -> Saved Game lists the stage's saved games; the row of ours, Load
+            rows = sorted((p.name for p in shared.parent.iterdir() if p.suffix.lower() == '.ees'), key=str.lower)
+            host.iclick('ws_game_mode', 'Game Type: Saved Game')
+            host.iclick(f'lobby_file_row_{rows.index(shared.name)}', f'the saved game {shared.stem}')
+            # the joiner cannot ready before it holds the file: its Ready shows disabled until then
+            host.iclick('lobby_file_load', 'Load')
+            got = {}
+            for g in ends:
+                got[g.label] = wait_net(g, lambda s: s['file'] == 1, 'the shared file held', 120)
+            both = wait_net(host, lambda s: s['files'] >= 2, 'the server counting both holding the file', 60)
+            if both['ready'] != 0:
+                raise RuntimeError(f'a player is ready across the file change: {both}')
+            return dict(held=got, counted=both, rows=rows)
+
         stage = 'game-host'
         host_game(a.game_name)
         stages.record(stage, True)
@@ -316,6 +370,11 @@ def run_game(a, server, out, stages, summary):
         summary['final'] = final = play(a.play_seconds, tel, 'samples.json')
         stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final.items()))
 
+        if shared is not None:
+            stage = 'game-save'
+            summary['saved'] = size = save_game(host, SHARED_SAVE)
+            stages.record(stage, True, f'{shared.name} ({size} bytes)')
+
         if not a.no_return:
             stage = 'game-return'
             # the joiner first: the host's leaving ends the game on the service for everyone
@@ -331,7 +390,15 @@ def run_game(a, server, out, stages, summary):
             stage = 'game-again'
             host_game(a.game_name + 'b')
             join_game()
+            if shared is not None:
+                stage = 'game-file'
+                summary['file'] = share_saved_game()
+                stages.record(stage, True, f'{shared.name} ({shared.stat().st_size} bytes) at both ends')
+                stage = 'game-again'
+                shared.unlink()   # the launch writes it again from the lobby's bytes
             tel2 = launch(2)
+            if shared is not None and not shared.is_file():
+                raise RuntimeError(f'the launch did not write {shared} from the lobby\'s file')
             final2 = play(a.again_seconds, tel2, 'samples-again.json')
             summary['again'] = dict(start=tel2, final=final2)
             stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final2.items()))
@@ -398,7 +465,11 @@ def main():
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play (with --with-game)')
     ap.add_argument('--no-return', action='store_true', help='stop after the play (no game-return, game-again)')
     ap.add_argument('--again-seconds', type=float, default=20, help='wall seconds of the second game\'s play')
+    ap.add_argument('--share-file', choices=('saved',), help='the host saves the first game and the second plays '
+                    'it, shared in the staging room (game-save, game-file; with --with-game)')
     a = ap.parse_args()
+    if a.share_file and (not a.with_game or a.no_return):
+        ap.error('--share-file needs --with-game and the second game (no --no-return)')
     a.slot = harness_slot.current(a.slot)
     if a.out is None:
         a.out = str(ROOT / 'build' / 'internet_game' / (time.strftime('%Y%m%d-%H%M%S') + harness_slot.suffix(a.slot)))
