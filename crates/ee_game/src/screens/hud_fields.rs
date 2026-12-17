@@ -17,9 +17,9 @@ pub struct EeScreensSciFormFields {
     pub mScrollBriefingToEnd: bool,
     /// Open file handles (zero if closed) for the map picture (OpenMap), the scenario
     /// (SetFile, OpenScenario), the sound (OpenSound)
-    pub mMap: usize,
-    pub mFile: usize,
-    pub mSound: usize,
+    pub mMap: ee_base::fs::FileHandle,
+    pub mFile: ee_base::fs::FileHandle,
+    pub mSound: ee_base::fs::FileHandle,
 }
 
 #[derive(Clone, Debug, Default)]
