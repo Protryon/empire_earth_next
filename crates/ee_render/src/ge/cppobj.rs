@@ -90,12 +90,6 @@ impl Shared {
         self.0.as_ptr().expose_provenance()
     }
 
-    /// The object's pointer (`GETexture*`, `GESurface*`), its provenance kept.
-    #[cfg(not(test))]
-    fn pointer(self) -> *mut c_void {
-        self.0.as_ptr().cast()
-    }
-
     fn header<'a>(self) -> &'a CppCounted {
         // SAFETY: live by `from_handle`'s contract; the borrow ends with the caller's statement
         unsafe { self.0.as_ref() }
