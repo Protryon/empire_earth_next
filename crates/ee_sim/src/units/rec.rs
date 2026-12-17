@@ -44,12 +44,6 @@ pub fn unit_view_in<'t>(t: &'t RecordRead<'t>, w: &crate::World, handle: u64) ->
     UnitView::of_handle_in(t, w, handle)
 }
 
-/// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
-#[inline]
-pub(crate) fn unit_view<'t>(t: &'t RecordRead<'t>, handle: u64) -> Option<UnitView<'t>> {
-    UnitView::of(t, handle)
-}
-
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
 pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
