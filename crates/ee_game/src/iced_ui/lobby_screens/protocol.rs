@@ -1,5 +1,5 @@
 //! The Internet screens on the lobby service (docs/progress/lobby-protocol-plan.md P3): [`ProtocolLobby`] turns a
-//! [`LobbyBackend`]'s state into the original screens' models (`won_internet`, `won_dialogs`, `won_staging`
+//! [`LobbyBackend`]'s state into the original screens' models (`lobby_internet`, `lobby_dialogs`, `lobby_staging`
 //! snapshots) and their actions into [`LobbyAction`]s, so the screens keep the original's look and only what they
 //! talk to changes.
 //!
@@ -17,7 +17,7 @@ use ee_lobby_api::{
     SkillLevel, SlotKind as ApiSlotKind, SlotPatch, UserSummary,
 };
 
-use super::super::{won_dialogs, won_internet as wi, won_staging as ws};
+use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState};
 use super::problem;
 
@@ -76,7 +76,7 @@ struct PendingAccount {
 pub struct ProtocolLobby<B> {
     backend: B,
     /// the page the login screen shows (Login, CreateAccount, TermsOfUse) or the lobby
-    view: wi::WonSubView,
+    view: wi::LobbySubView,
     pending: Option<PendingAccount>,
     dialog: Option<Dialog>,
     /// the lobby strings (resource, name) and the translation's folder name, for the problem texts
@@ -94,7 +94,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     pub fn new(backend: B, language: &str, lookup: impl Fn(&str, &str) -> Option<String> + Send + 'static) -> Self {
         ProtocolLobby {
             backend,
-            view: wi::WonSubView::Login,
+            view: wi::LobbySubView::Login,
             pending: None,
             dialog: None,
             lookup: Box::new(lookup),
@@ -123,7 +123,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
 
     /// The Internet screen's view (the login, the account form, the rooms).
     #[cfg_attr(test, allow(dead_code))]
-    pub fn view(&self) -> wi::WonSubView {
+    pub fn view(&self) -> wi::LobbySubView {
         self.view
     }
 
@@ -155,8 +155,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             match notice {
                 LobbyNotice::Problem { code, .. } => {
                     // a refused account goes back to its form
-                    if self.view == wi::WonSubView::TermsOfUse {
-                        self.view = wi::WonSubView::CreateAccount;
+                    if self.view == wi::LobbySubView::TermsOfUse {
+                        self.view = wi::LobbySubView::CreateAccount;
                     }
                     self.show_problem(code);
                 }
@@ -173,8 +173,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         }
         let signed_in = self.state().account.is_some();
         self.view = match self.view {
-            wi::WonSubView::InternetLobby if !signed_in => wi::WonSubView::Login,
-            _ if signed_in => wi::WonSubView::InternetLobby,
+            wi::LobbySubView::InternetLobby if !signed_in => wi::LobbySubView::Login,
+            _ if signed_in => wi::LobbySubView::InternetLobby,
             view => view,
         };
         if signed_in {
@@ -183,7 +183,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         launches
     }
 
-    // ---- the login and lobby screen (`won_internet`)
+    // ---- the login and lobby screen (`lobby_internet`)
 
     /// The Internet screen's model, its texts the lobby's (`texts`).
     pub fn internet_snapshot(&mut self, mut texts: wi::Texts) -> wi::Snapshot {
@@ -201,7 +201,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let rooms = state
             .rooms
             .iter()
-            .map(|room| wi::WonRoomRow {
+            .map(|room| wi::LobbyRoomRow {
                 id: room_id(self.rooms.number(&room.id)),
                 name: room.name.clone(),
                 user_count: u16::try_from(room.members).unwrap_or(u16::MAX),
@@ -218,7 +218,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     (Some(mine), Some(theirs)) => mine == theirs,
                     _ => true,
                 };
-                wi::WonGameRow {
+                wi::LobbyGameRow {
                     id: self.games.number(&game.id),
                     name: game.name.clone(),
                     host: game.host.name.clone(),
@@ -243,7 +243,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .iter()
             .map(|user| {
                 let number = self.users.number(&user.id);
-                wi::WonPlayerRow {
+                wi::LobbyPlayerRow {
                     options: PlayerOptions {
                         user_id: number,
                         away: user.presence == Presence::Away,
@@ -273,7 +273,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 location: String::new(),
             })
             .collect();
-        let chat: Vec<wi::WonChatEntry> =
+        let chat: Vec<wi::LobbyChatEntry> =
             state.chat.iter().filter(|c| c.seq >= self.chat_cleared).map(|c| chat_entry(c, me.as_ref())).collect();
         let reply_target = state
             .chat
@@ -334,7 +334,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             }
             A::SelectRootTab(wi::RootTab::Internet) => {
                 if self.state().account.is_none() {
-                    self.view = wi::WonSubView::Login;
+                    self.view = wi::LobbySubView::Login;
                     self.pending = None;
                 }
             }
@@ -342,14 +342,14 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             A::Login { username, password, remember_password } => {
                 self.send(LobbyAction::SignIn { name: username, password, remember: remember_password })
             }
-            A::OpenCreateAccount => self.view = wi::WonSubView::CreateAccount,
+            A::OpenCreateAccount => self.view = wi::LobbySubView::CreateAccount,
             // the form was checked (`AccountRules::Lobby`): the terms next, as AccountLogic asks for them
             A::CreateAccount { username, password, email, .. } => {
                 self.pending = Some(PendingAccount { name: username, password, email });
-                self.view = wi::WonSubView::TermsOfUse;
+                self.view = wi::LobbySubView::TermsOfUse;
             }
             A::AcceptTou => {
-                self.view = wi::WonSubView::CreateAccount;
+                self.view = wi::LobbySubView::CreateAccount;
                 let version = self.state().server.as_ref().and_then(|s| s.info.terms_version).unwrap_or(0);
                 if let Some(p) = self.pending.clone() {
                     self.send(LobbyAction::CreateAccount(ee_lobby_api::CreateAccount {
@@ -362,11 +362,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             }
             A::DeclineTou => {
                 self.pending = None;
-                self.view = wi::WonSubView::CreateAccount;
+                self.view = wi::LobbySubView::CreateAccount;
             }
             A::Logout => {
                 self.send(LobbyAction::SignOut);
-                self.view = wi::WonSubView::Login;
+                self.view = wi::LobbySubView::Login;
             }
             A::RefreshRooms | A::PreviewServer { .. } => self.send(LobbyAction::RefreshRooms),
             A::JoinRoom { room_id, .. } => {
@@ -451,29 +451,30 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         }
     }
 
-    // ---- the message boxes and prompts (`won_dialogs`)
+    // ---- the message boxes and prompts (`lobby_dialogs`)
 
     /// The dialog screen's model while a dialog is open.
-    pub fn dialogs_snapshot(&self, texts: won_dialogs::Texts) -> Option<won_dialogs::Snapshot> {
+    pub fn dialogs_snapshot(&self, texts: lobby_dialogs::Texts) -> Option<lobby_dialogs::Snapshot> {
         let dialog = match self.dialog.as_ref()? {
             Dialog::Message { title, text } => {
-                won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(title.clone(), text.clone(), false))
+                lobby_dialogs::LobbyDialog::Error(lobby_dialogs::ErrorScreen::new(title.clone(), text.clone(), false))
             }
             Dialog::Password(_) => {
                 let prompt = (self.lookup)("LobbyGlobal", "Password").unwrap_or_default();
-                won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(prompt))
+                lobby_dialogs::LobbyDialog::Password(lobby_dialogs::PasswordDialog::new(prompt))
             }
-            Dialog::CreateGame => {
-                won_dialogs::WonDialog::CreateGame { internet: true, form: crate::lobby::types::CreateGame::default() }
-            }
-            Dialog::AddFriend => won_dialogs::WonDialog::AddFriend(won_dialogs::AddFriendDialog::new()),
+            Dialog::CreateGame => lobby_dialogs::LobbyDialog::CreateGame {
+                internet: true,
+                form: crate::lobby::types::CreateGame::default(),
+            },
+            Dialog::AddFriend => lobby_dialogs::LobbyDialog::AddFriend(lobby_dialogs::AddFriendDialog::new()),
         };
-        Some(won_dialogs::Snapshot { dialog, texts })
+        Some(lobby_dialogs::Snapshot { dialog, texts })
     }
 
     /// A dialog's action.
-    pub fn dialogs_action(&mut self, action: won_dialogs::Action) {
-        use won_dialogs::Action as A;
+    pub fn dialogs_action(&mut self, action: lobby_dialogs::Action) {
+        use lobby_dialogs::Action as A;
         let Some(dialog) = self.dialog.take() else { return };
         match (dialog, action) {
             (Dialog::Password(Joining::Room(room)), A::SubmitPassword(password)) => {
@@ -518,7 +519,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .map(|u| u.id.clone())
     }
 
-    // ---- the staging room (`won_staging`)
+    // ---- the staging room (`lobby_staging`)
 
     /// The staging room's model, with the lobby's texts, the game's map types and the player colours.
     pub fn staging_snapshot(
@@ -824,7 +825,7 @@ fn cleared_after(chat: &[Chat], mark: u64) -> u64 {
     chat.last().map_or(mark, |last| mark.max(last.seq + 1))
 }
 
-fn chat_entry(chat: &Chat, me: Option<&Id>) -> wi::WonChatEntry {
+fn chat_entry(chat: &Chat, me: Option<&Id>) -> wi::LobbyChatEntry {
     let line = &chat.line;
     let channel = match line.scope {
         ChatScope::Room | ChatScope::Game | ChatScope::Team => wi::ChatChannel::Room,
@@ -835,7 +836,7 @@ fn chat_entry(chat: &Chat, me: Option<&Id>) -> wi::WonChatEntry {
     let recipient = (line.scope == ChatScope::Whisper && me == Some(&line.from.id))
         .then(|| chat.to.as_ref().map(|u| u.name.clone()))
         .flatten();
-    wi::WonChatEntry {
+    wi::LobbyChatEntry {
         timestamp: format!("{:02}:{:02}", line.at.hour(), line.at.minute()),
         sender: line.from.name.clone(),
         recipient,

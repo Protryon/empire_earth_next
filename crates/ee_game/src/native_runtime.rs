@@ -1,4 +1,4 @@
-//! C runtime state shared by the game UI and the WON lobby. Keep these calls on
+//! C runtime state shared by the game UI and the lobby. Keep these calls on
 //! the calling thread: the Windows CRT random stream is thread-local, whereas
 //! glibc shares its stream across the process.
 

@@ -491,7 +491,7 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
             result = "model-queued";
         }
     } else if op == "iclick" && (on_form || crate::iced_ui::lobby_covered()) {
-        // WON lobby windows have their own visible widget stack.
+        // Lobby windows have their own visible widget stack.
         if crate::iced_ui::fixture_click(a as u32, b as usize) {
             result = "iced-clicked";
         }
@@ -561,7 +561,7 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
     // thread's next pump. Never pumped from this thread: the pump reads the navigation stack and the screens' shared
     // scratch (a campaign's scenario lists, ...) and runs the screens' actions, all the UI thread's, which pumps on
     // without this thread's lock (a pump from here raced it: heap corruption at the campaign scenario screen). Not
-    // while an iced screen covers the WON lobby: the lobby's own wait filter pumps those.
+    // while an iced screen covers the lobby: the lobby's own wait filter pumps those.
     verdict(result, op, b, c, a, seq, form_id);
     result != "rejected"
         && matches!(

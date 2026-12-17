@@ -3,13 +3,13 @@
 use super::*;
 use iced_widget::column;
 
-impl WonInternetSnapshot {
+impl LobbyInternetSnapshot {
     pub(super) fn current_room_index(&self) -> Option<usize> {
         self.current_room.and_then(|id| self.rooms.iter().position(|r| r.id == id))
     }
 }
 
-impl WonRootScreen {
+impl LobbyRootScreen {
     pub(super) fn current_room_label(&self) -> &str {
         let snapshot = &self.snapshot;
         snapshot
@@ -39,7 +39,7 @@ impl WonRootScreen {
     }
 
     pub(super) fn edit_rooms(&mut self, msg: Message) -> Vec<Action> {
-        if self.snapshot.sub_view != WonSubView::InternetLobby || !self.snapshot.is_logged_in {
+        if self.snapshot.sub_view != LobbySubView::InternetLobby || !self.snapshot.is_logged_in {
             return Vec::new();
         }
         match msg {
@@ -62,7 +62,7 @@ impl WonRootScreen {
     }
 }
 
-impl<'a> WonInternetLobbyView<'a> {
+impl<'a> InternetLobbyView<'a> {
     pub(super) fn push_room_picker<R: UiRenderer + 'static>(
         &self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -72,7 +72,7 @@ impl<'a> WonInternetLobbyView<'a> {
     ) {
         let s = self.screen;
         let t = &s.snapshot.texts;
-        let skin = &s.assets.won;
+        let skin = &s.assets.skin;
         let rect = skin.layout.internet.lobby_modal;
         layers.push(place_design(rect, size, NineSlicePanel::new(skin.dialog_back.clone(), sx, sy)));
         let mut list = column![].spacing(2.0 * sy).width(Length::Fill);
@@ -124,7 +124,7 @@ impl<'a> WonInternetLobbyView<'a> {
         let body = column![
             row![
                 container(s.label(&t.rooms_title, LobbyFontId::Bold, sy, LOGIN_TITLE_COLOR)).width(Length::Fill),
-                container(Element::from(WonSpriteButton::new(
+                container(Element::from(LobbySpriteButton::new(
                     skin.close_button.clone(),
                     Some(Message::CancelLobbyModal)
                 )))

@@ -82,9 +82,9 @@ pub const EE_SCREENS_GAH_CAM_UPDATE: u32 = EE_SCREENS_GA_OP_CAMERA << 8 | 103;
 /// The lobby's chat box (a `UITextLabel*`); `p` a chat box: `mText` appended, its scroll bar, its slider's maximum
 /// and current value, its starting display line set to i1.
 /// `gWonNet` set; its game list cleared; its room rejoined.
-pub const EE_SCREENS_GAH_N_WON: u32 = EE_SCREENS_GA_OP_NET << 8 | 106;
-pub const EE_SCREENS_GAH_N_WON_CLEAR: u32 = EE_SCREENS_GA_OP_NET << 8 | 107;
-pub const EE_SCREENS_GAH_N_WON_REJOIN: u32 = EE_SCREENS_GA_OP_NET << 8 | 108;
+pub const EE_SCREENS_GAH_N_LOBBY: u32 = EE_SCREENS_GA_OP_NET << 8 | 106;
+pub const EE_SCREENS_GAH_N_LOBBY_CLEAR: u32 = EE_SCREENS_GA_OP_NET << 8 | 107;
+pub const EE_SCREENS_GAH_N_LOBBY_REJOIN: u32 = EE_SCREENS_GA_OP_NET << 8 | 108;
 /// The string i1 into the kept message; the kept message shown (i2 set: closing it restarts the client).
 pub const EE_SCREENS_GAH_N_STRING: u32 = EE_SCREENS_GA_OP_NET << 8 | 109;
 pub const EE_SCREENS_GAH_N_SHOW: u32 = EE_SCREENS_GA_OP_NET << 8 | 110;
@@ -391,10 +391,10 @@ impl<C: GaCpp> Run<'_, C> {
 /// The network's compound ops (only a LAN or WON game reaches them).
 fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
     match field {
-        EE_SCREENS_GA_N_WON_REJOIN => {
-            if h.net(EE_SCREENS_GAH_N_WON) != 0 {
-                h.net(EE_SCREENS_GAH_N_WON_CLEAR);
-                h.net(EE_SCREENS_GAH_N_WON_REJOIN);
+        EE_SCREENS_GA_N_LOBBY_REJOIN => {
+            if h.net(EE_SCREENS_GAH_N_LOBBY) != 0 {
+                h.net(EE_SCREENS_GAH_N_LOBBY_CLEAR);
+                h.net(EE_SCREENS_GAH_N_LOBBY_REJOIN);
             }
             0
         }
@@ -678,7 +678,7 @@ mod tests {
 
     #[test]
     fn keys_are_op_and_field() {
-        assert_eq!(EE_SCREENS_GAH_N_WON, 30 * 256 + 106);
+        assert_eq!(EE_SCREENS_GAH_N_LOBBY, 30 * 256 + 106);
         assert_eq!(EE_SCREENS_GAH_E_CLOSE, 31 * 256 + 125);
         let mut fake = Fake {
             answers: vec![(12 << 8 | EE_SCREENS_GA_U_ID as u32, 77), (EE_SCREENS_GA_OP_POST, 5)],

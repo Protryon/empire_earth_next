@@ -2,8 +2,8 @@
 //! messages through their own `update` into the service's actions.
 
 use super::*;
-use crate::iced_ui::won::backend::{CurrentRoom, FakeBackend, Server};
-use crate::iced_ui::{won_dialogs, won_internet as wi, won_staging as ws};
+use crate::iced_ui::lobby_screens::backend::{CurrentRoom, FakeBackend, Server};
+use crate::iced_ui::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use ee_lobby_api::{Account, ChatLine, GameSummary, Identity, Room, ServerInfo, Slot, Staging, UserSummary};
 use time::OffsetDateTime;
 
@@ -98,12 +98,12 @@ fn lobby(b: FakeBackend) -> ProtocolLobby<FakeBackend> {
 }
 
 /// The Internet screen over the controller's snapshot.
-fn screen(l: &mut ProtocolLobby<FakeBackend>) -> wi::WonRootScreen {
-    wi::WonRootScreen::new(wi::Assets::synthetic(), l.internet_snapshot(wi::Texts::default()))
+fn screen(l: &mut ProtocolLobby<FakeBackend>) -> wi::LobbyRootScreen {
+    wi::LobbyRootScreen::new(wi::Assets::synthetic(), l.internet_snapshot(wi::Texts::default()))
 }
 
 /// `messages` through the screen, its actions through the controller; the screen refreshed after each.
-fn drive(l: &mut ProtocolLobby<FakeBackend>, s: &mut wi::WonRootScreen, messages: Vec<wi::Message>) {
+fn drive(l: &mut ProtocolLobby<FakeBackend>, s: &mut wi::LobbyRootScreen, messages: Vec<wi::Message>) {
     for m in messages {
         for a in s.update(m) {
             assert_eq!(l.internet_action(a), None);
@@ -117,7 +117,7 @@ fn drive(l: &mut ProtocolLobby<FakeBackend>, s: &mut wi::WonRootScreen, messages
 fn signed_out_shows_the_login_with_the_servers_motd_and_lobby_rules() {
     let mut l = lobby(signed_out());
     let snap = l.internet_snapshot(wi::Texts::default());
-    assert_eq!(snap.sub_view, wi::WonSubView::Login);
+    assert_eq!(snap.sub_view, wi::LobbySubView::Login);
     assert_eq!(snap.connection_status, wi::ConnectionStatus::Connected);
     assert_eq!(snap.motd, "Hello");
     assert_eq!(snap.tou_text, "Be nice.");
@@ -148,11 +148,11 @@ fn login_sends_a_sign_in_and_the_session_opens_the_lobby() {
     // the session: the lobby
     *l.backend_mut() = signed_in();
     l.poll();
-    assert_eq!(l.internet_snapshot(wi::Texts::default()).sub_view, wi::WonSubView::InternetLobby);
+    assert_eq!(l.internet_snapshot(wi::Texts::default()).sub_view, wi::LobbySubView::InternetLobby);
     // signed out again: the login
     l.backend_mut().state.account = None;
     l.poll();
-    assert_eq!(l.internet_snapshot(wi::Texts::default()).sub_view, wi::WonSubView::Login);
+    assert_eq!(l.internet_snapshot(wi::Texts::default()).sub_view, wi::LobbySubView::Login);
 }
 
 fn fill_account(email: &str, password: &str) -> Vec<wi::Message> {
@@ -172,7 +172,7 @@ fn create_account_requires_email_then_the_terms_then_creates() {
     let mut s = screen(&mut l);
     // no email: the form refuses (no birth date is asked for)
     drive(&mut l, &mut s, fill_account("", "long enough"));
-    assert_eq!(s.snapshot().sub_view, wi::WonSubView::CreateAccount);
+    assert_eq!(s.snapshot().sub_view, wi::LobbySubView::CreateAccount);
     assert_eq!(s.create_account_form().error, Some(wi::FormError::Email));
     // the original's 4-character password is short for the service
     drive(&mut l, &mut s, fill_account("max@example.org", "four"));
@@ -180,7 +180,7 @@ fn create_account_requires_email_then_the_terms_then_creates() {
     assert!(l.backend().sent.is_empty());
 
     drive(&mut l, &mut s, fill_account("max@example.org", "long enough"));
-    assert_eq!(s.snapshot().sub_view, wi::WonSubView::TermsOfUse);
+    assert_eq!(s.snapshot().sub_view, wi::LobbySubView::TermsOfUse);
     assert_eq!(s.snapshot().tou_text, "Be nice.");
     // Accept stays off until the box is ticked
     drive(&mut l, &mut s, vec![wi::Message::AcceptTou]);
@@ -200,7 +200,7 @@ fn declining_the_terms_goes_back_to_the_form_and_creates_nothing() {
     let mut s = screen(&mut l);
     drive(&mut l, &mut s, fill_account("max@example.org", "long enough"));
     drive(&mut l, &mut s, vec![wi::Message::DeclineTou]);
-    assert_eq!(s.snapshot().sub_view, wi::WonSubView::CreateAccount);
+    assert_eq!(s.snapshot().sub_view, wi::LobbySubView::CreateAccount);
     assert!(l.backend().sent.is_empty());
 }
 
@@ -212,12 +212,12 @@ fn a_refusal_shows_its_message_and_a_refused_account_returns_to_the_form() {
     drive(&mut l, &mut s, vec![wi::Message::ToggleTouAgreeCheck, wi::Message::AcceptTou]);
     l.backend_mut().notices.push(LobbyNotice::Problem { code: ProblemCode::NameTaken, detail: None });
     l.poll();
-    assert_eq!(l.internet_snapshot(wi::Texts::default()).sub_view, wi::WonSubView::CreateAccount);
-    let snap = l.dialogs_snapshot(won_dialogs::Texts::default()).unwrap();
-    let won_dialogs::WonDialog::Error(e) = snap.dialog else { panic!() };
+    assert_eq!(l.internet_snapshot(wi::Texts::default()).sub_view, wi::LobbySubView::CreateAccount);
+    let snap = l.dialogs_snapshot(lobby_dialogs::Texts::default()).unwrap();
+    let lobby_dialogs::LobbyDialog::Error(e) = snap.dialog else { panic!() };
     assert_eq!((e.title.as_str(), e.details.as_str()), ("Error.", "The name is taken"));
     // OK closes it
-    l.dialogs_action(won_dialogs::Action::DismissDialog);
+    l.dialogs_action(lobby_dialogs::Action::DismissDialog);
     assert!(l.dialog().is_none());
 }
 
@@ -229,7 +229,7 @@ fn the_lobby_shows_rooms_members_friends_and_games_with_the_relay_ping() {
     b.state.friends = vec![ann];
     let mut l = lobby(b);
     let snap = l.internet_snapshot(wi::Texts::default());
-    assert_eq!(snap.sub_view, wi::WonSubView::InternetLobby);
+    assert_eq!(snap.sub_view, wi::LobbySubView::InternetLobby);
     assert_eq!(
         snap.rooms.iter().map(|r| (&r.name[..], r.has_password)).collect::<Vec<_>>(),
         [("Lobby", false), ("Locked", true)]
@@ -251,7 +251,7 @@ fn rooms_join_create_and_password_prompt() {
     l.internet_action(wi::Action::CreateRoom { name: "Mine".into(), password: Some("pw".into()) });
     l.internet_action(wi::Action::JoinRoom { room_id: locked.id, room_name: locked.name });
     assert!(matches!(l.dialog(), Some(Dialog::Password(Joining::Room(_)))));
-    l.dialogs_action(won_dialogs::Action::SubmitPassword("secret".into()));
+    l.dialogs_action(lobby_dialogs::Action::SubmitPassword("secret".into()));
     assert_eq!(
         l.backend().sent,
         vec![
@@ -300,14 +300,14 @@ fn chat_whispers_friends_and_ignore() {
     assert!(l.internet_snapshot(wi::Texts::default()).chat.is_empty());
     // Add Friend by name
     l.internet_action(wi::Action::Friend(InternetFriendAction::Add));
-    l.dialogs_action(won_dialogs::Action::AddFriend("ann".into()));
+    l.dialogs_action(lobby_dialogs::Action::AddFriend("ann".into()));
     l.internet_action(wi::Action::Friend(InternetFriendAction::Add));
-    l.dialogs_action(won_dialogs::Action::AddFriend("Nobody".into()));
+    l.dialogs_action(lobby_dialogs::Action::AddFriend("Nobody".into()));
     assert!(matches!(l.dialog(), Some(Dialog::Message { .. })));
     assert_eq!(l.backend().sent.last(), Some(&LobbyAction::Friend { user: ann.id, add: true }));
 }
 
-use crate::iced_ui::won_internet::users;
+use crate::iced_ui::lobby_internet::users;
 
 #[test]
 fn games_host_join_password_and_identity_mismatch() {
@@ -320,11 +320,11 @@ fn games_host_join_password_and_identity_mismatch() {
     assert!(snap.games[0].join_allowed && !snap.games[2].join_allowed);
     l.internet_action(wi::Action::JoinGame { game_id: snap.games[0].id, game_name: String::new() });
     l.internet_action(wi::Action::JoinGame { game_id: snap.games[1].id, game_name: String::new() });
-    l.dialogs_action(won_dialogs::Action::SubmitPassword("pw".into()));
+    l.dialogs_action(lobby_dialogs::Action::SubmitPassword("pw".into()));
     l.internet_action(wi::Action::JoinGame { game_id: snap.games[2].id, game_name: String::new() });
     let Some(Dialog::Message { text, .. }) = l.dialog() else { panic!("{:?}", l.dialog()) };
     assert_eq!(text, ProblemCode::IdentityMismatch.title());
-    l.dialogs_action(won_dialogs::Action::DismissDialog);
+    l.dialogs_action(lobby_dialogs::Action::DismissDialog);
     // host: the Create Game dialog
     l.internet_action(wi::Action::HostGame);
     let form = crate::lobby::types::CreateGame {
@@ -333,7 +333,7 @@ fn games_host_join_password_and_identity_mismatch() {
         password: "pw".into(),
         skill: 2,
     };
-    l.dialogs_action(won_dialogs::Action::CreateGame(form));
+    l.dialogs_action(lobby_dialogs::Action::CreateGame(form));
     assert_eq!(
         l.backend().sent,
         vec![
@@ -425,7 +425,7 @@ fn staging_actions_through_the_screen() {
     staging(&mut b, &user("Max"));
     let mut l = lobby(b);
     let snap = l.staging_snapshot(ws::Texts::default(), vec!["A".into(), "B".into()], vec![[1, 2, 3]; 8]).unwrap();
-    let mut s = ws::WonStagingScreen::new(ws::Assets::synthetic(), snap);
+    let mut s = ws::LobbyStagingScreen::new(ws::Assets::synthetic(), snap);
     let mut run = |l: &mut ProtocolLobby<FakeBackend>, m| {
         for a in s.update(m) {
             l.staging_action(a);
@@ -464,7 +464,7 @@ fn a_joiner_is_not_host_and_removal_shows_the_lobbys_message() {
     let snap = l.staging_snapshot(ws::Texts::default(), Vec::new(), Vec::new()).unwrap();
     assert!(!snap.is_host);
     // a joiner readies through the screen
-    let mut s = ws::WonStagingScreen::new(ws::Assets::synthetic(), snap.clone());
+    let mut s = ws::LobbyStagingScreen::new(ws::Assets::synthetic(), snap.clone());
     for a in s.update(ws::Message::ToggleReady) {
         l.staging_action(a);
     }
@@ -490,7 +490,7 @@ fn passwords_stay_out_of_debug() {
 /// come, and the lines after a clear still show, in the room and in staging.
 #[test]
 fn clear_at_the_chat_cap_keeps_the_lines_after() {
-    use crate::iced_ui::won::service_backend::{map_state, Local};
+    use crate::iced_ui::lobby_screens::service_backend::{map_state, Local};
     use ee_net::lobby::{self as service, CHAT_LIMIT};
 
     let mut b = signed_in();

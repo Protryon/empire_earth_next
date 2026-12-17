@@ -1,4 +1,4 @@
-//! The WON lobby's fonts for the iced lobby screens: the six named fonts of the lobby's resource file
+//! The lobby's fonts for the iced lobby screens: the six named fonts of the lobby's resource file
 //! (`_LobbyResource.cfg`'s `Font: DefaultFont Tahoma,Plain,10` ... for each translation), taken out of the `.cfg`
 //! files once into this table (the game never parses a `.cfg` for its look; `lobby_fonts_match_the_resource_files`
 //! keeps the table equal to the files), and the pixel size the lobby's platform font makes of a point size

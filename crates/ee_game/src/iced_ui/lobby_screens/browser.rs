@@ -1,8 +1,8 @@
 //! Shared GameBrowserCtrl for LAN Help and Internet News and Help.
 use super::super::theme;
 use super::super::toolkit_text::{Face, FontCache};
-use super::fonts::{self as won_fonts, LobbyFontId, LobbyFonts};
-use super::skin::{self, EtchedFrame3D, SunkenFrame3D, WonButton, WonCheck, WonSkinAssets};
+use super::fonts::{self as lobby_fonts, LobbyFontId, LobbyFonts};
+use super::skin::{self, EtchedFrame3D, LobbyButton, LobbyCheck, LobbySkinAssets, SunkenFrame3D};
 use crate::lobby::types::HelpBrowserState;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
@@ -70,7 +70,7 @@ pub(crate) fn black_input_style(_theme: &iced_core::Theme, _status: text_input::
 pub(crate) struct View<'a> {
     pub labels: &'a Labels,
     pub state: &'a HelpBrowserState,
-    pub won: &'a WonSkinAssets,
+    pub skin: &'a LobbySkinAssets,
     pub lobby_fonts: &'a LobbyFonts,
     pub fonts: &'a FontCache,
     pub query: &'a str,
@@ -88,26 +88,26 @@ impl<'a> View<'a> {
         content: impl Into<Element<'a, Event, R>>,
     ) -> Element<'a, Event, R> {
         if self.internet {
-            skin::place_in_tab_bg(rect, self.won.layout.root.tab_bg, size, content)
+            skin::place_in_tab_bg(rect, self.skin.layout.root.tab_bg, size, content)
         } else {
             skin::place_design(rect, size, content)
         }
     }
     pub fn layers<R: UiRenderer + 'static>(self, size: Size, sx: f32, sy: f32) -> Vec<Element<'a, Event, R>> {
         let mut layers = Vec::new();
-        let won = self.won;
+        let skin = self.skin;
         let t = self.labels;
         let h = self.state;
         let medium = self.lobby_fonts.get(LobbyFontId::Medium);
         let option_button = |label: String| {
-            WonButton::new(won.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
+            LobbyButton::new(skin.option_button.clone(), label, medium.px(sy) as f32, sx, sy).lobby_font(
                 self.fonts,
                 medium,
                 sy,
                 f32::INFINITY,
             )
         };
-        let hl = &won.layout.help;
+        let hl = &skin.layout.help;
         let lbl_px = (12.0 * sy).max(9.0);
 
         // Solid `BORDER_FACE` backdrop covering `bkg_fleet.jpg` (`GameBrowserCtrl.cfg`)
@@ -138,7 +138,8 @@ impl<'a> View<'a> {
             };
             for line in lines {
                 let color = if self.selected == Some(index) { skin::TEXT_ACTIVE } else { Color::WHITE };
-                let label: Element<'a, Event, R> = match won_fonts::lobby_text(self.fonts, default, sy, &line, color) {
+                let label: Element<'a, Event, R> = match lobby_fonts::lobby_text(self.fonts, default, sy, &line, color)
+                {
                     Some(t) => t.into(),
                     None => text(line)
                         .size(default.px(sy) as f32)
@@ -262,8 +263,8 @@ impl<'a> View<'a> {
             ),
         ));
 
-        let case_chk: Element<'_, Event, R> = WonCheck::new(
-            won.checkbox.clone(),
+        let case_chk: Element<'_, Event, R> = LobbyCheck::new(
+            skin.checkbox.clone(),
             self.case_sensitive,
             t.case_sensitive.clone(),
             (11.0 * sy).max(8.0),

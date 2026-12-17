@@ -690,7 +690,7 @@ fn the_list_rows_stand_where_the_lobby_paints_them() {
     let row = |i: usize| probed.iter().find(|p| p.key == GAME_ROW_KEYS[i]).expect("a row").bounds;
     // the list area's top-left 2 pixels in, rows the list font's line (or the details arrow's 16) plus 2 tall, from
     // the list's left to its right less the header's end
-    let lan = &WonSkinAssets::synthetic().layout.lan;
+    let lan = &LobbySkinAssets::synthetic().layout.lan;
     let (r0, r1) = (row(0), row(1));
     assert_eq!((r0.x, r0.y), (lan.list_body[0] + 2.0, lan.list_body[1] + 2.0));
     assert_eq!(r1.y, r0.y + r0.height);

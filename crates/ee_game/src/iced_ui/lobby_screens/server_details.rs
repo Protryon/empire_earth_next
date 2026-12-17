@@ -1,5 +1,5 @@
 //! Expanded game rows and the game options menu shared by all browser lists.
-use super::skin::{WonButton, WonSkinAssets};
+use super::skin::{LobbyButton, LobbySkinAssets};
 pub use crate::lobby::types::server::{Details, Request, Server};
 use crate::lobby::types::GameOption::{self, *};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
@@ -134,7 +134,7 @@ pub struct Row<'a, M> {
     pub map: &'a str,
     pub labels: &'a Labels,
     pub menu: &'a Menu,
-    pub skin: &'a WonSkinAssets,
+    pub skin: &'a LobbySkinAssets,
     pub scale: [f32; 2],
     pub message: fn(Event) -> M,
 }
@@ -194,7 +194,7 @@ impl<M: Clone + 'static> Row<'_, M> {
         let mut buttons = row![].spacing(3. * sx).width(Length::Fill);
         let add = |key, index: usize, action| {
             let label = self.labels.buttons[index].clone();
-            let button = WonButton::new(self.skin.option_button.clone(), label.clone(), (11. * sy).max(8.), sx, sy)
+            let button = LobbyButton::new(self.skin.option_button.clone(), label.clone(), (11. * sy).max(8.), sx, sy)
                 .translucent(true)
                 .on_press(self.action(action));
             // One row at most can own the menu, keeping the probe keys unique.

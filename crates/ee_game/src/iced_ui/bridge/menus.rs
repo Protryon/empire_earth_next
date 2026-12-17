@@ -7,8 +7,9 @@ use super::super::actions::MenuAction;
 use super::super::mailbox::{mailbox, OpenedTexts};
 #[cfg(not(test))]
 use super::super::{
-    campaign, campaign_scenario, chat_input, chat_log, custom_campaign, diplomacy, file_picker, game_tools, main_menu,
-    pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash, won, ScreenId,
+    campaign, campaign_scenario, chat_input, chat_log, custom_campaign, diplomacy, file_picker, game_tools,
+    lobby_screens, main_menu, pause_menu, post_game, save_game, scenario_intro, settings, single_player, splash,
+    ScreenId,
 };
 #[cfg(not(test))]
 use super::campaign_editor::read_campaign_editor_snapshot;
@@ -116,20 +117,20 @@ pub(crate) fn read_opened(screen: ScreenId) -> OpenedTexts {
             OpenedTexts::EditorTriggers(Box::new(snap))
         }
         ScreenId::LanLobby => {
-            let snap = won::read_lan_lobby_snapshot();
+            let snap = lobby_screens::read_lan_lobby_snapshot();
             OpenedTexts::LanLobby(Box::new(snap))
         }
-        ScreenId::WonInternet => {
-            let snap = read_won_internet_snapshot_live();
-            OpenedTexts::WonInternet(Box::new(snap))
+        ScreenId::LobbyInternet => {
+            let snap = read_lobby_internet_snapshot_live();
+            OpenedTexts::LobbyInternet(Box::new(snap))
         }
-        ScreenId::WonDialogs => {
-            let snap = won::read_won_dialogs_snapshot().unwrap_or_default();
-            OpenedTexts::WonDialogs(Box::new(snap))
+        ScreenId::LobbyDialogs => {
+            let snap = lobby_screens::read_lobby_dialogs_snapshot().unwrap_or_default();
+            OpenedTexts::LobbyDialogs(Box::new(snap))
         }
-        ScreenId::WonStaging => {
-            let snap = won::read_won_staging_snapshot();
-            OpenedTexts::WonStaging(Box::new(snap))
+        ScreenId::LobbyStaging => {
+            let snap = lobby_screens::read_lobby_staging_snapshot();
+            OpenedTexts::LobbyStaging(Box::new(snap))
         }
         ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot()),
     }
@@ -257,36 +258,36 @@ pub(crate) fn poll_screen(screen: ScreenId) {
             }
         });
     } else if screen == ScreenId::LanLobby {
-        let snap = won::read_lan_lobby_snapshot();
+        let snap = lobby_screens::read_lan_lobby_snapshot();
         mailbox(|m| {
             if m.last_lan_lobby.as_ref() != Some(&snap) {
                 m.last_lan_lobby = Some(snap.clone());
                 m.updated_lan_lobby = Some(Box::new(snap));
             }
         });
-    } else if screen == ScreenId::WonInternet {
-        let snap = read_won_internet_snapshot_live();
+    } else if screen == ScreenId::LobbyInternet {
+        let snap = read_lobby_internet_snapshot_live();
         mailbox(|m| {
-            if m.last_won_internet.as_ref() != Some(&snap) {
-                m.last_won_internet = Some(snap.clone());
-                m.updated_won_internet = Some(Box::new(snap));
+            if m.last_lobby_internet.as_ref() != Some(&snap) {
+                m.last_lobby_internet = Some(snap.clone());
+                m.updated_lobby_internet = Some(Box::new(snap));
             }
         });
-    } else if screen == ScreenId::WonDialogs {
-        if let Some(snap) = won::read_won_dialogs_snapshot() {
+    } else if screen == ScreenId::LobbyDialogs {
+        if let Some(snap) = lobby_screens::read_lobby_dialogs_snapshot() {
             mailbox(|m| {
-                if m.last_won_dialogs.as_ref() != Some(&snap) {
-                    m.last_won_dialogs = Some(snap.clone());
-                    m.updated_won_dialogs = Some(Box::new(snap));
+                if m.last_lobby_dialogs.as_ref() != Some(&snap) {
+                    m.last_lobby_dialogs = Some(snap.clone());
+                    m.updated_lobby_dialogs = Some(Box::new(snap));
                 }
             });
         }
-    } else if screen == ScreenId::WonStaging {
-        let snap = won::read_won_staging_snapshot();
+    } else if screen == ScreenId::LobbyStaging {
+        let snap = lobby_screens::read_lobby_staging_snapshot();
         mailbox(|m| {
-            if m.last_won_staging.as_ref() != Some(&snap) {
-                m.last_won_staging = Some(snap.clone());
-                m.updated_won_staging = Some(Box::new(snap));
+            if m.last_lobby_staging.as_ref() != Some(&snap) {
+                m.last_lobby_staging = Some(snap.clone());
+                m.updated_lobby_staging = Some(Box::new(snap));
             }
         });
     } else if screen == ScreenId::ModalDialog {
@@ -347,14 +348,14 @@ fn read_campaign_scenario() -> campaign_scenario::Snapshot {
     snap
 }
 
-/// Reads the live WON Internet snapshot from the lobby shell and the Internet page.
+/// Reads the live Internet snapshot from the lobby shell and the Internet page.
 #[cfg(not(test))]
-fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
-    won::read_won_internet_snapshot()
+fn read_lobby_internet_snapshot_live() -> super::super::lobby_internet::Snapshot {
+    lobby_screens::read_lobby_internet_snapshot()
 }
 
 /// What the form of a model-backed screen did when the toolkit pushed it (its open event), now that it is pushed on
-/// the screen stack (`nav_push`, on the pusher's UI lock): the main menu's open (the editor and the WON lobby
+/// the screen stack (`nav_push`, on the pusher's UI lock): the main menu's open (the editor and the lobby
 /// deleted; its labels and hot keys are its model's: `iced_ui::main_menu`), the single player screen's (the player
 /// name into its box). The open event the menus set on such a form goes nowhere: there is no form.
 #[cfg(not(test))]

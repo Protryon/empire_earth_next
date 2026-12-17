@@ -8,9 +8,9 @@ use iced_core::{Event, Point, Rectangle};
 pub(super) use super::actions::ScreenAction;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, hud_model, lan_lobby, main_menu,
-    modal_dialog, nav, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
-    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, hud_model, lan_lobby, lobby_dialogs,
+    lobby_internet, lobby_staging, main_menu, modal_dialog, nav, pause_menu, post_game, random_map, save_game,
+    scenario_editor, scenario_intro, settings, single_player, splash, theme, ScreenId,
 };
 
 #[cfg_attr(test, allow(dead_code))]
@@ -41,9 +41,9 @@ pub(super) enum OpenedTexts {
     CampaignEditor(Box<campaign_editor::Snapshot>),
     EditorTriggers(Box<editor_triggers::Snapshot>),
     LanLobby(Box<lan_lobby::Snapshot>),
-    WonInternet(Box<won_internet::Snapshot>),
-    WonDialogs(Box<won_dialogs::Snapshot>),
-    WonStaging(Box<won_staging::Snapshot>),
+    LobbyInternet(Box<lobby_internet::Snapshot>),
+    LobbyDialogs(Box<lobby_dialogs::Snapshot>),
+    LobbyStaging(Box<lobby_staging::Snapshot>),
     ModalDialog(modal_dialog::Snapshot),
 }
 
@@ -79,9 +79,9 @@ impl OpenedTexts {
             OpenedTexts::CampaignEditor(_) => ScreenId::CampaignEditor,
             OpenedTexts::EditorTriggers(_) => ScreenId::EditorTriggers,
             OpenedTexts::LanLobby(_) => ScreenId::LanLobby,
-            OpenedTexts::WonInternet(_) => ScreenId::WonInternet,
-            OpenedTexts::WonDialogs(_) => ScreenId::WonDialogs,
-            OpenedTexts::WonStaging(_) => ScreenId::WonStaging,
+            OpenedTexts::LobbyInternet(_) => ScreenId::LobbyInternet,
+            OpenedTexts::LobbyDialogs(_) => ScreenId::LobbyDialogs,
+            OpenedTexts::LobbyStaging(_) => ScreenId::LobbyStaging,
             OpenedTexts::ModalDialog(_) => ScreenId::ModalDialog,
         }
     }
@@ -116,9 +116,9 @@ pub(super) enum ScreenMessage {
     CampaignEditor(campaign_editor::Message),
     EditorTriggers(editor_triggers::Message),
     LanLobby(lan_lobby::Message),
-    WonInternet(won_internet::Message),
-    WonDialogs(won_dialogs::Message),
-    WonStaging(won_staging::Message),
+    LobbyInternet(lobby_internet::Message),
+    LobbyDialogs(lobby_dialogs::Message),
+    LobbyStaging(lobby_staging::Message),
     ModalDialog(modal_dialog::Message),
 }
 
@@ -239,18 +239,18 @@ pub(super) struct Mailbox {
     pub(super) updated_lan_lobby: Option<Box<lan_lobby::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_lan_lobby: Option<lan_lobby::Snapshot>,
-    /// to the WON Internet lobby screen: live rooms/games/players/chat refreshes
-    pub(super) updated_won_internet: Option<Box<won_internet::Snapshot>>,
+    /// to the Internet lobby screen: live rooms/games/players/chat refreshes
+    pub(super) updated_lobby_internet: Option<Box<lobby_internet::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) last_won_internet: Option<won_internet::Snapshot>,
-    /// to the WON dialogs overlay: live dialog refreshes
-    pub(super) updated_won_dialogs: Option<Box<won_dialogs::Snapshot>>,
+    pub(super) last_lobby_internet: Option<lobby_internet::Snapshot>,
+    /// to the lobby dialogs overlay: live dialog refreshes
+    pub(super) updated_lobby_dialogs: Option<Box<lobby_dialogs::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) last_won_dialogs: Option<won_dialogs::Snapshot>,
+    pub(super) last_lobby_dialogs: Option<lobby_dialogs::Snapshot>,
     /// to the multiplayer staging room: live slots/settings/transfer/chat refreshes
-    pub(super) updated_won_staging: Option<Box<won_staging::Snapshot>>,
+    pub(super) updated_lobby_staging: Option<Box<lobby_staging::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) last_won_staging: Option<won_staging::Snapshot>,
+    pub(super) last_lobby_staging: Option<lobby_staging::Snapshot>,
     /// to the generic modal dialog: live refreshes
     pub(super) updated_modal_dialog: Option<modal_dialog::Snapshot>,
     #[cfg_attr(test, allow(dead_code))]
@@ -365,17 +365,17 @@ impl Mailbox {
                 self.last_lan_lobby = Some(lan_lobby::Snapshot::clone(s));
                 self.updated_lan_lobby = None;
             }
-            OpenedTexts::WonInternet(s) => {
-                self.last_won_internet = Some(won_internet::Snapshot::clone(s));
-                self.updated_won_internet = None;
+            OpenedTexts::LobbyInternet(s) => {
+                self.last_lobby_internet = Some(lobby_internet::Snapshot::clone(s));
+                self.updated_lobby_internet = None;
             }
-            OpenedTexts::WonDialogs(s) => {
-                self.last_won_dialogs = Some(won_dialogs::Snapshot::clone(s));
-                self.updated_won_dialogs = None;
+            OpenedTexts::LobbyDialogs(s) => {
+                self.last_lobby_dialogs = Some(lobby_dialogs::Snapshot::clone(s));
+                self.updated_lobby_dialogs = None;
             }
-            OpenedTexts::WonStaging(s) => {
-                self.last_won_staging = Some(won_staging::Snapshot::clone(s));
-                self.updated_won_staging = None;
+            OpenedTexts::LobbyStaging(s) => {
+                self.last_lobby_staging = Some(lobby_staging::Snapshot::clone(s));
+                self.updated_lobby_staging = None;
             }
             OpenedTexts::ModalDialog(s) => {
                 self.last_modal_dialog = Some(s.clone());

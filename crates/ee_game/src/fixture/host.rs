@@ -66,9 +66,9 @@ pub enum EeFixtureOp {
     BuildQueue,
     /// message h's value i0 as i32 (i1 0), bool (i1 1) -> the value; as float (i1 2) -> f0
     MessageValue,
-    /// the WON lobby's command `s` (seq i0) posted to its loop -> 1, 0 the lobby is not open
+    /// the lobby's command `s` (seq i0) posted to its loop -> 1, 0 the lobby is not open
     LobbyPost = 44,
-    /// the WON lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
+    /// the lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
     LobbySnapshot,
     // ---- the compound operations' finer ones (compound.rs; one C++ statement each: EETestFixture.cpp names each
     // one's call)
@@ -108,8 +108,8 @@ pub enum EeFixtureOp {
     FxGoalGroundAt,
     FxBuildQueueSize,
     FxBuildQueueAt,
-    // ---- the WON lobby's walk (lobby.rs)
-    /// the WON lobby is open (EEIsLobbyOpen)
+    // ---- the lobby's walk (lobby.rs)
+    /// the lobby is open (EEIsLobbyOpen)
     FxLobbyOpen = 106,
 }
 
@@ -248,7 +248,7 @@ pub const EE_FIXTURE_STATE_UI: i64 = 32;
 pub const EE_FIXTURE_STATE_LOBBY: i64 = 64;
 pub const EE_FIXTURE_STATE_UI_MANAGER: i64 = 128;
 
-/// The state bits: 1 gPhysics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the WON
+/// The state bits: 1 gPhysics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the
 /// lobby open, 128 registered UI manager (0 in a unit test).
 pub fn state() -> i64 {
     #[cfg(not(test))]

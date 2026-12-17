@@ -2,9 +2,9 @@
 //! Sorting always carries the original row index alongside the displayed row.
 use super::super::{
     lan_lobby::LanGameRow,
-    won_internet::{GameStatus, WonGameRow},
+    lobby_internet::{GameStatus, LobbyGameRow},
 };
-use super::skin::WonSkinAssets;
+use super::skin::LobbySkinAssets;
 pub use crate::lobby::filters::PresetChange;
 use crate::lobby::filters::{Field, Presets};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
@@ -193,7 +193,7 @@ impl GameRow for LanGameRow {
     }
 }
 
-impl GameRow for WonGameRow {
+impl GameRow for LobbyGameRow {
     fn game(&self) -> Game<'_> {
         Game {
             name: &self.name,
@@ -314,7 +314,7 @@ impl Filters {
 pub struct Header<'a, M> {
     pub filters: &'a Filters,
     pub labels: &'a Labels,
-    pub skin: &'a WonSkinAssets,
+    pub skin: &'a LobbySkinAssets,
     pub scale: [f32; 2],
     pub message: fn(Edit) -> M,
 }

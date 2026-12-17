@@ -7,7 +7,7 @@
 //!     <n> last <n> paused <0|1> multiplayer <0|1>", one "player <i> observer <0|1> result <r> population <n> victory
 //!     <n> civ <locked> <chosen> stock <f>/<w>/<s>/<g>/<i>" per world player, "clock <num>/<den> ms <t> frames <n>",
 //!     with a map "camera <x> <y> <z> target <x> <y> zoom <z> mode <m> valid <0|1> <0|1> size <n>"; the box
-//!     selection's and the order's lines ([`boxsel`], [`orders`]) and the WON lobby's snapshot;
+//!     selection's and the order's lines ([`boxsel`], [`orders`]) and the lobby's snapshot;
 //!   - when <dir>/frame.request exists, removes it and writes the next presented frame to <dir>/frame.bmp;
 //!   - executes the newest line of <dir>/test.command, "<seq> <op> <form> <a> [<b> [<c>]]", once per sequence
 //!     number, only while <form> is on top: click, mselect, mcheck, mclick, mrange, medit, lselect, zoom, pointer

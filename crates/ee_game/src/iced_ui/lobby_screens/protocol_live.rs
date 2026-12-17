@@ -105,10 +105,10 @@ fn in_game(presence: ee_lobby_api::Presence) -> bool {
 }
 
 /// The lobby's texts for the Internet screen.
-pub(in super::super) fn internet_texts() -> super::super::won_internet::Texts {
-    super::super::won_internet::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
+pub(in super::super) fn internet_texts() -> super::super::lobby_internet::Texts {
+    super::super::lobby_internet::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
 }
 
-pub(in super::super) fn dialogs_texts() -> super::super::won_dialogs::Texts {
-    super::super::won_dialogs::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
+pub(in super::super) fn dialogs_texts() -> super::super::lobby_dialogs::Texts {
+    super::super::lobby_dialogs::Texts::read(|r, n| strings::strings().get(r, n).map(str::to_owned))
 }

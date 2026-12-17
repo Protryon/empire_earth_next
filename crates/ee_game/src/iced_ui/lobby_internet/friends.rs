@@ -112,7 +112,7 @@ impl Panel {
     }
 }
 
-impl<'a> WonInternetLobbyView<'a> {
+impl<'a> InternetLobbyView<'a> {
     pub(super) fn friend_tab<R: UiRenderer + 'static>(
         &self,
         friends: bool,

@@ -12,10 +12,10 @@ use ee_net::lobby::{LanMember, LanSetup};
 use ee_net::runtime::NetRuntime;
 
 use super::*;
-use crate::iced_ui::won::backend::{Connection, HostGame};
-use crate::iced_ui::won::lan_launch;
-use crate::iced_ui::won::protocol::ProtocolLobby;
-use crate::iced_ui::won_staging as ws;
+use crate::iced_ui::lobby_screens::backend::{Connection, HostGame};
+use crate::iced_ui::lobby_screens::lan_launch;
+use crate::iced_ui::lobby_screens::protocol::ProtocolLobby;
+use crate::iced_ui::lobby_staging as ws;
 
 fn id(text: &str) -> Id {
     text.parse().unwrap()

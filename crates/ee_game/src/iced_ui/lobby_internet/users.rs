@@ -35,7 +35,7 @@ impl Labels {
         }
     }
 
-    fn location(&self, player: &WonPlayerRow) -> String {
+    fn location(&self, player: &LobbyPlayerRow) -> String {
         let p = &player.options;
         let template = match (p.anonymous, p.chat.is_empty(), p.game.is_empty()) {
             (true, _, _) => &self.anonymous,
@@ -55,14 +55,14 @@ pub struct Target {
     pub name: String,
 }
 
-impl From<&WonPlayerRow> for Target {
-    fn from(p: &WonPlayerRow) -> Self {
+impl From<&LobbyPlayerRow> for Target {
+    fn from(p: &LobbyPlayerRow) -> Self {
         Self { id: p.id, user_id: p.options.user_id, name: p.name.clone() }
     }
 }
 
 impl Target {
-    pub(super) fn matches(&self, p: &WonPlayerRow) -> bool {
+    pub(super) fn matches(&self, p: &LobbyPlayerRow) -> bool {
         self.id == p.id && self.user_id == p.options.user_id && self.name == p.name
     }
 }
@@ -75,9 +75,9 @@ pub enum Edit {
     Run(Command),
 }
 
-impl WonRootScreen {
+impl LobbyRootScreen {
     pub(super) fn edit_users(&mut self, edit: Edit) -> Vec<Action> {
-        if self.snapshot.sub_view != WonSubView::InternetLobby
+        if self.snapshot.sub_view != LobbySubView::InternetLobby
             || !self.snapshot.is_logged_in
             || self.friends.open
             || self.lobby_modal != LobbyModal::None
@@ -113,10 +113,10 @@ impl WonRootScreen {
     }
 }
 
-impl<'a> WonInternetLobbyView<'a> {
+impl<'a> InternetLobbyView<'a> {
     pub(super) fn player_target<R: UiRenderer + 'static>(
         &self,
-        p: &WonPlayerRow,
+        p: &LobbyPlayerRow,
         row: Element<'a, Message, R>,
     ) -> Element<'a, Message, R> {
         let target = Target::from(p);
