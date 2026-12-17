@@ -984,13 +984,19 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
-    let (players, present, allies, alive) = s.read(|world, _| {
+    let (players, present, allies, alive, teams) = s.read(|world, _| {
         let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
-        let allies = players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(world, p.id(), &present, 0)));
+        let allies =
+            players.map(|p| p.filter(|p| !p.observer()).map(|p| Allies::read(&world.teams, p.id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
-        (players, present, allies, alive)
+        let teams = allies.iter().flatten().any(|page| page.more).then(|| world.teams.clone());
+        (players, present, allies, alive, teams)
     });
+    // Overflow pages belong to this call only. A later diplomacy order can
+    // change the roster before the same Lua turn queries players again.
+    let extended = teams.is_some();
+    crate::ai::lua_host::stage_player_teams(l, teams);
     for ((player, list), alive) in players.into_iter().zip(allies).zip(alive) {
         let (Some(other), Some(mut page)) = (player, list) else { continue };
         let oid = other.id() as i32;
@@ -1012,7 +1018,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !page.more {
                 break;
             }
-            page = s.read(|world, _| Allies::read(world, oid as u32, &present, na as usize));
+            page = crate::ai::lua_host::player_allies(l, oid as u32, &present, na as usize);
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", alive);
@@ -1028,6 +1034,9 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         set_int(l, c"color_b", (color[2] * 255.0 + 0.5) as i32);
         n += 1;
         l.raw_seti(-2, n);
+    }
+    if extended {
+        crate::ai::lua_host::stage_player_teams(l, None);
     }
     1
 }
