@@ -293,6 +293,7 @@ pub trait UnitServices {
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     #[cfg(test)]
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
+    #[cfg(test)]
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
     fn sight_on(&mut self, unit: u64, tile: (i64, i64));
     fn sight_off(&mut self, unit: u64, tile: (i64, i64));
@@ -420,6 +421,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn initialize_collision(&mut self, unit: u64, class: u64);
 
+    #[cfg(test)]
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
 
     #[cfg(test)]

@@ -537,44 +537,45 @@ pub(crate) fn sub_sector_links_blocked(
 
 // ---- search inputs
 
-/// The bounded search resets its modifier before returning. Hold the walker
-/// and target for that entire call, then release them through the same owner.
-/// The registry stores no borrowed owner and never needs a global on drop.
-pub(crate) fn with_attackable<R>(
-    owner: &dyn GameWorld,
-    unit: u64,
-    target: u64,
-    search: impl FnOnce(TilePlan) -> R,
-) -> R {
-    use crate::units::group_host::{GameGroups, OwnedGroups};
-    use crate::units::group_obj::GroupHost;
+/// A bounded attack search holds both units until its modifier is reset.
+/// Take both references while deciding that the search is required.
+#[must_use]
+pub(crate) struct AttackModifier {
+    units: [u64; 2],
+    plan: TilePlan,
+}
 
-    struct HeldUnits<'a>(OwnedGroups<'a>, [u64; 2]);
-    impl Drop for HeldUnits<'_> {
-        fn drop(&mut self) {
-            for unit in self.1 {
-                self.0.dereference_unit(unit);
+impl AttackModifier {
+    pub(crate) fn retain(world: &mut crate::World, unit: u64, target: u64) -> Self {
+        let units = [unit, target];
+        for handle in units {
+            if let Some(key) = world.units().id_of_handle(handle) {
+                world.units_mut().add_holder(key);
             }
         }
-    }
-
-    // Acquire both references before preparing the plan. Neither
-    // increment can call out, even if the walker and target are identical.
-    let plan = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
-        step.retain();
-        if let Some(key) = step.world.units().id_of_handle(target) {
-            step.world.units_mut().add_holder(key);
-        }
-        let range = step
-            .world
+        let range = world
             .units()
             .get_by_handle(unit)
-            .and_then(|u| step.world.upgrade(u.unit.mStats?.raw_u64()))
+            .and_then(|u| world.upgrade(u.unit.mStats?.raw_u64()))
             .map_or(0.0, |s| s.fields.mRange);
-        TilePlan(Kind::Attackable { unit, range_squared: range * range })
-    });
-    let _held = HeldUnits(GameGroups::for_owner(owner), [unit, target]);
-    search(plan)
+        Self { units, plan: TilePlan(Kind::Attackable { unit, range_squared: range * range }) }
+    }
+
+    /// Release through the same owner on success or unwind, outside the decision borrow.
+    pub(crate) fn search<R>(self, owner: &dyn GameWorld, search: impl FnOnce(TilePlan) -> R) -> R {
+        use crate::units::group_host::{GameGroups, OwnedGroups};
+        use crate::units::group_obj::GroupHost;
+        struct HeldUnits<'a>(OwnedGroups<'a>, [u64; 2]);
+        impl Drop for HeldUnits<'_> {
+            fn drop(&mut self) {
+                for unit in self.1 {
+                    self.0.dereference_unit(unit);
+                }
+            }
+        }
+        let _held = HeldUnits(GameGroups::for_owner(owner), self.units);
+        search(self.plan)
+    }
 }
 
 /// Inputs to a bounded search, before the machine attaches a live goal.

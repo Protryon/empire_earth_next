@@ -330,10 +330,6 @@ pub(crate) mod game {
         pub extra: [u32; 3],
     }
 
-    pub(crate) fn capture_read_for(world_owner: &dyn crate::world::game_hooks::GameWorld, cap: ReadCapture) {
-        capture_read_with(world_owner, cap.unit, |_| cap)
-    }
-
     pub(crate) fn capture_read_with(
         world_owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,

@@ -449,6 +449,7 @@ pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, 
 }
 
 /// Record the reachability decision after the path and link queries.
+#[cfg(test)]
 pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
     let result = h.world_can_reach(unit, target);
     h.capture_can_reach(unit, target, result);

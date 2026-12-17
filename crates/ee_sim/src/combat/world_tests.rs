@@ -945,3 +945,21 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     // Disabled capture must not attempt to resolve fixture handles as live victims.
     stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
 }
+
+#[test]
+fn a_failed_search_resets_the_tile_even_when_the_destination_was_the_origin() {
+    let Approach::Search(path, range) = Approach::search((4, 5), (0, 0), 4., 1., 0, 16) else {
+        panic!("expected search")
+    };
+    let (mut x, mut y) = (-2, 4);
+    let unavailable = AttackRoute { target: TARGET, reachable: false, tile: None };
+    assert_eq!(unavailable.write_tile(&mut x, &mut y), [(-2i32) as u32, 4, 0]);
+    assert_eq!((x, y), (-2, 4));
+    let failed = AttackRoute::from_search(TARGET, path, range, None);
+    assert!(!failed.reachable);
+    assert_eq!(failed.write_tile(&mut x, &mut y), [0; 3]);
+    assert_eq!((x, y), (0, 0));
+    let reached = AttackRoute::from_search(TARGET, path, range, Some((2, 0)));
+    assert!(reached.reachable);
+    assert_eq!(reached.write_tile(&mut x, &mut y), [2, 0, 0]);
+}
