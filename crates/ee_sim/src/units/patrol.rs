@@ -700,13 +700,6 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn retain_saved_unit(&mut self, id: u32, _: crate::units::ffi::UnitLookup) -> u64 {
-            let unit = u64::from(id);
-            if unit != 0 {
-                self.reference(unit);
-            }
-            unit
-        }
         fn write_u32(&mut self, v: u32) -> i32 {
             self.file.push(v);
             0
@@ -1062,7 +1055,10 @@ mod tests {
         fn repair_route(&mut self, goal: u64) -> i32 {
             let mut patrol = state(self, goal);
             let result = patrol.restore(|point, id| {
-                let unit = self.retain_saved_unit(point, crate::units::ffi::UnitLookup::Live);
+                let unit = u64::from(point);
+                if unit != 0 {
+                    self.reference(unit);
+                }
                 if unit == 0 || id == u32::MAX {
                     return (unit, 0);
                 }

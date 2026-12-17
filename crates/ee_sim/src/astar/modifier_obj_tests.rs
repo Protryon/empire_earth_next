@@ -33,13 +33,13 @@ fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let [(a, unit), (b, target), (c, other)] =
         owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
     let holders = || owner.inspect(|w| [a, b, c].map(|id| w.units().holders(id).unwrap()));
-    let key = with_attackable(owner, unit, target, |plan| {
+    let key = owner.update(|w| AttackModifier::retain(w, unit, target)).search(owner, |plan| {
         assert!(owner.inspect(|world| world.path_modifiers.0.lock().unwrap().is_empty()));
         let modifier = owner.inspect(|world| plan.register(world));
         let key = handle(&modifier);
         assert!(lookup(owner, key).is_some());
         assert_eq!(holders(), [2, 2, 1]);
-        with_attackable(owner, unit, other, |_| assert_eq!(holders(), [3, 2, 2]));
+        owner.update(|w| AttackModifier::retain(w, unit, other)).search(owner, |_| assert_eq!(holders(), [3, 2, 2]));
         assert_eq!(holders(), [2, 2, 1]);
         key
     });
@@ -52,7 +52,7 @@ fn attackable_search_releases_both_units_on_unwind() {
     let owner: &dyn GameWorld = &session();
     let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        with_attackable(owner, unit, unit, |_| panic!("interrupted search"));
+        owner.update(|w| AttackModifier::retain(w, unit, unit)).search(owner, |_| panic!("interrupted search"));
     }));
     assert!(result.is_err());
     assert_eq!(owner.inspect(|w| w.units().holders(id)), Some(1));
@@ -259,4 +259,24 @@ fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
         assert_eq!(weather.random.seed(), expected.seed);
         assert_eq!(other.shared.random.seed(), 1);
     });
+}
+
+#[test]
+fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
+    let owner: &dyn GameWorld = &session();
+    let (unit, modifier) = owner.update(|w| {
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mRange = 3.;
+        let mut actor = Box::new(crate::world::Unit::new(true));
+        actor.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        let (id, unit) = w.units_mut().insert(actor, false);
+        let modifier = AttackModifier::retain(w, unit, unit);
+        assert_eq!(w.units().holders(id), Some(3));
+        w.units_mut().get_mut(id).unwrap().unit.mStats = None;
+        (unit, modifier)
+    });
+    modifier.search(owner, |plan| {
+        assert_eq!(plan.0, Kind::Attackable { unit, range_squared: 9. });
+    });
+    owner.inspect(|w| assert_eq!(w.units().holders(w.units().id_of_handle(unit).unwrap()), Some(1)));
 }

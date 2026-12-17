@@ -64,7 +64,7 @@ fn creates(f: &EeScenarioObjectFields, count: usize) -> bool {
 /// Both the cached tiles and a refresh after a draw must be safe for
 /// ground projection. A partial restore can have a grid without its mesh.
 #[cfg(not(test))]
-fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea) -> bool {
+pub(super) fn installed_rectangle(map: &crate::world::Map, area: &super::elements::EESMArea) -> bool {
     use crate::world::unit_arrays::VecMember;
     let a = &area.mFields;
     if a.is_unset() || a.is_off_map() || a.mSelectMode != 0 || map.terrain.tile_row_count() == 0 {
@@ -148,7 +148,7 @@ fn installed_class(world: &crate::World, player: &crate::world::Player, class: &
         .upgrades
         .get(class.id().index())
         .and_then(|&key| world.upgrade(key))
-        .is_some_and(|upgrade| upgrade.class_id() == Some(class.id()))
+        .is_some_and(|upgrade| upgrade.class_id() == Some(class.id()) && upgrade.fields.mMaxHitPoints > 0)
 }
 
 #[cfg(not(test))]
@@ -183,22 +183,47 @@ fn installed_roster(world: &crate::World, id: crate::ids::PlayerId, player: &cra
     })
 }
 
+/// Area patrols create at most two path-point units per moving seat.
+/// The leader's owner registers the route. Reject split ownership before
+/// the group is detached or the area destination is drawn.
+#[cfg(not(test))]
+pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId, leader: &crate::world::Unit) -> bool {
+    use crate::unit_ids::{EEUnitCategory::kUnitCategoryAmbient, EEUnitTypeID::kUnitTypePathPoint};
+
+    if !crate::units::rec::standalone_orders(world) || leader.rts.mPlayer != Some(seat) {
+        return false;
+    }
+    let Some(owner) = world.player(seat) else { return false };
+    let Some(map) = world.map() else { return false };
+    let (x, y) = (leader.rts.mTileX, leader.rts.mTileY);
+    let Some(class) = world.unit_classes().at(kUnitTypePathPoint as usize) else { return false };
+    class.fields.mUnitType == kUnitTypePathPoint as u32
+        && class.fields.mCategory == kUnitCategoryAmbient as u32
+        && class.fields.mTileSize == 1
+        && map.tile(i64::from(x), i64::from(y)).is_some()
+        && map.terrain.is_valid_tile(x as u32, y as u32)
+        && installed_class(world, owner, class)
+        && installed_roster(world, seat, owner, 2)
+}
+
 /// A conversion builds a replacement, then swaps its references during
 /// physics flush. Check every selected unit before detaching any groups.
 #[cfg(not(test))]
-pub(super) fn installed_conversion(world: &crate::World, object: &super::elements::EESMObject, selector: u32) -> bool {
+pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
     use crate::unit_ids::{EEUnitCategory::kUnitCategoryLand, EEUnitMovementFlag::kMovementLand};
-    if !(object.mFields.mIsSelectOnMap || (!object.mFields.mIsDynamic && !object.mUnits.items.is_empty()))
-        || !crate::units::rec::standalone_orders(world)
-    {
+    if !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let super::condition::PlayerSelector::Seat(slot) = (selector as i32).into() else { return false };
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
     let Some(map) = world.map() else { return false };
+    // The swap notice reaches every computer, including nonparticipants.
+    if world.players().any(|(seat, p)| seat.index() != 0 && p.is_computer() && p.computer().is_none()) {
+        return false;
+    }
     let mut seen = std::collections::BTreeSet::new();
-    for &saved in &object.mUnits.items {
+    for &saved in candidates {
         let source = super::unit_views::SavedUnit::resolve(world, saved);
         let Some(unit) = world.units().get_by_handle(source.handle) else { continue };
         if unit.unit.mHitPoints <= 0 {
@@ -211,6 +236,9 @@ pub(super) fn installed_conversion(world: &crate::World, object: &super::element
         let c = &class.fields;
         if slot == id
             || !seen.insert(saved)
+            || unit.rts.mUnitID != saved
+            || crate::ids::SavedUnitId::new(saved).player() != Some(slot)
+            || unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
             || world.units().handle_of_opt(unit.unit.mComplexUnit) != source.handle
             || !unit.rts.mIsValid
             || unit.rts.mIsQueuedForDelete
@@ -220,7 +248,12 @@ pub(super) fn installed_conversion(world: &crate::World, object: &super::element
             || unit.complex.mContainer.is_some()
             || !unit.complex.mCargo.is_empty()
             || !unit.complex.mHeldUnits.is_empty()
-            || c.mCategory != kUnitCategoryLand as u32
+        {
+            return false;
+        }
+        // Copy scales health by the two player upgrades. The conversion
+        // damage calculation also needs the current unit's linked stats.
+        if c.mCategory != kUnitCategoryLand as u32
             || c.mTileSize != 1
             || c.mDomains != kMovementLand as u8
             || c.mIsComplex != 1
@@ -231,6 +264,7 @@ pub(super) fn installed_conversion(world: &crate::World, object: &super::element
             || !map.tile(tile.x.into(), tile.y.into()).is_some_and(|t| t.has_unit(source.handle))
             || !installed_roster(world, slot, from, 0)
             || !installed_class(world, from, class)
+            || unit.unit.mStats.map(|key| key.raw_u64()) != from.objects.upgrades.get(class.id().index()).copied()
             || !installed_class(world, player, class)
             || !crate::units::uu_body::keeps_land_class(world, player, class)
         {

@@ -321,6 +321,12 @@ pub struct PathPosition {
 }
 
 impl PathPosition {
+    pub(super) fn complete(world: &mut crate::World, unit: u64) -> Self {
+        let Some(row) = world.units_mut().get_by_handle_mut(unit) else { return Self::default() };
+        crate::astar::pm_apply::complete_path(row);
+        Self::read(row, None)
+    }
+
     fn read(unit: &crate::world::Unit, points: Option<&mut Vec<EePathPoint>>) -> Self {
         let path = unit.waypoints.as_deref();
         if let Some((out, list)) = points.zip(path) {
@@ -529,8 +535,6 @@ pub trait PathUnits {
     fn drop_path(&mut self, unit: u64);
     fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart>;
-    /// Complete the path and sample the waypoints for a possible detour.
-    fn path_done(&mut self, unit: u64) -> PathPosition;
 }
 impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
@@ -576,7 +580,7 @@ impl PathUnits for PathServices<'_> {
         crate::units::waypoints::deliver_path(self.owner, unit, delivery);
         #[cfg(test)]
         if matches!(delivery, PathDelivery::Found(_)) {
-            self.path_done(unit);
+            self.owner.update(|world| PathPosition::complete(world, unit));
         }
     }
     fn begin_unit_path(&mut self, walker: PathWalker, origin: PathOrigin) -> Option<UnitStart> {
@@ -592,15 +596,6 @@ impl PathUnits for PathServices<'_> {
         })?;
         missing.emit();
         Some(start)
-    }
-    fn path_done(&mut self, unit: u64) -> PathPosition {
-        UnitStep::for_owner(self.owner, unit, |step| {
-            let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else {
-                return PathPosition::default();
-            };
-            crate::astar::pm_apply::complete_path(unit);
-            PathPosition::read(unit, None)
-        })
     }
 }
 struct PathRoute {

@@ -32,6 +32,9 @@ pub(super) struct Idle {
     paid: bool,
     research_cleared: bool,
     pub(super) roll_bits: u32,
+    production: i32,
+    foundation: bool,
+    shift: bool,
 }
 
 impl Idle {
@@ -59,18 +62,30 @@ impl Idle {
             paid: cx.mIsPaidFor,
             research_cleared: cx.mCurrentResearch == TECH_NONE,
             roll_bits: cx.mRoll.to_bits(),
+            production: cx.mProductionTime,
+            foundation: cx.mIsFoundation,
+            shift: cx.mHasShiftQueuedBuild,
         };
         // Reconstruct before accepting. New fields, outstanding paths, goals,
-        // cargo and links all have to be in their pristine state.
+        // and untracked links all have to be in their pristine state.
         // Validate the two aliases against their owned queues once all owners are known.
         let mut restored = idle.fields(cx.mCommand);
         // Each counted attacker must match a retained target in the complete goal archive.
         restored.mNumAttackers = cx.mNumAttackers;
+        // Counted construction goals restore this field once per participating worker.
+        restored.mNumBuilders = cx.mNumBuilders;
+        // Cargo validates both directions and all player-list holds separately.
+        restored.mCargo.clone_from(&cx.mCargo);
+        restored.mContainer = cx.mContainer;
+        restored.mCargoRoom = cx.mCargoRoom;
+        restored.mGarrisonCount = cx.mGarrisonCount;
+        restored.mGarrisonPopulation = cx.mGarrisonPopulation;
         // Resource links and their capacity claims use saved IDs on the unit row.
         restored.mGatheredResource = cx.mGatheredResource;
         restored.mLastResource = cx.mLastResource;
         restored.mGoalState = cx.mGoalState;
         restored.mActiveGoal = cx.mActiveGoal;
+        restored.mActiveGroup = cx.mActiveGroup;
         if !idle.heal_search.is_finite() || !cx.mRoll.is_finite() || &restored != cx {
             return Err("unsupported complex unit state");
         }
@@ -81,6 +96,9 @@ impl Idle {
         let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
             mRoll: f32::from_bits(self.roll_bits),
+            mProductionTime: self.production,
+            mIsFoundation: self.foundation,
+            mHasShiftQueuedBuild: self.shift,
             mRottingAwayTime: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
             mIsPathDone: self.orders.path_done,
             mHasArrived: self.orders.arrived,
@@ -143,10 +161,17 @@ impl Idle {
         if self.roll_bits != 0 {
             file.write_u32(self.roll_bits)?;
         }
+        if self.has_construction() {
+            file.write_i32(self.production)?;
+            file.write_u8(u8::from(self.foundation) | u8::from(self.shift) << 1)?;
+        }
         Ok(())
     }
 
-    pub(super) fn read(file: &mut MemoryBuffer, has_roll: bool) -> Result<Self> {
+    pub(super) fn has_construction(&self) -> bool {
+        self.production != 0 || self.foundation || self.shift
+    }
+    pub(super) fn read(file: &mut MemoryBuffer, has_roll: bool, has_construction: bool) -> Result<Self> {
         let last_hp = file.read_i32()?;
         let power = file.read_i32()?;
         let regeneration = file.read_i32()?;
@@ -162,7 +187,10 @@ impl Idle {
         if flags & 0x60 == 0x60 || !heal_search.is_finite() {
             return Err(Error::Failed);
         }
-        Ok(Self {
+        let mut state = Self {
+            production: 0,
+            foundation: false,
+            shift: false,
             orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
             ambient: if flags & 32 != 0 { Some(Ambient::read(file)?) } else { None },
             worker: if flags & 64 != 0 { Some(Box::new(Worker::read(file)?)) } else { None },
@@ -191,6 +219,16 @@ impl Idle {
             } else {
                 0
             },
-        })
+        };
+        if has_construction {
+            state.production = file.read_i32()?;
+            let bits = file.read_u8()?;
+            state.foundation = bits & 1 != 0;
+            state.shift = bits & 2 != 0;
+            if bits > 3 || !state.has_construction() {
+                return Err(Error::Failed);
+            }
+        }
+        Ok(state)
     }
 }

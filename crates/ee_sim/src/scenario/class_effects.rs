@@ -335,7 +335,7 @@ impl Phase {
 }
 
 #[cfg(not(test))]
-impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
+impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
     fn change_class(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: Option<u32>) {
         let owner = self.scene.owner();
         let mut record = seed.map(|_| ClassRecord::default());
@@ -345,13 +345,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::
         }
         if let Some((seed, record)) = seed.zip(record) {
             let args = capture_args(change, record.id, record.unit_type);
-            crate::scenario::entry::capture_class_change::<G>(
-                self.scene,
-                &args,
-                record.id,
-                record.fields.as_ref(),
-                seed,
-            );
+            crate::scenario::entry::capture_class_change(self.scene, &args, record.id, record.fields.as_ref(), seed);
         }
     }
 }

@@ -968,8 +968,9 @@ pub trait UcHost {
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
+    #[cfg(test)]
     fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
-        crate::units::goal_calls::attack_ground_in(self.action_owner(), false, location)
+        panic!("unexpected ground attack at {location:?}")
     }
     fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(not(test))]
@@ -982,14 +983,8 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected goal {goal} on {unit}");
     }
+    #[cfg(test)]
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
-        #[cfg(not(test))]
-        crate::units::u12a_small::set_owner(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            shot,
-            owner,
-        );
-        #[cfg(test)]
         panic!("unexpected projectile {shot} owned by {owner}");
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
@@ -999,8 +994,9 @@ pub trait UcHost {
         })
         .flatten()
     }
-    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::goal_calls::attack_in(self.action_owner(), false, unit, target, false)
+    #[cfg(test)]
+    fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3]) {
+        crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot);
     }
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
@@ -1861,18 +1857,20 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(h: &mut H, plan: DeathSpawn, uni
     if !(point[2] > 0.0) {
         point[2] = 0.3;
     }
-    let created = if let Some(id) = owner {
-        let new_unit = h.spawn_on_tile(spawn, None, tile, id as i32);
-        h.complex_handle(new_unit)
-    } else {
-        0
+    let shot = owner.map_or(0, |id| h.spawn_on_tile(spawn, None, tile, id as i32));
+    #[cfg(not(test))]
+    let created = super::uc_create::Projectile::Death.arm(h.action_owner(), unit, shot, point);
+    #[cfg(test)]
+    let created = {
+        let created = if owner.is_some() { h.complex_handle(shot) } else { 0 };
+        let goal = h.ground_attack(point);
+        h.edit_unit(created, UnitEdit::Velocity(0.));
+        h.edit_unit(created, UnitEdit::OwnLauncher);
+        h.set_projectile_owner(created, unit);
+        h.edit_unit(created, UnitEdit::ProjectileStart(point));
+        h.assign_unit_goal(created, goal);
+        created
     };
-    let goal = h.ground_attack(point);
-    h.edit_unit(created, UnitEdit::Velocity(0.));
-    h.edit_unit(created, UnitEdit::OwnLauncher);
-    h.set_projectile_owner(created, unit);
-    h.edit_unit(created, UnitEdit::ProjectileStart(point));
-    h.assign_unit_goal(created, goal);
     h.start_unit_action(created, ACTION_ADVANCE);
     h.unit_action_changed(created);
     if let Some(flash) = h.muzzle_flash(created) {

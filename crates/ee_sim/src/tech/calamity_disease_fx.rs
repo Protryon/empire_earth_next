@@ -2,10 +2,12 @@
 //! in cast order even when no renderer consumes the effects.
 
 use super::{
-    calamity_record::{InfectionStep, OrderObservation},
+    calamity_record::{OrderObservation, UnitSpell},
     calamity_spread::tiles,
     calamity_update::kind,
 };
+#[cfg(test)]
+use crate::world::game_hooks::GameWorld;
 use crate::{
     units::{
         rec::{self, UnitKey},
@@ -13,7 +15,6 @@ use crate::{
     },
     world::{
         effects::{EffectPlace, EffectRequest},
-        game_hooks::GameWorld,
         Map,
     },
     World,
@@ -22,7 +23,7 @@ use ee_base::math::{types::Ge3DPoint, um::floor};
 
 /// Fire requires a live target even when the class has no graphic.
 /// Plague can start without a caster, in which case it shows no beam.
-fn targeted(world: &mut World, step: &InfectionStep<'_>) -> bool {
+fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
     let graphic_effect = step.class.effects[0];
     let from = step.links.mCasterUnit as u64;
     let to = step.links.mTargetUnit as u64;
@@ -68,7 +69,7 @@ pub(super) enum Launch {
 }
 
 impl Launch {
-    pub(super) fn prepare(world: &mut World, step: &mut InfectionStep<'_>) -> Self {
+    pub(super) fn prepare(world: &mut World, step: &mut UnitSpell<'_>) -> Self {
         match step.class.kind {
             kind::FIRE | kind::PLAGUE => return Self::Targeted(targeted(world, step)),
             kind::LEPROSY | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
@@ -87,35 +88,68 @@ impl Launch {
 
 pub(super) struct Scatter {
     from: Ge3DPoint,
-    tiles: Vec<[i32; 2]>,
+    tiles: std::vec::IntoIter<[i32; 2]>,
+    graphic_effect: u64,
     random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 impl Scatter {
-    fn prepare(world: &World, step: &InfectionStep<'_>) -> Self {
+    fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
         let tiles = tiles(world, step);
         let caster = UnitKey::ComplexOf(step.links.mCasterUnit as u64);
         let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())
         });
-        Self { from, tiles, random: world.shared.random.clone() }
+        Self {
+            from,
+            tiles: tiles.into_iter(),
+            graphic_effect: step.class.effects[0],
+            random: world.shared.random.clone(),
+        }
     }
 
-    pub(super) fn release(self, owner: &dyn GameWorld, graphic_effect: u64) {
-        // Both draws can reenter. Emit one beam before sampling the next
-        // tile and read each height only after that tile's draw pair.
-        for [tx, ty] in self.tiles {
-            let x = tx as f32 + (self.random.generate() - 0.5) + 0.5;
-            let y = ty as f32 + (self.random.generate() - 0.5) + 0.5;
-            if graphic_effect != 0 {
-                owner.update(|world| {
-                    let z =
-                        map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
-                    let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
-                    world.emit_effect(EffectRequest { graphic_effect, place });
-                });
+    pub(super) fn exhausted(&self) -> bool {
+        self.tiles.len() == 0
+    }
+
+    #[cfg(test)]
+    pub(super) fn release(&mut self, owner: &dyn GameWorld) {
+        for beam in self {
+            owner.update(|world| beam.emit(world));
+        }
+    }
+}
+
+pub(super) struct Beam {
+    tile: [i32; 2],
+    point: [f32; 2],
+    from: Ge3DPoint,
+    graphic_effect: u64,
+}
+
+impl Iterator for Scatter {
+    type Item = Beam;
+
+    /// Draw outside the world borrow, even when the spell has no graphic.
+    fn next(&mut self) -> Option<Beam> {
+        for tile in self.tiles.by_ref() {
+            let point = tile.map(|v| v as f32 + (self.random.generate() - 0.5) + 0.5);
+            if self.graphic_effect != 0 {
+                return Some(Beam { tile, point, from: self.from, graphic_effect: self.graphic_effect });
             }
         }
+        None
+    }
+}
+
+impl Beam {
+    /// Each pair of draws can reenter and change the destination height.
+    pub(super) fn emit(self, world: &mut World) {
+        let [tx, ty] = self.tile;
+        let [x, y] = self.point;
+        let z = map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
+        let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
+        world.emit_effect(EffectRequest { graphic_effect: self.graphic_effect, place });
     }
 }
 
@@ -140,7 +174,7 @@ pub(super) enum AreaLaunch {
 }
 
 impl AreaLaunch {
-    fn prepare(world: &mut World, step: &InfectionStep<'_>) -> Self {
+    fn prepare(world: &mut World, step: &UnitSpell<'_>) -> Self {
         let unit = step.links.mCasterUnit as u64;
         let graphic = step.class.effects[0];
         if unit == 0 || graphic == 0 {
@@ -198,12 +232,12 @@ fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Opti
     (at, effect)
 }
 
-pub(super) fn impact_in(world: &mut World, step: &InfectionStep<'_>) -> Option<Placement> {
+pub(super) fn impact_in(world: &mut World, step: &UnitSpell<'_>) -> Option<Placement> {
     let graphic = step.class.effects[1];
     (graphic != 0).then(|| place(world, graphic, step.links.mTargetLocation, None))
 }
 
-pub(super) fn publish_impact(step: &mut InfectionStep<'_>, (at, effect): Placement) {
+pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement) {
     if step.capture {
         OrderObservation::PlacedEffect { effect, at }.emit(step.owner);
     }
@@ -226,14 +260,14 @@ mod tests {
     };
     use std::sync::Mutex;
 
-    fn launch(step: &InfectionStep<'_>) -> Option<Placement> {
+    fn launch(step: &UnitSpell<'_>) -> Option<Placement> {
         let mut launch = step.owner.update(|world| AreaLaunch::prepare(world, step));
         launch.observe(step.owner);
         launch.result()
     }
 
-    fn leprosy(step: &InfectionStep<'_>) {
-        step.owner.inspect(|world| Scatter::prepare(world, step)).release(step.owner, step.class.effects[0]);
+    fn leprosy(step: &UnitSpell<'_>) {
+        step.owner.inspect(|world| Scatter::prepare(world, step)).release(step.owner);
     }
 
     struct Scene {
@@ -306,10 +340,10 @@ mod tests {
         links.mCasterUnit = unit as usize;
         let target = Ge3DPoint::new(2.5, 2.5, 8.);
         links.mTargetLocation = target;
-        let mut step = InfectionStep::fixture(&scene, &class, links);
+        let mut step = UnitSpell::fixture(&scene, &class, links);
         step.capture = true;
         assert_eq!(launch(&step), Some((Ge3DPoint { z: 0., ..target }, 1)));
-        step.class = &staged;
+        step.class = staged;
         assert_eq!(launch(&step), Some((target, 2)));
         let impact = step.owner.update(|world| impact_in(world, &step)).unwrap();
         assert_eq!(impact, (Ge3DPoint { z: 4.05, ..target }, 3));
@@ -344,7 +378,7 @@ mod tests {
         step.links.mCasterUnit = 0;
         assert_eq!(launch(&step), None);
         step.capture = false;
-        step.class = &class;
+        step.class = class;
         step.links.mCasterUnit = unit as usize;
         assert_eq!(launch(&step), Some((sea, 4)));
     }
@@ -385,7 +419,7 @@ mod tests {
         };
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
-        let mut step = InfectionStep::fixture(owner.as_ref(), &class, links);
+        let mut step = UnitSpell::fixture(owner.as_ref(), &class, links);
         assert!(super::super::calamity_disease::start(&mut step));
         random.set_trace(None);
         let expected = ee_base::random::RandomStream::default();
@@ -394,6 +428,53 @@ mod tests {
         expected.generate();
         assert_eq!(random.seed(), expected.seed());
         assert!(owner.0.lock().unwrap().contagions.helper(step.fields.mIntPlaceHolder1).is_some());
+    }
+
+    #[test]
+    fn admitted_leprosy_finishes_the_beam_before_publishing_sound() {
+        use crate::tech::calamity_record::{CastOrder, CastTarget, OrderMedia};
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        let mut header = FakeWorld::default();
+        let mut world = World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(1);
+        map.reset_grid(64);
+        let (slot, _) = map.take_next_tile(3.25).unwrap();
+        map.set_grid_slot(3, 4, Some(slot));
+        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let db = world.shared.environment.calamities.clone();
+        let graphic = world
+            .shared
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0)
+            as u64;
+        db.replace_classes(vec![Some(ClassSnapshot {
+            handle: 17,
+            kind: kind::LEPROSY,
+            radius_tiles: 1,
+            effects: [graphic, 0, 0, 0],
+            functor: Some(Default::default()),
+            ..Default::default()
+        })]);
+        let order = CastOrder { class: 0, caster: u32::MAX, player: 5, target: CastTarget::Location(3, 4) };
+        let admission = order.issue(&mut world);
+        assert!(admission.accepted());
+        let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
+        assert!(admission.finish(&scene));
+        let handle = db.active_handle(0).unwrap();
+        let outputs = scene.outputs.lock().unwrap();
+        let mut events = outputs.iter().filter(|e| matches!(e, Output::Effect { .. } | Output::OrderMedia(_)));
+        let Some(Output::Effect { request: EffectRequest { place: EffectPlace::Between { from, to }, .. }, .. }) =
+            events.next()
+        else {
+            panic!("expected a leprosy beam")
+        };
+        assert_eq!(*from, Ge3DPoint::new(3.5, 4.5, 3.25));
+        assert_eq!(to.z, 3.25);
+        assert_eq!(events.next(), Some(&Output::OrderMedia(OrderMedia::StartSound { handle })));
+        assert_eq!(events.next(), None);
     }
 
     #[test]
@@ -417,7 +498,7 @@ mod tests {
         let mut links = CalamityHead::empty().links;
         let from = Ge3DPoint::new(3., 4., 5.);
         links.mTargetLocation = from;
-        let step = InfectionStep::fixture(&scene, &class, links);
+        let step = UnitSpell::fixture(&scene, &class, links);
         let random = ee_base::random::RandomStream::default();
         random.set_seed(82);
         scene.store.shared().random.set_seed(82);
@@ -433,7 +514,7 @@ mod tests {
         assert_eq!(scene.store.shared().random.seed(), random.seed());
 
         let silent = ClassSnapshot { effects: [0; 4], ..class };
-        leprosy(&InfectionStep::fixture(&scene, &silent, links));
+        leprosy(&UnitSpell::fixture(&scene, &silent, links));
         for _ in 0..4 {
             random.generate();
         }
@@ -469,7 +550,7 @@ mod tests {
         links.mTargetUnit = to as usize;
         let fire = ClassSnapshot { kind: kind::FIRE, ..disease };
         let start = |class: &ClassSnapshot, links| {
-            super::super::calamity_disease::start(&mut InfectionStep::fixture(&scene, class, links))
+            super::super::calamity_disease::start(&mut UnitSpell::fixture(&scene, class, links))
         };
         assert!(start(&fire, links));
         assert!(start(&disease, links));

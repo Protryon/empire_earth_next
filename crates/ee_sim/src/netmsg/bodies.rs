@@ -574,7 +574,7 @@ pub fn execute<'r>(
     if let Some(edit) = accepted_edit(slot, &b.m, list, || b.h.executing_selection()) {
         return Some(edit);
     }
-    if orders(&mut b, message_type) || unit_walk::live(&mut b, message_type) {
+    if orders(&mut b, message_type) || unit_walk::live(&mut b) {
         return None;
     }
     let order = players(&mut b, message_type)?;
@@ -810,7 +810,8 @@ pub mod replay;
 #[path = "improvement.rs"]
 mod improvement;
 pub use improvement::AcceptedImprovement;
-pub use improvement::Improvement;
+#[cfg(test)]
+use improvement::Improvement;
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn selection(&mut self) -> (u64, u64) {
@@ -848,23 +849,47 @@ pub(super) enum SelectedAction {
     Research(u64, Research),
 }
 
+pub(super) enum SelectedInput {
+    Kill { single: bool },
+    Pack(bool),
+    Research { unit: u32, change: Research },
+}
+
+impl SelectedInput {
+    pub(super) fn decode(m: &Record<'_>) -> Option<Self> {
+        Some(match m.message_type {
+            t::KILL_UNIT => Self::Kill { single: m.u8(1) == 0 },
+            t::PACK_UNPACK => Self::Pack(m.bool(1)),
+            t::REMOVE_TECHNOLOGY => {
+                let change = if m.bool(3) && !m.bool(4) {
+                    Research::Toggle
+                } else {
+                    Research::Remove { technology: i64::from(m.i32(2)), count: if m.bool(4) { 5 } else { 1 } }
+                };
+                Self::Research { unit: m.u32(1), change }
+            }
+            _ => return None,
+        })
+    }
+}
+
 impl SelectedOrders {
     /// Validate the clicked unit, selection and first actionable member
     /// under the same view.
     pub(super) fn start(
         v: &mut dyn Simulation,
-        m: &Record<'_>,
+        input: SelectedInput,
         (player, group): (u64, u64),
         map: PlacementMap,
     ) -> Option<(Self, Option<SelectedAction>)> {
         let single =
             |action| Some((Self { player, group, members: 0..0, order: SelectionOrder::Single }, Some(action)));
-        let order = match m.message_type {
-            t::KILL_UNIT => {
+        let order = match input {
+            SelectedInput::Kill { single: only_first } => {
                 if group == 0 {
                     return None;
                 }
-                if m.u8(1) == 0 {
+                if only_first {
                     let u = v.group_unit(group, 0);
                     if u == 0 || !v.is_complex(u) || !alive_or_path_point(v, u) || !v.can_delete(u) {
                         return None;
@@ -873,22 +898,13 @@ impl SelectedOrders {
                 }
                 SelectionOrder::Kill
             }
-            t::PACK_UNPACK => {
+            SelectedInput::Pack(pack) => {
                 if v.group_unit(group, 0) == 0 {
                     return None;
                 }
-                SelectionOrder::Pack { pack: m.bool(1), id: i64::from(v.player_id(player)), map }
+                SelectionOrder::Pack { pack, id: i64::from(v.player_id(player)), map }
             }
-            t::REMOVE_TECHNOLOGY => {
-                let kind = v.living_type(m.u32(1))?;
-                let change = if m.bool(3) && !m.bool(4) {
-                    Research::Toggle
-                } else {
-                    Research::Remove { technology: i64::from(m.i32(2)), count: if m.bool(4) { 5 } else { 1 } }
-                };
-                SelectionOrder::Research { kind, change }
-            }
-            _ => unreachable!("not a selection order"),
+            SelectedInput::Research { unit, change } => SelectionOrder::Research { kind: v.living_type(unit)?, change },
         };
         let mut orders = Self { player, group, members: 0..v.group_count(group), order };
         let action = orders.next(v);
@@ -1255,6 +1271,7 @@ pub(super) use replant::ReplantOrders;
 /// as the next record, while live callers finish before leaving the command.
 #[cfg(not(test))]
 enum UnitPass {
+    Members(unit_walk::Pass),
     Selection(membership::SelectionPass),
     Unload(unload::UnloadPass),
     Replant(replant::ReplantPass),
@@ -1262,6 +1279,7 @@ enum UnitPass {
 
 #[cfg(not(test))]
 enum UnitWork {
+    Members(unit_walk::Members),
     Selection(membership::SelectionStep),
     Unload(unload::UnloadStep),
     Replant(ReplantOrders, Option<crate::units::uc_create::FarmPlot>),
@@ -1271,13 +1289,18 @@ enum UnitWork {
 impl UnitPass {
     fn advance(self, world: &mut crate::World) -> Option<UnitWork> {
         match self {
+            Self::Members(pass) => pass.advance(world).map(UnitWork::Members),
             Self::Selection(pass) => pass.advance(world).map(UnitWork::Selection),
             Self::Unload(pass) => pass.advance(world).map(UnitWork::Unload),
             Self::Replant(pass) => pass.advance(world).map(|(orders, plot)| UnitWork::Replant(orders, plot)),
         }
     }
 
-    fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        self.run(owner, |_| {});
+    }
+
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut notify: impl FnMut(unit_walk::Feedback)) {
         loop {
             // Looking up the next plot is read-only. Do not commit pending
             // outputs until the replant itself or its final flush.
@@ -1287,7 +1310,12 @@ impl UnitPass {
                 }
                 pass => owner.update(|world| pass.advance(world)),
             };
-            let Some(next) = work.and_then(|work| work.deliver(owner)) else { return };
+            let Some(work) = work else { return };
+            let (next, feedback) = work.deliver(owner);
+            if let Some(event) = feedback {
+                notify(event);
+            }
+            let Some(next) = next else { return };
             self = next;
         }
     }
@@ -1295,12 +1323,20 @@ impl UnitPass {
 
 #[cfg(not(test))]
 impl UnitWork {
-    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<UnitPass> {
-        match self {
+    fn deliver(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) -> (Option<UnitPass>, Option<unit_walk::Feedback>) {
+        let next = match self {
+            Self::Members(members) => {
+                let (next, feedback) = members.deliver(owner);
+                return (next.map(UnitPass::Members), feedback);
+            }
             Self::Selection(step) => step.deliver(owner).map(UnitPass::Selection),
             Self::Unload(step) => step.deliver(owner).map(UnitPass::Unload),
             Self::Replant(orders, plot) => orders.plant(owner, plot).map(UnitPass::Replant),
-        }
+        };
+        (next, None)
     }
 }
 
@@ -1319,7 +1355,6 @@ pub enum PlayerStep {
     Notice(PlayerNotice),
     Stance(crate::units::player_diplomacy::PendingStance),
     Epoch(crate::tech::nodes::EpochAdvance),
-    Improve(Improvement),
 }
 
 #[cfg(not(test))]
@@ -1329,7 +1364,10 @@ impl PlayerEdit<'_> {
             Self::Record(edit) => edit.apply_in(world).map(PlayerStep::Notice),
             Self::Stance(input) => input.begin(world).map(PlayerStep::Stance),
             Self::Epoch(input) => input.prepare(world).map(PlayerStep::Epoch),
-            Self::Improve(input) => input.begin(world).map(PlayerStep::Improve),
+            Self::Improve(input) => {
+                input.apply_in(world)?;
+                None
+            }
         }
     }
 }
@@ -2578,8 +2616,13 @@ mod tests {
         h.deletable.extend([0x11, 0x33]);
         let mut bytes = record(t::KILL_UNIT, &[(1, &[1])]);
         let record = Record::new(t::KILL_UNIT, &mut bytes);
-        let (mut orders, first) =
-            SelectedOrders::start(&mut h, &record, (0x50, 0x60), PlacementMap::Published).unwrap();
+        let (mut orders, first) = SelectedOrders::start(
+            &mut h,
+            SelectedInput::decode(&record).unwrap(),
+            (0x50, 0x60),
+            PlacementMap::Published,
+        )
+        .unwrap();
         assert!(matches!(first, Some(SelectedAction::Delete(0x11, None))));
         h.answers.extend([(Question::Count, 3), (Question::At(1), 0x33), (Question::At(2), 0x44)]);
         assert!(matches!(orders.next(&mut h), Some(SelectedAction::Delete(0x33, None))));
@@ -2876,6 +2919,15 @@ mod tests {
             assert_eq!(input, AcceptedReplant::new(7, target));
             assert!(h.reads.is_empty() && h.commands.is_empty() && h.world.is_empty());
         }
+    }
+
+    #[test]
+    fn research_changes_notify_once_per_member_including_the_last() {
+        let mut h = selected_pair().on(Question::FindUnit, 0x11).on(Question::Unit(UnitField::Complex), 0x33);
+        let mut r = record(t::REMOVE_TECHNOLOGY, &[(1, &7i32.to_le_bytes()), (3, &[1])]);
+        run(&mut h, t::REMOVE_TECHNOLOGY, &mut r, &[]);
+        assert_eq!(h.commands, [(0x33, UnitCommand::JitToggle); 2]);
+        assert_eq!(h.player_commands, [(0x50, PlayerCommand::UpdateJit); 2]);
     }
 
     #[test]

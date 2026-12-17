@@ -196,6 +196,7 @@ fn member_upgrades_deduplicate_classes_and_save_a_replayable_explicit_target() {
     s.owner
         .update(|w| w.scenario_mut().element_mut(name).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Lancer"));
     assert_eq!(s.round.run(&s.owner), Ok(0));
+    assert_eq!(s.owner.update(World::take_outputs), Some(vec![ee_sim::world::outputs::Output::RefreshGroup]));
     let replay = s.owner.inspect(|w| {
         let u = w.upgrade(stats).unwrap();
         assert_eq!(u.fields.mMaxHitPoints, 145);
@@ -363,6 +364,46 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
 }
 
 #[test]
+fn carrier_strike_unset_attribute_retains_one_pending_change_without_editing_health() {
+    use ee_sim::scenario::lists::ScenarioElementKind::Pending;
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.update(|w| {
+        let object = w.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items.push(s.saved);
+    });
+    s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 8,
+        mAttributeUnit: u32::MAX,
+        mAttributePlayer: -1,
+        mAttribute: u32::MAX,
+        mAttributeAmount: 200,
+        mAttributeMode: 2,
+        ..Default::default()
+    });
+    assert_eq!(s.round.run(&s.owner), Ok(0));
+    let replay = s.owner.inspect(|w| {
+        assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 120);
+        assert_eq!(w.units().get(s.key).unwrap().unit.mHitPoints, 42);
+        let store = w.scenario();
+        let list = store.manager(s.round.victory.manager).unwrap().lists.list(Pending);
+        assert_eq!(list.len(), 1);
+        let fields = store.element(list[0]).unwrap().as_effect().unwrap().mFields;
+        assert_eq!((fields.mAttributeUnitType, fields.mAttributePlayer), (3, 1));
+        assert_eq!((fields.mAttribute, fields.mAttributeMode, fields.mAttributeAmount), (u32::MAX, 2, 200));
+        fields
+    });
+    s.owner.update(|w| w.scenario_mut().manager_mut(s.round.victory.manager).unwrap().fields.mB234 = true);
+    let id = s.schedule(replay);
+    apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.).unwrap();
+    s.owner.inspect(|w| {
+        assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 120);
+        assert_eq!(w.scenario().manager(s.round.victory.manager).unwrap().lists.list(Pending).len(), 1);
+    });
+}
+
+#[test]
 fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback() {
     let mut s = Session::new();
     let stats = install_upgrades(&s);
@@ -513,84 +554,213 @@ fn install_task_map(world: &mut World) {
     world.install_map(map);
 }
 
-#[test]
-fn task_orders_validate_before_drawing_then_move_the_installed_group() {
-    use ee_sim::{ids::TilePos, scenario::lists::ScenarioElementKind::Areas, world::GoalKind};
-    let slot = PlayerId::new(1).unwrap();
-    for (action, task) in [(5, 2), (6, 0), (6, 2), (7, 0)] {
-        let mut s = Session::new();
-        let stats = install_upgrades(&s);
-        s.owner.update(|world| {
-            install_task_map(world);
-            world.upgrade_mut(stats).unwrap().fields.mMaxVelocity = 1.;
-            let mover = world.units_mut().get_mut(s.key).unwrap();
-            mover.complex.mIsCommandable = true;
-            mover.rts.mIsValid = true;
-            mover.rts.mTile = Some(TilePos::new(1, 1));
-            mover.rts.mTileX = 1;
-            mover.rts.mTileY = 1;
-            let class = mover.unit.mUnitClass.unwrap();
-            let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
-            fields.mMaxVelocity = 1.;
-            fields.mDomains = 2;
-            fields.mIsDeletable = true;
-            let target = SavedUnitId::from_parts(slot, 6).raw();
-            let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mPlayer = Some(slot);
-            unit.rts.mUnitID = target;
-            unit.rts.mTileX = 3;
-            unit.rts.mTileY = 4;
-            unit.rts.mTile = Some(TilePos::new(3, 4));
-            unit.unit.mHitPoints = 1;
-            let (key, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-            let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
-            bucket.count = 1;
-            bucket.first = handle as usize;
-            let store = world.scenario_mut();
-            let object = store.new_element(Objects);
-            let area = store.new_element(Areas);
-            let lists = &mut store.manager_mut(s.round.victory.manager).unwrap().lists;
-            lists.list_mut(Objects).push(object);
-            lists.list_mut(Areas).push(area);
-            let dest = store.element_mut(object).unwrap().as_object_mut().unwrap();
-            dest.mFields.mIsSelectOnMap = true;
-            dest.mUnits.items.push(target);
-            let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
-            region.set_anchor(3, 4);
-            region.mRect.mLeft = 3.;
-            region.mRect.mRight = 3.;
-            region.mRect.mTop = 4.;
-            region.mRect.mBottom = 4.;
-        });
-        let effect = s.schedule(EeScenarioEffectFields {
-            mType: 1,
-            mObjectAction: action,
-            mTaskAction: task,
-            mTaskObject: 1,
-            ..Default::default()
-        });
-        s.owner.shared().random.set_seed(37);
+fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId) {
+    use ee_sim::{
+        ids::ClassId,
+        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    let rejected = |s: &mut Session| {
         assert_eq!(
             apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
-            Err(EffectError::Unsupported { kind: 1, action })
+            Err(EffectError::Unsupported { kind: 1, action: 6 })
+        );
+        s.owner.inspect(|world| {
+            assert_eq!(world.shared.random.seed(), 37);
+            assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
+            assert!(world.patrol_groups().is_empty());
+            assert_eq!(world.unit_count(), 2);
+        });
+    };
+    rejected(s);
+    s.owner.update(|world| {
+        let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+        let mut point = UnitClass::new();
+        point.fields.mUnitType = id.index() as u32;
+        point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+        point.fields.mTileSize = 1;
+        point.fields.mHitPoints = 1;
+        point.fields.mTerrainTypes[0] = true;
+        world.unit_classes_mut().insert(id, point);
+        let mut stats = UnitClassUpgrade::new(Some(id));
+        stats.fields.mMaxHitPoints = 1;
+        stats.fields.mScale = 0.25;
+        let upgrade = world.register_upgrade(stats);
+        let tree = world.tech_mut().new_tree();
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
+        let player = world.player_mut(slot).unwrap();
+        player.objects.upgrades.resize(id.index() + 1, 0);
+        player.objects.upgrades[id.index()] = upgrade;
+        player.objects.mTechnologies = Some(tree);
+        player.lists = Some(Box::default());
+        // Only one free ID left. Reject before the first point is created.
+        player.rts.mNextUniqueID = 0xff_ffff;
+    });
+    rejected(s);
+    s.owner.update(|world| {
+        world.player_mut(slot).unwrap().rts.mNextUniqueID = 7;
+        // The original mover has a grid tile outside the diamond mesh.
+        assert!(!world.map().unwrap().terrain.is_valid_tile(1, 1));
+    });
+    rejected(s);
+    s.owner.update(|world| {
+        let mover = world.units_mut().get_mut(s.key).unwrap();
+        mover.rts.mTile = Some(ee_sim::ids::TilePos::new(3, 2));
+        mover.rts.mTileX = 3;
+        mover.rts.mTileY = 2;
+    });
+}
+
+fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) {
+    use ee_sim::{ids::TilePos, scenario::lists::ScenarioElementKind::Areas};
+    let slot = PlayerId::new(1).unwrap();
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    let second = s.owner.update(|world| {
+        install_task_map(world);
+        world.upgrade_mut(stats).unwrap().fields.mMaxVelocity = 1.;
+        let mover = world.units_mut().get_mut(s.key).unwrap();
+        mover.complex.mIsCommandable = true;
+        mover.rts.mIsValid = true;
+        mover.rts.mTile = Some(TilePos::new(1, 1));
+        mover.rts.mTileX = 1;
+        mover.rts.mTileY = 1;
+        let class = mover.unit.mUnitClass.unwrap();
+        let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
+        fields.mMaxVelocity = 1.;
+        fields.mDomains = 2;
+        fields.mIsDeletable = true;
+        fields.mCanPatrol = true;
+        let target = SavedUnitId::from_parts(slot, 6).raw();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mUnitID = target;
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 4;
+        unit.rts.mTile = Some(TilePos::new(3, 4));
+        unit.unit.mHitPoints = 1;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
+        bucket.count = 1;
+        bucket.first = handle as usize;
+        let store = world.scenario_mut();
+        let object = store.new_element(Objects);
+        let area = store.new_element(Areas);
+        let lists = &mut store.manager_mut(s.round.victory.manager).unwrap().lists;
+        lists.list_mut(Objects).push(object);
+        lists.list_mut(Areas).push(area);
+        let dest = store.element_mut(object).unwrap().as_object_mut().unwrap();
+        dest.mFields.mIsSelectOnMap = true;
+        dest.mUnits.items.push(target);
+        let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        region.set_anchor(3, 4);
+        region.mRect.mLeft = 3.;
+        region.mRect.mRight = 3.;
+        region.mRect.mTop = 4.;
+        region.mRect.mBottom = 4.;
+        key
+    });
+    let effect = s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: action,
+        mTaskAction: task,
+        mTaskObject: 1,
+        ..Default::default()
+    });
+    s.owner.shared().random.set_seed(37);
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 1, action })
+    );
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
+        world.initialize_player_groups(slot);
+    });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 1, action })
+    );
+    s.owner.update(|world| {
+        assert_eq!(world.shared.random.seed(), 37);
+        let source = world.units_mut().get_mut(s.key).unwrap();
+        assert!(!source.complex.mIsDetachedFromAI);
+        ee_sim::units::goals::grow_unit_goal_queues(source, 1);
+    });
+    (s, effect, second)
+}
+
+#[test]
+fn unload_orders_distinguish_connected_land_from_forced_movement() {
+    use ee_sim::{
+        astar::{cm::EeAStarCmRecord, pm},
+        ids::TilePos,
+        unit_ids::EEUnitCategory,
+        world::GoalKind,
+    };
+    for connected in [true, false] {
+        let (mut s, effect, cargo) = prepare_task(6, 4);
+        s.owner.shared().clock.set_standalone_rate(2, 1.);
+        s.owner.update(|world| {
+            let mover = world.units_mut().get_mut(s.key).unwrap();
+            mover.rts.mTile = Some(TilePos::new(3, 2));
+            mover.rts.mTileX = 3;
+            mover.rts.mTileY = 2;
+            mover.complex.mCargo.push(Some(cargo));
+            let class = mover.unit.mUnitClass.unwrap();
+            world.unit_classes_mut().get_mut(class).unwrap().fields.mCategory =
+                EEUnitCategory::kUnitCategoryLandTransport as u32;
+        });
+        assert_eq!(
+            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
+            Err(EffectError::Unsupported { kind: 1, action: 6 })
         );
         s.owner.update(|world| {
             assert_eq!(world.shared.random.seed(), 37);
             assert!(!world.units().get(s.key).unwrap().complex.mIsDetachedFromAI);
-            world.initialize_player_groups(slot);
+            let mut terrain = EeAStarCmRecord::new();
+            terrain.width = 8;
+            terrain.height = 8;
+            let mut ids = vec![1; 64];
+            if !connected {
+                ids[3 * 8 + 4] = 2;
+            }
+            terrain.continent_ids = Some(ids.into());
+            pm::install_standalone(world, terrain);
         });
-        assert_eq!(
-            apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.),
-            Err(EffectError::Unsupported { kind: 1, action })
-        );
-        s.owner.update(|world| {
-            assert_eq!(world.shared.random.seed(), 37);
-            let source = world.units_mut().get_mut(s.key).unwrap();
-            assert!(!source.complex.mIsDetachedFromAI);
-            ee_sim::units::goals::grow_unit_goal_queues(source, 1);
+        apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+        s.owner.inspect(|world| {
+            let source = world.units().get(s.key).unwrap();
+            assert_eq!(source.complex.mCargo, [Some(cargo)]);
+            let goal = source.owned_goal_queue(0).unwrap().goal(0).expect("unload or fallback");
+            let order = &world.goals().get_raw(goal).unwrap().state;
+            if connected {
+                assert!(matches!(order, GoalKind::Unload(_)));
+            } else {
+                let GoalKind::Location(goal) = order else { panic!("forced move") };
+                assert!(goal.forced_move);
+                assert_eq!(goal.location, [3., 4., 0.]);
+            }
         });
+    }
+}
+
+#[test]
+fn task_orders_validate_before_drawing_then_move_the_installed_group() {
+    use ee_sim::world::GoalKind;
+    let slot = PlayerId::new(1).unwrap();
+    for (action, task) in [(5, 2), (6, 0), (6, 1), (6, 2), (7, 0)] {
+        let (mut s, effect, _) = prepare_task(action, task);
+        if task == 1 {
+            prepare_patrol_points(&mut s, effect, slot);
+        }
         apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
         s.owner.inspect(|world| {
             assert!(WorldView::from_world(world).is_none());
@@ -608,12 +778,91 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
                 return;
             }
             assert!(source.complex.mIsDetachedFromAI && source.complex.mIsDeletable);
+            if task == 1 {
+                use ee_sim::units::{patrol, player_lists::PlayerList};
+                let route = patrol::group_in(world, group.goal);
+                assert_eq!(patrol::group_in(world, queued), route);
+                let owner = world.player(slot).unwrap();
+                assert_eq!(owner.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
+                let points = world.patrol_groups().get_raw(route).unwrap().points();
+                let tiles: Vec<_> = points
+                    .iter()
+                    .map(|&p| {
+                        let unit = world.units().get_by_handle(p).unwrap();
+                        assert_eq!(unit.rts.mPlayer, Some(slot));
+                        (unit.rts.mTileX, unit.rts.mTileY)
+                    })
+                    .collect();
+                assert_eq!(tiles, [(3, 2), (3, 4)]);
+                return;
+            }
             assert!(matches!(order, GoalKind::Location(_)));
             let GoalKind::Location(goal) = plan else { panic!("move goal") };
             assert_eq!(goal.location, [3., 4., 0.]);
             assert_eq!(goal.forced_move, task == 0);
         });
     }
+}
+
+#[test]
+fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
+    use ee_sim::{ids::ClassId, unit_ids::EEUnitCategory::kUnitCategorySubmergedNaval};
+    let mut s = Session::new();
+    let stats = install_upgrades(&s);
+    s.owner.shared().clock.set_standalone_rate(2, 1.);
+    s.owner.update(|world| {
+        world.upgrade_mut(stats).unwrap().fields.mMaxAngularVelocity = 1.;
+        let class = world.class_mut(ClassId::new(3)).unwrap();
+        class.fields.mCategory = kUnitCategorySubmergedNaval as u32;
+        class.fields.mPitchesWithTerrain = true;
+        let root = world.units_mut().get_mut(s.key).unwrap();
+        root.rts.mTileX = 3;
+        root.rts.mTileY = 4;
+        let pose = &mut root.physical_model.location.m;
+        *pose = ee_base::math::types::GeTransformation::IDENTITY.m;
+        pose[0][3] = 3.5;
+        pose[1][3] = 4.5;
+        pose[2][3] = 7.;
+    });
+    let id = s.schedule(EeScenarioEffectFields {
+        mType: 1,
+        mObjectAction: 11,
+        mAttributeAmount: 90,
+        mUsesPercent: true,
+        ..Default::default()
+    });
+    let turn = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let rejected = Err(EffectError::Unsupported { kind: 1, action: 11 });
+    assert_eq!(turn(&mut s), rejected);
+    s.owner.update(|world| {
+        install_task_map(world);
+        let terrain = &mut world.map_mut().unwrap().terrain;
+        for y in 4..=5 {
+            for x in 2..=5 {
+                terrain.set_z(x, y, 0.25 * x as f32);
+            }
+        }
+        // Reject a stale position before the turn could move the unit.
+        world.units_mut().get_mut(s.key).unwrap().rts.mTileX = 2;
+    });
+    assert_eq!(turn(&mut s), rejected);
+    s.owner.update(|world| {
+        let root = world.units_mut().get_mut(s.key).unwrap();
+        assert_eq!(root.physical_model.location.m[0][0], 1.);
+        assert_eq!(root.physical_model.location.m[2][3], 7.);
+        root.rts.mTileX = 3;
+    });
+    turn(&mut s).unwrap();
+    s.owner.inspect(|world| {
+        assert!(WorldView::from_world(world).is_none());
+        let unit = world.units().get(s.key).unwrap();
+        assert!(unit.owned_goal_queue(0).is_none());
+        assert!(unit.complex.mGoalState.is_none());
+        let pose = &unit.physical_model.location.m;
+        assert_eq!((pose[0][3], pose[1][3], pose[2][3]), (3.5, 4.5, 0.875));
+        assert!(pose[0][0].abs() < 1e-5 && pose[1][0] > 0.99);
+        assert!(pose[2][1].abs() > 0.1, "turn should pitch with the terrain");
+    });
 }
 
 #[test]
@@ -794,6 +1043,15 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
 
 #[test]
 fn conversion_retargets_the_installed_scenario_at_physics_flush() {
+    assert_transfer(false);
+}
+
+#[test]
+fn conversion_rebuilds_a_dynamic_selection_before_moving_the_unit() {
+    assert_transfer(true);
+}
+
+fn assert_transfer(rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
@@ -825,13 +1083,32 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(31)));
-        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mMaxHitPoints = 100;
         stats.fields.mScale = 1.;
         player.objects.upgrades.resize(32, 0);
         player.objects.upgrades[31] = world.register_upgrade(stats);
         world.set_player(target, player);
         world.initialize_player_groups(target);
+        let from = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
+        world.units_mut().get_by_handle_mut(handle).unwrap().unit.mHitPoints = 35;
         other
+    });
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+    });
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(run(&mut s), Err(EffectError::UnsupportedObject(0)));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 0;
+        object.mFields.mIsDynamic = rebuild;
+        if rebuild {
+            object.mUnits.items.clear();
+        }
     });
     run(&mut s).unwrap();
     s.owner.inspect(|world| {
@@ -847,7 +1124,447 @@ fn conversion_retargets_the_installed_scenario_at_physics_flush() {
         assert_eq!(unit.rts.mPlayer, Some(target));
         assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
-        assert!(unit.unit.mHitPoints > 0);
+        assert_eq!(unit.unit.mHitPoints, 50);
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
     });
+}
+
+#[test]
+fn chat_validates_tokens_before_drawing_then_publishes_only_local_lines_in_order() {
+    use ee_sim::world::outputs::Output;
+    let mut s = Session::new();
+    let chat = s.schedule(EeScenarioEffectFields {
+        mType: 4,
+        mMediaAction: 3,
+        mMessagePlayer: 5,
+        mDuration: 3,
+        // Chat has no speaker even when its text references an object.
+        mObject: u32::MAX,
+        ..Default::default()
+    });
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let object = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items = vec![s.saved];
+        object.mFields.mL64 = 42;
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+        store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Scouts: /#OC0042.");
+    });
+    let send = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, chat, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s), Err(EffectError::UnsupportedObject(0)));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(|world| {
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mFields.mNearCheck = 0;
+    });
+    for (recipient, seconds, text) in
+        [(7, 3, b"Scouts: /#OC0042.".as_slice()), (8, 4, b"Remote only"), (7, 0, b"Enter town")]
+    {
+        s.owner.update(|world| {
+            let e = world.scenario_mut().element_mut(chat).unwrap().as_effect_mut().unwrap();
+            e.mFields.mMessagePlayer = recipient;
+            e.mFields.mDuration = seconds;
+            e.mMessage.assign_bytes(text);
+        });
+        send(&mut s).unwrap();
+    }
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        store.element_mut(chat).unwrap().as_effect_mut().unwrap().mMessage.assign_bytes(b"Replaced");
+        let scene = store.manager(s.round.victory.manager).unwrap();
+        assert!(scene.messages.items.is_empty());
+        assert!(scene.data.mLastChatText.bytes().is_empty());
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [
+                Output::ScenarioChatLog { text: b"Scouts: 1.".to_vec(), duration_ms: 3000 },
+                Output::ScenarioDisplay(b"Enter town".to_vec()),
+            ]
+        );
+    });
+}
+
+#[test]
+fn flares_use_the_area_center_or_the_carrier_and_announce_only_to_the_selected_seat() {
+    use ee_sim::{
+        ids::TilePos,
+        scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas},
+        units::player_events::{AlertSound, EeUnitsPlayerEventList},
+        world::outputs::{Output, PlayerAlert},
+    };
+    let mut s = Session::new();
+    let local = PlayerId::new(1).unwrap();
+    let remote = PlayerId::new(2).unwrap();
+    s.owner.update(|world| {
+        install_task_map(world);
+        let mut player = Box::new(Player::new());
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.rts.mPlayerID = 2;
+        world.set_player(remote, player);
+        let mut carrier = Box::new(Unit::new(true));
+        carrier.rts.mTile = Some(TilePos::new(3, 5));
+        carrier.rts.mTileX = 3;
+        carrier.rts.mTileY = 5;
+        let (key, _) = world.units_mut().insert(carrier, false);
+        world.units_mut().get_mut(s.key).unwrap().complex.mContainer = Some(key);
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
+        let f = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        f.set_anchor(1, 1);
+        f.set_rectangle(EeScenarioAreaRect { mLeft: 2., mTop: 2., mRight: 6., mBottom: 5. });
+    });
+    let flare = |player, area| {
+        s.schedule(EeScenarioEffectFields {
+            mType: 2,
+            mPlayerAction: 11,
+            mPlayer: player,
+            mUsesLocationArea: area,
+            mLocationArea: 0,
+            mLocationObject: 0,
+            ..Default::default()
+        })
+    };
+    let any = flare(5, true);
+    let center = flare(7, true);
+    let object = flare(7, false);
+    let away = flare(8, true);
+    let send = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s, any), Err(EffectError::Unsupported { kind: 2, action: 11 }));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    let channel = s.owner.update(|world| {
+        for seat in [local, remote] {
+            let events = EeUnitsPlayerEventList::new(world);
+            world.player_mut(seat).unwrap().events = events;
+        }
+        let Output::PlayerAlert(PlayerAlert::Open(channel)) = world.take_outputs().unwrap().remove(0) else {
+            panic!("local alerts")
+        };
+        channel
+    });
+    for id in [center, away, object] {
+        send(&mut s, id).unwrap();
+    }
+    s.owner.update(|world| {
+        let alerts = |seat| world.player(seat).unwrap().events.events.as_deref().unwrap();
+        assert_eq!(alerts(remote).events.len(), 1);
+        assert_eq!(alerts(remote).ping, 0.);
+        assert_eq!(alerts(local).ping, 20000.);
+        assert_eq!(
+            alerts(local).events.iter().map(|(_, e)| (e.kind, e.source_x, e.source_y, e.time)).collect::<Vec<_>>(),
+            [(3, 3, 5, 15000.), (3, 4, 3, 15000.)]
+        );
+        let expected = [(4, 3), (3, 5)]
+            .into_iter()
+            .flat_map(|(x, y)| {
+                [
+                    PlayerAlert::StopPing,
+                    PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
+                    PlayerAlert::Ping { x, y },
+                ]
+            })
+            .map(Output::PlayerAlert)
+            .collect::<Vec<_>>();
+        assert_eq!(world.take_outputs().unwrap(), expected);
+    });
+}
+
+#[test]
+fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
+    use ee_base::math::types::Ge3DPoint;
+    use ee_sim::{
+        ids::ClassId,
+        scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas},
+        world::outputs::{Output, ScenarioCamera::*},
+    };
+    let mut s = Session::new();
+    install_upgrades(&s);
+    s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let area = store.new_element(Areas);
+        let target = store.new_element(Objects);
+        let lists = &mut store.manager_mut(s.round.victory.manager).unwrap().lists;
+        lists.list_mut(Areas).push(area);
+        lists.list_mut(Objects).push(target);
+        let f = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        f.set_anchor(1, 1);
+        f.set_rectangle(EeScenarioAreaRect { mLeft: 2., mTop: 2., mRight: 6., mBottom: 5. });
+        let obj = store.element_mut(target).unwrap().as_object_mut().unwrap();
+        obj.mFields.mIsSelectOnMap = true;
+        obj.mUnits.items = vec![s.saved];
+    });
+    let camera = EeScenarioEffectFields {
+        mType: 2,
+        mPlayerAction: 1,
+        mPlayer: 7,
+        mLocationObject: 1,
+        mTargetArea: 0,
+        mUsesTargetArea: true,
+        mUsesLocationArea: false,
+        mIsAttack: true,
+        mUsesFavorites: false,
+        mIntValue1: 4,
+        mIntValue2: 101,
+        ..Default::default()
+    };
+    let missing_map = s.schedule(EeScenarioEffectFields { mPlayer: 5, ..camera });
+    let local = s.schedule(camera);
+    let away = s.schedule(EeScenarioEffectFields { mPlayer: 8, ..camera });
+    let path = s.schedule(EeScenarioEffectFields { mTargetObject: 1, mUsesTargetArea: false, ..camera });
+    let send = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    let seed = s.owner.shared().random.seed();
+    assert_eq!(send(&mut s, missing_map), Err(EffectError::Unsupported { kind: 2, action: 1 }));
+    assert_eq!(s.owner.shared().random.seed(), seed);
+    s.owner.update(install_task_map);
+    send(&mut s, away).unwrap();
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    send(&mut s, local).unwrap();
+    let unit = SavedUnitId::new(s.saved);
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [
+            Output::ScenarioCamera(ResetPath),
+            Output::ScenarioCamera(CinematicMode),
+            Output::ScenarioCamera(Move {
+                units: [Some(unit), None],
+                points: [Ge3DPoint { x: -10000., y: 0., z: 0. }, Ge3DPoint { x: 4.5, y: 3.5, z: 2. }],
+                tracking: [true, false],
+                duration: 4,
+                zoom: 1.
+            })
+        ]
+    );
+    s.owner.update(|world| world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mUnitType = 0x167);
+    send(&mut s, path).unwrap();
+    assert_eq!(
+        s.owner.update(World::take_outputs).unwrap(),
+        [Output::ScenarioCamera(ResetPath), Output::ScenarioCamera(Path { zoom: Some(1.), keys: vec![(unit, 4)] }),]
+    );
+}
+
+fn graphic_effect(row: u32, area: bool) -> EeScenarioEffectFields {
+    EeScenarioEffectFields {
+        mType: 5,
+        mGameAction: 3,
+        mPlacedEffect: row,
+        mUsesPlaceArea: area,
+        mPlaceArea: 0,
+        mPlaceObject: 0,
+        ..Default::default()
+    }
+}
+
+fn install_graphics(s: &Session) {
+    use ee_sim::world::graphic_effects::EffectRow;
+    let row = |kind| {
+        let mut row = EffectRow { fields: Default::default(), object: 0, linked: [0; 3] };
+        row.fields.mKind = kind;
+        Some(row)
+    };
+    s.owner.shared().graphic_effects.replace(vec![None, row(1), row(0x2a), row(0x21)]);
+}
+
+#[test]
+fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
+    use ee_sim::scenario::{area_fields::EeScenarioAreaRect, lists::ScenarioElementKind::Areas};
+    let mut s = Session::new();
+    let area = s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let id = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
+        let fields = &mut store.element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        fields.set_anchor(1, 1);
+        fields.set_rectangle(EeScenarioAreaRect { mLeft: 1., mTop: 2., mRight: 3., mBottom: 3. });
+        id
+    });
+    let place = s.schedule(graphic_effect(1, true));
+    let weather = s.schedule(graphic_effect(2, true));
+    let gap = s.schedule(graphic_effect(0, true));
+    let fire = |s: &mut Session, id| apply_offline(&s.owner, &mut s.round.victory, id, false, &mut 0.);
+    s.owner.shared().random.set_seed(91);
+    let missing = Err(EffectError::Unsupported { kind: 5, action: 3 });
+    assert_eq!(fire(&mut s, place), missing);
+    install_graphics(&s);
+    assert_eq!(fire(&mut s, place), missing);
+    fire(&mut s, gap).unwrap();
+    assert_eq!(s.owner.shared().random.seed(), 91);
+    s.owner.update(install_task_map);
+    s.owner.shared().clock.update(|clock| clock.mCurrentTick = 123);
+    fire(&mut s, weather).unwrap();
+    assert_eq!(s.owner.shared().random.seed(), 91);
+    fire(&mut s, place).unwrap();
+
+    let mut tiles = [[1, 2], [1, 3], [2, 2], [2, 3], [3, 2], [3, 3]];
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(91);
+    for at in 1..tiles.len() {
+        let pick = expected.generate_int(0, at as i32);
+        tiles.swap(at, pick as usize);
+    }
+    assert_eq!(s.owner.shared().random.seed(), expected.seed());
+    assert_eq!(s.owner.update(World::take_outputs), None);
+    s.owner.inspect(|world| {
+        let record = world.scenario().element(area).unwrap().as_area().unwrap();
+        assert_eq!(record.mFields.mTilesTime, 123);
+        assert_eq!(record.mTiles.items.len(), 6);
+    });
+    s.owner.shared().random.set_seed(91);
+    let sink = Graphics::new(&s.owner, s.object);
+    apply_offline(&sink, &mut s.round.victory, weather, false, &mut 0.).unwrap();
+    apply_offline(&sink, &mut s.round.victory, place, false, &mut 0.).unwrap();
+    assert_eq!(s.owner.shared().random.seed(), expected.seed());
+    use GraphicEvent::*;
+    let [x, y] = tiles[0];
+    assert_eq!(
+        *sink.seen.lock().unwrap(),
+        [
+            Load(2),
+            Weather(2, vec![[1, 2], [1, 3], [2, 2], [2, 3], [3, 2], [3, 3]]),
+            Unload(2),
+            Load(1),
+            Placed(1, [x as f32 + 0.5, y as f32 + 0.5, 2.]),
+            Unload(1),
+        ]
+    );
+}
+
+#[test]
+fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
+    use ee_sim::scenario::{
+        effect::apply_offline_with_inputs, lists::ScenarioElementKind::Areas, round::OfflineInputs,
+    };
+    let mut s = Session::new();
+    install_graphics(&s);
+    let area = s.owner.update(|world| {
+        install_task_map(world);
+        let store = world.scenario_mut();
+        let id = store.new_element(Areas);
+        store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
+        let fields = &mut store.element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        fields.set_anchor(3, 2);
+        fields.mSelectMode = 1;
+        id
+    });
+    let weather = s.schedule(graphic_effect(2, true));
+    s.owner.shared().clock.update(|clock| clock.mCurrentTick = 42);
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 5, action: 3 })
+    );
+    // An unknown continent returns no points. The cache still records
+    // the query tick without registering the borrowed grid in the world.
+    let mut terrain = ee_sim::astar::cm::EeAStarCmRecord::new();
+    terrain.width = 8;
+    terrain.height = 8;
+    terrain.continent_ids = Some(vec![1; 64].into());
+    let inputs = OfflineInputs { continents: Some(&terrain), ..Default::default() };
+    apply_offline_with_inputs(&s.owner, &mut s.round.victory, weather, false, &mut 0., inputs).unwrap();
+    s.owner.inspect(|world| {
+        let cached = world.scenario().element(area).unwrap().as_area().unwrap();
+        assert_eq!(cached.mFields.mTilesTime, 42);
+        assert!(cached.mTiles.items.is_empty());
+    });
+    assert_eq!(
+        apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0.),
+        Err(EffectError::Unsupported { kind: 5, action: 3 })
+    );
+}
+
+#[derive(Debug, PartialEq)]
+enum GraphicEvent {
+    Load(u32),
+    Unload(u32),
+    Weather(u32, Vec<[i32; 2]>),
+    Placed(u32, [f32; 3]),
+    Between(u32, [u32; 2]),
+    Unit(u32, u32),
+}
+
+struct Graphics<'a> {
+    store: &'a WorldStore,
+    object: ScenarioElementId,
+    seen: std::sync::Mutex<Vec<GraphicEvent>>,
+}
+
+impl<'a> Graphics<'a> {
+    fn new(store: &'a WorldStore, object: ScenarioElementId) -> Self {
+        Self { store, object, seen: Default::default() }
+    }
+}
+
+impl ee_sim::world::game_hooks::GameWorld for Graphics<'_> {
+    fn access(&self, _: &'static std::panic::Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
+        ee_sim::world::game_hooks::Access::Connected { store: self.store, sink: self }
+    }
+}
+
+impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
+    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
+        use ee_sim::world::outputs::{Output, ScenarioGraphic::*};
+        for output in batch.into_records() {
+            let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
+            let index = |handle| self.store.shared().graphic_effects.index_of(handle);
+            let saved = |handle| self.store.inspect(|world| world.units().get_by_handle(handle).unwrap().rts.mUnitID);
+            let event = match request {
+                Load(handle) => GraphicEvent::Load(index(handle)),
+                Unload(handle) => GraphicEvent::Unload(index(handle)),
+                Placed(handle, p) => GraphicEvent::Placed(index(handle), [p.x, p.y, p.z]),
+                Weather(handle, tiles) => GraphicEvent::Weather(index(handle), tiles),
+                Unit(handle, u) => GraphicEvent::Unit(index(handle), saved(u)),
+                Between(handle, pair) => {
+                    let ids = pair.map(saved);
+                    // Reentry replaces the second member before it is visited again.
+                    self.store.update(|world| {
+                        let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                        obj.mUnits.items[1] = ids[0];
+                    });
+                    GraphicEvent::Between(index(handle), ids)
+                }
+            };
+            self.seen.lock().unwrap().push(event);
+        }
+    }
+}
+
+#[test]
+fn graphic_pairs_recheck_the_selection_after_each_delivery() {
+    let mut s = Session::new();
+    install_graphics(&s);
+    let pair = s.schedule(graphic_effect(3, false));
+    let other = s.saved + 1;
+    s.owner.update(|world| {
+        let slot = PlayerId::new(1).unwrap();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mPlayer = Some(slot);
+        unit.rts.mUnitID = other;
+        unit.unit.mHitPoints = 10;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+        let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
+        object.mUnits.items = vec![s.saved, other];
+        object.mFields.mNearCheck = 1;
+        object.mFields.mNearObject = 0;
+    });
+    let sink = Graphics::new(&s.owner, s.object);
+    assert_eq!(
+        apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0.),
+        Err(EffectError::UnsupportedObject(0))
+    );
+    assert!(sink.seen.lock().unwrap().is_empty());
+    s.owner.update(|world| {
+        world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mNearCheck = 0
+    });
+    apply_offline(&sink, &mut s.round.victory, pair, false, &mut 0.).unwrap();
+    use GraphicEvent::{Between, Load, Unload};
+    assert_eq!(
+        *sink.seen.lock().unwrap(),
+        [Load(3), Between(3, [s.saved, other]), GraphicEvent::Unit(3, s.saved), Unload(3)]
+    );
 }

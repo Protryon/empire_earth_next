@@ -25,10 +25,138 @@ or flares (category 2 in the ambient family). The installed class flags,
 terrain, player state and placement still determine whether a unit can
 be created.
 
+## Ownership transfer
+
+Of the 187 linked owner changes, 168 use a stored selection with a fixed
+destination player. The executor also checks every possible member of
+a rebuilt selection before shuffling. Unit types and transfer eligibility
+depend on runtime state. The standalone executor accepts single-part land units
+(category 5) that keep their class, are on the map, have no passengers,
+and have the required player groups, roster and upgrade data.
+
+Transfer creates a replacement and scales health against the two player
+upgrades. The original saved ID remains in the scenario until the physics
+flush. A standalone tick supplies the round's manager to that flush so only
+its objects receive the replacement ID. Callers executing isolated effects
+must finish the same phase with `app::active::flush_scenario`.
+
+## Chat, flares and fades
+
+All 359 linked chat actions target player 1 and have a positive duration.
+The executor expands tokens before choosing recipients. Only the local
+recipient gets a chat log line or an immediate display request. Dialogue
+still needs a speaker object and queues messages separately.
+
+Of 123 linked player flares in 19 scenarios, 74 use an area center and
+49 use the first surviving unit of a selected object. A carried unit uses
+its container's location. Each recipient needs a player event list and
+an installed map. Only the local player gets the sound and ping outputs.
+These events are separate from unit creation for flare markers.
+
+The 31 linked player fades use a three-second transition. Fade-out only
+applies during a cinematic. An exit restores visibility immediately.
+The standalone driver emits these requests for the caller to present.
+
+## Scripted camera
+
+All 26 scenarios reference scripted camera actions. Among 307 linked
+actions, 287 use object selectors at both ends, 19 specify one area and
+one object, and one specifies two areas. Of the object pairs, 192 select
+the same nonzero object at both ends. The evaluated members determine
+whether those actions start a key path or perform a regular camera move.
+
+The standalone driver emits ordered camera commands only for the local
+recipient. A move supplies saved unit IDs for tracked targets and points
+at the center of area tiles with the installed terrain height. A path
+supplies saved IDs and durations in selection order. The game reads the
+camera offset and unit transforms when presenting each key. The game consumes synchronous camera save and restore requests
+and supplies path progress when recording a capture.
+
+## Scripted graphics
+
+The 80 linked graphics actions in 13 scenarios use 25 rows of
+`data/db/dbgfxeffects.csv`. Of the 31 rectangle placements, 17 request
+rain or snow and consume the original tile order. The other 14 shuffle
+the tiles before picking a placement. The 49 object placements evaluate
+a scenario selection before projecting effects on individual units.
+
+Standalone runs need the graphic effect catalog to choose the correct
+path, even when no presentation sink is connected. An absent row in an
+installed catalog skips the action. A missing catalog, unavailable map
+for an active area, missing continent manager for a continent area, or
+unsupported selection rejects the action before loading media or drawing.
+The standalone store keeps the same tile cache and random stream as a
+connected run. Session-local graphic and unit handles are delivered only
+to a synchronous sink.
+
+## Area patrols
+
+Of 47 linked area tasks missing from the baseline, 41 send a group on
+patrol. All 41 use rectangular destinations across six scenarios. Of
+these, 39 use a stored map selection. The other two need object evaluation.
+
+The installed path uses the ordinary group planner. Before the area draw,
+it checks the leader candidates and each seat's capacity for two new
+PathPoint units, including the roster, technology tree, class 223 and
+its upgrade. The route joins the leader's starting tile to the selected
+destination and uses the existing player patrol list. A destination on
+the starting tile can close the loop without creating a second point.
+Patrol toward an object requires a separate target validation path and
+has no linked examples in this sample.
+
+## Area unload orders
+
+The remaining six linked area tasks request unloading in four scenarios.
+Four destinations use rectangles and two use continents. A loaded land
+transport needs an installed path manager to check that its destination
+shares its continent. Missing terrain is rejected before the area draw.
+The transport receives the normal unload goal if the tile is suitable and
+the normal forced movement fallback otherwise. Loaded ships, aircraft,
+space transports and fortresses still require separate validation.
+
+## Linked conditions and current action gaps
+
+The 26 scenarios reference **1,427 distinct nonzero condition indices**
+when counted separately in each file. All use selectors shared with the
+live evaluator. These comprise 995 object tests, 286 trigger checks, 138
+player attribute checks, four technology checks and four game checks.
+All 26 files also reference the built-in Always True condition at index zero.
+
+Of the object tests, 158 reference an object with proximity checks, 72
+reference a continent area, 20 specify a parent and 11 test visibility.
+These groups overlap. They measure direct references, excluding further
+dependencies through parent or nearby objects. One player attribute check
+references the population limit. Missing terrain, population rules or
+cyclic object dependencies can still make a condition unavailable.
+
+Scenario geography reads explicit round inputs first. An installed
+standalone path manager can supply continent data when the caller omits
+that input. This requires standalone physics to be configured, so staging
+a map during a game load does not activate this path.
+
+After adding area orders, the baseline gaps with no standalone selector
+path account for 78 linked effects. These are 38 cinematic starts, 26
+object tasks, seven immediate calamities, six instant turns and one
+invalid attribute. The other 5,236 have a dispatch path before validation.
+Many creation, conversion and transport cases still depend on specific
+class data or placement modes. This count cannot predict campaign success.
+
+## Turns and unset attributes at round 201
+
+Six linked instant turns in four scenarios now use terrain placement.
+The standalone executor checks the terrain and rejects cross-tile changes
+before mutating the unit. Carrier Strike effect 42 sends action 8 with
+attribute 0xffffffff, mode 2 and amount 200 to selection 10, the six
+88 mm AA guns. The live unsigned comparison sends the unset attribute
+through the class path. It leaves health unchanged and records one pending
+change per selected player and class. The [object test](../../crates/ee_sim/tests/standalone_object_effects.rs)
+checks both consequences. These seven handlers bring the round 201
+snapshot to 5,243 of 5,314 linked effects before validation.
+
 ## Dispatch snapshot at `21fd7d6a66`
 
 The tables and recount script below preserve the 2026-12-17 baseline,
-before the creation changes. They count all creation effects as missing.
+before the changes described above. They count those actions as missing.
 
 The sample contains six scenarios each from AOCPacific, AOCRoman and AOCAsian
 and eight from EELearningCampaign. These are the original scenarios extracted
@@ -116,11 +244,13 @@ extraction. The sample fingerprint is
 It is SHA-256 over the concatenated binary SHA-256 digests of the files in
 sorted relative path order. The following script counts from the repository
 root with the same parser as the scenario harness. Review the selector rules
-against the executor whenever coverage changes.
+against the executor whenever coverage changes. The separate candidate
+counts use the original object and area index offsets and the unit table.
 
 ```python
 from collections import Counter
 from pathlib import Path
+import csv
 import sys
 
 sys.path.insert(0, "tools/harness")
@@ -148,6 +278,79 @@ def gap(e):
         return ("calamity", "graphic", "cinematic")[e["mGameAction"] - 2]
     return "recognized"
 
+with open("data/db/dbobjects.csv") as table:
+    classes = {int(row["row"]): row for row in csv.DictReader(line for line in table if not line.startswith("#"))}
+
+with open("data/db/dbgfxeffects.csv") as table:
+    graphic_kinds = {int(r["row"]): int(r["mKind"]) for r in csv.DictReader(line for line in table if not line.startswith("#"))}
+
+graphic_rows = set()
+def candidates(sm, linked):
+    for e in linked:
+        if e["mType"] == 1 and e["mObjectAction"] == 6 and e["mTaskAction"] == 4:
+            assert 2 <= e["mTaskArea"] < len(sm["areas"]) + 2
+            yield "area unload"
+            yield "unload mode " + str(sm["areas"][e["mTaskArea"] - 2]["mSelectMode"])
+        if e["mType"] == 1 and e["mObjectAction"] == 6 and e["mTaskAction"] == 1:
+            assert 2 <= e["mTaskArea"] < len(sm["areas"]) + 2
+            assert not sm["areas"][e["mTaskArea"] - 2]["mSelectMode"]
+            yield "area patrol"
+            if sm["objects"][e["mObject"] - 1]["mIsSelectOnMap"]:
+                yield "stored area patrol"
+        if e["mType"] == 5 and e["mGameAction"] == 3:
+            graphic_rows.add(e["mPlacedEffect"])
+            kind = graphic_kinds[e["mPlacedEffect"]]
+            if e["mUsesPlaceArea"]:
+                assert 2 <= e["mPlaceArea"] < len(sm["areas"]) + 2
+                assert not sm["areas"][e["mPlaceArea"] - 2]["mSelectMode"]
+                yield "weather graphic" if kind in (42, 61) else "placed graphic"
+            else:
+                yield "pair graphic" if kind in (0x21, 0x26, 0x16, 0x14, 0x2d) else "unit graphic"
+        if e["mType"] == 2 and e["mPlayerAction"] == 1:
+            yield "camera"
+            areas = int(e["mUsesLocationArea"]) + int(e["mUsesTargetArea"])
+            yield f"camera with {areas} area endpoints"
+            if not areas and e["mLocationObject"] and e["mLocationObject"] == e["mTargetObject"]:
+                yield "same object camera"
+        if e["mType"] == 2 and e["mPlayerAction"] == 11:
+            yield "flare"
+            yield "area flare" if e["mUsesLocationArea"] else "object flare"
+        if e["mType"] == 2 and e["mPlayerAction"] in (7, 8):
+            yield "fade"
+        if e["mType"] == 4 and e["mMediaAction"] == 3:
+            yield "timed seat 1 chat" if e["mMessagePlayer"] == 7 and e["mDuration"] else "other chat"
+        action = gap(e)
+        if action not in ("create", "owner") or not 1 <= e["mObject"] <= len(sm["objects"]):
+            continue
+        obj = sm["objects"][e["mObject"] - 1]
+        stored = obj["mIsSelectOnMap"] or (obj["mUnits"] and not obj["mIsDynamic"])
+        if action == "owner":
+            if stored and e["mNewOwner"] >= 7:
+                yield "stored transfer"
+            continue
+        if stored or not obj["mClass"] or obj["mOwner"] < 7 or obj["mMinCount"] > obj["mMaxCount"]:
+            continue
+        if obj["mInAreaCheck"] != 1 or obj["mParent"] or obj["mNearCheck"] or obj["mHasAttributeCheck"]:
+            continue
+        area = obj["mArea"] - 2
+        if not 0 <= area < len(sm["areas"]):
+            continue
+        region = sm["areas"][area]
+        if region["mSelectMode"] or min(region["ax"], region["ay"]) < 0:
+            continue
+        yield "rectangle"
+        row = classes.get(obj["mClass"], {})
+        category = row.get("mCategory")
+        allowed = category in ("5", "6", "13", "23") or (category == "2" and row["mFamily"] == "ambient")
+        if allowed and row["mTileSize"] == "1":
+            yield "create"
+            yield "category " + category
+
+condition_kinds = Counter()
+dependencies = Counter()
+remaining = Counter()
+eligible = Counter()
+scenarios = Counter()
 counts = Counter()
 files = Counter()
 root = Path("build/scenario_check/scenarios")
@@ -160,8 +363,32 @@ for campaign in ("AOCPacific", "AOCRoman", "AOCAsian", "EELearningCampaign"):
         definitions = sm["effects"]
         refs = {i for t in sm["triggers"] for _, _, i in t["effs"] if i}
         linked = [definitions[i - 1] for i in refs]
+        remaining.update(gap(e) for e in linked if gap(e) in {
+            "cinematic", "object task", "calamity", "instant turn", "invalid attribute"
+        })
+        checks = {i for t in sm["triggers"] for _, _, i in t["conds"]}
+        assert 0 in checks
+        for i in checks - {0}:
+            c = sm["conditions"][i - 1]
+            condition_kinds[c["mType"]] += 1
+            if c["mType"] == 1:
+                assert c["mObjectIndex"] > 0
+                o = sm["objects"][c["mObjectIndex"] - 1]
+                dependencies["near"] += bool(o["mNearCheck"])
+                dependencies["parent"] += bool(o["mParent"])
+                dependencies["visible"] += bool(o["mVisibleByCheck"])
+                dependencies["continent"] += bool(o["mInAreaCheck"] and o["mArea"] >= 2
+                    and sm["areas"][o["mArea"] - 2]["mSelectMode"] == 1)
+            if c["mType"] == 2:
+                dependencies["population"] += bool(c["mAttribute"] == 8
+                    or (c["mUsesPlayerAttribute"] and c["mOtherAttribute"] == 8))
+        selected = Counter(candidates(sm, linked))
+        eligible.update(selected)
+        scenarios.update(selected.keys())
         files.update(set(map(gap, linked)))
         for label, records in (("defined", definitions), ("linked", linked)):
             counts.update((label, e["mType"], gap(e)) for e in records)
 print(sorted(counts.items()), files)
+print(eligible, scenarios, len(graphic_rows))
+print(condition_kinds, dependencies, remaining)
 ```

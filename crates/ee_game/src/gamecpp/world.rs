@@ -102,21 +102,26 @@ fn player(w: P, i: u32) -> P {
 }
 
 /// `SetPlayer(index, player)` (RTSWorld's, rts world.rs; its FFI is absent from a test binary).
-fn set_player(owner: &crate::sim_world::WorldCell, w: P, index: i32, player: P, binding: pb::TreeBinding) -> P {
+fn set_player(
+    owner: &crate::sim_world::WorldCell,
+    w: P,
+    index: i32,
+    player: P,
+    binding: pb::TreeBinding,
+) -> Option<ee_sim::ids::TechTreeId> {
     #[cfg(not(test))]
     {
-        let tree = crate::rts::world::ffi::set_player_direct(owner, w, index as usize, player, binding);
-        ee_sim::tech::tree_objects::tree_raw(tree)
+        crate::rts::world::ffi::set_player_direct(owner, w, index as usize, player, binding)
     }
     #[cfg(test)]
     {
         let _ = (w, index);
         match binding {
-            pb::TreeBinding::Keep => 0,
+            pb::TreeBinding::Keep => None,
             pb::TreeBinding::Bind => {
                 let change = pb::InstallPlayer { slot: None, handle: player as u64, binding };
                 let (_, tree) = owner.update(std::panic::Location::caller(), |world| change.install(world));
-                ee_sim::tech::tree_objects::tree_raw(tree)
+                tree
             }
         }
     }
@@ -373,7 +378,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
         super::app_direct::clear_effects(effects);
     }
     world_remove_all_units(w, owner);
-    crate::gamecpp::sim_calls::ae_clear(owner, &session.areas, true);
+    crate::gamecpp::sim_calls::ae_clear(owner, true);
     super::app_direct_ops::w_delete_scenario(owner, w);
     wf(w).mScenarioManager = core::ptr::null_mut();
     owner.update(std::panic::Location::caller(), ee_sim::app::teams_ffi::clear_in);
@@ -507,10 +512,12 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         unload_foundations(owner, old);
     }
     let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind);
-    let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
-    owner.update(std::panic::Location::caller(), |world| pending.queue_in(world, m as u64, false));
+    let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tech.expect("replacement technology tree"));
+    let mut pending = ee_sim::units::player_units::PlayerStartup::new(new as u64, tree, None);
+    owner.update(std::panic::Location::caller(), |world| pending.resume_in(world, m as u64, false));
     rts_release_pending(owner, new);
-    super::app_direct_ops::tech_apply_saved(tech);
+    #[cfg(not(test))]
+    pending.apply_saved(owner, super::records::g_fields().mLoadingSavedGame);
     if !media_loaded(w) && prts(new).mPlayerID > 0 {
         load_foundations(owner, new);
     }
@@ -1076,26 +1083,17 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
     while (i as usize) < super::state::players_len() {
         let pl = super::state::player(i as usize);
         let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind);
-        if !crate::tech_tree::objects::is_loaded(tree) {
-            let o = state_options(st);
-            let (start, end) = (o.mEpochStart as i64, o.mEpochEnd as i64);
-            crate::tech_tree::host::tree(tree).reset_epoch_range(start as i32, end as i32);
-        }
-        let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
-        let mut after_effects = None;
+        let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tree.expect("installed technology tree"));
+        let epochs = {
+            let options = state_options(st);
+            (options.mEpochStart, options.mEpochEnd)
+        };
+        let mut startup = ee_sim::units::player_units::PlayerStartup::new(pl as u64, tree, Some(epochs));
         loop {
             let (map, effects) = (sf(st).mMap as u64, !sf(st).mIsLoadedGame);
-            let next = owner.update(std::panic::Location::caller(), |world| {
-                // Retaining the previous unit cannot reenter. Resume the
-                // live pending list only after that placement is queued.
-                if let Some(unit) = after_effects.take() {
-                    ee_sim::units::placement::queue_in(world, unit, 0);
-                }
-                placements.queue_in(world, map, effects)
-            });
+            let next = owner.update(std::panic::Location::caller(), |world| startup.resume_in(world, map, effects));
             let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), unit);
-            after_effects = Some(unit);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(owner, pl);
@@ -1114,7 +1112,8 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64);
         }
-        super::app_direct_ops::tech_apply_saved(tree);
+        #[cfg(not(test))]
+        startup.apply_saved(owner, super::records::g_fields().mLoadingSavedGame);
         ee_sim::units::uu_body::initialize_hit_points(owner, pl as u64);
         if !media_loaded(w) && i != 0 {
             load_foundations(owner, pl);
@@ -1493,8 +1492,12 @@ pub(crate) mod direct {
             let view = scope.view().expect("live scenario world");
             let owner = scope.owner.expect("live scenario owner");
             let shared = owner.shared();
-            let mut host =
-                ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(owner, &shared, view);
+            let mut host = ee_sim::scenario::entry::current_round(
+                owner,
+                &shared,
+                view,
+                crate::gamecpp::scenario_host::scenario_physics(),
+            );
             ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });
         #[cfg(test)]

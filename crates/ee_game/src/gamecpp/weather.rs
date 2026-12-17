@@ -9,7 +9,7 @@ use std::sync::Arc;
 use ee_sim::app::capture::Recording;
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
-use ee_sim::app::storm::{StormRoute, STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{PendingStorm, StormKind};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
 
@@ -156,15 +156,15 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
     }
     set_weather(world, m, true);
     let env = owner(m).expect("live weather manager");
-    for kind in [STORM_RAIN, STORM_SNOW, STORM_HURRICANE, STORM_BLIZZARD] {
-        let route = StormRoute::choose(world, kind.into(), &env.random);
-        let mut state = StormState { fields: st::new_fields(kind), route, ..Default::default() };
-        let visited = route.footprint(world, kind.into(), &env.random);
-        let graphic = env.graphic_effects().get(if st::is_rain(kind) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
+    for kind in [StormKind::Rain, StormKind::Snow, StormKind::Hurricane, StormKind::Blizzard] {
+        let pending = PendingStorm::prepare(world, kind, &env.random);
+        let visited = pending.footprint();
+        let graphic =
+            env.graphic_effects().get(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
         let mut link = StormVisual { archive_handle: visited.handle, effect: None };
         // Preserve the original effect creation point before requesting the path.
-        link.attach(super::fx_world::create_storm(&visited, graphic), Some(true));
-        state.begin(world, visited.tiles);
+        link.attach(super::fx_world::create_storm(visited, graphic), Some(true));
+        let state = pending.begin();
         state.capture(recording, None);
         link.register(&env, m, state);
     }
@@ -303,7 +303,7 @@ pub(super) fn set_weather(world: &dyn ee_sim::world::game_hooks::GameWorld, mana
     }
 }
 
-pub(super) fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
+pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProjection) {
     ef(change.manager).mIsEnabled = change.enabled;
     for handle in change.removed {
         StormVisual::release(handle);
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn a_storm_without_a_visual_keeps_its_geometry_and_saved_id() {
-        let mut state = StormState { fields: st::new_fields(STORM_SNOW), ..Default::default() };
+        let mut state = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         state.fields.mState = 2;
         state.fields.mIntensity = 0.7;
         state.path = vec![[1, 4], [2, 3]];
@@ -375,7 +375,7 @@ mod tests {
         let live = new_manager(env.clone());
         let staged = new_manager(env.clone());
         install_manager(live);
-        let mut snow = StormState { fields: st::new_fields(STORM_SNOW), ..Default::default() };
+        let mut snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         snow.area.set(StormRect::at([6, 9]));
         snow.route.start = [6, 9];
         snow.route.goal = [2, 1];
@@ -437,7 +437,7 @@ mod tests {
         install_manager(first);
         install_manager(replacement);
         delete_manager(first);
-        let snow = StormState { fields: st::new_fields(STORM_SNOW), ..Default::default() };
+        let snow = StormState { fields: st::new_fields(st::STORM_SNOW), ..Default::default() };
         StormVisual::default().register(&a, replacement, snow);
         assert!(a.in_snow([0, 0]));
         assert!(!b.in_snow([0, 0]));

@@ -783,16 +783,17 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             }
         }
         if all {
-            h.camera_turn_reset();
-            if zoom != 0 {
-                let level = zoom.wrapping_sub(1) as f32 * ZOOM_STEP - 1.0;
-                h.camera_zoom(if level > 0.0 { level } else { 0.0 });
-            }
-            for (j, &id) in units.iter().enumerate() {
-                let step = if units.len() == 1 || j != 0 { duration } else { 0 };
-                h.camera_key(id as u32, step);
-            }
-            h.camera_start();
+            let level = (zoom != 0).then(|| (zoom.wrapping_sub(1) as f32 * ZOOM_STEP - 1.0).max(0.0));
+            let count = units.len();
+            let keys = units
+                .into_iter()
+                .enumerate()
+                .map(|(j, id)| {
+                    let step = if count == 1 || j != 0 { duration } else { 0 };
+                    (crate::ids::SavedUnitId::new(id as u32), step)
+                })
+                .collect();
+            h.camera_path(level, keys);
             return;
         }
     }

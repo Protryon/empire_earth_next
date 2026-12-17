@@ -1,9 +1,9 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
-//! supplies class definitions, external fire targets and the AI script.
+//! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
-    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
+    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, UnitArchive,
 };
 pub(super) const END: u32 = 4096;
 
@@ -34,7 +34,7 @@ use ee_sim::{
     ids::{PlayerId, SavedUnitId},
     scenario::{
         lists::ScenarioElementKind::{Conditions, Effects, Triggers},
-        round::OfflineRound,
+        round::{DialogCompletion, DialogId, OfflineRound},
         stream::new_offline_manager,
     },
     units::game_over::OfflineVictory,
@@ -263,7 +263,7 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let sections = MatchSections { terrain: true, units: MatchUnits::Roster, round: Some(&state.round), ai: true };
+    let sections = MatchSections { terrain: true, units: MatchUnits::All, round: Some(&state.round), ai: true };
     MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 
@@ -281,7 +281,7 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
     driver.store.inspect(|world| {
         let roster = Roster::capture(world).expect("installed seats");
         block("roster", &roster.encode().expect("player ledger"));
-        let units = UnitArchive::capture_roster(world).expect("both player unit lists");
+        let units = UnitArchive::capture(world).expect("both player unit lists");
         block("units", &units.encode().expect("roster unit state"));
     });
     state.opponent.observe(|word| sample("AI", word));
@@ -348,20 +348,28 @@ struct MatchRun {
 
 impl MatchRun {
     fn new() -> io::Result<Self> {
-        let driver = Driver::with_ticks(123, 0);
+        let driver = Driver::match_driver(123, 0, None).map_err(io::Error::other)?;
         let state = setup(&driver)?;
+        // Both lines cross a checkpoint while visible. Replaying a receipt
+        // for the first line must leave the second line on screen.
+        driver.store.update(|world| {
+            let queue = &mut world.scenario_mut().manager_mut(state.round.victory.manager).unwrap().messages;
+            queue.resize(2);
+            queue.items[0].mText.assign_bytes(b"Scout the river");
+            queue.items[1].mText.assign_bytes(b"Return to camp");
+        });
         Ok(Self { driver, state })
     }
 
     fn load(bytes: &[u8]) -> io::Result<Self> {
         let mut saved = MatchArchive::decode(bytes).map_err(io::Error::other)?;
-        let driver = Driver::build(0, 0, Some(&mut saved)).map_err(io::Error::other)?;
+        let driver = Driver::match_driver(0, 0, Some(&mut saved)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
         let (driver, state) = resume(driver, saved, 0, weather)?;
         Ok(Self { driver, state })
     }
 
-    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<Vec<u8>> {
+    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<(Vec<u8>, Outcome, Option<DialogId>)> {
         use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
         let Self { driver, state } = self;
         let mut server = Server {
@@ -376,15 +384,88 @@ impl MatchRun {
         let (batch, turn) = saved.resume(turn);
         let step = server.step(&driver.store, Some(batch), turn);
         assert!(step.skipped_dumps.is_empty());
-        assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
-        step.tick.expect("admitted server turn").expect("one tick");
+        use ee_sim::world::outputs::{
+            Output::ScenarioNotice as Notice,
+            ScenarioNotice::{LocalPlayerOut, SeatOut},
+        };
+        let posted = match tick {
+            1 | 9 => {
+                let [ee_sim::world::outputs::Output::ScenarioDialog { id, message }] = step.outputs.as_slice() else {
+                    panic!("expected one dialog at tick {tick}")
+                };
+                let expected: &[u8] = if tick == 1 { b"Scout the river" } else { b"Return to camp" };
+                assert_eq!(message.mText.bytes(), expected);
+                Some(*id)
+            }
+            END => {
+                assert_eq!(step.outputs, [Notice(SeatOut(1)), Notice(LocalPlayerOut)]);
+                None
+            }
+            _ => {
+                assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
+                None
+            }
+        };
+        driver.store.inspect(|world| {
+            let manager = world.scenario().manager(state.round.victory.manager).unwrap();
+            assert_eq!(manager.fields.mShowingDialog.is_some(), tick < 13, "dialog at tick {tick}");
+            assert_eq!(manager.messages.items.len(), usize::from(tick < 9), "queued at tick {tick}");
+        });
+        let outcome = step.tick.expect("admitted server turn").expect("one tick");
         state.cursor = server.cursor;
         state.climate.manager = server.weather.unwrap();
         driver.time_of_day = server.time_of_day;
         driver.yaw = server.yaw;
         check_tick(driver, tick, state);
-        save(driver, state)
+        Ok((save(driver, state)?, outcome, posted))
     }
+}
+
+// Projections that expire this tick can no longer be recovered from the
+// archive. Compare them in delivery order, excluding process-local handles.
+fn compare_turn(a: &Outcome, b: &Outcome, tick: u32) {
+    assert_eq!(a.civilization, b.civilization, "civilization tick {tick}");
+    assert_eq!(a.resources_due, b.resources_due, "resource tick {tick}");
+    assert_eq!(a.area_due, b.area_due, "area tick {tick}");
+    assert_eq!(a.shift_due, b.shift_due, "shift tick {tick}");
+    assert_eq!(a.result, b.result, "result tick {tick}");
+    assert_eq!(a.weather, b.weather, "weather tick {tick}");
+    assert_eq!(a.time_of_day.to_bits(), b.time_of_day.to_bits(), "daylight tick {tick}");
+    match (&a.storms, &b.storms) {
+        (None, None) => {}
+        (Some(a), Some(b)) => {
+            assert_eq!(a.schedule, b.schedule, "storm schedule tick {tick}");
+            assert_eq!(a.changes.len(), b.changes.len(), "storm count tick {tick}");
+            for (i, (a, b)) in a.changes.iter().zip(&b.changes).enumerate() {
+                assert_eq!((a.moved, a.expired), (b.moved, b.expired), "storm {i} transition tick {tick}");
+                assert_eq!(a.output, b.output, "storm {i} output tick {tick}");
+                assert_eq!(a.state.fields, b.state.fields, "storm {i} state tick {tick}");
+                assert_eq!(a.state.center, b.state.center, "storm {i} center tick {tick}");
+                assert_eq!(a.state.area.bounds(), b.state.area.bounds(), "storm {i} area tick {tick}");
+                assert_eq!(a.state.tiles, b.state.tiles, "storm {i} tiles tick {tick}");
+            }
+        }
+        _ => panic!("storm sweep presence tick {tick}"),
+    }
+}
+
+/// The replay writes EEMA v2. A changed length prefix belongs to the
+/// section it introduces, even when all subsequent offsets also change.
+fn match_section(expected: &[u8], at: usize) -> &'static str {
+    if !expected.starts_with(b"EEMA\x02") || at < 5 {
+        return "header";
+    }
+    let mut offset = 5;
+    for name in ["roster", "units", "turn", "scenario", "AI", "terrain"] {
+        let Some((size, _)) = expected.get(offset..).and_then(|tail| tail.split_first_chunk::<4>()) else {
+            return "truncated section";
+        };
+        offset += 4 + u32::from_le_bytes(*size) as usize;
+        if at < offset {
+            return name;
+        }
+    }
+    "trailing bytes"
 }
 
 /// Compare every byte of every checkpoint, including the terminal state.
@@ -392,17 +473,29 @@ impl MatchRun {
 pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
     let mut reference = MatchRun::new()?;
     let mut replay = MatchRun::new()?;
+    let mut receipts = Vec::new();
     for tick in 1..=ticks {
-        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick));
-        let expected = reference.step(&bytes, tick)?;
-        let actual = replay.step(&bytes, tick)?;
-        assert_eq!(expected.len(), actual.len(), "server save length at tick {tick}");
-        if let Some(at) = actual.iter().zip(&expected).position(|(a, b)| a != b) {
+        let dialog = match tick {
+            9 | 10 => Some(DialogCompletion { id: receipts[0], paused: false }),
+            13 => Some(DialogCompletion { id: receipts[1], paused: false }),
+            _ => None,
+        };
+        let bytes = super::physics::checkpoint_batch(tick, super::inputs(tick), dialog);
+        let (expected, turn, posted) = reference.step(&bytes, tick)?;
+        let (actual, restored, received) = replay.step(&bytes, tick)?;
+        assert_eq!(posted, received, "dialog ID at tick {tick}");
+        if let Some(id) = posted {
+            assert!(!receipts.contains(&id));
+            receipts.push(id);
+        }
+        compare_turn(&turn, &restored, tick);
+        if expected != actual {
+            let at = expected.iter().zip(&actual).position(|(a, b)| a != b).unwrap_or(expected.len().min(actual.len()));
             panic!(
-                "server save at tick {tick}, byte {at}: restored {} != reference {}, RNG {:08x}",
-                actual[at],
-                expected[at],
-                replay.driver.store.shared().random.seed()
+                "tick {tick} {} archive byte {at}, restored {:?} ({} bytes) != reference {:?} ({} bytes), RNG {:08x} vs {:08x}",
+                match_section(&expected, at),
+                actual.get(at), actual.len(), expected.get(at), expected.len(),
+                replay.driver.store.shared().random.seed(), reference.driver.store.shared().random.seed()
             );
         }
         if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {
@@ -415,4 +508,18 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
 #[test]
 fn admitted_batches_alone_restore_the_moving_worker_and_opponent_trade() {
     verify_server(40).unwrap();
+}
+
+#[test]
+fn replay_diagnostics_locate_section_lengths_and_payloads() {
+    let mut archive = b"EEMA\x02".to_vec();
+    for name in ["roster", "units", "turn", "scenario", "AI", "terrain"] {
+        let start = archive.len();
+        archive.extend(1u32.to_le_bytes());
+        archive.push(77);
+        assert_eq!(match_section(&archive, start), name);
+        assert_eq!(match_section(&archive, start + 4), name);
+    }
+    assert_eq!(match_section(&archive, 4), "header");
+    assert_eq!(match_section(&archive, archive.len()), "trailing bytes");
 }

@@ -262,7 +262,7 @@ mod tests {
         crate::app::capture::tests::recorded_on("warp", scene.store.shared().recording.clone(), |_| {
             let mut head = CalamityHead::empty();
             head.links = links;
-            let mut step = super::super::calamity_record::WarpStep::read(&scene, &class, 1, &head, true);
+            let mut step = super::super::calamity_record::UnitSpell::read(&scene, &class, 1, &head, true);
             assert_eq!(launch(&scene, &links, &class), Some(1));
             let Status::Tint(pose) = status(UnitKey::ComplexOf(target), true) else { panic!("live tint target") };
             assert_eq!(tint(&scene, pose, &class), Some(2));

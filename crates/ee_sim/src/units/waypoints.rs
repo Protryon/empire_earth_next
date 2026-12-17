@@ -278,11 +278,14 @@ enum Snap {
 }
 
 impl Snap {
-    fn prepare(world: &crate::World, unit: u64, taken: bool) -> Self {
-        let Some(u) = world.units().get_by_handle(unit) else { return Self::Ready(None) };
-        let link = GoalLink::read(world, u.complex.mGoalState);
+    fn prepare(step: UnitStep<'_>, taken: bool) -> Self {
+        let Some(u) = step.world.units().get_by_handle(step.handle) else { return Self::Ready(None) };
+        let link = GoalLink::read(step.world, u.complex.mGoalState);
         if link.record.is_some_and(|g| snaps_to_goal(g.kind)) && u.waypoints.as_deref().is_some_and(|l| !l.is_empty()) {
-            Self::Location(link.prepare(GoalAction::Location))
+            match link.stored_location() {
+                Some(at) => Self::Ready(step.finish_snap(at, taken)),
+                None => Self::Location(link.prepare(GoalAction::Location)),
+            }
         } else {
             Self::Ready((taken && link.handle != 0).then(|| link.prepare(GoalAction::PathTaken)))
         }
@@ -290,6 +293,28 @@ impl Snap {
 }
 
 impl UnitStep<'_> {
+    pub(super) fn next_flight_waypoint(&mut self) {
+        if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            u.complex.mCollisionResolutionCount = 0.;
+            if let Some(list) = u.waypoints.as_deref_mut() {
+                list.pop_front();
+            }
+        }
+    }
+
+    /// The landing search intentionally repeats the initial probe after
+    /// dropping the old path. Both probes produce continent query records.
+    #[cfg(not(test))]
+    pub(super) fn fly_check_path(&mut self) {
+        let Some(mut next) = self.flight_target() else { return };
+        let tile = (next[0] as i32, next[1] as i32);
+        if !crate::astar::cm_unit::can_get_to_in(self.world, self.handle, tile) {
+            self.drop_path();
+            self.landing_point(&mut next);
+            self.append_waypoint(next, false);
+        }
+    }
+
     fn flight_target(&self) -> Option<[f32; 3]> {
         let unit = self.world.units().get(self.key?)?;
         let (next, _) = unit.waypoints.as_deref()?.path_start()?;
@@ -562,7 +587,7 @@ impl UnitStep<'_> {
                 }
                 points
             }
-            PathDelivery::AfterReset => return Snap::prepare(self.world, self.handle, true),
+            PathDelivery::AfterReset => return Snap::prepare(self, true),
         };
         let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
         let found = matches!(delivery, PathDelivery::Found(_));
@@ -575,7 +600,7 @@ impl UnitStep<'_> {
         if matches!(delivery, PathDelivery::Detour { .. }) {
             return Snap::Ready(None);
         }
-        Snap::prepare(self.world, self.handle, !found)
+        Snap::prepare(self, !found)
     }
 
     /// Compute the skip before class adjustment, then install the route
@@ -779,22 +804,6 @@ mod game {
         }
     }
 
-    /// The landing search intentionally repeats the initial probe after
-    /// dropping the old path. Both probes produce continent query records.
-    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        UnitStep::for_owner(owner, unit, |mut step| {
-            let Some(mut next) = step.flight_target() else {
-                return;
-            };
-            let tile = (next[0] as i32, next[1] as i32);
-            if !crate::astar::cm_unit::can_get_to_in(step.world, unit, tile) {
-                step.drop_path();
-                step.landing_point(&mut next);
-                step.append_waypoint(next, false);
-            }
-        });
-    }
-
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
     /// location goal, or after its pending attack), its first points near its start sector skipped, the unit set
     /// moving.
@@ -833,11 +842,14 @@ mod game {
     /// location may replace the path or the goal before the snap.
     pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
         let taken = !matches!(delivery, PathDelivery::Found(_));
-        let after = match UnitStep::for_owner(owner, unit, |step| step.publish_path(delivery)) {
-            Snap::Ready(call) => call,
-            Snap::Location(call) => {
-                let at = call.location_for_owner(owner);
-                UnitStep::for_owner(owner, unit, |step| step.finish_snap(at, taken))
+        let mut resolved = None;
+        let after = loop {
+            match UnitStep::for_owner(owner, unit, |step| match resolved {
+                None => step.publish_path(delivery),
+                Some(at) => Snap::Ready(step.finish_snap(at, taken)),
+            }) {
+                Snap::Ready(call) => break call,
+                Snap::Location(call) => resolved = Some(call.location_for_owner(owner)),
             }
         };
         if let Some(call) = after {

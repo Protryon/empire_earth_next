@@ -2,6 +2,7 @@
 use super::store::ScenarioManager;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::ftol;
+use crate::world::outputs::CinematicCue;
 
 /// Only the transition methods in this module can access the borrowed world.
 pub struct Transition<'a, 'view> {
@@ -37,6 +38,15 @@ impl<'a, 'view> Transition<'a, 'view> {
         }
         let f = &self.manager().fields;
         Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
+    }
+
+    fn delay_and_hide(&mut self, elapsed: i32) {
+        delay_timers(self.world.scenario_mut(), self.manager, elapsed.wrapping_add(LETTERBOX_MS));
+        self.world.cinematic_cue(CinematicCue::HideMessages);
+    }
+
+    fn letterbox(&mut self, enabled: bool) {
+        self.world.cinematic_cue(CinematicCue::Letterbox { enabled, duration_ms: LETTERBOX_MS as u32 });
     }
 
     fn finish_messages(&mut self, elapsed: i32) {
@@ -81,24 +91,13 @@ pub trait Cinematic {
     fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R;
     fn in_cinematic(&mut self) -> bool;
     fn set_in_cinematic(&mut self, enabled: bool);
-    fn latency(&mut self, ms: u32);
-    fn post_hide(&mut self);
     fn num_players(&mut self) -> u32;
-    fn letterbox_out(&mut self);
     fn restore_camera(&mut self);
     fn restore_game_speed(&mut self);
-    fn form_ui_state(&mut self, state: u32);
-    fn form_cursor_lock(&mut self, lock: bool);
-    fn mouse_pointer(&mut self, cursor: i32);
-    fn mouse_center(&mut self);
-    fn fade_in(&mut self);
-    fn stop_sounds(&mut self);
     fn save_game_speed(&mut self);
-    fn close_main_form(&mut self);
     fn save_camera(&mut self);
     fn unselect(&mut self, index: u32);
     fn copy_selection(&mut self, index: u32);
-    fn letterbox_in(&mut self);
 }
 /// Original duration shared by the trigger shift and the two visual transitions.
 /// The gameplay exit itself is consumed at the end of the requesting update.
@@ -144,12 +143,13 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
     if !h.in_cinematic() || ending {
         return;
     }
-    h.latency(100);
-    let shift = ftol(elapsed).wrapping_add(LETTERBOX_MS);
-    h.transition(|state| delay_timers(state.world.scenario_mut(), state.manager, shift));
-    h.post_hide();
-    h.transition(|state| state.finish_messages(ftol(elapsed)));
-    h.letterbox_out();
+    let elapsed = ftol(elapsed);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(100)));
+    h.transition(|state| state.delay_and_hide(elapsed));
+    h.transition(|state| {
+        state.finish_messages(elapsed);
+        state.letterbox(false);
+    });
     h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
     h.restore_camera();
 }
@@ -159,12 +159,14 @@ pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) 
     let mut state = Transition::new(world, manager, None);
     let Some((elapsed, false)) = state.prepare_end(EndRequest::Immediate) else { return };
     let elapsed = ftol(elapsed);
-    delay_timers(state.world.scenario_mut(), manager, elapsed.wrapping_add(LETTERBOX_MS));
+    state.world.cinematic_cue(CinematicCue::AudioLatency(100));
+    state.delay_and_hide(elapsed);
     state.finish_messages(elapsed);
     let players: Vec<_> = state.world.players().map(|(_, p)| p.as_handle()).collect();
     for handle in players {
         crate::units::player_rest::WonderChange::Delay(elapsed).update(state.world, handle);
     }
+    state.letterbox(false);
     state.manager().fields.mIsEndingCinematic = true;
 }
 
@@ -173,12 +175,13 @@ pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) 
 pub fn exit_cinematic<H: Cinematic>(h: &mut H) {
     h.set_in_cinematic(false);
     h.restore_game_speed();
-    h.form_ui_state(0);
-    h.form_cursor_lock(false);
-    h.mouse_pointer(0);
-    h.mouse_center();
-    h.fade_in();
-    h.stop_sounds();
+    h.transition(|state| present_exit(state.world));
+}
+
+pub(super) fn present_exit(world: &mut crate::World) {
+    world.cinematic_cue(CinematicCue::RestoreControls);
+    crate::world::outputs::MediaRequest::scenario_fade(true, 0).queue(world);
+    world.cinematic_cue(CinematicCue::StopOneShots);
 }
 
 /// `EEScenarioManager::StartCinematic`: the game speed and camera saved, the main game form closed, the cursor
@@ -187,27 +190,29 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H) {
     if h.in_cinematic() {
         return;
     }
-    h.latency(300);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(300)));
     h.transition(|state| {
         let f = &mut state.manager().fields;
         f.mCinematicStartTime = f.mTime;
     });
     h.set_in_cinematic(true);
     h.save_game_speed();
-    h.close_main_form();
-    h.stop_sounds();
+    h.transition(|state| {
+        state.world.cinematic_cue(CinematicCue::CloseMainForm);
+        state.world.cinematic_cue(CinematicCue::StopOneShots);
+    });
     h.save_camera();
-    h.form_ui_state(0x11);
-    h.form_cursor_lock(true);
-    h.mouse_pointer(6);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::EnterControls));
     let players = h.num_players();
     for i in 1..players {
         h.unselect(i);
         h.copy_selection(i);
     }
-    h.post_hide();
-    h.transition(|state| drop_messages(&mut state.manager().messages, false));
-    h.letterbox_in();
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::HideMessages));
+    h.transition(|state| {
+        drop_messages(&mut state.manager().messages, false);
+        state.letterbox(true);
+    });
 }
 
 /// Resolve only published slots, validating handles in the same player arena throughout the scan.

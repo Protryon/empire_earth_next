@@ -44,7 +44,7 @@ fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)>
 }
 
 #[cfg(not(test))]
-impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::EeScenarioHost<'_, G> {
+impl super::tokens::TokenHost for super::host::EeScenarioHost<'_> {
     fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
         let scene = self.scene;
         let seed = scene.capturing().then(|| scene.seed());
@@ -54,7 +54,7 @@ impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::Ee
             Some(super::objeval::Start::read(&lists, id, seed))
         })?;
         let id = start.id;
-        super::entry::evaluate_object::<G>(scene, start, false);
+        super::entry::evaluate_object(scene, start, false);
         scene.records(|records| {
             let count = token_count(&records.lists(), id)?;
             if !attribute {

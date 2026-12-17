@@ -66,6 +66,7 @@ impl AnimationModel {
 /// No arena borrow survives the media callbacks made during construction.
 pub struct AreaTemplate {
     pub(super) variant: crate::tech::area_records::AreaVariant,
+    #[cfg(test)]
     pub(super) index: u32,
     pub(super) records: std::sync::Arc<crate::tech::area_records::AreaRecords>,
 }
@@ -74,7 +75,8 @@ impl AreaTemplate {
     pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
         (index > 0).then(|| Self {
-            variant: crate::tech::area_records::AreaVariant::capture(world),
+            variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),
+            #[cfg(test)]
             index: index as u32,
             records: world.shared.areas.clone(),
         })
@@ -175,6 +177,7 @@ pub trait UnitProperties {
     fn relink_inactive_part(&mut self, unit: u64, part: u64);
     fn add_build_target_unit(&mut self, unit: u64, target: u64);
     fn release_cargo(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn take_off_map(&mut self, unit: u64, other: u64);
     fn set_animation_state(&mut self, unit: u64, animation: i64);
     #[cfg(test)]
@@ -290,6 +293,7 @@ pub trait UnitServices {
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     #[cfg(test)]
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
+    #[cfg(test)]
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
     fn sight_on(&mut self, unit: u64, tile: (i64, i64));
     fn sight_off(&mut self, unit: u64, tile: (i64, i64));
@@ -299,6 +303,7 @@ pub trait UnitServices {
     fn unit_remove(&mut self, unit: u64);
     fn remove_cloak_effect(&mut self, unit: u64);
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
+    #[cfg(test)]
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
     #[cfg(test)]
@@ -345,6 +350,7 @@ pub trait UnitServices {
     fn hero_count(&mut self, unit: u64) -> i32;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
@@ -415,6 +421,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn initialize_collision(&mut self, unit: u64, class: u64);
 
+    #[cfg(test)]
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
 
     #[cfg(test)]
@@ -439,6 +446,7 @@ pub trait UnitActions {
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     #[cfg(test)]
     fn is_space_map(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn report_unload_failure(&mut self, unit: u64, transport: bool);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     #[cfg(test)]
@@ -601,24 +609,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
                 Trace::DeactivateUnit
             };
             self.record(event, _unit, cargo, 0, 0, &mut [0.; 4]);
-        }
-    }
-
-    /// The move away must finish before deactivating this part and
-    /// following the next link, which can change during the move.
-    fn suspend_part(&mut self, _unit: u64, part: u64) -> u64 {
-        self.part_set_away(part);
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(self.world_owner(), part, |step| {
-                crate::app::active_ffi::queue_unit_in(step.world, part, false);
-                Query::NextPart.get(step.world, part) as u64
-            })
-        }
-        #[cfg(test)]
-        {
-            self.record(crate::units::cu_records::Trace::DeactivateUnit, _unit, part, 0, 0, &mut [0.; 4]);
-            self.read_peer(_unit, part, Query::NextPart) as u64
         }
     }
 
@@ -1577,7 +1567,7 @@ impl Completion {
                                     super::atc::add_airport_in(step.world, control, super::host_fwd::p(self.part));
                                 }
                             }
-                            crate::cp::player_game::completion_context(step.world, player)
+                            crate::cp::player_game::computer_context(step.world, player)
                         };
                         return PartAction::Notify {
                             player,

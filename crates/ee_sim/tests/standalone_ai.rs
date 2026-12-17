@@ -118,6 +118,12 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 14 then
+                    local x, y, gap = ai.place(33, "adjacent", {x=7, y=7, last=1, units={ids[1], 0x01000002, ids[1]}})
+                    memory.adjacent = x == 6 and y == 6 and gap == 3
+                    memory.ring = ai.place(33, "ring", {x=7, y=7, last=0}) == 7
+                    memory.refused = x == nil
+                end
                 if memory.width == 12 and memory.moved == nil then
                     local first, row = ai.unexplored(2, 2, {grid = 4})
                     local sx, sy = ai.unexplored(2, 2, {grid = 4, skip = {{2, 2}}})
@@ -138,6 +144,9 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                     memory.build = build
                     local _, invalid = ai.wall(ids, 32, 2, 3, 10, 3)
                     memory.invalid = invalid
+                    local _, off_map = ai.gate("gate", 10, 3)
+                    local _, missing_tech = ai.gate(nil, 2, 3)
+                    memory.epoch_gate = off_map == "bad_argument" and missing_tech == "not_in_epoch"
                     local _, gate = ai.gate(34, 2, 3)
                     memory.gate = gate
                     local blocked = ai.wall_stretches(2, 3, 5, 3)
@@ -571,6 +580,84 @@ fn scripted_replay_continues_in_a_fresh_world_with_a_pending_reply() {
 }
 
 #[test]
+fn fresh_seats_apply_installed_difficulty_and_civilization_once() {
+    use ee_sim::{ai::next_game::schedule, cp::placement::EeCpPlacementObj, world::Map};
+    let slot = PlayerId::new(1).unwrap();
+    for scenario in [false, true] {
+        let (store, player, _) = session(None);
+        store.update(|world| {
+            let mut data = ee_data::tables::SimulationData::default();
+            data.rules.game_options.difficulties.resize(2, Default::default());
+            data.rules.game_options.difficulties[0].ai_cheats = 0;
+            data.rules.game_options.difficulties[1].ai_cheats = 2 | 8; // reveal and starting resources
+            world.install_data(data.into());
+            let mut map = Box::new(Map::new(1.));
+            map.rts.mSize = 2;
+            map.fields.mMapCharacteristics = 2; // waterless
+            map.set_player_count(2);
+            map.reserve_tiles(4);
+            map.reset_grid(4);
+            for y in 0..2 {
+                for x in 0..2 {
+                    let (tile, _) = map.take_next_tile(0.).unwrap();
+                    map.set_grid_slot(x, y, Some(tile));
+                }
+            }
+            world.install_map(map);
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            tech.prepare_epoch(tree, 0);
+            tech.finish_database(tree, 1);
+            tech.tree_mut(tree).unwrap().mCurrentEpoch = 0;
+            let p = world.player_mut(slot).unwrap();
+            p.objects.mTechnologies = Some(tree);
+            p.saved.mResourceCaps[5] = 12;
+            p.saved.mResourceCaps[6] = 34;
+            if scenario {
+                p.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
+                p.names.mCivilizationFile.assign_bytes(b"original");
+            }
+            let cp = p.computer_mut().unwrap();
+            cp.fields.mIsStarted = false;
+            cp.fields.mExtraResources = 7;
+            cp.fields.mLists = Some(Box::default());
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(player)));
+            assert!(schedule::start_installed_players(world).is_err());
+            world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
+            world.standalone_options = Some(EeAppOptionsFields {
+                mLoadType: u32::from(scenario),
+                mIsScenarioGame: scenario,
+                ..Default::default()
+            });
+            assert!(schedule::restore_installed_players(world, Default::default()).is_err());
+            schedule::start_installed_players(world).unwrap();
+        });
+        let mut chosen = None;
+        for tick in 1..=3 {
+            play(&store, tick, &mut ReplyReplay::default());
+            store.inspect(|world| {
+                let p = world.player(slot).unwrap();
+                assert!(p.computer().unwrap().fields.mIsStarted);
+                assert_eq!(&p.saved.mResourceCaps[5..=6], &[19, 41]);
+                assert_eq!(world.map().unwrap().tile(1, 1).unwrap().visibility(1), 1);
+                let name = p.names.mCivilizationFile.bytes_vec();
+                if scenario {
+                    assert_eq!(name, b"original");
+                } else {
+                    assert!(matches!(
+                        name.as_slice(),
+                        b"Babylon" | b"Kingdom of Israel" | b"Assyrian Empire" | b"Byzantine Rome"
+                    ));
+                }
+                assert_eq!(chosen.get_or_insert_with(|| name.clone()), &name);
+            });
+        }
+        assert!(store.update(schedule::start_installed_players).is_err());
+        retire(&store, player);
+    }
+}
+
+#[test]
 fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     use ee_sim::{
         ai::next_game::schedule,
@@ -962,6 +1049,50 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
 }
 
 #[test]
+fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    use ee_sim::cp::placement::EeCpPlacementObj;
+    for (terrain, threatened) in [(false, false), (true, false), (true, true)] {
+        let (store, player, worker) = citizen_session(14, false);
+        store.update(|world| {
+            let p = world.player_by_handle_mut(player).unwrap();
+            let mut sites = EeCpPlacementObj::new(player);
+            sites.town = [7, 7];
+            p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+            if terrain {
+                StormTerrain {
+                    continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
+                    sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+                    grid: &[1; 14 * 14],
+                }
+                .install(world)
+                .unwrap();
+            }
+        });
+        if threatened {
+            let mut save = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+            save.threats.push(next_save::EeAiNextSpot { player: 2, x: 7, y: 7, time: 0, unit: 0x0200_0001 });
+            save.threats_time = 0;
+            assert!(next_game::next_load(store.as_ref(), CpHandle::from(player), &next_save::encode(&save)));
+        }
+        play(&store, 1, &mut ReplyReplay::default());
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let safe = terrain && !threatened;
+        for (key, expected) in [("adjacent", safe), ("ring", safe), ("refused", !safe)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Bool(expected))),
+                "terrain {terrain}, threat {threatened}: {values:?}"
+            );
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
 fn installed_citizen_checks_sites_and_routes_walls_to_its_own_group() {
     check_wall_order(false);
 }
@@ -1032,7 +1163,7 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         citizen_stats.fields.mScale = 1.;
         let worker_stats = world.register_upgrade(citizen_stats);
         let owner = world.player_mut(me).unwrap();
-        owner.objects.upgrades.resize(35, 0);
+        owner.objects.upgrades.resize(47, 0);
         owner.objects.upgrades[17] = worker_stats;
         owner.objects.upgrades[32] = upgrade;
         owner.rts.mNextUniqueID = 2;
@@ -1042,7 +1173,10 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         owner.rts.mSeesAll = true;
         owner.rts.mSlot = 8;
         let category = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
-        for (class, kind, tech) in [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132)] {
+        // The period gate (46) exists in the class table but not the player's technology tree.
+        for (class, kind, tech) in
+            [(17, category, citizen), (32, 2, 1130), (33, 2, 1131), (34, 0x19, 1132), (46, 0x19, 1133)]
+        {
             let mut row = UnitClass::new();
             row.fields.mCategory = kind;
             row.fields.mUnitType = class;
@@ -1319,6 +1453,7 @@ fn check_wall_order(funded: bool) {
         ("no_path", Value::Bool(true)),
         ("wall", Value::Bool(true)),
         ("build", Value::Str(b"cannot_afford".to_vec())),
+        ("epoch_gate", Value::Bool(true)),
         ("gate", Value::Str(b"cannot_place".to_vec())),
         ("invalid", Value::Str(b"bad_argument".to_vec())),
     ] {
@@ -1349,6 +1484,109 @@ fn check_wall_order(funded: bool) {
             assert_eq!(p.saved.mResourceCaps[3], 7);
         }
         assert!(pieces.next().is_none());
+    });
+    retire(&store, player);
+}
+
+#[test]
+fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published() {
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+    use ee_sim::units::player_kind::{pay, EeUnitsPlayerKindTag};
+
+    for live in [false, true] {
+        let mut header = Box::<Header>::default();
+        header.lobby.mDifficulty = 0;
+        let (store, player, _) = session(live.then_some(&mut header));
+        let slot = PlayerId::new(1).unwrap();
+        let (epoch, research) = store.update(|world| {
+            let mut data = SimulationData::default();
+            data.rules.game_options.difficulties.resize(2, Default::default());
+            data.rules.game_options.difficulties[0].ai_cheats = 0;
+            data.rules.game_options.difficulties[1].ai_cheats = 4;
+            data.variants.push(EeDataGameVariantFields {
+                mFirstEpochCostFactor: 1.,
+                mEpochCostFactor: 1.,
+                mSecondEpochCostFactor: 1.,
+                ..Default::default()
+            });
+            world.install_data(data.into());
+            world.population_rules = Some(PopulationRules { lobby_difficulty: 1, ..POPULATION });
+
+            let tech = world.tech_mut();
+            let tree = tech.new_tree();
+            let epoch = tech.prepare_epoch(tree, 0);
+            let research = tech.prepare_node(epoch);
+            for (node, id) in [(epoch, 0), (research, 120)] {
+                let data = &mut tech.node_data_mut(node).unwrap().fields;
+                data.mID = id;
+                data.mCosts[3] = 10;
+            }
+            tech.index_database_node(epoch, 0, research);
+            tech.finish_database(tree, 1);
+            let buyer = world.player_mut(slot).unwrap();
+            buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+            buyer.objects.mTechnologies = Some(tree);
+            buyer.saved.mResourceCaps[3] = 50;
+            buyer.computer_mut().unwrap().fields.mIsCheating = false;
+            (epoch.to_raw(), research.to_raw())
+        });
+        let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
+        pay(store.as_ref(), player, epoch, 32, 1.);
+        let after_epoch = if live { 40 } else { 50 };
+        assert_eq!(wood(), after_epoch);
+        pay(store.as_ref(), player, research, 32, 0.5);
+        assert_eq!(wood(), after_epoch - 5);
+        // A staged human with computer data still attached pays the ordinary price.
+        store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
+        pay(store.as_ref(), player, epoch, 32, 1.);
+        assert_eq!(wood(), after_epoch - 15);
+        store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer);
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
+    use ee_sim::units::player_kind::{can_produce, EeUnitsPlayerKindTag};
+    let (store, player, _) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    let node = store.update(|world| {
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        let epoch = tech.prepare_epoch(tree, 0);
+        tech.node_data_mut(epoch).unwrap().fields.mID = 0;
+        let node = tech.prepare_node(epoch);
+        let data = tech.node_data_mut(node).unwrap();
+        data.fields.mID = 120;
+        data.fields.mCosts[3] = 10;
+        data.classes.classes.push(1);
+        tech.fields_mut(node).mIsAvailable = true;
+        tech.index_database_node(epoch, 0, node);
+        tech.finish_database(tree, 1);
+        let buyer = world.player_mut(slot).unwrap();
+        buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
+        buyer.objects.mTechnologies = Some(tree);
+        buyer.saved.mResourceCaps[3] = 9;
+        buyer.computer_mut().unwrap().fields.mIsCheating = false;
+        node
+    });
+    let allowed = |id, check| can_produce(store.as_ref(), player, (id, 32, 1), check, 3, None);
+    // Computer players accept epochs even when the tree lacks the entry.
+    assert!(allowed(14, true));
+    assert!(!allowed(15, false));
+    assert!(allowed(120, false));
+    assert!(!allowed(120, true));
+    store.update(|world| world.player_mut(slot).unwrap().saved.mResourceCaps[3] = 10);
+    assert!(allowed(120, true));
+    store.update(|world| world.tech_mut().node_data_mut(node).unwrap().fields.mKind = 5);
+    assert!(!allowed(120, true));
+    store.update(|world| world.player_mut(slot).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human);
+    assert!(allowed(120, true));
+    assert!(!allowed(14, true));
+    store.update(|world| {
+        let buyer = world.player_mut(slot).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[3], 10);
+        buyer.kind.mKind = EeUnitsPlayerKindTag::Computer;
     });
     retire(&store, player);
 }

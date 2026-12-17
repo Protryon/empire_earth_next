@@ -46,6 +46,36 @@ pub struct Cast {
 }
 
 impl Cast {
+    pub(super) fn new((source, target): (u64, u64), [x, y]: [i32; 2], technology: i32) -> Self {
+        Self { source: Held::of(source), target: Held::of(target), x, y, technology }
+    }
+
+    pub(super) fn install(self, world: &mut crate::World, goal: u64) {
+        for link in [self.source, self.target] {
+            if let Held::Object(unit) = link {
+                super::step::UnitStep::for_tick(world, unit).retain();
+            }
+        }
+        GoalUpdate::Calamity(self).apply_in(world.goals_mut(), goal);
+    }
+
+    fn repair_links(&mut self, mut retain: impl FnMut(u32, super::ffi::UnitLookup) -> u64) -> i32 {
+        use super::ffi::UnitLookup;
+        let source = self.source.saved_id();
+        let target = self.target.saved_id();
+        self.source = if source == u32::MAX { Held::None } else { Held::of(retain(source, UnitLookup::Live)) };
+        self.target = if self.source == Held::None || target == u32::MAX {
+            Held::None
+        } else {
+            Held::of(retain(target, UnitLookup::Held))
+        };
+        if self.source == Held::None {
+            3
+        } else {
+            0
+        }
+    }
+
     pub(super) fn goal_location_in(&self, world: &crate::World) -> [f32; 3] {
         match self.target {
             Held::Object(unit) => super::unit_geom::position_of_in(world, unit),
@@ -143,6 +173,12 @@ impl Cast {
 
 /// The calamity classes' and the units' calls (the FFI adapter; the tests' mock).
 pub trait CalamityHost: GoalHost {
+    fn install_cast(&mut self, goal: u64, cast: Cast) {
+        super::goal_obj::GoalLinks::Cast(cast).run(self.world_owner(), goal);
+    }
+    fn repair_cast(&mut self, goal: u64) -> i32 {
+        super::goal_obj::GoalLinks::SavedCast.run(self.world_owner(), goal)
+    }
     /// The node index and the class registered at that index, if both exist.
     fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass>;
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
@@ -166,13 +202,7 @@ pub trait CalamityHost: GoalHost {
 
 /// `EEUGCastCalamity(source, target, x, y, technology, arg)`: both units referenced.
 pub fn create(goal: u64, source: u64, target: u64, x: i32, y: i32, technology: i32, host: &mut dyn CalamityHost) {
-    if source != 0 {
-        host.reference(source);
-    }
-    if target != 0 {
-        host.reference(target);
-    }
-    put(host, goal, Cast { source: Held::of(source), target: Held::of(target), x, y, technology });
+    host.install_cast(goal, Cast::new((source, target), [x, y], technology));
 }
 
 /// `EEUGCastCalamity(inArg)`
@@ -437,28 +467,16 @@ pub(super) fn load_state(mut c: Cast, goal: u64, host: &mut dyn CalamityHost) ->
 /// `RepairPointers`: the source (a complex unit) and the target (any unit) from their ids, referenced; 3 and both
 /// cleared when the source is gone.
 pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
-    let mut c = state(host, goal);
-    let mut result = 3;
-    let source = c.source.saved_id();
-    if source != u32::MAX {
-        let unit = host.retain_saved_unit(source, super::ffi::UnitLookup::Live);
-        c.source = Held::of(unit);
-        if unit != 0 {
-            result = 0;
-            let target = c.target.saved_id();
-            if target != u32::MAX {
-                c.target = Held::of(host.retain_saved_unit(target, super::ffi::UnitLookup::Held));
-            } else {
-                c.target = Held::None;
-            }
-        } else {
-            c.target = Held::None;
-        }
-    } else {
-        c.source = Held::None;
-        c.target = Held::None;
-    }
-    put(host, goal, c);
+    host.repair_cast(goal)
+}
+
+pub(super) fn restore(world: &mut crate::World, goal: u64) -> i32 {
+    let mut cast = match GoalOrder::read_in(world.goals(), goal).body {
+        super::rust_goal::BodySnapshot::Calamity(cast) => cast,
+        _ => EMPTY,
+    };
+    let result = cast.repair_links(|id, lookup| super::goal_obj::retain_saved(world, id, lookup));
+    GoalUpdate::Calamity(cast).apply_in(world.goals_mut(), goal);
     result
 }
 
@@ -537,6 +555,40 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn repair_requires_a_live_source_before_retaining_a_held_target() {
+        use crate::units::{
+            goal_obj::{GoalLinks, GoalMutation, GoalSeed},
+            rust_goal::GOAL_CAST_CALAMITY,
+        };
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let (src, caster) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (dst, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        world.unit_ids.register(10, caster as usize);
+        world.unit_ids.register(11, target as usize);
+        world.unit_ids.unregister(11, target as usize);
+        let saved = Cast { source: Held::Saved(10), target: Held::Saved(11), ..EMPTY };
+        let goal = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, true).unwrap();
+        world.goals_mut().set_kind_state(goal, GoalKind::Calamity(saved));
+        assert_eq!((goal, GoalLinks::SavedCast).prepare_in(&mut world), 0);
+        assert_eq!(world.units().holders(src), Some(2));
+        assert_eq!(world.units().holders(dst), Some(2));
+        let fresh = GoalSeed::Cast(Cast::new((caster, target), [3, 4], 5)).insert_in(&mut world, true).unwrap();
+        assert!(
+            matches!(world.goals().get_raw(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
+        );
+        world.unit_ids.unregister(10, caster as usize);
+        let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
+        world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
+        assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
+        assert!(
+            matches!(world.goals().get_raw(missing).unwrap().state,GoalKind::Calamity(c) if c.source==Held::None && c.target==Held::None)
+        );
+        assert_eq!(world.units().holders(src), Some(3));
+        assert_eq!(world.units().holders(dst), Some(3));
+    }
+
+    #[test]
     fn only_a_live_special_cast_keeps_its_action_off_map() {
         use crate::units::cu_records::Query;
         let mut world = crate::World::new();
@@ -603,15 +655,6 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn retain_saved_unit(&mut self, id: u32, lookup: crate::units::ffi::UnitLookup) -> u64 {
-            let complex = matches!(lookup, crate::units::ffi::UnitLookup::Live);
-            self.log.push(format!("find {id} {complex}"));
-            let u = if id == 0x55 { 0 } else { u64::from(id) << 8 };
-            if u != 0 {
-                self.reference(u);
-            }
-            u
-        }
         fn unit_position(&mut self, u: u64) -> [f32; 3] {
             self.positions.get(&u).copied().unwrap_or_default()
         }
@@ -676,6 +719,28 @@ mod tests {
     }
 
     impl CalamityHost for World {
+        fn install_cast(&mut self, goal: u64, cast: Cast) {
+            for link in [cast.source, cast.target] {
+                if let Held::Object(unit) = link {
+                    self.reference(unit);
+                }
+            }
+            put(self, goal, cast);
+        }
+        fn repair_cast(&mut self, goal: u64) -> i32 {
+            let mut c = state(self, goal);
+            let result = c.repair_links(|id, lookup| {
+                let complex = matches!(lookup, crate::units::ffi::UnitLookup::Live);
+                self.log.push(format!("find {id} {complex}"));
+                let u = if id == 0x55 { 0 } else { u64::from(id) << 8 };
+                if u != 0 {
+                    self.reference(u);
+                }
+                u
+            });
+            put(self, goal, c);
+            result
+        }
         fn calamity_class(&mut self, _u: u64, t: i32) -> Option<CastClass> {
             self.log.push(format!("class {t}"));
             (self.class.0 != 0).then_some(CastClass {

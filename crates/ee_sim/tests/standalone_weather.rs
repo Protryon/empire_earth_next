@@ -2,7 +2,7 @@
 use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
 use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
-use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
@@ -342,28 +342,37 @@ struct SearchRun {
     seed: u32,
 }
 
-fn run_search(kind: i32) -> SearchRun {
+fn run_search(kind: StormKind, staged: bool) -> SearchRun {
     use ee_sim::ids::PlayerId;
     let session = Session::new();
     let owner = &session.store;
     let terrain = install_terrain(owner);
     let shared = owner.shared();
     shared.random.set_seed(27);
-    let climate = kind.into();
-    let route = StormRoute::choose_standalone(owner, climate, &shared.random, PlayerId::new(1).unwrap(), &terrain);
-    assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
-    let footprint = route.footprint(owner, climate, &shared.random);
-    assert_eq!(footprint.handle, 1);
-    assert!(footprint.tiles.len() > 1);
-    assert!(footprint.tiles.iter().all(|[x, y]| (0..12).contains(x) && (0..12).contains(y)));
-    let mut storm = StormState { fields: new_fields(kind), route, ..Default::default() };
-    storm.begin(owner, footprint.tiles);
+    let storm = if staged {
+        let handle = StormState::spawn_standalone(owner, 1, kind, PlayerId::new(1).unwrap(), &terrain);
+        assert_eq!(handle, 1);
+        assert_eq!(shared.environment.enabled_manager(), None);
+        shared.environment.storm_state(1, handle as usize).unwrap()
+    } else {
+        let kind = kind as i32;
+        let climate = kind.into();
+        let route = StormRoute::choose_standalone(owner, climate, &shared.random, PlayerId::new(1).unwrap(), &terrain);
+        assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
+        let footprint = route.footprint(owner, climate, &shared.random);
+        assert_eq!(footprint.handle, 1);
+        assert!(footprint.tiles.len() > 1);
+        assert!(footprint.tiles.iter().all(|[x, y]| (0..12).contains(x) && (0..12).contains(y)));
+        let mut storm = StormState { fields: new_fields(kind), route, ..Default::default() };
+        storm.begin(owner, footprint.tiles);
+        shared.environment.add_state(1, 11, storm.clone());
+        storm
+    };
     assert_ne!(storm.request, 0);
     assert_eq!(storm.fields.mState, 2);
     let request = storm.request;
     let original = storm.tiles.clone();
     shared.environment.install_manager(1);
-    shared.environment.add_state(1, 11, storm);
     let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
     let ready = session.advance(1, 1, &mut schedule);
     let state = &ready[0].state;
@@ -381,8 +390,8 @@ fn run_search(kind: i32) -> SearchRun {
 
 #[test]
 fn standalone_search_replays_footprint_graph_and_first_move_without_a_renderer() {
-    for kind in [STORM_RAIN, STORM_SNOW] {
-        assert_eq!(run_search(kind), run_search(kind));
+    for kind in [StormKind::Rain, StormKind::Snow] {
+        assert_eq!(run_search(kind, false), run_search(kind, true));
     }
 }
 
@@ -842,42 +851,17 @@ fn invalid_route_descriptors_leave_the_session_available_for_installation() {
 
 /// A directed chain takes more than one graph budget. The two storm
 /// requests rotate in the queue at a different rate from the weather list.
+#[path = "support/route.rs"]
+mod route;
+
 fn extended_route(changed: bool) -> Session {
-    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
-    use ee_sim::astar::continent_grid::TilePoint;
     let session = Session::new();
-    let links: Vec<_> = (2u16..=145).map(|next| [next]).collect();
-    let sectors: Vec<_> = links
-        .iter()
-        .enumerate()
-        .map(|(index, next)| {
-            let point = [(index / 12) as i32, (index % 12) as i32];
-            StormSector {
-                center: point,
-                location: point,
-                kind: if changed && index == 12 { 2 } else { 1 },
-                neighbors: if index == 143 { &[] } else { next },
-            }
-        })
-        .collect();
-    let input = StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 11, y: 11 }] }],
-        sectors: &sectors,
-        grid: &(1..=144).collect::<Vec<_>>(),
-    };
-    session.store.update(|world| input.install(world)).unwrap();
+    route::install(&session.store, changed);
     session
 }
 
 fn advance_paths(session: &Session) {
-    use ee_sim::astar::pm::{PathPhase, PathUpdate};
-    let mut paths = PathUpdate::begin(&session.store).unwrap();
-    while let Some(phase) = paths.run() {
-        let PathPhase::Read(schedule) = phase else {
-            panic!("an isolated storm cannot repair sectors or strand units")
-        };
-        session.store.inspect(|world| schedule.prepare(world));
-    }
+    route::advance(&session.store)
 }
 
 #[test]

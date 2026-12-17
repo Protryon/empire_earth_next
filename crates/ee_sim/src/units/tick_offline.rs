@@ -88,7 +88,7 @@ fn advance_started(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<
     let shift_due = players.shift_due;
     let (units, capture) = players.update_units(None);
     capture.map_err(Error::Capture)?;
-    crate::world::effect_store::offline::update(store.as_ref(), units.0.timing.elapsed());
+    crate::world::effect_store::offline::update(store.as_ref(), units.effect_tick());
     let log = units.after_effects().after_calamities();
     let (completion, ai) = log.after_log(false, &input.processed);
     if let Some(ai) = ai {
@@ -120,6 +120,8 @@ pub use batch::RestoredBatch;
 
 #[path = "offline_checkpoint.rs"]
 mod checkpoint;
+#[path = "offline_group_routes.rs"]
+mod group_routes;
 #[path = "offline_sections.rs"]
 mod sections;
 

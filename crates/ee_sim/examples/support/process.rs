@@ -44,7 +44,7 @@ fn encode(snapshot: &[u8], start: u32, end: u32, scenario: bool) -> Vec<u8> {
     for tick in start + 1..=end {
         let commands = inputs(tick);
         if scenario {
-            let batch = super::physics::checkpoint_batch(tick, commands);
+            let batch = super::physics::checkpoint_batch(tick, commands, None);
             bytes.extend((batch.len() as u32).to_le_bytes());
             bytes.extend(batch);
             continue;
@@ -85,7 +85,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             return Err(invalid());
         }
         // Install every target identity before restoring live casts and shots.
-        let driver = Driver::build(0, 0, Some(&mut state)).map_err(io::Error::other)?;
+        let driver = Driver::match_driver(0, 0, Some(&mut state)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
         let (driver, round) = match_replay::resume(driver, state, archive.words[0], weather)?;
         (driver, Some(round))
@@ -144,7 +144,11 @@ pub(super) fn resume() -> io::Result<()> {
 }
 
 pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Result<()> {
-    let mut reference = Driver::with_ticks(123, ticks);
+    let mut reference = if scenario {
+        Driver::match_driver(123, ticks, None).map_err(io::Error::other)?
+    } else {
+        Driver::with_ticks(123, ticks)
+    };
     let mut round = if scenario { Some(match_replay::setup(&reference)?) } else { None };
     let mut stream;
     let mut remaining: &[u8] = &[];
@@ -213,7 +217,7 @@ fn truncated_input_and_unknown_version_are_rejected() {
 
 #[test]
 fn fresh_rosters_resume_at_the_tick_nine_reactivation() {
-    let mut reference = Driver::with_ticks(123, match_replay::END);
+    let mut reference = Driver::match_driver(123, match_replay::END, None).unwrap();
     let mut state = match_replay::setup(&reference).unwrap();
     for tick in 1..8 {
         reference.step_round(false, inputs(tick), Some(state.inputs()), None);

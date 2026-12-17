@@ -1112,24 +1112,6 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     0
 }
 
-/// Resolve and load a single row. Keep its owning table available for the
-/// scenario's post-load kind check, since media loading may reenter play.
-#[cfg(not(test))]
-pub(crate) fn load_graphic_effect(
-    index: u32,
-) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
-    let session = crate::sim_world::shared();
-    let table = &session.graphic_effects;
-    let graphic = table.get(index);
-    if graphic == 0 {
-        return None;
-    }
-    for row in table.media_rows(&session.graphics, graphic, true, false) {
-        effect_graphic(&session.graphics, row, true);
-    }
-    Some((graphic, std::sync::Arc::clone(table)))
-}
-
 /// Resolve every index after the previous load or release has completed.
 pub(crate) fn effect_batch(indices: impl IntoIterator<Item = i64>, loading: bool) {
     let session = crate::sim_world::shared();

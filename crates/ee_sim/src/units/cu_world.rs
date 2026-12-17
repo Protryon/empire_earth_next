@@ -694,7 +694,7 @@ impl EffectWork {
         match self {
             Self::Release(links) => links.release(owner),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, template.index, unit, template.variant);
+                template.records.install_generated(owner, unit, template.variant);
             }
         }
     }
@@ -1185,7 +1185,7 @@ impl crate::units::step::UnitStep<'_> {
         Some(self.world.units().handle_of_opt(target))
     }
 
-    fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
+    pub(super) fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
         while let Some(target) = self.build_queue(action) {
             if let Some(last) = FinalRelease::take(self.world, target) {
                 return Some(last);
@@ -1552,6 +1552,11 @@ pub(super) struct PendingLink {
 }
 
 impl PendingLink {
+    pub(super) fn projectile(step: super::step::UnitStep<'_>, next: u64) -> Option<(Self, FinalRelease)> {
+        let previous = Query::Owner.get(step.world, step.handle) as u64;
+        Self::begin(step, LinkChange { previous, next, link: Link::Owner })
+    }
+
     fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, FinalRelease)> {
         if change.unchanged() {
             return None;
@@ -1782,6 +1787,26 @@ pub(crate) struct Reload {
     owner: Option<crate::ids::UnitId>,
     time: i32,
     limits: (f32, f32),
+    check_high: bool,
+}
+
+pub(crate) struct ReloadTimer {
+    owner: Option<crate::ids::UnitId>,
+    timer: i32,
+    check_high: bool,
+}
+
+impl ReloadTimer {
+    /// Commit only to the generation that supplied the timer. A draw can also
+    /// change the firing mode, so sample it again before the second draw.
+    pub(crate) fn commit(self, mut step: super::step::UnitStep<'_>) -> Option<Reload> {
+        step.change(Change::ReloadTimer { owner: self.owner, timer: self.timer });
+        if self.check_high && crate::combat::world::high_shot(step.world, step.handle) {
+            Reload::prepare(step, crate::combat::world::ReloadSource::HighShot, Reload::range)
+        } else {
+            None
+        }
+    }
 }
 
 impl Reload {
@@ -1797,45 +1822,36 @@ impl Reload {
         range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
     ) -> Option<Self> {
         use crate::combat::{store, world::ReloadSource};
-        let time = match source {
-            ReloadSource::Goal(time) => time,
+        let (time, check_high) = match source {
+            ReloadSource::Goal(time) => (time, false),
             _ => {
                 let unit = store::unit_of_in(step.world, step.handle).unwrap_or_default();
-                source.duration(unit.reload_timer, || {
+                // An ordinary shot with time still on its clock skips the
+                // first draw. Its high-shot check needs no new borrow.
+                let source = if matches!(source, ReloadSource::Expired) && unit.reload_timer != 0 {
+                    if !crate::combat::world::high_shot(step.world, step.handle) {
+                        return None;
+                    }
+                    ReloadSource::HighShot
+                } else {
+                    source
+                };
+                let time = source.duration(unit.reload_timer, || {
                     store::stats_of_in(step.world, unit.stats).map_or(0, |stats| stats.reload_time)
-                })?
+                })?;
+                (time, matches!(source, ReloadSource::Expired))
             }
         };
         let data = &step.world.data;
         let limits = *step.world.reload_range.get_or_insert_with(|| range(data));
-        Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
+        Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits, check_high })
     }
 
-    pub(crate) fn draw(self, h: &mut impl CuHost, unit: u64) {
+    pub(crate) fn draw(self) -> ReloadTimer {
         let (min, max) = self.limits;
         let factor = self.random.generate() * (max - min) + min;
-        let timer = h.float_to_long(unit, factor * self.time as f32);
-        h.write_record(unit, Change::ReloadTimer { owner: self.owner, timer });
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn refresh_reload_timer(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    source: crate::combat::world::ReloadSource,
-) {
-    let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-    let draw = super::step::UnitStep::for_owner(owner, unit, |step| {
-        if matches!(source, crate::combat::world::ReloadSource::HighShot)
-            && !crate::combat::world::high_shot(step.world, unit)
-        {
-            return None;
-        }
-        Reload::prepare(step, source, Reload::range)
-    });
-    if let Some(draw) = draw {
-        draw.draw(&mut game, unit);
+        let timer = ee_base::math::um::lrintf(factor * self.time as f32);
+        ReloadTimer { owner: self.owner, timer, check_high: self.check_high }
     }
 }
 

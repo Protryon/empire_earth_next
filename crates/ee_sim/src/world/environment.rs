@@ -67,7 +67,7 @@ impl StormArea {
 
 /// Presentation work remaining after a session weather transition.
 /// Removed visuals are listed newest first, matching storm retirement.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct WeatherProjection {
     pub manager: usize,
     pub enabled: bool,
@@ -249,7 +249,7 @@ impl Environment {
             // the sweep may need a rain/wind draw before sampling game speed.
             let drawn = remaining == 0;
             if drawn {
-                schedule.as_mut().expect("pending weather schedule").draw(self, survivors);
+                schedule.as_mut().expect("pending weather schedule").draw(&self.random, survivors);
             }
             // Fold consecutive ready requests, deadlines and retirements
             // into one edit. Stop before each externally visible operation.

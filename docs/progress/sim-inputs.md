@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 193. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 201. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,22 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 193
+## Match inputs through round 201
+
+* Save the outstanding dialog ID and sequence with the scenario manager.
+  Record a completion with its pause bit before the batch. Keep the ID
+  stable across restoration. An old receipt cannot consume a new message.
+* Restore the original AI seed before opening Lua modules. Preserve keyed
+  group search results and their queue positions with land and weather
+  work. A unit archive alone cannot carry these requests.
+
+* Begin fresh AI seats with installed match options, civilization choices and difficulty. Do not apply first-turn bonuses during restore.
+* Keep active selection order and group membership, including pending promotion aliases and final release holds. Save the order of each list independently.
+* Supply scenario tick rate and processed commands explicitly. Camera progress belongs to the presentation side of the diagnostic record. Graphic placement still evaluates objects and draws from the session random stream even when presentation is absent.
+
+* Use the admitted simulation clock for effects and repair the first tick before consuming orders. Save the full unit roster in the two-seat replay. Compare transient storm changes separately from the archive.
+* Resume passenger and carrier links together, including occupied slots and off-map lists. A pending boarding order still needs its live target. Transfers, build, repair and gathering resume from saved state.
+* Chat, fades and local flares leave the simulation as ordered presentation data. Keep the captured media definitions and storm creation inputs in the issuing session.
 
 * Install the appropriate class, placement and player tables for land creation and transfer. Restoring a gatherer requires consistent claim counts and separate resource and storage links.
 

@@ -868,23 +868,13 @@ impl FillHost for GameFill<'_> {
         };
         super::ro_lists::set_label(std::ptr::from_ref(out) as usize, &bytes);
     }
-    #[cfg_attr(test, allow(unused_mut, unused_variables))]
     fn morale(&mut self, unit: u64) -> Option<u32> {
-        let mut morale = None;
         let list = &self.complex_rec(unit).complex.mAffectingAreaEffects;
-        // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
-        #[cfg(not(test))]
-        for &item in list.items() {
-            let effect = item.raw();
-            let records = &self.0.shared.areas;
-            let template = crate::screens::civ_direct::ae_template(records, effect);
-            let kind = crate::screens::area_effect_obj::tfields(records, template).mKind;
-            if RO_AE_MORALE.contains(&(kind as i64)) {
-                morale = Some(crate::screens::area_effect_ffi::ee_screens_ae_strength(records, effect) as i32 as u32);
-                break;
-            }
-        }
-        morale
+        let records = &self.0.shared.areas;
+        list.items().iter().find_map(|&effect| {
+            let snapshot = records.snapshot(effect.raw());
+            RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.0))
+        })
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
         let Some(cls) = self.0.unit_classes().by_handle(class) else { return 0 };

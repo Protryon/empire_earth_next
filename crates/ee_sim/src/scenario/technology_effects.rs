@@ -245,7 +245,7 @@ pub(super) fn advance_technology(
     source: Option<ScenarioElementId>,
     phase: TechnologyPhase,
 ) -> Option<TechnologyAction> {
-    let effect = super::effect_bindings::effect_technology(world.scenario(), source);
+    let effect = super::effect_technology::effect_technology(world.scenario(), source);
     let technology = effect.unwrap_or_default();
     let id = active_tree(world, player);
     let require_tree = || id.expect("the player's technology tree");
@@ -340,7 +340,7 @@ mod live {
     use super::*;
     use crate::scenario::{entry, host::EeScenarioHost};
 
-    impl<G: entry::ScenarioGame> TechnologyEffects for EeScenarioHost<'_, G> {
+    impl TechnologyEffects for EeScenarioHost<'_> {
         fn change_technology(&mut self, player: i32, change: TechnologyChange) {
             let owner = self.scene.owner();
             change_technology(

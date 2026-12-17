@@ -340,9 +340,14 @@ pub(super) fn bounded<I, R>(
     inputs: impl FnOnce(u32, &mut Record),
     search: impl FnOnce(&mut dyn PathHost, u64, Option<&mut Record>) -> R,
 ) -> (I, Option<R>) {
-    let ((map, input), prepared) = prepare_path_with_input(owner, None, select_map, |world, m, host| {
-        open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
-    });
+    let ((map, input), prepared) = prepare_path_with_input(
+        owner,
+        None,
+        |world| select_map(world),
+        |world, m, host, _| {
+            open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
+        },
+    );
     let Some(Prepared { mut host, queues }) = prepared else {
         return (input, None);
     };

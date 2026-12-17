@@ -4,7 +4,7 @@ use ee_sim::{
     ids::PlayerId,
     records::{EeRtsWorldFields, EeWorldFields},
     scenario::{
-        entry::{begin_round, run_offline_round, Offline, Startup},
+        entry::{begin_round, run_offline_round, Startup},
         lists::ScenarioElementKind::{Effects, Pending},
         manager::EeScenarioTimedEntry,
         round::{RoundAction, TRIGGER_INTERVAL},
@@ -66,7 +66,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     let read = WorldRead::from_store(&owner, &publication);
     let view = read.view().unwrap();
 
-    let mut round = begin_round::<Offline>(original, 1, view, &owner, &shared, 1., 0.1);
+    let mut round = begin_round(original, 1, view, &owner, &shared, 1., 0.1);
     assert!(matches!(round.run(), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = std::ptr::with_exposed_provenance_mut(replacement.to_raw() as usize);
     header.fields.mInCinematic = false;
@@ -129,7 +129,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         assert_eq!(store.manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
-    startup.apply::<Offline>(first);
+    startup.apply(first);
     assert_eq!(shared.environment.enabled_manager(), Some(1));
     // New slots belong to the next replay, even if the first action
     // changed the list before the second slot was read.
@@ -143,7 +143,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
     });
     while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
-        startup.apply::<Offline>(step);
+        startup.apply(step);
     }
     assert_eq!(shared.environment.enabled_manager(), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
@@ -616,6 +616,26 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     use ee_sim::scenario::round::{OfflineInputs, OfflineRound};
     use ee_sim::units::game_over::OfflineVictory;
     session.shared().clock.update(|c| c.mTickSeconds = 0.5);
+    // A staged map must not opt into a standalone match merely because
+    // the path manager has been installed. Its island excludes the source.
+    session.update(|w| {
+        let mut installed = EeAStarCmRecord::new();
+        installed.width = 4;
+        installed.height = 4;
+        installed.continent_ids = Some(vec![1; 16].into());
+        installed.continent_ids.as_mut().unwrap()[5] = 2;
+        ee_sim::astar::pm::install_standalone(w, installed);
+        assert!(ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).is_none());
+    });
+    assert_eq!(input.evaluate(&session, 0), unavailable);
+    session.shared().clock.set_standalone_rate(2, 1.);
+    session.update(|w| {
+        let cache = ee_sim::scenario::area::AreaCache::for_manager(w, manager, 0).unwrap();
+        assert!(cache.contains_tile((0, 0)));
+        assert!(!cache.contains_tile((1, 1)));
+    });
+    assert_eq!(input.evaluate(&session, 0), Ok(false));
+    // An explicit input still overrides installed terrain for the round.
     let victory =
         OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(seat), wonders: 0 };
     let mut round = OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. };
@@ -974,6 +994,13 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
     assert_eq!(owner.shared().random.seed(), seed);
     for (source, target, stance, teams) in [(7, 8, 0, 2), (8, 7, 0, 1), (7, 8, 2, 2)] {
         issue(&mut victory, source, target, stance).unwrap();
+        use ee_sim::world::outputs::{Output, ScenarioNotice};
+        assert_eq!(
+            owner.update(World::take_outputs),
+            Some(vec![Output::ScenarioNotice(ScenarioNotice::RedrawMinimap)])
+        );
+        issue(&mut victory, source, target, stance).unwrap();
+        assert_eq!(owner.update(World::take_outputs), None);
         owner.inspect(|w| {
             let p = w.player(PlayerId::new((source - 6) as u8).unwrap()).unwrap();
             assert_eq!(p.saved.mEnemies[(target - 6) as usize], stance);
@@ -1087,6 +1114,21 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     });
     assert_eq!(round.run(&owner), Ok(0));
     assert!(!round.victory.cinematic);
+    let outputs = owner.update(World::take_outputs).unwrap();
+    use ee_sim::world::outputs::{
+        CinematicCue::*,
+        Output::{Cinematic, ScenarioFade, ScenarioNotice as Notice},
+        ScenarioNotice::{BlinkBriefing, PrepareBriefing},
+    };
+    assert!(outputs.starts_with(&[Notice(PrepareBriefing), Notice(BlinkBriefing)]));
+    assert!(outputs.ends_with(&[
+        Cinematic(AudioLatency(100)),
+        Cinematic(HideMessages),
+        Cinematic(Letterbox { enabled: false, duration_ms: 3000 }),
+        Cinematic(RestoreControls),
+        ScenarioFade { visible: true, duration_ms: 0 },
+        Cinematic(StopOneShots),
+    ]));
     assert_eq!(round.time_of_day, 0.);
     owner.inspect(|w| {
         let m = w.scenario().manager(id).unwrap();

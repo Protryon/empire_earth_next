@@ -1,16 +1,18 @@
 //! Time Warp holds the target, takes it off the map and restores it near
 //! its saved tile. A long tick can cross all three thresholds in order.
 
-use super::calamity_record::{EeCalamityFields, WarpStep};
+use super::calamity_record::{EeCalamityFields, UnitSpell};
 use super::{
-    calamity_class::ClassSnapshot, calamity_record::OrderObservation, calamity_warp_fx as fx,
-    calamity_warp_travel as travel,
+    calamity_class::ClassSnapshot,
+    calamity_placement,
+    calamity_record::{OrderMedia, OrderObservation},
+    calamity_warp_fx as fx, calamity_warp_travel as travel,
 };
 use crate::units::{rec::UnitKey, step::UnitStep};
 
 #[cfg(not(test))]
 use {
-    super::{calamity_placement, calamity_record::OrderMedia, contagion_functor},
+    super::contagion_functor,
     crate::units::{
         cu_body::{self, game::Game},
         cu_misc, rec,
@@ -37,7 +39,7 @@ impl Launch {
     }
 }
 
-pub(super) fn start(step: &mut WarpStep<'_>, launch: Launch) -> bool {
+pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch) -> bool {
     let owner = step.owner;
     let change = match launch {
         Launch::Missing => return false,
@@ -61,7 +63,7 @@ pub(super) fn start(step: &mut WarpStep<'_>, launch: Launch) -> bool {
         };
         cu_misc::halt(game, complex);
     }
-    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, step.class) {
+    if let Some(handle) = super::calamity_warp_fx::launch(owner, &step.links, &step.class) {
         step.links.mEffectHandle.mValue = handle;
     }
     true
@@ -90,16 +92,14 @@ fn blink_timer(class: &ClassSnapshot, f: &mut EeCalamityFields, elapsed: f32) ->
     (f.mFloatPlaceHolder1 <= 0.).then_some(if f.mTimeAlive > away * 0.5 { away * 0.025 } else { away * 0.1 })
 }
 
-#[cfg(not(test))]
-fn destroy_effect(step: &mut WarpStep<'_>) {
+fn destroy_effect(step: &mut UnitSpell<'_>) {
     if step.links.mEffectHandle.mValue != 0 {
         step.links.retire_effect(step.owner, step.capture);
         step.commit();
     }
 }
 
-#[cfg(not(test))]
-fn play(step: &mut WarpStep<'_>, effect: Option<u32>, departing: bool) {
+fn play(step: &mut UnitSpell<'_>, effect: Option<u32>, departing: bool) {
     if let Some(effect) = effect {
         step.links.mEffectHandle.mValue = effect;
         step.commit();
@@ -110,7 +110,7 @@ fn play(step: &mut WarpStep<'_>, effect: Option<u32>, departing: bool) {
 /// Each transition continues under the same borrow until an observation,
 /// a media request or a unit action must run. Resume with the current complex
 /// unit except for a pending blink, which belongs to the observed generation.
-enum Phase {
+pub(super) enum Phase {
     Check,
     Flash,
     Depart,
@@ -119,7 +119,7 @@ enum Phase {
     Blink,
     Toggle(crate::ids::UnitId, f32),
 }
-enum Event {
+pub(super) enum Event {
     Tint(fx::Pose),
     Flash(Option<fx::Pose>),
     OffMap(u64),
@@ -128,12 +128,17 @@ enum Event {
 }
 
 impl Phase {
-    fn advance(&mut self, world: &mut crate::World, step: &mut WarpStep<'_>, elapsed: f32) -> Option<Event> {
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        step: &mut UnitSpell<'_>,
+        elapsed: f32,
+    ) -> Option<Event> {
         let target = UnitKey::ComplexOf(step.links.mTargetUnit as u64);
         loop {
             *self = match *self {
                 Phase::Check => {
-                    match fx::status(world, target, tint_due(step.class, step.fields.mTimeAlive, elapsed)) {
+                    match fx::status(world, target, tint_due(&step.class, step.fields.mTimeAlive, elapsed)) {
                         fx::Status::Dead => {
                             step.fields.mIntPlaceHolder2 = -1;
                             return None;
@@ -146,10 +151,10 @@ impl Phase {
                     }
                 }
                 Phase::Flash => {
-                    if !depart_due(step.class, &step.fields) {
+                    if !depart_due(&step.class, &step.fields) {
                         Phase::Return
                     } else {
-                        let pose = fx::departure_pose(world, target, step.class);
+                        let pose = fx::departure_pose(world, target, &step.class);
                         if pose.is_some() || step.links.mEffectHandle.mValue != 0 || step.capture {
                             *self = Phase::Depart;
                             return Some(Event::Flash(pose));
@@ -178,7 +183,7 @@ impl Phase {
                     Phase::Return
                 }
                 Phase::Return => {
-                    if !return_due(step.class, &step.fields) {
+                    if !return_due(&step.class, &step.fields) {
                         Phase::Blink
                     } else {
                         if step.capture {
@@ -189,7 +194,7 @@ impl Phase {
                     }
                 }
                 Phase::Place => {
-                    if let Some(request) = travel::prepare_return(world, target, step.class, step.tile) {
+                    if let Some(request) = travel::prepare_return(world, target, &step.class, step.tile) {
                         *self = Phase::Blink;
                         return Some(Event::Place(request));
                     }
@@ -202,7 +207,7 @@ impl Phase {
                     if !unit.complex.mIsTinted {
                         return None;
                     }
-                    let next = blink_timer(step.class, &mut step.fields, elapsed)?;
+                    let next = blink_timer(&step.class, &mut step.fields, elapsed)?;
                     step.commit();
                     if world.shared.recording.active() {
                         *self = Phase::Toggle(id, next);
@@ -220,19 +225,17 @@ impl Phase {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
-    let owner = step.owner;
-    let mut phase = Phase::Check;
-    while let Some(event) = owner.update(|world| phase.advance(world, step, elapsed)) {
-        match event {
+impl Event {
+    pub(super) fn deliver(self, step: &mut UnitSpell<'_>) {
+        let owner = step.owner;
+        match self {
             Event::Tint(pose) => {
-                let effect = fx::tint(owner, pose, step.class);
+                let effect = fx::tint(owner, pose, &step.class);
                 play(step, effect, true);
             }
             Event::Flash(pose) => {
                 if let Some(pose) = pose {
-                    fx::away(owner, pose, step.class);
+                    fx::away(owner, pose, &step.class);
                 }
                 destroy_effect(step);
                 if step.capture {
@@ -245,8 +248,11 @@ pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
                 step.commit();
             }
             Event::Observe(event) => event.emit(owner),
+            #[cfg(test)]
+            Event::Place(_) => panic!("warp placement needs the integration build"),
+            #[cfg(not(test))]
             Event::Place(request) => {
-                if let Some(arrival) = travel::return_target(owner, step.class, request, &step.fields) {
+                if let Some(arrival) = travel::return_target(owner, &step.class, request, &step.fields) {
                     play(step, arrival.effect, false);
                     arrival.finish(owner);
                 }
@@ -255,11 +261,10 @@ pub(super) fn update(step: &mut WarpStep<'_>, elapsed: f32) -> bool {
             }
         }
     }
-    step.fields.mIntPlaceHolder2 == -1
 }
 
 #[cfg(test)]
-pub(super) fn observed_blink(step: &mut WarpStep<'_>) {
+pub(super) fn observed_blink(step: &mut UnitSpell<'_>) {
     let mut phase = Phase::Blink;
     let owner = step.owner;
     let Some(Event::Observe(event)) = owner.update(|world| phase.advance(world, step, 1.)) else {
@@ -279,7 +284,7 @@ fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
 }
 
 #[cfg(not(test))]
-pub(super) fn stop(step: &mut WarpStep<'_>) {
+pub(super) fn stop(step: &mut UnitSpell<'_>) {
     let owner = step.owner;
     let target = step.links.mTargetUnit as u64;
     let complex = UnitStep::for_owner(owner, StepUnit::ComplexOf(target), |unit| {
@@ -317,7 +322,7 @@ mod tests {
         ClassSnapshot { lifetime: 10000., warp_depart_time: 500, warp_away_time: 3000, ..Default::default() }
     }
 
-    fn begin(step: &mut WarpStep<'_>) -> bool {
+    fn begin(step: &mut UnitSpell<'_>) -> bool {
         let launch = step.owner.update(|world| Launch::prepare(world, step.links.mTargetUnit as u64));
         start(step, launch)
     }
@@ -332,7 +337,7 @@ mod tests {
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = warp();
         let head = CalamityHead::empty();
-        let mut step = WarpStep::read(&owner, &class, 1, &head, false);
+        let mut step = UnitSpell::read(&owner, &class, 1, &head, false);
         assert!(!begin(&mut step));
         assert_eq!(step.fields.mIntPlaceHolder2, 0);
 
@@ -365,7 +370,7 @@ mod tests {
         head.links.mTargetUnit = handle as usize;
         head.fields.mTimeAlive = 7000.;
         let class = warp();
-        let mut step = WarpStep::read(&owner, &class, 1, &head, true);
+        let mut step = UnitSpell::read(&owner, &class, 1, &head, true);
         let mut phase = Phase::Check;
         crate::app::capture::tests::recorded_on("warp transitions", world.shared.recording.clone(), |_| {
             let Some(Event::Tint(_pose)) = phase.advance(&mut world, &mut step, 7000.) else { panic!("tint") };

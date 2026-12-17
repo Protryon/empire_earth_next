@@ -175,7 +175,7 @@ fn begin(
 
 /// A placement edit with no game callbacks can open and close its own
 /// PLCE scope inside one world borrow. Keep the installed-player check.
-pub(super) fn placement_in(
+pub(crate) fn placement_in(
     world: &crate::World,
     recording: &Arc<Recording>,
     player: u64,
@@ -184,7 +184,7 @@ pub(super) fn placement_in(
     begin(recording, player, method, false, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
 }
 
-/// Only for events completed without yielding the world to another driver.
+/// Open on the issuing world. Keep the scope until the final event edit.
 pub(super) fn event_in(
     world: &crate::World,
     recording: &Arc<Recording>,
@@ -213,7 +213,7 @@ pub(crate) fn scope_end_in(
 }
 
 impl EeCpPlaceScope {
-    pub(super) fn finish_event(mut self, world: &crate::World) {
+    pub(crate) fn finish_event(mut self, world: &crate::World) {
         debug_assert!(self.events);
         self.owner.with_placement(|scopes| scopes.leave(true, std::thread::current().id()));
         if let Some(player) = super::Owner::Installed(self.player).select_in(world) {
@@ -222,7 +222,7 @@ impl EeCpPlaceScope {
         record(self).commit();
     }
 
-    pub(super) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
+    pub(crate) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
         debug_assert!(!self.events);
         self.state(placement);
         self.owner.with_placement(|scopes| scopes.leave(false, std::thread::current().id()));

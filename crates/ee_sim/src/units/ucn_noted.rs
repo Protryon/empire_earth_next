@@ -321,10 +321,6 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
 }
 
 /// `HasRoom` (note 10).
-pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-    super::step::UnitStep::for_owner(owner, unit, |step| has_room_in(step.world, class, unit, cargo))
-}
-
 pub(super) fn has_room_in(world: &mut crate::World, class: u64, unit: u64, cargo: u64) -> bool {
     let mut n = note(world, CaptureTag::HasRoom);
     if n.is_on() {
@@ -726,6 +722,21 @@ pub fn ee_units_ucn_wall_gate_fit(
     units: &mut Vec<u64>,
 ) -> bool {
     super::uu_cases::read_records_in(owner, |reader| wall_gate_fit_in(reader, [x, y], direction, unit_type, units))
+}
+
+/// Probe in wall-manager order, emitting one DoesWallGateFit note per
+/// direction up to and including the first fit.
+#[cfg(not(test))]
+pub(crate) fn first_gate_side(world: &crate::World, tile: [i32; 2], unit_type: u32) -> i64 {
+    let mut reader = super::uu_cases::View(world);
+    let mut units = Vec::new();
+    for side in 1..=4 {
+        units.clear();
+        if wall_gate_fit_in(&mut reader, tile, side, unit_type, &mut units) {
+            return i64::from(side);
+        }
+    }
+    0
 }
 
 pub(super) fn wall_gate_fit_in(

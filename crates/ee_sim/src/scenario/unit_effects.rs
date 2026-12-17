@@ -380,7 +380,7 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 #[cfg(not(test))]
 mod live {
     use super::{AttributeChange, AttributeTargets, MemberAction, MemberEffect, Stance, UnitEffects};
-    use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
+    use crate::scenario::{host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
     use super::{RenameResult, RenameTarget};
@@ -408,13 +408,13 @@ mod live {
         }
     }
 
-    fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
+    fn stance_group(host: &mut EeScenarioHost<'_>, id: u32) {
         let state = host.ctx.run_state_mut().expect("effect run");
         assemble_group(host.scene, state, Members::Stance(id));
         host.group_keep_mobile();
     }
 
-    impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
+    impl UnitEffects for EeScenarioHost<'_> {
         fn clear_goals(&mut self, id: u32, queue: u32) {
             crate::units::cu_life::clear_actor_goals(
                 &mut Game::for_owner(self.scene.owner()),
@@ -518,9 +518,7 @@ mod live {
             self.scene.edit(|edit| edit.rename(effect, target))
         }
         fn refresh_panel(&mut self) {
-            if G::has_main_form() {
-                G::refresh_group();
-            }
+            crate::world::outputs::MediaRequest::refresh_group().submit(self.scene.owner());
         }
         fn explore(&mut self, id: u32) {
             stance_group(self, id);
@@ -550,7 +548,7 @@ mod live {
             if self.scene.offline.is_none() && self.scene.view.is_none() {
                 return;
             }
-            crate::scenario::entry::apply_attributes::<G>(self.scene, targets, change);
+            crate::scenario::entry::apply_attributes(self.scene, targets, change);
         }
     }
 }
@@ -881,10 +879,10 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         (effect, object, id, upgrade)
     });
     let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
-    owner.inspect(|world| {
+    scene.records(|records| {
         use super::media_effects::FlareTarget;
-        assert_eq!(FlareTarget::Tile(3, 7).resolve(world), Some((3, 7)));
-        assert_eq!(FlareTarget::Object(0).resolve(world), None);
+        assert_eq!(FlareTarget::Tile(3, 7).resolve(&records), Some((3, 7)));
+        assert_eq!(FlareTarget::Object(0).resolve(&records), None);
     });
     let rename = |target| scene.edit(|edit| edit.rename(effect, target));
     let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());

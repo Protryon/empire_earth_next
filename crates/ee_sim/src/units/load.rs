@@ -74,20 +74,20 @@ type Tile = (i32, i32);
 /// One load goal's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Load {
-    kind: u8,
-    container: Held,
+    pub(super) kind: u8,
+    pub(super) container: Held,
     /// the units to load (each referenced once)
-    units: Vec<u64>,
+    pub(super) units: Vec<u64>,
     /// their saved ids, from `Load` to `RepairPointers`
-    unit_ids: Vec<u32>,
+    pub(super) unit_ids: Vec<u32>,
     pub(super) destination: [f32; 3],
-    container_tile: Tile,
-    unit_tile: Tile,
-    distance: f32,
+    pub(super) container_tile: Tile,
+    pub(super) unit_tile: Tile,
+    pub(super) distance: f32,
     /// the garrison's
-    upgrade: i32,
-    cost: i32,
-    valid: bool,
+    pub(super) upgrade: i32,
+    pub(super) cost: i32,
+    pub(super) valid: bool,
 }
 
 impl Load {
@@ -232,8 +232,7 @@ pub trait LoadHost: GoalHost {
     fn loading_action(&mut self, goal: u64, unit: u64) -> Option<LoadingAction>;
 
     fn restore_manifest(&mut self, goal: u64, kind: u8) -> i32 {
-        use super::goal_obj::GoalMutation;
-        ManifestKey { goal, kind }.commit_for(self.world_owner())
+        super::goal_obj::GoalLinks::SavedLoad(kind).run(self.world_owner(), goal)
     }
     /// the unit's class's fields; the unit's
     fn load_class(&mut self, unit: u64) -> LoadClass;
@@ -379,7 +378,7 @@ pub(super) fn apply_references(effect: GoalEffect, host: &mut dyn LoadHost) {
             }
         }
         GoalEffect::Done => {}
-        GoalEffect::Restored(_) | GoalEffect::Detached(_) | GoalEffect::Destroy(_) => {
+        GoalEffect::Restored(_) | GoalEffect::Detached(_) | GoalEffect::Final(_) | GoalEffect::Destroy(_) => {
             unreachable!("passenger edits never restore or delete the goal")
         }
     }
@@ -1177,9 +1176,9 @@ pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
 
 /// New and saved manifests only acquire references. No unit destruction or callbacks
 /// can occur between publishing the container and adding its passengers.
-struct ManifestKey {
-    goal: u64,
-    kind: u8,
+pub(super) struct ManifestKey {
+    pub(super) goal: u64,
+    pub(super) kind: u8,
 }
 
 trait ManifestLinks {

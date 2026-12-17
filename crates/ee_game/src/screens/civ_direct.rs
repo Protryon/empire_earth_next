@@ -11,7 +11,7 @@ use ee_sim::tech::area_records::AreaRecords;
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
+use ee_sim::ids::AreaOwnerHandle;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
@@ -225,11 +225,6 @@ pub(crate) fn aeh_owner(records: &AreaRecords, effect: usize) -> usize {
     records.effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
 }
 
-/// `effect->mTemplate`.
-pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
-    records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
-}
-
 /// `effect->mLocation.mX`.
 pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
     records.effects.read(effect, |e| e.fields.mLocation.x)
@@ -245,16 +240,6 @@ pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
     let e = records.effects.read(effect, |e| e.fields);
     let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
-}
-
-/// `gAEManager.mTemplates.size()`.
-pub(crate) fn aec_template_count(records: &AreaRecords) -> usize {
-    super::ae_direct::aem_templates_count(records, super::ae_direct::aem_manager(records))
-}
-
-/// `gAEManager.mTemplates[index]`.
-pub(crate) fn aec_template_at(records: &AreaRecords, index: usize) -> usize {
-    super::ae_direct::aem_template_at(records, super::ae_direct::aem_manager(records), index)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)

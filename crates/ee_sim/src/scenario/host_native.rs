@@ -7,10 +7,7 @@ use crate::units::goal_calls as gc;
 use crate::units::player_kind::resource_taken;
 
 /// Remaining reads after scenario composition and world queries.
-pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
-    scene: super::world_views::ScenarioContext<'_>,
-    op: ScenarioRead,
-) -> i64 {
+pub(crate) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> i64 {
     use crate::scenario::entry::{area_contains_tile, evaluate_indexed};
     use crate::scenario::host::*;
 
@@ -20,7 +17,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population)))
         }
         ScenarioRead::EvaluateObject(a, b) => {
-            i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
+            i64::from(evaluate_indexed(scene, a as u32, b != 0).expect("live scenario element id"))
         }
         ScenarioRead::CaptureSeed => {
             if scene.capturing() {

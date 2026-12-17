@@ -2,8 +2,8 @@
 //! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
-    decode_order, AcceptedImprovement, Improvement, Order, OrderRoute, Record, Replaced, ReplantOrders, Research,
-    SelectedAction, SelectedOrders, UnitCommand, View,
+    decode_order, AcceptedImprovement, Order, OrderRoute, Record, Replaced, ReplantOrders, Research, SelectedAction,
+    SelectedOrders, UnitCommand, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
@@ -32,7 +32,6 @@ pub(crate) enum Action {
         group: u64,
         order: Order,
     },
-    Improve(Improvement),
     Delete(u64),
     Replace(Replacement, bool),
     Research(u64, Research),
@@ -79,20 +78,19 @@ impl Orders {
             return Some(Action::Unit { player, group, order });
         }
         if kind == EEMessageID::kMessageImproveUnit {
-            return Some(match AcceptedImprovement::decode(record)?.quote(world)? {
-                Ok(order) => Action::Improve(order),
-                Err(reason) => {
-                    world.improvement_rejected(reason);
-                    Action::Publish
-                }
-            });
+            AcceptedImprovement::decode(record)?.apply_in(world)?;
+            return Some(Action::Publish);
         }
         let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
-        let (orders, first) =
-            SelectedOrders::start(&mut View(world), record, selection, super::bodies::PlacementMap::Active)?;
+        let (orders, first) = SelectedOrders::start(
+            &mut View(world),
+            super::bodies::SelectedInput::decode(record)?,
+            selection,
+            super::bodies::PlacementMap::Active,
+        )?;
         self.selection = Some(orders);
         self.advance(world, first)
     }
@@ -147,7 +145,6 @@ impl Orders {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, player, group, order);
             }
-            Action::Improve(order) => order.purchase(owner),
             Action::Delete(u) => {
                 let _ = UnitCommand::Kill.apply(owner, u);
             }

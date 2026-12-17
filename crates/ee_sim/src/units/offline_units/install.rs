@@ -23,6 +23,7 @@ impl UnitArchive {
         for (id, seat) in world.players().filter(|(id, _)| self.player.is_none_or(|slot| slot == *id)) {
             if seat.raw_id() != u32::from(id.raw())
                 || seat.rts.mUnitCount != 0
+                || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
                 || !seat.objects.mFirstUnit.is_null()
                 || !seat.objects.mLastUnit.is_null()
                 || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first != 0)
@@ -46,6 +47,18 @@ impl UnitArchive {
             return Err("destination has resource claims");
         }
         self.queued.check_content(world, self, None)?;
+        self.cargo.check_content(world, self)?;
+        self.selections.check_content(world, self)?;
+        let prior = super::Selections::capture(
+            world,
+            &crate::world::unit::UnitsById::read(world),
+            self.player,
+            &mut Default::default(),
+            false,
+        )?;
+        if !prior.is_empty() {
+            return Err("destination has live selections");
+        }
         if !super::Activity::capture(world, self.player)?.is_empty() {
             return Err("destination has pending unit activity");
         }
@@ -135,6 +148,8 @@ impl UnitArchive {
                 order.attach(world, &ids);
             }
             if self.player.is_none() {
+                self.selections.restore(world, &ids, &prior);
+                self.cargo.restore(world, &ids, None);
                 self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
             }

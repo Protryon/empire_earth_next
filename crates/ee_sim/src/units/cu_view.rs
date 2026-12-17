@@ -175,9 +175,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn release_cargo(&mut self, unit: u64, cargo: u64) {
         crate::units::cu_cargo::release_cargo(self, unit, cargo);
     }
-    fn take_off_map(&mut self, _unit: u64, other: u64) {
-        crate::units::cu_misc::take_off_map(self, other);
-    }
     fn set_animation_state(&mut self, unit: u64, animation: i64) {
         crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false);
     }

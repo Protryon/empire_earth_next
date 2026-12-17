@@ -1,6 +1,6 @@
 //! Owned orders. Each goal belongs to exactly one queue. The current and active
 //! aliases can differ when an automatic waypoint leads the main queue.
-use super::{attacks::Attack, gather::GatherOrder, Row, UnitArchive};
+use super::{attacks::Attack, construction::Construction, gather::GatherOrder, manifest::Manifest, Row, UnitArchive};
 use crate::combat::{
     goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
     goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT},
@@ -9,8 +9,10 @@ use crate::combat::{
 use crate::{
     ids::{GoalId, SavedUnitId},
     units::{
+        build::GOAL_BUILD_REPAIR,
         gather::GOAL_GATHER,
         goal_obj::{goal_base_in, GoalBaseSnapshot},
+        load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT},
         location::{EeUnitsLocationGoal, GOAL_LOCATION},
     },
     world::{unit::UnitsById, Goal, GoalKind},
@@ -19,23 +21,32 @@ use crate::{
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Body {
     Location(EeUnitsLocationGoal),
     Attack(Attack),
     Gather(GatherOrder),
+    Build(Construction),
+    Boarding(Manifest),
     Ground(GroundGoal),
     Heal { target: SavedUnitId, location: [u32; 3], elapsed: u32 },
 }
 
 impl Body {
-    fn targets(&self) -> [Option<SavedUnitId>; 2] {
-        match self {
+    fn targets(&self) -> impl Iterator<Item = Option<SavedUnitId>> + '_ {
+        let mut passengers: &[SavedUnitId] = &[];
+        let links = match self {
+            Self::Boarding(order) => {
+                passengers = &order.units;
+                [Some(order.container), None]
+            }
             Self::Location(_) | Self::Ground(_) => [None, None],
             Self::Heal { target, .. } => [Some(*target), None],
             Self::Attack(attack) => [Some(attack.target), None],
             Self::Gather(order) => order.links,
-        }
+            Self::Build(order) => [Some(order.target), None],
+        };
+        links.into_iter().chain(passengers.iter().copied().map(Some))
     }
 }
 
@@ -77,6 +88,13 @@ impl QueuedGoals {
         archive: &UnitArchive,
         prior: Option<&Self>,
     ) -> std::result::Result<(), &'static str> {
+        for (&(owner, _), entries) in &self.queues {
+            for entry in entries {
+                if let Body::Build(order) = entry.body {
+                    order.check_content(world, archive, owner)?;
+                }
+            }
+        }
         let accounted =
             prior.into_iter().flat_map(Self::attacks).filter_map(|(id, _)| id.player()).collect::<BTreeSet<_>>();
         for (owner, attack) in self.attacks() {
@@ -125,8 +143,10 @@ impl QueuedGoals {
         ids: &UnitsById,
         rows: &BTreeMap<SavedUnitId, Row>,
         full: bool,
+        group_goals: usize,
     ) -> std::result::Result<Self, &'static str> {
         let mut saved = Self::default();
+        let mut builders = BTreeMap::<SavedUnitId, i32>::new();
         for (&unit_id, row) in rows {
             let Some(idle) = &row.idle else { continue };
             let key = ids.resolve(unit_id).map_err(|_| "missing goal owner")?;
@@ -152,6 +172,16 @@ impl QueuedGoals {
                         (GoalKind::AttackUnit(g), GOAL_ATTACK_UNIT) => {
                             Body::Attack(Attack::capture(world, ids, unit_id, *g)?)
                         }
+                        (GoalKind::Build(g), GOAL_BUILD_REPAIR) => {
+                            let order = Construction::capture(world, ids, unit_id, *g)?;
+                            if order.counted {
+                                *builders.entry(order.target).or_default() += 1;
+                            }
+                            Body::Build(order)
+                        }
+                        (GoalKind::Load(g), kind @ (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON)) => {
+                            Body::Boarding(Manifest::capture(world, ids, kind, g)?)
+                        }
                         (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
                         (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
                         (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
@@ -176,8 +206,16 @@ impl QueuedGoals {
                 return Err("unowned unit goal link");
             }
         }
+        for (&id, row) in rows {
+            if row.idle.is_some() {
+                let key = ids.resolve(id).expect("validated complex");
+                if world.units().get(key).unwrap().complex.mNumBuilders != builders.get(&id).copied().unwrap_or(0) {
+                    return Err("unaccounted builder count");
+                }
+            }
+        }
         if full {
-            if world.goals().len() != saved.queues.values().map(Vec::len).sum::<usize>() {
+            if world.goals().len() != group_goals + saved.queues.values().map(Vec::len).sum::<usize>() {
                 return Err("unowned live goal");
             }
             saved.counter = world.goal_counter();
@@ -197,6 +235,11 @@ impl QueuedGoals {
             }
         }
         let mut ids = BTreeSet::new();
+        for id in archive.selections.goal_ids() {
+            if id == 0 || id > self.counter || !ids.insert(id) {
+                return Err("duplicate or invalid group goal");
+            }
+        }
         for (&(unit, index), entries) in &self.queues {
             let owner = archive.rows.get(&unit).and_then(|row| row.idle.as_ref()).ok_or("invalid goal owner")?;
             if entries.is_empty() || index >= owner.orders.queue_count() {
@@ -204,9 +247,13 @@ impl QueuedGoals {
             }
             let mut active = false;
             for (position, entry) in entries.iter().enumerate() {
-                for target in entry.body.targets().into_iter().flatten() {
+                for target in entry.body.targets().flatten() {
                     let row = archive.rows.get(&target).ok_or("missing order target")?;
-                    if target == unit || (!matches!(entry.body, Body::Gather(_)) && row.idle.is_none()) {
+                    // Both the carrier and each passenger may own their own
+                    // copy of the manifest, including a reference to themselves.
+                    if (target == unit && !matches!(entry.body, Body::Boarding(_)))
+                        || (!matches!(entry.body, Body::Gather(_)) && row.idle.is_none())
+                    {
                         return Err("unsupported goal target");
                     }
                 }
@@ -216,6 +263,14 @@ impl QueuedGoals {
                             return Err("invalid location goal");
                         }
                         goal.auto_waypoint
+                    }
+                    Body::Boarding(ref order) => {
+                        order.validate(unit, entry.base.kind)?;
+                        false
+                    }
+                    Body::Build(order) => {
+                        order.validate()?;
+                        false
                     }
                     Body::Gather(order) => {
                         order.validate()?;
@@ -249,10 +304,12 @@ impl QueuedGoals {
     pub(super) fn accepts(&self, previous: &Self) -> bool {
         previous.queues.iter().all(|(key, entries)| {
             self.queues.get(key).is_some_and(|saved| {
-                entries
-                    .iter()
-                    .map(|e| (e.base.id, e.base.kind, e.body.targets()))
-                    .eq(saved.iter().map(|e| (e.base.id, e.base.kind, e.body.targets())))
+                entries.len() == saved.len()
+                    && entries.iter().zip(saved).all(|(current, next)| {
+                        current.base.id == next.base.id
+                            && current.base.kind == next.base.kind
+                            && current.body.targets().eq(next.body.targets())
+                    })
             })
         })
     }
@@ -280,6 +337,10 @@ impl QueuedGoals {
                 let state = match entry.body {
                     Body::Location(g) => GoalKind::Location(g),
                     Body::Ground(g) => GoalKind::AttackGround(g),
+                    Body::Boarding(ref order) => {
+                        GoalKind::Load(order.bind(world, ids, base.kind, prior.is_none()).into())
+                    }
+                    Body::Build(order) => GoalKind::Build(order.bind(world, ids, owner, prior.is_none())),
                     Body::Gather(order) => GoalKind::Gather(order.bind(world, ids, prior.is_none())),
                     Body::Heal { target, location, elapsed } => {
                         let patient = ids.resolve(target).expect("installed patient");
@@ -348,6 +409,8 @@ impl QueuedGoals {
                         u8::from(g.forced_move) << 3 | u8::from(g.should_face) << 4 | u8::from(g.auto_waypoint) << 5
                     }
                     Body::Gather(order) => order.write(f)?,
+                    Body::Build(order) => order.write(f)?,
+                    Body::Boarding(ref order) => order.write(f)?,
                     Body::Ground(g) => {
                         for v in g.target {
                             f.write_u32(v)?;
@@ -419,6 +482,14 @@ impl QueuedGoals {
                             }),
                             flags,
                         )
+                    }
+                    GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON => {
+                        let (order, flags) = Manifest::read(f)?;
+                        (Body::Boarding(order), flags)
+                    }
+                    GOAL_BUILD_REPAIR => {
+                        let (order, flags) = Construction::read(f)?;
+                        (Body::Build(order), flags)
                     }
                     GOAL_GATHER => {
                         let (order, flags) = GatherOrder::read(f)?;
