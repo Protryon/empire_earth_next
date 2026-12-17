@@ -250,23 +250,30 @@ fn check_dialogue(
     if !supported_object(&lists, &geography, speaker) {
         return Err(EffectError::UnsupportedObject(speaker));
     }
-    // Substitutions can change later indices, including the original's
-    // implicit lookup of element zero for strings under four characters.
-    if crate::scenario::tokens::may_expand(text) {
-        for index in 0..lists.list(Kind::Objects).len() as u32 {
-            if index != speaker && !supported_object(&lists, &geography, index) {
-                return Err(EffectError::UnsupportedObject(index));
-            }
+    let references = crate::scenario::tokens::references(text);
+    if references.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(());
+    }
+    let needed = |reference| references.as_ref().is_none_or(|ids| ids.contains(&reference));
+    use crate::scenario::tokens::Reference;
+    for (index, &id) in lists.list(Kind::Objects).iter().enumerate() {
+        let Some(object) = lists.by_id(id) else { continue };
+        if index as u32 != speaker
+            && needed(Reference::Object(object.id() as i32))
+            && !supported_object(&lists, &geography, index as u32)
+        {
+            return Err(EffectError::UnsupportedObject(index as u32));
         }
-        for &id in lists.list(Kind::Conditions) {
-            let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
-            let fields = &c.mFields;
-            if fields.mType == 2
-                && fields.mAttribute == 8
-                && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
-            {
-                return Err(EffectError::UnsupportedAttribute(8));
-            }
+    }
+    for &id in lists.list(Kind::Conditions) {
+        let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
+        let fields = &c.mFields;
+        if fields.mType == 2
+            && fields.mAttribute == 8
+            && needed(Reference::Player(fields.mID as i32))
+            && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
+        {
+            return Err(EffectError::UnsupportedAttribute(8));
         }
     }
     Ok(())
