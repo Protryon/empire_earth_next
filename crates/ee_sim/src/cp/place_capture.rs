@@ -184,7 +184,7 @@ pub(super) fn placement_in(
     begin(recording, player, method, false, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
 }
 
-/// Only for events completed without yielding the world to another driver.
+/// Open on the issuing world. Keep the scope until the final event edit.
 pub(super) fn event_in(
     world: &crate::World,
     recording: &Arc<Recording>,

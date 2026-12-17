@@ -271,7 +271,7 @@ impl super::player::PlayerMutation for Stranded {
 }
 
 #[cfg(not(test))]
-pub use crate::cp::player_game::{epoch_media, pay, pay_improvement};
+pub use crate::cp::player_game::{pay, pay_improvement};
 
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]

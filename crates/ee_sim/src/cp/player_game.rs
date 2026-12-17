@@ -1267,87 +1267,79 @@ impl GoalDone {
 // ---------------------------------------------------------------------------------------------------------------
 // The epochs and the civilization
 
-/// Reset the current epoch's SOL and resolve the reached node on the
-/// same tree. The epoch walk itself calls the host outside this edit.
-struct ReachEpoch {
-    player: u64,
+/// Keep the original player and capture across the epoch walk. The tree
+/// and current SOL are resolved before the first reentrant notification.
+pub(crate) struct EpochReached {
+    ctx: EeCpPlaceCtx,
     epoch: i32,
+    node: Option<EpochWalk>,
+    scope: Option<EeCpPlaceScope>,
+}
+pub(crate) struct EpochComplete {
+    player: u64,
+    scope: Option<EeCpPlaceScope>,
 }
 struct EpochWalk {
     tree: crate::tech::nodes::BoundTree,
     node: crate::ids::TechNodeId,
 }
 
-impl PlayerMutation for ReachEpoch {
-    type Output = (bool, Option<EpochWalk>);
-    fn apply_in(self, w: &mut crate::World) -> Self::Output {
-        if !(0..w.tech().epoch_count()).contains(&self.epoch) {
-            return (false, None);
+impl EpochReached {
+    pub(crate) fn begin(world: &mut crate::World, player: u64, epoch: i32) -> Option<Self> {
+        let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
+        let tree = selected.objects.mTechnologies;
+        let ctx = context_in(world, selected).expect("registered computer player");
+        let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::EPOCH_REACHED);
+        if let Some(s) = &mut scope {
+            s.word(epoch as u32);
         }
-        let walk = (|| {
-            let tree = w.player_by_handle(self.player)?.objects.mTechnologies?;
-            let loading = WorldView::from_world(w).is_some_and(|v| v.loading_saved_game());
-            let tech = w.tech_mut();
+        if !world.tech().is_epoch_id(epoch) {
+            if let Some(s) = scope {
+                s.finish_event(world);
+            }
+            return None;
+        }
+        let node = (|| {
+            let tree = tree?;
+            let loading = WorldView::from_world(world).is_some_and(|v| v.loading_saved_game());
+            let tech = world.tech_mut();
             if !loading {
-                let epoch = tech.tree_fields(tree).mCurrentEpoch;
-                if let Some(node) = tech.tree_get(tree, epoch) {
+                let current = tech.tree_fields(tree).mCurrentEpoch;
+                if let Some(node) = tech.tree_get(tree, current) {
                     tech.fields_mut(node).mCurrentSOL = 0;
                 }
             }
-            let id = tech.tree_get(tree, self.epoch)?;
+            let id = tech.tree_get(tree, epoch)?;
             if !tech.node(id)?.is_epoch() {
                 return None;
             }
-            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(w, id)?, node: id })
+            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(world, id)?, node: id })
         })();
-        (true, walk)
+        Some(Self { ctx, epoch, node, scope })
     }
-}
 
-fn enter_epoch_in(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, epoch: i32, node: Option<EpochWalk>) {
-    let s = cp.scope_in(owner, cpev::ENTER_EPOCH);
-    s.i(epoch as i64);
-    if let Some(node) = node {
-        node.tree.walk_in(owner).research_epoch_kind(node.node, 7);
-    }
-    choose_favorites(cp, None);
-    pg::retire_obsolete_units_in(cp);
-    s.close_in(owner);
-}
-
-pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
-    let cp = Cp::in_world(owner, player);
-    let s = cp.scope_in(owner, cpev::EPOCH_REACHED);
-    s.i(epoch as i64);
-    let (real, node) = cp.notify(ReachEpoch { player, epoch });
-    if real {
-        enter_epoch_in(&cp, owner, epoch, node);
-    }
-    s.close_in(owner);
-}
-
-struct MediaEpoch(i32);
-impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(crate::tech::node_media::EpochMedia, usize)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        if !(0..world.tech().epoch_count()).contains(&self.0) {
-            return None;
+    pub(crate) fn enter(mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> EpochComplete {
+        let mut guard = Scope { owner, s: std::cell::RefCell::new(self.scope), events: true };
+        self.ctx.capture = self.ctx.session.shared.recording.active();
+        let cp = Cp { owner, ctx: self.ctx };
+        let s = cp.scope_in(owner, cpev::ENTER_EPOCH);
+        s.i(self.epoch as i64);
+        if let Some(node) = self.node {
+            node.tree.walk_in(owner).research_epoch_kind(node.node, 7);
         }
-        let id = world.player_by_handle(player)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
-        let owner = crate::tech::tree_objects::tree_owner_in(world, id);
-        world.tech().tree(world.tech().fields(node).mTree?)?;
-        let media = crate::tech::node_media::EpochMedia::read(world.tech(), world.tech().epoch_nodes(node))?;
-        Some((media, owner as usize))
+        choose_favorites(&cp, None);
+        pg::retire_obsolete_units_in(&cp);
+        s.close_in(owner);
+        EpochComplete { player: cp.me(), scope: guard.s.get_mut().take() }
     }
 }
 
-pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
-    use crate::units::player::PlayerQuery;
-    let target = recipient(owner, pk::Recipient::Player(player), |world, _| MediaEpoch(epoch).read(world, player))
-        .expect("pinned recipient");
-    if let Some((_cp, Some((media, tree_owner)))) = target.computer {
-        media.apply(owner, tree_owner, loaded);
+impl EpochComplete {
+    pub(crate) fn finish(self, world: &crate::World) -> u64 {
+        if let Some(s) = self.scope {
+            s.finish_event(world);
+        }
+        self.player
     }
 }
 
