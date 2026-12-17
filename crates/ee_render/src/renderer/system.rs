@@ -101,21 +101,9 @@ pub fn with_system<R>(f: impl FnOnce(&mut System) -> R) -> R {
 }
 
 /// The renderer, on the graphics thread. `f` must not call the display's entry points except through
-/// [`draw_into_frame`].
+/// [`System::draw_into_frame`].
 pub fn with_renderer<R>(f: impl FnOnce(&mut Renderer) -> R) -> R {
     f(&mut lock().renderer)
-}
-
-/// One of the renderer's passes at its place in the frame: the display's work so far submitted, then `draw` gets
-/// the renderer and the scene's targets. False when there is no scene yet.
-pub fn draw_into_frame(draw: &mut dyn FnMut(&mut Renderer, &FrameTargets<'_>)) -> bool {
-    lock().draw_into_frame(draw)
-}
-
-/// The UI overlay (iced): `draw` gets the back buffer of the frame being built; false when there is none yet.
-/// `draw` must not call the display.
-pub fn draw_overlay(draw: &mut dyn FnMut(&OverlayTarget<'_>)) -> bool {
-    lock().draw_overlay(draw)
 }
 
 /// A frame for its window: the capture hook sees it first (it may read the frame back), then the display makes it
