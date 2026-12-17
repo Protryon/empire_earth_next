@@ -617,7 +617,7 @@ pub fn find_placement_of_in(
 /// Squared distance from the tile centre to the nearest footprint tile.
 pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32, i32)) -> f32 {
     let record = super::uu_cases::View(world).record(unit);
-    let map = super::rec::MapSource::Published.select(world);
+    let map = super::rec::MapSource::Order.select(world);
     let point = super::uu_adapt::tile_center(tile);
     uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
@@ -1104,7 +1104,7 @@ pub fn line_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2]: Tile) -> 
 pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
     let (record, map, session) = super::uu_cases::read_records_in(owner, |reader| {
         let (record, session) = recorded_actor(reader.0, unit);
-        let map = super::rec::MapSource::Published
+        let map = super::rec::MapSource::Order
             .select(reader.0)
             .map(|m| uu::PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
             .unwrap_or_default();

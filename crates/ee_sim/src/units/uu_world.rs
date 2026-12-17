@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
 use crate::units::uu::{
-    extend_wall_line, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap, PlacementRead,
+    extend_wall_line, make_wall_junctions, tile_unit_of_type, wall_line, wall_pieces_in, Overlap, PlacementRead,
     PlacementReader, SearchHost, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::{can_place_unit_on_tile, PlacementSite};
@@ -921,8 +921,10 @@ pub(super) fn plan_wall<H: UuWorld + ?Sized>(
         wall_line(h, &capture, [trunc_long(start[0]), trunc_long(start[1])], [trunc_long(end[0]), trunc_long(end[1])]);
     let mut tiles = Vec::new();
     extend_wall_line(h, &line, player, unit_type, &mut tiles);
-    let map = h.map();
-    let corners = pick_wall_pieces(h, map, &tiles);
+    let (map, corners) = h.read_placement(|reader| {
+        let map = reader.map_handle();
+        (map, wall_pieces_in(reader, map, &tiles))
+    });
     let mut existing = Vec::new();
     let mut placed = Vec::new();
     for (i, &[x, y]) in tiles.iter().enumerate() {
