@@ -3021,38 +3021,36 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     // would send the patrol back to point 2 instead of point 0.
     let returning = reload(&restored.inspect(capture));
     for store in [&s.owner, &returning] {
-        advance(store, 0);
-        arrive(store);
-    }
-    assert_eq!(s.owner.inspect(capture), returning.inspect(capture));
-    for store in [&s.owner, &returning] {
         // PrepareToMove requests the path immediately on the action change.
         store.shared().clock.set_standalone_rate(10, 1.);
         store.shared().random.set_seed(37);
-        store.update(|w| {
-            let map = w.map_mut().unwrap();
-            map.configure_dimensions(4, 4, map.rts.mU19561C);
-            graph::install(w, 8);
-        });
-        advance(store, 1);
+        store.update(install_patrol_graph);
+        advance(store, 0);
     }
-    walk_patrol(s.owner, returning, mover);
+    walk_patrol(s.owner, returning, mover, reload);
 }
 
 #[path = "support/graph.rs"]
 mod graph;
 
-/// Both patrols have turned around at point zero. Run the next leg through
-/// the real path manager, command triggers and land physics.
-fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId) {
+fn install_patrol_graph(w: &mut World) {
+    let map = w.map_mut().unwrap();
+    map.configure_dimensions(4, 4, map.rts.mU19561C);
+    graph::install(w, 8);
+}
+
+/// Run the return and outbound legs through the path manager, command
+/// triggers and land physics, reloading in motion in both directions.
+fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId, reload: impl Fn(&[u8]) -> WorldStore) {
     use ee_sim::units::{
         goal_obj::invoke_in,
         rust_goal::GoalAction,
         script,
-        tick_driver::offline::{advance, Inputs},
+        tick_driver::offline::{advance, Inputs, Server, UnitArchive},
     };
     use std::sync::Arc;
-    let stores = [Arc::new(source), Arc::new(resumed)];
+    let source = Arc::new(source);
+    let mut resumed = Arc::new(resumed);
     #[derive(Debug, PartialEq)]
     struct Sample {
         tile: (i32, i32),
@@ -3089,21 +3087,36 @@ fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId) {
             }
         })
     };
-    let mut routed = false;
-    let mut moved = false;
+    let mut reloaded = [false; 2];
+    let mut leg = 0;
     let mut last = None;
-    for n in 1..=90 {
-        let sample = tick(&stores[0]);
-        assert_eq!(sample, tick(&stores[1]), "patrol tick {n}");
-        assert_eq!(stores[0].shared().random.seed(), stores[1].shared().random.seed());
-        routed |= sample.requests > 0 && !sample.points.is_empty();
-        moved |= sample.speed > 0. && sample.tile.1 == 3;
-        if sample.target == mover.raw() + 3 {
-            assert_eq!(sample.tile, (3, 2));
-            assert!(routed && moved, "routed={routed}, moved={moved}");
-            return;
+    let capture = |w: &World| UnitArchive::capture(w).unwrap().encode().unwrap();
+    for n in 1..=180 {
+        let sample = tick(&source);
+        assert_eq!(sample, tick(&resumed), "patrol tick {n}");
+        assert_eq!(source.shared().random.seed(), resumed.shared().random.seed());
+        if sample.target == mover.raw() + 2 + leg as u32 {
+            assert_eq!(sample.tile, [(3, 4), (3, 2)][leg]);
+            assert!(reloaded[leg], "no movement checkpoint on leg {leg}");
+            if leg == 1 {
+                return;
+            }
+            leg = 1;
+        }
+        if !reloaded[leg] && sample.speed > 0. && sample.tile == (3, 3) && !sample.points.is_empty() {
+            assert!(sample.requests > 0);
+            let image = resumed.inspect(capture);
+            assert_eq!(source.inspect(capture), image);
+            let turn = Server::default().checkpoint_turn(&resumed).unwrap();
+            let fresh = reload(&image);
+            fresh.update(install_patrol_graph);
+            let server = Server::restore_turn(&fresh, &turn, None).unwrap();
+            assert_eq!(server.checkpoint_turn(&fresh).unwrap(), turn);
+            assert_eq!(fresh.inspect(capture), image);
+            resumed = Arc::new(fresh);
+            reloaded[leg] = true;
         }
         last = Some(sample);
     }
-    panic!("patrol did not reach its middle marker: {last:?}, routed={routed}, moved={moved}");
+    panic!("patrol stalled on leg {leg}: {last:?}, reloaded={reloaded:?}");
 }
