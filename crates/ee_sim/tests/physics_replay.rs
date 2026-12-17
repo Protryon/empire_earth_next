@@ -303,6 +303,8 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
             .after_civilization()
             .weather(0., 0., None)
             .0
+            .advance_storms()
+            .0
             .after_weather()
             .after_area()
             .update_units(None);
