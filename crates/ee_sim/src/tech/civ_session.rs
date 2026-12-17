@@ -7,7 +7,7 @@ use super::civ_apply::{self, EeTechCivStats, PlayerChange, StatStep, UpgradeChan
 use super::civ_file::Civilization;
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
-use crate::ids::TechNodeId;
+use crate::ids::{PlayerId, TechNodeId};
 use crate::units::player_objects::SelectedGroupHandle;
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
@@ -20,6 +20,7 @@ use ee_data::generated::rules_gen::CivApply;
 enum Charge {
     Free,
     Purchase { allow_custom: bool },
+    Accepted { fallback_custom: bool },
     Funded { allow_custom: Option<bool> },
 }
 
@@ -31,6 +32,8 @@ impl Charge {
                 return Some(id);
             }
             Self::Purchase { allow_custom } => allow_custom,
+            Self::Accepted { fallback_custom } => crate::world::WorldView::from_world(world)
+                .map_or(fallback_custom, |w| w.lobby_options().get().mAllowCustomCivs),
             Self::Funded { allow_custom } => allow_custom.unwrap_or_else(|| {
                 crate::world::WorldView::from_world(world).is_some_and(|w| w.lobby_options().get().mAllowCustomCivs)
             }),
@@ -141,18 +144,73 @@ impl<'a> Upgrade<'a> {
     }
 }
 
+/// Inputs supplied with a server-approved civilization. A published game
+/// takes precedence for lobby rules and the local slot, including changes
+/// made during earlier upgrade effects.
+#[derive(Clone, Copy)]
+pub struct GrantRules {
+    pub can_buy: bool,
+    pub allow_custom: bool,
+    pub local: Option<PlayerId>,
+}
+
+enum Funding {
+    File(Option<bool>),
+    Grant { slot: PlayerId, rules: GrantRules },
+}
+
+/// A published slot can refer to a staged player. Only consult the installed
+/// roster in a session without a published header.
+fn resolve_player(world: &crate::World, source: Roster) -> u64 {
+    match source {
+        Roster::Slot(index) if crate::world::WorldView::from_world(world).is_none() => {
+            PlayerId::from_index(index).map_or(0, |id| world.player_handle(id))
+        }
+        _ => source.resolve(world),
+    }
+}
+
 /// The first purchase pauses before effects so the recording can include
 /// the premade catalog. No file service is needed by the simulation.
 #[must_use]
 pub struct Application<'a> {
     owner: &'a dyn GameWorld,
     player: u64,
-    allow_custom: Option<bool>,
+    funding: Funding,
     pending: Option<Upgrade<'a>>,
     remaining: std::slice::Iter<'a, u32>,
 }
 
 impl Civilization {
+    /// Commit a server-approved choice against the existing budget. Unlike a
+    /// file import this preserves earlier purchases and stops on refusal.
+    pub fn accept<'a>(
+        &'a self,
+        owner: &'a dyn GameWorld,
+        slot: PlayerId,
+        rules: GrantRules,
+    ) -> Option<Application<'a>> {
+        let player = owner.update(|world| {
+            let handle = resolve_player(world, Roster::Slot(slot.index()));
+            let p = world.player_by_handle_mut(handle)?;
+            if rules.can_buy && p.saved.mCivUpgradesPurchased {
+                return None;
+            }
+            p.civilization.mName = crate::wide_text::WideText::from_bytes(&self.name);
+            p.civilization.mUnchanged = false;
+            Some(handle)
+        })?;
+        let mut application = Application {
+            owner,
+            player,
+            funding: Funding::Grant { slot, rules },
+            pending: None,
+            remaining: self.upgrades.iter(),
+        };
+        application.prepare_next();
+        Some(application)
+    }
+
     /// A standalone choice uses the simulation's own lobby rules.
     #[cfg(not(test))]
     pub fn apply(&self, owner: &dyn GameWorld, player: u64) {
@@ -171,8 +229,13 @@ impl Civilization {
             civ.mName = crate::wide_text::WideText::from_bytes(&self.name);
             civ.mUnchanged = false;
         });
-        let mut application =
-            Application { owner, player, allow_custom, pending: None, remaining: self.upgrades.iter() };
+        let mut application = Application {
+            owner,
+            player,
+            funding: Funding::File(allow_custom),
+            pending: None,
+            remaining: self.upgrades.iter(),
+        };
         application.prepare_next();
         application
     }
@@ -180,11 +243,21 @@ impl Civilization {
 
 impl Application<'_> {
     fn prepare_next(&mut self) {
-        // A failed purchase skips just that upgrade. Price each subsequent
-        // upgrade after the previous one's effects and media callbacks.
-        self.pending = self.remaining.find_map(|&upgrade| {
-            Upgrade::prepare(self.owner, self.player, upgrade, None, Charge::Funded { allow_custom: self.allow_custom })
-        });
+        // Price each item only after effects and media from its predecessor.
+        self.pending = match self.funding {
+            Funding::File(allow_custom) => self.remaining.find_map(|&upgrade| {
+                Upgrade::prepare(self.owner, self.player, upgrade, None, Charge::Funded { allow_custom })
+            }),
+            Funding::Grant { slot, rules } => self.remaining.next().and_then(|&upgrade| {
+                Upgrade::prepare(
+                    self.owner,
+                    self.player,
+                    upgrade,
+                    Some(i32::from(slot.raw())),
+                    Charge::Accepted { fallback_custom: rules.allow_custom },
+                )
+            }),
+        };
     }
 
     pub fn capture(&self) -> Option<&CivilizationFiles> {
@@ -197,13 +270,29 @@ impl Application<'_> {
             upgrade.apply();
             self.prepare_next();
         }
-        self.exhaust();
+        self.complete();
     }
 
-    fn exhaust(self) {
-        self.owner.update(|world| {
-            if let Some(p) = world.player_by_handle_mut(self.player) {
-                p.civilization.mAvailablePoints = 0;
+    fn complete(self) {
+        self.owner.update(|world| match self.funding {
+            Funding::File(_) => {
+                if let Some(p) = world.player_by_handle_mut(self.player) {
+                    p.civilization.mAvailablePoints = 0;
+                }
+            }
+            Funding::Grant { rules, .. } => {
+                let current = if crate::world::WorldView::from_world(world).is_some() {
+                    Roster::Current.resolve(world)
+                } else {
+                    rules.local.map_or(0, |id| world.player_handle(id))
+                };
+                if let Some(p) = world.player_by_handle_mut(self.player) {
+                    p.saved.mCivUpgradesPurchased = true;
+                    if self.player != current {
+                        p.saved.mCivilizationChosen = true;
+                        p.saved.mCivilizationLocked = true;
+                    }
+                }
             }
         });
     }
@@ -258,7 +347,7 @@ pub(super) struct CivilizationEdit<'a> {
 
 impl<'a> CivilizationEdit<'a> {
     pub(super) fn new(world: &'a mut crate::World, source: Roster) -> Self {
-        let player = source.resolve(world);
+        let player = resolve_player(world, source);
         Self { world, player }
     }
 
@@ -362,9 +451,11 @@ struct SightWalk {
 impl SightWalk {
     fn next(&mut self, world: &crate::World) -> Option<u64> {
         let mut handle = match self.previous {
-            None => crate::units::player::with_player_in(world, Roster::Slot(self.player), |p| {
-                p.objects.mFirstUnit.raw() as u64
-            })?,
+            None => {
+                crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(self.player)), |p| {
+                    p.objects.mFirstUnit.raw() as u64
+                })?
+            }
             Some(previous) => world.units().handle_of_opt(world.units().get_by_handle(previous)?.rts.mNext),
         };
         while let Some(row) = world.units().get_by_handle(handle) {
@@ -386,14 +477,16 @@ impl Session<'_> {
 
     fn finish_record(&self, index: i32, before: UpgradeRecord, result: bool) -> Vec<u8> {
         super::store::with_in(self.owner, |_, world| {
-            before.finish(world, Roster::Slot(index as usize).resolve(world), result)
+            before.finish(world, resolve_player(world, Roster::Slot(index as usize)), result)
         })
     }
 
     fn read<R: Default>(&self, index: i32, f: impl FnOnce(&crate::World, &Player) -> R) -> R {
         super::store::with_in(self.owner, |_, world| {
-            crate::units::player::with_player_in(world, Roster::Slot(index as usize), |p| f(world, p))
-                .unwrap_or_default()
+            crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(index as usize)), |p| {
+                f(world, p)
+            })
+            .unwrap_or_default()
         })
     }
 
@@ -581,6 +674,71 @@ mod tests {
     }
 
     #[test]
+    fn accepted_grant_stops_on_refusal_then_locks_remote_and_rejects_duplicates() {
+        let cell = TestOwner::default();
+        let owner: &dyn GameWorld = &cell;
+        let mut header = FakeWorld::default();
+        header.lobby.mAllowCustomCivs = true;
+        let player = install(owner, &mut header);
+        let slot = PlayerId::new(2).unwrap();
+        owner.update(|world| {
+            let tables = world.tech_mut().civ_mut();
+            tables.categories.push(EeTechCivCategory { mCost: 25, ..Default::default() });
+            tables.levels.push(vec![EeTechCivLevel { mValue: 1.0, mBonus: 0.25 }]);
+            let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
+            civ.mAvailablePoints = 30;
+            civ.mPurchasedUpgrades.push(1 << 16);
+        });
+        // Both fallback inputs disagree with the published session.
+        let rules = GrantRules { can_buy: true, allow_custom: false, local: Some(slot) };
+        let grant = Civilization { name: b"Rome".to_vec(), upgrades: vec![1, 1, 0] };
+        let mut app = grant.accept(owner, slot, rules).unwrap();
+        let first = app.pending.take().unwrap();
+        assert_eq!((first.ready.target, first.ready.buyer), (2, Some(player)));
+        assert!(!owner.inspect(|w| w.player(slot).unwrap().saved.mCivUpgradesPurchased));
+        app.prepare_next();
+        assert!(app.pending.is_none());
+        app.complete();
+        let duplicate = Civilization { name: b"Other".to_vec(), upgrades: vec![] };
+        assert!(duplicate.accept(owner, slot, rules).is_none());
+        owner.inspect(|world| {
+            let p = world.player(slot).unwrap();
+            assert!(p.saved.mCivUpgradesPurchased && p.saved.mCivilizationLocked && p.saved.mCivilizationChosen);
+            let civ = &p.civilization;
+            assert_eq!(civ.mName.bytes_vec(), b"Rome");
+            assert!(!civ.mUnchanged);
+            assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1 << 16, 1]);
+            assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (90, 5));
+        });
+    }
+
+    #[test]
+    fn standalone_local_scenario_grants_can_repeat_and_resolve_effects_without_a_header() {
+        let cell = TestOwner::default();
+        let owner: &dyn GameWorld = &cell;
+        let slot = PlayerId::new(2).unwrap();
+        owner.update(|world| {
+            let mut p = Box::new(Player::new());
+            p.rts.mPlayerID = 2;
+            p.saved.mCivUpgradesPurchased = true;
+            world.set_player(slot, p);
+        });
+        let rules = GrantRules { can_buy: false, allow_custom: true, local: Some(slot) };
+        let grant = Civilization { name: b"Local".to_vec(), upgrades: vec![] };
+        let app = grant.accept(owner, slot, rules).unwrap();
+        let session = Session { owner };
+        assert!(session.edit(2, PlayerChange::MiningLimit(19)).is_none());
+        app.complete();
+        assert_eq!(session.read(2, |_, p| p.fields.mMiningLimit), 19);
+        owner.inspect(|world| {
+            let p = world.player(slot).unwrap();
+            assert_eq!(p.civilization.mName.bytes_vec(), b"Local");
+            assert!(p.saved.mCivUpgradesPurchased);
+            assert!(!p.saved.mCivilizationLocked && !p.saved.mCivilizationChosen);
+        });
+    }
+
+    #[test]
     fn file_replaces_purchases_and_funds_each_live_cost_before_effects() {
         let mut header = FakeWorld::default();
         let cell = TestOwner::default();
@@ -610,7 +768,7 @@ mod tests {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (25, 54));
         });
-        app.exhaust();
+        app.complete();
         owner.inspect(|w| {
             let civ = &w.player_by_handle(player).unwrap().civilization;
             assert_eq!((civ.mAvailablePoints, civ.mMaxPoints), (0, 54));
