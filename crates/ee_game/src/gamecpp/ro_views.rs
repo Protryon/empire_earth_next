@@ -115,7 +115,7 @@ pub fn water_render_scene(owner: &crate::sim_world::WorldCell) {
 #[cfg(not(test))]
 fn draw_water(render: &TerrainRender) {
     wa_water_frame(render);
-    crate::rts::frame::run_pass(ee_render::renderer::Pass::Water);
+    ee_render::renderer::system::with_system(|g| crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Water));
 }
 #[cfg(test)]
 fn draw_water(_: &TerrainRender) {}
@@ -582,7 +582,7 @@ const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
 fn te_draw() {
     #[cfg(not(test))]
-    crate::rts::frame::run_pass(ee_render::renderer::Pass::Terrain);
+    ee_render::renderer::system::with_system(|g| crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Terrain));
 }
 
 fn te_effects() {
