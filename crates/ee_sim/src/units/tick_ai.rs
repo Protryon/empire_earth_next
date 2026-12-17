@@ -3,11 +3,11 @@
 //! selection happens after the preceding arena edit has released its borrow.
 
 use super::{GameWorld, TickCompletion, TickLog};
-use crate::ai::llm::LlmResponse;
+use crate::ai::llm::{Delivery, ReplySlot};
 pub use crate::ai::next_game::schedule::Request;
 use crate::ai::next_game::{
-    schedule::{Run, Tick},
-    ScriptInputs,
+    schedule::{Advance, Run, Tick},
+    trace, ScriptInputs,
 };
 
 #[must_use]
@@ -33,11 +33,19 @@ impl<'w> AiTick<'w> {
         self.tick.trace_line()
     }
 
+    pub fn input_tick(&self) -> ReplySlot {
+        self.tick.input_tick
+    }
+
     /// Consume this tick's reply exactly once before looking for due work.
     /// An idle scan or skipped seat completes without needing a script VM.
-    pub fn start<'s>(self, reply: Option<LlmResponse>) -> Option<Decisions<'w, 's>> {
+    pub fn start<'s>(self, reply: Option<Delivery>) -> Option<Decisions<'w, 's>> {
         let mut decisions = Decisions { owner: self.owner, run: self.tick.start(reply) };
-        decisions.advance().then_some(decisions)
+        match decisions.advance() {
+            Advance::Work => Some(decisions),
+            Advance::Done => None,
+            Advance::Profile { .. } => unreachable!("micro scan has no strategy profile"),
+        }
     }
 }
 
@@ -48,7 +56,7 @@ pub struct Decisions<'w, 's> {
 }
 
 impl<'s> Decisions<'_, 's> {
-    fn advance(&mut self) -> bool {
+    fn advance(&mut self) -> Advance {
         self.owner.update(|world| self.run.advance_in(world))
     }
 
@@ -59,13 +67,20 @@ impl<'s> Decisions<'_, 's> {
             if let std::ops::ControlFlow::Break(request) = self.run.dispatch(scripts) {
                 return request;
             }
-            if !self.advance() {
-                return None;
+            match self.advance() {
+                Advance::Work => {}
+                Advance::Done => return None,
+                Advance::Profile { .. } => unreachable!("profile requires an external clock sample"),
             }
         }
     }
 
+    /// Resolve the current seat after sampling the clock. Report after
+    /// releasing the arena, then commit the cursor on the next edit.
     pub fn report_profile(&mut self, micros: i64) {
-        self.run.report_profile(micros);
+        let Advance::Profile { session, player, time } = self.advance() else {
+            unreachable!("AI turn did not request a profile")
+        };
+        trace::ee_ai_trace_profile(&session, player, time, micros);
     }
 }

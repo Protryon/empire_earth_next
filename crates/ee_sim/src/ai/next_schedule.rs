@@ -40,7 +40,6 @@ enum Work {
     Error(MicroError),
     Strategy(CpHandle, ScheduledPlayer),
     Player(TurnAction),
-    Profile(u32, i64),
     Finish,
 }
 
@@ -112,6 +111,7 @@ pub(crate) struct Tick {
     time: u32,
     session: Arc<Session>,
     trace: Option<String>,
+    pub input_tick: crate::ai::llm::ReplySlot,
 }
 
 impl Tick {
@@ -131,7 +131,7 @@ impl Tick {
         } else {
             None
         };
-        Some(Self { time, session: session.clone(), trace })
+        Some(Self { time, session: session.clone(), trace, input_tick: crate::ai::llm::ReplySlot::read(w) })
     }
 
     /// Emit this line after releasing the read and before loading the AI catalog.
@@ -139,7 +139,8 @@ impl Tick {
         self.trace.as_deref().map(str::as_bytes)
     }
 
-    pub fn start<'a>(self, response: Option<crate::ai::llm::LlmResponse>) -> Run<'a> {
+    pub fn start<'a>(self, delivery: Option<crate::ai::llm::Delivery>) -> Run<'a> {
+        let response = delivery.and_then(|input| self.input_tick.consume(input, &self.session.shared.recording));
         Run {
             tick: self,
             pending: None,
@@ -161,10 +162,17 @@ enum Phase<'a> {
     Micro(Micro),
     Prepare(Option<ScheduledPlayer>),
     Active { turn: Box<crate::cp::player_game::Update<'a>>, scripts: ScriptInputs<'a>, bonus: Option<bool> },
-    Elapsed(i64),
     Report,
     Commit,
     Done,
+}
+
+/// Outcomes of a single borrowed edit. A profile target contains only
+/// simulation data. The driver combines it with the external measurement.
+pub(crate) enum Advance {
+    Work,
+    Done,
+    Profile { session: Arc<Session>, player: u32, time: u32 },
 }
 
 /// One simulation turn. The game can pause it for external inputs without
@@ -179,16 +187,21 @@ pub(crate) struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    /// Apply a single uninterrupted phase. Return false at the end of the
-    /// tick. Displaced VMs stay alive until the driver releases its borrow.
-    pub fn advance_in(&mut self, world: &mut crate::World) -> bool {
+    /// Displaced VMs stay alive until the driver releases its borrow.
+    pub fn advance_in(&mut self, world: &mut crate::World) -> Advance {
         assert!(self.pending.is_none(), "undispatched AI work");
-        self.pending = self.step_in(world);
-        if self.pending.is_none() {
-            self.phase = Phase::Done;
-            return false;
+        if matches!(self.phase, Phase::Report) {
+            let player = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
+            self.phase = Phase::Commit;
+            return Advance::Profile { session: self.tick.session.clone(), player, time: self.tick.time };
         }
-        true
+        self.pending = self.step_in(world);
+        if self.pending.is_some() {
+            Advance::Work
+        } else {
+            self.phase = Phase::Done;
+            Advance::Done
+        }
     }
 
     fn step_in(&mut self, world: &mut crate::World) -> Option<Work> {
@@ -205,10 +218,6 @@ impl<'a> Run<'a> {
                 let fields = &mut p.computer_mut().expect("computer player").fields;
                 world.ai_schedule.cursor = finish_turn(Some(fields), self.profiling, cursor, seats, interval, time);
                 Some(Work::Finish)
-            }
-            Phase::Elapsed(micros) => {
-                let id = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
-                Some(Work::Profile(id, *micros))
             }
             Phase::Commit => {
                 let s = &mut world.ai_schedule;
@@ -256,10 +265,6 @@ impl<'a> Run<'a> {
                         return Break(Some(Request::Civilization { player: self.player.0, path }));
                     }
                 }
-                Work::Profile(id, micros) => {
-                    trace::ee_ai_trace_profile(session, id, time, micros);
-                    self.phase = Phase::Commit;
-                }
                 Work::Finish => {
                     let Phase::Active { turn, .. } = std::mem::replace(&mut self.phase, Phase::Done) else {
                         unreachable!()
@@ -284,13 +289,6 @@ impl<'a> Run<'a> {
             _ => {}
         }
         Continue(())
-    }
-
-    /// Resolve the current player ID in the first edit after the clock
-    /// sample. The cursor advances only once the profile line is delivered.
-    pub fn report_profile(&mut self, micros: i64) {
-        assert!(matches!(self.phase, Phase::Report));
-        self.phase = Phase::Elapsed(micros);
     }
 }
 
