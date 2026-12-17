@@ -363,12 +363,17 @@ impl World {
         for index in 0..self.players.len() {
             if let Some(mut player) = self.players[index].take() {
                 player.events.shutdown(self);
+                self.unit_players.drop_player(player.as_handle());
             }
         }
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
         self.ai_game_seed = 0;
+        #[cfg(not(test))]
+        {
+            self.ai_schedule = crate::ai::next_game::schedule::Schedule::new();
+        }
         self.standalone_options = None;
         self.standalone_variant = 0;
         self.standalone_cinematic = None;
@@ -401,6 +406,11 @@ impl World {
         // arena. Normal retirement delivers callbacks before this point.
         self.active_area_effects.clear();
         self.area_effects = Default::default();
+        // Queues retain both live handles and saved IDs. Discard them before
+        // a replacement unit can acquire either the address or the ID.
+        self.active_lists = Default::default();
+        self.update_order.clear();
+        self.unit_store.clear();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
@@ -1076,6 +1086,21 @@ mod tests {
         assert_eq!(w.tick_count(), 2);
         w.clear();
         assert_eq!(w.tick_count(), 0);
+    }
+
+    #[test]
+    fn reset_drops_diplomacy_only_for_players_it_destroys() {
+        let mut world = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        world.set_player(slot, Box::default());
+        let placed = world.player_handle(slot);
+        let unplaced = world.register_unplaced_player(Box::default());
+        for player in [placed, unplaced] {
+            world.unit_players.set(player, Default::default());
+        }
+        world.clear();
+        assert!(world.unit_players.get(placed).is_none());
+        assert!(world.unit_players.get(unplaced).is_some());
     }
 
     #[test]
