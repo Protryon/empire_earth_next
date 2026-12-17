@@ -43,6 +43,8 @@ pub mod terrain;
 pub mod terrain_pass;
 pub mod terrain_state;
 pub mod terrain_visible;
+#[cfg(test)]
+mod terrain_visible_golden;
 pub mod terrain_volume;
 pub mod terrain_water;
 pub mod texture_files;

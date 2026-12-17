@@ -32,8 +32,6 @@ pub mod game_hosts;
 mod golden;
 #[cfg(test)]
 mod golden_model_geom;
-#[cfg(test)]
-mod golden_visible;
 pub mod light;
 /// cbindgen:ignore
 pub mod managers;
