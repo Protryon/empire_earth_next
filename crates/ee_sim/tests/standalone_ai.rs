@@ -3310,9 +3310,17 @@ fn installed_transport_round_trip_releases_and_reinstalls_the_passenger_tile() {
         install_worker_action(world, b"ContainerInRange", b"LoadIntoContainer");
         let start = script::action_id(b"PrepareToMove");
         let mut script = Box::new(script::Script::default());
-        for command in [start, script::action_id(b"UnloadTransport")] {
-            script.actions.insert(command, Box::new(script::Action::new(command as u32)));
-        }
+        let mut approach = script::Action::new(start as u32);
+        approach.triggers.push(script::Trigger {
+            conditions: vec![
+                i64::from(script::trigger_id(b"GoalIsUnloadTransport")),
+                i64::from(script::trigger_id(b"ContainerInRange")),
+            ],
+            any_of: false,
+            true_id: script::action_id(b"UnloadTransport"),
+            ..Default::default()
+        });
+        script.actions.insert(start, Box::new(approach));
         script::link(&mut script);
         let drive = script.install(world, b"drive");
         world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().links.mAIScript = drive;
