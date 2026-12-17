@@ -18,7 +18,78 @@ use super::notes::{Active, NoteStream};
 use crate::app::capture::Recording;
 use std::sync::{Arc, Mutex};
 
+use super::uu;
 use crate::units::uu_tiles::Tile;
+
+/// Record and evaluate the complete ring, including wall occlusion, in the
+/// same map as the class and the footprint that requested it.
+pub(super) fn block_ring_in(
+    world: &crate::World,
+    corners: i32,
+    [x, y, width, height]: [i32; 4],
+    tiles: &mut Vec<Tile>,
+    append: bool,
+    square: bool,
+) {
+    let n = Note::for_session(if square { 22 } else { 21 }, Some(Session::borrowed(&world.shared.recording)));
+    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
+    if !square {
+        n.i(height.into());
+    }
+    n.b(append).t(tiles);
+    if !append {
+        tiles.clear();
+    }
+    uu::block_ring_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height], tiles, append);
+    n.t(tiles);
+}
+
+pub(super) fn units_in_rectangle_in(
+    reader: &mut super::uu_cases::View<'_>,
+    recording: &crate::app::capture::Recording,
+    [left, top, right, bottom]: [f32; 4],
+    units: &mut Vec<u64>,
+) -> i32 {
+    let session = Session::borrowed(recording);
+    let floor = ee_base::math::um::floor;
+    let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
+    let mut tiles = Vec::new();
+    for x in l..=r {
+        for y in t..=b {
+            tiles.push([x, y]);
+        }
+    }
+    // Sorting large occupants can change the prefix, so sample both lists.
+    let prefix = session.unit_ids(reader.0, units);
+    let count = uu::units_on_tiles_in(reader, &tiles, units);
+    let result = session.unit_ids(reader.0, units);
+    let n = Note::for_session(38, Some(session));
+    n.f(left).f(top).f(right).f(bottom).ids(prefix.into_iter()).i(count.into()).ids(result.into_iter());
+    count
+}
+
+/// Use the utility's initial unit read for both its inputs and its replay id.
+pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Session<'static>) {
+    (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
+}
+
+pub(super) fn recorded_id(record: &uu::UuView) -> i64 {
+    if record.obj() == 0 {
+        -2
+    } else {
+        i64::from(record.id())
+    }
+}
+
+/// The actor, terrain and occupants belong to the same map read.
+pub(super) fn stand_check(reader: &mut super::uu_cases::View<'_>, [x, y]: Tile, unit: u64, tile: u64) -> bool {
+    let (record, session) = recorded_actor(reader.0, unit);
+    let n = Note::for_session(8, Some(session));
+    n.i(x.into()).i(y.into()).i(recorded_id(&record));
+    let r = uu::stand_on_tile(reader, [x, y], unit, record, tile);
+    n.b(r);
+    r
+}
 
 /// `EEGetNextTile` (30).
 pub fn tile_in_direction(

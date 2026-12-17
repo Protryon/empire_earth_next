@@ -1077,7 +1077,7 @@ mod clearance {
             let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
             let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
             let tile = if active { tile.handle() } else { 0 };
-            crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
+            crate::units::uu_note::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
                 .then_some(valid)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
@@ -1106,7 +1106,7 @@ mod clearance {
             .then_some(handle)
         }
         fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
-            crate::units::uu_ffi::units_in_rectangle_in(
+            crate::units::uu_note::units_in_rectangle_in(
                 &mut crate::units::uu_cases::View(self),
                 &self.shared.recording,
                 bounds,
@@ -1115,7 +1115,7 @@ mod clearance {
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size } = *footprint;
-            crate::units::uu_ffi::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
+            crate::units::uu_note::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
         }
     }
 
