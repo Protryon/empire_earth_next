@@ -424,13 +424,7 @@ pub(crate) fn construct(
         }
         EffectEntry::Weather => {
             attach(token, e, 0, g, kind, false);
-            let tiles: &[[i32; 2]] = if a.tiles.is_null() || a.tile_count == 0 {
-                &[]
-            } else {
-                // SAFETY: the entry's tiles: `tile_count` x, y pairs its caller keeps for the call
-                unsafe { std::slice::from_raw_parts(a.tiles.cast::<[i32; 2]>(), a.tile_count as usize) }
-            };
-            edit(e, |r| r.init_storm(tiles));
+            edit(e, |r| r.init_storm(a.tiles));
             call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
         }
     }

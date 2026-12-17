@@ -29,11 +29,7 @@ fn dx7_window_error(msg: &str) {
 #[cfg(not(test))]
 fn probe_new_window(window: *mut c_void, width: u32, height: u32, _style: u32) -> *mut c_void {
     use crate::ge::smallobj::{GameWindow, Platform};
-    let slot = Box::into_raw(Box::new(core::ptr::null_mut::<GameWindow>()));
-    let game_window = GameWindow::new(&Platform, slot.expose_provenance(), window, width, height, true);
-    // SAFETY: the slot was just made and is not shared yet
-    unsafe { slot.write(Box::into_raw(Box::new(game_window))) };
-    slot.cast()
+    Box::into_raw(GameWindow::boxed(&Platform, window, width, height, true)).cast()
 }
 
 /// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust
@@ -49,7 +45,7 @@ pub fn create_game_window(
     out_window: &mut *mut c_void,
 ) -> i32 {
     let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
-    crate::dx7::scrobj::ee_dx7sc_create_window(
+    crate::dx7::scrobj::create_platform_window(
         sim,
         x,
         y,
@@ -70,6 +66,6 @@ pub fn create_game_window(
 #[cfg(not(test))]
 pub unsafe fn delete_game_window(win: *mut c_void) {
     if !win.is_null() {
-        drop(Box::from_raw(*Box::from_raw(win as *mut *mut crate::ge::smallobj::GameWindow)));
+        drop(Box::from_raw(win.cast::<crate::ge::smallobj::GameWindow>()));
     }
 }

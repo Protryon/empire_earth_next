@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 169
+## Current implementation through round 186
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -20,25 +20,57 @@ yet load and advance a complete match by itself.
 
 The [two-seat replay](../../crates/ee_sim/examples/support/match_replay.rs)
 uses the [standalone tick](../../crates/ee_sim/src/units/tick_offline.rs)
-after applying the ordered commands. A fixed map, player roster and Lua
-catalog supply the match setup. Physics, unit order, strategy, reply state,
+after applying the ordered commands. The parent supplies the initial map, roster and Lua
+catalog. At restore, the child decodes the map and roster from the archive. Physics, unit order, strategy, reply state,
 rain and snow, pathfinding and the scenario manager use their simulation
 codecs. Fresh processes resume after ticks 8, 12, 24, 1,027 and 3,072. The
 first save has a temporarily inactive unit. The opponent gains wood on tick
 16 and buys food on tick 17, then every 256 ticks. The scenario awards the
 human victory on tick 4,096. Check these outcomes independently in addition
 to comparing the selected state and saved bytes with uninterrupted play.
+Each child saves its own match. Compare every archive byte before handing
+that child's checkpoint to the next process. Supplying the reference save
+at every boundary could conceal accumulated restore errors.
 
 [Server::step](../../crates/ee_sim/src/units/offline_server.rs) drains first-tick
 repairs, reports skipped diagnostic dumps, delivers previously queued daylight
 actions, accepts a remote batch and runs at most one tick. Keep the server
 with its own store. Supply no new batch until the previous tick debt reaches
-zero. Read the ordered outputs even when the tick fails. The two-seat fixture
-still uses the lower-level advance entry point so it can inject reservations
-and exercise first-tick ordering independently. A failed turn can have committed earlier
+zero. Read the ordered outputs even when the tick fails. The two-seat reference
+uses the lower-level advance entry point. The restored child uses Server::step
+and compares every selected field against that reference. Both complete
+first-tick repairs before the fixture queues an active-list change. At tick
+nine a late repair would otherwise overwrite a unit restart and change the
+collision period. A failed turn can have committed earlier
 phases. Restore a checkpoint before retrying. This executable does not load
 arbitrary retail saves. Initial lobby setup and the complete live command
 and effect set remain outside its coverage.
+
+### Standalone turn boundary
+
+At a drained output boundary, save the exact admitted batch, including
+supplemental command fields. A batch may still have ticks to run. The
+[turn section](../../crates/ee_sim/src/units/offline_checkpoint.rs)
+stores the cursor, delayed daylight, clock and random streams, flight state,
+active casts, area effects, land requests and installed weather routes.
+Version 2 also saves the collision flags, selected unit and sampled period.
+A version 1 turn leaves the destination collision configuration in place.
+The installed weather section owns the shared path queue. Saving that queue
+again would duplicate pending requests. External graph requests require
+the keyed weather API.
+
+Restore into a fresh unpublished session. Supply matching content, roster,
+terrain and any units referenced by saved effects before restoring the turn.
+Supply the destination weather manager and map limit independently. Queue
+first-tick repairs after restoring time and seeds. Install AI danger fields
+only after the destination terrain exists. Discard the destination on any
+restore error because an earlier section may already have committed.
+
+The turn section alone cannot restore a match. The caller still supplies
+player state, unit archives, scripts, strategy, scenario state and future
+inputs. A full match groups these sections under one archive header except
+for the external script catalog and future commands.
+Use the same input order for connected play and the standalone driver.
 
 The [output audit](ee-sim-output-audit.md) records where game delivery can
 still change the next tick. [All 20 calamity classes](ee-sim-calamity-boundary.md)
@@ -49,6 +81,36 @@ Keep accepted farm commands separate from outgoing proposals. Record the
 tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
+
+### Standalone restoration through round 186
+
+The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
+the roster, optional terrain, units, turn, scenario and controller state.
+The [child process](../../crates/ee_sim/examples/support/process.rs)
+installs identities before restoring casts and shots. The archive carries
+both players' registered units, active order, pending activation and removal
+queues, and their references. The child installs compatible definitions and
+builds only the detached fire and passenger objects outside the roster.
+Their health, retirement flags and fire data still travel separately, along
+with a fixture deadline and outstanding purchase count. Keep future
+commands and credentials out of checkpoint bytes.
+
+A [two-seat occupied map test](../../crates/ee_sim/tests/standalone_occupied.rs)
+restores the terrain and full unit archive together. The terrain owns the
+grid and region dimensions. Units own x chain, tile and region order.
+Rebind live IDs after building the lists. Validate the installed placement
+before restoring RNG and clock values. Standalone unit tests also cover
+ambient script actions, completed waypoint paths and empty goal queue timers.
+Active goal bodies and arbitrary orders remain outside these checks.
+
+The match saver reads turn, weather, route, roster and controller information
+under one borrow. It releases the borrow before calling the Lua interpreters
+to save their memory. The installed AI tests issue formation and movement
+orders without a game. They check admission, deferred routes and physical
+movement across a tile boundary. Without a region table, moving between
+tiles must skip the region shortcut. Use the installed clock and update
+both the old and new tile lists even without a published map header.
+Arrival and longer routes still need independent verification.
 
 ### Remaining feature work in the live tick
 
@@ -308,7 +370,7 @@ reader contention and publish only the immutable fields required by each pass
 at a completed tick, using stable IDs. Keep arena pointers and mutable service
 handles out of snapshots. Interpolate and pace frames outside simulation.
 
-### Installed geometry in rounds 166 and 168
+### Installed geometry through round 173
 
 Use [`GraphicGeometry::from_model`](../../crates/ee_sim/src/geom/graphic.rs)
 for a decoded shared model. If animation zero names its own model, supply
@@ -318,14 +380,29 @@ before creating or restoring units. Shared mounts control braking, aiming and
 angle storage. Logic bomb launch and disable heights use the animation radius.
 Neither requires a consumer for `GraphicMedia`.
 
-The [live loader](../../crates/ee_game/src/preload_media.rs) caches each model
-once per table. The GLB-first lookup reads declared radii from the root mesh.
-It decodes external geometry for turret positions or when the importer must
-compute a missing or invalid radius. Declared radii can therefore be available
-before external buffers are checked. Invalid media still follows normal
-verification when loaded. Weapon tags and model handles still depend on
-loaded media. Follow the [output audit](ee-sim-output-audit.md) for comparison
-cases.
+The [live loader](../../crates/ee_game/src/preload_media.rs) builds a table
+of [model definitions](../../crates/ee_render/src/openformats/find.rs).
+The cache key includes the frame map. Standalone setup must supply matching
+animation overrides, weapon chains, turret associations, attack points and
+per-frame bounds. A geometry-only loader must use the corrected vertices
+when computing bounds. The retail timing test checks 861 files. It does
+not prove parity of all model assignments in a running match.
+
+### Standalone checkpoints through round 173
+
+* Restore an identical terrain and roster before resolving saved unit IDs.
+  The [weather checkpoint](../../crates/ee_sim/src/app/storm/checkpoint.rs)
+  carries partial searches in queue order and validates the installed terrain.
+  For a mixed queue, supply stable keys for ordinary graph requests and use
+  the returned handles. Unsupported search types fail explicitly.
+* The [projectile store](../../crates/ee_sim/src/world/effect_store/offline.rs)
+  records deadlines, completed impacts, held units and cancellation order.
+  Restore the unit registry, graphic definitions, clock and random stream
+  separately. Load the projectile checkpoint before advancing the match.
+  Test that an early beam impact cannot repeat after restore.
+* The legacy game still supplies its own effect manager and host presentation.
+  Verify both drivers against the [output audit](ee-sim-output-audit.md).
+  The individual checkpoint sections still need a common complete match loader.
 
 ## Completion criteria
 

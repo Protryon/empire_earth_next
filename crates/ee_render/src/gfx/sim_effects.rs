@@ -9,7 +9,7 @@ use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
-pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
+pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
     let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
@@ -50,8 +50,7 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
         EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         EffectPlace::Weather { tiles } => {
             a.entry = EffectEntry::Weather;
-            a.tiles = tiles.as_ptr() as *const i32;
-            a.tile_count = tiles.len() as u32;
+            a.tiles = tiles;
         }
     }
     Some(a)

@@ -62,8 +62,7 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 }
 
 fn window_size(height: bool) -> u32 {
-    let window = super::game_window().and_then(ee_render::ge::cppobj::Slot::get);
-    window.expect("the game window").size(height)
+    super::game_window().expect("the game window").get().size(height)
 }
 
 use ee_sim::scenario::entry::ScenarioSession;
