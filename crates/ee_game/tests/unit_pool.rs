@@ -23,13 +23,13 @@ fn shutdown_releases_retained_pool_entries() {
     assert!(sim_world::with_world_mut(|world| world.units_mut().set_pool_size(2, 1)));
     let released = create_complex(cell);
     release_unit_ref_in(cell, released);
-    let areas = sim_world::with_world(|world| {
+    let areas = sim_world::with_world_mut(|world| {
         assert!(world.units().is_empty());
+        ee_sim::units::eu_more::publish_simple(world);
         world.shared.areas.clone()
     });
     // The retained unit has two references to one effect. Its destructor
     // releases the earlier unit before the pool reaches that slot.
-    ee_sim::units::eu_more::game::new_unit(cell);
     let owner = create_complex(cell);
     unit_reference_in(cell, owner);
     let retained = create_complex(cell);
