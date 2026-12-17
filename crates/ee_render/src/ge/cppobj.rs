@@ -564,7 +564,7 @@ pub mod made {
         parent: *mut c_void,
     ) -> *mut c_void {
         let b = CppCounted::new(CountedKind::Surface).into_handle();
-        let owner = std::ptr::with_exposed_provenance_mut::<c_void>(b);
+        let owner = std::ptr::with_exposed_provenance_mut(b);
         CppCounted::adopt(b, crate::dx7::surfobj::ee_dx7sf_new(host, owner, gx_surface, desc, parent).cast());
         owner
     }
