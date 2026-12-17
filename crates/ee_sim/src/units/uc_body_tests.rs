@@ -158,12 +158,8 @@ impl crate::units::uc_body::UnitActionHost for Mock {
 }
 
 impl UcHost for Mock {
-    fn animation_input(
-        &mut self,
-        _: u64,
-        _: u64,
-    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        (None, Default::default())
+    fn idle_draw(&mut self) -> f32 {
+        ee_base::random::LcgRandom::default().generate()
     }
     fn animation_clock(&mut self, _: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         input.tick_ms = self.tick_ms() as u32;

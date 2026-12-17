@@ -755,12 +755,8 @@ pub trait UcHost {
         None
     }
     #[cfg(test)]
-    fn animation_input(
-        &mut self,
-        _class: u64,
-        _unit: u64,
-    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        panic!("unexpected animation input")
+    fn idle_draw(&mut self) -> f32 {
+        panic!("unexpected idle draw")
     }
     #[cfg(test)]
     fn animation_clock(&mut self, _class: u64, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
