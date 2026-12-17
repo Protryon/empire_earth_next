@@ -357,8 +357,12 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(matches!(cast.target, Destination::Location(_)));
         assert!(db.classes.try_write().is_ok());
         assert_eq!(Arc::strong_count(&start.classes), 2);
+        let cast = start.begin(&mut world).unwrap().bind_target(&mut world);
+        let mut fields = cast.fields;
+        fields.mPlayerNumber = cast.player_number();
         recording.commit(started, b"start");
-        recording.commit(status, b"failed");
+        assert_eq!(cast.register(&db, 51, &fields, false), None);
+        assert_eq!(db.active_count(), 0);
         start.finish(&db);
     });
     let calc = |class, created| {
@@ -366,10 +370,64 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         let payload = fields.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         record_bytes(u32::from_le_bytes(*b"CALC"), &payload)
     };
+    let failed = [kind::VOLCANO, 5, 0, 0].into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>();
     assert_eq!(
         bytes,
-        [calc(1, 0), record_bytes(started, b"start"), record_bytes(status, b"failed"), calc(2, 1)].concat()
+        [calc(1, 0), record_bytes(started, b"start"), record_bytes(status, &failed), calc(2, 1)].concat()
     );
     assert_eq!(db.unload(), 3);
     assert_eq!(db.unload(), 0);
+}
+
+#[test]
+fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::{game_hooks::GameSession, outputs::Output, view_tests::FakeWorld, Player, Unit, WorldView};
+    let mut w = crate::World::new();
+    let mut header = FakeWorld::default();
+    let mut player = Box::new(Player::new());
+    let seat = crate::ids::PlayerId::new(1).unwrap();
+    let [caster, target] = [1usize, 2].map(|n| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mUnitID = 0x0100_0000 + n as u32;
+        let (key, handle) = w.units_mut().insert(unit, false);
+        player.buckets[n].first = handle as usize;
+        player.buckets[n].count = 1;
+        key
+    });
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    w.set_player(seat, player);
+    GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+    let db = w.shared.environment.calamities.clone();
+    db.replace_classes(vec![Some(ClassSnapshot { handle: 17, kind: kind::TIME_WARP, ..Default::default() })]);
+    let order = CastOrder { class: 0, caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
+    assert!(order.issue(&mut w));
+    let Some(Output::StartCalamity(start)) = w.take_outputs().unwrap().into_iter().next() else {
+        panic!("missing cast")
+    };
+    let media = start.begin(&mut w).unwrap();
+    assert_eq!((media.class, media.player), (17, w.player_handle(seat)));
+    assert_eq!((w.units().holders(caster), w.units().holders(target)), (Some(2), Some(1)));
+    let unit = w.units_mut().get_mut(target).unwrap();
+    unit.rts.mTileX = 5;
+    unit.rts.mTileY = 6;
+    unit.unit.mHitPoints = 12;
+    unit.unit.mComplexUnit = Some(target);
+    let cast = media.bind_target(&mut w);
+    assert_eq!((cast.tile.mX, cast.tile.mY), (5, 6));
+    assert_eq!((cast.at.x, cast.at.y), (5., 6.));
+    assert_eq!(w.units().holders(target), Some(2));
+    assert!(!cast.create_helper);
+    let mut fields = cast.fields;
+    assert_eq!((fields.mOriginatingUnitID, fields.mTargetUnitID), (order.caster, 0x0100_0002));
+    assert!(fields.mHasTargetUnit);
+    assert_eq!(fields.mPlayerNumber, 0);
+    fields.mPlayerNumber = cast.player_number();
+    assert_eq!(fields.mPlayerNumber, 4);
+    db.add_active(71, 8);
+    assert_eq!(cast.register(&db, 72, &fields, true), Some(1));
+    assert_eq!(db.last_active(kind::TIME_WARP), Some(72));
+    start.finish(&db);
 }
