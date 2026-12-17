@@ -3141,3 +3141,70 @@ fn installed_replant_requires_farm_stats_before_spawning_eight_foundations() {
         retire(&store, player);
     }
 }
+
+#[test]
+fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
+    use ee_sim::{
+        ids::{ClassId, TileNodeHandle, TilePos},
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_LAND, pm},
+        world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade},
+    };
+    let seat = PlayerId::new(1).unwrap();
+    for (ready, pack) in [(false, true), (true, true), (true, false)] {
+        let script = format!(
+            r#"
+            memory.invalid = ai.pack({{0x02000001}},true) == "refused"
+            memory.order = ai.pack({{0x01000001}},{pack}) == "ok"
+        "#
+        );
+        let (store, player, worker) = citizen_with_micro(12, false, Some(&script));
+        let packed = ClassId::new(33);
+        store.update(|world| {
+            install_order_routes(world);
+            let model = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            let base = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
+            base.links.mPackedClass = Some(packed);
+            base.links.mPhysicsModel = model;
+            let second = world.unit_classes_mut().get_mut(packed).unwrap();
+            second.links.mPackedClass = Some(ClassId::new(17));
+            second.links.mPhysicsModel = model;
+            second.fields.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+            second.fields.mDomains = EE_MOVEMENT_LAND;
+            second.fields.mIsComplex = 1;
+            second.fields.mMaxVelocity = 1.;
+            second.fields.mHitPoints = 100;
+            second.fields.mTechnology = ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+            if ready {
+                let mut stats = UnitClassUpgrade::new(Some(packed));
+                stats.fields.mMaxHitPoints = 100;
+                stats.fields.mMaxVelocity = 1.;
+                stats.fields.mTerrainMask = 1;
+                stats.fields.mScale = 1.;
+                let stats = world.register_upgrade(stats);
+                world.player_mut(seat).unwrap().objects.upgrades[packed.index()] = stats;
+            }
+            let key = world.units().id_of_handle(worker).unwrap();
+            let unit = world.units_mut().get_mut(key).unwrap();
+            unit.unit.mHitPoints = 25;
+            unit.rts.mTile = Some(TilePos::new(6, 6));
+            unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            unit.rts.mTileX = 6;
+            unit.rts.mTileY = 6;
+            unit.complex.mIsPacked = !pack;
+            world.map_mut().unwrap().tile_mut(6, 6).unwrap().add_unit_raw(worker);
+        });
+        run_order_probe(&store, player, ready);
+        store.inspect(|world| {
+            let next = world.player(seat).unwrap().rts.mNextUniqueID;
+            assert_eq!(next, if ready { 3 } else { 2 });
+            if ready {
+                let replacement = world.units().get_by_saved(ee_sim::ids::SavedUnitId::from_parts(seat, 2)).unwrap();
+                assert_eq!(replacement.unit.mUnitClass, Some(packed));
+                assert_eq!(replacement.unit.mHitPoints, 50);
+                assert_eq!(replacement.complex.mIsPacked, pack);
+            }
+        });
+        retire(&store, player);
+    }
+}
