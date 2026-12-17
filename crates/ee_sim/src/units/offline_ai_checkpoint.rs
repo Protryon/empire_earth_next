@@ -23,7 +23,8 @@ const MAGIC: &[u8] = b"EEAI\x01";
 struct Computer<'a> {
     id: PlayerId,
     engine: &'a [u8],
-    strategy: &'a [u8],
+    strategy: next_save::NextSave,
+    strategy_len: usize,
     units: &'a [u8],
 }
 
@@ -143,7 +144,7 @@ impl<'a> AiCheckpoint<'a> {
                     return Err("invalid AI memory");
                 }
             }
-            players.push(Computer { id, engine, strategy, units });
+            players.push(Computer { id, engine, strategy: saved, strategy_len: strategy.len(), units });
         }
         let replies = ReplyCheckpoint::decode(input.bytes()?)?;
         if !input.0.is_empty() {
@@ -178,7 +179,7 @@ impl<'a> AiCheckpoint<'a> {
             temperature: 80,
             extra: String::new(),
         });
-        let players = store.update(|world| {
+        let loads = store.update(|world| {
             let installed = fresh_controllers(world)?;
             if !self.matches_players(installed.iter().map(|(id, _)| *id)) {
                 return Err("AI checkpoint roster mismatch");
@@ -190,13 +191,14 @@ impl<'a> AiCheckpoint<'a> {
                 }
             }
             self.replies.restore(world, config)?;
-            Ok(installed)
-        })?;
-        for ((_, cp), p) in players.into_iter().zip(self.players) {
-            next_game::next_state_set_ai(store, cp, p.engine);
-            if !next_game::next_load(store, cp, p.strategy) {
-                return Err("invalid AI strategy");
+            let mut loads = Vec::with_capacity(installed.len());
+            for ((_, cp), p) in installed.into_iter().zip(self.players) {
+                loads.push(next_game::install_strategy(world, cp, p.engine, p.strategy, p.strategy_len));
             }
+            Ok(loads)
+        })?;
+        for load in loads {
+            load.report();
         }
         Ok(())
     }

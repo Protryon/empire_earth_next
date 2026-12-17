@@ -2619,28 +2619,61 @@ pub(crate) fn save_strategy(
     })
 }
 
+/// Delay debug and log output until the caller releases the player borrow.
+#[must_use]
+pub(crate) struct StrategyLoad {
+    player: CpHandle,
+    message: String,
+}
+
+impl StrategyLoad {
+    fn restore(player: CpHandle, s: &mut NextState, decoded: next_save::NextSave, bytes: usize) -> Self {
+        s.from_save(decoded);
+        let message = format!(
+            "bytes={} memory={} hash={:08x} script={}",
+            bytes,
+            s.restore_bytes.len(),
+            fnv32(&s.restore_bytes),
+            String::from_utf8_lossy(&s.script)
+        );
+        Self { player, message }
+    }
+
+    pub(crate) fn report(self) {
+        trace(self.player, NEXT, "next.load", &self.message);
+    }
+}
+
+/// A standalone checkpoint requires a new controller. No displaced interpreter
+/// can run a finalizer under the roster edit.
+pub(crate) fn install_strategy(
+    world: &mut crate::World,
+    player: CpHandle,
+    engine: &[u8],
+    decoded: next_save::NextSave,
+    bytes: usize,
+) -> StrategyLoad {
+    let (_, state) = LiveNext::for_player(world, player);
+    state.apply(|s| {
+        assert!(s.lua.is_none(), "checkpoint requires a fresh controller");
+        s.assign_ai(engine);
+        StrategyLoad::restore(player, s, decoded, bytes)
+    })
+}
+
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
 pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
     let Some(d) = next_save::decode(bytes, next_value::MAX_ORDERS) else { return false };
-    Cp { owner, ctx: me }.resume_vm().apply(|s| {
-        s.lua = None;
-        s.from_save(d);
-        trace(
-            me,
-            NEXT,
-            "next.load",
-            &format!(
-                "bytes={} memory={} hash={:08x} script={}",
-                bytes.len(),
-                s.restore_bytes.len(),
-                fnv32(&s.restore_bytes),
-                String::from_utf8_lossy(&s.script)
-            ),
-        );
-    });
+    Cp { owner, ctx: me }
+        .resume_vm()
+        .apply(|s| {
+            s.lua = None;
+            StrategyLoad::restore(me, s, d, bytes.len())
+        })
+        .report();
     true
 }
 
