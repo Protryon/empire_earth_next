@@ -122,7 +122,7 @@ impl CarrierHost for ClsGame<'_> {
         use super::uu::PlacementReader;
         let choice = super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let world = step.world;
-            let space = super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map());
+            let space = super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map());
             if space {
                 let rates = super::unit_queries::UnitQueries { unit, class: 0 }
                     .resolve(world)

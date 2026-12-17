@@ -1242,6 +1242,68 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
 }
 
 #[test]
+fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break() {
+    use ee_sim::{
+        ids::{ClassId, StatsHandle},
+        units::{cls_carrier_host::ee_units_cr_circle_side, kinds::EE_OBJECT_COMPLEX_UNIT},
+        world::{Map, Unit, UnitClass, UnitClassUpgrade},
+    };
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 12;
+    map.terrain.create_flat_mesh(6, 6);
+    map.terrain.set_is_space(6, 6, true);
+    map.reserve_tiles(144);
+    map.reset_grid(144);
+    for y in 0..12 {
+        for x in 0..12 {
+            let (idx, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(idx));
+        }
+    }
+    world.install_map(map);
+    graph::install(&mut world, 12);
+    world.shared.clock.set_standalone_rate(2, 1.);
+    let id = ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryAirplane as u32;
+    class.fields.mDomains = 1;
+    world.unit_classes_mut().insert(id, class);
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mMaxVelocity = 2.;
+    stats.fields.mMaxAngularVelocity = 1.;
+    stats.fields.mTerrainMask = 1 << 12;
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTileY = 6;
+    unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mUnitClass = Some(id);
+    unit.physical_model.location = ee_base::math::types::GeTransformation::IDENTITY;
+    unit.physical_model.location.m[1][3] = 6.5;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let store = WorldStore::new(world);
+    store.shared().random.set_seed(123);
+    for (x, side) in [(0, Some(0)), (11, Some(1)), (5, None)] {
+        store.update(|world| {
+            let plane = world.units_mut().get_mut(key).unwrap();
+            plane.rts.mTileX = x;
+            plane.physical_model.location.m[0][3] = x as f32 + 0.5;
+            plane.complex.mCurrentPhysicsOrder = 99;
+        });
+        ee_units_cr_circle_side(&store, handle);
+        let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
+        if let Some(chosen) = side {
+            assert_eq!(order, chosen);
+            assert_eq!(store.shared().random.seed(), 123);
+        } else {
+            assert!(order <= 1);
+            assert_ne!(store.shared().random.seed(), 123);
+        }
+    }
+}
+
+#[test]
 fn installed_wall_route_keeps_the_old_request_until_another_is_admitted() {
     let script = r#"
         local first = ai.wall_route(2, 2, 3, 5, 3)
