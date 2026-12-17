@@ -24,6 +24,18 @@ world state.
 | `garrison_fill` | The manifest must grant `fills_garrison`. Over-capacity requests fail. |
 | `test_spawn` | The session must explicitly enable this cheat. Its default is off. The destination player, class and terrain must exist. |
 
+## Orders across ticks
+
+The tick fixtures pass Lua commands to the standalone driver and install
+unit action scripts. The sight spell spends the caster's power once,
+temporarily expands visible terrain, and restores the original radius when
+its lifetime ends. Tiles outside that radius remain explored.
+
+A worker approaches a solid capitol from its perimeter. The garrison
+count increases, the worker leaves its tile, and the building's cargo
+stays empty. A separate gather check requires a route grid and samples
+the height on the resource's outer ring.
+
 ## Remaining limits
 
 - Installed packing and test spawning admit single-tile land classes with
@@ -33,6 +45,6 @@ world state.
 - Replanting conservatively checks for eight IDs even on a partially
   occupied grid. The fixture exercises both ordinary and robotic
   farms by varying the installed research flag.
-- A queued goal verifies order admission. Movement, unloading, boarding
-  and spell completion still depend on the relevant tick systems and
-  complete match data.
+- The tick fixtures start in range. They do not test long-distance
+  pathfinding or rerouting around moving obstacles. For other queued goals,
+  admission alone does not establish completion.
