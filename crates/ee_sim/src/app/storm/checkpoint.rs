@@ -1,6 +1,7 @@
 //! Standalone checkpoint layout: enabled byte, legacy manager chunk, then
 //! each effect's footprint in manager order. Only unfinished searches or
-//! external request owners add a continuation block.
+//! external request owners add a continuation block. Optional prefixes
+//! preserve the effect sequence (SH01) and land queue (SL01).
 #[path = "checkpoint_requests.rs"]
 mod requests;
 use super::archive::{load_footprint, save_footprint, StormRecord};
@@ -50,7 +51,7 @@ impl StormSchedule {
     }
 
     /// Save between ticks after the path phase. The caller checkpoints
-    /// map inputs, RNG, effect numbering, clock and queued commands separately.
+    /// map inputs, RNG, clock and queued commands separately.
     pub fn checkpoint(&self, store: &WorldStore, manager: usize) -> Result<Vec<u8>> {
         self.checkpoint_with_requests(store, manager, &[])
     }
@@ -85,7 +86,15 @@ impl StormSchedule {
         requests: &[(u32, u64)],
         include_land: bool,
     ) -> Result<Vec<u8>> {
-        store.inspect(|world| self.save_routes_in(world, manager, requests, include_land))
+        store.inspect(|world| {
+            self.save_routes_in(
+                world,
+                manager,
+                requests,
+                include_land,
+                Some(world.shared.effect_handles.last_reserved()),
+            )
+        })
     }
 
     pub(crate) fn save_routes_in(
@@ -94,6 +103,7 @@ impl StormSchedule {
         manager: usize,
         requests: &[(u32, u64)],
         include_land: bool,
+        sequence: Option<u32>,
     ) -> Result<Vec<u8>> {
         let environment = world.shared.environment.clone();
         let (enabled, records) = environment.checkpoint_storms(manager).ok_or(Error::Failed)?;
@@ -102,6 +112,13 @@ impl StormSchedule {
         let pending = Continuation::capture(world, &records, requests, land.is_some())?;
 
         let mut file = MemoryBuffer::new(2048, true, 1);
+        // The original layout identifies the last allocation while that storm
+        // is still active. A full turn stores the sequence with projectiles.
+        let active = records.iter().map(|record| record.effect).max().unwrap_or(0);
+        if let Some(last) = sequence.filter(|&last| last > active) {
+            file.write_value(b"SH01")?;
+            file.write_u32(last)?;
+        }
         if let Some(bytes) = land {
             file.write_value(b"SL01")?;
             file.write_u32(u32::try_from(bytes.len()).map_err(|_| Error::Failed)?)?;
@@ -156,6 +173,12 @@ impl StormSchedule {
         if manager == 0 {
             return Err(Error::Failed);
         }
+        let (sequence, bytes) = if let Some(data) = bytes.strip_prefix(b"SH01") {
+            let (last, data) = data.split_first_chunk::<4>().ok_or(Error::Failed)?;
+            (Some(u32::from_le_bytes(*last)), data)
+        } else {
+            (None, bytes)
+        };
         let (land, bytes) = if let Some(data) = bytes.strip_prefix(b"SL01") {
             let (length, data) = data.split_first_chunk::<4>().ok_or(Error::Failed)?;
             let (land, archive) = data.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or(Error::Failed)?;
@@ -175,8 +198,14 @@ impl StormSchedule {
             record.read(&mut file, bytes.len() / 8)?;
             records.push(record);
         }
+        let active = records.iter().map(|record| record.effect).max().unwrap_or(0);
+        if sequence.is_some_and(|last| last <= active) {
+            return Err(Error::Failed);
+        }
+        let last = sequence.unwrap_or(active);
+        let shared = store.shared();
         let mut fields = EeEnvironmentFields {
-            environment: store.shared().environment.clone(),
+            environment: shared.environment.clone(),
             mMaxStorms: max_storms,
             ..Default::default()
         };
@@ -198,69 +227,96 @@ impl StormSchedule {
             }
             Some(block)
         };
-        let searches = store.inspect(|world| -> Result<_> {
-            schedule.validate(world, &records)?;
-            let searches = if let Some(block) = continuation {
-                if super::terrain::routing_hash(world) != Some(block.terrain) {
-                    return Err(Error::Failed);
-                }
-                block.searches
-            } else {
-                Vec::new()
-            };
-            if !world
-                .path_manager
-                .as_ref()
-                .and_then(|pm| pm.checkpoint_graphs(world, &[], false))
-                .is_some_and(|queue| queue.is_empty())
-            {
-                return Err(Error::AlreadyExists);
-            }
-            for search in &searches {
-                if let Search::External(route) = search {
-                    route.validate(world)?;
-                }
-            }
-            // Invalid land data must not consume graph request IDs or emit
-            // captures. Only graph creation can reenter before publication.
-            let reissues = !searches.is_empty() || records.iter().any(|r| r.state.fields.mState == 2);
-            if let Some(bytes) = land.filter(|_| reissues) {
-                pm::land::Prepared::read(world, bytes, false)?;
-            }
-            Ok(searches)
-        })?;
-        let mut restored = BTreeMap::new();
-        if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
-            cancel(store, records, restored);
-            return Err(error);
-        }
-        // Graph route creation may reenter. Resolve stable unit IDs after
-        // those callbacks, then publish both queues without another callback.
-        let publish = |records| {
+        let publish = |records: &mut Vec<StormRecord>| {
             fields
                 .environment
-                .install_checkpoint(manager, enabled, records)
-                .map_err(|records| (Error::AlreadyExists, records))
+                .install_checkpoint(manager, enabled, std::mem::take(records), &shared.effect_handles, last)
+                .map_err(|rejected| {
+                    *records = rejected;
+                    Error::AlreadyExists
+                })
         };
-        let result = if let Some(bytes) = land {
-            store.update(|world| {
-                let land = match pm::land::Prepared::read(world, bytes, true) {
-                    Ok(land) => land,
-                    Err(error) => return Err((error, records)),
-                };
-                publish(records)?;
-                land.install(world);
-                Ok(())
-            })
-        } else {
-            publish(records)
+        let mut restored = BTreeMap::new();
+        let mut phase = Routes::Validate(continuation);
+        let result = loop {
+            let step = store.update(|world| -> Result<_> {
+                if let Routes::Validate(block) = phase {
+                    let searches = validate_routes(world, &schedule, &records, block)?;
+                    if !searches.is_empty() || records.iter().any(|r| r.state.fields.mState == 2) {
+                        // Reject invalid land data before graph requests consume
+                        // IDs or emit captures. Those requests can reenter.
+                        if let Some(bytes) = land {
+                            pm::land::Prepared::read(world, bytes, false)?;
+                        }
+                        return Ok(Some(searches));
+                    }
+                }
+                // Resolve stable unit IDs in the same borrow as publication.
+                // Only a graph reissue requires a fresh borrow and a second read.
+                let queue = land.map(|bytes| pm::land::Prepared::read(world, bytes, true)).transpose()?;
+                publish(&mut records)?;
+                if let Some(queue) = queue {
+                    queue.install(world);
+                }
+                Ok(None)
+            });
+            match step {
+                Err(error) => break Err(error),
+                Ok(None) => break Ok(()),
+                Ok(Some(searches)) => {
+                    if let Err(error) = rebuild_routes(store, &mut records, searches, &mut restored) {
+                        break Err(error);
+                    }
+                    if land.is_none() {
+                        break publish(&mut records);
+                    }
+                    phase = Routes::PublishLand;
+                }
+            }
         };
-        if let Err((error, records)) = result {
+        if let Err(error) = result {
             cancel(store, records, restored);
             return Err(error);
         }
         Ok((schedule, restored))
     }
+}
+
+enum Routes {
+    Validate(Option<Continuation>),
+    PublishLand,
+}
+
+fn validate_routes(
+    world: &crate::World,
+    schedule: &StormSchedule,
+    records: &[StormRecord],
+    continuation: Option<Continuation>,
+) -> Result<Vec<Search>> {
+    schedule.validate(world, records)?;
+    let searches = if let Some(block) = continuation {
+        if super::terrain::routing_hash(world) != Some(block.terrain) {
+            return Err(Error::Failed);
+        }
+        block.searches
+    } else {
+        Vec::new()
+    };
+    if !world
+        .path_manager
+        .as_ref()
+        .and_then(|pm| pm.checkpoint_graphs(world, &[], false))
+        .is_some_and(|queue| queue.is_empty())
+    {
+        return Err(Error::AlreadyExists);
+    }
+    for search in &searches {
+        if let Search::External(route) = search {
+            route.validate(world)?;
+        }
+    }
+
+    Ok(searches)
 }
 
 fn cancel(store: &WorldStore, records: Vec<StormRecord>, restored: BTreeMap<u32, u64>) {

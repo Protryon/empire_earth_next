@@ -358,9 +358,12 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
         assert!(AreaCheckpoint::decode(&bytes[..end]).is_err());
     }
     let checkpoint = AreaCheckpoint::decode(&bytes).unwrap();
-    assert_eq!(checkpoint.restore(&live.store), Err(AreaCheckpointError::DestinationOccupied));
+    assert_eq!(
+        live.store.update(|world| checkpoint.restore(world)).unwrap_err(),
+        AreaCheckpointError::DestinationOccupied
+    );
     let mut replay = empty(16);
-    checkpoint.restore(&replay.store).unwrap();
+    replay.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&replay.store);
     assert_eq!(capture(&replay).encode().unwrap(), bytes);
     for game in [&mut live, &mut replay] {
         game.store.inspect(|world| {
@@ -379,7 +382,8 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
     let retired = capture(&live);
     assert_eq!(capture(&replay), retired);
     let mut late = empty(22);
-    AreaCheckpoint::decode(&retired.encode().unwrap()).unwrap().restore(&late.store).unwrap();
+    let restored = AreaCheckpoint::decode(&retired.encode().unwrap()).unwrap();
+    late.store.update(|world| restored.restore(world)).unwrap().deliver(&late.store);
     assert_eq!(capture(&late), retired);
     for game in [&mut live, &mut replay, &mut late] {
         assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(3));
@@ -399,10 +403,34 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     shared.clock.update(|clock| clock.mAreaEffectsClock = 875.);
     let second = shared.areas.manager.lock().unwrap().mTemplates[1].unwrap();
     shared.areas.templates.update(second.raw(), |t| t.fields.mID += 1);
-    assert_eq!(checkpoint.restore(&target.store), Err(AreaCheckpointError::InvalidTemplate));
+    assert_eq!(
+        target.store.update(|world| checkpoint.restore(world)).unwrap_err(),
+        AreaCheckpointError::InvalidTemplate
+    );
     assert_eq!(shared.clock.saved().mAreaEffectsClock, 875.);
     assert_eq!(target.store.inspect(|w| w.units().holders(target.generator)), Some(1));
     shared.areas.templates.update(second.raw(), |t| t.fields.mID -= 1);
-    checkpoint.restore(&target.store).unwrap();
+    target.store.update(|world| checkpoint.restore(world)).unwrap().deliver(&target.store);
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
+}
+
+#[test]
+fn restored_effect_graph_is_complete_before_template_loads() {
+    use ee_sim::tech::area_records::AreaCheckpoint;
+    let source = Match::new(2., None);
+    let checkpoint = source.store.inspect(AreaCheckpoint::capture).unwrap();
+    let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
+    target.retire();
+    let loads = target.store.update(|world| {
+        let loads = checkpoint.restore(world).unwrap();
+        let generated = world.units().get(target.generator).unwrap().complex.mAreaEffects.items();
+        assert_eq!(generated[1], generated[2]);
+        assert_eq!(world.units().holders(target.generator), Some(3));
+        assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
+        loads
+    });
+    loads.deliver(&target.store);
+    assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
+    target.retire();
+    assert_eq!(target.store.inspect(|world| world.units().holders(target.generator)), Some(1));
 }

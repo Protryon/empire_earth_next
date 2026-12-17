@@ -913,6 +913,31 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
 }
 
 #[test]
+fn weather_and_land_publish_together_without_graph_requests() {
+    use ee_sim::app::storm::StormSchedule;
+    use ee_sim::astar::pm::{call, PathCall, PathReply};
+
+    let (source, walker) = land_session();
+    source.store.shared().environment.install_manager(1);
+    queue_land(&source.store, walker);
+    let schedule = StormSchedule::default();
+    let bytes = schedule.checkpoint_with_routes(&source.store, 1, &[]).unwrap();
+    let (target, restored) = land_session();
+    let mut damaged = bytes.clone();
+    damaged[20] ^= 1;
+    assert!(StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &damaged).is_err());
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(None));
+    let loaded = StormSchedule::restore_checkpoint(&target.store, 2, schedule.max_storms, &bytes).unwrap();
+    assert_eq!(loaded.checkpoint_with_routes(&target.store, 2, &[]).unwrap(), bytes);
+    assert_eq!(call(&target.store, PathCall::PathGoal { unit: restored }), PathReply::Goal(Some((54, 32))));
+
+    let (occupied, other) = land_session();
+    occupied.store.shared().environment.install_manager(3);
+    assert!(StormSchedule::restore_checkpoint(&occupied.store, 2, schedule.max_storms, &bytes).is_err());
+    assert_eq!(call(&occupied.store, PathCall::PathGoal { unit: other }), PathReply::Goal(None));
+}
+
+#[test]
 fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     use ee_sim::app::storm::StormSchedule;
     use ee_sim::astar::{

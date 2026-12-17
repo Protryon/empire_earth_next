@@ -2168,13 +2168,15 @@ impl EeUnitsPmTick {
     /// and clock are shared records, independent of the unit arena.
     pub(super) fn from_world(world: &crate::World) -> Self {
         let mut out = EeUnitsPmTick::default();
-        if let Some(view) = crate::world::WorldView::from_world(world) {
-            if let Some(p) = view.physics() {
-                out.tick_seconds = p.mTickSeconds;
-                out.ticks_per_second = p.mTicksPerGameSecond;
-                out.tick_time = p.mTickTime;
-                out.game_time = p.mGameTime;
-            }
+        let clock = match crate::world::WorldView::from_world(world) {
+            Some(view) => view.physics(),
+            None => world.shared.clock.standalone_snapshot(),
+        };
+        if let Some(p) = clock {
+            out.tick_seconds = p.mTickSeconds;
+            out.ticks_per_second = p.mTicksPerGameSecond;
+            out.tick_time = p.mTickTime;
+            out.game_time = p.mGameTime;
         }
         out.detection_flags = world.collision_settings.flags();
         out.collision_period = world.collision_period;

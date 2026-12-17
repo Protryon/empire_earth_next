@@ -20,17 +20,15 @@ use crate::units::rec;
 
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    h.reset_complex(unit);
     #[cfg(test)]
     {
+        h.reset_complex(unit);
         h.reset_unit(unit);
         h.reset_rts(unit);
         h.write_record(unit, Change::Field(Field::Invalidate));
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
-        super::eu_more::clear(super::rec::unit_mut_in(step.world, unit).expect("live unit"));
-    });
+    super::cu_life::UnitReset::clear(h.world_owner(), unit);
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
@@ -136,7 +134,7 @@ fn destroy_complex(
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::free_node(lifecycle.owner, unit);
+    crate::units::unit_calls::game::free_node(lifecycle.owner, unit, false);
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
     let mut placement = None;
     let queues = loop {
@@ -198,7 +196,7 @@ fn detach(
         // A goal destructor still sees a complex unit. With no queue there
         // is no callback between clearing contacts and the base transition.
         if queues.is_empty() {
-            return BaseDestruction::begin(units, id).map(Detached::Base);
+            return Some(Detached::Base(BaseDestruction::begin(world, id)));
         }
         return Some(Detached::Queues(queues.into_iter()));
     }
@@ -381,14 +379,15 @@ enum Release {
 }
 
 impl ReleaseOrder {
-    fn next(&mut self, units: &mut crate::world::unit::Units) -> Option<Release> {
+    fn next(&mut self, world: &mut crate::World) -> Option<Release> {
+        let units = world.units_mut();
         let ids = self.remaining.get_or_insert_with(|| units.iter().map(|(id, _)| id).collect());
         while let Some(id) = ids.pop() {
             if let Some(unit) = units.get(id) {
                 if unit.is_complex_alloc() {
                     return Some(Release::Complex(id, unit.as_handle()));
                 }
-                return BaseDestruction::begin(units, id).map(Release::Base);
+                return Some(Release::Base(BaseDestruction::begin(world, id)));
             }
         }
         // Reset pool storage and the unit chain only once all entries are gone.
@@ -406,7 +405,7 @@ pub mod game {
     pub fn release_pool(owner: &dyn crate::world::game_hooks::GameWorld) {
         let mut order = ReleaseOrder::default();
         let mut lifecycle = crate::units::eu_more::Game::for_owner(owner);
-        while let Some(release) = lifecycle.records(|world| order.next(world.units_mut())) {
+        while let Some(release) = lifecycle.records(|world| order.next(world)) {
             match release {
                 Release::Complex(id, unit) => destroy_complex(&mut lifecycle, id, unit),
                 Release::Base(base) => base.retire(&mut lifecycle),
@@ -490,21 +489,23 @@ mod tests {
 
     #[test]
     fn pool_release_skips_reused_slots_and_preserves_reverse_order() {
-        use crate::world::unit::{Unit, Units};
-        let mut units = Units::new();
+        use crate::world::unit::Unit;
+        let mut world = crate::World::new();
+        let units = world.units_mut();
         let (first, a) = units.insert(Box::new(Unit::new(false)), false);
         let (middle, _) = units.insert(Box::new(Unit::new(false)), false);
         let (last, b) = units.insert(Box::new(Unit::new(true)), false);
         let mut order = ReleaseOrder::default();
-        assert!(matches!(order.next(&mut units), Some(Release::Complex(id,unit)) if id==last && unit==b));
-        units.remove(middle).unwrap();
-        let (replacement, _) = units.insert(Box::new(Unit::new(false)), false);
-        units.remove(last).unwrap();
-        assert!(matches!(order.next(&mut units), Some(Release::Base(base)) if base.target() == (first, a)));
-        assert_eq!(units.get_by_handle(a).unwrap().rts.mObjectKind.mValue, crate::units::kinds::EE_OBJECT_UNIT);
-        units.remove(first).unwrap();
-        assert!(order.next(&mut units).is_none());
-        assert!(units.contains(replacement));
+        assert!(matches!(order.next(&mut world), Some(Release::Complex(id,unit)) if id==last && unit==b));
+        world.units_mut().remove(middle).unwrap();
+        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        world.units_mut().remove(last).unwrap();
+        let Some(Release::Base(entry)) = order.next(&mut world) else { panic!("missing base release") };
+        assert!(world.units().get_by_handle(a).is_none());
+        assert!(!world.units().contains(first));
+        entry.retire(&mut world);
+        assert!(order.next(&mut world).is_none());
+        assert!(world.units().contains(replacement));
     }
 
     #[test]
@@ -530,7 +531,7 @@ mod tests {
 
     #[test]
     fn only_units_without_goal_callbacks_enter_the_base_destructor_during_detach() {
-        use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+        use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         for queued in [false, true] {
             let mut world = crate::World::new();
             let mut u = Box::new(crate::world::Unit::new(true));
@@ -540,13 +541,12 @@ mod tests {
             }
             let (id, _) = world.units_mut().insert(u, false);
             let step = detach(&mut world, id, &mut std::iter::empty(), Some(ModelPlacement::cleared())).unwrap();
-            let kind = world.units().get(id).unwrap().rts.mObjectKind.mValue;
             if queued {
                 assert!(matches!(step,Detached::Queues(q) if q.len()==1));
-                assert_eq!(kind, EE_OBJECT_COMPLEX_UNIT);
+                assert_eq!(world.units().get(id).unwrap().rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
             } else {
                 assert!(matches!(step, Detached::Base(_)));
-                assert_eq!(kind, EE_OBJECT_UNIT);
+                assert!(!world.units().contains(id));
             }
         }
     }

@@ -2098,6 +2098,7 @@ impl TreeWalk<'_> {
         let t = self.t;
         tree_apply_saved_state(&mut self, t, apply_obsoleted, apply_research);
     }
+    #[cfg(not(test))]
     pub(crate) fn set_node_available(mut self, id: i32, on: bool) {
         tree_set_node_available(&mut self, id, on);
     }

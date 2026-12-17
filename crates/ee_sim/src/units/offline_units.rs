@@ -4,8 +4,14 @@
 //! classed and idle or performing a supported ambient action. Completed routes and owned queue timers are portable.
 //! Pending path requests, live goal bodies and attached effects are not.
 
+#[path = "offline_units/active.rs"]
+mod active;
+use active::Activity;
+
 #[path = "offline_units/install.rs"]
 mod install;
+#[path = "offline_units/roster.rs"]
+mod roster;
 
 #[path = "offline_units/ambient.rs"]
 mod ambient;
@@ -43,7 +49,10 @@ const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
 // EEU4 marks tile membership independently on each x-chain node.
 // EEU3 still requires every chain node to be present on its tile.
 const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
+// EEU5 prefixes the unchanged unit payload and appends the three active lists.
+const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
 const ALL: u8 = u8::MAX;
+const ROSTER: u8 = ALL - 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
@@ -83,8 +92,10 @@ struct Row {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitArchive {
+    activity: Activity,
     placement: Option<Placement>,
     player: Option<PlayerId>,
+    roster_only: bool,
     rows: BTreeMap<SavedUnitId, Row>,
 }
 
@@ -92,13 +103,15 @@ impl UnitArchive {
     /// Every arena entry must be supported. Use capture_player for a complete
     /// supported seat in a match with other kinds of units.
     pub fn capture(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world))
+        Self::capture_scope(world, None, &UnitsById::read(world), false)
     }
 
     /// A placed seat must cover the entire placement chain. Independent
     /// seats can only be saved separately when their units are off the map.
+    /// Update order and pending step queues require a full archive if they
+    /// contain a unit owned by this seat.
     pub fn capture_player(world: &World, player: PlayerId) -> Result<Self, &'static str> {
-        Self::capture_scope(world, Some(player), &UnitsById::read(world))
+        Self::capture_scope(world, Some(player), &UnitsById::read(world), false)
     }
 
     pub fn player(&self) -> Option<PlayerId> {
@@ -118,16 +131,26 @@ impl UnitArchive {
         Ok(())
     }
 
-    fn capture_scope(world: &World, player: Option<PlayerId>, ids: &UnitsById) -> Result<Self, &'static str> {
+    fn capture_scope(
+        world: &World,
+        player: Option<PlayerId>,
+        ids: &UnitsById,
+        roster_only: bool,
+    ) -> Result<Self, &'static str> {
         if WorldView::from_world(world).is_some() || !world.shared.fixups.is_empty() {
             return Err("expected an unpublished world without pending repairs");
         }
         if player.is_some_and(|id| world.player(id).is_none_or(|p| p.raw_id() != u32::from(id.raw()))) {
             return Err("missing unit seat");
         }
+        let activity = Activity::capture(world, player)?;
+        let retained = activity.holders();
         let mut rows = BTreeMap::new();
         let mut placed = std::collections::BTreeSet::new();
         for (key, entry) in world.units().entries() {
+            if roster_only && Self::detached(world, entry) {
+                continue;
+            }
             let u = &entry.unit;
             let r = &u.rts;
             let id = SavedUnitId::new(r.mUnitID);
@@ -162,6 +185,7 @@ impl UnitArchive {
             } else {
                 return Err("unattached unit node");
             };
+            let holders = holders + retained.get(&id).copied().unwrap_or_default();
             if entry.life != UnitLife::Live
                 || entry.pooled
                 || entry.holders != holders
@@ -254,12 +278,16 @@ impl UnitArchive {
             );
         }
         let placement = Placement::capture(world, ids, placed, player.is_none())?;
-        let archive = Self { player, rows, placement };
+        let archive = Self { player, roster_only, rows, placement, activity };
+        if roster_only {
+            archive.check_counts(world)?;
+        }
         archive.validate()?;
         Ok(archive)
     }
 
     fn validate(&self) -> Result<(), &'static str> {
+        self.activity.validate(self)?;
         if let Some(order) = &self.placement {
             order.validate(&self.rows)?;
         }
@@ -315,7 +343,7 @@ impl UnitArchive {
     /// exactly the saved placement. Terrain content belongs to the caller.
     pub fn restore(&self, world: &mut World) -> Result<(), &'static str> {
         let ids = UnitsById::read(world);
-        let current = Self::capture_scope(world, self.player, &ids)?;
+        let current = Self::capture_scope(world, self.player, &ids, self.roster_only)?;
         if current.rows.len() != self.rows.len()
             || self.rows.iter().any(|(id, row)| {
                 current.rows.get(id).is_none_or(|other| {
@@ -341,6 +369,9 @@ impl UnitArchive {
             order.attach(world, &ids);
         }
         self.publish_units(world);
+        if self.activity != current.activity {
+            self.activity.restore(world);
+        }
         Ok(())
     }
 }
@@ -451,6 +482,9 @@ impl UnitArchive {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         let mut file = MemoryBuffer::new(256, true, 1);
         let count = u32::try_from(self.rows.len()).map_err(|_| "too many units")?;
+        if !self.activity.is_empty() {
+            file.write_u32(ACTIVE).map_err(|_| "cannot write active header")?;
+        }
         // Preserve the original format byte for byte on ordinary rosters.
         let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
         file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_untiled) {
@@ -462,7 +496,7 @@ impl UnitArchive {
         } else {
             MAGIC
         })
-        .and_then(|_| file.write_u8(self.player.map_or(ALL, PlayerId::raw)))
+        .and_then(|_| file.write_u8(if self.roster_only { ROSTER } else { self.player.map_or(ALL, PlayerId::raw) }))
         .and_then(|_| file.write_u32(count))
         .map_err(|_| "cannot write unit header")?;
         for (&id, row) in &self.rows {
@@ -478,20 +512,27 @@ impl UnitArchive {
         if let Some(order) = &self.placement {
             order.write(&mut file).map_err(|_| "cannot write unit placement")?;
         }
+        if !self.activity.is_empty() {
+            self.activity.write(&mut file)?;
+        }
         Ok(file.contents().to_vec())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        let version = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let header = file.read_u32().map_err(|_| "missing unit archive header")?;
+        let version =
+            if header == ACTIVE { file.read_u32().map_err(|_| "missing active unit payload")? } else { header };
         let (mixed, placed) = match version {
             MAGIC => (false, false),
             MIXED => (true, false),
             PLACED | CHAIN => (true, true),
             _ => return Err("unknown unit archive"),
         };
-        let player = match file.read_u8().map_err(|_| "missing unit scope")? {
-            ALL => None,
+        let scope = file.read_u8().map_err(|_| "missing unit scope")?;
+        let roster_only = scope == ROSTER;
+        let player = match scope {
+            ALL | ROSTER => None,
             slot => Some(PlayerId::new(slot).ok_or("invalid unit seat")?),
         };
         let mut rows = BTreeMap::new();
@@ -520,10 +561,11 @@ impl UnitArchive {
         if mixed && !placed && !rows.values().any(|row| row.idle.is_some() || row.binding.stored) {
             return Err("missing extended unit in mixed archive");
         }
+        let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
         if file.position() as usize != bytes.len() {
             return Err("trailing unit bytes");
         }
-        let archive = Self { player, rows, placement };
+        let archive = Self { player, roster_only, rows, placement, activity };
         archive.validate()?;
         Ok(archive)
     }

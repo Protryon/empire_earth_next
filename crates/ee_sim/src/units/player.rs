@@ -110,29 +110,9 @@ pub trait PlayerHost {
     fn available(&mut self, node: u64) -> bool {
         self.live().read(NodeAvailable(crate::ids::TechNodeId::from_raw(node).expect("live node")))
     }
-    /// Grant the unit's technology temporarily. Availability and research
-    /// can change both the unit and the player's tree, so each subsequent
-    /// phase starts with current records.
-    fn unit_technology(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let player = self.live().player as u64;
-        let mut phase = UnitGrant::Begin;
-        let source = super::unit_queries::UnitQueries { unit, class: 0 };
-        while let Some((tree, action)) = source.inspect_target_for(owner, |target| phase.next(target, player)) {
-            match action {
-                GrantAction::Enable(tech) => {
-                    tree.walk_in(owner).set_node_available(tech, true);
-                }
-                GrantAction::Research(tech) => {
-                    tree.walk_in(owner).research(tech, None);
-                }
-                GrantAction::Disable(tech) => {
-                    tree.walk_in(owner).set_node_available(tech, false);
-                }
-            };
-            if matches!(phase, UnitGrant::Done) {
-                break;
-            }
-        }
+    #[cfg(test)]
+    fn unit_technology(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        panic!("unexpected unit grant {unit}")
     }
     #[cfg(test)]
     fn allow(&mut self, tech: i64, on: bool) {
@@ -1125,14 +1105,15 @@ pub(crate) trait PlayerMutation: Sized {
     fn apply_in(self, world: &mut crate::World) -> Self::Output;
 }
 
-enum UnitGrant {
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(super) enum UnitGrant {
     Begin,
     Enabled { tech: i32, restore: bool },
     Restore(i32),
     Done,
 }
 
-enum GrantAction {
+pub(super) enum GrantAction {
     Enable(i32),
     Research(i32),
     Disable(i32),
@@ -1141,7 +1122,11 @@ enum GrantAction {
 impl UnitGrant {
     /// Preserve the original technology and its availability. The unit and
     /// tree themselves may be replaced by either external operation.
-    fn next(&mut self, source: super::unit_queries::Target<'_>, player: u64) -> Option<(BoundTree, GrantAction)> {
+    pub(super) fn next(
+        &mut self,
+        source: super::unit_queries::Target<'_>,
+        player: u64,
+    ) -> Option<(BoundTree, GrantAction)> {
         let world = source.world;
         let id = world.player_by_handle(player)?.objects.mTechnologies?;
         let tree = BoundTree::resolve(world, id)?;
