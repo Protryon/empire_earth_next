@@ -97,6 +97,8 @@ pub struct World {
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
+    /// Original map seed for opening AI scripts, independent of the running physics RNG.
+    pub(crate) ai_game_seed: u32,
     pub(crate) ai_inbox: crate::ai::chat::Inbox,
     pub(crate) reflexes: crate::ai::reflex_times::ReflexTimes,
     /// The AI database follows the world. Chat resets per game.
@@ -238,6 +240,7 @@ impl World {
             ai_session,
             llm: Default::default(),
             ai_inbox: Default::default(),
+            ai_game_seed: 0,
             reflexes: Default::default(),
             towns: TownTable::default(),
             area_ids: Default::default(),
@@ -308,6 +311,7 @@ impl World {
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
+        self.ai_game_seed = 0;
         self.llm.clear();
         self.goals.clear();
         #[cfg(test)]
