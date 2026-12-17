@@ -927,6 +927,9 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
     let requests = [(99, graph)];
     assert!(schedule.checkpoint_with_requests(&a.store, 1, &requests).is_err());
     let bytes = schedule.checkpoint_with_routes(&a.store, 1, &requests).unwrap();
+    let mut damaged = bytes.clone();
+    damaged[20] ^= 1;
+    assert!(StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &damaged).is_err());
     let (loaded, handles) =
         StormSchedule::restore_checkpoint_with_requests(&b.store, 2, schedule.max_storms, &bytes).unwrap();
     assert_eq!(loaded.checkpoint_with_routes(&b.store, 2, &[(99, handles[&99])]).unwrap(), bytes);
