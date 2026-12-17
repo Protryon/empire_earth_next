@@ -114,10 +114,35 @@ impl EeUnitsPhysicsSaved {
     }
 
     pub fn advance_wind(&self, previous_yaw: f32, random: &RandomStream) -> (f32, GeVector) {
-        let yaw = ((random.generate() * 2.0 - 1.0) * self.mTickTime) * 0.005 + previous_yaw;
-        let mut transform = GeTransformation::IDENTITY;
-        transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        (yaw, transform.apply_vector(GeVector::new(0.0, 0.001, 0.0)))
+        wind(previous_yaw, self.mTickTime, random.generate())
+    }
+
+    /// Commit daylight and retain only the timing needed across the wind draw.
+    fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
+        let daylight = self.advance_daylight(current);
+        let now = self.mGameTime as u32;
+        let environment_ms = deadline.is_some_and(|due| due <= now).then_some(now);
+        WeatherSample { daylight, environment_ms, elapsed: self.mTickTime }
+    }
+}
+
+fn wind(previous_yaw: f32, elapsed: f32, draw: f32) -> (f32, GeVector) {
+    let yaw = ((draw * 2.0 - 1.0) * elapsed) * 0.005 + previous_yaw;
+    let mut transform = GeTransformation::IDENTITY;
+    transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+    (yaw, transform.apply_vector(GeVector::new(0.0, 0.001, 0.0)))
+}
+
+struct WeatherSample {
+    daylight: Option<f32>,
+    environment_ms: Option<u32>,
+    elapsed: f32,
+}
+
+impl WeatherSample {
+    fn finish(self, previous_yaw: f32, draw: f32) -> Weather {
+        let (yaw, wind) = wind(previous_yaw, self.elapsed, draw);
+        Weather { daylight: self.daylight, yaw, wind, environment_ms: self.environment_ms }
     }
 }
 
@@ -243,15 +268,8 @@ impl PhysicsTick {
     /// Wind consumes exactly one session draw even with a stopped day clock
     /// and a disabled environment. A disabled manager has no deadline.
     pub fn advance_weather(&self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> Weather {
-        let mut clock = self.clock.saved();
-        let daylight = clock.advance_daylight(time_of_day);
-        if clock.mTimeOfDayRuns {
-            self.clock.update(|s| s.mTimeOfDayStep = clock.mTimeOfDayStep);
-        }
-        let (yaw, wind) = clock.advance_wind(yaw, &self.random);
-        let time = clock.mGameTime as u32;
-        let environment_ms = environment_due.is_some_and(|deadline| deadline <= time).then_some(time);
-        Weather { daylight, yaw, wind, environment_ms }
+        let sample = self.clock.update(|saved| saved.prepare_weather(time_of_day, environment_due));
+        sample.finish(yaw, self.random.generate())
     }
 
     /// Process at most one interval per step even if a long step left debt.
@@ -365,6 +383,56 @@ mod tests {
         assert_eq!(clock.saved().mGameTime, 62);
         assert_eq!(clock.saved().mTicksToProcess, 0);
         assert_ne!(random.seed(), seed);
+    }
+
+    #[test]
+    fn draw_observers_see_committed_time_and_can_change_the_next_phase() {
+        let session = crate::world::game_hooks::SharedWorld::default();
+        let clock = &session.clock;
+        clock.set_rate(16, 1.);
+        clock.update(|s| s.mTicksToProcess = 1);
+        clock.publish();
+        let during_start = clock.clone();
+        session.random.set_trace(Some(Arc::new(move |_, _| {
+            assert_eq!(during_start.published_time().game_ms(), Some(62));
+            during_start.update(|s| {
+                assert_eq!(s.mTicksToProcess, 1);
+                s.mTicksToProcess = 4;
+                s.mTickStartTime = 12;
+                s.mGameOver = true;
+                s.mTimeOfDayRuns = true;
+                s.mTimeOfDayStep = 0.125;
+            });
+        })));
+        let tick = PhysicsTick::begin(&session, 14).unwrap();
+        let after_start = clock.saved();
+        assert_eq!(after_start.mTicksToProcess, 3);
+        assert_eq!(after_start.mPreviousTickStartTime, 12);
+        assert_eq!(after_start.mTickStartTime, 14);
+        assert!(after_start.mGameOver);
+
+        let during_wind = clock.clone();
+        session.random.set_trace(Some(Arc::new(move |_, _| {
+            during_wind.update(|s| {
+                assert_eq!(s.mTimeOfDayStep, 0.);
+                s.mGameTime = 900;
+                s.mTimeOfDayStep = -0.25;
+            });
+            during_wind.set_rate(2, 1.);
+        })));
+        let weather = tick.advance_weather(0.25, 0., Some(62));
+        session.random.set_trace(None);
+        assert_eq!(weather.environment_ms, Some(62));
+        assert_eq!(weather.daylight, Some(0.25 + (0.125 + 0.0625 * 0.0016666667)));
+        let mut expected = ee_base::random::LcgRandom::default();
+        expected.generate();
+        let yaw = ((expected.generate() * 2.0 - 1.0) * 62.5) * 0.005;
+        assert_eq!(weather.yaw.to_bits(), yaw.to_bits());
+        assert_eq!(session.random.seed(), expected.seed);
+        assert_eq!(clock.saved().mTimeOfDayStep, -0.25);
+        let player = tick.player_tick();
+        assert_eq!((player.game_time, player.tick_ms), (900, 500));
+        tick.finish(15);
     }
 
     #[test]
