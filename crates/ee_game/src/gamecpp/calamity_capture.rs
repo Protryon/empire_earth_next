@@ -15,7 +15,10 @@
     clippy::too_many_arguments
 )]
 
+use ee_base::fs::ResultCode as _;
 use std::ffi::c_void;
+
+use ee_base::fs::FileHandle;
 
 use crate::gamecpp::calamity_io::contagion;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
@@ -307,9 +310,9 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 }
 
 /// The file's bytes so far: their length and the bytes.
-fn file_bytes(r: &mut Record, file: P) {
+fn file_bytes(r: &mut Record, file: FileHandle) {
     let mut length: i32 = 0; // GetPosition's out value
-    ee_base::fs::FileHandle::from_raw(file as usize).position(&mut length);
+    file.position().store_in(&mut length);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
         r.u32(end as u32);
@@ -384,7 +387,8 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
+    let memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.handle();
     // SAFETY: the live calamity and memory file
     r.i32(super::calamity_io_call(db, k, file, false));
     file_bytes(&mut r, file);
@@ -398,7 +402,6 @@ pub fn ee_gamecpp_capture_calamity_save(
     crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(owner, copy);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
@@ -419,12 +422,13 @@ pub fn ee_gamecpp_capture_contagion_save(
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut io) as u32);
     }
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-    r.i32(m.save(&mut io, file as u64, true, &db.active_handles()) as i32);
+    let memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.handle();
+    r.i32(m.save(&mut io, file.raw() as u64, true, &db.active_handles()) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file as u64, 0, minor, true) as i32);
+    r.i32(copy.load(&mut contagion(owner), file.raw() as u64, 0, minor, true) as i32);
     r.i32(copy.next_id as i32);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -441,20 +445,19 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers().next() {
-        let helper_file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-        r.i32(first.save(&mut io, helper_file as u64) as i32);
+        let helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
+        let helper_file = helper_memory.handle();
+        r.i32(first.save(&mut io, helper_file.raw() as u64) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut contagion(owner), helper_file as u64, 0, 0xe6) as i32);
+        r.i32(old.load(&mut contagion(owner), helper_file.raw() as u64, 0, 0xe6) as i32);
         r.i32(old.fields.mHelperID as i32);
         r.f32(old.fields.mTimeSinceLastSpread);
         r.f32(old.fields.mTimeSinceLastUpdate);
         r.u32(old.unit_ids.len() as u32);
-        super::persistent::MemFile::free_handle(helper_file);
     }
     copy.delete_helpers(&mut contagion(owner));
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).

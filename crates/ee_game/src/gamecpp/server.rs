@@ -61,19 +61,17 @@ fn set_header_versions(header: P) {
 
 /// Send a saved game or scenario to the client occupying this lobby slot.
 fn xfer_game_file(f: &session_objs::Frame, load_type: u32, slot: i64) {
-    let mut file: P = 0;
-    if sd::open_lobby_game_file(load_type == 2, &mut file) {
+    if let Some(file) = sd::open_lobby_game_file(load_type == 2) {
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
-        let loaded =
-            super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void) == 0;
+        let loaded = super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file) == 0;
         if loaded && !lobby_options().mIsMultiplayer {
             let send_to = ee_gamecpp_server_send_to_slot(slot as u8);
             // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
             let checksum = super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum as u32;
             if let Some(s) = n(f).server {
                 // (nothing waits on the transfer's id; a slot that takes none gets no file)
-                s.xfer_file_to_client(file, checksum, send_to).ok();
+                s.xfer_file_to_client(file.raw(), checksum, send_to).ok();
             }
         }
     }
@@ -123,7 +121,7 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
         sd::file_close(file);
         let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
-        super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void);
+        super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file);
         // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
         if super::records::ref_of(super::persist_parts::hdr(header.0)).mChecksum == size {
             false
@@ -139,7 +137,7 @@ pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
         sd::file_free(file);
         return 0;
     }
-    file
+    file.raw()
 }
 
 /// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not

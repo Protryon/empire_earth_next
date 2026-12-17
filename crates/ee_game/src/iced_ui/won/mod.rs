@@ -32,9 +32,9 @@ mod staging;
 #[cfg(not(test))]
 pub(super) use lan::{dispatch_lan_lobby_action, read_lan_lobby_snapshot};
 #[cfg(not(test))]
-pub(super) use live::*;
+pub use live::drive_lobby;
 #[cfg(not(test))]
-pub use live::{drive_lobby, PumpedEvent};
+pub(super) use live::*;
 #[cfg(not(test))]
 pub(super) use staging::{dispatch_won_staging_action, read_won_staging_snapshot};
 
@@ -90,17 +90,17 @@ pub(super) fn choose_stack(state: Option<LobbyState>) -> Option<Vec<ScreenId>> {
 /// While a model prompt opens, its stack entry may still be pending until the next pump.
 /// Shield the old surface from input, including keys that iced does not map. Window events
 /// and pointer movement still reach the platform manager.
-fn dialog_input(kind: u32) -> bool {
-    use ee_iced::events::*;
+fn dialog_input(event: &ee_base::plat_ui::event::Event) -> bool {
+    use ee_base::plat_ui::event::Event;
     matches!(
-        kind,
-        PLAT_EVENT_MOUSE_DOWN
-            | PLAT_EVENT_MOUSE_UP
-            | PLAT_EVENT_MOUSE_WHEEL
-            | PLAT_EVENT_KEY_DOWN
-            | PLAT_EVENT_KEY_UP
-            | PLAT_EVENT_TEXT
-            | PLAT_EVENT_TEXT_EDITING
+        event,
+        Event::MouseDown(_)
+            | Event::MouseUp(_)
+            | Event::MouseWheel { .. }
+            | Event::KeyDown(_)
+            | Event::KeyUp(_)
+            | Event::Text(_)
+            | Event::TextEditing { .. }
     )
 }
 
@@ -127,25 +127,29 @@ mod tests {
 
     #[test]
     fn a_model_prompt_always_covers_the_lobby_and_owns_input() {
-        use ee_iced::events::*;
+        use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers, MouseButton, MouseButtonEvent};
         let s = LobbyState { iced_dialog: true, ..Default::default() };
         assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::WonDialogs]));
         let terms = LobbyState { iced_dialog: true, internet_dialog: true, ..Default::default() };
         assert_eq!(choose_stack(Some(terms)), Some(vec![ScreenId::WonInternet]));
         let covered = LobbyState { lan: true, ..s };
         assert_eq!(choose_stack(Some(covered)), Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs]));
+        let modifiers = Modifiers::empty();
+        let key = KeyEvent { scan_code: 0x1c, virtual_key: 0x0d, modifiers, repeat: false };
+        let click = MouseButtonEvent { x: 0, y: 0, button: MouseButton::Left, clicks: 1, modifiers };
         for input in [
-            PLAT_EVENT_MOUSE_DOWN,
-            PLAT_EVENT_MOUSE_UP,
-            PLAT_EVENT_MOUSE_WHEEL,
-            PLAT_EVENT_KEY_DOWN,
-            PLAT_EVENT_KEY_UP,
-            PLAT_EVENT_TEXT,
-            PLAT_EVENT_TEXT_EDITING,
+            Event::MouseDown(click),
+            Event::MouseUp(click),
+            Event::MouseWheel { x: 0, y: 0, notches: 1.0, modifiers },
+            Event::KeyDown(key),
+            Event::KeyUp(key),
+            Event::Text("a".into()),
+            Event::TextEditing { text: "a".into(), selection: None },
         ] {
-            assert!(dialog_input(input));
+            assert!(dialog_input(&input), "{input:?}");
         }
-        assert!(!dialog_input(PLAT_EVENT_FOCUS_LOST));
+        assert!(!dialog_input(&Event::FocusLost));
+        assert!(!dialog_input(&Event::MouseMove { x: 0, y: 0, dx: 1, dy: 0, modifiers }));
     }
 
     #[test]

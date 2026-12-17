@@ -13,6 +13,7 @@
 use super::mesh::{fog_of_war, load_body, load_size, save, vertex_normal, GeTerrainFog, GeTerrainLoad, GeTmTile};
 use super::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 use ee_base::fs::field_io::{BufferIo, FieldIo};
+use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPlane, GeVector};
 
 const GOLDEN: &str = include_str!("golden_terrain_mesh.txt");
@@ -408,9 +409,9 @@ fn every_section_matches_the_cpp() {
 #[test]
 fn the_io_trait_reads_what_it_wrote() {
     let mut io = BufferIo::writer();
-    assert_eq!(io.write_i32(-2), 0);
+    assert_eq!(io.write_i32(-2), Ok(()));
     let mut back = BufferIo::reader(io.bytes);
     let mut v = 0;
-    assert_eq!(back.read_i32(&mut v), 0);
+    assert_eq!(back.read_i32().store_in(&mut v), 0);
     assert_eq!(v, -2);
 }

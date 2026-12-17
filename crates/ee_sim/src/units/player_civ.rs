@@ -94,79 +94,38 @@ pub struct EeGameCivFields {
 impl EeGameCivFields {
     /// `Load`: the purchased upgrades, the points, the flags and the name (before 0.216 a narrow one); the first read
     /// error.
-    pub(crate) fn load(&mut self, major: u32, minor: u32, f: &mut impl ee_base::fs::FileIo) -> i32 {
-        let mut count: u32 = 0;
-        let mut r = f.read_u32(&mut count);
-        if r != 0 {
-            return r;
+    pub(crate) fn load(&mut self, major: u32, minor: u32, f: &mut impl ee_base::fs::FileIo) -> ee_base::fs::Result<()> {
+        let count = f.read_u32()?;
+        for _ in 0..count {
+            let value = f.read_u32()?;
+            self.mPurchasedUpgrades.push(value);
         }
-        let mut i: u32 = 0;
-        while i < count && r == 0 {
-            let mut value: u32 = 0;
-            r = f.read_u32(&mut value);
-            if r == 0 {
-                self.mPurchasedUpgrades.push(value);
-            }
-            i += 1;
+        self.mAvailablePoints = f.read_u32()?;
+        self.mMaxPoints = f.read_u32()?;
+        self.mNoPointsAdded = f.read_bool()?;
+        self.mUnchanged = f.read_bool()?;
+        if major == 0 && minor < 0xd8 {
+            let mut old = ee_base::ustring::UString::new();
+            let r = old.load(f);
+            self.mName.assign_bytes(old.bytes());
+            r
+        } else {
+            self.mName.load(f)
         }
-        if r != 0 {
-            return r;
-        }
-        r = f.read_u32(&mut self.mAvailablePoints);
-        if r != 0 {
-            return r;
-        }
-        r = f.read_u32(&mut self.mMaxPoints);
-        if r != 0 {
-            return r;
-        }
-        r = f.read_bool(&mut self.mNoPointsAdded);
-        if r != 0 {
-            return r;
-        }
-        r = f.read_bool(&mut self.mUnchanged);
-        if r == 0 {
-            if major == 0 && minor < 0xd8 {
-                let mut old = ee_base::ustring::UString::new();
-                r = old.load(f);
-                self.mName.assign_bytes(old.bytes());
-            } else {
-                r = self.mName.load(f);
-            }
-        }
-        r
     }
 
     /// `Save`: as `Load`, stopping at the first failed upgrade write; the first write error.
-    pub(crate) fn save(&self, f: &mut impl ee_base::fs::FileIo) -> i32 {
+    pub(crate) fn save(&self, f: &mut impl ee_base::fs::FileIo) -> ee_base::fs::Result<()> {
         let list = self.mPurchasedUpgrades.as_slice();
-        let mut r = f.write_u32(list.len() as u32);
-        if r != 0 {
-            return r;
-        }
+        f.write_u32(list.len() as u32)?;
         for &u in list {
-            r = f.write_u32(u);
-            if r != 0 {
-                return r;
-            }
+            f.write_u32(u)?;
         }
-        r = f.write_u32(self.mAvailablePoints);
-        if r != 0 {
-            return r;
-        }
-        r = f.write_u32(self.mMaxPoints);
-        if r != 0 {
-            return r;
-        }
-        r = f.write_bool(self.mNoPointsAdded);
-        if r != 0 {
-            return r;
-        }
-        r = f.write_bool(self.mUnchanged);
-        if r == 0 {
-            r = self.mName.save(f);
-        }
-        r
+        f.write_u32(self.mAvailablePoints)?;
+        f.write_u32(self.mMaxPoints)?;
+        f.write_bool(self.mNoPointsAdded)?;
+        f.write_bool(self.mUnchanged)?;
+        self.mName.save(f)
     }
 }
 
@@ -202,8 +161,8 @@ mod tests {
 
     #[test]
     fn civilization_round_trip_keeps_points_flags_name_and_upgrade_order() {
-        use ee_base::fs::{spec::MemoryFile, EeFsMemFile, GameFile};
-        let mut data = MemoryFile::new(EeFsMemFile::new(64, true, 1));
+        use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
+        let mut data = MemoryFile::new(MemoryBuffer::new(64, true, 1));
         let mut civ = EeGameCivFields {
             mName: WideText::new(),
             mAvailablePoints: u32::MAX,
@@ -215,10 +174,10 @@ mod tests {
         civ.mPurchasedUpgrades.push(0x30001);
         civ.mName.assign_bytes(b"Rome");
         let file = GameFile::of_memory(&mut data);
-        assert_eq!(civ.save(file), 0);
-        assert_eq!(file.set_position(0, 0, false), 0);
+        assert_eq!(civ.save(file), Ok(()));
+        assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
         let mut loaded = EeGameCivFields { mName: WideText::new(), ..Default::default() };
-        assert_eq!(loaded.load(0, 268, file), 0);
+        assert_eq!(loaded.load(0, 268, file), Ok(()));
         assert_eq!(loaded.mPurchasedUpgrades.as_slice(), &[0x10017, 0x30001]);
         assert_eq!((loaded.mAvailablePoints, loaded.mMaxPoints), (u32::MAX, 31));
         assert!(loaded.mUnchanged && !loaded.mNoPointsAdded);

@@ -1,6 +1,6 @@
 //! Winit owns the process main thread. The engine coordinator retains its thread-local
 //! runtime and drains ordered input while physics and presentation run independently.
-use crate::plat_ui::event::*;
+use crate::plat_ui::event::Event;
 use std::collections::VecDeque;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -60,13 +60,12 @@ pub fn dispatch_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) 
     on_main(move |_, _| f())
 }
 
-// Only copy the value payload across threads. Resolve the window identity and
-// sample the game clock on the consuming thread, as with injected fixture input.
+// The window thread queues input in delivery order. The game thread drains it.
 #[derive(Default)]
-struct InputQueue(VecDeque<(u32, EventData)>);
+struct InputQueue(VecDeque<Event>);
 impl InputQueue {
-    fn push(&mut self, event: InputEvent) {
-        self.0.push_back((event.event_type, event.data));
+    fn push(&mut self, event: Event) {
+        self.0.push_back(event);
     }
     #[cfg(any(windows, test))]
     fn push_minimize_change(&mut self, previous: &mut bool, current: Option<bool>) {
@@ -75,13 +74,10 @@ impl InputQueue {
             return;
         }
         *previous = minimized;
-        let mut event = InputEvent::zeroed();
-        event.event_type = if minimized { PLAT_EVENT_MINIMIZED } else { PLAT_EVENT_RESTORED };
-        self.push(event);
+        self.push(if minimized { Event::Minimized } else { Event::Restored });
     }
-    fn poll(&mut self) -> Option<InputEvent> {
-        let (event_type, data) = self.0.pop_front()?;
-        Some(InputEvent { event_type, data, time: crate::plat_core::time::milliseconds() })
+    fn poll(&mut self) -> Option<Event> {
+        self.0.pop_front()
     }
 }
 static INPUT: Mutex<InputQueue> = Mutex::new(InputQueue(VecDeque::new()));
@@ -124,30 +120,28 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
-        let mut out = InputEvent::zeroed();
-        out.event_type = match event {
+        let out = match event {
             WindowEvent::RedrawRequested => {
                 (self.redraw)();
                 return;
             }
-            WindowEvent::CloseRequested => PLAT_EVENT_CLOSE,
-            WindowEvent::Focused(true) => PLAT_EVENT_FOCUS_GAINED,
-            WindowEvent::Focused(false) => PLAT_EVENT_FOCUS_LOST,
+            WindowEvent::CloseRequested => Some(Event::Close),
+            WindowEvent::Focused(true) => Some(Event::FocusGained),
+            WindowEvent::Focused(false) => Some(Event::FocusLost),
             #[cfg(not(windows))]
-            WindowEvent::Occluded(true) => PLAT_EVENT_MINIMIZED,
+            WindowEvent::Occluded(true) => Some(Event::Minimized),
             #[cfg(not(windows))]
-            WindowEvent::Occluded(false) => PLAT_EVENT_RESTORED,
+            WindowEvent::Occluded(false) => Some(Event::Restored),
             WindowEvent::Resized(size) => {
                 window::resized(size);
-                out.data = SizeData { width: size.width as i32, height: size.height as i32 }.into();
-                PLAT_EVENT_RESIZED
+                Some(Event::Resized { width: size.width, height: size.height })
             }
-            _ => PLAT_EVENT_NONE,
+            _ => None,
         };
         // Win32 delivers WM_SIZE as Resized, including minimize and restore.
         // Query IsIconic on the window thread before locking the input queue.
         #[cfg(windows)]
-        let minimized = if out.event_type == PLAT_EVENT_RESIZED {
+        let minimized = if matches!(out, Some(Event::Resized { .. })) {
             self.state.window.as_ref().and_then(|w| w.is_minimized())
         } else {
             None
@@ -155,7 +149,7 @@ impl ApplicationHandler<UserEvent> for App {
         let keys = self.state.keyboard.event(&event);
         let mouse = self.state.mouse.event(&event, self.state.keyboard.modifiers());
         let mut q = INPUT.lock().unwrap();
-        if out.event_type != PLAT_EVENT_NONE {
+        if let Some(out) = out {
             q.push(out)
         }
         #[cfg(windows)]
@@ -168,7 +162,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.window.is_none() {
             return;
         }
-        for e in self.state.mouse.device(&event, self.state.keyboard.modifiers()) {
+        if let Some(e) = self.state.mouse.device(&event, self.state.keyboard.modifiers()) {
             INPUT.lock().unwrap().push(e);
         }
     }
@@ -232,7 +226,7 @@ pub fn stop_window_system() {
 }
 
 /// The next queued input event, if any.
-pub fn poll_event() -> Option<InputEvent> {
+pub fn poll_event() -> Option<Event> {
     INPUT.lock().unwrap().poll()
 }
 
@@ -262,38 +256,26 @@ mod tests {
         for event in keyboard.event(&commit) {
             queue.push(event);
         }
-        for tag in [PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
-            let mut event = InputEvent::zeroed();
-            event.event_type = tag;
+        for event in [Event::FocusLost, Event::Close] {
             queue.push(event);
         }
-        for expected in [PLAT_EVENT_TEXT, PLAT_EVENT_TEXT, PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
-            assert_eq!(queue.poll().unwrap().event_type, expected);
+        for expected in [Event::Text("界".repeat(22)), Event::FocusLost, Event::Close] {
+            assert_eq!(queue.poll().unwrap(), expected);
         }
         assert!(queue.poll().is_none());
     }
 
     #[test]
     fn windows_resize_preserves_size_events_and_emits_each_minimize_and_restore_once() {
+        const RESIZED: Event = Event::Resized { width: 640, height: 480 };
         let mut queue = InputQueue::default();
         let mut minimized = false;
         for state in [Some(false), Some(true), Some(true), None, Some(false), Some(false)] {
-            let mut resize = InputEvent::zeroed();
-            resize.event_type = PLAT_EVENT_RESIZED;
-            queue.push(resize);
+            queue.push(RESIZED);
             queue.push_minimize_change(&mut minimized, state);
         }
-        for tag in [
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_MINIMIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESTORED,
-            PLAT_EVENT_RESIZED,
-        ] {
-            assert_eq!(queue.poll().unwrap().event_type, tag);
+        for expected in [RESIZED, RESIZED, Event::Minimized, RESIZED, RESIZED, RESIZED, Event::Restored, RESIZED] {
+            assert_eq!(queue.poll().unwrap(), expected);
         }
         assert!(queue.poll().is_none());
         assert!(!minimized);

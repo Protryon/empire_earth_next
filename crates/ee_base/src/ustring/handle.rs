@@ -8,8 +8,7 @@
 //! unallocated string allocates it as [`UString::new`] (or [`UWideString::new`]) would.
 
 use std::borrow::Cow;
-use std::ffi::{c_char, CStr};
-use std::ptr;
+use std::ffi::CStr;
 use std::sync::{LazyLock, RwLock};
 
 use crate::fs::{FsFile, FsWrite};
@@ -62,11 +61,6 @@ impl UString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated). Reading through it is the
-    /// caller's `unsafe`.
-    pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), Record::as_ptr)
-    }
     /// `GetLength()`.
     pub fn length(&self) -> u32 {
         self.rec().map_or(0, |r| r.length)
@@ -177,12 +171,12 @@ impl UString {
     pub fn format_bytes(&mut self, formatted: &[u8]) {
         self.rec_mut().format_bytes(formatted);
     }
-    /// `Load`: the stored length, then the text; on a failure the string is emptied. The file's status.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
+    /// `Load`: the stored length, then the text; on a failure the string is emptied.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         ustring_load(self.rec_mut(), file)
     }
-    /// `Save`: the length with the terminator, then the text and its terminator. The file's status.
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
+    /// `Save`: the length with the terminator, then the text and its terminator.
+    pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| ustring_save(r, file))
     }
 }
@@ -260,10 +254,6 @@ impl UWideString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated).
-    pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), WideRecord::as_ptr)
-    }
     /// `GetLength()` (characters).
     pub fn length(&self) -> u32 {
         self.rec().map_or(0, |r| r.length)
@@ -382,12 +372,12 @@ impl UWideString {
     pub fn format_bytes(&mut self, formatted: &[u8]) {
         self.rec_mut().format_bytes(formatted);
     }
-    /// `Load`: the byte size, then the bytes; on a failure the string is cleared. The file's status.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
+    /// `Load`: the byte size, then the bytes; on a failure the string is cleared.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         uwstring_load(self.rec_mut(), file)
     }
-    /// `Save`: the byte size (without the terminator's), then the bytes. The file's status.
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
+    /// `Save`: the byte size (without the terminator's), then the bytes.
+    pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| uwstring_save(r, file))
     }
 }
@@ -426,7 +416,7 @@ mod tests {
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::ustring::set_default_allocation(256);
         let mut s = UString::unallocated();
-        assert!(!s.is_allocated() && s.bytes().is_empty() && s.as_ptr().is_null());
+        assert!(!s.is_allocated() && s.bytes().is_empty());
         assert_eq!((s.length(), s.capacity(), s.bytes_to_save()), (0, 0, 5));
         assert!(!s.clone().is_allocated());
         s.append_str("ab");

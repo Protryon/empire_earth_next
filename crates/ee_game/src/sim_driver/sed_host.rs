@@ -2,6 +2,7 @@
 //! live models as the UI. The numbered operations below access world objects and actions.
 
 use crate::gamecpp as gc;
+use ee_base::fs::ResultCode as _;
 use std::ffi::{CStr, CString};
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
@@ -1076,9 +1077,9 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
 }
 
 /// A memory file's position.
-pub fn mem_position(file: usize) -> i32 {
+pub fn mem_position(file: ee_base::fs::FileHandle) -> i32 {
     let mut n: i32 = 0;
-    ee_base::fs::FileHandle::from_raw(file).position(&mut n);
+    file.position().store_in(&mut n);
     n
 }
 

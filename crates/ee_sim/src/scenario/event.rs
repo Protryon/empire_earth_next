@@ -1597,19 +1597,19 @@ trait EventFile {
 
 impl EventFile for ee_base::fs::GameFile {
     fn open_read(&mut self) {
-        self.open(1);
+        let _ = self.as_file_mut().open(1);
     }
-    fn length_or(&self, mut fallback: u32) -> u32 {
-        self.length(&mut fallback);
-        fallback
+    fn length_or(&self, fallback: u32) -> u32 {
+        self.as_file().length().unwrap_or(fallback)
     }
     fn number(&mut self) -> (u32, i32) {
-        let mut n = 0;
-        let status = ee_base::fs::FsFile::read_i32(self, &mut n);
-        (n as u32, status)
+        match ee_base::fs::FsFile::read_i32(self) {
+            Ok(n) => (n as u32, 0),
+            Err(e) => (0, e.code()),
+        }
     }
     fn block(&mut self, out: &mut [u8]) -> i32 {
-        self.read_text(out).0
+        ee_base::fs::status_code(&self.read_text(out))
     }
 }
 

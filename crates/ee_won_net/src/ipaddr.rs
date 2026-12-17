@@ -1,13 +1,13 @@
 //! IPAddr (`include/ee/EEWonNet.h`, `src/Empire Earth/WONAPI/WONSocket/IPAddr.cpp`): WON's IPv4 address and port.
 //! Parsing ("host", "host:port", with or without a name lookup), the text forms, the 6-byte wire form's order, and
-//! this machine's addresses, on the platform layer's sockets (`ee_plat_sys`). The C++ `IPAddr` keeps its storage
-//! (the `SockAddrIn`, the remembered host string) and calls these.
+//! this machine's addresses, on the platform layer's sockets (`ee_plat_sys`). `ipobj`'s `IPAddr` keeps its storage
+//! (a `SocketAddrV4`, the remembered host string) and calls these.
 //!
 //! Addresses are kept as the platform layer keeps them: the IPv4 address and the port in network byte order.
 
 use ee_base::net_info::{self, INADDR_NONE};
 
-/// An IPv4 address and port, both in network byte order (`SockAddrIn`'s `mAddress` and `mPort`).
+/// An IPv4 address and port, both in network byte order (`sockaddr_in`'s `sin_addr` and `sin_port`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Addr {
     pub address: u32,
@@ -35,6 +35,16 @@ impl Addr {
         let p = self.port.to_ne_bytes();
         let a = self.address.to_ne_bytes();
         [p[0], p[1], a[0], a[1], a[2], a[3]]
+    }
+
+    /// As a socket address.
+    pub fn socket(&self) -> std::net::SocketAddrV4 {
+        std::net::SocketAddrV4::new(self.address.to_ne_bytes().into(), self.host_port())
+    }
+
+    /// From a socket address.
+    pub fn of_socket(socket: std::net::SocketAddrV4) -> Addr {
+        Addr { address: u32::from_ne_bytes(socket.ip().octets()), port: socket.port().to_be() }
     }
 
     /// From the 6-byte wire form.

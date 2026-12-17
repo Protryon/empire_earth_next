@@ -161,7 +161,7 @@ pub fn ee_won_socket_thread_remove(t: &EeWonSocketThread, op: *mut c_void) {
 pub fn ee_won_socket_thread_pump_wait(t: &EeWonSocketThread, thread: &crate::thread::EeWonThread, wait: u32) {
     let w = t.pump(wait);
     if w > 0 {
-        thread.wait_signal(w);
+        thread.wait_signal(crate::thread::timeout_of(w));
     }
 }
 

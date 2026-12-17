@@ -5,10 +5,12 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, ThreadId};
 
+use ee_base::plat_ui::event::Modifiers;
+
 type Work = Box<dyn FnOnce() + Send>;
 
 pub(crate) enum Interaction {
-    Key(u32),
+    Key(Modifiers),
     PointerOrText,
     FocusLost,
 }
@@ -18,7 +20,7 @@ struct Session {
     owner: ThreadId,
     last_tick: u32,
     last_input: u32,
-    modifiers: u32,
+    modifiers: Modifiers,
     pending: VecDeque<Work>,
 }
 
@@ -35,7 +37,7 @@ impl Queue {
             owner: thread::current().id(),
             last_tick: now,
             last_input: now,
-            modifiers: 0,
+            modifiers: Modifiers::empty(),
             pending: VecDeque::new(),
         });
         // Releasing a held network operation can itself call back into the queue.
@@ -68,7 +70,7 @@ impl Queue {
         match input {
             Interaction::Key(modifiers) => session.modifiers = modifiers,
             Interaction::FocusLost => {
-                session.modifiers = 0;
+                session.modifiers = Modifiers::empty();
                 return;
             }
             Interaction::PointerOrText => {}
@@ -156,13 +158,13 @@ mod tests {
     fn interaction_resets_idle_time_and_focus_loss_clears_held_modifiers() {
         let q = Queue(Mutex::new(None));
         q.open(1);
-        q.observe_input(Interaction::Key(7), 10);
+        q.observe_input(Interaction::Key(Modifiers::SHIFT | Modifiers::ALT), 10);
         q.observe_input(Interaction::PointerOrText, 20);
-        assert_eq!(q.lock().as_ref().unwrap().modifiers, 7);
+        assert_eq!(q.lock().as_ref().unwrap().modifiers, Modifiers::SHIFT | Modifiers::ALT);
         q.observe_input(Interaction::FocusLost, 40);
         let slot = q.lock();
         let session = slot.as_ref().unwrap();
-        assert_eq!(session.modifiers, 0);
+        assert!(session.modifiers.is_empty());
         assert_eq!(session.last_input, 20);
     }
 

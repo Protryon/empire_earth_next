@@ -739,7 +739,7 @@ fn text_on_a_cpu_surface_writes_only_changed_pixels_with_opaque_alpha() {
     let job = g.draw_text_begin(s, Rect::new(0, 0, 4, 1));
     let TextJob::Pending(mut job) = job else { panic!("pending") };
     assert_eq!((job.width, job.height, job.pitch), (4, 1, 16));
-    assert_eq!(job.flags, 0);
+    assert!(!job.gpu);
     assert_eq!(&job.bits[..4], &[0x10, 0x10, 0x10, 255]);
     // the callback draws pixel 1 and also writes an unchanged pixel 0's alpha
     job.bits[4] = 0x40;
@@ -764,7 +764,7 @@ fn text_on_a_gpu_surface_blends_premultiplied_coverage() {
     let t = target(&mut g, 8, 8);
     g.blit(t, &Rect::new(0, 0, 8, 8), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
     let TextJob::Pending(mut job) = g.draw_text_begin(t, Rect::new(1, 1, 5, 3)) else { panic!() };
-    assert_eq!(job.flags, PLAT_FONT_TARGET_PREMULTIPLIED);
+    assert!(job.gpu);
     assert_eq!((job.width, job.height), (4, 2));
     job.bits[3] = 200;
     drained(&mut g);

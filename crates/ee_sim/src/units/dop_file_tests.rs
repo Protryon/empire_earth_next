@@ -37,7 +37,8 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
     assert_eq!(get(plain).reference_count, 1);
 }
 
-use ee_base::fs::field_io::{BufferIo, FAILED};
+use ee_base::fs::field_io::BufferIo;
+const FAILED: i32 = ee_base::fs::Error::Failed.code();
 
 fn sample() -> EeUnitsComplexDopFields {
     EeUnitsComplexDopFields {

@@ -10,6 +10,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_base::fs::ResultCode as _;
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
@@ -24,6 +25,7 @@ use crate::app::world_capture::ee_app_capture_map_checksum;
 
 use super::db_media;
 use super::{fwrite_bytes, P};
+use ee_base::fs::FileHandle;
 
 fn map_mut<'a>(m: P) -> &'a mut ee_sim::world::Map {
     // SAFETY: a live `Map` owned by `World`
@@ -392,16 +394,24 @@ fn map_set_tile_terrain(owner: &crate::sim_world::WorldCell, m: P, x: i32, y: i3
 }
 
 /// EEMap::LoadTile: the next tile from the saved game (saves up to 0.46 also carry its terrain).
-pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, minor: u32, file: P, x: i32, y: i32) -> P {
+pub fn map_load_tile(
+    owner: &crate::sim_world::WorldCell,
+    m: P,
+    major: u32,
+    minor: u32,
+    file: FileHandle,
+    x: i32,
+    y: i32,
+) -> P {
     let next = fields(m).mNextTile;
     let tile = map_tile_at(m, next as i64);
     fields(m).mNextTile = next.wrapping_add(1);
     if major == 0 && minor <= 0x2e {
         let mut terrain: u32 = 0;
         let mut model: u32 = 0;
-        let mut f = ee_base::fs::FileHandle::from_raw(file as usize);
-        ee_base::fs::FsFile::read_u32(&mut f, &mut terrain);
-        ee_base::fs::FsFile::read_u32(&mut f, &mut model);
+        let mut f = file;
+        ee_base::fs::FsFile::read_u32(&mut f).store_in(&mut terrain);
+        ee_base::fs::FsFile::read_u32(&mut f).store_in(&mut model);
         let terrain = terrain as i32;
         let t_ptr = db_media::terrain_get(terrain);
         if t_ptr != 0 {
@@ -416,7 +426,7 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
 }
 
 /// EEMap::DumpOutOfSynch: every tile's state to the out-of-sync dump file.
-pub fn map_dump(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P, file: P) {
+pub fn map_dump(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P, file: FileHandle) {
     fwrite_bytes(
         file,
         b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
@@ -497,7 +507,7 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
 // ---- the save's compound operations (EEMapSaveOperation)
 
 /// TILE_SAVE: the tile at (x, y), if any, saved.
-pub(super) fn map_save_tile(owner: &crate::sim_world::WorldCell, m: P, file: P, x: i32, y: i32) -> i32 {
+pub(super) fn map_save_tile(owner: &crate::sim_world::WorldCell, m: P, file: FileHandle, x: i32, y: i32) -> i32 {
     let size = rts(m).mSize;
     let tile = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64);
     if tile == 0 {

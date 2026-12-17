@@ -172,8 +172,8 @@ pub struct PendingText {
     pub width: u32,
     pub height: u32,
     pub pitch: i32,
-    pub flags: u32,
     pub scale: f32,
+    /// GPU-resident: the callback draws premultiplied colour and coverage onto a transparent buffer
     pub gpu: bool,
 }
 
@@ -1363,12 +1363,11 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             return TextJob::Done(GXERR_UNSUPPORTED);
         }
         let mut bits = vec![0u8; width as usize * height as usize * 4];
-        let (mut flags, mut scale) = (0, 0.0);
+        let mut scale = 0.0;
         let gpu = !surface.cpu_valid;
         if gpu {
             // GPU-resident (a render target drawn into): the text goes onto a transparent buffer as premultiplied colour
             // and coverage, which is blended onto the GPU copy (no read-back)
-            flags = PLAT_FONT_TARGET_PREMULTIPLIED;
             if surface.scale != 1.0 {
                 // a scaled target: the text at its scale, onto the same logical bounds (sharp, not stretched)
                 width = (width as f32 * surface.scale).ceil() as u32;
@@ -1400,7 +1399,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             pitch: (width * 4) as i32,
             width,
             height,
-            flags,
             scale,
             gpu,
         })

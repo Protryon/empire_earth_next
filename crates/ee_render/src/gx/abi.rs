@@ -127,10 +127,6 @@ pub struct GxRect {
     pub y2: i32,
 }
 
-/// cbindgen:ignore
-/// `PLAT_FONT_TARGET_PREMULTIPLIED`.
-pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
-
 #[cfg(test)]
 mod tests {
     use super::*;

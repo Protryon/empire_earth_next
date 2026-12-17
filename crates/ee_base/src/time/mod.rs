@@ -126,8 +126,7 @@ pub enum TimeUnit {
 }
 
 /// A polled countdown on the counter (or the millisecond clock without one): the whole periods passed since the
-/// last poll. Embedded by value in game records, so it stays a plain `Copy` record.
-#[repr(C)]
+/// last poll. Embedded by value in game records, so it stays a plain `Copy` value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TimePoll {
     /// Counter ticks (or milliseconds) at the start of the current period.
@@ -489,14 +488,6 @@ mod tests {
         fn milliseconds(&self) -> u32 {
             self.ms.get()
         }
-    }
-
-    #[test]
-    fn poll_layout_is_a_plain_record() {
-        assert_eq!(std::mem::size_of::<TimePoll>(), 0x20);
-        assert_eq!(std::mem::align_of::<TimePoll>(), 8);
-        assert_eq!(std::mem::offset_of!(TimePoll, time_unit), 0x10);
-        assert_eq!(std::mem::offset_of!(TimePoll, running), 0x19);
     }
 
     #[test]
