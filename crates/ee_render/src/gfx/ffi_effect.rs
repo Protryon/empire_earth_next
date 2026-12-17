@@ -287,13 +287,12 @@ pub struct EeGfxEmitterHost {
 /// The world a storm reads and calls into (`context`: the effect).
 #[derive(Clone, Copy)]
 pub struct EeGfxStormHost {
-    pub context: *mut c_void,
     /// the map has the tile
-    pub on_map: fn(context: *mut c_void, x: i32, y: i32) -> bool,
+    pub on_map: fn(x: i32, y: i32) -> bool,
     /// the tile is deep or shallow water (false off the map)
-    pub is_water: fn(context: *mut c_void, x: i32, y: i32) -> bool,
+    pub is_water: fn(x: i32, y: i32) -> bool,
     /// the terrain mesh's `GetZ(x, y)`
-    pub ground_z: fn(context: *mut c_void, x: i32, y: i32) -> f32,
+    pub ground_z: fn(x: i32, y: i32) -> f32,
     /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out` (x, y)
     pub step_toward: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> [i32; 2],
 }
@@ -302,13 +301,13 @@ pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost, &'a dyn ee_sim::world
 
 impl StormHost for Storm<'_> {
     fn on_map(&mut self, x: i32, y: i32) -> bool {
-        (self.0.on_map)(self.0.context, x, y)
+        (self.0.on_map)(x, y)
     }
     fn is_water(&mut self, x: i32, y: i32) -> bool {
-        (self.0.is_water)(self.0.context, x, y)
+        (self.0.is_water)(x, y)
     }
     fn ground_z(&mut self, x: i32, y: i32) -> f32 {
-        (self.0.ground_z)(self.0.context, x, y)
+        (self.0.ground_z)(x, y)
     }
     fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
         (self.0.step_toward)(self.1, from, to)
@@ -443,13 +442,13 @@ pub fn ee_gfx_rain_rumble(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectR
 mod tests {
     use super::*;
 
-    fn on_map(_: *mut c_void, x: i32, _: i32) -> bool {
+    fn on_map(x: i32, _: i32) -> bool {
         x >= 0
     }
-    fn is_water(_: *mut c_void, _: i32, _: i32) -> bool {
+    fn is_water(_: i32, _: i32) -> bool {
         false
     }
-    fn ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
+    fn ground_z(x: i32, y: i32) -> f32 {
         (x * 10 + y) as f32
     }
     fn step_toward(_: &dyn ee_sim::world::game_hooks::GameWorld, [fx, fy]: [i32; 2], [tx, ty]: [i32; 2]) -> [i32; 2] {
@@ -459,7 +458,7 @@ mod tests {
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
         let owner = crate::gfx::effect_reads::tests::TestArena::new();
-        let host = EeGfxStormHost { context: std::ptr::null_mut(), on_map, is_water, ground_z, step_toward };
+        let host = EeGfxStormHost { on_map, is_water, ground_z, step_toward };
         let r = ee_gfx_effect_record_new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
         // SAFETY: a live record
         unsafe {

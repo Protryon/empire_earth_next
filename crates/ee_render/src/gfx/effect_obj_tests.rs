@@ -4,6 +4,7 @@
 //! queues. The effects' world is one registration per test binary, so the tests share it behind a lock.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Mutex, MutexGuard, Once};
 
 use super::*;
@@ -139,13 +140,29 @@ fn world_once() {
             height,
             terrain,
             // a raster table of answers never called (the tests draw nothing)
-            raster: {
-                let n = std::mem::size_of::<EeGfxRaster>() / std::mem::size_of::<usize>();
-                Box::leak(vec![never as *const () as usize; n].into_boxed_slice()).as_ptr() as *const EeGfxRaster
-            },
+            raster: Box::leak(Box::new(EeGfxRaster {
+                lighting: unused(),
+                model_draw: unused(),
+                camera: unused(),
+                depth_range: unused(),
+                camera_yaw: unused(),
+                frame_view: unused(),
+                draw_text: unused(),
+                load_texture: unused(),
+                screen_line: unused(),
+                texture_32bit: unused(),
+                bar_set: unused(),
+                bar_draw: unused(),
+                screen_lines: unused(),
+                label: unused(),
+                camera_inverse: unused(),
+                camera_pitch: unused(),
+                batch_draw: unused(),
+                can_modulate_alpha: unused(),
+                lighting_inputs: unused(),
+            })),
             unit_graphic: unused(),
             storm: crate::gfx::ffi_effect::EeGfxStormHost {
-                context: std::ptr::null_mut(),
                 on_map: unused(),
                 is_water: unused(),
                 ground_z: unused(),
@@ -179,8 +196,7 @@ fn world_once() {
                 glow_rows: unused(),
             },
         }));
-        // SAFETY: a leaked world
-        unsafe { ee_gfx_effect_world_set(w) };
+        register_effect_world(w);
     });
 }
 

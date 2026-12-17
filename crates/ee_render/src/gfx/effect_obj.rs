@@ -17,7 +17,6 @@
 use crate::gfx::effect_reads::EffectScope;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -226,7 +225,7 @@ pub struct EeGfxEffectWorld {
     /// the map's terrain (`gWorld.mMap->mTerrainMesh`'s data)
     pub terrain: fn() -> &'static ee_sim::terrain::TerrainField,
     /// the raster table (`gEERustRaster`)
-    pub raster: *const EeGfxRaster,
+    pub raster: &'static EeGfxRaster,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
     pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64) -> u64,
     /// the weather storms' map
@@ -294,21 +293,15 @@ pub struct EeGfxEffectAnswers2D {
     pub glow_rows: fn(context: *mut c_void) -> u32,
 }
 
-static WORLD: AtomicPtr<EeGfxEffectWorld> = AtomicPtr::new(std::ptr::null_mut());
+static WORLD: parking_lot::RwLock<Option<&'static EeGfxEffectWorld>> = parking_lot::RwLock::new(None);
 
 /// Registers the world (once; later registrations replace it: the tests').
-///
-/// # Safety
-/// `world` lives for the rest of the program.
-pub unsafe fn ee_gfx_effect_world_set(world: *const EeGfxEffectWorld) {
-    WORLD.store(world as *mut EeGfxEffectWorld, Ordering::Release);
+pub fn register_effect_world(world: &'static EeGfxEffectWorld) {
+    *WORLD.write() = Some(world);
 }
 
 pub(crate) fn world() -> &'static EeGfxEffectWorld {
-    let w = WORLD.load(Ordering::Acquire);
-    assert!(!w.is_null(), "ee_gfx: the effects' world is registered (EEEffectHost.cpp)");
-    // SAFETY: a registered world lives for the rest of the program
-    unsafe { &*w }
+    WORLD.read().expect("ee_gfx: the effects' world is registered (fx_world.rs)")
 }
 
 // ---- the object
@@ -1769,18 +1762,14 @@ fn call_at(token: EffectScope<'_>, ask: EeGfxEffectAsk, tick: EeGfxEffectTick) -
     let unit = attached_unit(token, e);
     let g = facts_at(token, e, op, tick);
     let res = if head(e).is_2d {
-        // SAFETY: the registered raster table
-        let raster = unsafe { &*w.raster };
+        let raster = w.raster;
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
         let h = host2d(e, &ask, unit, is_confirm);
         raster.drawn(op.draws(), |l| effect_2d::effect2d(op, rec(e), &g, &mut &h, l))
     } else {
         let h = host3d(e, &ask, unit);
-        // SAFETY: the registered raster table and live effect record
-        unsafe {
-            let raster = &*w.raster;
-            raster.drawn(op.draws(), |l| effect_rising::effect3d(op, head(e).record, &g, &mut &h, l))
-        }
+        // SAFETY: the live effect record
+        unsafe { w.raster.drawn(op.draws(), |l| effect_rising::effect3d(op, head(e).record, &g, &mut &h, l)) }
     };
     if let Some(pq) = ask.pending_queues {
         let pending = pq.into_inner();
@@ -2235,7 +2224,7 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
                 (*t, d.iter().map(|&p| (*std::ptr::with_exposed_provenance::<QueuedEffect>(p)).clone()).collect())
             })
             .collect();
-        (list, &*world().raster)
+        (list, world().raster)
     };
     for (texture, effects) in entries {
         if pass != 3 {

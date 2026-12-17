@@ -715,13 +715,13 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_spawn(self.unit.token, self.call, point)
     }
     fn storm_on_map(&mut self, x: i32, y: i32) -> bool {
-        (self.storm.on_map)(self.storm.context, x, y)
+        (self.storm.on_map)(x, y)
     }
     fn storm_is_water(&mut self, x: i32, y: i32) -> bool {
-        (self.storm.is_water)(self.storm.context, x, y)
+        (self.storm.is_water)(x, y)
     }
     fn storm_ground_z(&mut self, x: i32, y: i32) -> f32 {
-        (self.storm.ground_z)(self.storm.context, x, y)
+        (self.storm.ground_z)(x, y)
     }
     fn storm_step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
         (self.storm.step_toward)(self.call.owner, from, to)

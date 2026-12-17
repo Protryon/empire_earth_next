@@ -56,21 +56,15 @@ pub struct EeGfxManagerWorld {
     pub save_minor: u32,
 }
 
-static WORLD: std::sync::atomic::AtomicPtr<EeGfxManagerWorld> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+static WORLD: parking_lot::RwLock<Option<&'static EeGfxManagerWorld>> = parking_lot::RwLock::new(None);
 
 /// Registers the manager's world (once; later registrations replace it: the tests').
-///
-/// # Safety
-/// `world` lives for the rest of the program.
-pub unsafe fn ee_gfx_manager_world_set(world: *const EeGfxManagerWorld) {
-    WORLD.store(world as *mut EeGfxManagerWorld, std::sync::atomic::Ordering::Release);
+pub fn register_manager_world(world: &'static EeGfxManagerWorld) {
+    *WORLD.write() = Some(world);
 }
 
 pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
-    let w = WORLD.load(std::sync::atomic::Ordering::Acquire);
-    assert!(!w.is_null(), "ee_gfx: the effect manager's world is registered (EEEffectHost.cpp)");
-    // SAFETY: a registered world lives for the rest of the program
-    unsafe { &*w }
+    WORLD.read().expect("ee_gfx: the effect manager's world is registered (fx_world.rs)")
 }
 
 /// An entry point's arguments (the manager's `Create*` methods): the graphic effect, the units, the points, the

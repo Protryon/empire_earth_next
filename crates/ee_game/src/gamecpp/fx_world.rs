@@ -15,14 +15,14 @@ use std::ffi::c_void;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_obj::{
-    ee_gfx_effect_world_set, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
+    register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
     EeGfxEffectTick, EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
 use ee_render::gfx::ffi_manager::{
-    ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, ee_gfx_manager_world_set, EeGfxEffectArgs,
+    ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, register_manager_world, EeGfxEffectArgs,
     EeGfxEffectManager, EeGfxManagerWorld,
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
@@ -62,8 +62,8 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
         match cmd {
             FwCmd::Init(layout) => {
                 ee_gfx_object_layout_set(layout);
-                ee_gfx_effect_world_set(Box::leak(Box::new(world())));
-                ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
+                register_effect_world(Box::leak(Box::new(world())));
+                register_manager_world(Box::leak(Box::new(manager_world())));
                 0
             }
             FwCmd::ManagerIo(m, f, major, minor, save) => {
@@ -151,10 +151,10 @@ fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
 }
 
 // the weather storms' map
-fn storm_on_map(_: *mut c_void, x: i32, y: i32) -> bool {
+fn storm_on_map(x: i32, y: i32) -> bool {
     crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize != 0
 }
-fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
+fn storm_ground_z(x: i32, y: i32) -> f32 {
     crate::rts::map::terrain(super::map::world_map()).z(x as u32, y as u32)
 }
 
@@ -224,7 +224,6 @@ fn world() -> EeGfxEffectWorld {
         raster: super::ro_raster::raster_table(),
         unit_graphic,
         storm: EeGfxStormHost {
-            context: std::ptr::null_mut(),
             on_map: storm_on_map,
             is_water: ee_gamecpp_fx_storm_is_water,
             ground_z: storm_ground_z,

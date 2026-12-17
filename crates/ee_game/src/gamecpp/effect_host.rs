@@ -160,7 +160,7 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
 // ---- the weather storms' map (EeGfxStormHost)
 
 /// The tile is deep or shallow water (false off the map).
-pub fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -> bool {
+pub fn ee_gamecpp_fx_storm_is_water(x: i32, y: i32) -> bool {
     let t = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
     if t == 0 {
         return false;
