@@ -464,6 +464,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let (id, target) = w.owner.update(|world| {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = 2;
+        unit.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*w._stats));
         unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
         let (id, handle) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
