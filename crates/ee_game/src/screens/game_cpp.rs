@@ -469,8 +469,6 @@ recorded_calls! {
     fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64);
     fn su_click_execute(ctl: usize, x: f32, y: f32);
     fn su_left_down(ctl: usize) -> i64;
-    fn cu_model_scale(ctl: usize, v: f32);
-    fn cu_model_draw(ctl: usize, screen: u32);
     fn cu_bounds_reset();
     fn cu_group_bounds();
     fn cu_bounds_center();
@@ -1885,25 +1883,6 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
-    fn cu_screen() -> u32 = cu_direct::cu_screen;
-    fn cu_save_ambient_color() = cu_direct::cu_save_ambient_color;
-    fn cu_save_viewport() = cu_direct::cu_save_viewport;
-    fn cu_ambient_intensity() -> f32 = cu_direct::cu_ambient_intensity;
-    fn cu_lighting(screen: u32) -> u64 = cu_direct::cu_lighting;
-    fn cu_zbuffer(screen: u32) -> u64 = cu_direct::cu_zbuffer;
-    fn cu_zcompare(screen: u32) -> u64 = cu_direct::cu_zcompare;
-    fn cu_set_zbuffer_test_only(screen: u32) = cu_direct::cu_set_zbuffer_test_only;
-    fn cu_set_zcompare_less(screen: u32) = cu_direct::cu_set_zcompare_less;
-    fn cu_set_ambient_white(screen: u32) = cu_direct::cu_set_ambient_white;
-    fn cu_set_ambient_intensity(v: f32, screen: u32) = cu_direct::cu_set_ambient_intensity;
-    fn cu_set_lighting(v: u64, screen: u32) = cu_direct::cu_set_lighting;
-    fn cu_set_zbuffer(v: u64, screen: u32) = cu_direct::cu_set_zbuffer;
-    fn cu_set_zcompare(v: u64, screen: u32) = cu_direct::cu_set_zcompare;
-    fn cu_restore_viewport(screen: u32) = cu_direct::cu_restore_viewport;
-    fn cu_restore_ambient_color(screen: u32) = cu_direct::cu_restore_ambient_color;
-    fn cu_transform_reset() = cu_direct::cu_transform_reset;
-    fn cu_transform_yaw(yaw: f32) = cu_direct::cu_transform_yaw;
-    fn cu_transform_position(x: f32, y: f32, z: f32) = cu_direct::cu_transform_position;
     fn cu_target_x() -> f32 = cu_direct::cu_target_x;
     fn cu_target_y() -> f32 = cu_direct::cu_target_y;
     fn cu_target_z() -> f32 = cu_direct::cu_target_z;

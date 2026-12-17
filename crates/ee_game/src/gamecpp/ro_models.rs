@@ -95,22 +95,6 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
     }
 }
 
-/// Draws a single standalone model through `Pass::Models` with caller-supplied [`ModelDrawState`] and optional
-/// texture override (the renderer's; bypassing per-frame `GEModel` transform/frame/material reads). Used by
-/// `screens/cu_direct.rs::cu_model_draw` (the right-click command-target arrow).
-pub fn draw_model_with_state(
-    model: ee_render::gfx::raster::EeGfxModel,
-    draw: ee_render::renderer::model_store::ModelDrawState,
-    texture: ee_render::gfx::raster::EeGfxTexture,
-    detail: f32,
-    orthographic: bool,
-) {
-    #[cfg(not(test))]
-    live::draw_model_with_state(model, draw, texture, detail, orthographic);
-    #[cfg(test)]
-    let _ = (model, draw, texture, detail, orthographic);
-}
-
 /// Draws a single standalone model through `Pass::Models`. Used by standalone `ro_raster::model_draw` callers.
 pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, orthographic: bool) {
     #[cfg(not(test))]
@@ -254,6 +238,34 @@ pub mod held {
         0
     }
 
+    /// A single standalone model drawn now through `Pass::Models` with the caller's [`ModelDrawState`] and an
+    /// optional texture override (the renderer's), not the model's own per-frame transform, frame and materials:
+    /// the command units' facing arrow (`screens/cu_direct.rs`).
+    ///
+    /// [`ModelDrawState`]: ee_render::renderer::model_store::ModelDrawState
+    pub fn draw_model_with_state(
+        g: &mut System,
+        model: ee_render::gfx::raster::EeGfxModel,
+        draw: ee_render::renderer::model_store::ModelDrawState,
+        texture: ee_render::gfx::raster::EeGfxTexture,
+        detail: f32,
+        orthographic: bool,
+    ) {
+        #[cfg(not(test))]
+        super::live::draw_model_with_state(g, model, draw, texture, detail, orthographic);
+        #[cfg(test)]
+        let _ = (g, model, draw, texture, detail, orthographic);
+    }
+
+    /// The lasso's selection box (four shadow edges, then four foreground edges, each `[x0, y0, x1, y1]`) drawn now
+    /// in the in-world 2D pass.
+    pub fn record_selection_box(g: &mut System, segments: &[[f32; 4]; 8]) {
+        #[cfg(not(test))]
+        super::live::record_selection_box(g, segments);
+        #[cfg(test)]
+        let _ = (g, segments);
+    }
+
     /// [`super::record_label`].
     #[allow(clippy::too_many_arguments)] // the raster table's `label`
     pub fn record_label(
@@ -329,9 +341,6 @@ fn apply_model_slot(
 pub(crate) fn selection_box_segments(points: &[f32]) -> Option<&[[f32; 4]; 8]> {
     points.as_chunks::<4>().0.first_chunk()
 }
-
-#[cfg(not(test))]
-pub(crate) use live::record_selection_box;
 
 #[cfg(not(test))]
 mod live {
@@ -566,6 +575,7 @@ mod live {
     }
 
     pub(super) fn draw_model_with_state(
+        g: &mut System,
         model: EeGfxModel,
         mut draw: ModelDrawState,
         texture: EeGfxTexture,
@@ -581,20 +591,18 @@ mod live {
             draw.materials
                 .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
         }
-        with_system(|g| {
-            let r = g.renderer();
-            let state = r.model_state();
-            let r_ = viewport.view_rectangle;
-            let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
-            if let (_, _, Some(f)) = r.models_parts() {
-                (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
-                f.models.viewport = pixels;
-                f.model_sampler = sampler;
-            }
-            r.built_models_mut().set_draw_state(id, draw);
-            r.record_built_for(RecordTarget::Models, id, &view, detail, state);
-            draw_recorded_models(g);
-        });
+        let r = g.renderer();
+        let state = r.model_state();
+        let r_ = viewport.view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+        if let (_, _, Some(f)) = r.models_parts() {
+            (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, orthographic);
+            f.models.viewport = pixels;
+            f.model_sampler = sampler;
+        }
+        r.built_models_mut().set_draw_state(id, draw);
+        r.record_built_for(RecordTarget::Models, id, &view, detail, state);
+        draw_recorded_models(g);
     }
 
     /// The models recorded outside a scene block drawn now (`Pass::Models`).
@@ -729,13 +737,11 @@ mod live {
         }
     }
 
-    pub(crate) fn record_selection_box(segments: &[[f32; 4]; 8]) {
-        with_system(|g| {
-            if let Some(f) = g.renderer().frame_mut() {
-                f.world2d.push_selection_box(segments);
-            }
-            crate::rts::frame::flush_world2d(g);
-        });
+    pub(super) fn record_selection_box(g: &mut System, segments: &[[f32; 4]; 8]) {
+        if let Some(f) = g.renderer().frame_mut() {
+            f.world2d.push_selection_box(segments);
+        }
+        crate::rts::frame::flush_world2d(g);
     }
 }
 
