@@ -47,7 +47,7 @@ impl ObjectEdit<'_> {
             }
             Self::FilterParent(owners) => {
                 let object = super::store::ScenarioLists::current(world).object_by_id(id).expect("live object");
-                super::world_views::matching_parent_units(world, view, object, owners)
+                super::world_views::matching_parent_units(world, view, &object.mFields, &object.mUnits.items, owners)
             }
             Self::Rebuild(players, filter) => {
                 super::world_views::matching_player_units(world, view, manager, players, filter)

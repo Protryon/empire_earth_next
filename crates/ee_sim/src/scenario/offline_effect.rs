@@ -87,18 +87,25 @@ fn attribute(
 fn installed_classes(
     world: &crate::World,
     object: &crate::scenario::elements::EESMObject,
+    trigger: OfflineTrigger,
     e: &EeScenarioEffectFields,
 ) -> bool {
-    use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::Catalog};
+    use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::ScenarioRecords};
+    let records = ScenarioRecords::installed(world, trigger);
     let fields = &object.mFields;
     let rename = e.mObjectAction == 10;
     let selected = super::selects(fields);
-    if selected && !fields.mIsSelectOnMap && (fields.mIsDynamic || object.mUnits.items.is_empty()) {
-        // Rebuilding these predicates can discover new targets while executing.
-        return false;
-    }
+    let rebuild = selected && !fields.mIsSelectOnMap && (fields.mIsDynamic || object.mUnits.items.is_empty());
     if selected || (rename && !object.mUnits.items.is_empty()) {
-        for &id in &object.mUnits.items {
+        let candidates;
+        let ids = if rebuild {
+            let Some(members) = records.rebuild_candidates(e.mObject) else { return false };
+            candidates = members;
+            candidates.as_slice()
+        } else {
+            object.mUnits.items.as_slice()
+        };
+        for &id in ids {
             let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
             let Some(unit) = world.units().get_by_handle(saved.handle).filter(|u| u.unit.mHitPoints > 0) else {
                 continue;
@@ -120,15 +127,13 @@ fn installed_classes(
                 }
             }
         }
-        if !rename || !object.mUnits.items.is_empty() {
+        if !rename || (!rebuild && !ids.is_empty()) {
             return true;
         }
     }
-    // An empty map selection also takes the class-name fallback.
-    if fields.mParent != 0 {
-        return false;
-    }
-    let classes = match ClassPick::filtered(&mut Catalog(world), fields.into()) {
+    // The final predicates may reject every candidate. Validate the class
+    // name fallback as well, without making its optional random draw.
+    let classes = match records.class_pick(&records.current_lists(), e.mObject) {
         ClassPick::Fixed(id) if id >= 0 => vec![id],
         ClassPick::Fixed(_) => return false,
         ClassPick::Draw(ids) => ids,
@@ -158,7 +163,7 @@ fn installed_classes(
 #[cfg(not(test))]
 fn check_object(
     world: &crate::World,
-    manager: crate::ids::ScenarioManagerId,
+    trigger: OfflineTrigger,
     e: &EeScenarioEffectFields,
     inputs: crate::scenario::round::OfflineInputs<'_>,
 ) -> Result<(), EffectError> {
@@ -200,7 +205,7 @@ fn check_object(
         }
         _ => return Err(unsupported),
     }
-    let lists = ScenarioLists::new(world.scenario(), Some(manager));
+    let lists = ScenarioLists::new(world.scenario(), Some(trigger.manager));
     let object = lists.object(e.mObject as usize).ok_or(EffectError::MissingObject(e.mObject))?;
     // Freeze and kill use an existing map selection without re-evaluating
     // the predicate, even when an area is unavailable after a load.
@@ -211,13 +216,13 @@ fn check_object(
     }
     let mut geography = Geography::new(world, None);
     geography.continents = inputs.continents;
-    if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
-        && !installed_classes(world, object, e)
-    {
-        return Err(unsupported);
-    }
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
+    }
+    if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
+        && !installed_classes(world, object, trigger, e)
+    {
+        return Err(unsupported);
     }
     Ok(())
 }
@@ -268,8 +273,12 @@ pub(in crate::scenario) fn apply_timed(
     // Snapshot the match options alongside the effect. Its RNG draws can
     // reenter the session and install different options for a later action.
     let mut options = inputs.game_options.copied();
+    let mut trigger =
+        OfflineTrigger { manager, difficulty: 0, time_of_day: *time_of_day, cinematic: victory.cinematic };
     let work = owner.update(|world| {
         options = options.or(world.standalone_options);
+        trigger.difficulty =
+            round.map_or_else(|| options.map_or(0, |options| options.mDifficulty as i32), |(difficulty, _)| difficulty);
         let store = world.scenario();
         let lists = &store.manager(manager).ok_or(EffectError::MissingManager)?.lists;
         if !lists.list(Effects).contains(&id) {
@@ -280,7 +289,7 @@ pub(in crate::scenario) fn apply_timed(
             #[cfg(not(test))]
             kind if matches!(kind, 1 | 6) || (kind == 2 && e.mPlayerAction == 3 && e.mDiplomacy <= 2) => {
                 if e.mType == 1 {
-                    check_object(world, manager, &e, inputs)?;
+                    check_object(world, trigger, &e, inputs)?;
                 } else if e.mType == 2 {
                     // Team reconciliation also recomputes share bonuses. Both
                     // scenario conditions and stance edits need the same rules.
@@ -351,16 +360,6 @@ pub(in crate::scenario) fn apply_timed(
         }
         Ok(Work::Finished)
     })?;
-    let inputs = crate::scenario::round::OfflineInputs { game_options: options.as_ref(), ..inputs };
-    let trigger = OfflineTrigger {
-        manager,
-        difficulty: round.map_or_else(
-            || inputs.game_options.map_or(0, |options| options.mDifficulty as i32),
-            |(difficulty, _)| difficulty,
-        ),
-        time_of_day: *time_of_day,
-        cinematic: victory.cinematic,
-    };
     let (choice, action, random) = match work {
         Work::Finished => return Ok(()),
         Work::Players(choice, action, random) => (choice, action, random),
@@ -371,7 +370,7 @@ pub(in crate::scenario) fn apply_timed(
                 world_views::ScenarioContext,
             };
             let scene = ScenarioContext {
-                inputs,
+                inputs: crate::scenario::round::OfflineInputs { game_options: options.as_ref(), ..inputs },
                 offline_speed: round.map(|(_, speed)| speed),
                 offline: Some(trigger),
                 owner: Some(owner),
