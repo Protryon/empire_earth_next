@@ -99,8 +99,7 @@ impl CalamityHead {
         }
     }
 
-    /// Hand off a stable record to the legacy save-file reader. Repair
-    /// transfers the box into the simulation or frees it on failure.
+    /// Hand off a temporary copy to the legacy capture reader.
     pub fn publish(self) -> usize {
         Box::into_raw(Box::new(self)).expose_provenance()
     }
@@ -520,7 +519,7 @@ impl ClassSnapshot {
     }
 
     /// The save loader has repaired the caster but not the target.
-    pub fn restore_assets(&self, owner: &dyn GameWorld, shared: &crate::world::game_hooks::SharedWorld, player: u64) {
+    fn restore_assets(&self, owner: &dyn GameWorld, shared: &crate::world::game_hooks::SharedWorld, player: u64) {
         self.change_assets(owner, shared, player, AssetPhase::Restore);
     }
 
@@ -1532,6 +1531,107 @@ impl Retirement<'_> {
 
     pub fn finish(self) {
         self.tick.db.remove_active(self.tick.slot);
+    }
+}
+
+/// Repaired orders retain their allocation until the contagion links and
+/// the destination world are installed. Keep holes in file order until then.
+#[must_use]
+pub struct RepairedCasts(Vec<Option<Box<CalamityHead>>>);
+
+impl RepairedCasts {
+    pub fn repair(
+        owner: &dyn GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
+        records: Vec<Option<CalamityHead>>,
+    ) -> Self {
+        Self(records.into_iter().map(|record| Self::repair_one(owner, shared, record?)).collect())
+    }
+
+    fn repair_one(
+        owner: &dyn GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
+        record: CalamityHead,
+    ) -> Option<Box<CalamityHead>> {
+        let db = &shared.environment.calamities;
+        let class = db.class(ClassKey::Handle(record.links.mClass as u64))?;
+        let mut head = Box::new(record);
+        let caster_id = head.fields.mOriginatingUnitID;
+        let player =
+            owner.update(|world| {
+                let caster = Self::retain_saved(world, caster_id);
+                head.links.mCasterUnit = caster as usize;
+                if caster != 0 {
+                    Some(media_player(world, caster))
+                } else if caster_id == u32::MAX {
+                    // During setup the published Gaia slot can precede installation.
+                    Some(crate::world::WorldView::from_world(world).map_or_else(
+                        || media_player(world, 0),
+                        |view| view.player(0).map_or(0, |player| player.handle()),
+                    ))
+                } else {
+                    None
+                }
+            });
+        if let Some(player) = player {
+            class.restore_assets(owner, shared, player);
+        }
+        // Media can replace the target. Even a missing caster must process
+        // the saved target before the normal destruction sequence runs.
+        let needs_target = head.fields.mHasTargetUnit;
+        if needs_target {
+            let target = owner.update(|world| Self::retain_saved(world, head.fields.mTargetUnitID));
+            head.links.mTargetUnit = target as usize;
+            head.fields.mHasTargetUnit = target != 0;
+        }
+        let handle = std::ptr::from_mut(head.as_mut()).expose_provenance();
+        if player.is_none() || (needs_target && !head.fields.mHasTargetUnit) {
+            let mut destruction = Destruction::default();
+            while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
+                action.perform(owner, db, handle, true);
+            }
+            return None;
+        }
+        match cc::sound_mode(class.kind) {
+            cc::Playback::Node => OrderMedia::StartSound { handle }.emit(owner),
+            cc::Playback::AtTarget => OrderMedia::PlayAtTarget { handle }.emit(owner),
+            cc::Playback::Silent => {}
+        }
+        Some(head)
+    }
+
+    /// Use the save's player bucket, never an unrelated unit with the same
+    /// low bits. A published roster is authoritative during game restore.
+    fn retain_saved(world: &mut crate::World, id: u32) -> u64 {
+        let slot = (id >> 24) as usize;
+        let player = match crate::world::WorldView::from_world(world) {
+            Some(view) if slot < view.num_players() as usize => view.player(slot).map_or(0, |player| player.handle()),
+            Some(_) => return 0,
+            None => crate::ids::PlayerId::from_index(slot).map_or(0, |player| world.player_handle(player)),
+        };
+        let Some(unit) = crate::units::player_units::player_unit_in(world, player, id) else { return 0 };
+        let handle = unit.as_handle();
+        let key = world.units().id_of_handle(handle).expect("live saved unit");
+        world.units_mut().add_holder(key).expect("saved unit holder");
+        handle
+    }
+
+    pub fn handles(&mut self) -> Vec<u64> {
+        self.0
+            .iter_mut()
+            .map(|record| record.as_deref_mut().map_or(0, |head| std::ptr::from_mut(head).expose_provenance() as u64))
+            .collect()
+    }
+
+    /// Replace the old manager only when world installation reaches the
+    /// calamity phase. Moving the boxes preserves every repaired helper link.
+    #[cfg(not(test))]
+    pub fn install(&mut self, owner: &dyn GameWorld, db: &Calamities) {
+        db.destroy_orders(owner);
+        for head in self.0.iter_mut().filter_map(Option::take) {
+            let class = db.class(ClassKey::Handle(head.links.mClass as u64)).expect("repaired calamity class");
+            db.activate_order(head, &class);
+        }
     }
 }
 
