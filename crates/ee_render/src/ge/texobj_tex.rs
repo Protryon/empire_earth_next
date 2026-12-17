@@ -138,8 +138,9 @@ pub trait TextureHost: Sync {
     fn surface_lock(&self, surface: usize) -> i32;
     /// `surface->Unlock()`: its status.
     fn surface_unlock(&self, surface: usize) -> i32;
-    /// A locked surface's `GetMemoryAddress()` and `GetBytesPerRow()`.
-    fn surface_memory(&self, surface: usize) -> (*mut u8, u32);
+    /// A locked surface's bytes (`GetMemoryAddress()`, `GetBytesPerRow()` x height) and its `GetBytesPerRow()`, lent
+    /// to `f`.
+    fn with_locked_bytes(&self, surface: usize, f: &mut dyn FnMut(&mut [u8], u32));
     /// `surface->GetSurfaceDescription()`.
     fn surface_description(&self, surface: usize) -> EeGeSurfaceDescription;
     /// `surface->GetAttachedSurface(0)`: the next MIP level (None for none).
@@ -304,10 +305,10 @@ mod game_host {
         fn surface_unlock(&self, s: usize) -> i32 {
             surface(s).surface().unlock(&mut RawGx, &mut RawHost)
         }
-        fn surface_memory(&self, s: usize) -> (*mut u8, u32) {
-            let shell = surface(s);
-            let s = shell.surface();
-            (s.memory.cast(), s.bytes_per_row)
+        fn with_locked_bytes(&self, s: usize, f: &mut dyn FnMut(&mut [u8], u32)) {
+            let s = surface(s).surface();
+            let bytes_per_row = s.bytes_per_row;
+            f(s.locked_bytes(), bytes_per_row);
         }
         fn surface_description(&self, s: usize) -> EeGeSurfaceDescription {
             surface(s).surface().desc.into()
@@ -485,20 +486,12 @@ impl EeGeTexture {
         if result != OK {
             return result;
         }
-        let (memory, bytes_per_row) = host.surface_memory(surface);
-        target.bytes_per_row = bytes_per_row;
         let src_len = f.width as usize * f.height as usize * f.channels as usize;
-        let dst_len = target.bytes_per_row as usize * target.pixel_height as usize;
         let pixels = &f.pixels[..src_len.min(f.pixels.len())];
-        // SAFETY: the locked surface's memory (`bytes_per_row * height` bytes) is live for the store
-        let dst = unsafe {
-            if dst_len == 0 || memory.is_null() {
-                &mut [][..]
-            } else {
-                std::slice::from_raw_parts_mut(memory, dst_len)
-            }
-        };
-        pixel::store_frame(&target, f.width, f.height, f.channels, pixels, dst);
+        host.with_locked_bytes(surface, &mut |dst, bytes_per_row| {
+            target.bytes_per_row = bytes_per_row;
+            pixel::store_frame(&target, f.width, f.height, f.channels, pixels, dst);
+        });
         host.surface_unlock(surface)
     }
 
@@ -542,12 +535,14 @@ impl EeGeTexture {
         texture::allocated_size(size, self.frame_format, self.frame_count)
     }
 
-    /// `Lock`: the surface locked; its memory and row pitch, or the lock's status.
-    pub fn lock(&mut self) -> Result<(*mut u8, u32), i32> {
-        match self.host.surface_lock(self.surface) {
-            OK => Ok(self.host.surface_memory(self.surface)),
-            e => Err(e),
-        }
+    /// `Lock`: the surface locked, or the lock's status. Its bytes are [`Self::with_locked_bytes`].
+    pub fn lock(&mut self) -> i32 {
+        self.host.surface_lock(self.surface)
+    }
+
+    /// The locked surface's bytes and row pitch (`GetMemoryAddress()`, `GetBytesPerRow()`), lent to `f`.
+    pub fn with_locked_bytes(&mut self, f: &mut dyn FnMut(&mut [u8], u32)) {
+        self.host.with_locked_bytes(self.surface, f);
     }
 
     /// `Unlock`.
