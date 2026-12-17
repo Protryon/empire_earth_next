@@ -264,8 +264,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         seat.rts.mPlayerID = 1;
         world.set_player(PlayerId::new(1).unwrap(), seat);
         let store = WorldStore::new(world);
-        let shared = store.shared();
-        shared.clock.set_rate(2, 1.);
+        store.update(|world| world.set_physics_rate(2, 1.));
         set_fixture_clock(&store, |clock| clock.mTicksToProcess = 2);
         store
     }
@@ -385,8 +384,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
 
     fn session(clock_ms: f32) -> (WorldStore, usize) {
         let store = WorldStore::new(World::new());
-        let shared = store.shared();
-        shared.clock.set_rate(2, 1.);
+        store.update(|world| world.set_physics_rate(2, 1.));
         set_fixture_clock(&store, |clock| {
             clock.mTicksToProcess = 1;
             clock.mAreaEffectsClock = clock_ms;
@@ -430,7 +428,7 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
     let store = WorldStore::new(World::new());
     store.update(ee_sim::astar::pm::install);
     let shared = store.shared();
-    shared.clock.set_rate(2, 1.);
+    store.update(|world| world.set_physics_rate(2, 1.));
     set_fixture_clock(&store, |clock| {
         clock.mTicksToProcess = 1;
         clock.mAreaEffectsClock = 1800.;
@@ -464,7 +462,7 @@ fn shared_tick_reads_shift_after_area_and_publishes_completion_last() {
 
 fn through_log(store: &dyn GameWorld, rate: u32, start: u32) -> ee_sim::units::tick_driver::TickCompletion<'_> {
     store.update(|world| {
-        world.shared.clock.set_rate(rate, 1.);
+        world.set_physics_rate(rate, 1.);
         let mut saved = world.shared.clock.saved();
         saved.mTicksToProcess = 1;
         world.install_legacy_physics(saved);
@@ -548,7 +546,7 @@ fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
     let store = WorldStore::new(World::new());
     store.update(|world| active_set_list_in(world, StepList::Activate, &AMBIENT));
     let shared = store.shared();
-    shared.clock.set_rate(2, 1.);
+    store.update(|world| world.set_physics_rate(2, 1.));
     set_fixture_clock(&store, |clock| {
         clock.mTicksToProcess = 1;
         clock.mGameStarted = true;
@@ -628,7 +626,7 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     use ee_sim::world::heads::CalamityHead;
     let store = WorldStore::new(World::new());
     let shared = store.shared();
-    shared.clock.set_rate(2, 1.);
+    store.update(|world| world.set_physics_rate(2, 1.));
     set_fixture_clock(&store, |clock| clock.mTicksToProcess = 1);
     let tick = TickDriver::begin(&store, 5000).unwrap();
     let (resources, _) = tick.civilization(CivilizationInputs::default());

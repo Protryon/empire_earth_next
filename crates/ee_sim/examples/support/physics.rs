@@ -419,8 +419,8 @@ impl Driver {
         effects.activate(&shared.effect_handles);
         if fresh {
             shared.random.set_seed(seed);
-            shared.clock.set_rate(1, 1.0);
-            let mut s = shared.clock.saved();
+            world.set_physics_rate(1, 1.0);
+            let mut s = world.shared.clock.saved();
             s.mGameClock = 238_000.;
             s.mTicksToProcess = ticks;
             s.mCivTimerRuns = true;

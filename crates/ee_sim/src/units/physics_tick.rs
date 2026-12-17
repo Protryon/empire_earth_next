@@ -22,15 +22,13 @@ impl SessionClock {
         self.saved().restored_tick_rate(previous_speed)
     }
 
-    pub fn set_rate(&self, ticks_per_second: u32, speed: f32) {
+    #[cfg(test)]
+    pub(crate) fn set_rate(&self, ticks_per_second: u32, speed: f32) {
         self.configure_rate(ticks_per_second, speed, false);
     }
 
-    /// Configure a session without a published game header. Storm movement
-    /// then uses the installed simulation map. Call again on restore with
-    /// the original speed. Further set_rate calls update the same clock.
-    /// This does not install a roster or a path manager for new storm routes.
-    pub fn set_standalone_rate(&self, ticks_per_second: u32, speed: f32) {
+    #[cfg(test)]
+    pub(crate) fn set_standalone_rate(&self, ticks_per_second: u32, speed: f32) {
         self.configure_rate(ticks_per_second, speed, true);
     }
 
@@ -60,6 +58,17 @@ pub struct Autosave {
 }
 
 impl crate::World {
+    /// Set the live timer rate, clearing any standalone configuration.
+    pub fn set_physics_rate(&mut self, ticks_per_second: u32, speed: f32) {
+        self.shared.clock.configure_rate(ticks_per_second, speed, false);
+    }
+
+    /// Configure timing without a game header. Storm movement can use
+    /// the installed map. Supply the original speed when restoring a match.
+    pub fn set_standalone_rate(&mut self, ticks_per_second: u32, speed: f32) {
+        self.shared.clock.configure_rate(ticks_per_second, speed, true);
+    }
+
     /// Record completion after pending outputs have reached the driver.
     pub fn finish_physics_tick(&mut self, end_ms: u32) -> bool {
         self.shared.clock.update(|saved| saved.finish_tick(end_ms))
@@ -75,7 +84,7 @@ impl crate::World {
         multiplier: f32,
     ) {
         if std::ptr::eq(receiver, self.shared.as_ref()) {
-            self.shared.clock.set_rate(ticks_per_second, multiplier);
+            self.set_physics_rate(ticks_per_second, multiplier);
         }
     }
 

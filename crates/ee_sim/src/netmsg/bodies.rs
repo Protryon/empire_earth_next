@@ -1240,7 +1240,7 @@ impl GameSpeed {
     }
 
     pub(super) fn apply_in(self, world: &mut crate::World, ticks_per_second: u32) {
-        world.shared.clock.set_standalone_rate(ticks_per_second, self.0);
+        world.set_standalone_rate(ticks_per_second, self.0);
     }
 
     pub fn apply_live(
@@ -1254,7 +1254,7 @@ impl GameSpeed {
             return;
         }
         header.mGameSpeed = self.0;
-        world.shared.clock.set_rate(ticks_per_second, self.0);
+        world.set_physics_rate(ticks_per_second, self.0);
     }
 }
 
