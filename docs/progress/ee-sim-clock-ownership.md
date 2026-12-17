@@ -112,6 +112,13 @@ reads the current player's slot through this owner before running the
 action. The lock order against graphics and client notifications is
 unchanged.
 
+Accepted speed changes and world setup check the live worker before
+taking its frequency, then check the receiving World before changing
+either the header or saved fields. Setup runs between the existing
+frame edits in `ee_gamecpp_world_start_game`. Network inputs have the
+same frame scopes as RecordFrames. Neither operation retains a writable
+clock handle.
+
 Init still refreshes the rate after releasing the queue locks. Queued
 Init can run outside a frame and still needs the receiving worker's
 clock. Preserve synchronous ordering with save and checksum through

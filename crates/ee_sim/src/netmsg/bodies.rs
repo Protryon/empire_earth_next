@@ -1224,12 +1224,16 @@ impl GameSpeed {
 
     pub fn apply_live(
         self,
-        clock: &crate::units::physics_save::SessionClock,
+        world: &mut crate::World,
+        receiver: &crate::world::game_hooks::SharedWorld,
         ticks_per_second: u32,
         header: &mut crate::records::EeRtsWorldFields,
     ) {
+        if !std::ptr::eq(receiver, world.shared.as_ref()) {
+            return;
+        }
         header.mGameSpeed = self.0;
-        clock.set_rate(ticks_per_second, self.0);
+        world.shared.clock.set_rate(ticks_per_second, self.0);
     }
 }
 
@@ -2163,16 +2167,22 @@ mod tests {
     #[test]
     fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
         let mut host = Script::default();
-        let live = crate::units::physics_save::SessionClock::default();
+        let mut game = crate::World::new();
+        let receiver = game.shared.clone();
         let mut world = crate::World::new();
         let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
+        let before = header.mGameSpeed;
+        GameSpeed(2.).apply_live(&mut game, &world.shared, 16, &mut header);
+        assert_eq!(header.mGameSpeed, before);
+        assert_eq!(game.shared.clock.saved(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[]) else {
                 panic!("expected speed command")
             };
-            input.apply_live(&live, 23, &mut header);
+            input.apply_live(&mut game, &receiver, 23, &mut header);
+            let live = &game.shared.clock;
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
             let offline = &world.shared.clock;
             assert_eq!(header.mGameSpeed, speed);
