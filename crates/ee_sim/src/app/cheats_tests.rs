@@ -1,13 +1,11 @@
 //! cheats.rs over a mock host: the table, the parse, the list and the dispatch.
 
-use crate::app::cheats::{CheatAction, CheatHost, EeAppCheats};
+use crate::app::cheats::{CheatAction, CheatHost, CheatPlan, EeAppCheats};
 
 #[derive(Default)]
 struct Mock {
     multiplayer: bool,
-    disabled: bool,
     log: Vec<String>,
-    actions: Vec<(CheatAction, u32)>,
 }
 
 impl CheatHost for Mock {
@@ -24,12 +22,6 @@ impl CheatHost for Mock {
     fn multiplayer(&mut self) -> bool {
         self.multiplayer
     }
-    fn cheats_enabled(&mut self) -> bool {
-        !self.disabled
-    }
-    fn players(&mut self) -> u32 {
-        3
-    }
     fn chat(&mut self, line: &[u8]) {
         self.log.push(String::from_utf8_lossy(line).into_owned());
     }
@@ -38,9 +30,6 @@ impl CheatHost for Mock {
     }
     fn find(&mut self, id: u32) {
         self.log.push(format!("find {id}"));
-    }
-    fn action(&mut self, action: CheatAction, player: u32) {
-        self.actions.push((action, player));
     }
 }
 
@@ -107,22 +96,15 @@ fn the_list_has_six_lines_of_five_slots() {
 #[test]
 fn the_dispatch_checks_the_player_and_runs_each_cheat() {
     use CheatAction::*;
-    let mut h = Mock::default();
-    let t = EeAppCheats::new(&mut h);
-    t.apply(&mut h, 5, 1, 0);
-    t.apply(&mut h, 5, 3, 0);
-    t.apply(&mut h, 0xc, 2, 4);
-    t.apply(&mut h, 1, 0, 12);
-    t.apply(&mut h, 1, 0, 30);
-    t.apply(&mut h, 1, 0, 2);
+    let plan = |code, player, parameter| CheatPlan::decode(code, player, parameter, true, 3).map(CheatPlan::into_parts);
+    assert_eq!(plan(5, 1, 0), Some((1, vec![AddResource(5, 1000)], false)));
+    assert_eq!(plan(5, 3, 0), None);
+    assert_eq!(plan(0xc, 2, 4), Some((2, vec![AdvanceEpoch(3)], false)));
+    assert_eq!(plan(1, 0, 12), Some((2, vec![Kill { all: false }], false)));
+    assert_eq!(plan(1, 0, 30), None);
+    assert_eq!(plan(1, 0, 2), Some((2, vec![Kill { all: true }], false)));
     assert_eq!(
-        h.actions,
-        vec![(AddResource(5, 1000), 1), (AdvanceEpoch(3), 2), (Kill { all: false }, 2), (Kill { all: true }, 2)]
-    );
-    h.actions.clear();
-    t.apply(&mut h, 0x15, 1, 0);
-    assert_eq!(
-        h.actions.iter().map(|a| a.0).collect::<Vec<_>>(),
+        plan(0x15, 1, 0).unwrap().1,
         vec![
             AddResource(4, 100000),
             AddResource(5, 100000),
@@ -135,14 +117,9 @@ fn the_dispatch_checks_the_player_and_runs_each_cheat() {
             ResearchAll
         ]
     );
-    h.actions.clear();
-    t.apply(&mut h, 2, 1, 0);
-    t.apply(&mut h, 0x1a, 1, 0);
-    t.apply(&mut h, 99, 1, 0);
-    assert_eq!(h.actions, vec![(EndGame { win: true }, 1), (EndGame { win: false }, 1)]);
-    t.apply(&mut h, 0x17, 1, 0);
-    assert_eq!(h.log.len(), 6);
-    let mut off = Mock { disabled: true, ..Default::default() };
-    t.apply(&mut off, 5, 1, 0);
-    assert!(off.actions.is_empty());
+    assert_eq!(plan(2, 1, 0), Some((1, vec![EndGame { win: true }], false)));
+    assert_eq!(plan(0x1a, 1, 0), Some((1, vec![EndGame { win: false }], false)));
+    assert_eq!(plan(99, 1, 0), None);
+    assert_eq!(plan(0x17, 1, 0), Some((1, vec![], true)));
+    assert!(CheatPlan::decode(5, 1, 0, false, 3).is_none());
 }

@@ -4,7 +4,7 @@ use std::ffi::CString;
 use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::capture::Recording;
-use ee_sim::app::cheats::{CheatAction, CheatHost, CheatOutput, EeAppCheats};
+use ee_sim::app::cheats::{CheatHost, CheatOutput, CheatPlan, EeAppCheats};
 
 /// `gCommunications->GetIsMultiplayerSession()`.
 pub(crate) fn multiplayer_session() -> bool {
@@ -26,8 +26,8 @@ fn camera_to(x: f32, y: f32) {
     super::camera_io::set_location(&location, true, true);
 }
 
-/// Parsing needs only the game's strings. Applying a code also needs a session.
-struct Host<'a>(Option<(&'a dyn ee_sim::world::game_hooks::GameWorld, &'a Recording)>);
+/// List output records each localized line when capture is active.
+struct Host<'a>(Option<&'a Recording>);
 
 impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -38,16 +38,10 @@ impl CheatHost for Host<'_> {
     fn multiplayer(&mut self) -> bool {
         multiplayer_session()
     }
-    fn cheats_enabled(&mut self) -> bool {
-        super::records::g_fields().mCheatsEnabled
-    }
-    fn players(&mut self) -> u32 {
-        super::records::g_rts().mNumPlayers
-    }
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
-        if let Some((_, recording)) = self.0 {
+        if let Some(recording) = self.0 {
             crate::app::world_capture::ee_app_capture_cheat_list(recording, &line);
         }
     }
@@ -69,19 +63,21 @@ impl CheatHost for Host<'_> {
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }
-    fn action(&mut self, action: CheatAction, player: u32) {
-        let (owner, _) = self.0.expect("applying a cheat requires the active session");
-        match action.apply(owner, player) {
-            Some(CheatOutput::MakeVisible { slot }) => {
+}
+
+pub(super) fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, mut plan: CheatPlan, recording: &Recording) {
+    while let Some(output) = plan.advance(owner) {
+        match output {
+            CheatOutput::List => super::records::ref_of(game_cheats()).list(&mut Host(Some(recording))),
+            CheatOutput::MakeVisible { slot } => {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 crate::lle::nemsg::set_originating_slot(message, slot);
                 super::net::global().local_input(message, 0xff).ok();
             }
-            Some(CheatOutput::EndGame { victory }) => {
+            CheatOutput::EndGame { victory } => {
                 crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), victory);
             }
-            None => {}
         }
     }
 }
@@ -89,21 +85,6 @@ impl CheatHost for Host<'_> {
 /// `EECheatCodes()`: the table from the string resources.
 pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
     Box::into_raw(Box::new(EeAppCheats::new(&mut Host(None))))
-}
-
-/// `ApplyCheatCode(code, player, parameter)`.
-///
-/// # Safety
-/// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-pub fn ee_gamecpp_cheats_apply(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    cheats: &EeAppCheats,
-    code: i32,
-    player: i32,
-    parameter: i32,
-    recording: &Recording,
-) {
-    cheats.apply(&mut Host(Some((owner, recording))), code, player, parameter);
 }
 
 /// Parse the screen text up to the first terminator, preserving the original
@@ -143,14 +124,15 @@ impl CheatSweepHost for SweepHost<'_> {
     }
 
     fn apply(&mut self, cheat: CheatCall) {
-        ee_gamecpp_cheats_apply(
-            self.1,
-            super::records::ref_of(game_cheats()),
+        if let Some(plan) = CheatPlan::decode(
             cheat.code,
-            cheat.player,
+            cheat.player as u32,
             cheat.parameter,
-            self.0,
-        );
+            super::records::g_fields().mCheatsEnabled,
+            super::records::g_rts().mNumPlayers,
+        ) {
+            apply(self.1, plan, self.0);
+        }
     }
 
     fn set_enabled(&mut self, on: bool) -> bool {
