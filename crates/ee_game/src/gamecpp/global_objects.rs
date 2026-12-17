@@ -473,40 +473,46 @@ fn world_member<T>(offset: usize) -> *mut T {
     gWorld.as_mut_ptr().wrapping_add(offset).cast()
 }
 
-// SAFETY (the four accessors below): validity: gWorld is a static, so the member lives for the program, aligned
-// as its `WorldM` field; zeroed storage or what init_globals and the writers leave there is a valid record (raw
-// pointers, integers, floats, bools, math structs: zero is valid for each). Exclusivity: in ee_game only these make
-// references to the member, each under its RecordLock access (a writer holds the write lock and marks its thread,
-// so no other reference made here is live while a `&mut` is). The higher-ranked closures keep the reference inside
-// the access. Outside the lock: ee_sim's WorldView reads the published records by address on the thread that
-// holds the World, as the C++ did; no ee_game write runs while such a read is live there.
+/// Read one of gWorld's records under its lock.
+fn read_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+    let _access = lock.shared();
+    // SAFETY: validity: gWorld is a static, so the member lives for the program, aligned as its `WorldM` field
+    // (`offset` is one, and `T` its type: the two callers below pair them); zeroed storage or what init_globals
+    // and the writers leave there is a valid record (raw pointers, integers, floats, bools, math structs: zero is
+    // valid for each). Exclusivity: in ee_game only read_member and edit_member make references to these members,
+    // each under the member's RecordLock access, and a writer holds the write lock and marks its thread, so no
+    // `&mut` is live while this `&` is. The higher-ranked closure keeps the reference inside the access. Outside the
+    // lock: ee_sim's WorldView reads the published records by address on the thread that holds the World, as the
+    // C++ did; no ee_game write runs while such a read is live there.
+    f(unsafe { &*world_member(offset) })
+}
+
+/// Change one of gWorld's records under its lock (no access to it inside `f`).
+fn edit_member<T, R>(lock: &'static RecordLock, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    let _access = lock.exclusive();
+    // SAFETY: as in read_member; the write lock excludes every other thread's access, and the thread's mark (-1)
+    // panics any nested access on this one, so this is the only reference to the member while it lives.
+    f(unsafe { &mut *world_member(offset) })
+}
 
 /// Read gWorld's `RTSWorld` record. [`world_rts`] copies it.
 pub fn with_world_rts<R>(f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R) -> R {
-    let _access = WORLD_RTS.shared();
-    // SAFETY: see above
-    f(unsafe { &*world_member(offset_of!(WorldM, rts)) })
+    read_member(&WORLD_RTS, offset_of!(WorldM, rts), f)
 }
 
 /// Change gWorld's `RTSWorld` record (no access to it inside `f`).
 pub fn with_world_rts_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R) -> R {
-    let _access = WORLD_RTS.exclusive();
-    // SAFETY: see above
-    f(unsafe { &mut *world_member(offset_of!(WorldM, rts)) })
+    edit_member(&WORLD_RTS, offset_of!(WorldM, rts), f)
 }
 
 /// Read gWorld's `EEWorld` record. [`world_fields`] copies it.
 pub fn with_world_fields<R>(f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R) -> R {
-    let _access = WORLD_FIELDS.shared();
-    // SAFETY: see above
-    f(unsafe { &*world_member(offset_of!(WorldM, fields)) })
+    read_member(&WORLD_FIELDS, offset_of!(WorldM, fields), f)
 }
 
 /// Change gWorld's `EEWorld` record (no access to it inside `f`).
 pub fn with_world_fields_mut<R>(f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R) -> R {
-    let _access = WORLD_FIELDS.exclusive();
-    // SAFETY: see above
-    f(unsafe { &mut *world_member(offset_of!(WorldM, fields)) })
+    edit_member(&WORLD_FIELDS, offset_of!(WorldM, fields), f)
 }
 
 /// A copy of gWorld's `RTSWorld` record.
