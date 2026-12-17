@@ -1022,11 +1022,6 @@ pub trait UcHost {
     fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack_in(self.action_owner(), false, unit, target, false)
     }
-    fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target_for(self.action_owner(), |target| target.dispatch()?.remains())
-    }
-
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
         #[cfg(not(test))]
         {

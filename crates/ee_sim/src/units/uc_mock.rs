@@ -77,7 +77,6 @@ pub struct Mock {
     pub physical_reads: Vec<u64>,
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
-    pub human: bool,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -121,7 +120,6 @@ pub struct Mock {
     pub creation: crate::units::uc_create::ClassProfile,
     pub allocations: Vec<(u64, u64, Placement)>,
     pub attack_goal: u64,
-    pub remains: u64,
     pub death_calls: Vec<(u64, u64)>,
     pub death_audio: u64,
     pub sounds_played: Vec<(u64, [f32; 3])>,
@@ -677,21 +675,6 @@ impl UcHost for Mock {
     fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
         self.attack_goal
     }
-    fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut transform.m);
-        if self.remains == 0 {
-            return None;
-        }
-        Some(crate::units::uc_create::RemainsSite {
-            class: self.remains,
-            transform,
-            tile: self.tile_coords(unit),
-            size: self.class_profile(class).tile_size,
-            human: self.human,
-        })
-    }
-
     fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
         crate::units::audio::Cue::mock(self.death_audio)
     }

@@ -116,10 +116,6 @@ impl Shot<'_> {
             }
         });
     }
-    pub(super) fn has_cargo(&self) -> bool {
-        self.source().inspect_target_for(self.owner, |s| s.view().is_some_and(|u| u.cargo_len() != 0))
-    }
-
     /// Firing can retarget or replace the projectile. Resolve its current attack
     /// and sight together, before changing visibility or hit points.
     pub(super) fn after_fire(&self) -> f32 {
@@ -194,15 +190,8 @@ impl Shot<'_> {
             let _ = admission.finish(self.owner);
         }
     }
-    pub(super) fn leaves_remains(&self) -> bool {
-        self.source().inspect_target_for(self.owner, |source| {
-            let w = source.world;
-            w.unit_classes()
-                .by_handle(self.class)
-                .is_some_and(|c| c.links.mRemainsClass.is_some() && c.fields.mIsProjectile)
-                && !WorldView::from_world(w).is_some_and(|world| world.clearing())
-                && !w.shared.camera.free()
-        })
+    fn remains_site(&self) -> Option<crate::units::uc_create::RemainsSite> {
+        self.source().inspect_target_for(self.owner, |source| source.projectile_remains())
     }
     pub(super) fn target(source: &Target<'_>) -> AttackTarget {
         let w = source.world;
@@ -335,11 +324,9 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
-        crate::units::uc_create::create_remains_unit(
-            &mut uc_body::game::Game::for_owner(self.owner),
-            self.class,
-            self.unit,
-        );
+        if let Some(site) = self.remains_site() {
+            crate::units::uc_create::spawn_remains(&mut uc_body::game::Game::for_owner(self.owner), self.unit, site);
+        }
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
@@ -555,6 +542,21 @@ mod tests {
     }
 
     #[test]
+    fn remains_use_the_class_and_position_after_the_action_callback() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 9.);
+        owner.update(|w| {
+            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;
+            w.units_mut().get_mut(ids.shot_id).unwrap().physical_model.location.m[2][3] = 17.;
+        });
+        assert!(shot.remains_site().is_none());
+        owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
+        assert_eq!(shot.remains_site().unwrap().transform.m[2][3], 17.);
+    }
+
+    #[test]
     fn missing_sound_stats_do_not_skip_impact_physics() {
         let (world, ids) = build_world(0, false);
         let owner: &dyn GameWorld = &world;
@@ -625,12 +627,12 @@ mod tests {
         assert_eq!(shot_b.flight().location[2], 29.0);
         assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| shot_a.impact(&source)).splash, 100);
         assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| shot_b.impact(&source)).splash, 120);
-        assert!(shot_a.has_cargo());
-        assert!(!shot_b.has_cargo());
+        assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
+        assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
         assert_eq!(shot_a.after_fire(), 12.5);
         assert_eq!(shot_b.after_fire(), 32.5);
-        assert!(shot_a.leaves_remains());
-        assert!(shot_b.leaves_remains());
+        assert_eq!(shot_a.remains_site().unwrap().tile, [4, 5]);
+        assert_eq!(shot_b.remains_site().unwrap().tile, [24, 5]);
         assert!(shot_a.ignition().1.is_none());
         shot_a.try_fire(IgnitionRoll::from_draw(0.99));
 
