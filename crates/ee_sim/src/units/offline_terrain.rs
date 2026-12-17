@@ -1,0 +1,241 @@
+//! Standalone weather maps fill a square, including the corners omitted by
+//! the game map loader's diamond. Save those tiles directly, followed by
+//! the production terrain mesh (when present) and continent-region block.
+//! The latter owns the column-major AI values and all routing links.
+use super::sections::{put_bytes, Reader};
+use crate::{
+    astar::{
+        cm::{EeAStarCmRecord, EeAStarCmTable},
+        cm_io, pm,
+        world_view::search_terrain,
+    },
+    ids::PlayerId,
+    world::{Map, WorldView},
+    World,
+};
+use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
+use std::sync::Arc;
+
+const MAGIC: &[u8] = b"EETM\x01";
+type Result<T> = std::result::Result<T, &'static str>;
+
+/// The grid is decoded before installation. Region indices bind to new
+/// world-local handles during installation, before weather or path restore.
+pub struct TerrainArchive<'a> {
+    map: Box<Map>,
+    regions: &'a [u8],
+}
+
+fn layout(map: &Map) -> Result<(usize, usize)> {
+    let size = usize::try_from(map.rts.mSize).map_err(|_| "negative map size")?;
+    let count = size.checked_mul(size).ok_or("oversized map")?;
+    if size == 0
+        || count > u32::MAX as usize
+        || map.rts.mU19561C as usize > PlayerId::MAX_SLOTS
+        || ![map.rts.mF1955F4, map.rts.mF1955F8, map.rts.mF1955FC].into_iter().all(f32::is_finite)
+    {
+        return Err("invalid map dimensions or scale");
+    }
+    Ok((size, count))
+}
+
+fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
+    let map = world.map().ok_or("missing terrain map")?;
+    let side = map.rts.mSize as u32;
+    let sectors = terrain.table(EeAStarCmTable::PathSectors);
+    let subs = terrain.table(EeAStarCmTable::PathSubSectors);
+    let grid = terrain.sub_sector_ids.as_deref().ok_or("missing sector grid")?;
+    if (terrain.width, terrain.height) != (side, side)
+        || grid.len() != map.grid_len()
+        || grid.iter().any(|&id| id == 0 || usize::from(id) >= subs.len())
+        || sectors.len() != subs.len()
+        || subs.first() != Some(&0)
+        || sectors.first() != Some(&0)
+    {
+        return Err("invalid storm routing grid");
+    }
+    let areas = world.areas();
+    for (id, &handle) in subs.iter().enumerate().skip(1) {
+        let sub = areas.sub(handle).ok_or("missing storm sub-sector")?;
+        let sector = areas.sector(sub.sector).ok_or("missing storm sector")?;
+        if usize::from(sub.id) != id
+            || sub.id != sector.id
+            || sectors[id] != sub.sector
+            || !(0..17).contains(&sub.kind)
+            || [sector.center, sub.location].iter().any(|p| map.tile(i64::from(p.x), i64::from(p.y)).is_none())
+            || sub.lists.neighbors.iter().any(|&h| areas.sub(h).is_none_or(|n| subs.get(usize::from(n.id)) != Some(&h)))
+        {
+            return Err("invalid storm sector link");
+        }
+    }
+    let continents = terrain.table(EeAStarCmTable::Continents);
+    if continents.len() < 2
+        || continents[0] != 0
+        || continents.iter().enumerate().skip(1).any(|(id, &handle)| {
+            areas.continent(handle).is_none_or(|c| usize::from(c.rec.id) != id || c.base.tiles.set.size() == 0)
+        })
+    {
+        return Err("invalid storm continents");
+    }
+    Ok(())
+}
+
+impl<'a> TerrainArchive<'a> {
+    /// Save a dense row-major map installed with StormTerrain. Unit occupancy
+    /// and building images need their own restoration and are rejected here.
+    pub fn save(world: &World) -> Result<Vec<u8>> {
+        if WorldView::from_world(world).is_some() || world.path_manager.is_none() {
+            return Err("expected standalone terrain");
+        }
+        let map = world.map().ok_or("missing map")?;
+        let terrain = search_terrain(world).ok_or("missing storm terrain")?;
+        let (_, count) = layout(map)?;
+        if map.grid_len() != count
+            || map.tile_array_len() != count
+            || map.fields.mNextTile as usize != count
+            || map.fields.mTileArrayCount as usize != count
+            || !map.tile_runs.is_empty()
+            || map.l1955ec != 0
+        {
+            return Err("expected a complete generated grid");
+        }
+        routes(world, terrain)?;
+        let mut out = MAGIC.to_vec();
+        let r = &map.rts;
+        let f = &map.fields;
+        for v in [r.mF1955F4, r.mF1955F8, r.mF1955FC] {
+            out.extend(v.to_le_bytes());
+        }
+        for v in [r.mL195600, r.mL195604, r.mL195608, r.mL19560C, r.mL195610, r.mL195614, r.mSize] {
+            out.extend(v.to_le_bytes());
+        }
+        for v in [r.mU19561C, f.mMapCharacteristics, f.mU195650, f.mU19565C, f.mChecksumCursor] {
+            out.extend(v.to_le_bytes());
+        }
+        out.push(u8::from(r.mB195620));
+        for i in 0..count {
+            let t = map.tile_by_grid_index(i).ok_or("missing generated tile")?;
+            if !std::ptr::eq(t, map.tile_by_array_index(i).unwrap())
+                || !t.is_units_empty()
+                || !t.doppelgangers().is_empty()
+                || t.visibility_words().len() != map.words_per_tile()
+                || !t.height().is_finite()
+            {
+                return Err("unsupported generated tile");
+            }
+            out.extend(t.height().to_le_bytes());
+            for word in t.visibility_words() {
+                out.extend(word.to_le_bytes());
+            }
+            out.extend(t.terrain_type().to_le_bytes());
+        }
+        let mut mesh = MemoryBuffer::new(1024, true, 1);
+        if map.terrain.tile_row_count() != 0 {
+            if map.terrain.tile_row_count() != r.mSize as usize
+                || map.terrain.point_rows().iter().flat_map(|row| &row.items).any(|p| !p.z.is_finite())
+                || map.terrain.tile_rows().iter().flat_map(|row| &row.items).any(|t| t.reference_count != 0)
+            {
+                return Err("unsupported terrain mesh");
+            }
+            map.terrain.save(&mut FileFieldIo(&mut mesh)).map_err(|_| "could not save mesh")?;
+        }
+        put_bytes(&mut out, mesh.contents())?;
+        put_bytes(&mut out, &cm_io::write_regions_in(world, terrain))?;
+        Ok(out)
+    }
+
+    pub fn decode(bytes: &'a [u8]) -> Result<Self> {
+        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown terrain archive")?);
+        let mut map = Box::new(Map::new(f32::from_le_bytes(input.read()?)));
+        let r = &mut map.rts;
+        r.mF1955F8 = f32::from_le_bytes(input.read()?);
+        r.mF1955FC = f32::from_le_bytes(input.read()?);
+        for v in [
+            &mut r.mL195600,
+            &mut r.mL195604,
+            &mut r.mL195608,
+            &mut r.mL19560C,
+            &mut r.mL195610,
+            &mut r.mL195614,
+            &mut r.mSize,
+        ] {
+            *v = i32::from_le_bytes(input.read()?);
+        }
+        let f = &mut map.fields;
+        for v in [&mut r.mU19561C, &mut f.mMapCharacteristics, &mut f.mU195650, &mut f.mU19565C, &mut f.mChecksumCursor]
+        {
+            *v = u32::from_le_bytes(input.read()?);
+        }
+        r.mB195620 = match input.read()? {
+            [0] => false,
+            [1] => true,
+            _ => return Err("invalid tile flag"),
+        };
+        let (size, count) = layout(&map)?;
+        if count > input.0.len() / (8 + 4 * map.words_per_tile()) {
+            return Err("truncated terrain grid");
+        }
+        map.reserve_tiles(count);
+        map.reset_grid(count);
+        for i in 0..count {
+            let height = f32::from_le_bytes(input.read()?);
+            if !height.is_finite() {
+                return Err("nonfinite tile height");
+            }
+            let (index, _) = map.take_next_tile(height).ok_or("missing terrain tile")?;
+            map.set_grid_slot(i % size, i / size, Some(index));
+            let tile = map.tile_by_array_index_mut(i).unwrap();
+            for word in tile.visibility_words_mut() {
+                *word = u32::from_le_bytes(input.read()?);
+            }
+            tile.set_terrain_type(i32::from_le_bytes(input.read()?));
+        }
+        let mesh = input.bytes()?;
+        let regions = input.bytes()?;
+        if !input.0.is_empty() || regions.is_empty() {
+            return Err("invalid terrain sections");
+        }
+        if !mesh.is_empty() {
+            let mut dimensions = Reader(mesh);
+            let width = i32::from_le_bytes(dimensions.read()?);
+            let height = i32::from_le_bytes(dimensions.read()?);
+            if width <= 0 || height <= 0 || width.checked_add(height) != Some(map.rts.mSize) {
+                return Err("invalid terrain mesh dimensions");
+            }
+            let mut file = MemoryBuffer::over(mesh.into(), 1024, true);
+            // Texture IDs are simulation inputs. No renderer registry is available.
+            map.terrain.load(&mut FileFieldIo(&mut file), &[1; 256]).map_err(|_| "invalid terrain mesh")?;
+            if file.position() != mesh.len() as i64
+                || map.terrain.point_rows().iter().flat_map(|row| &row.items).any(|p| !p.z.is_finite())
+            {
+                return Err("invalid terrain mesh body");
+            }
+        }
+        Ok(Self { map, regions })
+    }
+
+    pub fn install(self, world: &mut World) -> Result<Arc<EeAStarCmRecord>> {
+        if WorldView::from_world(world).is_some()
+            || world.map().is_some()
+            || world.path_manager.is_some()
+            || !world.areas().is_empty()
+        {
+            return Err("terrain destination already in use");
+        }
+        world.install_map(self.map);
+        let mut terrain = EeAStarCmRecord::new();
+        let result =
+            terrain.restore_loaded_in(world, self.regions).ok_or("invalid continent regions").and_then(|loaded| {
+                terrain.finish_region_restore(loaded);
+                routes(world, &terrain)
+            });
+        if let Err(error) = result {
+            // The native loader stages areas as it reads. Only our own map
+            // and regions are present, so discard the failed prefix together.
+            world.areas_mut().clear();
+            world.take_map();
+            return Err(error);
+        }
+        Ok(pm::install_standalone(world, terrain))
+    }
+}
