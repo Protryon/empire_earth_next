@@ -457,19 +457,65 @@ impl EeCalamityLinks {
 /// nodes but never decides whether a cast is active or a buff is applied.
 #[derive(Debug, PartialEq)]
 pub enum OrderMedia {
-    Load { class: usize, player: usize },
-    StartSound { handle: usize },
-    StartAt { handle: usize, at: Ge3DPoint },
-    UpdateSound { handle: usize, secondary: bool },
-    StartSecondary { handle: usize },
-    UpdateSecondary { handle: usize },
-    PlaySecondary { handle: usize },
-    StopPrimary { handle: usize },
-    StopSounds { handle: usize },
-    ReleaseSounds { handle: usize },
-    Unload { class: usize, caster: u64 },
-    WarpSound { handle: usize, departing: bool },
-    UpdateWarpSounds { handle: usize },
+    Load {
+        class: usize,
+        player: usize,
+    },
+    StartSound {
+        handle: usize,
+    },
+    PlayAtTarget {
+        handle: usize,
+    },
+    QuakeSound {
+        handle: usize,
+        volume: f32,
+    },
+    /// Shake contains the sampled angle and the amplitude before camera attenuation.
+    QuakeCamera {
+        handle: usize,
+        volume: f32,
+        minimum: f32,
+        falloff: f32,
+        shake: Option<[f32; 2]>,
+    },
+    StartAt {
+        handle: usize,
+        at: Ge3DPoint,
+    },
+    UpdateSound {
+        handle: usize,
+        secondary: bool,
+    },
+    StartSecondary {
+        handle: usize,
+    },
+    UpdateSecondary {
+        handle: usize,
+    },
+    PlaySecondary {
+        handle: usize,
+    },
+    StopPrimary {
+        handle: usize,
+    },
+    StopSounds {
+        handle: usize,
+    },
+    ReleaseSounds {
+        handle: usize,
+    },
+    Unload {
+        class: usize,
+        caster: u64,
+    },
+    WarpSound {
+        handle: usize,
+        departing: bool,
+    },
+    UpdateWarpSounds {
+        handle: usize,
+    },
 }
 
 /// Synchronous capture points. A handle is valid only for the duration of
@@ -495,6 +541,16 @@ pub enum OrderObservation {
     ContagionBegin { helper: super::contagion_store::ContagionSnapshot, elapsed: f32 },
     ContagionEnd(super::contagion_store::ContagionSnapshot),
     DestroyEffect(u32),
+    LaunchMeteor,
+    RandomGenerate(f32),
+    RandomRange(f32),
+    CreateVolcano(i32),
+    CreateStorm(bool),
+    Strike(u32),
+    UnitsNear(u32),
+    Immune(u32),
+    TakeHit { unit: u32, damage: i32, player: u32, mode: i32 },
+    Cracks,
     WarpTint,
     WarpDepart,
     WarpReturn,
