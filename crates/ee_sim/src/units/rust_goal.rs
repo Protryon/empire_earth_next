@@ -1310,7 +1310,7 @@ pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<u64> {
     Some(view.complex_unit_handle_in(world))
 }
 
-fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -> Carrier {
+pub(super) fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -> Carrier {
     let class = u.class_in(world);
     let (x, y) = u.tile_xy();
     Carrier {
