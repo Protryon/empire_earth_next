@@ -173,14 +173,12 @@ pub fn ee_gamecpp_calamity_io(
 
 /// A class's run's host (game core round 25: Rust's; was ee/EECalamityUpdate.h's C++ `EECalamityUpdateHost`, made
 /// and deleted around each run): the class, the calamity, its class's sound and secondary sound (UpdateSound's), the
-/// last units-near search, a class step's object for its next step (the cloak's area effect), the steps' tile
-/// searches and their own unit searches.
+/// last units-near search, the steps' tile searches and their own unit searches.
 pub struct CalHost {
     pub class: P,
     pub calamity: P,
     pub sounds: [P; 2],
     pub units: Vec<u64>,
-    pub pending: P,
     pub tiles: Vec<ee_sim::units::uu_tiles::Tile>,
     pub scratch: Vec<u64>,
 }
@@ -227,8 +225,7 @@ pub fn class_run(
     sounds: [P; 2],
 ) -> i32 {
     use ee_sim::tech::calamity_class::Phase;
-    let host =
-        CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
+    let host = CalHost { class, calamity, sounds, units: Vec::new(), tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
     let mut run = ClassRun { owner, env, host };
     let r = match phase {

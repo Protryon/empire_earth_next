@@ -106,9 +106,7 @@ pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::G
     apply_civilization_file(owner, &name, player);
 }
 
-use super::area_effect_lists::EffectList;
 use crate::screens::game_cpp::AreaFfi;
-use ee_sim::tech::area_effect::UnitEffectList;
 use ee_sim::tech::area_records::AreaRecords;
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
@@ -171,19 +169,6 @@ pub(crate) fn restore_areas(
         &mut AreaFfi { owner: Some(owner), records: &owner.shared().areas },
         state,
     );
-}
-
-pub(crate) fn ee_screens_ael_remove(
-    owner: &crate::sim_world::WorldCell,
-    records: &AreaRecords,
-    unit: usize,
-    kind: i32,
-) -> bool {
-    crate::screens::area_effect_lists::remove(
-        &mut AreaFfi { owner: Some(owner), records },
-        EffectList(unit, UnitEffectList::Generated),
-        kind as i64,
-    )
 }
 
 // ---- the builder's entry points

@@ -125,25 +125,12 @@ mod stubs {
         unreachable!("CxSetIsDeletable: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_remove(
-        _: &crate::sim_world::WorldCell,
-        _: &ee_sim::tech::area_records::AreaRecords,
-        _: P,
-        _: i32,
-    ) {
-        unreachable!("CxAreaEffectsRemove: no C++ in the tests")
-    }
-
     pub(crate) fn new_attack_ground(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewAttackGround: no C++ in the tests")
     }
 
     pub(crate) fn new_attack_unit(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewAttackUnit: no C++ in the tests")
-    }
-
-    pub(crate) fn new_cast_calamity(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("NewCastCalamity: no C++ in the tests")
     }
 
     pub(crate) fn uc_action_changed(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -290,10 +277,6 @@ mod stubs {
         unreachable!("MeshGetZ: no C++ in the tests")
     }
 
-    pub(crate) fn ae_radius_f(_: &ee_sim::tech::area_records::AreaRecords, _: P) -> f32 {
-        unreachable!("AeRadius: no C++ in the tests")
-    }
-
     pub(crate) fn so_volume_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("SoVolume: no C++ in the tests")
     }
@@ -310,9 +293,6 @@ mod imp {
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
     use ee_render::gfx::manager_obj::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
-
-    use crate::screens::area_effect_ffi::ee_screens_ae_radius;
-    use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
 
     use super::super::records as rec;
     use super::super::{map, rast, P};
@@ -679,16 +659,6 @@ mod imp {
         }
     }
 
-    /// `CxAreaEffectsRemove`.
-    pub(crate) fn cx_area_effects_remove(
-        owner: &crate::sim_world::WorldCell,
-        records: &ee_sim::tech::area_records::AreaRecords,
-        p: P,
-        kind: i32,
-    ) {
-        ee_screens_ael_remove(owner, records, p, kind);
-    }
-
     /// `NewAttackGround`.
     #[allow(unused_variables)]
     pub(crate) fn new_attack_ground(
@@ -713,22 +683,6 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
-        }
-    }
-
-    /// `NewCastCalamity`.
-    #[allow(unused_variables)]
-    pub(crate) fn new_cast_calamity(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        p: P,
-        a: &[i64],
-        f: &[f32],
-    ) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            ee_sim::units::goal_calls::calamity_in(owner, b(a[4]), (p as u64, a[0] as u64), [l(a[1]), l(a[2])], l(a[3]))
-                as i64
         }
     }
 
@@ -1107,11 +1061,6 @@ mod imp {
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(crate::gamecpp::map::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
-    }
-
-    /// `AeRadius`.
-    pub(crate) fn ae_radius_f(records: &ee_sim::tech::area_records::AreaRecords, p: P) -> f32 {
-        ee_screens_ae_radius(records, p)
     }
 
     /// `SoVolume`.
