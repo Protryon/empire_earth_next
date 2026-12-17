@@ -86,7 +86,8 @@ fn step_lays_out_the_uncovered_icons_and_turns() {
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
             0
         );
-        assert_eq!(lists(&mut r).shown, lists(&mut r).offsets);
+        let l = lists(&mut r);
+        assert_eq!(l.shown, l.offsets);
         assert_eq!(r.marching.location, Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 });
         // a pending area effect ends it, counted down
         h.pending = 2;

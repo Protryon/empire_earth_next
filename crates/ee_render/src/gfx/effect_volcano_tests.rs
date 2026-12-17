@@ -82,8 +82,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> i32 {
-    // SAFETY: a live record, not otherwise borrowed during the call
-    unsafe { x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l)) }
+    x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
 }
 
 fn made() -> EeGfxEffectRecord {
@@ -100,7 +99,7 @@ fn made_over_the_six_tiles_around_its_point() {
     assert_eq!((a.left, a.top, a.right, a.bottom), (7.0, 23.0, 13.0, 17.0));
     // the centre: the middle, one tile up in y
     assert_eq!((a.center.x, a.center.y), (10.0, 21.0));
-    assert!(!r.volcano.grown && !r.volcano.done && r.volcano.mesh.is_null());
+    assert!(!r.volcano.grown && !r.volcano.done && r.volcano.mesh.is_none());
 }
 
 #[test]
@@ -113,8 +112,7 @@ fn set_up_builds_over_the_mesh_lists_unless_the_media_fails() {
     assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut LogRaster::default()), 0);
     let n = sizes(6.0).vertices as usize;
     assert_eq!(h.calls, ["media".to_string(), format!("build {n}")]);
-    // SAFETY: the record's mesh
-    let m = unsafe { &*r.volcano.mesh };
+    let m = r.volcano.mesh.as_deref().unwrap();
     assert_eq!((m.points.len(), m.heights.len(), m.points[3].x), (n, n, 3.0));
     // the repair builds again
     let mut h = Host::default();
@@ -258,9 +256,9 @@ fn load_and_save_ignore_the_base() {
     back.volcano.done = true;
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut f, 0, 0x10c, &mut h), 0);
     assert_eq!(h.calls, ["media"]);
-    let mut want = r.volcano;
+    let mut want = r.volcano.clone();
     want.done = false;
-    want.mesh = std::ptr::null_mut();
+    want.mesh = None;
     assert_eq!(back.volcano, want);
     // a short file: the first error
     let mut short = Mem { items: f.items[..5].to_vec(), at: 0 };

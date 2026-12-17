@@ -136,8 +136,7 @@ fn host() -> Host {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, Vec<String>) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, no other reference during the call
-    let res = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (res, x.calls)
 }
 

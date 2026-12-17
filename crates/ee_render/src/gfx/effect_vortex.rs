@@ -21,14 +21,8 @@ pub const EE_GFX_EFFECT_KIND_VORTEX: i32 = 0x31;
 ///
 /// # Safety
 /// As `sp`.
-fn orbitals<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
-    // SAFETY: the function's contract; the list is the record's own Box, freed with it
-    unsafe {
-        if r.orbit.orbitals.is_null() {
-            r.orbit.orbitals = Box::into_raw(Box::default());
-        }
-        &mut *r.orbit.orbitals
-    }
+fn orbitals(r: &mut EeGfxEffectRecord) -> &mut EeGfxOrbitals {
+    r.orbit.orbitals.get_or_insert_with(Box::default)
 }
 
 /// The vortex's virtuals.

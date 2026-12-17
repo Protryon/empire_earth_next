@@ -776,49 +776,40 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
 }
 
 /// One virtual of an `EEE3DRust` of the record's kind.
-///
-/// # Safety
-/// `r` is a live record, read and written only through this pointer during the call (the C++ reads it in the host
-/// calls).
-pub unsafe fn effect3d<H: Effect3DHost>(
+pub fn effect3d<H: Effect3DHost>(
     op: EeGfxEffect3DOp,
-    r: *mut EeGfxEffectRecord,
+    r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     l: &mut DrawList,
 ) -> i32 {
-    // SAFETY: the function's contract
-    let kind = unsafe { (*r).kind };
+    let kind = r.kind;
     match kind {
-        EE_GFX_EFFECT_KIND_VOLCANO => unsafe { volcano(op, r, g, h, l) },
-        k if is_weather(k) => unsafe { weather(op, r, g, h, l) },
-        _ => {
-            // SAFETY: non-volcano/weather 3D effects do not read `(*head(e).record)` during host callbacks
-            let r = unsafe { &mut *r };
-            match kind {
-                EE_GFX_EFFECT_KIND_TELEPORT | EE_GFX_EFFECT_KIND_TIME_WARP => rising(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_BLAST_WAVE | EE_GFX_EFFECT_KIND_SHIELD => follow(op, r, g, h, l),
-                k if is_shot(k) => shot(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_CITIZEN_BEAM => beam(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_WATER_SPLASH | EE_GFX_EFFECT_KIND_SCREEN_FLASH => aged(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_ADDITIVE_PASS => additive(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE | EE_GFX_EFFECT_KIND_DISEASE | EE_GFX_EFFECT_KIND_VIRUS => {
-                    orbit(op, r, g, h, l)
-                }
-                EE_GFX_EFFECT_KIND_HURRICANE => hurricane(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION | EE_GFX_EFFECT_KIND_ENERGY_WAVE => blast(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_MULTI_EFFECT => multi(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_ENERGY_WALL => wall(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_DAMAGE_VENT => damage_vent(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => icon(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_FARM => farm_effect(op, r, g, h, l),
-                EE_GFX_EFFECT_KIND_EARTHQUAKE => quake(op, r, g, h, l),
-                k if is_smoke(k) => smoke(op, r, g, h),
-                k if is_particle(k) => particles(op, r, g, h, l),
-                _ => 0,
+        EE_GFX_EFFECT_KIND_VOLCANO => volcano(op, r, g, h, l),
+        k if is_weather(k) => weather(op, r, g, h, l),
+        _ => match kind {
+            EE_GFX_EFFECT_KIND_TELEPORT | EE_GFX_EFFECT_KIND_TIME_WARP => rising(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_BLAST_WAVE | EE_GFX_EFFECT_KIND_SHIELD => follow(op, r, g, h, l),
+            k if is_shot(k) => shot(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_CITIZEN_BEAM => beam(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_WATER_SPLASH | EE_GFX_EFFECT_KIND_SCREEN_FLASH => aged(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_ADDITIVE_PASS => additive(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE | EE_GFX_EFFECT_KIND_DISEASE | EE_GFX_EFFECT_KIND_VIRUS => {
+                orbit(op, r, g, h, l)
             }
-        }
+            EE_GFX_EFFECT_KIND_HURRICANE => hurricane(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION | EE_GFX_EFFECT_KIND_ENERGY_WAVE => blast(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_MULTI_EFFECT => multi(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_ENERGY_WALL => wall(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_DAMAGE_VENT => damage_vent(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => icon(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_TRACER_BEAM => tracer(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_FARM => farm_effect(op, r, g, h, l),
+            EE_GFX_EFFECT_KIND_EARTHQUAKE => quake(op, r, g, h, l),
+            k if is_smoke(k) => smoke(op, r, g, h),
+            k if is_particle(k) => particles(op, r, g, h, l),
+            _ => 0,
+        },
     }
 }
 
@@ -1140,8 +1131,7 @@ mod tests {
 
     fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
         let mut x = LogRaster { fog: 1, ..Default::default() };
-        // SAFETY: a live record, not otherwise borrowed during the call
-        let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+        let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
         (result, x)
     }
 

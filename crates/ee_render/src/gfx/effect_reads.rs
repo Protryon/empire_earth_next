@@ -319,11 +319,10 @@ fn count(list: Option<&EeGfxTagList>) -> usize {
 
 // ---- the effect
 
-/// The effect's C++ members the answers read (in both hosts): its record, its graphic effect, the addresses of its
+/// The effect's C++ members the answers read (in both hosts): its graphic effect, the addresses of its
 /// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and
 /// the one C++ call, a unit's graphic.
 pub struct EeGfxEffectRefs {
-    pub record: *mut EeGfxEffectRecord,
     /// `mGraphicEffect` (an `EEGraphicEffect*`)
     pub graphic_effect: u64,
     /// `&mGraphicObject`, `&mUnitModel` (`EEGraphicObject**`), `&mTarget`, `&mFromUnit`, `&mToUnit` (`EEUnit**`) and

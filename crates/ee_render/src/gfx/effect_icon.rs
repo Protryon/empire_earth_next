@@ -210,14 +210,11 @@ pub fn save_icon<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 /// # Safety
 /// `r` is a live record.
 fn clear(r: &mut EeGfxEffectRecord) {
-    // SAFETY: the function's contract
-    unsafe {
-        icon_clear(r);
-        if !r.orbit.orbitals.is_null() {
-            (*r.orbit.orbitals).list.clear();
-        }
-        r.orbit.count = 0;
+    icon_clear(r);
+    if let Some(o) = r.orbit.orbitals.as_mut() {
+        o.list.clear();
     }
+    r.orbit.count = 0;
 }
 
 /// `UpdatePosition`: at the unit (raised by its effect height while on the map and alive; the origin without one)
@@ -411,16 +408,14 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_transform(model, &t);
     x.model_scale(model, i.scale);
     x.model_opacity(model, i.opacity);
-    unsafe {
-        let count = r.orbit.count;
-        if count > 0 {
-            let o = &*r.orbit.orbitals;
-            let mut turn = identity();
-            for k in 0..count as usize {
-                turn.set_orientation(RotationOrder::Ypr, o.angles[k], 0.0, 0.0);
-                x.model_texture(o.list[k].model, texture);
-                x.model_pre_transform(o.list[k].model, &turn);
-            }
+    let count = r.orbit.count;
+    if count > 0 {
+        let o = r.orbit.orbitals.as_deref().expect("the icon's orbitals are copied before its orbital count is set");
+        let mut turn = identity();
+        for k in 0..count as usize {
+            turn.set_orientation(RotationOrder::Ypr, o.angles[k], 0.0, 0.0);
+            x.model_texture(o.list[k].model, texture);
+            x.model_pre_transform(o.list[k].model, &turn);
         }
     }
     let scroll = g.int_param2 > 0;

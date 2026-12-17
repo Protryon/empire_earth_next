@@ -283,7 +283,7 @@ fn step(token: EffectScope<'_>, e: EffectPtr, tick: effect_store::EffectTick) ->
     let tick = (mworld().damaged_tick)(obj::effect_units(e), token, e);
     let mut host = DamageChildren { token, effect: e };
     // SAFETY: the live effect's record; the host lives for the call
-    unsafe { crate::gfx::ffi_effect::ee_gfx_effect_damaged_step((*e).record, &tick, &mut host) }
+    unsafe { crate::gfx::ffi_effect::damaged_step(&mut *(*e).record, &tick, &mut host) }
 }
 
 // ---- the goal markers' effects

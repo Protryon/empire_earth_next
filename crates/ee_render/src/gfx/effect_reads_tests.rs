@@ -99,7 +99,6 @@ struct World<'a> {
     saved_table: GraphicTable,
     _effect_object: Box<FGobj>,
     effect: TestEffect,
-    record: *mut EeGfxEffectRecord,
     kept: u64,
     unit_model: u64,
     target: u64,
@@ -116,8 +115,6 @@ impl Drop for World<'_> {
             }
         });
         drop(ee_sim::world::game_hooks::test_shared().graphics.replace(std::mem::take(&mut self.saved_table), |_| {}));
-        // SAFETY: the record of `ee_gfx_effect_record_new`
-        unsafe { crate::gfx::ffi_effect::ee_gfx_effect_record_free(self.record) };
     }
 }
 
@@ -131,7 +128,7 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
-fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'_> {
+fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: i32) -> World<'_> {
     register();
     let mut class = FClass::new();
     class.fields.mTileSize = 2;
@@ -227,7 +224,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'
         _effect_object: effect_object,
         effect,
         saved_table,
-        record: crate::gfx::ffi_effect::ee_gfx_effect_record_new(kind),
         kept,
         unit_model: kept,
         target: 0,
@@ -239,7 +235,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: i32) -> World<'
 
 fn refs(w: &World) -> EeGfxEffectRefs {
     EeGfxEffectRefs {
-        record: w.record,
         graphic_effect: w.effect.0 as u64,
         graphic_object: &w.kept,
         unit_model: &w.unit_model,

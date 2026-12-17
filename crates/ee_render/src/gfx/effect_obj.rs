@@ -515,7 +515,7 @@ unsafe fn destroy(e: EffectPtr) {
     release_base(e);
     // SAFETY: the effect's own record and box, not used again
     unsafe {
-        crate::gfx::ffi_effect::ee_gfx_effect_record_free((*e).record);
+        drop(Box::from_raw((*e).record));
         (*e).record = std::ptr::null_mut();
         drop(Box::from_raw(e as *mut Effect));
     }
@@ -971,8 +971,7 @@ pub unsafe fn ee_gfx_effect_load(
     let mut parts = LoadParts(e, token);
     let base = on_copy(e, |r| effect_state::load_2d(r, &mut File(f), &mut parts));
     if k == kind::DAMAGED {
-        // SAFETY: the effect's live record
-        return unsafe { crate::gfx::ffi_effect::ee_gfx_effect_load_damaged((*e).record, f, major, minor) };
+        return crate::gfx::ffi_effect::load_damaged(rec(e), f, major, minor);
     }
     if k == kind::EXPLOSION {
         return base;
@@ -1013,8 +1012,7 @@ pub unsafe fn ee_gfx_effect_save(
     let mut parts = LoadParts(e, token);
     let base = effect_state::save_2d(&copy(e), &mut File(f), &mut parts);
     if k == kind::DAMAGED {
-        // SAFETY: the effect's live record
-        return unsafe { crate::gfx::ffi_effect::ee_gfx_effect_save_damaged((*e).record, f, g.linked(1) != 0) };
+        return crate::gfx::ffi_effect::save_damaged(rec(e), f, g.linked(1) != 0);
     }
     if k == kind::EXPLOSION || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base != 0) {
         return base;
@@ -1190,7 +1188,6 @@ fn part_follow(token: EffectScope<'_>, e: EffectPtr, index: u32) -> EeGfx2DPoint
 fn refs(e: EffectPtr) -> EeGfxEffectRefs {
     let h = head(e);
     EeGfxEffectRefs {
-        record: h.record,
         graphic_effect: h.graphic_effect,
         graphic_object: &h.graphic_object,
         unit_model: &h.unit_model,
@@ -1769,7 +1766,7 @@ fn call_at(token: EffectScope<'_>, ask: EeGfxEffectAsk, tick: EeGfxEffectTick) -
     } else {
         let h = host3d(e, &ask, unit);
         // SAFETY: the live effect record
-        unsafe { w.raster.drawn(op.draws(), |l| effect_rising::effect3d(op, head(e).record, &g, &mut &h, l)) }
+        w.raster.drawn(op.draws(), |l| effect_rising::effect3d(op, rec(e), &g, &mut &h, l))
     };
     if let Some(pq) = ask.pending_queues {
         let pending = pq.into_inner();
@@ -1831,42 +1828,21 @@ struct QueuedEffect {
     unit_model: u64,
     volcano_model: EeGfxModel,
     plane_model: EeGfxModel,
+    /// the record without the lists only the simulation reads (the damage controller's children, the storm's tiles
+    /// and drops, the volcano's mesh)
     record: EeGfxEffectRecord,
     facts: EeGfxGraphicFacts,
     parts: Vec<Part>,
-    glow_spots: Option<crate::gfx::effect_glow::EeGfxGlowSpots>,
-    marching_lists: Option<crate::gfx::effect_icons::EeGfxMarchingLists>,
     marching_grounds: Vec<EeGfx2DPoint>,
-    vent_parts: Option<crate::gfx::effect_vent::EeGfxVentParts>,
-    storm_draws: Option<crate::gfx::effect_storm::EeGfxStormDraws>,
-    orbitals: Option<crate::gfx::effect_orbit::EeGfxOrbitals>,
 }
 
 impl QueuedEffect {
     fn snapshot(e: EffectPtr, facts: EeGfxGraphicFacts) -> Self {
         let h = head(e);
-        let mut record = copy(e);
-        // SAFETY: `e` is live on the Pass-0 thread under the World read guard while physics is excluded
-        let (glow_spots, marching_lists, vent_parts, storm_draws, orbitals) = unsafe {
-            (
-                record.glow.spots.as_ref().cloned(),
-                record.marching.lists.as_ref().cloned(),
-                record.vent.parts.as_ref().cloned(),
-                record.storm.draws.as_ref().cloned(),
-                record.orbit.orbitals.as_ref().cloned(),
-            )
-        };
-        record.glow.spots = std::ptr::null_mut();
-        record.marching.lists = std::ptr::null_mut();
-        record.vent.parts = std::ptr::null_mut();
-        record.storm.draws = std::ptr::null_mut();
-        record.orbit.orbitals = std::ptr::null_mut();
-        record.damaged.lists = std::ptr::null_mut();
-        record.storm.lists = std::ptr::null_mut();
-        record.volcano.mesh = std::ptr::null_mut();
+        let record = draw_copy(rec(e));
         let marching_grounds =
             if record.kind == kind::MARCHING_ICONS_SQUARE || record.kind == kind::MARCHING_ICONS_CIRCULAR {
-                match marching_lists.as_ref() {
+                match record.marching.lists.as_ref() {
                     Some(lists) => {
                         let loc = record.marching.location;
                         let ground_fn = world().answers2d.ground_point;
@@ -1894,14 +1870,21 @@ impl QueuedEffect {
             record,
             facts,
             parts: obj(e).parts.clone(),
-            glow_spots,
-            marching_lists,
             marching_grounds,
-            vent_parts,
-            storm_draws,
-            orbitals,
         }
     }
+}
+
+/// A copy of the record for the draws: without the lists only the simulation reads.
+fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
+    let damaged = r.damaged.lists.take();
+    let storm = r.storm.lists.take();
+    let mesh = r.volcano.mesh.take();
+    let copy = r.clone();
+    r.damaged.lists = damaged;
+    r.storm.lists = storm;
+    r.volcano.mesh = mesh;
+    copy
 }
 
 /// One pass's render queue: boxed [`QueuedEffect`] addresses grouped under their texture (one batch each), the groups
@@ -2177,24 +2160,13 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
 }
 
 fn draw_queued_effect(queued: &QueuedEffect, op: EeGfxEffect3DOp, raster: &EeGfxRaster) {
-    let mut record = queued.record;
-    let mut glow_spots = queued.glow_spots.clone();
-    let mut marching_lists = queued.marching_lists.clone();
-    let mut vent_parts = queued.vent_parts.clone();
-    let mut storm_draws = queued.storm_draws.clone();
-    let mut orbitals = queued.orbitals.clone();
-    record.glow.spots = glow_spots.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
-    record.marching.lists = marching_lists.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
-    record.vent.parts = vent_parts.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
-    record.storm.draws = storm_draws.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
-    record.orbit.orbitals = orbitals.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
+    let mut record = queued.record.clone();
     let mut host = DrawQueuedHost { queued, ground_cursor: 0 };
     raster.drawn(op.draws(), |l| {
         if queued.is_2d {
             effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
         } else {
-            // SAFETY: `record` and all sub-record pointers live on this stack frame
-            unsafe { effect_rising::effect3d(op, &mut record, &queued.facts, &mut host, l) };
+            effect_rising::effect3d(op, &mut record, &queued.facts, &mut host, l);
         }
     });
 }
@@ -2251,7 +2223,7 @@ pub unsafe fn ee_gfx_effect_storm_move(e: EffectPtr, x: i32, y: i32, bounds: *mu
     // SAFETY: the function's contract
     let moved = unsafe {
         let b = &mut *(bounds as *mut [i32; 4]);
-        crate::gfx::ffi_effect::ee_gfx_storm_move(head(e).record, x, y, b, effect_units(e), &world().storm, &mut p)
+        crate::gfx::ffi_effect::ee_gfx_storm_move(rec(e), x, y, b, effect_units(e), &world().storm, &mut p)
     };
     if moved {
         let mut t = GeTransformation::IDENTITY;
