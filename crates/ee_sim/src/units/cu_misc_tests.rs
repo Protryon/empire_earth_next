@@ -380,6 +380,9 @@ fn replacing_a_resource_keeps_the_link_through_the_last_release() {
         let mut world = crate::World::new();
         let (old, previous) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (new, next) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        // Resource users are keyed by the saved unit ID, independently of arena slots.
+        world.units_mut().get_mut(old).unwrap().rts.mUnitID = 7;
+        world.units_mut().get_mut(new).unwrap().rts.mUnitID = 8;
         let (worker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         UnitStep::new(&mut world, handle, false).acquire_resource(previous);
         if last {
