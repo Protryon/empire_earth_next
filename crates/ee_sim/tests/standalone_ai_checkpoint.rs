@@ -301,6 +301,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     use ee_sim::cp::lists::EeCpDangerZone;
     let live = install(&[2, 3]);
     start(&live);
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
     let zones = [10, 19].map(|time| EeCpDangerZone { x: 3, y: 8, time });
     live.update(|world| {
         let cp = world.computer_player_mut(id(2)).unwrap();
@@ -318,6 +319,8 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     truncated.remove(saved.len() - 5);
     assert!(AiCheckpoint::decode(&truncated).is_err());
     let restored = install(&[2, 3]);
+    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.shared().random.set_seed(live.shared().random.seed());
     AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
     restored.inspect(|world| {
         let cp = world.computer_player(id(2)).unwrap();
