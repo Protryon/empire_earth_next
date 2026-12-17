@@ -143,6 +143,7 @@ impl NativePlayerState {
         if let Some(research) = &self.research {
             research.stage(world, tree.ok_or("missing native player tree")?)?;
         }
+        self.stage_civilization(world)?;
         Ok(handle)
     }
 }
