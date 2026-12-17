@@ -1985,10 +1985,9 @@ impl GatherHost for OpHost<'_> {
     fn next_farm(&mut self, unit: u64, resource: u64) {
         crate::units::gather_world::next_farm(self, unit, resource);
     }
-    fn storage_search(&mut self, unit: u64) -> Option<u64> {
+    fn storage_search(&mut self, unit: u64, command: u32) -> Option<u64> {
         // ReleaseFireEffect may change the command. Only its pre-release
         // value determines whether the AI selection is cleared.
-        let command = self.unit_command(unit) as u32;
         #[cfg(not(test))]
         super::cu_misc::release_fire_effect(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
         let next = read_unit_for(self.owner, unit, |w, u| StorageAction::after_release(w, u, command));
@@ -2073,23 +2072,28 @@ impl GatherHost for OpHost<'_> {
             Some(arrival) => arrival.approach(step.world, unit, resource),
         })
     }
-    fn last_waypoint(&mut self, unit: u64) -> [f32; 3] {
-        super::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref()?.back().map(|wp| wp.location))
-            .flatten()
-            .expect("the unit's path has a last waypoint")
-    }
-    fn resource_reach(&mut self, unit: u64, resource: u64, point: [f32; 3]) -> bool {
-        crate::units::uu_direct::within_reach_of(self.owner, point, unit, resource)
-    }
-    fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool {
-        // IsStorageInReach: within the storage's inner radius times sqrt 2, squared
-        read_unit_for(self.owner, storage, |world, s| {
-            let c = s.complex_unit_in(world).expect("a storage's complex unit");
-            let range = inner_sphere(world, s) * std::f32::consts::SQRT_2;
-            distance_squared_2d(world, &c, point[0], point[1]) <= range * range
+    fn path_taken(&mut self, goal: u64, unit: u64) {
+        use super::gather::PathEnd;
+        let (end, point) = super::rec::with_world_unit_in(self.owner, unit, |world, _, worker| {
+            let point = worker
+                .waypoints
+                .as_deref()
+                .and_then(|path| path.back())
+                .expect("the unit's path has a last waypoint")
+                .location;
+            let end = super::gather::state_in(world, goal).path_end(point, |storage| {
+                let s = crate::world::UnitView::from_world_handle(world, storage).expect("a unit handle");
+                let c = s.complex_unit_in(world).expect("a storage's complex unit");
+                let range = inner_sphere(world, &s) * std::f32::consts::SQRT_2;
+                distance_squared_2d(world, &c, point[0], point[1]) <= range * range
+            });
+            (end, point)
         })
-    }
-    fn set_active(&mut self, goal: u64, active: bool) {
+        .expect("a live worker");
+        let active = match end {
+            PathEnd::Active(flag) => flag,
+            PathEnd::Resource(resource) => super::uu_direct::within_reach_of(self.owner, point, unit, resource),
+        };
         GoalUpdate::Active(active).apply_for(self.owner, goal);
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
