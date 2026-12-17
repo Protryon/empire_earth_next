@@ -1439,7 +1439,12 @@ pub fn fill_render_lists(owner: &crate::sim_world::WorldCell, session: &ee_sim::
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
-        let ids = super::picker::pick_ids(rectangle, player == 0, (player != 0).then_some(player as u64), 0);
+        let scope = if player == 0 {
+            super::picker::PickScope::Pickable
+        } else {
+            super::picker::PickScope::Owned(Some(player as u64))
+        };
+        let ids = super::picker::pick_ids(rectangle, scope, 0);
         with_pools(|p| p.picked = ids);
     };
     if !free_camera {
