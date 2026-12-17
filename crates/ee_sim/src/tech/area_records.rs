@@ -858,7 +858,6 @@ impl AreaLinks {
         Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
     }
 
-    #[cfg(not(test))]
     pub(crate) fn strongest(&self, world: &crate::World) -> ae::EeAreaEffectList {
         self.records.winners_in(world, &self.items)
     }
@@ -871,10 +870,14 @@ impl AreaLinks {
         owner: &dyn crate::world::game_hooks::GameWorld,
         kept: &ae::EeAreaEffectList,
     ) {
+        self.retain_winners(kept);
+        self.release(owner);
+    }
+
+    pub(crate) fn retain_winners(&self, kept: &ae::EeAreaEffectList) {
         for effect in &kept.items {
             self.records.effects.retain(effect.raw());
         }
-        self.release(owner);
     }
     pub(crate) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         for effect in self.items {

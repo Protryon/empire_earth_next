@@ -13,7 +13,6 @@ use std::os::raw::c_void;
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
 use crate::units::rec::with_unit_in;
-use crate::units::uc_body::UnitEdit;
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
@@ -541,17 +540,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn model_sound2(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
-    }
-    fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
-        let links = list.live_in(self.world_owner(), unit).expect("live effect owner");
-        if links.items.is_empty() {
-            return;
-        }
-        // Destructors can inspect the complete list. Re-resolve the unit after the final release.
-        links.release(self.world_owner());
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
-        });
     }
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_context::with_stored_query_for(

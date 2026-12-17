@@ -91,27 +91,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game<'_> {
-    fn keep_strongest(&mut self, unit: u64) {
-        use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
-        use crate::tech::area_records::AreaLinks;
-        use crate::units::cu_records::{Change, Field};
-
-        #[derive(Clone, Copy)]
-        struct Strongest;
-        impl RecordQuery for Strongest {
-            type Value = (AreaLinks, EeAreaEffectList);
-            fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-                let links = AreaLinks::capture(world, unit, UnitEffectList::Affecting).expect("live effect owner");
-                let kept = links.strongest(world);
-                (links, kept)
-            }
-        }
-        let (links, kept) = Strongest.live_in(self.world_owner(), unit);
-        links.replace_affecting(self.world_owner(), &kept);
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
-            step.change(Change::Field(Field::ReplaceAffecting(kept)))
-        });
-    }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }

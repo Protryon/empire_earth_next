@@ -502,6 +502,7 @@ pub(super) struct UpgradeBatch {
     after: UpgradeValues,
     units: std::vec::IntoIter<u64>,
     resume_flight: Option<u64>,
+    effects: Option<super::cu_world::UnitEffects>,
 }
 
 impl UpgradeBatch {
@@ -514,7 +515,13 @@ impl UpgradeBatch {
         if before.hit_points == after.hit_points && before.flight == after.flight && before.kind == after.kind {
             return None;
         }
-        Some(Self { before, after, units: records.player_units(player).into_iter(), resume_flight: None })
+        Some(Self {
+            before,
+            after,
+            units: records.player_units(player).into_iter(),
+            resume_flight: None,
+            effects: None,
+        })
     }
 }
 
@@ -567,12 +574,18 @@ impl MemberUpgrade {
 pub(super) enum UpgradeAction {
     Media(crate::ids::StatsHandle, [(super::upgrade_media::MediaSlot, usize); 7]),
     Panel(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
-    AreaEffects(u64),
+    AreaEffects(super::cu_world::EffectWork),
 }
 
 impl UpgradeBatch {
     fn advance(&mut self, world: &mut crate::World) -> Option<UpgradeAction> {
         loop {
+            if let Some(effects) = &mut self.effects {
+                if let Some(work) = effects.advance(world) {
+                    return Some(UpgradeAction::AreaEffects(work));
+                }
+                self.effects = None;
+            }
             let complex = if let Some(complex) = self.resume_flight.take() {
                 complex
             } else {
@@ -594,7 +607,7 @@ impl UpgradeBatch {
                     .rescale_flight_time(self.before.flight, self.after.flight);
             }
             if self.before.kind != self.after.kind {
-                return Some(UpgradeAction::AreaEffects(complex));
+                self.effects = Some(super::cu_world::UnitEffects::rebuild(complex));
             }
         }
     }
@@ -646,9 +659,7 @@ pub(super) fn refresh_upgrades(owner: &dyn crate::world::game_hooks::GameWorld, 
                 }
             }
             UpgradeAction::Panel(panel) => super::host_fwd::post_424(&panel),
-            UpgradeAction::AreaEffects(complex) => {
-                super::cu_world::make_area_effects(&mut super::cu_body::game::Game::for_owner(owner), complex);
-            }
+            UpgradeAction::AreaEffects(work) => work.deliver(owner),
         }
     }
 }
@@ -682,6 +693,9 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let mut base = crate::world::UnitClass::new();
     base.fields.mUnitType = 7;
     world.unit_classes_mut().insert(class, base);
+    let mut stats = crate::world::UnitClassUpgrade::new(Some(class));
+    stats.fields.mAreaEffectTemplates = [3, 0, 0, 0];
+    let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     let [(first, handle), (second, other)] = [1, 2].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -689,6 +703,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
         unit.rts.mPlayer = Some(slot);
         unit.rts.mTileNode = TileNodeHandle::from_u64(1);
         unit.unit.mUnitClass = Some(class);
+        unit.unit.mStats = stats;
         unit.unit.mHitPoints = 7;
         unit.complex.mIsBuilt = true;
         unit.complex.mFlightTime = 5;
@@ -721,13 +736,17 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let unit = world.units_mut().get_mut(first).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
     unit.complex.mFlightTime = 6;
-    assert!(matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(u)) if u == handle));
+    assert!(
+        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == handle)
+    );
     assert_eq!(world.units().get(first).unwrap().complex.mFlightTime, 12);
     let unit = world.units_mut().get_mut(second).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (7, 5));
     // No second panel. The area-effect callback changed the next member's health.
     unit.unit.mHitPoints = 3;
-    assert!(matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(u)) if u == other));
+    assert!(
+        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == other)
+    );
     let unit = world.units().get(second).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (9, 10));
     assert!(refresh.advance(&mut world, player).is_none());

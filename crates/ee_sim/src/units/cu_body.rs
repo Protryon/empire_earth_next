@@ -100,6 +100,7 @@ pub trait UnitProperties {
     fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
     #[cfg(test)]
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<AreaTemplate>;
+    #[cfg(test)]
     fn keep_strongest(&mut self, unit: u64);
     #[cfg(test)]
     fn release_container(&mut self, unit: u64);
@@ -407,6 +408,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn set_graphic_model(&mut self, unit: u64) -> Option<AnimationModel>;
 
+    #[cfg(test)]
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     #[cfg(test)]
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
@@ -1085,11 +1087,14 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         h.cancel_queued_production(unit);
     }
     clear_goal_queues(h, unit);
-    h.keep_strongest(unit);
-    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
-
-    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-
+    #[cfg(not(test))]
+    super::cu_world::UnitEffects::death(unit).run(h.world_owner());
+    #[cfg(test)]
+    {
+        h.keep_strongest(unit);
+        h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
+        h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
+    }
     h.release_conversion_effect(unit);
     h.release_heal_effect(unit);
     h.write_record(unit, Change::Field(Field::Tinted(false)));
