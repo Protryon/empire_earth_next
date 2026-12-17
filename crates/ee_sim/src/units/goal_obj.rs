@@ -134,7 +134,7 @@ pub fn goal_set_start_time_in(w: &mut World, goal: u64, value: u32) {
 /// A unit action starts its current goal at the time read from the same World.
 pub(super) fn start_current(world: &mut World, unit: u64) {
     let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return };
-    let now = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+    let now = world.game_time_ms();
     goal_set_start_time_in(world, goal.to_raw(), now);
 }
 
@@ -408,7 +408,7 @@ impl GoalSeed {
             Self::Patrol => (GOAL_PATROL, crate::units::goal_calls::empty_goal(world, GOAL_PATROL)?),
             Self::Saved(kind) => (kind, crate::units::goal_calls::empty_goal(world, kind)?),
         };
-        let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+        let time = world.game_time_ms();
         let goal = goal_new_in(world, kind, arg, time);
         let goals = world.goals_mut();
         #[cfg(test)]

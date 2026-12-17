@@ -44,6 +44,11 @@ impl Effect3DHost for Host {
         EeGfxModel::NULL
     }
     fn shot_hit(&mut self, _at: Ge3DPoint) {
+        self.calls.push("linked impact".into());
+    }
+    fn tracer_hit(&mut self, hit: ee_sim::world::effect_store::tracer::ProjectileHit) {
+        assert_eq!(hit, ee_sim::world::effect_store::tracer::ProjectileHit::Shot);
+        assert_eq!(self.calls.last().map(String::as_str), Some("linked impact"));
         self.calls.push("hit".into());
     }
     fn beam_start(&mut self) -> Ge3DPoint {

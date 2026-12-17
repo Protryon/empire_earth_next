@@ -138,8 +138,8 @@ pub fn tracer<H: Effect3DHost>(
             if events.impact {
                 result = h.tracer_impact(r.tracer.target_point);
             }
-            if events.hit {
-                h.tracer_hit();
+            if let Some(hit) = events.hit {
+                h.tracer_hit(hit);
             }
             if events.finished {
                 result = 7;

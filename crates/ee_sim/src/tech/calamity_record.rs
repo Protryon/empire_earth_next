@@ -133,7 +133,7 @@ pub enum Release {
 }
 
 impl Release {
-    fn perform(self, owner: &dyn GameWorld, handle: usize, media: bool) {
+    fn perform(self, owner: &dyn GameWorld, db: &Calamities, handle: usize, media: bool) {
         match self {
             #[cfg(not(test))]
             Self::Unit(unit) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
@@ -144,7 +144,10 @@ impl Release {
                 let key = step.key.expect("retained fixture unit");
                 assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
             }),
-            Self::Media { class, caster } if media => OrderMedia::Unload { class, caster }.emit(owner),
+            Self::Media { class, caster } if media => {
+                let class = db.class(ClassKey::Handle(class as u64)).expect("live calamity class");
+                class.unload_assets(owner, caster);
+            }
             Self::StopSounds if media => OrderMedia::StopSounds { handle }.emit(owner),
             Self::ReleaseSounds if media => OrderMedia::ReleaseSounds { handle }.emit(owner),
             Self::Media { .. } | Self::StopSounds | Self::ReleaseSounds => {}
@@ -312,17 +315,14 @@ impl CastAdmission {
         let Some(start) = self.pending else { return self.accepted };
         owner.flush_before_cast();
         use super::calamity_update::kind;
-        let Some((db, media)) =
-            owner.update(|world| Some((world.shared.environment.calamities.clone(), start.begin(world)?)))
-        else {
+        let Some((shared, media)) = owner.update(|world| Some((world.shared.clone(), start.begin(world)?))) else {
             return false;
         };
         // A media load may reenter the game. Hold the caster but sample the
         // target only after the load, exactly as for the remaining classes.
         let class = start.classes[media.row as usize].as_ref().unwrap();
-        if class.assets().next().is_some() {
-            OrderMedia::Load { class: media.class as usize, player: media.player as usize }.emit(owner);
-        }
+        let db = shared.environment.calamities.clone();
+        class.change_assets(owner, &shared, media.player, AssetPhase::Cast);
         let mut prepared = owner.update(|world| media.bind_target(world));
         let handle = std::ptr::from_mut(&mut *prepared.head).expose_provenance();
         let capture = db.recording.active();
@@ -430,7 +430,7 @@ impl CastAdmission {
             // is no active slot and no Stop, but the cast still owns links.
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&prepared.head.fields, &mut prepared.head.links) {
-                action.perform(owner, handle, true);
+                action.perform(owner, &db, handle, true);
             }
             drop(prepared);
             start.finish(&db);
@@ -466,14 +466,76 @@ impl EeCalamityLinks {
     }
 }
 
+/// Restore acquires the same references as a cast, but skips on-demand
+/// warnings and leaves effect preloading to the save loader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AssetPhase {
+    Cast,
+    Restore,
+    Unload,
+}
+
+impl ClassSnapshot {
+    /// Follow the original class order. Upgrade loads can change later
+    /// player slots, so finish each request before resolving the next.
+    fn change_assets(
+        &self,
+        owner: &dyn GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
+        player: u64,
+        phase: AssetPhase,
+    ) {
+        use crate::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
+        use cc::ClassAsset;
+        let load = phase != AssetPhase::Unload;
+        for asset in self.assets() {
+            match asset {
+                ClassAsset::Effect(effect) => shared.graphic_effects.load(
+                    owner,
+                    &shared.graphics,
+                    effect as usize,
+                    load,
+                    phase == AssetPhase::Cast,
+                ),
+                ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, load),
+                ClassAsset::Unit(index) => {
+                    #[cfg(not(test))]
+                    if phase == AssetPhase::Cast {
+                        owner.update(|world| {
+                            // A minimal standalone owner has no media warning log.
+                            if world.player_by_handle(player).is_some_and(|p| p.lists.is_some()) {
+                                crate::units::player_rest::media_check(world, player, index, false);
+                            }
+                        });
+                    }
+                    let request = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
+                    UpgradeRequest::slot(player, index as u32 as usize, request).submit(owner);
+                }
+                ClassAsset::Buttons(index) => {
+                    let request = if load { Request::LoadButtons } else { Request::UnloadButtons };
+                    UpgradeRequest::slot(player, index as u32 as usize, request).submit(owner);
+                }
+            }
+        }
+    }
+
+    /// The save loader has repaired the caster but not the target.
+    pub fn restore_assets(&self, owner: &dyn GameWorld, player: u64) {
+        let shared = owner.inspect(|world| world.shared.clone());
+        self.change_assets(owner, &shared, player, AssetPhase::Restore);
+    }
+
+    /// The caster can change owners between the cast and destruction.
+    pub fn unload_assets(&self, owner: &dyn GameWorld, caster: u64) {
+        let (shared, player) = owner.inspect(|world| (world.shared.clone(), media_player(world, caster)));
+        self.change_assets(owner, &shared, player, AssetPhase::Unload);
+    }
+}
+
 /// Presentation requests for a live cast. Presentation can own its audio
 /// nodes but never decides whether a cast is active or a buff is applied.
 #[derive(Debug, PartialEq)]
 pub enum OrderMedia {
-    Load {
-        class: usize,
-        player: usize,
-    },
     StartSound {
         handle: usize,
     },
@@ -517,10 +579,6 @@ pub enum OrderMedia {
     },
     ReleaseSounds {
         handle: usize,
-    },
-    Unload {
-        class: usize,
-        caster: u64,
     },
     WarpSound {
         handle: usize,
@@ -651,7 +709,6 @@ struct CastMedia<'a> {
     start: &'a CalamityStart,
     destination: Destination,
     pub row: u32,
-    pub class: u64,
     pub player: u64,
     head: Box<CalamityHead>,
 }
@@ -685,7 +742,7 @@ impl CalamityStart {
         let player = media_player(world, caster);
         head.links.mClass = class as usize;
         head.links.mCasterUnit = caster as usize;
-        Some(CastMedia { start: self, destination: request.target, row, class, player, head })
+        Some(CastMedia { start: self, destination: request.target, row, player, head })
     }
 }
 
@@ -1129,7 +1186,7 @@ impl Calamities {
             let Some(action) = step else {
                 return true;
             };
-            action.perform(owner, handle, media);
+            action.perform(owner, self, handle, media);
         }
     }
 

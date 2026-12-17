@@ -50,11 +50,14 @@ pub struct PathClock {
 }
 
 impl PathClock {
-    fn read(world: &crate::World) -> Self {
-        crate::world::WorldView::from_world(world).map_or_else(Self::default, |w| Self {
-            time: w.game_time() as u32,
-            speed: w.game_speed(),
-            loading: w.loading_saved_game(),
+    pub(super) fn read(world: &crate::World) -> Self {
+        if let Some(w) = crate::world::WorldView::from_world(world) {
+            return Self { time: w.game_time() as u32, speed: w.game_speed(), loading: w.loading_saved_game() };
+        }
+        world.shared.clock.standalone_time_and_speed().map_or_else(Self::default, |(time, speed)| Self {
+            time,
+            speed,
+            loading: false,
         })
     }
 }
@@ -1961,7 +1964,7 @@ impl<'a> PathUpdate<'a> {
         let (host, running, (scope, work)) = prepare_path(owner, None, |world, m, host| {
             let mut scope = super::pm_capture::open_update(world, m, host);
             let time = if m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions) {
-                crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32)
+                PathClock::read(world).time
             } else {
                 0
             };

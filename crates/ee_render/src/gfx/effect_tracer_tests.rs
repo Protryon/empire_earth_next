@@ -70,7 +70,8 @@ impl Effect3DHost for Host {
         self.calls.push("impact".into());
         self.impact
     }
-    fn tracer_hit(&mut self) {
+    fn tracer_hit(&mut self, hit: ee_sim::world::effect_store::tracer::ProjectileHit) {
+        assert_eq!(hit, ee_sim::world::effect_store::tracer::ProjectileHit::Beam);
         self.calls.push("hit".into());
     }
     fn tracer_saved_target(&mut self, id: u32) {

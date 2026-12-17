@@ -178,8 +178,8 @@ pub const EVENT_HOOK_EPOCH_AVAILABLE: i32 = -0x7d2;
 
 const OK: i32 = 0;
 
-use crate::tech::node_media::Media;
 use crate::tech::nodes_capture as cap;
+use crate::units::upgrade_media::{Request, UpgradeRequest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EpochChange {
@@ -1803,15 +1803,14 @@ impl<'a> TreeMutation<'a> {
 
     /// Re-read the media flag and owner after the obsolete event and
     /// interface refresh. The caller clears the flag after delivery.
-    fn unload_obsolete_media(self, node: TechNodeId) -> bool {
+    fn unload_obsolete_media(self, node: TechNodeId) -> Option<UpgradeRequest> {
         let world = self.world;
-        let Some(class) = crate::tech::tree_objects::needed_unit_media(world, node) else { return false };
+        let class = crate::tech::tree_objects::needed_unit_media(world, node)?;
         if !world.tech().fields(node).mIsUnitMediaLoaded {
-            return false;
+            return None;
         }
         let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
-        world.tech_media(player as usize, Media::Class, class, false);
-        true
+        Some(UpgradeRequest::slot(player, class as u32 as usize, Request::Unload))
     }
 }
 
@@ -1929,7 +1928,11 @@ impl TechHost for TreeWalk<'_> {
         store::edit_in(self.owner, |edit| edit.tree(self.t.0).progress(change))
     }
     fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool {
-        store::edit_in(self.owner, |edit| edit.tree(self.t.0).unload_obsolete_media(node))
+        let Some(request) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).unload_obsolete_media(node)) else {
+            return false;
+        };
+        request.submit(self.owner);
+        true
     }
 }
 /// The concrete player archive transfers only file primitives through

@@ -267,7 +267,7 @@ pub fn set_citizen_percentage_in(world: &mut crate::World, player: u64, value: f
 }
 
 fn clock(w: &crate::World) -> u32 {
-    WorldView::from_world(w).map_or(0, |v| v.game_time() as u32)
+    w.game_time_ms()
 }
 
 pub(crate) fn set_next_attack_time_in(world: &mut crate::World, player: u64, time: u32) {

@@ -1344,3 +1344,122 @@ fn meteor_storm_keeps_separate_launch_and_sound_deadlines_without_a_renderer() {
     session.advance_casts(90.);
     session.check_disaster(METEOR_STORM, false, 7);
 }
+
+#[test]
+fn disaster_casts_hold_player_upgrade_references_until_teardown_without_a_sink() {
+    use ee_sim::world::UnitClassUpgrade;
+    for (kind, buttons) in [(HURRICANE, 1), (VOLCANO, 1), (METEOR_STORM, 0)] {
+        let session = Session::with_class(0, true, kind);
+        let slot = session._header.spells[0].mUnitClassIndex as usize;
+        let upgrade = session.store.update(|world| {
+            let stats = world.register_upgrade(UnitClassUpgrade::new(None));
+            let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
+            player.objects.upgrades.resize(slot + 1, 0);
+            player.objects.upgrades[slot] = stats;
+            stats
+        });
+        let counts = || {
+            session.store.inspect(|world| {
+                let fields = &world.upgrade(upgrade).unwrap().fields;
+                (fields.mMediaCount, fields.mButtonLoadCount)
+            })
+        };
+        session.cast_disaster();
+        assert_eq!(counts(), (1, buttons));
+        session.cast_disaster();
+        assert_eq!(counts(), (2, 2 * buttons));
+        session.store.shared().environment.calamities.destroy_orders(&session.store);
+        assert_eq!(counts(), (0, 0));
+        session.check_disaster(kind, false, 0);
+    }
+}
+
+#[test]
+fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release() {
+    use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicRequest, GraphicTable};
+    use ee_sim::units::upgrade_media::{Request, UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
+    use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
+    use ee_sim::world::outputs::Output;
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Connected {
+        store: WorldStore,
+        seen: std::sync::Mutex<Vec<Output>>,
+    }
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            assert_eq!(batch.records().len(), 1);
+            self.seen.lock().unwrap().extend(batch.into_records());
+        }
+    }
+    let session = Connected::default();
+    let (first, second, caster) = session.store.update(|world| {
+        let [first, second] = [1, 2].map(|slot| {
+            let id = PlayerId::new(slot).unwrap();
+            world.set_player(id, Box::new(Player::new()));
+            world.player_handle(id)
+        });
+        let mut caster = Box::new(Unit::new(true));
+        caster.rts.mPlayer = PlayerId::new(1);
+        (first, second, world.units_mut().insert(caster, false).1)
+    });
+    let shared = session.store.shared();
+    let mut graphics = GraphicTable::default();
+    let mut record = EeGameGraphicObject::default();
+    record.fields.mMediaIndex = 7;
+    let object = graphics.push(
+        GraphicAllocation {
+            record,
+            names: Box::new(std::array::from_fn(|_| Box::default())),
+            parts: Default::default(),
+        },
+        &shared.collision,
+    );
+    let row = graphics.lookup(object).unwrap();
+    let old = shared.graphics.replace(graphics, |_| {});
+    shared.graphics.retire(old);
+    shared.graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
+        fields: Default::default(),
+        object,
+        linked: [u32::MAX; 3],
+    })]);
+    let graphic = shared.graphic_effects.get(0) as u64;
+    let sample = Arc::new(ee_sim::units::audio::SoundRecord::new(Default::default()));
+    shared.sounds.replace(std::iter::once((10, Arc::downgrade(&sample), b"storm".as_slice())));
+    let class = ClassSnapshot {
+        kind: HURRICANE,
+        effects: [0, graphic, graphic, 0],
+        sounds: [10, 0],
+        unit_class: 11,
+        ..Default::default()
+    };
+    let phase = session.store.defer_outputs().unwrap();
+    class.restore_assets(&session, first);
+    session.store.update(|world| world.units_mut().get_by_handle_mut(caster).unwrap().rts.mPlayer = PlayerId::new(2));
+    class.unload_assets(&session, caster);
+    assert!(phase.take_pending().is_none());
+    let effect = |load| Output::GraphicMedia(GraphicRequest { row: row.clone(), load });
+    let sound = |load| Output::SoundMedia { handle: 10, load, upgrade: None };
+    let upgrade = |player, request| Output::UpgradeMedia(UpgradeRequest::slot(player, 11, request));
+    assert_eq!(
+        *session.seen.lock().unwrap(),
+        [
+            effect(true),
+            effect(true),
+            sound(true),
+            upgrade(first, EE_UNITS_UPGRADE_MEDIA_LOAD),
+            upgrade(first, Request::LoadButtons),
+            effect(false),
+            effect(false),
+            sound(false),
+            upgrade(second, Request::Unload),
+            upgrade(second, Request::UnloadButtons),
+        ]
+    );
+}
