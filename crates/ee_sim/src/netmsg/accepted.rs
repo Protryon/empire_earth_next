@@ -119,6 +119,27 @@ struct Sender {
 }
 
 impl Sender {
+    /// EEMRemoveImprovement (0x4c45b8). The clicked unit determines the type.
+    /// Every matching live complex member cancels one entry on the sender,
+    /// regardless of which player owns the clicked unit.
+    fn cancel_selected(self, world: &mut World, target: u32, index: i32) {
+        use super::{Simulation, View};
+        let Some(clicked) = linked_unit(world, target) else { return };
+        let mut view = View(world);
+        if view.hp(clicked) <= 0 {
+            return;
+        }
+        let unit_type = view.unit_type(clicked);
+        let order = crate::units::player::ImprovementOrder { unit_type, index };
+        for i in 0..view.group_count(self.group) {
+            let mut view = View(world);
+            let member = view.group_unit(self.group, i);
+            if view.unit_type(member) == unit_type && view.hp(member) > 0 && view.complex(member) != 0 {
+                order.cancel_next(world, self.player);
+            }
+        }
+    }
+
     fn snapshot(source: Option<&Player>) -> Self {
         Self {
             player: source.map_or(0, Player::as_handle),
@@ -133,6 +154,7 @@ enum LocalOrder {
     Collision(CollisionCommand),
     Exchange(Exchange),
     Formation(FormationOrder),
+    RemoveImprovement { target: u32, index: i32 },
     Selection(SelectionEdit),
 }
 
@@ -145,6 +167,7 @@ impl LocalOrder {
             t::EXCHANGE_RESOURCES => {
                 Self::Exchange(Exchange { sell: record.u8(1), resource: record.i32(2), bulk: record.bool(3) })
             }
+            t::REMOVE_IMPROVEMENT => Self::RemoveImprovement { target: record.u32(1), index: record.i32(2) },
             t::CHANGE_FORMATION => {
                 Self::Formation(FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) })
             }
@@ -152,11 +175,15 @@ impl LocalOrder {
         })
     }
 
-    fn apply_in(self, world: &mut World, Sender { player, group }: Sender) {
+    fn apply_in(self, world: &mut World, sender: Sender) {
+        let Sender { player, group } = sender;
         match self {
             Self::Collision(command) => world.collision_settings.apply(command),
             Self::Exchange(order) => exchange_in(world, player, order),
             Self::Formation(order) => order.apply_in(world, player),
+            Self::RemoveImprovement { target, index } => {
+                sender.cancel_selected(world, target, index);
+            }
             Self::Selection(edit) => edit.apply_in(world, group),
         }
     }
