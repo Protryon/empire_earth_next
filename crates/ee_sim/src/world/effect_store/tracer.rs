@@ -16,7 +16,7 @@ pub enum ProjectileHit {
 impl ProjectileHit {
     /// Settle immediately after creating any linked impact and before the
     /// manager releases the projectile. Linked creation still shares the
-    /// effect handle sequence, so moving settlement to launch is unsafe.
+    /// effect handle sequence, so settlement must wait for impact.
     pub fn settle(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,

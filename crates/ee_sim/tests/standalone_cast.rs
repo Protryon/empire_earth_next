@@ -1422,7 +1422,8 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         &shared.collision,
     );
     let row = graphics.lookup(object).unwrap();
-    shared.graphics.replace(graphics, |_| {});
+    let old = shared.graphics.replace(graphics, |_| {});
+    shared.graphics.retire(old);
     shared.graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
         fields: Default::default(),
         object,
