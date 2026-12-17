@@ -1,5 +1,5 @@
 //! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s sections, events
-//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::ffi`), the platform layer, and `ee_base` fs/error/util.
+//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::real`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
 /// `DmResult_SUCCESS`, `DmLoader_DOWNLOAD`, `DmTiming_MEASURE`, `DmRender_FLOAT | DmRender_STEREO`.
@@ -100,12 +100,12 @@ pub use crate::dmusic::seam::{
 
 #[cfg(not(test))]
 pub fn load_spim(_module: usize) -> crate::sound::mixerobj::Spim {
-    crate::mixer::ffi::real_spim()
+    crate::mixer::real::real_spim()
 }
 
 #[cfg(not(test))]
 pub fn module_is_valid(_module: usize) -> bool {
-    crate::mixer::ffi::plugin_is_valid()
+    crate::mixer::real::plugin_is_valid()
 }
 
 #[cfg(not(test))]

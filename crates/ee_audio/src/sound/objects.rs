@@ -4,8 +4,9 @@
 //! the calls are methods on the handles, and a handle whose object is gone reads as `None` and changes nothing.
 //! Nodes held by game records as raw values are reached through [`node_reference`] and [`node_dereference`].
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use crate::mixer::SampleData;
 use crate::sound::conductor::Score;
 use crate::sound::manager::{Node, NodeFields, Sample, NONE};
 use crate::sound::mixerobj;
@@ -166,7 +167,8 @@ pub fn pool_cleanup() {
 struct SampleSlot {
     /// Without a terminating NUL.
     filename: Vec<u8>,
-    data: usize,
+    /// The decoded wave, shared with the sample's duplicates.
+    data: Option<Arc<SampleData>>,
     mixer: Option<mixerobj::MixerId>,
     pan: f32,
     pitch: f32,
@@ -201,7 +203,7 @@ fn sample_alloc(s: SampleSlot) -> Sample {
 pub(crate) fn sample_new() -> Sample {
     sample_alloc(SampleSlot {
         filename: Vec::new(),
-        data: 0,
+        data: None,
         mixer: mixerobj::active(),
         pan: 0.0,
         pitch: 1.0,
@@ -216,10 +218,10 @@ pub(crate) fn sample_new() -> Sample {
 }
 
 /// The sample's state as the wave loader fills it (`SPIMLoadWaveData`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct WaveMeta<'a> {
     pub filename: &'a [u8],
-    pub data: usize,
+    pub data: Option<Arc<SampleData>>,
     pub length_in_bytes: u32,
     pub bits: u32,
     pub length_in_samples: u32,
@@ -247,12 +249,13 @@ impl Sample {
     /// The copy constructor (`SPIMDuplicateSample`'s `new SESample(*inSample)`): the state without the wave data
     /// and the channel.
     pub fn duplicate(self) -> Option<Sample> {
-        let copy = self.with(|o| SampleSlot { data: 0, mixer_channel: NONE, ..o.clone() })?;
+        let copy = self.with(|o| SampleSlot { data: None, mixer_channel: NONE, ..o.clone() })?;
         Some(sample_alloc(copy))
     }
 
-    pub fn data(self) -> Option<usize> {
-        self.with(|o| o.data)
+    /// The decoded wave (None: no such sample, or none loaded).
+    pub fn data(self) -> Option<Arc<SampleData>> {
+        self.with(|o| o.data.clone()).flatten()
     }
     pub fn is_looping(self) -> Option<bool> {
         self.with(|o| o.looping)
@@ -292,7 +295,7 @@ impl Sample {
     }
 
     // The state as stored (the plug-in's and the wave loader's side; the game's goes through the mixer below).
-    pub fn store_data(self, v: usize) {
+    pub fn store_data(self, v: Option<Arc<SampleData>>) {
         self.with_mut(|o| o.data = v);
     }
     pub fn store_mixer_channel(self, v: u32) {
@@ -344,7 +347,7 @@ impl Sample {
     }
 }
 
-// The plug-in's safe view of a sample (`mixer::ffi`'s `PlatHost`): raw sample handles, a missing sample's defaults.
+// The plug-in's safe view of a sample (`mixer::real`'s `PlatHost`): raw sample handles, a missing sample's defaults.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) mod mixer_host {
     use super::*;
@@ -355,10 +358,10 @@ pub(crate) mod mixer_host {
     pub fn set_mixer_channel(s: usize, channel: u32) {
         Sample(s).store_mixer_channel(channel);
     }
-    pub fn data(s: usize) -> usize {
-        Sample(s).data().unwrap_or(0)
+    pub fn data(s: usize) -> Option<Arc<SampleData>> {
+        Sample(s).data()
     }
-    pub fn set_data(s: usize, data: usize) {
+    pub fn set_data(s: usize, data: Option<Arc<SampleData>>) {
         Sample(s).store_data(data);
     }
     pub fn is_looping(s: usize) -> bool {
@@ -391,13 +394,13 @@ pub(crate) mod mixer_host {
     pub fn set_wave_meta(
         s: usize,
         filename: &[u8],
-        data: usize,
+        data: Arc<SampleData>,
         length_in_bytes: u32,
         bits: u32,
         length_in_samples: u32,
         rate: u32,
     ) {
-        Sample(s).store_wave(WaveMeta { filename, data, length_in_bytes, bits, length_in_samples, rate });
+        Sample(s).store_wave(WaveMeta { filename, data: Some(data), length_in_bytes, bits, length_in_samples, rate });
     }
 }
 
@@ -470,7 +473,7 @@ mod tests {
     fn a_duplicate_keeps_the_state_but_not_the_wave_or_channel() {
         let s = sample_alloc(SampleSlot {
             filename: b"x.wav".to_vec(),
-            data: 8,
+            data: Some(SampleData::tone(8, 1, 8000)),
             mixer: None,
             pan: 0.5,
             pitch: 2.0,
@@ -483,7 +486,7 @@ mod tests {
             looping: true,
         });
         let d = s.duplicate().unwrap();
-        assert_eq!(d.data(), Some(0));
+        assert!(d.data().is_none());
         assert_eq!(d.mixer_channel(), Some(NONE));
         assert_eq!(d.filename().as_deref(), Some(&b"x.wav"[..]));
         assert_eq!((d.pan(), d.pitch(), d.volume()), (Some(0.5), Some(2.0), Some(0.25)));

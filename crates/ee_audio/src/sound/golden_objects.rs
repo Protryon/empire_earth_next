@@ -348,7 +348,7 @@ fn delete_wave_data(s: usize) {
 }
 fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
     let copy = Sample(s).duplicate().map_or(0, |c| c.0);
-    Sample(copy).store_data(Sample(s).data().unwrap_or(0));
+    Sample(copy).store_data(Sample(s).data());
     let from = label(s);
     let n = new_label(copy);
     t(format!("dup:S{from}>S{n}"));
@@ -412,7 +412,8 @@ fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
     let len = name.len() as u32;
     Sample(s).store_wave(WaveMeta {
         filename: &name,
-        data: (0x1000 + n) as usize,
+        // the fake's wave: its frame count names it in the log
+        data: Some(crate::mixer::SampleData::tone(0x1000 + n as u32, 1, 8000)),
         length_in_bytes: len * 1000,
         bits: 8,
         length_in_samples: len * 500 + if name[1] == b'2' { 0 } else { 17 },
@@ -716,7 +717,7 @@ fn dump_samples() {
         t(format!(
             "S{l}[{},{:x},{},{},{},{},{},{},{},{},{}]",
             if file.is_empty() { "-" } else { file },
-            s.data().unwrap_or(0),
+            s.data().map_or(0, |d| d.frames),
             bits(s.volume().unwrap_or(0.0)),
             bits(s.pan().unwrap_or(0.0)),
             bits(s.pitch().unwrap_or(0.0)),
