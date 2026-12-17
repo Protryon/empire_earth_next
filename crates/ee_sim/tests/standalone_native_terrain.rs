@@ -347,6 +347,8 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();
+                let behavior = unit.complex.mBehavior.unwrap();
+                assert!(source.data().behavior(behavior.index()).is_some());
                 let primary = unit.owned_goal_queue(0).and_then(|q| q.goal(0));
                 assert_eq!(unit.complex.mGoalState.map(|id| id.to_raw()), primary);
                 assert_eq!(unit.complex.mLastAttacker.is_some(), cx.refs.last_attacker != u32::MAX);
