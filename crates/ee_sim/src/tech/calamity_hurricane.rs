@@ -81,7 +81,7 @@ pub(super) fn sample(world: &mut crate::World, step: &mut DisasterStep<'_>, elap
     storm.complex.mIsDeletable = false;
     step.links.mTargetLocation = crate::units::pm::position(&storm.physical_model.location);
     let strike = advance_timer(step.class, &mut step.fields, elapsed)?;
-    step.commit();
+    step.commit_in(world);
     Some(strike)
 }
 

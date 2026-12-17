@@ -21,7 +21,6 @@ pub(super) struct Sequence {
     pub kind: UpdateSequence,
     pub target: super::upd_entry::UpdateTarget,
     pub class: u64,
-    pub calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
@@ -39,13 +38,8 @@ impl Sequence {
     }
 
     pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, action: ClassAction) -> Option<Read> {
-        let mut effects = LiveUpdate {
-            owner,
-            queries: self.queries(),
-            calamities: &self.calamities,
-            capture: self.capture.as_deref(),
-            conversion_due: false,
-        };
+        let mut effects =
+            LiveUpdate { owner, queries: self.queries(), capture: self.capture.as_deref(), conversion_due: false };
         let next = action.run(self.kind, self.target.frame, &mut effects);
         if effects.conversion_due {
             people::convert_due(owner, self.class, self.target.unit);
@@ -56,7 +50,6 @@ impl Sequence {
 
 struct LiveUpdate<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    calamities: &'a crate::tech::calamity_record::Calamities,
     queries: UnitQueries,
     capture: Option<&'a crate::app::capture::Recording>,
     conversion_due: bool,
@@ -331,7 +324,7 @@ impl TickData for LiveTick<'_> {
 impl UpdateSteps for LiveUpdate<'_> {
     type Heal = super::goal_obj::GoalCall;
     fn calamity_camouflage(&self) -> bool {
-        self.calamities.is_active(0x17)
+        self.owner.inspect(|world| world.active_casts.is_active(0x17))
     }
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);

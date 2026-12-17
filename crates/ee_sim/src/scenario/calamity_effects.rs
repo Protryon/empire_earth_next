@@ -507,7 +507,7 @@ mod tests {
         let created = record(*b"CALC", &[1, 1, u32::MAX, 0, 1, 0, 0, 1]);
         assert_eq!(bytes, [expected(0, 1, 1), expected(1, 0, 0), started, created].concat());
         owner.inspect(|w| {
-            let db = &w.shared.environment.calamities;
+            let db = &w.active_casts;
             assert_eq!(db.active_count(), 1);
             let (_, kind, _, links) = db.order(0).expect("simulation-owned earthquake");
             assert_eq!((kind, links.mClass), (kind::EARTHQUAKE, 9));
@@ -519,7 +519,7 @@ mod tests {
         // a unit. The issued order still completes before the next scan.
         let mut rejected = CastScan::At { tile: [1, 0], destination: CastTarget::Unit(3) };
         assert_eq!(rejected.issue_next(owner.scene(), &state, CalamityIndex(1)), Some(false));
-        assert_eq!(owner.inspect(|w| w.shared.environment.calamities.active_count()), 1);
+        assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 1);
     }
 
     #[test]

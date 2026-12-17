@@ -45,7 +45,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, created: Option<u64>) -> 
             step.fields.mTargetUnitID = actor.id;
             step.links.mTargetUnit = target as usize;
             step.fields.mHasTargetUnit = true;
-            step.commit();
+            step.commit_in(actor.world);
         }
         if step.class.kind == super::calamity_update::kind::VOLCANO {
             super::calamity_volcano::erupt(actor.world, target, step.class.effects)
