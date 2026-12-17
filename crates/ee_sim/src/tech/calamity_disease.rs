@@ -12,8 +12,10 @@ use super::{calamity_infection as infection, calamity_record::OrderObservation, 
 #[cfg(test)]
 pub(super) fn start(step: &mut UnitSpell<'_>) -> bool {
     let mut launch = step.owner.update(|world| fx::Launch::prepare(world, step));
-    if let fx::Launch::Area(area) = &mut launch {
-        area.observe(step.owner);
+    match &mut launch {
+        fx::Launch::Area(area) => area.observe(step.owner),
+        fx::Launch::Scatter(scatter) => scatter.release(step.owner),
+        fx::Launch::Targeted(_) => {}
     }
     finish_start(step, launch)
 }
@@ -30,7 +32,7 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch) -> bool
             }
         }
         fx::Launch::Scatter(scatter) => {
-            scatter.release(owner, step.class.effects[0]);
+            debug_assert!(scatter.exhausted());
             sound.emit(owner);
         }
         fx::Launch::Area(area) => {

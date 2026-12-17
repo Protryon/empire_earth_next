@@ -6,6 +6,8 @@ use super::{
     calamity_spread::tiles,
     calamity_update::kind,
 };
+#[cfg(test)]
+use crate::world::game_hooks::GameWorld;
 use crate::{
     units::{
         rec::{self, UnitKey},
@@ -13,7 +15,6 @@ use crate::{
     },
     world::{
         effects::{EffectPlace, EffectRequest},
-        game_hooks::GameWorld,
         Map,
     },
     World,
@@ -87,7 +88,8 @@ impl Launch {
 
 pub(super) struct Scatter {
     from: Ge3DPoint,
-    tiles: Vec<[i32; 2]>,
+    tiles: std::vec::IntoIter<[i32; 2]>,
+    graphic_effect: u64,
     random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 impl Scatter {
@@ -98,24 +100,56 @@ impl Scatter {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())
         });
-        Self { from, tiles, random: world.shared.random.clone() }
+        Self {
+            from,
+            tiles: tiles.into_iter(),
+            graphic_effect: step.class.effects[0],
+            random: world.shared.random.clone(),
+        }
     }
 
-    pub(super) fn release(self, owner: &dyn GameWorld, graphic_effect: u64) {
-        // Both draws can reenter. Emit one beam before sampling the next
-        // tile and read each height only after that tile's draw pair.
-        for [tx, ty] in self.tiles {
-            let x = tx as f32 + (self.random.generate() - 0.5) + 0.5;
-            let y = ty as f32 + (self.random.generate() - 0.5) + 0.5;
-            if graphic_effect != 0 {
-                owner.update(|world| {
-                    let z =
-                        map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
-                    let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
-                    world.emit_effect(EffectRequest { graphic_effect, place });
-                });
+    pub(super) fn exhausted(&self) -> bool {
+        self.tiles.len() == 0
+    }
+
+    #[cfg(test)]
+    pub(super) fn release(&mut self, owner: &dyn GameWorld) {
+        for beam in self {
+            owner.update(|world| beam.emit(world));
+        }
+    }
+}
+
+pub(super) struct Beam {
+    tile: [i32; 2],
+    point: [f32; 2],
+    from: Ge3DPoint,
+    graphic_effect: u64,
+}
+
+impl Iterator for Scatter {
+    type Item = Beam;
+
+    /// Draw outside the world borrow, even when the spell has no graphic.
+    fn next(&mut self) -> Option<Beam> {
+        for tile in self.tiles.by_ref() {
+            let point = tile.map(|v| v as f32 + (self.random.generate() - 0.5) + 0.5);
+            if self.graphic_effect != 0 {
+                return Some(Beam { tile, point, from: self.from, graphic_effect: self.graphic_effect });
             }
         }
+        None
+    }
+}
+
+impl Beam {
+    /// Each pair of draws can reenter and change the destination height.
+    pub(super) fn emit(self, world: &mut World) {
+        let [tx, ty] = self.tile;
+        let [x, y] = self.point;
+        let z = map(world).and_then(|m| m.tile(i64::from(tx), i64::from(ty))).map_or(0., |tile| tile.height());
+        let place = EffectPlace::Between { from: self.from, to: Ge3DPoint::new(x, y, z) };
+        world.emit_effect(EffectRequest { graphic_effect: self.graphic_effect, place });
     }
 }
 
@@ -233,7 +267,7 @@ mod tests {
     }
 
     fn leprosy(step: &UnitSpell<'_>) {
-        step.owner.inspect(|world| Scatter::prepare(world, step)).release(step.owner, step.class.effects[0]);
+        step.owner.inspect(|world| Scatter::prepare(world, step)).release(step.owner);
     }
 
     struct Scene {
@@ -394,6 +428,53 @@ mod tests {
         expected.generate();
         assert_eq!(random.seed(), expected.seed());
         assert!(owner.0.lock().unwrap().contagions.helper(step.fields.mIntPlaceHolder1).is_some());
+    }
+
+    #[test]
+    fn admitted_leprosy_finishes_the_beam_before_publishing_sound() {
+        use crate::tech::calamity_record::{CastOrder, CastTarget, OrderMedia};
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        let mut header = FakeWorld::default();
+        let mut world = World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(1);
+        map.reset_grid(64);
+        let (slot, _) = map.take_next_tile(3.25).unwrap();
+        map.set_grid_slot(3, 4, Some(slot));
+        header.rts.mMap = std::ptr::with_exposed_provenance_mut(world.install_map(map) as usize);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let db = world.shared.environment.calamities.clone();
+        let graphic = world
+            .shared
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0)
+            as u64;
+        db.replace_classes(vec![Some(ClassSnapshot {
+            handle: 17,
+            kind: kind::LEPROSY,
+            radius_tiles: 1,
+            effects: [graphic, 0, 0, 0],
+            functor: Some(Default::default()),
+            ..Default::default()
+        })]);
+        let order = CastOrder { class: 0, caster: u32::MAX, player: 5, target: CastTarget::Location(3, 4) };
+        let admission = order.issue(&mut world);
+        assert!(admission.accepted());
+        let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
+        assert!(admission.finish(&scene));
+        let handle = db.active_handle(0).unwrap();
+        let outputs = scene.outputs.lock().unwrap();
+        let mut events = outputs.iter().filter(|e| matches!(e, Output::Effect { .. } | Output::OrderMedia(_)));
+        let Some(Output::Effect { request: EffectRequest { place: EffectPlace::Between { from, to }, .. }, .. }) =
+            events.next()
+        else {
+            panic!("expected a leprosy beam")
+        };
+        assert_eq!(*from, Ge3DPoint::new(3.5, 4.5, 3.25));
+        assert_eq!(to.z, 3.25);
+        assert_eq!(events.next(), Some(&Output::OrderMedia(OrderMedia::StartSound { handle })));
+        assert_eq!(events.next(), None);
     }
 
     #[test]
