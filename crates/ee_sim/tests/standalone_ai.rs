@@ -728,7 +728,7 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             let other = PlayerId::new(2).unwrap();
             let mut enemy = Box::new(Player::new());
             enemy.rts.mPlayerID = 2;
-            enemy.lists = Some(Box::default());
+            install_groups(world, &mut enemy);
             world.set_player(other, enemy);
             let class = ClassId::new(3);
             let mut row = UnitClass::new();
