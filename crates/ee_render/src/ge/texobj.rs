@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::gestate::{PixelFormatId, SurfaceType};
+use crate::dx7::api::Gx;
 use crate::ge::managers::{self, NOT_FOUND, OK};
 use crate::ge::managers::{dump_line, next_after};
 use crate::ge::texobj_tex::{StageSetting, TextureStage};
