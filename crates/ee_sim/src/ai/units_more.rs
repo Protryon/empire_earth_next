@@ -1293,13 +1293,16 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_boolean(false);
         return 1;
     }
-    let Some((x, y)) = order_point(l, &g, s) else {
+    let Some((x, y)) = point_arg(l) else {
         l.push_boolean(false);
         return 1;
     };
     let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.id() as i32 };
     if player < 0
         || !s.read(|world, _| {
+            if !valid_order_point(world, &g, (x, y)) {
+                return false;
+            }
             if let Some(view) = input.world {
                 return (player as u64) < view.num_players() && (unit_type as usize) < world.unit_classes().len();
             }
