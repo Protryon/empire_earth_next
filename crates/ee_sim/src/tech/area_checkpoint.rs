@@ -84,6 +84,7 @@ impl From<ee_base::fs::Error> for Error {
 }
 
 impl AreaCheckpoint {
+    #[cfg(not(test))]
     pub(crate) fn elapsed_ms(&self) -> f32 {
         self.elapsed_ms
     }
