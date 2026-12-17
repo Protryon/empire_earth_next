@@ -1057,10 +1057,7 @@ impl ExploreHost for OpHost<'_> {
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
             let world = target.world;
-            let Some(tile) = crate::world::WorldView::from_world(world)
-                .and_then(|v| v.map())
-                .and_then(|m| m.tile(i64::from(x), i64::from(y)))
-            else {
+            let Some(tile) = super::rec::order_map(world).and_then(|m| m.tile(i64::from(x), i64::from(y))) else {
                 return true;
             };
             let border = world.map().is_some_and(|map| {
@@ -1074,7 +1071,7 @@ impl ExploreHost for OpHost<'_> {
             let u = target.view();
             let class = u.as_ref().and_then(|u| u.class_in(world));
             let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
-                && (!crate::astar::world_view::published_map(world).is_some_and(|m| m.terrain.is_space_map())
+                && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
                     || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
                         crate::units::cls_answers::can_move_on_terrain(
                             &c.unit_class().fields,
@@ -2063,19 +2060,19 @@ impl GatherHost for OpHost<'_> {
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
-        let (on_tile, farm) = read_unit_for(self.owner, unit, |world, u| {
-            let (x, y) = u.tile_xy();
+        let (farm_occupied, naval) = read_unit_for(self.owner, unit, |world, u| {
             let resource = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-            let farm = resource.class_in(world).map_or(0, |c| c.unit_type()) == UNIT_TYPE_FARM;
-            let on_tile = crate::units::rec::MapSource::Published
-                .select(world)
-                .and_then(|map| map.tile(x, y))
-                .is_some_and(|tile| tile.units().contains(&resource.handle()));
-            (on_tile, farm)
+            let farm = resource.class_in(world).is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
+            let occupied = farm.then(|| {
+                let (x, y) = u.tile_xy();
+                super::rec::MapSource::Order
+                    .select(world)
+                    .and_then(|map| map.tile(x, y))
+                    .is_some_and(|tile| tile.has_unit(resource.handle()))
+            });
+            (occupied, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
         });
-        let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(self.owner, unit, resource) };
-        let naval = read_unit_for(self.owner, unit, |world, u| u.class_in(world).map_or(0, |c| c.category()))
-            == CATEGORY_NAVAL_CITIZEN;
+        let result = farm_occupied.unwrap_or_else(|| crate::units::uu_direct::within_reach(self.owner, unit, resource));
         if result && !naval {
             BuildHost::face_target(self, unit, resource);
         }
@@ -2588,6 +2585,49 @@ mod work_site_tests {
             host.fallback(handle, &mut Default::default()),
             super::super::explore::Fallback::OffMap { .. }
         ));
+    }
+
+    #[test]
+    fn installed_exploration_and_farm_goals_use_order_tiles_only_after_admission() {
+        use crate::{
+            ids::ClassId,
+            world::{Map, Unit, UnitClass},
+        };
+        let mut world = crate::World::new();
+        let mut farm = Box::new(Unit::new(true));
+        let class = ClassId::new(42);
+        let mut row = UnitClass::new();
+        row.fields.mUnitType = 42;
+        world.unit_classes_mut().insert(class, row);
+        farm.unit.mUnitClass = Some(class);
+        let (_, farm) = world.units_mut().insert(farm, false);
+        let mut worker = Box::new(Unit::new(true));
+        worker.rts.mTileX = 3;
+        worker.rts.mTileY = 4;
+        let (_, worker) = world.units_mut().insert(worker, false);
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.reserve_tiles(2);
+        map.reset_grid(64);
+        for y in [3, 4] {
+            let (tile, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(3, y, Some(tile));
+        }
+        map.tile_mut(3, 4).unwrap().add_unit_raw(farm);
+        world.install_map(map);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        // During loading the map alone cannot supply gameplay records.
+        assert!(host.tile_screen(worker, (3, 4), false));
+        assert!(!host.at_resource(worker, farm));
+        host.owner.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        assert!(!host.tile_screen(worker, (3, 4), false));
+        assert!(host.tile_screen(worker, (3, 4), true));
+        assert!(host.tile_screen(worker, (3, 3), false));
+        assert!(host.at_resource(worker, farm));
+        host.owner.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().rts.mTileY = 3);
+        assert!(!host.at_resource(worker, farm));
     }
 
     #[test]
