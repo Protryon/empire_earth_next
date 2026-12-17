@@ -112,15 +112,18 @@ fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &
 }
 
 /// AETP: every template.
-fn templates<C: AreaCpp + ?Sized>(c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
-    for i in 0..c.aec_template_count() {
-        let t = c.aec_template_at(i);
+fn templates<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, commit: &mut impl FnMut(u32, &[u8])) {
+    let slots = world.inspect(std::panic::Location::caller(), |w| {
+        w.area_templates
+            .iter()
+            .map(|slot| slot.map(|template| w.shared.areas.capture_template(template)))
+            .collect::<Vec<_>>()
+    });
+    for (i, slot) in slots.into_iter().enumerate() {
         let mut r = Record::default();
         r.u32(i as u32);
-        r.u32((t != 0) as u32);
-        if t != 0 {
-            let (f, indices, media) =
-                c.records().capture_template(ee_sim::ids::AreaTemplateHandle::from_raw(t).expect("live area template"));
+        r.u32(u32::from(slot.is_some()));
+        if let Some((f, indices, media)) = slot {
             for v in [f.mKind, f.mID, f.mShape, f.mMode] {
                 r.i32(v as i64);
             }
@@ -161,7 +164,7 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
 ) {
     match mode {
         AreaTick::Inactive => return,
-        AreaTick::WithTemplates => templates(c, commit),
+        AreaTick::WithTemplates => templates(world, c, commit),
         AreaTick::EffectsOnly => {}
     }
     let mut r = Record::default();
@@ -231,12 +234,11 @@ mod tests {
     #[test]
     fn templates_come_before_the_first_effect_frame() {
         let mut fake = Fake::default();
-        fake.answer("aec_template_count", &[1]);
+        let world = crate::sim_world::WorldCell::isolated();
+        world.update(std::panic::Location::caller(), |w| w.area_templates.push(None));
         let mut records = Vec::new();
         for mode in [AreaTick::WithTemplates, AreaTick::EffectsOnly] {
-            tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 1.0, mode, &mut |tag, p| {
-                records.push((tag, p.to_vec()))
-            });
+            tick(&world, &mut fake, 1.0, mode, &mut |tag, p| records.push((tag, p.to_vec())));
         }
         assert_eq!(records.len(), 3);
         assert_eq!(records[0], (tag(b"AETP"), vec![0; 8]));

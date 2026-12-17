@@ -467,15 +467,17 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn effect_templates(&mut self, class: i32) -> [u32; 4] {
+    fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
         self.cp
-            .select(players::Upgrade(Owner::Player(self.cp.me()), class), |_, u| {
-                u.fields.mAreaEffectTemplates.map(|id| id as u32)
+            .select(players::Upgrade(Owner::Player(self.cp.me()), class), |world, u| {
+                u.fields.mAreaEffectTemplates.map(|index| {
+                    (index != 0).then(|| {
+                        let t = world.area_template(index as u32).expect("live area template");
+                        world.shared.areas.template_radius(t)
+                    })
+                })
             })
             .unwrap_or_default()
-    }
-    fn template_radius(&mut self, template: u32) -> f32 {
-        self.cp.session().shared.areas.template_radius(template)
     }
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {

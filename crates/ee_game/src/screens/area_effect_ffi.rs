@@ -23,11 +23,3 @@ pub(crate) fn record_area_tick(
         owner.commit(tag, payload)
     });
 }
-
-pub(crate) fn ee_screens_aem_clear(owner: &crate::sim_world::WorldCell, records: &AreaRecords, manager: usize) {
-    obj::manager_clear(&mut AreaFfi { owner: Some(owner), records }, manager)
-}
-
-pub(crate) fn ee_screens_aem_clear_effects(owner: &crate::sim_world::WorldCell, records: &AreaRecords, manager: usize) {
-    obj::clear_effects(&mut AreaFfi { owner: Some(owner), records }, manager)
-}

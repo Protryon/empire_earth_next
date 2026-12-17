@@ -1,4 +1,4 @@
-//! Area-effect queries, capture and teardown. Simulation owns the periodic passes and templates.
+//! Area-effect queries and capture. Simulation owns the periodic passes and templates.
 #![allow(clippy::unnecessary_cast)]
 // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
@@ -68,25 +68,6 @@ pub(crate) fn modify<C: AreaCpp + ?Sized>(c: &mut C, effect: usize, kind: i32, v
     ae::modify(&mut Host { c, effect, target: 0 }, &e, &t, kind, value)
 }
 
-/// `ClearEffects` 0x27b064: the active list released and emptied.
-pub(crate) fn clear_effects<C: AreaCpp + ?Sized>(c: &mut C, manager: usize) {
-    c.aem_effects_release(manager);
-}
-
-/// `Clear` 0x27b5d1: every template dereferenced, the templates and the active list emptied.
-pub(crate) fn manager_clear<C: AreaCpp + ?Sized>(c: &mut C, manager: usize) {
-    let mut i = 0;
-    while i < c.aem_templates_count(manager) {
-        let t = c.aem_template_at(manager, i);
-        if t != 0 {
-            c.ae_template_dereference(t);
-        }
-        i += 1;
-    }
-    c.aem_templates_clear(manager);
-    clear_effects(c, manager);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,15 +117,5 @@ mod tests {
         fake.answer("ae_template", &[template.id as i64]);
         let want = ae::strength(&mut Host { c: &mut Fake::default(), effect: 10, target: 0 }, &e, &t);
         assert_eq!(strength(&mut fake, effect.id), want);
-    }
-
-    #[test]
-    fn clear_releases_live_templates_before_effects() {
-        let mut fake = Fake::default();
-        fake.answer("aem_templates_count", &[2, 2, 2]).answer("aem_template_at", &[0, 21]);
-        manager_clear(&mut fake, 9);
-        assert!(fake.calls().ends_with(
-            "aem_template_at(9, 1)\nae_template_dereference(21)\naem_templates_count(9)\naem_templates_clear(9)\naem_effects_release(9)"
-        ));
     }
 }

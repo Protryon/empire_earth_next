@@ -694,7 +694,7 @@ impl EffectWork {
         match self {
             Self::Release(links) => links.release(owner),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, template.index, unit, template.variant);
+                template.records.install_generated(owner, unit, template.variant);
             }
         }
     }

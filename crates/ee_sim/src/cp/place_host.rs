@@ -408,8 +408,7 @@ pub trait PlaceHost {
     /// the same effect after `MarkDirty()`, `Recount(0)`: its `GetLevel()`, `mTemplate->mMaxLevel`, `GetRadius()`
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)>;
     /// the class upgrade's `mAreaEffectTemplates[0..4]`, a template's `mRadius`
-    fn effect_templates(&mut self, class: i32) -> [u32; 4];
-    fn template_radius(&mut self, template: u32) -> f32;
+    fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4];
 
     // ---- the tile lists (`units::uu_tiles`)
     /// `EEGetSquareRingTiles(x, y, radius, tiles)`

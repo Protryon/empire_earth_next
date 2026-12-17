@@ -247,16 +247,6 @@ pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
 
-/// `gAEManager.mTemplates.size()`.
-pub(crate) fn aec_template_count(records: &AreaRecords) -> usize {
-    super::ae_direct::aem_templates_count(records, super::ae_direct::aem_manager(records))
-}
-
-/// `gAEManager.mTemplates[index]`.
-pub(crate) fn aec_template_at(records: &AreaRecords, index: usize) -> usize {
-    super::ae_direct::aem_template_at(records, super::ae_direct::aem_manager(records), index)
-}
-
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
 /// Resolve the live options record while the world view is borrowed.

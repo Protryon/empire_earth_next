@@ -792,7 +792,7 @@ impl Session {
         });
         let mut templates = vec![None; CLOAK_TEMPLATE as usize + 1];
         templates[CLOAK_TEMPLATE as usize] = AreaTemplateHandle::from_raw(template);
-        areas.manager.lock().unwrap().mTemplates = templates;
+        session.store.update(|w| w.area_templates = templates);
         session
     }
 
@@ -811,7 +811,7 @@ impl Session {
             let holders = self.ids.map(|id| world.units().holders(id).unwrap());
             assert_eq!(holders, if active { [3, 1, 1] } else { [1; 3] });
             let areas = &world.shared.areas;
-            let template = areas.manager.lock().unwrap().mTemplates[CLOAK_TEMPLATE as usize].unwrap();
+            let template = world.area_template(CLOAK_TEMPLATE).unwrap();
             let references = areas.templates.read(template.raw(), |head| head.count.mReferenceCount);
             assert_eq!(references, 1 + u32::from(active));
             let generated = caster.complex.mAreaEffects.items();
@@ -923,9 +923,9 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.mCloaked = 1;
-        (caster.as_handle(), AreaVariant::capture(world))
+        (caster.as_handle(), AreaVariant::capture(world, CLOAK_TEMPLATE))
     });
-    session.store.shared().areas.install_generated(&session.store, CLOAK_TEMPLATE, caster, variant).unwrap();
+    session.store.shared().areas.install_generated(&session.store, caster, variant).unwrap();
     restore_cast(&session, 0, 7., [false; 2]);
     session.check_cloaking(true);
     session.advance_casts(2.);

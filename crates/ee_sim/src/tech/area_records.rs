@@ -11,21 +11,23 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
-use crate::tech::area_effect::{
-    self as ae, EeAreaEffectFields, EeAreaEffectManagerFields, EeAreaEffectTemplateFields, UnitEffectList,
-};
+use crate::tech::area_effect::{self as ae, EeAreaEffectFields, EeAreaEffectTemplateFields, UnitEffectList};
 use crate::units::rec;
 
-/// Preserve the selected morale bonus across template callbacks. Other
+/// Preserve the selected template and morale bonus across callbacks. Other
 /// effects can still be constructed before the variant table is installed.
 #[cfg_attr(test, derive(Default))]
 pub struct AreaVariant {
+    template: Option<AreaTemplateHandle>,
     morale: Option<i32>,
 }
 
 impl AreaVariant {
-    pub fn capture(world: &crate::World) -> Self {
-        Self { morale: crate::world::view::game_variant(world).map(|variant| variant.mMoraleBonus) }
+    pub fn capture(world: &crate::World, index: u32) -> Self {
+        Self {
+            template: world.area_template(index),
+            morale: crate::world::view::game_variant(world).map(|variant| variant.mMoraleBonus),
+        }
     }
 
     pub(crate) fn morale_bonus(&self) -> i32 {
@@ -140,7 +142,6 @@ pub struct AreaRecords {
     pub(crate) sounds: std::sync::Arc<crate::units::audio::Sounds>,
     pub effects: Store<AreaEffectHead>,
     pub templates: Store<AreaEffectTemplateHead>,
-    pub manager: Mutex<EeAreaEffectManagerFields>,
 }
 
 impl Default for AreaRecords {
@@ -151,7 +152,6 @@ impl Default for AreaRecords {
             sounds: Default::default(),
             effects: Store::new(|e| &mut e.count.mReferenceCount),
             templates: Store::new(|t| &mut t.count.mReferenceCount),
-            manager: Default::default(),
         }
     }
 }
@@ -430,11 +430,30 @@ impl ae::EeAreaEffectData {
     }
 }
 
+impl crate::World {
+    pub fn area_template(&self, index: u32) -> Option<AreaTemplateHandle> {
+        self.area_templates.get(index as usize).copied().flatten()
+    }
+
+    /// The template references own only graphic records. Actual effects
+    /// retain their own templates until the effect destructor runs.
+    pub fn release_area_templates(&mut self) {
+        for &template in self.area_templates.iter().flatten() {
+            self.shared.areas.release_template(template);
+        }
+        self.area_templates.clear();
+    }
+}
+
 impl AreaRecords {
     /// Each database record occupies one slot, even when its ID is absent.
     /// Build the complete template before publishing the manager's reference.
-    pub fn append_template(&self, data: &ae::EeAreaEffectData, media: Option<AreaMediaHandle>) {
-        let template = (data.mID > 0).then(|| {
+    pub fn make_template(
+        &self,
+        data: &ae::EeAreaEffectData,
+        media: Option<AreaMediaHandle>,
+    ) -> Option<AreaTemplateHandle> {
+        (data.mID > 0).then(|| {
             let mut fields = ae::template_reset();
             ae::template_init(&mut fields, data);
             let graphic = |index: i32| {
@@ -456,8 +475,7 @@ impl AreaRecords {
                 links,
             });
             AreaTemplateHandle::from_raw(id).expect("allocated area template")
-        });
-        self.manager.lock().unwrap().mTemplates.push(template);
+        })
     }
 
     /// Capture the links against the effect table that owns this template,
@@ -557,27 +575,26 @@ impl AreaRecords {
         self.effects.update(effect.raw(), |r| r.fields = e);
     }
 
-    fn template_at(&self, index: u32) -> Option<AreaTemplateHandle> {
-        self.manager.lock().unwrap().mTemplates.get(index as usize).copied().flatten()
+    pub(crate) fn template_media(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        template: AreaTemplateHandle,
+        load: bool,
+    ) {
+        self.visit_template(template, load, |asset| asset.apply(owner, self));
     }
 
-    pub(crate) fn template_media(&self, owner: &dyn crate::world::game_hooks::GameWorld, index: u32, load: bool) {
-        self.visit_template(index, load, |asset| asset.apply(owner, self));
-    }
-
-    fn visit_template(&self, index: u32, load: bool, emit: impl FnMut(AreaMedia)) {
-        if let Some(t) = self.template_at(index) {
-            media(self.templates.read(t.raw(), |r| r.links), load, emit);
-        }
+    fn visit_template(&self, template: AreaTemplateHandle, load: bool, emit: impl FnMut(AreaMedia)) {
+        media(self.templates.read(template.raw(), |r| r.links), load, emit);
     }
 
     fn construct(
         &self,
-        index: u32,
+        template: Option<AreaTemplateHandle>,
         bonus: impl FnOnce() -> i32,
         emit: impl FnMut(AreaMedia),
     ) -> Option<AreaEffectHandle> {
-        let t = self.template_at(index)?;
+        let t = template?;
         let (fields, links) = self.templates.read(t.raw(), |r| (r.fields, r.links));
         if !ae::known_kind(fields.mKind) {
             return None;
@@ -597,11 +614,10 @@ impl AreaRecords {
     pub fn install_generated(
         &self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        index: u32,
         unit: u64,
         variant: AreaVariant,
     ) -> Option<AreaEffectHandle> {
-        self.install_at(session, index, unit.into(), variant).map(|(_, effect)| effect)
+        self.install_at(session, unit.into(), variant).map(|(_, effect)| effect)
     }
 
     /// Resolve a retained caster after media delivery. Read its position in
@@ -609,11 +625,10 @@ impl AreaRecords {
     pub(super) fn install_at(
         &self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        index: u32,
         unit: crate::units::step::StepUnit,
         variant: AreaVariant,
     ) -> Option<(ee_base::math::types::Ge3DPoint, AreaEffectHandle)> {
-        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))?;
+        let effect = self.construct(variant.template, || variant.morale_bonus(), |asset| asset.apply(session, self))?;
         let installed = crate::units::step::UnitStep::for_owner(session, unit, |step| {
             let at = crate::units::pm::position(&step.world.units().get(step.key?)?.physical_model.location);
             Some((at, self.attach_generated(step, effect)?))
@@ -777,8 +792,7 @@ impl AreaRecords {
         self.templates.read(template.raw(), |t| (t.fields.mKind, t.links.mGraphicEffect))
     }
 
-    pub fn template_radius(&self, index: u32) -> f32 {
-        let t = self.manager.lock().unwrap().mTemplates[index as usize].expect("live area template");
+    pub(crate) fn template_radius(&self, t: AreaTemplateHandle) -> f32 {
         self.templates.read(t.raw(), |t| t.fields.mRadius)
     }
     /// Same defaults as OwnerScale. A missing owner uses the template radius,
@@ -967,23 +981,24 @@ mod tests {
             mMedia: 7,
             ..Default::default()
         };
+        let mut slots = Vec::new();
         for id in [0, -1] {
             data.mID = id;
             assert_eq!(data.media_index(), None);
-            records.append_template(&data, media);
+            slots.push(records.make_template(&data, media));
         }
         data.mID = 4;
         assert_eq!(data.media_index(), Some(7));
-        records.append_template(&data, media);
+        slots.push(records.make_template(&data, media));
         data.mMedia = 0;
         data.mGraphicEffect = -1;
         data.mGraphicEffect18 = 5;
-        records.append_template(&data, media);
-        let slots = std::mem::take(&mut records.manager.lock().unwrap().mTemplates);
+        slots.push(records.make_template(&data, media));
         assert_eq!(&slots[..2], &[None, None]);
         let template = slots[2].unwrap();
         let (fields, graphics, sound) = records.capture_template(template);
         assert_eq!((fields.mID, fields.mKind, fields.mRadius), (4, ae::EE_AREA_EFFECT_HEALING, 3.));
+        assert_eq!(records.template_radius(template), 3.);
         assert_eq!((graphics, sound), ([2, 1], 70));
         let empty = slots[3].unwrap();
         assert_eq!(records.templates.read(empty.raw(), |row| row.links), EeAreaEffectTemplateLinks::default());
@@ -1087,8 +1102,7 @@ mod tests {
             },
             links: Default::default(),
         }));
-        records.manager.lock().unwrap().mTemplates.push(template);
-        let effect = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
+        let effect = records.construct(template, || 0, |_| panic!("no template media")).unwrap();
         let (id, unit) = {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1119,16 +1133,15 @@ mod tests {
     fn lookup_respects_immunity_direction_exclusions_and_protected_owners() {
         use ee_base::math::types::Ge2DPoint;
         let mut world = crate::World::new();
-        let records = AreaRecords::default();
+        let records = world.shared.areas.clone();
         let immunity = ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY;
         let t = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectTemplateFields { mKind: immunity, mMode: 1, ..Default::default() },
             links: Default::default(),
         }));
-        records.manager.lock().unwrap().mTemplates.push(t);
-        let a = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
-        let b = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
+        let a = records.construct(t, || 0, |_| panic!("no template media")).unwrap();
+        let b = records.construct(t, || 0, |_| panic!("no template media")).unwrap();
         world.active_area_effects.items = vec![a, b];
         let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
@@ -1165,8 +1178,7 @@ mod tests {
             fields: EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_CLOAKING, mMode: 4, ..Default::default() },
             links: Default::default(),
         }));
-        records.manager.lock().unwrap().mTemplates.push(template);
-        let create = || records.construct(0, || 0, |_| panic!("no template media")).unwrap();
+        let create = || records.construct(template, || 0, |_| panic!("no template media")).unwrap();
         let first = create();
         let second = create();
         world.active_area_effects.items = vec![first, second];
@@ -1183,23 +1195,29 @@ mod tests {
     #[test]
     fn template_lifetime_spans_the_last_effect_and_unloads_after_owner_release() {
         use std::cell::RefCell;
-        let records = AreaRecords::default();
+        let mut world = crate::World::new();
+        let records = world.shared.areas.clone();
         let template = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectTemplateFields { mKind: 99, mMaxLevel: 4, ..Default::default() },
             links: Default::default(),
         }))
         .unwrap();
-        records.manager.lock().unwrap().mTemplates = vec![Some(template), None];
+        world.area_templates = vec![Some(template), None];
         for i in 0..3 {
-            assert!(records.construct(i, || panic!(), |_| panic!("no template media")).is_none());
+            assert!(records.construct(world.area_template(i), || panic!(), |_| panic!("no template media")).is_none());
         }
         records.templates.update(template.raw(), |r| r.fields.mKind = ae::EE_AREA_EFFECT_HEALING);
-        let healing =
-            records.construct(0, || panic!("no variant query for healing"), |_| panic!("no template media")).unwrap();
+        let healing = records
+            .construct(
+                world.area_template(0),
+                || panic!("no variant query for healing"),
+                |_| panic!("no template media"),
+            )
+            .unwrap();
         records.destroy(healing, |_| panic!(), |_| panic!());
         records.templates.update(template.raw(), |r| r.fields.mKind = ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-        let effect = records.construct(0, || 2, |_| panic!("no template media")).unwrap();
+        let effect = records.construct(world.area_template(0), || 2, |_| panic!("no template media")).unwrap();
         assert_eq!(records.fields(effect.raw()).mMax, 6);
         let owner = AreaOwnerHandle::from_raw(1).unwrap();
         records.effects.update(effect.raw(), |r| r.fields.mUnit = Some(owner));
@@ -1213,12 +1231,14 @@ mod tests {
         let events = RefCell::new(Vec::new());
         let record = |op| events.borrow_mut().push(Some(op));
         // The output may mutate the template without changing this traversal.
-        records.visit_template(0, true, |request| {
+        records.visit_template(template, true, |request| {
             records.templates.update(template.raw(), |r| r.links = Default::default());
             record(request);
         });
         records.templates.update(template.raw(), |r| r.links = links);
-        records.drop_template(template, |_| panic!("still referenced"));
+        world.release_area_templates();
+        assert_eq!(records.templates.read(template.raw(), |r| r.count.mReferenceCount), 1);
+        assert!(world.area_templates.is_empty());
         records.destroy(
             effect,
             |u| {

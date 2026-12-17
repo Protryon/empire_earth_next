@@ -79,8 +79,9 @@ pub struct World {
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     units: Units,
-    /// Ordered holders from the last area pass. Teardown releases them
-    /// before resetting the unit arena, after the final destructor returns.
+    /// Indexed templates persist across matches until database teardown.
+    pub area_templates: crate::tech::area_effect::EeAreaEffectTemplateList,
+    /// Ordered holders from the last area pass. Released before unit arena teardown.
     pub active_area_effects: crate::tech::area_effect::EeAreaEffectList,
 
     // ---- the tech trees' nodes, epochs and node data (Arena<TechNodeId, _>, Arena<TechDataId, _>) ----
@@ -261,6 +262,7 @@ impl World {
             patrol_groups: PatrolGroups::new(),
             units: Units::new(),
             active_area_effects: Default::default(),
+            area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
             ghosts: Arena::new(),

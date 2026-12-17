@@ -229,11 +229,11 @@ mod tests {
     fn leprosy_respects_immunity_even_without_a_graphic() {
         let (mut world, [caster, unit, _, _]) = fixture();
         let records = &world.shared.areas;
-        records.append_template(
+        let template = records.make_template(
             &EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
             None,
         );
-        let template = records.manager.lock().unwrap().mTemplates[0].unwrap();
+        let template = template.unwrap();
         let effect = records.effects.insert(AreaEffectHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mTemplate: Some(template), ..Default::default() },
