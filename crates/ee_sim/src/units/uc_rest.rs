@@ -70,6 +70,7 @@ impl ScenarioUnitCatalog {
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
+#[cfg(test)]
 const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
 const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
@@ -145,13 +146,18 @@ pub struct VolcanoSite {
 /// The helicopter priest needs the flight session for every goal and path query.
 pub trait PriestPath: UcHost {
     fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
+    #[cfg(test)]
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
+    #[cfg(test)]
     fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3];
+    #[cfg(test)]
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
+    #[cfg(test)]
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
     /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
     /// `ee_units_uu_aim_point(unit, target, out)` (its UUTL note is the original call's)
+    #[cfg(test)]
     fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
 }
 
@@ -186,15 +192,8 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
     [t.m[0][3], t.m[1][3], t.m[2][3]]
 }
 
-/// Destination callbacks can change the goal or class. Check both again before landing.
+#[cfg(test)]
 pub(super) fn explore_altitude<H: UcHost + ?Sized>(h: &mut H, class: u64, goal: u64, target: &mut [f32; 3]) {
-    #[cfg(not(test))]
-    h.map_records(|world| {
-        if super::goal_obj::goal_kind_at_in(world, goal as usize) == GOAL_EXPLORE {
-            target[2] = super::uc_create::ClassProfile::in_world(world, class).unwrap_or_default().cruise;
-        }
-    });
-    #[cfg(test)]
     if h.goal_type(goal) == GOAL_EXPLORE {
         target[2] = h.class_profile(class).cruise;
     }
@@ -207,31 +206,89 @@ pub(super) fn flight_origin(world: &crate::World, unit: u64) -> ([f32; 3], u64, 
     ([m[0][3], m[1][3], m[2][3]], goal.handle, goal.record.map_or(0, |g| g.kind))
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Helicopter {
+    Gunship,
+    Priest,
+    Transport,
+}
+
+enum Approach {
+    Aim,
+    Heal([f32; 3]),
+    Destination { call: super::goal_obj::GoalCall, cast: bool },
+}
+
+impl Helicopter {
+    /// Capture the aircraft origin and the operation together. Transports
+    /// request a destination even for attack and healing orders.
+    fn prepare(self, world: &crate::World, unit: u64) -> ([f32; 3], u64, Approach) {
+        use super::rust_goal::GoalAction;
+        let (origin, goal, kind) = flight_origin(world, unit);
+        let order = super::goal_obj::GoalRecord::in_world(world, goal);
+        let approach = match (self, kind) {
+            (Self::Gunship | Self::Priest, GOAL_ATTACK_UNIT) => Approach::Aim,
+            (Self::Priest, GOAL_HEAL_UNIT) => {
+                Approach::Heal(crate::combat::goal_heal::current_location(order, [0; 3]).map(f32::from_bits))
+            }
+            _ => Approach::Destination {
+                call: order.prepare(goal, GoalAction::Destination).2,
+                cast: matches!(self, Self::Priest) && kind == GOAL_CAST_CALAMITY,
+            },
+        };
+        (origin, goal, approach)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn approach(self, h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> ([f32; 3], [f32; 3]) {
+        let (origin, goal, approach) = h.map_records(|world| self.prepare(world, unit));
+        let owner = h.action_owner();
+        let mut target = match approach {
+            Approach::Aim => {
+                let mut enemy = [0.; 3];
+                crate::combat::cg_query::find_drop_location_for(owner, unit, 0, &mut enemy);
+                crate::units::uu_ffi::aim_point_in(owner, unit, enemy)
+            }
+            Approach::Heal(point) => point,
+            Approach::Destination { call, cast } => {
+                let mut target = call.destination_for(owner, unit);
+                if cast {
+                    crate::units::uu_body::game::priest_destination(owner, unit, &mut target);
+                }
+                target
+            }
+        };
+        super::landing::Altitude::Explore(goal).land(owner, class, unit, &mut target);
+        (origin, target)
+    }
+}
+
 /// `EEHelicopterPriestPathToGoal(class, unit)`: a path toward the goal's point (an attack's aim point, a cast's
 /// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
 pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     #[cfg(not(test))]
-    let (position, goal, kind) = h.map_records(|world| flight_origin(world, unit));
+    let (position, target) = Helicopter::Priest.approach(h, class, unit);
     #[cfg(test)]
-    let (position, goal, kind) = {
+    let (position, target) = {
         let position = position_of(&location(&mut UnitContext { h: &mut *h, class, unit }, unit));
         let goal = h.current_goal(unit);
-        (position, goal, h.goal_type(goal))
+        let kind = h.goal_type(goal);
+        let mut target = [0.; 3];
+        if kind == GOAL_ATTACK_UNIT {
+            let enemy = h.drop_point(unit);
+            target = h.aim_point(unit, enemy);
+        } else if kind == GOAL_CAST_CALAMITY {
+            target = h.goal_destination(goal, unit);
+            h.priest_destination(unit, &mut target);
+        } else if kind == GOAL_HEAL_UNIT {
+            h.read_goal_location(goal, &mut target);
+        } else {
+            target = h.goal_destination(goal, unit);
+        }
+        explore_altitude(h, class, goal, &mut target);
+        h.landing_point(unit, &mut target);
+        (position, target)
     };
-    let mut target = [0.; 3];
-    if kind == GOAL_ATTACK_UNIT {
-        let enemy = h.drop_point(unit);
-        target = h.aim_point(unit, enemy);
-    } else if kind == GOAL_CAST_CALAMITY {
-        target = h.goal_destination(goal, unit);
-        h.priest_destination(unit, &mut target);
-    } else if kind == GOAL_HEAL_UNIT {
-        h.read_goal_location(goal, &mut target);
-    } else {
-        target = h.goal_destination(goal, unit);
-    }
-    explore_altitude(h, class, goal, &mut target);
-    h.landing_point(unit, &mut target);
     h.path_toward(unit, position, target, false);
 }
 
@@ -675,28 +732,6 @@ pub mod game {
         fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
             self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
-        fn drop_point(&mut self, unit: u64) -> [f32; 3] {
-            let mut at = [0.; 3];
-            crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, &mut at);
-            at
-        }
-        fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3] {
-            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-            crate::units::goal_obj::invoke_io_in(
-                self.records.owner,
-                goal,
-                crate::units::rust_goal::GoalAction::Destination,
-                (unit, 0),
-                &mut io,
-            );
-            [io.f[0], io.f[1], io.f[2]]
-        }
-        fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]) {
-            crate::units::uu_body::game::priest_destination(self.records.owner, unit, point);
-        }
-        fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]) {
-            crate::units::landing::find_landing_point_in(self.records.owner, unit, point);
-        }
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             crate::units::cls_move_host::ee_units_mv_path_toward_in(
                 self.records.owner,
@@ -709,9 +744,6 @@ pub mod game {
                 to[2],
                 u8::from(snap),
             );
-        }
-        fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
         }
     }
 
