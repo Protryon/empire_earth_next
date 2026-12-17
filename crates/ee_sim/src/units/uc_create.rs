@@ -1263,11 +1263,11 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.initialize_health(class, unit);
     #[cfg(not(test))]
     super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner());
     #[cfg(test)]
     {
+        h.initialize_health(class, unit);
         h.initialize_loadout(class, unit);
         h.start_unit_action(unit, ACTION_IDLE);
     }
