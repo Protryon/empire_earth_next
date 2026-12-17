@@ -6,7 +6,7 @@ mod checkpoint;
 use super::{accepted_edit, command_sender, decode_order, AcceptedCommand, AcceptedEdit, OrderRoute, Record};
 use super::{t, DaylightCommand, PlayerOrder, PlayerStep, View};
 use crate::netmsg::{
-    batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader},
+    batch::{FastSelection, Framing, Input, Removal, SelectionStep, Step, TickHeader},
     records::EE_NETMSG_RECORD_BYTES,
 };
 use crate::tech::{civ_file::Civilization, civ_session::GrantRules};
@@ -57,10 +57,12 @@ pub struct Message<'a> {
     pub list: &'a [u8],
 }
 
+const SEATS: usize = 16;
+
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Cursor {
     pub processed: i32,
-    pub selection: [u8; 16],
+    pub selection: [u8; SEATS],
     /// Deliver in order at the recorded physics queue boundary.
     pub pending_daylight: Vec<DaylightCommand>,
 }
@@ -105,22 +107,8 @@ impl Cursor {
         let batch = header.begin(clock.saved().mCurrentTick);
         clock.update(|p| batch.install(p));
         clock.set_standalone_rate(rules.ticks_per_second, batch.speed);
-        for (input, message) in batch.zip(messages) {
-            input.record(message.target, &mut self.processed);
-            for step in input.steps(message.kind) {
-                match step {
-                    Step::Log(_) => {} // Packet logging belongs to the transport.
-                    Step::Execute(frame) => {
-                        self.execute_with_local(store, rules, input.index, frame, message, local)?
-                    }
-                    Step::RemovePlayer => {
-                        let removal = Removal::from(*message.fields.first_chunk::<4>().unwrap());
-                        store.update(|world| removal.apply_in(world));
-                    }
-                }
-            }
-        }
-        Ok(())
+        let frames = batch.zip(messages).map(|(input, message)| (Admission::Batch(input), message));
+        self.drain(store, rules, local, frames)
     }
 
     pub fn execute(
@@ -143,56 +131,136 @@ impl Cursor {
         message: &mut Message<'_>,
         local: LocalInputs<'_>,
     ) -> Result<(), Error> {
+        self.drain(store, rules, local, std::iter::once((Admission::Direct(index, frame), message)))
+    }
+
+    /// Only callbacks need to release the standalone world. Run adjacent
+    /// record edits, including departures, under the same borrow. Count
+    /// broadcasts on admission so an error leaves later frames untouched.
+    fn drain<'a, 'data: 'a>(
+        &mut self,
+        store: &WorldStore,
+        rules: Rules,
+        local: LocalInputs<'_>,
+        frames: impl Iterator<Item = (Admission, &'a mut Message<'data>)>,
+    ) -> Result<(), Error> {
         let player = local.player.or_else(|| rules.victory.and_then(|v| v.local));
-        let extra = local.fields.get(index as usize).copied().unwrap_or_default();
-        use SelectionStep::*;
-        let (slot, kind, fast) = (message.slot, message.kind, message.fast);
-        let mut sequence = FastSelection::new(frame, kind, fast, true, false);
-        let mut actor = None;
-        loop {
-            // Admission, actor lookup and the first edit use one generation.
-            // Selection callbacks may mutate the roster before DisableJit.
-            let work = store.update(|world| {
-                if frame != Framing::Raw && actor.is_none() {
-                    let Some(sender) = command_sender(world, slot) else { return Ok(None) };
-                    let id = usize::from(sender.rts.mPlayerID as u8);
-                    if id >= self.selection.len() {
-                        return Err(Error::InvalidPlayer { index, slot });
-                    }
-                    actor = Some((sender.as_handle(), id));
-                }
-                while let Some(step) = sequence.next_step() {
-                    match step {
-                        Lock | Unlock => {}
-                        CurrentId => sequence.provide_id(0),
-                        LastId => sequence.provide_id(self.selection[actor.unwrap().1]),
-                        Decision(d) => d.record(&world.shared.recording),
-                        Run { mark_local } => {
-                            debug_assert!(!mark_local);
-                            let work = message
-                                .begin(world, rules, &mut self.pending_daylight, player, extra)
-                                .map_err(|()| Error::Unsupported { index, kind })?;
-                            if work.is_some() {
-                                return Ok(work);
+        let mut pending = None;
+        let mut frames = frames.peekable();
+        while pending.is_some() || frames.peek().is_some() {
+            let next = store.update(|world| loop {
+                let mut current = if let Some(selection) = pending.take() {
+                    selection
+                } else {
+                    let Some((admission, message)) = frames.next() else { return Ok(None) };
+                    let (index, frame) = match admission {
+                        Admission::Direct(index, frame) => (index, frame),
+                        Admission::Batch(input) => {
+                            input.record(message.target, &mut self.processed);
+                            let step = input.steps(message.kind).find(|step| !matches!(step, Step::Log(_)));
+                            match step {
+                                Some(Step::Execute(frame)) => (input.index, frame),
+                                Some(Step::RemovePlayer) => {
+                                    Removal::from(*message.fields.first_chunk::<4>().unwrap()).apply_in(world);
+                                    continue;
+                                }
+                                _ => unreachable!("one execution step per input"),
                             }
                         }
-                        Remember(id) => self.selection[actor.unwrap().1] = id,
-                        Copy => unreachable!("remote selection has no local preview"),
-                        Reset => return Ok(Some(Work::Reset(actor.unwrap().0))),
-                        DisableJit => {
-                            let _ = FastSelection::disable_jit(world, actor.unwrap().0);
-                        }
-                    }
+                    };
+                    let Some(current) = Execution::begin(world, index, frame, message)? else { continue };
+                    current
+                };
+                let extra = local.fields.get(current.index as usize).copied().unwrap_or_default();
+                if let Some(work) = current.advance(world, self, rules, player, extra)? {
+                    return Ok(Some((current, work)));
                 }
-                Ok(None)
             })?;
-            let Some(work) = work else { return Ok(()) };
-            work.finish(store, message);
-            // Remote commands have only an empty unlock after execution.
-            if frame != Framing::Selection {
-                return Ok(());
+            let Some((current, work)) = next else { break };
+            work.finish(store, current.message);
+            // Only selection records have work after the command. Keep
+            // the original actor even if a callback changed its slot.
+            if current.frame == Framing::Selection {
+                pending = Some(current);
             }
         }
+        Ok(())
+    }
+}
+
+enum Admission {
+    Batch(Input),
+    Direct(u32, Framing),
+}
+
+struct Execution<'a, 'data> {
+    index: u32,
+    frame: Framing,
+    message: &'a mut Message<'data>,
+    sequence: FastSelection,
+    actor: Option<(u64, usize)>,
+}
+
+impl<'a, 'data> Execution<'a, 'data> {
+    fn begin(
+        world: &crate::World,
+        index: u32,
+        frame: Framing,
+        message: &'a mut Message<'data>,
+    ) -> Result<Option<Self>, Error> {
+        let slot = message.slot;
+        let actor = if frame == Framing::Raw {
+            None
+        } else {
+            let Some(sender) = command_sender(world, slot) else { return Ok(None) };
+            let id = usize::from(sender.rts.mPlayerID as u8);
+            if id >= SEATS {
+                return Err(Error::InvalidPlayer { index, slot });
+            }
+            Some((sender.as_handle(), id))
+        };
+        let sequence = FastSelection::new(frame, message.kind, message.fast, true, false);
+        Ok(Some(Self { index, frame, message, sequence, actor }))
+    }
+
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        cursor: &mut Cursor,
+        rules: Rules,
+        player: Option<crate::ids::PlayerId>,
+        extra: Supplement<'_>,
+    ) -> Result<Option<Work>, Error> {
+        use SelectionStep::*;
+        let sequence = &mut self.sequence;
+        let actor = self.actor;
+        let index = self.index;
+        let kind = self.message.kind;
+        while let Some(step) = sequence.next_step() {
+            match step {
+                Lock | Unlock => {}
+                CurrentId => sequence.provide_id(0),
+                LastId => sequence.provide_id(cursor.selection[actor.unwrap().1]),
+                Decision(d) => d.record(&world.shared.recording),
+                Run { mark_local } => {
+                    debug_assert!(!mark_local);
+                    let work = self
+                        .message
+                        .begin(world, rules, &mut cursor.pending_daylight, player, extra)
+                        .map_err(|()| Error::Unsupported { index, kind })?;
+                    if work.is_some() {
+                        return Ok(work);
+                    }
+                }
+                Remember(id) => cursor.selection[actor.unwrap().1] = id,
+                Copy => unreachable!("remote selection has no local preview"),
+                Reset => return Ok(Some(Work::Reset(actor.unwrap().0))),
+                DisableJit => {
+                    let _ = FastSelection::disable_jit(world, actor.unwrap().0);
+                }
+            }
+        }
+        Ok(None)
     }
 }
 

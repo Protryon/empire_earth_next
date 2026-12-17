@@ -547,6 +547,33 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
 }
 
 #[test]
+fn removal_after_a_selection_callback_precedes_the_next_command_and_stops_at_an_error() {
+    use ee_sim::netmsg::bodies::replay::{Cursor, Error, Message, Rules};
+    let session = Session::new();
+    let mut cursor = Cursor::default();
+    let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
+    let header = TickHeader { inputs: 6, ticks: 1, speed_divisor: 1 };
+    let mut leave = [0; EE_NETMSG_RECORD_BYTES];
+    leave[0] = 2;
+    let empty = [0; EE_NETMSG_RECORD_BYTES];
+    let message = |slot, kind, fast, fields| Message { slot, target: BROADCAST, kind, fast, fields, list: &[] };
+    let mut commands = [
+        message(1, CLEAR, 4, empty),
+        message(1, REMOVE, 0, leave),
+        message(2, 0xff, 0, empty), // The departed player cannot execute even an unknown command.
+        message(1, COLLISION, 4, collision(31)),
+        message(1, 0xff, 4, empty),
+        message(1, COLLISION, 4, collision(99)),
+    ];
+    assert_eq!(
+        cursor.play(&session.store, rules, header, &mut commands),
+        Err(Error::Unsupported { index: 4, kind: 0xff })
+    );
+    assert_eq!((cursor.processed, cursor.selection[1], session.collision_unit()), (5, 4, 31));
+    assert!(!session.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().fields.mJITManufacturing));
+}
+
+#[test]
 fn cursor_rejects_partial_or_unknown_state_and_preserves_pending_order() {
     use ee_sim::netmsg::bodies::{
         replay::Cursor,
