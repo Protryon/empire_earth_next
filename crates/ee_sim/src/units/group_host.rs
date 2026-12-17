@@ -114,7 +114,15 @@ mod live {
         }
 
         fn path_member(&self, id: u32) -> Option<u64> {
-            let handle = self.member_by_id(id);
+            // A standalone path callback has no published RTS roster. Resolve
+            // against this world's player bucket, still checking membership
+            // and liveness at delivery time.
+            let handle = if crate::units::rec::standalone_orders(self) {
+                let slot = crate::ids::SavedUnitId::new(id).player()?;
+                self.player_unit(self.player(slot)?.as_handle(), id)
+            } else {
+                self.member_by_id(id)
+            };
             let unit = UnitView::from_world_handle(self, handle)?;
             (unit.is_complex()
                 && unit.hit_points() > 0

@@ -1014,6 +1014,7 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         let upgrade = world.register_upgrade(stats);
         let mut citizen_stats = UnitClassUpgrade::new(Some(ClassId::new(17)));
         citizen_stats.fields.mMaxVelocity = 1.;
+        citizen_stats.fields.mTerrainMask = 1;
         citizen_stats.fields.mMaxHitPoints = 50;
         citizen_stats.fields.mScale = 1.;
         let worker_stats = world.register_upgrade(citizen_stats);
@@ -1040,6 +1041,7 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
             if class == 17 {
                 row.fields.mIsComplex = 1;
                 row.fields.mDomains = ee_sim::units::group::EE_MOVEMENT_LAND;
+                row.fields.mTerrainTypes[0] = true;
                 row.fields.mMaxVelocity = 1.;
             }
             if class == 32 {
@@ -1100,7 +1102,11 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         sectors: &[StormSector { center: [5, 3], location: [5, 3], kind: 0, neighbors: &[] }],
         grid: &[1; 144],
     };
-    store.update(|world| graph.install(world)).unwrap();
+    store.update(|world| {
+        graph.install(world).unwrap();
+        let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
+        unit.rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+    });
     play(&store, 1, &mut ReplyReplay::default());
     let saved = script_save(&store, player);
     let state = next_save::decode(&saved.strategy, 0).unwrap();
@@ -1116,6 +1122,9 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get_raw(groups.running[0]).unwrap();
         assert_eq!(group.units, [worker]);
+        use ee_sim::units::group_obj::GroupRecords;
+        assert_eq!(world.path_member(0x0100_0001), Some(worker));
+        assert_eq!(world.path_member(0x0200_0001), None);
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
         assert_eq!(formation.mType, 5);
         assert!(formation.mB5C);
