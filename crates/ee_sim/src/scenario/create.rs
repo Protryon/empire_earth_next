@@ -118,6 +118,18 @@ pub(super) fn installed_area_creation(
     if upgrade.class_id() != Some(class.id()) {
         return false;
     }
+    // Registering a pending unit checks capitol permissions even when
+    // the unit itself is not a citizen.
+    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    if player
+        .objects
+        .mTechnologies
+        .and_then(|tree| world.tech().tree_get(tree, citizen))
+        .and_then(|node| world.tech().node_data(node))
+        .is_none()
+    {
+        return false;
+    }
     // Registration consumes the low 24 bits of the saved unit ID. Reject
     // an incomplete restore rather than overwriting an existing bucket.
     let start = player.rts.mNextUniqueID;
