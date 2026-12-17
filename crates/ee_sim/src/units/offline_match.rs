@@ -51,7 +51,7 @@ impl<'a> MatchArchive<'a> {
     /// Freeze the roster, unit identity bindings and manager under the
     /// same borrow as the turn and weather. Lua checkpoints run after release.
     pub fn save(store: &WorldStore, server: &Server, sections: MatchSections<'_>) -> Result<Vec<u8>, &'static str> {
-        let (roster, units, round, terrain, turn) = store.update(|world| {
+        let (roster, units, round, terrain, turn, controllers) = store.update(|world| {
             if world.has_outputs() {
                 return Err("drain match outputs before saving");
             }
@@ -73,14 +73,16 @@ impl<'a> MatchArchive<'a> {
             } else {
                 None
             };
-            Ok((roster, units, round, terrain, server.checkpoint_turn_in(world)?))
+            let turn = server.checkpoint_turn_in(world)?;
+            let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
+            Ok((roster, units, round, terrain, turn, controllers))
         })?;
         let mut bytes = if terrain.is_some() { WITH_TERRAIN } else { MAGIC }.to_vec();
         put_bytes(&mut bytes, &roster.encode()?)?;
         put_bytes(&mut bytes, &units.map(|rows| rows.encode()).transpose()?.unwrap_or_default())?;
         put_bytes(&mut bytes, &turn)?;
         put_bytes(&mut bytes, round.as_deref().unwrap_or_default())?;
-        let ai = if sections.ai { AiCheckpoint::save(store)? } else { Vec::new() };
+        let ai = controllers.map(|ai| ai.finish(store)).transpose()?.unwrap_or_default();
         put_bytes(&mut bytes, &ai)?;
         if let Some(map) = terrain {
             put_bytes(&mut bytes, &map)?;
