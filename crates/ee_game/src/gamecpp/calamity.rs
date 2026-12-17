@@ -1091,7 +1091,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::Sound => {
             let sound = ch(host).sounds[(call.index != 0) as usize];
-            super::calamity_objects::calamity_class_update_sound(c, sound, call.x, call.y, call.value != 0);
+            super::calamity_objects::calamity_class_update_sound(r.owner, c, sound, call.x, call.value != 0);
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
@@ -1201,7 +1201,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             out.x = x;
         }
         C::PlayClassSound => {
-            super::calamity_objects::calamity_class_play_sound(kl, c);
+            super::calamity_objects::calamity_class_play_sound(r.owner, kl, c);
         }
         C::DestroyEffect => {
             let handle = call.value as u32;

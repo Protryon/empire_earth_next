@@ -266,10 +266,6 @@ mod stubs {
         unreachable!("NodeDereference: no C++ in the tests")
     }
 
-    pub(crate) fn so_calamity_params(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("SoCalamityParams: no C++ in the tests")
-    }
-
     pub(crate) fn cx_is_color(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxIsColor: no C++ in the tests")
     }
@@ -322,8 +318,6 @@ mod imp {
     use super::super::{map, rast, P};
 
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-
-    use ee_sim::units::uu_ffi::compute_sound_in;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
@@ -1054,17 +1048,6 @@ mod imp {
     pub(crate) fn node_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_audio::sound::objects::node_dereference(p);
-        0
-    }
-
-    /// `SoCalamityParams`.
-    #[allow(unused_variables)]
-    pub(crate) fn so_calamity_params(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let out = compute_sound_in(crate::sim_world::cell(), f[0], *at::<[f32; 3]>(a[0]));
-        *at::<f32>(a[1]) = out[0];
-        *at::<f32>(a[2]) = out[1];
-        *at::<f32>(a[3]) = out[2];
         0
     }
 

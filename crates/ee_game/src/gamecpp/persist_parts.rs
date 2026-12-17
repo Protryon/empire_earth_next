@@ -933,7 +933,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
             }
         }
         if error == 0 {
-            super::calamity_objects::calamity_play_sound(calamity);
+            super::calamity_objects::calamity_play_sound(owner, calamity);
             list.push(calamity);
         } else {
             super::calamity_objects::calamity_delete(owner, calamity);

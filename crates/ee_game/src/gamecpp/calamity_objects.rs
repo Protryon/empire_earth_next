@@ -29,7 +29,7 @@ use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields, EeCalamity
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 
-use super::{cptr, ptr, P};
+use super::P;
 use crate::gamecpp::calamity_capture as cap;
 
 // ---- the records
@@ -195,9 +195,9 @@ pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
 }
 
 /// `PlaySound`: the class's.
-pub fn calamity_play_sound(c: P) {
+pub fn calamity_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
     if class_of(c) != 0 {
-        calamity_class_play_sound(class_of(c), c);
+        calamity_class_play_sound(owner, class_of(c), c);
     }
 }
 
@@ -402,16 +402,17 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
             if sound != 0 {
                 // Morale uses the secondary sample's volume after the delay,
                 // but both phases adjust the primary node.
-                calamity_class_update_sound(handle, sound, -1.0, 15.0, true);
+                calamity_class_update_sound(owner, handle, sound, -1.0, true);
             }
         }
         PlaySecondary { handle } => {
             let sound = klass(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
-                let volume = super::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
+                let volume = sample_volume(sound);
                 super::gameops_direct::so_play(sound, &[], &[volume, 0.0, 1.0]);
             }
         }
+        StopPrimary { handle } => calamity_stop_sound(handle, false),
         StopSounds { handle } => stop_sounds(handle),
         ReleaseSounds { handle } => release_sounds(handle),
         Unload { class, caster } => unload_cast_media(owner, class, caster),
@@ -766,17 +767,33 @@ fn wmax(a: f32, b: f32) -> f32 {
     }
 }
 
-/// `UpdateSound`: the calamity's main or secondary sound for its target location with the falloff; a volume other
-/// than -1 replaces the computed one (clamped to 0..1).
-pub fn calamity_class_update_sound(c: P, sound: P, volume: f32, _falloff: f32, primary: bool) {
+fn sample_volume(sound: P) -> f32 {
+    if sound == 0 {
+        0.0
+    } else {
+        super::gameops_direct::so_volume_f(sound, &[], &[]) as f32
+    }
+}
+
+fn projected_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, sound: P, at: Ge3DPoint) -> [f32; 3] {
+    ee_sim::units::uu_ffi::compute_sound_in(owner, sample_volume(sound), [at.x, at.y, at.z])
+}
+
+/// Update a retained node at the order's target. The original projection
+/// ignored class falloff and allowed an explicit volume override.
+pub fn calamity_class_update_sound(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    c: P,
+    sound: P,
+    volume: f32,
+    primary: bool,
+) {
     let at = target_location(c);
     let node = *sound_slot(c, !primary);
     if node == 0 {
         return;
     }
-    let base = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
-    let out = super::compute_sound(base, [at.x, at.y, at.z]);
-    let (mut vol, pan, pitch) = (out[0], out[1], out[2]);
+    let [mut vol, pan, pitch] = projected_sound(owner, sound, at);
     if volume != -1.0 {
         vol = if 1.0 < volume { 1.0 } else { wmax(0.0, volume) };
     }
@@ -786,14 +803,13 @@ pub fn calamity_class_update_sound(c: P, sound: P, volume: f32, _falloff: f32, p
 /// Position a start sound before acquiring its node. Positional starts also
 /// record the projected volume and pan when no sample can be played.
 pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_world::WorldCell, Ge3DPoint)>) {
-    let base = if sound == 0 { 0.0 } else { super::gameops_direct::so_volume_f(sound, &[], &[]) as f32 };
     let params = if let Some((owner, at)) = position {
         const CAL_C_START_SOUND: i32 = 2;
-        let params = ee_sim::units::uu_ffi::compute_sound_in(owner, base, [at.x, at.y, at.z]);
+        let params = projected_sound(owner, sound, at);
         cap::ee_gamecpp_capture_start_event(CAL_C_START_SOUND, 0, 0, params[0], params[1]);
         params
     } else {
-        [base, 0.0, 1.0]
+        [sample_volume(sound), 0.0, 1.0]
     };
     let node = if sound == 0 { 0 } else { super::gameops_direct::so_play_node(sound, &[], &params) as P };
     calamity_set_sound(handle, node, false);
@@ -805,20 +821,14 @@ pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_wo
 
 /// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
 /// target (ee_tech calamity_class.rs sound_mode); nothing for the others.
-pub fn calamity_class_play_sound(kl: P, c: P) {
+pub fn calamity_class_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, c: P) {
     let mode = cc::sound_mode(klass(kl).mClassEnum as i32);
     let sound = klass(kl).mSound as P;
     if mode == cc::Playback::Node {
         play_primary(c, sound, None);
     } else if mode == cc::Playback::AtTarget {
-        let at = target_location(c);
-        let (mut vol, mut pan, mut pitch) = (0f32, 0f32, 0f32);
-        crate::gamecpp::gameops_direct::so_calamity_params(
-            0,
-            &[cptr(&at), ptr(&mut vol), ptr(&mut pan), ptr(&mut pitch)],
-            &[crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32],
-        );
-        crate::gamecpp::gameops_direct::so_play_once(sound, &[], &[vol, pan, pitch]);
+        let params = projected_sound(owner, sound, target_location(c));
+        crate::gamecpp::gameops_direct::so_play_once(sound, &[], &params);
     }
 }
 
@@ -917,6 +927,17 @@ mod tests {
             assert_eq!(*sound_slot(handle, false), 0);
             assert_eq!(*sound_slot(handle, true), 0);
         }
+    }
+
+    #[test]
+    fn cloak_stop_only_touches_the_primary_slot_before_retirement() {
+        use ee_sim::tech::calamity_record::OrderMedia;
+        let owner = crate::sim_world::WorldCell::isolated();
+        let mut record = ee_sim::world::heads::CalamityHead::empty();
+        record.links.mSecondarySound = 42;
+        let handle = std::ptr::from_mut(&mut record).expose_provenance();
+        present_order(&owner, OrderMedia::StopPrimary { handle });
+        assert_eq!(record.links.mSecondarySound, 42);
     }
 
     #[test]
