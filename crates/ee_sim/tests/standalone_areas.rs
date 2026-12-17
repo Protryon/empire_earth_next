@@ -24,7 +24,7 @@ fn replace_healing_template(
     modify(&mut fields);
     let replacement = areas.template_from_parts(fields, t.links);
     world.area_templates[1] = Some(replacement.clone());
-    areas.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
+    world.area_effects.effects.update(heal.raw(), |e| e.template = Some(replacement.into()));
 }
 
 const ID: u32 = 0x0200_0007;
@@ -70,8 +70,10 @@ fn session(graphic: Option<EffectRow>) -> (WorldStore, UnitId, [AreaEffectHandle
         areas.install_generated(&store, handle, variant).unwrap()
     });
     // A repeated generated effect must resolve to its last index.
-    areas.effects.retain(effects[1].raw());
-    store.update(|world| world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effects[1]));
+    store.update(|world| {
+        world.area_effects.effects.retain(effects[1].raw());
+        world.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.push(effects[1]);
+    });
     (store, key, effects)
 }
 
@@ -86,15 +88,14 @@ fn encode(store: &WorldStore) -> MemoryFile {
 fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_once() {
     let (source, key, [morale, heal]) = session(None);
     source.update(|world| {
-        let areas = &world.shared.areas;
-        areas.effects.update(morale.raw(), |effect| {
+        world.area_effects.effects.update(morale.raw(), |effect| {
             effect.fields.mDirty = true;
             effect.fields.mCount = 4;
             effect.fields.mLocation.x = 1.5;
             effect.fields.mLocation.y = -2.;
         });
         for effect in [morale, heal, morale, heal, morale] {
-            areas.effects.retain(effect.raw());
+            world.area_effects.effects.retain(effect.raw());
         }
         world.active_area_effects.items.extend([morale, heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.extend([heal, morale]);
@@ -122,12 +123,14 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert_eq!(status, 0);
         assert!(shared.fixups.records_for(&target).next().is_none());
         assert_eq!(encode(&target).state().contents(), file.state().contents());
-        let record = areas.fields(new_morale.raw());
-        assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
-        target.inspect(|w| assert_eq!(w.active_area_effects.items, [new_morale, new_heal, new_morale]));
-        for effect in [new_morale, new_heal] {
-            assert_eq!(areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
-        }
+        target.inspect(|world| {
+            let record = world.area_effects.fields(new_morale.raw());
+            assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
+            assert_eq!(world.active_area_effects.items, [new_morale, new_heal, new_morale]);
+            for effect in [new_morale, new_heal] {
+                assert_eq!(world.area_effects.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
+            }
+        });
     }
 
     // Remove the generated references first. The last affecting and active

@@ -383,14 +383,16 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
             clock.mAreaEffectsClock = clock_ms;
         });
         // Keep an independent reference to inspect after the manager releases its own.
-        let areas = &shared.areas;
-        let id = areas.effects.insert(AreaEffectHead {
-            template: None,
-            count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: Default::default(),
+        let id = store.update(|world| {
+            let id = world.area_effects.effects.insert(AreaEffectHead {
+                template: None,
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: Default::default(),
+            });
+            world.area_effects.effects.retain(id);
+            world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+            id
         });
-        areas.effects.retain(id);
-        store.update(|world| world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap()));
         (store, id)
     }
 
@@ -404,9 +406,13 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         assert!(update.is_none());
         let area = paths.after_weather();
         assert_eq!(area.area_due, expected);
-        let shared = store.shared();
-        assert_eq!(store.inspect(|w| w.active_area_effects.is_empty()), expected);
-        assert_eq!(shared.areas.effects.read(*id, |effect| effect.count.mReferenceCount), if expected { 1 } else { 2 });
+        store.inspect(|world| {
+            assert_eq!(world.active_area_effects.is_empty(), expected);
+            assert_eq!(
+                world.area_effects.effects.read(*id, |effect| effect.count.mReferenceCount),
+                if expected { 1 } else { 2 }
+            );
+        });
     }
 }
 
