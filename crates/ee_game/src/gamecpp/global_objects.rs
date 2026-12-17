@@ -433,7 +433,8 @@ static WORLD_FIELDS: RecordLock = RecordLock::new("gWorld's EEWorld record", &WO
 /// Every `EEGameOptions` record: gWorld's game and lobby options, each game state's, the settings' last options and
 /// the screens' copies (one lock: an edit of one inside an access to another panics as well).
 static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
-/// Every calamity record (`CalamityHead`) and calamity class record (`EeCalamityClassFields`).
+/// Every calamity record (`CalamityHead`), calamity class record (`EeCalamityClassFields`) and its contagion
+/// functor (`ContagionFunctor`).
 static CALAMITIES: RecordLock = RecordLock::new("the calamity records", &CALAMITIES_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
@@ -560,6 +561,19 @@ pub fn edit_calamity_class<R>(
     f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
 ) -> R {
     edit_record(&CALAMITIES, kl, 0, f)
+}
+
+/// A copy of the contagion functor at `fu` (a class's, made by `functor_new`).
+pub fn contagion_functor(fu: usize) -> ee_sim::tech::contagion_functor::ContagionFunctor {
+    read_record(&CALAMITIES, fu, 0, |f: &ee_sim::tech::contagion_functor::ContagionFunctor| *f)
+}
+
+/// Change the contagion functor at `fu`.
+pub fn edit_contagion_functor<R>(
+    fu: usize,
+    f: impl FnOnce(&mut ee_sim::tech::contagion_functor::ContagionFunctor) -> R,
+) -> R {
+    edit_record(&CALAMITIES, fu, 0, f)
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -1025,8 +1039,15 @@ mod tests {
         assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| calamity_class(kl))).is_err());
         assert!(std::panic::catch_unwind(|| with_calamity(c, |_| edit_calamity_class(kl, |_| ()))).is_err());
         assert!(std::panic::catch_unwind(|| calamity_fields(0)).is_err());
+        // the class's contagion functor is under the same lock
+        let functor = Box::new(ee_sim::tech::contagion_functor::ContagionFunctor::default());
+        let fu = &*functor as *const ee_sim::tech::contagion_functor::ContagionFunctor as usize;
+        edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
+        assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
+        assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| contagion_functor(fu))).is_err());
         CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
         assert_eq!(class.mClassFlags, 5);
+        assert_eq!(functor.fields.mUpdates, 3);
     }
 
     #[test]

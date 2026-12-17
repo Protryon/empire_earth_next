@@ -190,14 +190,16 @@ impl ContagionRuntime for GameContagion {
     }
 
     fn functor(&self, id: u64) -> ContagionFunctor {
-        *super::calamity_objects::fobj(id as P)
+        super::records::contagion_functor(id as P)
     }
     fn cast(&self, calamity: u64) -> Cast {
         super::calamity_objects::cast(calamity as P)
     }
     fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        let class = super::calamity_objects::fobj(functor as P);
+        // One lock covers both records: update a copy of the functor, then store it.
+        let mut class = super::records::contagion_functor(functor as P);
         super::records::edit_calamity(calamity as P, |h| class.update(elapsed, &mut h.fields));
+        super::records::edit_contagion_functor(functor as P, |f| *f = class);
     }
 }
 

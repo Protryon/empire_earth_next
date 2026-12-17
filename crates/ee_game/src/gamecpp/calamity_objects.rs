@@ -26,18 +26,9 @@ use crate::gamecpp::calamity_capture as cap;
 
 // ---- the records
 
-pub(super) fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
-    // SAFETY: a live functor (made by `functor_new`), used before the next C++ call
-    super::records::at_head_mut(fu, 0)
-}
-
-pub(crate) fn functor<'a>(fu: P) -> &'a mut EeContagionFunctorFields {
-    &mut fobj(fu).fields
-}
-
 /// The functor's effect `i` (0: `mEffect`, 1: `mEffect2`, 2: `mEffect3`).
 pub(crate) fn functor_effect(fu: P, i: usize) -> P {
-    fobj(fu).effects[i]
+    super::records::contagion_functor(fu).effects[i]
 }
 
 fn target(c: P) -> P {
@@ -777,7 +768,7 @@ fn functor_delete(table: &ee_sim::world::graphic_effects::GraphicEffects, fu: P)
     if fu == 0 {
         return;
     }
-    if functor(fu).mKind == cc::EE_CALAMITY_FUNCTOR_FIRE {
+    if super::records::contagion_functor(fu).fields.mKind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         table.release(functor_effect(fu, 0));
     }
     // SAFETY: made by `functor_new`, deleted once (the class's media list clears its pointer)

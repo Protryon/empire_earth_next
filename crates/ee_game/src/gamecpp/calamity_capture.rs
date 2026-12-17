@@ -89,7 +89,7 @@ fn functor(table: &ee_sim::world::graphic_effects::GraphicEffects, r: &mut Recor
         r.u32(0);
         return;
     }
-    let f: EeContagionFunctorFields = *super::calamity_objects::functor(fu);
+    let f: EeContagionFunctorFields = super::records::contagion_functor(fu).fields;
     r.u32(TAGS[f.mKind as usize]);
     match f.mKind {
         // the extra damage's and the mind control's own field, then the area effects' base (the C++ switch's break)

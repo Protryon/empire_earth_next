@@ -60,7 +60,8 @@ pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
 }
 
 pub use super::global_objects::{
-    calamity_class, calamity_fields, calamity_links, edit_calamity, edit_calamity_class, with_calamity,
+    calamity_class, calamity_fields, calamity_links, contagion_functor, edit_calamity, edit_calamity_class,
+    edit_contagion_functor, with_calamity,
 };
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
 
