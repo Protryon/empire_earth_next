@@ -2797,3 +2797,29 @@ Census over the lane's files, round 3's tip -> this round:
   - Unit handles inside the effect arguments, head and hooks are still `u64`; they are to become ee_sim's
     `UnitId`.
   - ee_game's `unit_opacity` wrapper still writes into its caller's field.
+
+### R4 idiomatic gfx lane, round 5 (unit slots): an effect's units as one typed slot (`r4-gfx`, 2026-12-17)
+
+- `EffectUnitSlot { Empty, Saved(u32), Held { handle: NonZeroU64, id: Option<UnitId> } }` in `gfx::effect_obj`
+  holds each of an effect's units: the attached unit, the tracer beam's target and the marching line's two ends.
+  - It replaces each raw `u64` beside its `Option<UnitId>`, the shared `unit_is_saved_id` flag and the
+    `NO_TARGET_SAVED` sentinel. A saved "none" is `Saved(u32::MAX)`.
+  - `Load` writes `Saved`, and `RepairPointers` turns it into `Held` (or `Empty`). Release, replace and save
+    match on the slot.
+- The damaged tick takes the unit's `Option<UnitId>`. These read-only fx hooks look the unit up by its id:
+  - farm variant and farm doppelganger, both kinds;
+  - farm opacity;
+  - area effects;
+  - icons selected.
+- ee_game's `unit_opacity` (gamecpp) returns its `UnitOpacity`; the fill writes the opacity itself.
+- Follow-up for an ee_sim owner: ee_sim's effect-unit API takes a unit as a handle and generation pair, so
+  `Held` keeps the handle. With id-only entries, `Held` could drop its handle and the args could carry `UnitId`:
+  - `retain_effect_unit(handle)`
+  - `release_effect_unit(handle, Option<UnitId>)`
+  - `restore_effect_unit(saved) -> (u64, Option<UnitId>)`
+  - `WorldRead::project_retained_unit(handle, id, ..)` and `UnitView::retained_in`
+  - `release_unit_ref_in(owner, handle)` (the marching line's ends)
+  - `EffectPlace`'s unit handles
+- Remaining in gfx: the effect args (`EeGfxEffectArgs.unit`, `to_unit`) and the hooks that hand the unit to
+  handle-based helpers (`complex_of_in`, `with_unit_in`, `unit_graphic`, the doppelganger hook) still carry
+  handles.
