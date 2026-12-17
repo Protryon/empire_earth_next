@@ -6,7 +6,6 @@ pub mod set;
 use set::SparseArray;
 
 /// A tile (`U2DPoint<long>`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TilePoint {
     pub x: i32,
