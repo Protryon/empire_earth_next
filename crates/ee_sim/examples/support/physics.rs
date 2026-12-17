@@ -15,7 +15,7 @@ use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
-use ee_sim::units::tick_driver::TickDriver;
+use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
 use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
 use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
@@ -94,7 +94,8 @@ impl Driver {
         let mut world = World::new();
         world.collision_settings.set_unit(16);
         let mut world_entries =
-            vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldWonderHealEpochStep as usize + 1];
+            vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize + 1];
+        world_entries[EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as usize].mLongValue = 264;
         world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
         world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].mLongValue = 10;
         world.install_data(SimulationData { world_entries, ..Default::default() }.into());
@@ -209,15 +210,21 @@ impl Driver {
             owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
         let start = n * 1000;
-        let driver = TickDriver::begin(owner, &shared, start).unwrap();
-        let tick = driver.timing();
-        let civ = tick.civilization(true, true, true);
-        let resources_due = tick.resource_timer_due(264);
+        let driver = TickDriver::begin(owner, start).unwrap();
+        let (resources, civ) = owner.inspect(|world| {
+            driver.civilization(CivilizationInputs {
+                server: true,
+                local: world.player_by_handle(self.player),
+                ..Default::default()
+            })
+        });
+        let weather_step = resources.after_civilization();
+        let resources_due = weather_step.resources_due;
         // Enable storms after one overdue step. A fixed seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
-        let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        let area = driver.after_weather();
+        let (paths, weather) = weather_step.weather(self.time_of_day, self.yaw, deadline);
+        let area = paths.after_weather();
         let area_due = area.area_due;
         let players = area.after_area();
         let shift_due = players.shift_due;
