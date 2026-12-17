@@ -1020,14 +1020,14 @@ mod tests {
         assert!(Arc::ptr_eq(&job.assets, &world.shared));
         assert!(job.take_signal().is_none());
         job.enter();
-        assert!(matches!(job.advance(&mut world).0, Work::Done));
+        assert!(matches!(job.cursor.advance(&mut world), Work::Done));
         drop(job);
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 55);
         let release = UpgradeRequest(Order::Release(MediaSession::new(&world, 0, cursor.upgrade)));
         let mut job = release.prepare(&world).0.unwrap();
-        assert!(matches!(job.advance(&mut world).0, Work::Member { kind: Media::Model, object: 55, load: false }));
+        assert!(matches!(job.cursor.advance(&mut world), Work::Member { kind: Media::Model, object: 55, load: false }));
         assert!(world.is_live_upgrade(key));
-        assert!(matches!(job.advance(&mut world).0, Work::Removed(Some(_))));
+        assert!(matches!(job.cursor.advance(&mut world), Work::Removed(Some(_))));
         assert!(UpgradeRequest(Order::Destroy(cursor.upgrade)).prepare(&world).0.is_none());
     }
 
