@@ -1250,27 +1250,30 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_boolean(false);
         return 1;
     }
-    let Some(g) = input.game() else {
+    let Some(g) = input.command_seat(l) else {
         l.push_boolean(false);
         return 1;
     };
     let raw_id = int_at(l, 1);
-    let c = g.own(s, raw_id);
     let n = int_at(l, 2);
-    let mut done = false;
-    if let Some(c) = c {
-        let capacity: i32 = c.class().map_or(0, |k| k.unit_class().fields.mGarrisonCapacity);
-        if n > 0 && c.is_built() && c.hit_points() > 0 && capacity > 0 {
-            let fields = c.complex_fields();
-            let count = (fields.mGarrisonCount as i32).wrapping_add(n);
-            done = crate::units::cu_cargo::add_garrison(
-                &mut crate::units::cu_body::game::Game::for_owner(g.world_owner()),
-                c.handle() as u64,
-                count as i64,
-                fields.mGarrisonPopulation as i32 as i64,
-            );
+    let grant = s.read(|world, state| {
+        let c = g.own_in(world, state, raw_id)?;
+        let capacity = c.class_in(world)?.unit_class().fields.mGarrisonCapacity;
+        if n <= 0 || !c.is_built() || c.hit_points() <= 0 || capacity <= 0 {
+            return None;
         }
-    }
+        let fields = c.complex_fields();
+        let count = fields.mGarrisonCount.wrapping_add(n);
+        Some((c.handle(), count, fields.mGarrisonPopulation))
+    });
+    let done = grant.is_some_and(|(unit, count, population)| {
+        crate::units::cu_cargo::add_garrison(
+            &mut crate::units::cu_body::game::Game::for_owner(g.world_owner()),
+            unit,
+            i64::from(count),
+            i64::from(population),
+        )
+    });
     trace(me_ptr, c"next.garrison_fill", &format!("id={} n={} done={}", int_at(l, 1), n, done as i32));
     l.push_boolean(done);
     1

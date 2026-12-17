@@ -1980,11 +1980,23 @@ fn tile_ok(g: &Game<'_>, x: i32, y: i32) -> bool {
     x >= 0 && y >= 0 && g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some())
 }
 
-fn xy_arg(l: LuaCtx<'_>, g: &Game<'_>, i: i32) -> Option<(i32, i32)> {
-    if !is_int(l, i) || !is_int(l, i + 1) || !tile_ok(g, int_at(l, i), int_at(l, i + 1)) {
+// Terrain orders sample the mesh. The installed rectangular grid can
+// include cells outside the playable diamond.
+fn order_point(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef) -> Option<(i32, i32)> {
+    if !is_int(l, 2) || !is_int(l, 3) {
         return None;
     }
-    Some((int_at(l, i), int_at(l, i + 1)))
+    let (x, y) = (int_at(l, 2), int_at(l, 3));
+    if x < 0 || y < 0 {
+        return None;
+    }
+    s.read(|world, _| {
+        order_tiles(world, g, &[(x, y)])?;
+        if g.t.view().is_none() && !world.map()?.terrain.is_valid_tile(x as u32, y as u32) {
+            return None;
+        }
+        Some((x, y))
+    })
 }
 
 fn ids_len(s: StateRef) -> i32 {
@@ -2142,22 +2154,7 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Ok(pair) => pair,
         Err(n) => return n,
     };
-    if !is_int(l, 2) || !is_int(l, 3) {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
-    let (x, y) = (int_at(l, 2), int_at(l, 3));
-    // AttackGround samples mesh height before forming groups. An installed
-    // rectangular grid can include cells outside the playable diamond.
-    if x < 0
-        || y < 0
-        || !s.read(|world, _| {
-            order_tiles(world, &g, &[(x, y)]).is_some()
-                && (input.world.is_some()
-                    || world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32)))
-        })
-    {
-        return result(l, BAD_ARGUMENT, 0, 0);
-    }
+    let Some((x, y)) = order_point(l, &g, s) else { return result(l, BAD_ARGUMENT, 0, 0) };
     run(
         &g,
         s,
@@ -2341,19 +2338,36 @@ fn lua_heal(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.garrison(ids, building)` / `ai.load(ids, transport)`
 fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
     let verb = if garrison { "garrison" } else { "load" };
-    command!(l, input, g, s, false, Test::Any, verb);
-    let id = forwarded_arg(l, s, 2);
-    let into = g.own(s, id).filter(|c| match c.class() {
-        Some(k) if garrison => k.unit_class().fields.mGarrisonCapacity > 0,
-        Some(k) => is_transport(&k),
-        None => false,
-    });
-    let Some(into) = into else { return result(l, BAD_ARGUMENT, 0, 0) };
-    s.with_mut(|st| st.ids2.retain(|&k| k != id));
-    let before = into.cargo_len() as i32;
+    let (g, s) = match begin_selection(l, input, Test::Any, verb) {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let raw = is_int(l, 2).then(|| int_at(l, 2));
+    let Some((id, into, before)) = s.scan(|world, state| {
+        let id = state.forward_id(raw?);
+        let carrier = g.own_in(world, state, id)?;
+        let class = carrier.class_in(world)?;
+        if !(if garrison { class.unit_class().fields.mGarrisonCapacity > 0 } else { is_transport(&class) }) {
+            return None;
+        }
+        // Boarding resolves a live container by saved ID after the selection
+        // is installed. Reject stale links before detaching passengers.
+        if input.world.is_none()
+            && (world.unit_store.object_of(id as u32) != Some(carrier.handle())
+                || !carrier.has_tile_node()
+                || carrier.tile_in(world).is_none()
+                || (!garrison && crate::units::rec::order_terrain(world).is_none()))
+        {
+            return None;
+        }
+        state.ids2.retain(|&k| k != id);
+        Some((id, carrier.unit_id()?, carrier.cargo_len() as i32))
+    }) else {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
     let kind = if garrison { EEMessageID::kMessageLoadGarrison } else { EEMessageID::kMessageLoadTransport };
     run(&g, s, &message(kind, Execution::Selection, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
-    take(s, &into);
+    s.update_held(1, true, |_, _, _| Some(into));
     done(l, &g, s, verb, id, before)
 }
 
@@ -2369,8 +2383,14 @@ fn lua_load(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.unload(containers, x, y)`
 fn lua_unload(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Any, "unload");
-    let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (g, s) = match begin_selection(l, input, Test::Any, "unload") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    let Some((x, y)) = order_point(l, &g, s) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    if input.world.is_none() && s.read(|world, _| crate::units::rec::order_terrain(world).is_none()) {
+        return result(l, CANNOT_DO, 0, 0);
+    }
     run(
         &g,
         s,
