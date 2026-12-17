@@ -23,8 +23,8 @@ triggers see the right units.
 ## Creation since the audit
 
 The [standalone executor](../../crates/ee_sim/src/scenario/create.rs) can
-now create single-tile land units, surface ships, transports and stationary ambient buildings for a
-fixed player in a rectangular area.
+now create single-tile land units, surface ships, aircraft, transports
+and stationary ambient buildings for a fixed player in a rectangular area.
 It uses the ordinary placement and registration code. It checks the player,
 technology, upgrade, pending roster, map and available saved IDs before
 drawing a count. Copying existing units, walls, other buildings, proximity filters
@@ -33,12 +33,18 @@ and off-map creation still require other paths.
 Of 598 linked creation effects, 534 select a new class for a fixed seat
 with ordered count bounds and a rectangular area with a nonnegative anchor,
 without a parent, map selection, proximity or attribute filters. Of these,
-470 in 25 scenarios reference a candidate class with tile size 1 in
+507 in 25 scenarios reference a candidate class with tile size 1 in
 `data/db/dbobjects.csv`. The breakdown is 304 land units (category 5),
-20 citizens (6), five priests (13), two military heroes (23), 11 ships (4), 14 naval transports (18), one land transport (16) and 113 flags
-or flares (category 2 in the ambient family). The installed class flags,
-terrain, player state and placement still determine whether a unit can
-be created.
+20 citizens (6), five priests (13), two military heroes (23), 11 ships (4),
+14 naval transports (18), one land transport (16), 24 helicopters (7),
+one helicopter transport (17), 12 airplanes (3) and 113 flags or flares
+(category 2 in the ambient family). The remaining 27 rectangles specify
+17 buildings and ten spacecraft.
+
+Aircraft require non-space terrain and airplanes require an installed
+air traffic controller. Seven aircraft candidates come from Look to the
+Stars and Eye of God. Check the actual terrain before counting these as
+runnable. Class flags, player state and placement can also reject creation.
 
 ## Ownership transfer
 
@@ -48,6 +54,14 @@ a rebuilt selection before shuffling. Unit types and transfer eligibility
 depend on runtime state. The standalone executor accepts single-part land units
 (category 5) that keep their class, are on the map, have no passengers,
 and have the required player groups, roster and upgrade data.
+
+Nonblocking stationary ambient markers can also transfer. The initial
+unit lists identify 51 linked transfers selecting only flares 476 and
+477. Tooth and Nail accounts for 36, Operation Watchtower and The Breaking
+Point seven each, and Eye of God one. Eight transfers return the flares to
+their initial owners and depend on an earlier transfer. The recount below
+uses trigger records only. These marker counts require joining saved unit
+IDs to the scenario unit headers.
 
 Transfer creates a replacement and scales health against the two player
 upgrades. The original saved ID remains in the scenario until the physics
@@ -371,7 +385,7 @@ def candidates(sm, linked):
         yield "rectangle"
         row = classes.get(obj["mClass"], {})
         category = row.get("mCategory")
-        allowed = category in ("4", "5", "6", "13", "16", "18", "23") or (category == "2" and row["mFamily"] == "ambient")
+        allowed = category in ("3", "4", "5", "6", "7", "13", "16", "17", "18", "23") or (category == "2" and row["mFamily"] == "ambient")
         if allowed and row["mTileSize"] == "1":
             yield "create"
             yield "category " + category
