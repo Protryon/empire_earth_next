@@ -6,7 +6,7 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 166
+## Current implementation through round 168
 
 The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
 use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
@@ -111,19 +111,29 @@ piece is the ability to complete the same work from saved state and inputs.
   The [spell checkpoint](ee-sim-calamity-boundary.md) resolves class slots,
   unit links and contagion membership without loading any media.
 
-### Command ownership after round 166
+### Command ownership after round 168
 
 The [network bodies](../../crates/ee_sim/src/netmsg/bodies.rs) still ask the
 [game adapter](../../crates/ee_game/src/gamecpp/msg_host.rs) for some inputs.
 These are static enum variant counts. One variant can serve multiple records.
 
-| Route | Round 157 | Round 159 | Round 164 | Round 166 | Responsibility |
-| --- | ---: | ---: | ---: | ---: | --- |
-| UnitCommand through the game | 12 | 0 | 0 | 0 | All 14 current variants run in simulation. |
-| Order through the game | 23 | 0 | 0 | 0 | All 24 current variants run in simulation, including gates. |
-| GameMessage | 11 | 8 | 8 | 8 | Civilization exchanges, loading, migration and flares. |
-| PlayerCommand | 9 | 6 | 6 | 5 | Cheat admission, acknowledgement, shift mode, minimap and JIT UI. |
-| WorldCommand | 23 | 22 | 20 | 20 | Includes cinematic, session and display actions. |
+| Route | Round 157 | Round 159 | Round 164 | Round 166 | Round 168 | Responsibility |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| UnitCommand through the game | 12 | 0 | 0 | 0 | 0 | All 12 current variants run in simulation. |
+| Order through the game | 23 | 0 | 0 | 0 | 0 | All 24 current variants run in simulation, including gates. |
+| GameMessage | 11 | 8 | 8 | 8 | 8 | Civilization exchanges, loading, migration and flares. |
+| PlayerCommand | 9 | 6 | 6 | 5 | 4 | Acknowledgement, shift-mode mouse feedback, minimap and JIT UI. |
+| WorldCommand | 23 | 22 | 20 | 20 | 19 | Includes cinematic, session and display actions. |
+
+[Server replay](../../crates/ee_sim/src/netmsg/replay.rs) accepts an ordered slice
+of validated records. The caller restores the selection cursor with the match.
+Broadcast accounting includes rejected commands. A departed sender is skipped.
+The live and standalone queues share the decoder for immediate edits, including
+cheats, resignation and daylight. Deliver pending daylight at the recorded
+physics boundary. The two-seat proof runs a selection on tick 7, restores
+after tick 8 and checks the ID through the remaining commands. It runs with
+an unpublished clock. Other records, including general group orders, still
+need portable dispatch. An unsupported input reports its position.
 
 Use the accepted civilization data and logical departure as recorded inputs.
 The game can own packet exchange, chat and loading. The simulation applies accepted cheats and resignations. Audit

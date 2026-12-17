@@ -59,7 +59,13 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
             micro = function(info, memory)
                 memory.me = ai.me()
                 memory.time = ai.time()
-                memory.roster = ai.players()[1].id
+                local seats = ai.players()
+                memory.roster = seats[1].id
+                if seats[2] and seats[2].id == 3 and seats[2].hostile and not seats[2].enemy then
+                    ai.request_help(3, 27)
+                    ai.tribute(3, {food=11})
+                    ai.diplomacy(3, "enemy")
+                end
                 local ids = ai.units({})
                 memory.units = #ids
                 if #ids == 2 then
@@ -290,6 +296,57 @@ fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Ll
         .into_iter()
         .filter_map(|output| if let Output::Llm(request) = output { Some(request) } else { None })
         .collect()
+}
+
+#[test]
+fn installed_lua_delivers_help_and_tribute_in_order_across_an_empty_slot() {
+    check_diplomacy(true, true);
+    check_diplomacy(false, true);
+}
+
+#[test]
+fn installed_diplomacy_leaves_the_stance_unchanged_without_ally_lists() {
+    check_diplomacy(false, false);
+}
+
+fn check_diplomacy(published: bool, ready: bool) {
+    let mut header = Box::<Header>::default();
+    let (store, player, _) = session(published.then_some(header.as_mut()));
+    let sender = PlayerId::new(1).unwrap();
+    let receiver = PlayerId::new(3).unwrap();
+    let target = store.update(|world| {
+        let origin = world.player_mut(sender).unwrap();
+        origin.saved.mResourceCaps[2] = 20;
+        origin.saved.mEnemies[3] = 0;
+        origin.rts.mSaveVisMap = true;
+        let mut p = Box::new(Player::new_computer());
+        p.rts.mPlayerID = 3;
+        p.rts.mSaveVisMap = true;
+        p.lists = ready.then(Box::default);
+        p.saved.mEnemies[1] = 1;
+        p.saved.mResourceCaps[2] = 0;
+        let handle = p.as_handle();
+        if published {
+            p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
+            header.rts.mNumPlayers = 4;
+            header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).cast();
+        }
+        world.set_player(receiver, p);
+        handle
+    });
+    let cp = CpHandle::from(target);
+    next_game::next_state_set_ai(store.as_ref(), cp, b"probe");
+    play(&store, 1, &mut ReplyReplay::default());
+    let mut bytes = Vec::new();
+    assert!(next_game::next_save(store.as_ref(), cp, &mut bytes));
+    let events = next_save::decode(&bytes, 0).unwrap().events;
+    let stock = store.inspect(|world| [sender, receiver].map(|id| world.player(id).unwrap().saved.mResourceCaps[2]));
+    let enemy = store.inspect(|world| world.player(sender).unwrap().saved.mEnemies[3]);
+    retire(&store, player);
+    retire(&store, target);
+    assert_eq!(enemy, u32::from(ready));
+    assert_eq!(stock, [9, 11]);
+    assert_eq!(events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(), [(6, 1, 20), (5, 1, 11)]);
 }
 
 #[test]

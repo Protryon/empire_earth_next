@@ -1,6 +1,7 @@
 //! A fixed two-seat match. Static roster and rules are fixture data.
 //! Persist the changing ledger alongside the production manager bytes.
 use super::{climate::Climate, opponent::Opponent, Driver};
+use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::Inputs;
 pub(super) const END: u32 = 4096;
 
@@ -8,10 +9,11 @@ pub(super) struct Match {
     round: OfflineRound,
     opponent: Opponent,
     climate: Climate,
+    cursor: Cursor,
 }
 
 impl Match {
-    pub(super) fn inputs(&mut self) -> (Inputs<'_>, &mut Climate) {
+    pub(super) fn inputs(&mut self) -> (Inputs<'_>, &mut Climate, &mut Cursor) {
         (
             Inputs {
                 authority: true,
@@ -22,6 +24,7 @@ impl Match {
                 ..Default::default()
             },
             &mut self.climate,
+            &mut self.cursor,
         )
     }
 }
@@ -48,6 +51,17 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
         let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
         rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData.into())
     }
+    let mut cursor = Cursor::default();
+    let saved = if let Some(bytes) = saved {
+        let (ids, rest) = bytes.split_first_chunk::<16>().ok_or(io::ErrorKind::InvalidData)?;
+        cursor.selection = *ids;
+        Some(rest)
+    } else {
+        None
+    };
+    // This driver also supports a connected physics fixture. Remove
+    // publication here so the match can only use installed inputs.
+    driver.store.shared().clock.retire();
     let (saved, ai, weather) = if let Some(bytes) = saved {
         let (scenario, rest) = section(bytes)?;
         let (ai, weather) = section(rest)?;
@@ -120,7 +134,7 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> 
     })?;
     let opponent = Opponent::install(&driver.store, ai)?;
     let climate = Climate::install(&driver.store, weather)?;
-    Ok(Match { round, opponent, climate })
+    Ok(Match { round, opponent, climate, cursor })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
@@ -130,7 +144,8 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
         bytes
     });
-    let mut payload = (scenario.len() as u32).to_le_bytes().to_vec();
+    let mut payload = state.cursor.selection.to_vec();
+    payload.extend((scenario.len() as u32).to_le_bytes());
     payload.extend(scenario);
     let ai = state.opponent.save()?;
     payload.extend((ai.len() as u32).to_le_bytes());
@@ -141,6 +156,7 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
 
 pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
     let round = &state.round;
+    emit(state.cursor.selection[1].into());
     state.opponent.observe(&mut emit);
     state.climate.observe(&driver.store, &mut emit);
     driver.store.inspect(|world| {
@@ -168,6 +184,10 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32))
 
 /// Independent expectations catch a regression common to both processes.
 pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
+    assert_eq!(state.cursor.selection[1], if tick < 7 { 0 } else { 7 });
+    let clock = &driver.store.shared().clock;
+    assert!(clock.snapshot().is_none());
+    assert_eq!(clock.saved().mCurrentTick, tick);
     state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
         let terminal = tick == END;
