@@ -388,6 +388,7 @@ impl Driver {
                         scripts: inputs.scripts,
                         scenario: inputs.scenario,
                         round: inputs.round,
+                        message_fields: &[],
                     };
                     let step = server.step(&self.store, Some(batch), turn);
                     assert!(step.skipped_dumps.is_empty());
