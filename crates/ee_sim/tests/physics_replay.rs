@@ -872,6 +872,24 @@ fn weak_script_access_cannot_consume_a_physics_tick() {
 }
 
 #[test]
+fn tick_keeps_the_manufacturing_delay_installed_before_the_draw() {
+    use std::sync::Arc;
+    let driver = Driver::new(37);
+    let store = &driver.store;
+    let shared = store.shared();
+    let weak = Arc::downgrade(store);
+    shared.random.set_trace(Some(Arc::new(move |_, _| {
+        weak.upgrade().unwrap().update(|world| world.install_data(Arc::default()));
+    })));
+    let tick = TickDriver::begin(store.as_ref(), 5).unwrap();
+    shared.random.set_trace(None);
+    let (resources, _) = tick.civilization(CivilizationInputs::default());
+    // The original table delays manufacturing until 264s. The empty replacement has no delay.
+    assert!(!resources.after_civilization().resources_due);
+    assert!(shared.clock.saved().mResourceTimerPending);
+}
+
+#[test]
 fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
     use std::sync::Arc;
 
