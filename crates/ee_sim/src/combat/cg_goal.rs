@@ -74,12 +74,17 @@ pub(crate) mod game {
     struct Borrowed<'w> {
         goal: u64,
         state: GoalRecord<'w>,
+        class: u64,
         unit: u64,
         target: u64,
         kind: CombatGoal,
     }
 
     impl LocalConditions for Borrowed<'_> {
+        type Surface = crate::units::ucs_impact::PreparedImpact;
+        fn surface(&mut self, water: bool) -> Self::Surface {
+            Self::Surface::read(self.state.world, self.class, self.unit, water)
+        }
         type Aim = Option<Aim>;
         type Reach = PendingReach;
         fn reach(&mut self, test: goals::ReachTest) -> PendingReach {
@@ -208,13 +213,12 @@ pub(crate) mod game {
         fn targetable(&mut self) -> bool {
             self.targetable
         }
-        fn ground_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)
-        }
-        fn water_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, true)
+        type Surface = crate::units::ucs_impact::PreparedImpact;
+        fn finish_impact(&mut self, surface: Self::Surface) -> bool {
+            surface.finish(self.owner)
         }
     }
+
     struct ActionContext<'a> {
         owner: &'a dyn GameWorld,
         unit: u64,
@@ -291,7 +295,7 @@ pub(crate) mod game {
             let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
                 m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
             });
-            let pending = goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind });
+            let pending = goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
             (recording, (target, ground, location), pending)
         });
         let (target, ground, location) = ctx_input;
@@ -330,7 +334,7 @@ pub(crate) mod game {
             let w = step.world;
             let turn = matches!(action, StepAction::Face).then(|| {
                 let state = GoalRecord::in_world(w, goal);
-                let aim = Borrowed { goal, state, unit, target, kind }.aim(FacingCheck::Target);
+                let aim = Borrowed { goal, state, unit, target, kind, class: 0 }.aim(FacingCheck::Target);
                 (aim, animation)
             });
             let frames = if let StepAction::Fire(source) = action {

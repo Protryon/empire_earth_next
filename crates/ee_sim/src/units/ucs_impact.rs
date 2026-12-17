@@ -225,21 +225,39 @@ impl ImpactResult {
 
 #[cfg(not(test))]
 pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
-    use super::{
-        goal_obj, rust_goal,
-        uc_body::{game::Game, UcHost},
-    };
-    let mut h = Game::for_owner(owner);
-    let Some(phase) = h.map_records(|world| ImpactRequest::start(world, class, unit, water)) else { return false };
-    let result = match phase {
-        ImpactPhase::Ready(result) => result,
-        ImpactPhase::Locate { goal, request } => {
-            let mut io = rust_goal::EeUnitsGoalIo::default();
-            goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
-            h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])))
-        }
-    };
-    result.apply(&mut h)
+    use super::uc_body::{game::Game, UcHost};
+    let prepared = Game::for_owner(owner).map_records(|world| PreparedImpact::read(world, class, unit, water));
+    prepared.finish(owner)
+}
+
+/// The simulation samples the surface in the goal condition's existing
+/// borrow. The exercise driver can still request a single check directly.
+#[cfg(not(test))]
+pub(crate) struct PreparedImpact(Option<ImpactPhase>);
+
+#[cfg(not(test))]
+impl PreparedImpact {
+    pub(crate) fn read(world: &crate::World, class: u64, unit: u64, water: bool) -> Self {
+        Self(ImpactRequest::start(world, class, unit, water))
+    }
+
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        use super::{
+            goal_obj, rust_goal,
+            uc_body::{game::Game, UcHost},
+        };
+        let Some(phase) = self.0 else { return false };
+        let mut h = Game::for_owner(owner);
+        let result = match phase {
+            ImpactPhase::Ready(result) => result,
+            ImpactPhase::Locate { goal, request } => {
+                let mut io = rust_goal::EeUnitsGoalIo::default();
+                goal_obj::invoke_io_in(owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
+                h.map_records(|world| request.resolve(world, Some([io.f[0], io.f[1], io.f[2]])))
+            }
+        };
+        result.apply(&mut h)
+    }
 }
 
 /// Ground queries must use the published map, which can lag behind
