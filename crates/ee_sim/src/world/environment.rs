@@ -216,31 +216,83 @@ impl Environment {
     /// Step newest first. Publish geometry before a stay/pause random draw,
     /// and commit STRM before cancellation or stepping the next storm. World
     /// access, draw observers and capture can all query the installed snow.
-    fn step_storms(
+    pub(crate) fn step_storms(
         &self,
         owner: &dyn GameWorld,
         manager: usize,
         time: u32,
         recording: &Recording,
     ) -> Vec<StormProjection> {
-        let count = self.storms.read().unwrap().managers.get(&manager).map_or(0, Vec::len);
-        let mut projections = Vec::with_capacity(count);
-        for index in (0..count).rev() {
-            let mut snapshot = self.storms.read().unwrap().managers[&manager][index].clone();
-            let moved = snapshot.state.move_due(owner, time, recording);
-            if moved {
-                self.publish(manager, index, &snapshot);
-            }
-            let output = snapshot.state.finish(owner, time, &self.random);
-            self.publish(manager, index, &snapshot);
-            let StormEntry { handle, mut state } = snapshot;
-            state.capture(recording, Some(time));
-            let expired = state.is_over();
-            if expired {
-                state.cancel(owner);
-                self.remove_storm(manager, index);
-            }
-            projections.push(StormProjection { handle, moved, state, output, expired });
+        use crate::app::storm::{StormAction, StormInput};
+        let mut remaining = self.storms.read().unwrap().managers.get(&manager).map_or(0, Vec::len);
+        let mut projections = Vec::with_capacity(remaining);
+        let mut resume = None;
+        while remaining != 0 {
+            // Fold consecutive ready requests, deadlines and retirements
+            // into one edit. Stop before each externally visible operation.
+            let work = owner.update(|world| {
+                while remaining != 0 {
+                    let index = remaining - 1;
+                    let (mut snapshot, moved, input) = resume.take().unwrap_or_else(|| {
+                        let entry = self.storms.read().unwrap().managers[&manager][index].clone();
+                        (entry, false, StormInput::Start)
+                    });
+                    let action = snapshot.state.advance_in(world, time, recording, input);
+                    if let StormAction::Complete(output) = action {
+                        self.publish(manager, index, &snapshot);
+                        let expired = snapshot.state.is_over();
+                        if recording.active() || (expired && snapshot.state.request != 0) {
+                            return Some((snapshot, moved, StormAction::Complete(output)));
+                        }
+                        if expired {
+                            self.remove_storm(manager, index);
+                        }
+                        projections.push(StormProjection {
+                            handle: snapshot.handle,
+                            moved,
+                            state: snapshot.state,
+                            output,
+                            expired,
+                        });
+                        remaining -= 1;
+                    } else {
+                        return Some((snapshot, moved, action));
+                    }
+                }
+                None
+            });
+            let Some((mut snapshot, mut moved, action)) = work else {
+                break;
+            };
+            let index = remaining - 1;
+            let input = match action {
+                StormAction::Tile(i) => StormInput::Clip { index: i, at: snapshot.state.candidate(recording, i) },
+                StormAction::Draw { moved: changed } => {
+                    moved = changed;
+                    if moved {
+                        self.publish(manager, index, &snapshot);
+                    }
+                    let moving = snapshot.state.fields.mState == 3;
+                    StormInput::Delay { moving, delay: snapshot.state.draw_delay(&self.random) }
+                }
+                StormAction::Request => {
+                    snapshot.state.request_route(owner);
+                    StormInput::Requested
+                }
+                StormAction::Complete(output) => {
+                    let StormEntry { handle, mut state } = snapshot;
+                    state.capture(recording, Some(time));
+                    let expired = state.is_over();
+                    if expired {
+                        state.cancel(owner);
+                        self.remove_storm(manager, index);
+                    }
+                    projections.push(StormProjection { handle, moved, state, output, expired });
+                    remaining -= 1;
+                    continue;
+                }
+            };
+            resume = Some((snapshot, moved, input));
         }
         projections
     }
@@ -378,7 +430,10 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     let expected = recorded(|recording| {
         for (kind, phase) in [(STORM_BLIZZARD, 6), (STORM_RAIN, 2), (STORM_SNOW, 5)] {
             let mut state = storm(kind, phase);
-            state.finish(&owner, 42, &env.random);
+            assert!(matches!(
+                state.advance_in(&mut owner.0.lock().unwrap(), 42, recording, crate::app::storm::StormInput::Start),
+                crate::app::storm::StormAction::Complete(_)
+            ));
             state.capture(recording, Some(42));
         }
     });
@@ -390,4 +445,67 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     assert_eq!(env.storm_state(2, 21).unwrap().fields.mState, 5);
     env.install_manager(2);
     assert!(env.in_snow([4, 5]));
+}
+
+#[test]
+fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
+    use crate::app::{
+        capture::tests::recorded,
+        storm::{new_fields, STORM_RAIN},
+    };
+    use crate::world::game_hooks::TestOwner;
+    let run = |recording: &Recording| {
+        let mut world = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 12;
+        map.reserve_tiles(144);
+        map.reset_grid(144);
+        for y in 0..12 {
+            for x in 0..12 {
+                let (slot, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(slot));
+            }
+        }
+        world.install_map(map);
+        world.shared.clock.set_standalone_rate(1, 1.);
+        let env = world.shared.environment.clone();
+        let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
+        let mut moving = StormState {
+            fields: new_fields(STORM_RAIN),
+            center: [2, 2],
+            tiles: vec![[2, 2]; 45],
+            path: vec![[10, 2]],
+            ..Default::default()
+        };
+        moving.fields.mState = 3;
+        moving.route.goal = [10, 2];
+        let mut ready = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+        ready.fields.mState = 2;
+        env.install_manager(1);
+        env.add_state(1, 1, ready.clone());
+        env.add_state(1, 2, moving);
+        env.add_state(1, 3, ready);
+        env.random.set_seed(6000);
+        let probe = owner.clone();
+        env.random.set_trace(Some(Arc::new(move |_, _| {
+            let world = probe.0.try_lock().expect("release storm world for draw");
+            let weather = &world.shared.environment;
+            assert_eq!(weather.storm_state(1, 3).unwrap().fields.mState, 3);
+            assert_eq!(weather.storm_state(1, 1).unwrap().fields.mState, 2);
+            let moving = weather.storm_state(1, 2).unwrap();
+            assert_eq!(moving.center, [3, 2]);
+            assert_eq!(moving.fields.mNextMoveTime, 0);
+            world.shared.clock.set_standalone_rate(3, 1.5);
+        })));
+        let changes = env.step_storms(owner.as_ref(), 1, 100, recording);
+        env.random.set_trace(None);
+        assert_eq!(changes.len(), 3);
+        assert_eq!(changes[1].state.fields.mNextMoveTime, 22600);
+        assert!(changes[1].moved);
+        assert_eq!(changes[2].state.fields.mState, 3);
+        (changes[1].state.tiles.clone(), changes[1].state.fields, env.random.seed())
+    };
+    let expected = run(&crate::World::new().shared.recording);
+    let bytes = recorded(|recording| assert_eq!(run(recording), expected));
+    assert!(!bytes.is_empty());
 }

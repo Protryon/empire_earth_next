@@ -424,7 +424,7 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     assert_eq!(ready[0].state.path, [[10, 6], [6, 6], [2, 6]]);
     assert_eq!(ready[0].state.tiles, storm.tiles);
     // Consuming the restored request must not release the original one.
-    storm.finish(&source.store, 2, &source.store.shared().random);
+    source.store.update(|world| storm.resolve_route(world));
     assert_eq!(storm.path, ready[0].state.path);
     assert!(receiver.advance(2, 3, &mut schedule)[0].moved);
 }
