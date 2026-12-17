@@ -79,7 +79,8 @@ member. Copies leave the original selection intact.
 
 The [manager reset](../../crates/ee_sim/src/scenario/lists.rs) restores
 object 0 (None) and area 0 (Off Map) before loading file entries. An
-off-map land spawn receives a saved ID without a tile link. The flare
+off-map land spawn retains its roster ID and chain node without occupying
+a map tile. The flare
 with neither search filter still makes the normal count and class
 choices. Missing records remain errors.
 
