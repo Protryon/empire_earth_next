@@ -380,7 +380,7 @@ pub struct NativeStart {
 impl NativeStart {
     /// Read a current game save (0.283+), consuming nothing on failure.
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
-        let mut file = super::save_prim::NativeFields(*bytes);
+        let mut file = super::save_prim::NativeFields(bytes);
         let word = |file: &mut super::save_prim::NativeFields<'_>| {
             file.take().map(u32::from_le_bytes).ok_or("truncated native world")
         };
