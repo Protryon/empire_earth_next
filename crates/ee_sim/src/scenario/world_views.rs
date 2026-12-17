@@ -752,28 +752,38 @@ impl<'a> ScenarioRecords<'a> {
         object: crate::ids::ScenarioElementId,
         member: Option<super::objeval::MemberCheck>,
     ) -> super::objeval::Selection {
-        use super::objeval::{attribute_matches, state_matches, Candidate, Selection};
+        use super::objeval::Selection;
         let Some(object) = self.current_lists().object_by_id(object) else { return Selection::default() };
         let fields = object.mFields;
         let candidate = member.and_then(|check| {
             let id = *object.mUnits.items.get(check.index)?;
-            let saved = self.saved(id);
-            let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
-            let command = if fields.mHasStateCheck != 0 && unit.complex {
-                let handle =
-                    self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
-                UnitView::from_world_handle(self.world, handle)
-                    .and_then(|u| u.complex_unit_in(self.world))
-                    .map_or(0, |c| c.command_type() as u32)
-            } else {
-                0
-            };
-            let passed = state_matches(&fields, unit, command)
-                && (fields.mHasAttributeCheck == 0
-                    || attribute_matches(&fields, saved.attribute(fields.mAttribute, fields.mIsAttributePercent)));
-            Some(Candidate { id: id as i32, passed })
+            self.member_candidate(&fields, check, id)
         });
         Selection { fields, count: object.mUnits.items.len(), candidate }
+    }
+
+    fn member_candidate(
+        &self,
+        fields: &super::fields::EeScenarioObjectFields,
+        check: super::objeval::MemberCheck,
+        id: u32,
+    ) -> Option<super::objeval::Candidate> {
+        use super::objeval::{attribute_matches, state_matches, Candidate};
+        let saved = self.saved(id);
+        let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
+        let command = if fields.mHasStateCheck != 0 && unit.complex {
+            let handle =
+                self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
+            UnitView::from_world_handle(self.world, handle)
+                .and_then(|u| u.complex_unit_in(self.world))
+                .map_or(0, |c| c.command_type() as u32)
+        } else {
+            0
+        };
+        let passed = state_matches(fields, unit, command)
+            && (fields.mHasAttributeCheck == 0
+                || attribute_matches(fields, saved.attribute(fields.mAttribute, fields.mIsAttributePercent)));
+        Some(Candidate { id: id as i32, passed })
     }
 
     pub(super) fn capture_effect(
@@ -1304,34 +1314,115 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
     }
 }
 
+#[cfg(not(test))]
+pub(super) struct RebuildCandidates {
+    pub members: Vec<u32>,
+    pub guaranteed_nonempty: bool,
+}
+
 impl ScenarioRecords<'_> {
-    /// Upper bound on the members of a rebuilt selection. Check the same
-    /// linked lists, class filters and parent ownership as ObjectEdit, but
-    /// leave the owner draws, predicates, shuffle and truncation to Scan.
-    /// supported_object has already checked this chain for cycles.
+    /// Test deterministic predicates without issuing commands, recording a
+    /// footprint/hull lookup, or drawing from the session's random stream.
+    /// Owner and observer choices use the complete list (single = false),
+    /// so their order cannot affect membership. The actual Scan still runs
+    /// every required draw, even for rejected state/attribute candidates.
     #[cfg(not(test))]
-    pub(super) fn rebuild_candidates(&self, mut index: u32) -> Option<Vec<u32>> {
+    fn filter_candidates(
+        &self,
+        fields: &super::fields::EeScenarioObjectFields,
+        include_dead: bool,
+        ids: &mut Vec<u32>,
+        geography: &mut super::area::Geography<'_, '_>,
+    ) {
+        use super::condition::PlayerChoice;
+        let observers = |kind: u32| {
+            PlayerChoice::installed_slots(self.world, (kind as i32).into())
+                .into_iter()
+                .map(|slot| roster_player(self.world, None, slot).map_or(0, |p| p.handle()))
+                .collect::<Vec<_>>()
+        };
+        let selected = (fields.mSelectedByCheck != 0).then(|| observers(fields.mSelectedByPlayer));
+        let visible = (fields.mVisibleByCheck != 0).then(|| observers(fields.mVisibleByPlayer));
+        let lists = self.current_lists();
+        let mut index = 0;
+        ids.retain(|&id| {
+            let check = super::objeval::MemberCheck { index, include_dead };
+            index += 1;
+            if !self.member_candidate(fields, check, id).is_some_and(|c| c.passed) {
+                return false;
+            }
+            let saved = self.saved(id);
+            if selected
+                .as_ref()
+                .is_some_and(|players| players.iter().any(|&p| saved.selected_by(p) != (fields.mSelectedByCheck == 1)))
+            {
+                return false;
+            }
+            if visible.as_ref().is_some_and(|players| {
+                players.iter().any(|&p| {
+                    crate::combat::leaves::preview_visibility(self.world, saved.handle, p)
+                        != (fields.mVisibleByCheck == 1)
+                })
+            }) {
+                return false;
+            }
+            if fields.mInAreaCheck != 0 {
+                let hit = geography.query(&lists, fields.mArea, super::area::AreaPoint::Unit(id as i32));
+                if !hit.is_some_and(|(_, inside, _)| inside == (fields.mInAreaCheck == 1)) {
+                    return false;
+                }
+            }
+            fields.mNearCheck == 0 || lists.object(fields.mNearObject as usize).is_some()
+        });
+    }
+
+    /// Validate every possible retained class. A proximity test can itself
+    /// rebuild a selection, and a shuffle can retain any subset up to the
+    /// limit. Do not run those operations twice or advance RNG on failure.
+    /// For a truncated parent, all surviving IDs remain possible children.
+    #[cfg(not(test))]
+    pub(super) fn rebuild_candidates(
+        &self,
+        mut index: u32,
+        geography: &mut super::area::Geography<'_, '_>,
+    ) -> Option<RebuildCandidates> {
         use super::condition::PlayerChoice;
         let lists = self.current_lists();
-        let mut children = Vec::new();
-        let mut ids = loop {
+        let mut chain = Vec::new();
+        let mut include_dead = false;
+        let mut source = loop {
             let object = lists.object(index as usize)?;
             let fields = &object.mFields;
             if fields.mIsSelectOnMap || (!fields.mIsDynamic && !object.mUnits.items.is_empty()) {
-                break object.mUnits.items.clone();
+                break Some(object.mUnits.items.clone());
             }
+            include_dead |= super::objeval::includes_dead(fields);
+            chain.push((fields, include_dead));
             if fields.mParent == 0 {
-                let owners = PlayerChoice::installed_slots(self.world, (fields.mOwner as i32).into());
-                break matching_player_units(self.world, None, Some(self.offline?.manager), &owners, &fields.into());
+                break None;
             }
-            children.push(fields);
             index = fields.mParent;
         };
-        for fields in children.into_iter().rev() {
+        let mut uncertain = false;
+        let mut guaranteed_nonempty = false;
+        let mut limit = usize::MAX;
+        for (fields, include_dead) in chain.into_iter().rev() {
             let owners = PlayerChoice::installed_slots(self.world, (fields.mOwner as i32).into());
-            ids = matching_parent_units(self.world, None, fields, &ids, &owners);
+            let mut ids = match source {
+                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners),
+                None => matching_player_units(self.world, None, Some(self.offline?.manager), &owners, &fields.into()),
+            };
+            self.filter_candidates(fields, include_dead, &mut ids, geography);
+            if ids.len().min(limit) < fields.mMinCount as usize || fields.mMaxCount == 0 {
+                ids.clear();
+            }
+            limit = limit.min(fields.mMaxCount as usize).min(ids.len());
+            uncertain |= fields.mNearCheck != 0;
+            guaranteed_nonempty = !uncertain && !ids.is_empty();
+            uncertain |= ids.len() > limit;
+            source = Some(ids);
         }
-        Some(ids)
+        Some(RebuildCandidates { members: source?, guaranteed_nonempty })
     }
 
     /// PickUnitType follows filters in the installed manager but tests

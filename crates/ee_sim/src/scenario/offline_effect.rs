@@ -88,6 +88,7 @@ fn installed_classes(
     world: &crate::World,
     object: &crate::scenario::elements::EESMObject,
     trigger: OfflineTrigger,
+    geography: &mut crate::scenario::area::Geography<'_, '_>,
     e: &EeScenarioEffectFields,
 ) -> bool {
     use crate::scenario::{class_effects::installed_upgrade, object::ClassPick, world_views::ScenarioRecords};
@@ -98,12 +99,12 @@ fn installed_classes(
     let rebuild = selected && !fields.mIsSelectOnMap && (fields.mIsDynamic || object.mUnits.items.is_empty());
     if selected || (rename && !object.mUnits.items.is_empty()) {
         let candidates;
-        let ids = if rebuild {
-            let Some(members) = records.rebuild_candidates(e.mObject) else { return false };
-            candidates = members;
-            candidates.as_slice()
+        let (ids, nonempty) = if rebuild {
+            let Some(rebuilt) = records.rebuild_candidates(e.mObject, geography) else { return false };
+            candidates = rebuilt;
+            (candidates.members.as_slice(), candidates.guaranteed_nonempty)
         } else {
-            object.mUnits.items.as_slice()
+            (object.mUnits.items.as_slice(), !object.mUnits.items.is_empty())
         };
         for &id in ids {
             let saved = crate::scenario::unit_views::SavedUnit::resolve(world, id);
@@ -127,7 +128,7 @@ fn installed_classes(
                 }
             }
         }
-        if !rename || (!rebuild && !ids.is_empty()) {
+        if !rename || nonempty {
             return true;
         }
     }
@@ -216,11 +217,12 @@ fn check_object(
     }
     let mut geography = Geography::new(world, None);
     geography.continents = inputs.continents;
+    geography.capture = crate::astar::area_ops::GeometryCapture::Suppressed;
     if !supported_object(&lists, &geography, e.mObject) {
         return Err(EffectError::UnsupportedObject(e.mObject));
     }
     if (e.mObjectAction == 10 || (matches!(e.mObjectAction, 8 | 12) && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
-        && !installed_classes(world, object, trigger, e)
+        && !installed_classes(world, object, trigger, &mut geography, e)
     {
         return Err(unsupported);
     }
