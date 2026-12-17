@@ -214,19 +214,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::LOGIC_BOMB => {
-            if call(h, s, EeCalamityOp::TargetExists).ok && call(h, s, EeCalamityOp::TargetProtected).ok {
-                return false;
-            }
-            let mut at = [0.0; 3];
-            if has(EE_CALAMITY_EFFECT1) && call(h, s, EeCalamityOp::CasterExists).ok {
-                let adjusted = step_at(h, s, 1, s.target);
-                at = [adjusted.x, adjusted.y, adjusted.z];
-                step_at(h, s, 4, at);
-            }
-            start_sound(h, s, Some(at));
-            true
-        }
         kind::TELEPORT => {
             if !(call(h, s, EeCalamityOp::CasterExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
                 return false;
@@ -301,16 +288,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
             // the dropped unit, next to a target while the caster lives
             if call(h, s, EeCalamityOp::TargetExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0 {
                 step(h, s, 1);
-            }
-            destroy_effect(h, s);
-            stop_sounds(h, s, true);
-        }
-        kind::LOGIC_BOMB => {
-            if call(h, s, EeCalamityOp::TargetExists).ok {
-                // the target enabled again; a wonder (node kind 4) counts for its player again
-                if step(h, s, 2).value == 4 {
-                    step(h, s, 3);
-                }
             }
             destroy_effect(h, s);
             stop_sounds(h, s, true);
@@ -524,27 +501,5 @@ mod tests {
         let mut s = EeCalamityState::default();
         assert!(!start(&mut h, &mut s, &params(kind::TIME_WARP, 0)));
         assert_eq!(s.int2, -1);
-    }
-
-    #[test]
-    fn the_logic_bomb_spares_a_protected_target_and_gives_wonders_back() {
-        let p = params(kind::LOGIC_BOMB, EE_CALAMITY_EFFECT1);
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        h.answer(Op::TargetProtected, 0, ok());
-        assert!(!start(&mut h, &mut EeCalamityState::default(), &p));
-        h.answer(Op::TargetProtected, 0, EeCalamityReply::default());
-        h.answer(Op::CasterExists, 0, ok());
-        h.answer(Op::ClassStep, 1, EeCalamityReply { x: 1.0, y: 2.0, z: 3.0, ..Default::default() });
-        h.log.clear();
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        let effect = h.log.iter().find(|l| l.0 == Op::ClassStep && l.1 == 4).unwrap();
-        assert_eq!((effect.3, effect.4, effect.5), (1.0, 2.0, 3.0));
-        let sound = h.log.last().unwrap();
-        assert_eq!((sound.0, sound.3), (Op::StartSound, 1.0));
-        h.answer(Op::ClassStep, 2, value(4));
-        h.log.clear();
-        stop(&mut h, &mut EeCalamityState::default(), &p);
-        assert!(h.ops().contains(&(Op::ClassStep, 3)));
     }
 }
