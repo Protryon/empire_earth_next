@@ -297,6 +297,7 @@ pub(crate) fn update_manager(
         view.game_speed(),
         g_physics_saved().mTickSeconds,
     )
+    .with_tick_rate(tick_rate())
     .with_sound_prefix(&prefix);
     loop {
         match round.run() {
@@ -323,6 +324,15 @@ pub(crate) fn release_media(
     }
 }
 
+pub(crate) fn tick_rate() -> u32 {
+    let physics = g::get!(gPhysics) as P;
+    if physics == 0 {
+        0
+    } else {
+        super::records::physics_rts(physics).mTicksPerSecond
+    }
+}
+
 pub(crate) fn prepare_and_apply_pending(
     view: ee_sim::world::WorldView<'_>,
     owner: &crate::sim_world::WorldCell,
@@ -330,7 +340,9 @@ pub(crate) fn prepare_and_apply_pending(
     prepare: bool,
 ) {
     let prefix = sound_prefix(view);
-    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared).with_sound_prefix(&prefix);
+    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
+        .with_tick_rate(tick_rate())
+        .with_sound_prefix(&prefix);
     if prepare {
         release_media(owner, startup.prepare_media());
     }

@@ -1562,6 +1562,10 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     #[cfg(not(test))]
     pub(super) offline_speed: Option<f32>,
+    /// The live physics driver supplies this at scenario admission. Legacy
+    /// standalone saves reconstruct it from tick duration and speed.
+    #[cfg(not(test))]
+    pub(super) ticks_per_second: Option<u32>,
     #[cfg(not(test))]
     pub(super) offline_local: Option<crate::ids::PlayerId>,
     pub(super) offline: Option<super::trigger_members::OfflineTrigger>,

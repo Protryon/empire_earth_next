@@ -5,7 +5,6 @@
 use super::game::{ScenarioGame, ScenarioSession};
 use crate::ids::ScenarioManagerId;
 use crate::scenario::effect_bindings::{EffectBindings, ScenarioServices};
-use crate::units::physics_save::SessionClock;
 use crate::world::graphic_effects::GraphicEffects;
 use ee_base::math::types::Ge3DPoint;
 use std::sync::Arc;
@@ -16,12 +15,6 @@ pub struct Offline;
 impl ScenarioServices for Offline {
     fn mark_options_out(_: u32) {}
     fn local_player_out() {}
-
-    fn tick_rate(clock: &SessionClock, previous_speed: f32) -> u32 {
-        // set_rate stores base ticks per second divided by speed. Recover
-        // that integer from the saved clock, also after a game is restored.
-        (clock.saved().mTicksPerGameSecond * previous_speed).round() as u32
-    }
 
     fn redraw_minimap() {}
     fn project_weather(_: crate::world::environment::WeatherProjection) {}

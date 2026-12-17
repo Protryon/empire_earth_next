@@ -6,9 +6,6 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     fn local_player_out() {
         super::world::local_player_out();
     }
-    fn tick_rate(_: &ee_sim::units::physics_save::SessionClock, _: f32) -> u32 {
-        super::records::physics_rts(super::globals::get!(gPhysics) as super::P).mTicksPerSecond
-    }
     fn redraw_minimap() {
         super::minimap::redraw_if_installed();
     }

@@ -171,8 +171,14 @@ pub mod game {
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
         view: crate::world::WorldView<'w>,
+        ticks_per_second: u32,
     ) -> EeScenarioRoundHost<'w, G> {
-        let scene = v::ScenarioContext { owner: Some(owner), shared: Some(shared), ..v::ScenarioContext::from(view) };
+        let scene = v::ScenarioContext {
+            owner: Some(owner),
+            shared: Some(shared),
+            ticks_per_second: Some(ticks_per_second),
+            ..v::ScenarioContext::from(view)
+        };
         scene.round()
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
@@ -220,7 +226,7 @@ pub mod game {
         }
         fn restore_game_speed(&mut self) {
             let speed = self.world().fields().get().mSavedGameSpeed;
-            self.scene.change_speed::<G>(speed);
+            self.scene.change_speed(speed);
         }
         fn form_ui_state(&mut self, state: u32) {
             G::ui_state(state)
@@ -500,6 +506,12 @@ pub mod game {
         /// Snapshot the campaign prefix at the same boundary as the tick inputs.
         pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
             self.host.scene.inputs.sound_prefix = prefix;
+            self
+        }
+
+        /// Preserve the host frequency independently of scenario speed changes.
+        pub fn with_tick_rate(mut self, ticks_per_second: u32) -> Self {
+            self.host.scene.ticks_per_second = Some(ticks_per_second);
             self
         }
 
@@ -851,6 +863,12 @@ pub mod game {
         /// Pending effects use the same prefix as ordinary scenario rounds.
         pub fn with_sound_prefix(mut self, prefix: &'w [u8]) -> Self {
             self.scene.inputs.sound_prefix = prefix;
+            self
+        }
+
+        /// Preserve the host frequency independently of scenario speed changes.
+        pub fn with_tick_rate(mut self, ticks_per_second: u32) -> Self {
+            self.scene.ticks_per_second = Some(ticks_per_second);
             self
         }
         /// Pin the original manager before releasing its previous media.

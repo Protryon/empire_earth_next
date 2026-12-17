@@ -93,12 +93,25 @@ fn daylight_keeps_opposite_directions_across_the_full_day() {
     }
 }
 
+fn base_tick_rate(admitted: Option<u32>, clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32 {
+    admitted.unwrap_or_else(|| (clock.saved().mTicksPerGameSecond * previous_speed).round() as u32)
+}
+
+#[test]
+fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs() {
+    let clock = crate::units::physics_save::SessionClock::default();
+    clock.set_rate(16, 1.5);
+    assert_eq!(base_tick_rate(None, &clock, 1.5), 16);
+    assert_eq!(base_tick_rate(Some(20), &clock, 1.5), 20);
+    assert_eq!(base_tick_rate(Some(0), &clock, 1.5), 0);
+}
+
 #[cfg(not(test))]
 impl super::world_views::ScenarioContext<'_> {
-    pub(super) fn change_speed<G: super::entry::ScenarioGame>(self, speed: f32) {
+    pub(super) fn change_speed(self, speed: f32) {
         let view = self.view.expect("active scenario");
         let clock = &self.session().shared.clock;
-        let rate = G::tick_rate(clock, view.game_speed());
+        let rate = base_tick_rate(self.ticks_per_second, clock, view.game_speed());
         super::world_views::put_rec(view.rts(), |rts| rts.mGameSpeed = speed);
         if rate != 0 {
             clock.set_rate(rate, speed);
@@ -228,7 +241,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_game_speed(&mut self, speed: f32) {
-        self.scene.change_speed::<G>(speed);
+        self.scene.change_speed(speed);
     }
 
     fn set_ambient_weather(&mut self, enabled: bool) {

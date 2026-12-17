@@ -10,8 +10,6 @@ pub trait ScenarioServices {
     fn mark_options_out(slot: u32);
     /// Refresh the local UI after the cinematic has ended.
     fn local_player_out();
-    /// Source clock frequency before the scenario changes the speed.
-    fn tick_rate(clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32;
     fn redraw_minimap();
     fn project_weather(change: crate::world::environment::WeatherProjection);
     fn has_main_form() -> bool;
