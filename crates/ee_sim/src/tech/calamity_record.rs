@@ -364,7 +364,7 @@ impl CastAdmission {
                 }
             }
             (_, Some(CastLaunch::Warp(launch))) => {
-                let mut step = WarpStep::read(owner, class, handle, &prepared.head, capture);
+                let mut step = UnitSpell::read(owner, class, handle, &prepared.head, capture);
                 let started = super::calamity_warp::start(&mut step, launch);
                 step.write(&mut prepared.head);
                 started
@@ -441,7 +441,6 @@ impl CastAdmission {
 impl EeCalamityLinks {
     /// Destruction can reenter a cast. Observe the old link before
     /// destroying its effect and let callers clear it after delivery.
-    #[cfg(not(test))]
     pub(super) fn retire_effect(&mut self, owner: &dyn GameWorld, capture: bool) {
         let effect = self.mEffectHandle.mValue;
         if effect == 0 {
@@ -1155,11 +1154,11 @@ impl<'a> InfectionStep<'a> {
     }
 }
 
-/// Only the simulation fields of a warp cross a unit or media call. Presentation
+/// A unit spell keeps its class and simulation fields across a callback. Presentation
 /// may have replaced either sound node while the active list was unlocked.
-pub(super) struct WarpStep<'a> {
+pub(super) struct UnitSpell<'a> {
     pub(super) owner: &'a dyn GameWorld,
-    pub(super) class: &'a ClassSnapshot,
+    pub(super) class: ClassSnapshot,
     pub(super) handle: usize,
     pub(super) capture: bool,
     pub(super) fields: EeCalamityFields,
@@ -1168,17 +1167,17 @@ pub(super) struct WarpStep<'a> {
     active: Option<(&'a Calamities, usize)>,
 }
 
-impl<'a> WarpStep<'a> {
+impl<'a> UnitSpell<'a> {
     pub(super) fn read(
         owner: &'a dyn GameWorld,
-        class: &'a ClassSnapshot,
+        class: &ClassSnapshot,
         handle: usize,
         head: &CalamityHead,
         capture: bool,
     ) -> Self {
         Self {
             owner,
-            class,
+            class: *class,
             handle,
             capture,
             fields: head.fields,
@@ -1319,12 +1318,11 @@ impl Calamities {
         step
     }
 
-    #[cfg(not(test))]
-    fn warp_step<'a>(&'a self, owner: &'a dyn GameWorld, class: &'a ClassSnapshot, slot: usize) -> WarpStep<'a> {
+    fn warp_step<'a>(&'a self, owner: &'a dyn GameWorld, class: &ClassSnapshot, slot: usize) -> UnitSpell<'a> {
         let list = self.active.read().unwrap();
         let record = &list[slot];
         let head = record.owned.as_ref();
-        let mut step = WarpStep::read(owner, class, record.handle, head, self.recording.active());
+        let mut step = UnitSpell::read(owner, class, record.handle, head, self.recording.active());
         step.active = Some((self, slot));
         step
     }
@@ -1467,6 +1465,9 @@ impl EeCalamityFields {
     }
 }
 
+#[path = "calamity_unit_tick.rs"]
+mod unit_tick;
+
 /// Walk the live list in insertion order. A class update can add another
 /// instance and retiring one shifts the next instance into the same slot.
 pub struct CalamityTick {
@@ -1526,96 +1527,6 @@ impl CalamityTick {
         }
     }
 
-    /// Advance each threshold once, including when one tick crosses both.
-    /// A saved mark or disable flag prevents replaying the action on restore.
-    fn update_bomb(
-        &self,
-        owner: &dyn GameWorld,
-        handle: usize,
-        class: &ClassSnapshot,
-        fields: &mut EeCalamityFields,
-        links: &EeCalamityLinks,
-    ) -> bool {
-        use super::{
-            calamity_bomb::{self as bomb, Disable},
-            calamity_bomb_fx as fx,
-        };
-        enum Phase {
-            Mark,
-            Effect,
-            Apply(Disable),
-            Check,
-        }
-        enum Event {
-            Marked,
-            Reserved(u32),
-            Action(bomb::Callback),
-            Done(bool),
-        }
-        if class.sounds[0] != 0 {
-            OrderMedia::UpdateSound { handle, secondary: false }.emit(owner);
-        }
-        let target = links.mTargetUnit as u64;
-        // Publish the second flag after the mark was delivered and before
-        // the observer can relink or destroy the original target.
-        let trigger = |fields: &mut EeCalamityFields| {
-            if fields.mTimeAlive >= class.bomb_time3 as f32 && !fields.mBoolPlaceHolder2 {
-                fields.mBoolPlaceHolder2 = true;
-                self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder2 = true);
-                if self.db.recording.active() {
-                    OrderObservation::BombDisable.emit(owner);
-                }
-                Phase::Effect
-            } else {
-                Phase::Check
-            }
-        };
-        let mark = fields.mTimeAlive >= class.bomb_time2 as f32 && !fields.mBoolPlaceHolder1;
-        if mark {
-            fields.mBoolPlaceHolder1 = true;
-            self.db.edit_order(self.slot, handle, |head| head.fields.mBoolPlaceHolder1 = true);
-        }
-        let mut phase = if mark && class.effects[1] != 0 {
-            if self.db.recording.active() {
-                OrderObservation::BombMark.emit(owner);
-            }
-            Phase::Mark
-        } else {
-            trigger(fields)
-        };
-        loop {
-            let event = owner.update(|world| {
-                let action = match phase {
-                    Phase::Mark => {
-                        fx::mark(world, links, class);
-                        return Event::Marked;
-                    }
-                    Phase::Effect => {
-                        if let Some(effect) = fx::disable_effect(world, links, class) {
-                            return Event::Reserved(effect);
-                        }
-                        Disable::Begin
-                    }
-                    Phase::Apply(action) => action,
-                    Phase::Check => return Event::Done(bomb::dead(world, target)),
-                };
-                match action.advance(world, target) {
-                    Some(call) => Event::Action(call),
-                    None => Event::Done(bomb::dead(world, target)),
-                }
-            });
-            phase = match event {
-                Event::Marked => trigger(fields),
-                Event::Reserved(effect) => {
-                    self.db.edit_order(self.slot, handle, |head| head.links.mEffectHandle.mValue = effect);
-                    Phase::Apply(Disable::Begin)
-                }
-                Event::Action(call) => call.resume(owner).map_or(Phase::Check, Phase::Apply),
-                Event::Done(dead) => return dead,
-            };
-        }
-    }
-
     #[cfg(not(test))]
     fn update_teleport(
         &self,
@@ -1668,9 +1579,14 @@ impl CalamityTick {
     /// Consume the entire list, including casts appended during this tick.
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use super::calamity_orders::{Observation, OrderPhase};
         use super::calamity_update::kind;
         while let Some((handle, kind, mut fields, links)) = self.db.order(self.slot) {
+            if matches!(kind, kind::LOGIC_BOMB | kind::TIME_WARP | kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION) {
+                if let Some(completed) = self.update_units(owner) {
+                    self.finish_order(owner, completed);
+                }
+                continue;
+            }
             let slot = self.slot;
             let elapsed = self.elapsed;
             let capture = self.db.recording.active();
@@ -1680,13 +1596,7 @@ impl CalamityTick {
             }
             let timed = matches!(
                 kind,
-                kind::TIME_WARP
-                    | kind::LINE_OF_SIGHT
-                    | kind::MORALE
-                    | kind::LOGIC_BOMB
-                    | kind::CLOAKING
-                    | kind::DROP_OBJECT
-                    | kind::TELEPORT
+                kind::LINE_OF_SIGHT | kind::MORALE | kind::CLOAKING | kind::DROP_OBJECT | kind::TELEPORT
             );
             let infection = INFECTIONS.contains(&kind);
             let disaster = DISASTERS.contains(&kind);
@@ -1726,17 +1636,6 @@ impl CalamityTick {
                         false
                     }
                     kind::TELEPORT => self.update_teleport(owner, handle, class, &mut fields, &links),
-                    kind::TIME_WARP => {
-                        if class.sounds[1] != 0 {
-                            OrderMedia::UpdateWarpSounds { handle }.emit(owner);
-                        }
-                        let mut step = self.db.warp_step(owner, class, slot);
-                        let dead = super::calamity_warp::update(&mut step, elapsed);
-                        step.commit();
-                        fields = step.fields;
-                        dead
-                    }
-                    kind::LOGIC_BOMB => self.update_bomb(owner, handle, class, &mut fields, &links),
                     _ => false,
                 };
                 if age.done || dead {
@@ -1744,36 +1643,32 @@ impl CalamityTick {
                 } else {
                     0
                 }
-            } else if kind == kind::CONSCRIPTION {
-                // The spell was paid and applied during Start.
-                7
             } else {
-                let phase = OrderPhase::select(kind, cc::Phase::Update { elapsed }).expect("special order");
-                let prepared = owner.inspect(|world| phase.prepare_for(world, &links));
-                if capture {
-                    match prepared.observation() {
-                        Some(Observation::SpecialAttack(id)) => OrderObservation::SpecialAttack(id).emit(owner),
-                        Some(Observation::SpecialLocation) => OrderObservation::SpecialLocation.emit(owner),
-                        None => {}
-                    }
-                }
-                prepared.execute(owner)
+                assert_eq!(kind, kind::CONSCRIPTION);
+                7
             };
-            if capture {
-                OrderObservation::Updated { handle, result }.emit(owner);
-            }
-            let active = self.current().expect("active order");
-            assert_eq!(active.handle, handle);
-            let retire = active.updated(before, &fields, lifetime, result);
-            if capture {
-                OrderObservation::Aged { handle, slot: slot as u32, before }.emit(owner);
-            }
-            let Some(retire) = retire else { continue };
-            let db = &retire.tick.db;
-            assert!(db.stop_order(owner, slot));
-            assert!(db.release_order(owner, slot));
-            retire.finish();
+            self.finish_order(owner, unit_tick::Completed { handle, before, capture, fields, lifetime, result });
         }
+    }
+
+    #[cfg(not(test))]
+    fn finish_order(&mut self, owner: &dyn GameWorld, completed: unit_tick::Completed) {
+        let unit_tick::Completed { handle, before, capture, fields, lifetime, result } = completed;
+        let slot = self.slot;
+        if capture {
+            OrderObservation::Updated { handle, result }.emit(owner);
+        }
+        let active = self.current().expect("active order");
+        assert_eq!(active.handle, handle);
+        let retire = active.updated(before, &fields, lifetime, result);
+        if capture {
+            OrderObservation::Aged { handle, slot: slot as u32, before }.emit(owner);
+        }
+        let Some(retire) = retire else { return };
+        let db = &retire.tick.db;
+        assert!(db.stop_order(owner, slot));
+        assert!(db.release_order(owner, slot));
+        retire.finish();
     }
 
     fn current(&mut self) -> Option<ActiveCast<'_>> {

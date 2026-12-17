@@ -677,7 +677,7 @@ fn warp_commit_keeps_new_sound_nodes_and_the_original_return_tile() {
     let class = ClassSnapshot { kind: crate::tech::calamity_update::kind::TIME_WARP, ..Default::default() };
     let mut head = CalamityHead::empty();
     head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 2, mY: 9 };
-    let mut step = WarpStep::read(&owner, &class, 1, &head, true);
+    let mut step = UnitSpell::read(&owner, &class, 1, &head, true);
     assert_eq!(step.tile, head.tail.mTilePlaceHolder1);
     assert_eq!(step.handle, 1);
     assert!(step.capture);
@@ -1188,6 +1188,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         handle: 1,
         kind: kind::LOGIC_BOMB,
         effects: [0, graphic, graphic, 0],
+        lifetime: 100.,
         bomb_time2: 5,
         bomb_time3: 10,
         ..Default::default()
@@ -1198,12 +1199,16 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     head.links.mTargetLocation = Ge3DPoint::new(4., 4., 0.);
     head.links.mClass = 1;
     let (handle, _) = db.activate_order(head, &class);
-    let tick = CalamityTick::begin(&db, 12.);
+    db.replace_classes(vec![Some(class)]);
     let owner = Session { store: WorldStore::new(world), db: db.clone(), part, next, events: Default::default() };
     recorded_on("bomb tick", db.recording.clone(), |_| {
         for _ in 0..2 {
-            let (_, _, mut fields, links) = db.order(0).unwrap();
-            assert!(!tick.update_bomb(&owner, handle, &class, &mut fields, &links));
+            let completed = CalamityTick::begin(&db, 12.).update_units(&owner).unwrap();
+            assert_eq!(completed.handle, handle);
+            assert_eq!(completed.result, 0);
+            assert!(completed.capture);
+            assert_eq!(completed.before + 12., completed.fields.mTimeAlive);
+            assert_eq!(completed.lifetime, 100.);
         }
     });
     assert_eq!(*owner.events.lock().unwrap(), ["mark", "placed", "disable", "reserved"]);
@@ -1212,4 +1217,49 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         assert!(!w.units().get(first).unwrap().complex.mIsDisabled);
         assert!(w.units().get(next).unwrap().complex.mIsDisabled);
     });
+}
+
+#[test]
+fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
+    use crate::tech::calamity_update::kind;
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let target = world.units_mut().get_mut(id).unwrap();
+    target.unit.mHitPoints = 10;
+    target.unit.mComplexUnit = Some(id);
+    let db = world.shared.environment.calamities.clone();
+    let bomb = ClassSnapshot {
+        kind: kind::LOGIC_BOMB,
+        handle: 10,
+        bomb_time2: 40,
+        bomb_time3: 50,
+        lifetime: 100.,
+        ..Default::default()
+    };
+    let warp = ClassSnapshot {
+        kind: kind::TIME_WARP,
+        handle: 11,
+        warp_depart_time: 30,
+        warp_away_time: 40,
+        lifetime: 100.,
+        ..Default::default()
+    };
+    let audible = ClassSnapshot { handle: 12, sounds: [9, 0], ..bomb };
+    db.replace_classes(vec![Some(bomb), Some(warp), Some(audible)]);
+    for class in [bomb, warp, bomb, audible] {
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = class.handle as usize;
+        head.links.mTargetUnit = unit as usize;
+        db.activate_order(head, &class);
+    }
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    let mut tick = CalamityTick::begin(&db, 10.);
+    assert!(tick.update_units(&owner).is_none());
+    assert_eq!(owner.0.lock().unwrap().1, 1);
+    assert_eq!(tick.slot, 3);
+    assert_eq!([0, 1, 2, 3].map(|i| db.order(i).unwrap().2.mTimeAlive), [10., 10., 10., 0.]);
+    assert!(tick.update_units(&owner).is_none());
+    assert_eq!(tick.slot, 4);
+    assert_eq!(owner.0.lock().unwrap().1, 2);
+    assert_eq!(db.order(3).unwrap().2.mTimeAlive, 10.);
 }
