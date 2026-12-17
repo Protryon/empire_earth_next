@@ -448,6 +448,26 @@ impl<'a> Run<'a> {
     }
 }
 
+/// A standalone strategy checkpoint must reproduce the same ordered turns.
+/// Never promote a micro-only seat to the strategy schedule during restore.
+pub(crate) fn installed_snapshot(world: &crate::World) -> Result<SavedSchedule, &'static str> {
+    let schedule = &world.ai_schedule;
+    if !schedule.installed || schedule.players.is_empty() || WorldView::from_world(world).is_some() {
+        return Err("expected installed AI schedule");
+    }
+    let mut handles = schedule.players.iter();
+    for (id, player) in world.players().filter(|(_, p)| p.computer().is_some()) {
+        check_installed(world, id, player)?;
+        if handles.next().copied() != Some(player.as_handle()) {
+            return Err("AI schedule roster changed");
+        }
+    }
+    if handles.next().is_some() || schedule.cursor.next_player as usize >= schedule.players.len() {
+        return Err("invalid AI schedule");
+    }
+    Ok(schedule.cursor)
+}
+
 /// Save only the cursor. The roster itself is rebuilt at setup.
 pub fn snapshot(world: &crate::World) -> SavedSchedule {
     world.ai_schedule.cursor
