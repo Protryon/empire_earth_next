@@ -62,7 +62,7 @@ mod k {
 }
 
 /// The CALW events (were ee/EETechCapture.h's `EECalamityCaptureOp`: the helper update 1 .. the destroyed effect 26).
-mod cap {
+pub(super) mod cap {
     pub(crate) const CAL_W_HELPER_UPDATE: i64 = 1;
     pub(crate) const CAL_W_UNITS_NEAR: i64 = 2;
     pub(crate) const CAL_W_TAKE_HIT: i64 = 3;

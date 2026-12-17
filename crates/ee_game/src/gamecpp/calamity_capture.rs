@@ -782,6 +782,8 @@ pub(crate) fn observe_order(
         return;
     }
     let capture = &owner.order_capture;
+    use super::calamity::cap;
+    let warp_event = |event: i64| ee_gamecpp_capture_calamity_event(event as i32, 0, 0, 0., 0.);
     match observation {
         Begin { handle } => {
             let class = super::records::cal_links(handle).mClass;
@@ -802,6 +804,10 @@ pub(crate) fn observe_order(
         BombDisable => super::calamity::capture_bomb_disable(),
         Morale => super::calamity::capture_morale(),
         DestroyEffect(effect) => super::calamity::capture_destroy(effect),
+        WarpTint => warp_event(cap::CAL_W_WARP_TINT),
+        WarpDepart => warp_event(cap::CAL_W_WARP_DEPART),
+        WarpReturn => warp_event(cap::CAL_W_WARP_RETURN),
+        WarpBlink => warp_event(cap::CAL_W_WARP_BLINK),
         SpecialAttack(id) => super::calamity::capture_order(Observation::SpecialAttack(id)),
         SpecialLocation => super::calamity::capture_order(Observation::SpecialLocation),
         Updated { handle, result } => {
