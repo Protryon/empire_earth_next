@@ -8,6 +8,9 @@
 //! [`LobbyHandle`] runs the calls on a runtime for a caller that is not async (the UI thread).
 //!
 //! Request bodies are checked against the spec's limits ([`ee_lobby_api::Validate`]) before they are sent.
+//!
+//! A LAN host's pocket lobby speaks the same API over plain HTTP on the LAN: make the client with
+//! [`LobbyClient::for_lan`] and open the session with [`LobbyClient::lan_join`] (a name, no account).
 
 mod error;
 mod events;
@@ -24,9 +27,9 @@ use ee_lobby_api::lobby::UserQuery;
 use ee_lobby_api::validate::{check_range, limits};
 use ee_lobby_api::{
     Account, ChatText, CreateAccount, CreateGame, CreateRoom, DeleteAccount, GameChatText, GameSettings, GameSummary,
-    Id, JoinGame, JoinRoom, LobbySettings, PasswordGrant, Problem, ProblemCode, RefreshGrant, Report,
-    RequestPasswordReset, ResetPassword, Room, ServerInfo, Session, SetReady, Sha256, SignIn, SlotPatch, Staging,
-    UpdateAccount, UserSummary, Validate, VerifyEmail,
+    Id, JoinGame, JoinRoom, LanJoin, LanSession, LobbySettings, PasswordGrant, Problem, ProblemCode, RefreshGrant,
+    Report, RequestPasswordReset, ResetPassword, Room, ServerInfo, Session, SetReady, Sha256, SignIn, SlotPatch,
+    Staging, UpdateAccount, UserSummary, Validate, VerifyEmail,
 };
 use reqwest::header::{HeaderValue, ACCEPT, CONTENT_TYPE};
 use reqwest::{Method, Response, StatusCode};
@@ -75,6 +78,16 @@ struct Tokens {
     expires: Option<Instant>,
     refresh: Option<String>,
     account: Option<Account>,
+    /// A LAN session: the member (its id and name) and its game.
+    lan: Option<LanMember>,
+}
+
+/// Who a LAN session stands for ([`LobbyClient::lan_join`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanMember {
+    pub id: Id,
+    pub name: String,
+    pub game_id: Id,
 }
 
 impl fmt::Debug for Tokens {
@@ -83,6 +96,7 @@ impl fmt::Debug for Tokens {
             .field("access", &self.access.as_ref().map(|_| "***"))
             .field("refresh", &self.refresh.as_ref().map(|_| "***"))
             .field("account", &self.account.as_ref().map(|account| &account.name))
+            .field("lan", &self.lan)
             .finish()
     }
 }
@@ -193,6 +207,12 @@ impl LobbyClient {
         })
     }
 
+    /// A client of a LAN host's pocket lobby at `server` (`http://<address>:<port>/`: plain HTTP to any address,
+    /// as the LAN game always was; no CA file). Sign in with [`LobbyClient::lan_join`].
+    pub fn for_lan(server: Url, client_version: impl Into<String>) -> Result<Self, ClientError> {
+        Self::new(&LobbySettings { server: Some(server), ca_file: None }, client_version)
+    }
+
     /// The server's base URL.
     pub fn server(&self) -> &Url {
         &self.inner.base
@@ -234,6 +254,37 @@ impl LobbyClient {
         let call = Call::new(Method::POST, self.url(&["session"])).anonymous().json(&grant)?;
         let session: Session = self.json(call).await?;
         Ok(self.store(session))
+    }
+
+    /// `POST /v1/lan/join` (a pocket lobby only): joins the LAN game's lobby by name, with the game's password if it
+    /// has one. The session token is kept like an access token (it has no refresh); join the game itself next
+    /// ([`LobbyClient::join_game`] with [`LanSession::game_id`]).
+    pub async fn lan_join(&self, name: &str, password: Option<&str>) -> Result<LanSession, ClientError> {
+        let request = LanJoin { name: name.to_owned(), password: password.map(str::to_owned) };
+        request.validate()?;
+        let call = Call::new(Method::POST, self.url(&["lan", "join"])).anonymous().json(&request)?;
+        let session: LanSession = self.json(call).await?;
+        self.use_lan_session(&session);
+        Ok(session)
+    }
+
+    /// Holds a LAN session issued another way: the host's own session, which its pocket lobby makes at start.
+    pub fn use_lan_session(&self, session: &LanSession) {
+        let mut tokens = self.tokens();
+        *tokens = Tokens {
+            access: Some(session.access_token.clone()),
+            lan: Some(LanMember {
+                id: session.id.clone(),
+                name: session.name.clone(),
+                game_id: session.game_id.clone(),
+            }),
+            ..Tokens::default()
+        };
+    }
+
+    /// The member a LAN session stands for, if the client holds one.
+    pub fn lan_member(&self) -> Option<LanMember> {
+        self.tokens().lan.clone()
     }
 
     /// `POST /v1/session` with a stored refresh token ("remember me"); the token rotates.
@@ -572,6 +623,7 @@ impl LobbyClient {
         tokens.expires = Some(Instant::now() + Duration::from_secs(session.expires_in.into()));
         tokens.refresh = Some(session.refresh_token);
         tokens.account = Some(session.account.clone());
+        tokens.lan = None;
         session.account
     }
 

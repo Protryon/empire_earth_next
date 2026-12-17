@@ -32,6 +32,7 @@ fn server() -> Server {
             terms_of_use: Some("Be nice.".into()),
             terms_version: Some(3),
             password_reset_by_email: false,
+            lan: None,
         },
         email_reset: false,
     }

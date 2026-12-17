@@ -132,6 +132,8 @@ pub enum RelayError {
     NotThisPeer(u16),
     /// The connection is closed.
     Closed,
+    /// The launch is direct (a LAN game): there is no relay to open.
+    Direct,
 }
 
 impl fmt::Display for RelayError {
@@ -147,6 +149,7 @@ impl fmt::Display for RelayError {
             Self::WebSocket(error) => write!(f, "relay WebSocket: {error}"),
             Self::NotThisPeer(peer) => write!(f, "a client's relay reaches only the host, not peer {peer}"),
             Self::Closed => f.write_str("the relay connection is closed"),
+            Self::Direct => f.write_str("a direct launch has no relay"),
         }
     }
 }
@@ -169,9 +172,11 @@ pub struct RelayConnection {
 }
 
 impl RelayConnection {
-    /// Opens the relay of `launch` (its URL, ticket and peer number).
+    /// Opens the relay of `launch` (its URL, ticket and peer number). A direct launch (LAN) has no relay:
+    /// [`RelayError::Direct`].
     pub async fn open(launch: &Launch, options: RelayOptions) -> Result<Self, RelayError> {
-        Self::connect(&launch.relay, &launch.ticket, launch.peer, options).await
+        let (relay, ticket) = launch.relay().ok_or(RelayError::Direct)?;
+        Self::connect(relay, ticket, launch.peer, options).await
     }
 
     /// Opens the relay at `relay` (`wss://.../v1/games/{gameId}/relay`) with `ticket`, as peer `peer`.

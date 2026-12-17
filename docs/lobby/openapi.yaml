@@ -19,6 +19,11 @@ info:
     for each operation, any request may be refused 429 (`rate_limited`, with `Retry-After`: the per-address ceiling) and
     any request body over the server's limit 413 (`too_large`); an operation that needs the bearer token answers 401
     (`unauthorized`) without a valid one.
+
+    A LAN host serves its one game with the same game, staging, file and event routes from a pocket lobby in its own
+    process, over plain HTTP on the LAN. It has no accounts (`GET /v1/info` has `lan`): a player joins by name
+    (`POST /v1/lan/join`), the launch carries the host's address (`direct`) instead of a relay ticket, and the routes it
+    does not serve (accounts, rooms, users, the relay) answer 404 `not_found`.
   license:
     name: Same as the repository
 servers:
@@ -40,6 +45,7 @@ tags:
   - name: files
   - name: events
   - name: relay
+  - name: lan
 
 paths:
   /v1/info:
@@ -713,6 +719,32 @@ paths:
               itemSchema: { $ref: "#/components/schemas/Event" }
         "401": { $ref: "#/components/responses/Problem" }
 
+  /v1/lan/join:
+    post:
+      tags: [lan]
+      operationId: lanJoin
+      security: []
+      summary: "A LAN pocket lobby only: join its game's lobby by name; the session is valid for that game only."
+      description: >-
+        Answers a session token for the bearer scheme (no refresh token). Then join the game itself
+        (`POST /v1/games/{gameId}/players`, with the same password). The session ends when the player leaves the game,
+        is kicked, or the lobby ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LanJoin" }
+      responses:
+        "200":
+          description: Joined.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LanSession" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearer:
@@ -800,6 +832,11 @@ components:
           description: |-
             Whether the server sends mail: email verification and password reset by email. Without mail, an admin
             resets passwords.
+        lan:
+          $ref: "#/components/schemas/LanServer"
+          description: |-
+            Set by a LAN host's pocket lobby (no accounts: players join by name with `POST /v1/lan/join`); absent on
+            the lobby server.
 
     NewsItem:
       type: object
@@ -1155,18 +1192,57 @@ components:
         ready: { type: boolean }
 
     Launch:
+      description: |-
+        The launch: this player's peer number and how it reaches the game's traffic (`LaunchRoute`).
+
+        On the wire the route's fields sit beside `gameId` and `peer`: `ticket` and `relay` for the relay (the lobby
+        server), `direct` for direct sockets (a LAN host's pocket lobby).
+      allOf:
+        - $ref: "#/components/schemas/LaunchRoute"
+        - type: object
+          required: [gameId, peer]
+          properties:
+            gameId: { $ref: "#/components/schemas/Id" }
+            peer:
+              type: integer
+              format: int32
+              minimum: 0
+              description: This player's peer number (0 = the host).
+
+    LaunchRoute:
+      description: How a launched player reaches the game's traffic.
+      oneOf:
+        - type: object
+          description: Through the lobby server's relay.
+          required: [ticket, relay]
+          properties:
+            ticket: { type: string, description: "Single use, short-lived." }
+            relay: { type: string, format: uri, description: The relay's wss:// URL. }
+        - type: object
+          description: Straight to the host's sockets (LAN and Direct Connect).
+          required: [direct]
+          properties:
+            direct: { $ref: "#/components/schemas/DirectRoute" }
+
+    DirectRoute:
       type: object
-      description: "The launch: how this player reaches the game's relay."
-      required: [gameId, ticket, relay, peer]
+      description: The host's game sockets, as a LAN player reaches them.
+      required: [host, gamePort, transferPort]
       properties:
-        gameId: { $ref: "#/components/schemas/Id" }
-        ticket: { type: string, description: "Single use, short-lived." }
-        relay: { type: string, format: uri, description: The relay's wss:// URL. }
-        peer:
+        host:
+          type: string
+          example: 192.168.1.20
+          description: The host's address (IPv4 or IPv6) as this player reaches it.
+        gamePort:
           type: integer
           format: int32
           minimum: 0
-          description: This player's peer number on the relay (0 = the host).
+          description: The game's datagram port (33334 plus the port offset).
+        transferPort:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The transfer stream's port (33335 plus the port offset).
 
     RelayControl:
       description: |-
@@ -1315,3 +1391,38 @@ components:
       properties:
         type: { type: string, enum: [session_ended] }
         reason: { $ref: "#/components/schemas/SessionEndReason" }
+
+    LanServer:
+      type: object
+      description: "What a LAN pocket lobby says about itself (`ServerInfo.lan`): its game, its host, whether a password is needed."
+      required: [gameId, host, passwordProtected]
+      properties:
+        gameId: { $ref: "#/components/schemas/Id", description: The one game this lobby serves. }
+        host: { type: string, description: The host's LAN name. }
+        passwordProtected: { type: boolean, description: Whether joining needs the game's password. }
+
+    LanJoin:
+      type: object
+      description: "`POST /v1/lan/join`: a LAN name and the game's password, if it has one."
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: |-
+            The player's LAN name: unique in the game (compared case-insensitively), no control characters, no spaces
+            at either end.
+        password: { type: string, maxLength: 32, writeOnly: true }
+
+    LanSession:
+      type: object
+      description: |-
+        The session a LAN join opens: the bearer token for this game's lobby, and the member it stands for. It has no
+        refresh token and lasts until the player leaves the game or the lobby ends.
+      required: [accessToken, id, name, gameId]
+      properties:
+        accessToken: { type: string }
+        id: { $ref: "#/components/schemas/Id", description: The player's id in this game. }
+        name: { type: string, description: The player's LAN name. }
+        gameId: { $ref: "#/components/schemas/Id", description: "The game to join next (`POST /v1/games/{gameId}/players`)." }
