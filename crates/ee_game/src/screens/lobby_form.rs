@@ -177,7 +177,7 @@ pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 /// One of the rules' values (EE_SCREENS_LE_RULE_*): gameoptions.yaml, db tables, generators, default colours, world constants.
 #[cfg(not(test))]
 pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
-    use ee_data::tables::{ee_data_list_count, ee_data_world_entry, game_variant, starting_resources, EeDataList};
+    use ee_data::tables::{ee_data_world_entry, game_variant, starting_resources, EeDataList};
     if matches!(which, EE_SCREENS_LE_RULE_EPOCHS | EE_SCREENS_LE_RULE_EPOCH_TITLE) {
         let owner = crate::gamecpp::records::user_interface().owner;
         return if which == EE_SCREENS_LE_RULE_EPOCHS {
@@ -199,10 +199,10 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
         EE_SCREENS_LE_RULE_DIFFICULTY_NAME => rules.difficulties.get(arg as usize).map_or(0, |r| r.name_id as u32),
         EE_SCREENS_LE_RULE_SPEEDS => rules.speeds.len() as u32,
         EE_SCREENS_LE_RULE_SPEED_NAME => rules.speeds.get(arg as usize).map_or(0, |r| r.name_id as u32),
-        EE_SCREENS_LE_RULE_VARIANTS => ee_data_list_count(EeDataList::GameVariants) as u32,
+        EE_SCREENS_LE_RULE_VARIANTS => EeDataList::GameVariants.count() as u32,
         EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => game_variant(arg as usize).map_or(0, |row| row.mSelectable as u32),
         EE_SCREENS_LE_RULE_VARIANT_NAME => game_variant(arg as usize).map_or(0, |row| row.mNameID as u32),
-        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => ee_data_list_count(EeDataList::StartingResources) as u32,
+        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => EeDataList::StartingResources.count() as u32,
         EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => {
             starting_resources(arg as usize).map_or(0, |row| row.mNameID as u32)
         }

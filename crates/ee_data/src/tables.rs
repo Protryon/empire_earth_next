@@ -2584,7 +2584,6 @@ mod cp_behavior_tests {
 
 /// The db tables whose entries are only their records' members, held here (`ee/EEDbRecords.h` `EEDbList`: the
 /// classes' `sTable` reads them as the vectors they were).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeDataList {
     /// `EEStartingResources::sTable` (rows with a negative index skipped).
@@ -2639,38 +2638,51 @@ fn slotted(list: EeDataList) -> bool {
     matches!(list, EeDataList::UnitBehaviors | EeDataList::Upgrades | EeDataList::TerrainTypes | EeDataList::Colors)
 }
 
-/// The size of a record of `list`'s table.
-pub fn ee_data_list_record_size(list: EeDataList) -> usize {
-    match list {
-        EeDataList::StartingResources => core::mem::size_of::<DbStartingResources>(),
-        EeDataList::GameVariants => core::mem::size_of::<DbGameVariant>(),
-        EeDataList::UnitBehaviors => core::mem::size_of::<DbUnitBehavior>(),
-        EeDataList::Upgrades => core::mem::size_of::<DbUpgrade>(),
-        EeDataList::TerrainTypes => core::mem::size_of::<DbTerrainType>(),
-        EeDataList::Colors => core::mem::size_of::<DbColor>(),
-    }
-}
-
-/// A load's start: a slotted list gets `count` slots (as `resize(count, NULL)` did: the first ones stay).
-pub fn ee_data_list_begin(list: EeDataList, count: usize) {
-    if slotted(list) {
-        let mut t = tables();
-        t[list as usize].resize_with(count, || None);
-    }
-}
-
-/// Row `index`'s record: a slotted list's slot gets its entry, another list appends it (a skipped row adds nothing).
-pub fn ee_data_list_load(list: EeDataList, index: usize, bytes: &[u8]) {
-    let entry = entry_of(list, bytes).map(Box::new);
-    let mut t = tables();
-    let v = &mut t[list as usize];
-    if slotted(list) {
-        if index >= v.len() {
-            v.resize_with(index + 1, || None);
+impl EeDataList {
+    /// The size of a record of the list's table.
+    pub fn record_size(self) -> usize {
+        match self {
+            EeDataList::StartingResources => core::mem::size_of::<DbStartingResources>(),
+            EeDataList::GameVariants => core::mem::size_of::<DbGameVariant>(),
+            EeDataList::UnitBehaviors => core::mem::size_of::<DbUnitBehavior>(),
+            EeDataList::Upgrades => core::mem::size_of::<DbUpgrade>(),
+            EeDataList::TerrainTypes => core::mem::size_of::<DbTerrainType>(),
+            EeDataList::Colors => core::mem::size_of::<DbColor>(),
         }
-        v[index] = entry;
-    } else if entry.is_some() {
-        v.push(entry);
+    }
+
+    /// A load's start: a slotted list gets `count` slots (as `resize(count, NULL)` did: the first ones stay).
+    pub fn begin(self, count: usize) {
+        if slotted(self) {
+            let mut t = tables();
+            t[self as usize].resize_with(count, || None);
+        }
+    }
+
+    /// Row `index`'s record: a slotted list's slot gets its entry, another list appends it (a skipped row adds
+    /// nothing).
+    pub fn load(self, index: usize, bytes: &[u8]) {
+        let entry = entry_of(self, bytes).map(Box::new);
+        let mut t = tables();
+        let v = &mut t[self as usize];
+        if slotted(self) {
+            if index >= v.len() {
+                v.resize_with(index + 1, || None);
+            }
+            v[index] = entry;
+        } else if entry.is_some() {
+            v.push(entry);
+        }
+    }
+
+    /// The list's length.
+    pub fn count(self) -> usize {
+        tables()[self as usize].len()
+    }
+
+    /// Empties the list (its entries' pointers end).
+    pub fn clear(self) {
+        tables()[self as usize].clear();
     }
 }
 
@@ -2720,16 +2732,6 @@ pub fn game_variant(index: usize) -> Option<EeDataGameVariantFields> {
     }
 }
 
-/// The list's length.
-pub fn ee_data_list_count(list: EeDataList) -> usize {
-    tables()[list as usize].len()
-}
-
-/// Empties the list (its entries' pointers end).
-pub fn ee_data_list_clear(list: EeDataList) {
-    tables()[list as usize].clear();
-}
-
 #[cfg(test)]
 mod list_tests {
     use super::*;
@@ -2737,11 +2739,11 @@ mod list_tests {
     #[test]
     fn the_player_colours_list_reads_and_finds() {
         // (the only test of the Colors list)
-        ee_data_list_clear(EeDataList::Colors);
-        ee_data_list_begin(EeDataList::Colors, 2);
+        EeDataList::Colors.clear();
+        EeDataList::Colors.begin(2);
         let mut r = DbColor::zeroed();
         (r.mColorRed, r.mColorGreen, r.mColor2Red) = (0.5, 0.25, 1.0);
-        ee_data_list_load(EeDataList::Colors, 1, &r.to_bytes());
+        EeDataList::Colors.load(1, &r.to_bytes());
         let mut out = [0.0f32; 3];
         ee_data_player_color(1, 2, &mut out);
         assert_eq!(out, [0.6, 0.0, 0.0]);
@@ -2751,22 +2753,22 @@ mod list_tests {
         assert_eq!(out, [1.0; 3], "past the table reads white");
         assert_eq!(ee_data_player_color_find(0.5, 0.25, 0.0), 1);
         assert_eq!(ee_data_player_color_find(0.5, 0.25, 0.1), 0);
-        assert_eq!(ee_data_list_record_size(EeDataList::Colors), 168);
-        ee_data_list_clear(EeDataList::Colors);
+        assert_eq!(EeDataList::Colors.record_size(), 168);
+        EeDataList::Colors.clear();
     }
 
     #[test]
     fn skipped_rows_and_null_slots() {
         // the lists are process statics: this test is the only one using them
-        ee_data_list_clear(EeDataList::StartingResources);
+        EeDataList::StartingResources.clear();
         let mut r = DbStartingResources::zeroed();
         for (i, index) in [0, -1, 2].into_iter().enumerate() {
             r.mIndex = index;
             r.mNameID = 900 + i as i32;
             r.mFood = i as i32 * 10;
-            ee_data_list_load(EeDataList::StartingResources, i, &r.to_bytes());
+            EeDataList::StartingResources.load(i, &r.to_bytes());
         }
-        assert_eq!(ee_data_list_count(EeDataList::StartingResources), 2);
+        assert_eq!(EeDataList::StartingResources.count(), 2);
         let preset = starting_resources(1).unwrap();
         assert_eq!((preset.mNameID, preset.mAmounts[0]), (902, 20));
         assert_eq!(starting_resources(2), None);
@@ -2776,15 +2778,15 @@ mod list_tests {
             _ => panic!("expected StartingResources"),
         }
 
-        ee_data_list_clear(EeDataList::UnitBehaviors);
-        ee_data_list_begin(EeDataList::UnitBehaviors, 3);
+        EeDataList::UnitBehaviors.clear();
+        EeDataList::UnitBehaviors.begin(3);
         let mut b = DbUnitBehavior::zeroed();
         b.mIndex = 0;
         b.mCanFlee = 1;
-        ee_data_list_load(EeDataList::UnitBehaviors, 2, &b.to_bytes());
+        EeDataList::UnitBehaviors.load(2, &b.to_bytes());
         b.mIndex = -1;
-        ee_data_list_load(EeDataList::UnitBehaviors, 0, &b.to_bytes());
-        assert_eq!(ee_data_list_count(EeDataList::UnitBehaviors), 3);
+        EeDataList::UnitBehaviors.load(0, &b.to_bytes());
+        assert_eq!(EeDataList::UnitBehaviors.count(), 3);
         assert_eq!(unit_behavior(0), None);
         assert_eq!(unit_behavior(1), None);
         match tables()[EeDataList::UnitBehaviors as usize][2].as_deref() {
@@ -2792,9 +2794,9 @@ mod list_tests {
             _ => panic!("expected UnitBehavior"),
         }
         assert!(unit_behavior(2).is_some_and(|f| f.mCanFlee));
-        ee_data_list_clear(EeDataList::UnitBehaviors);
-        assert_eq!(ee_data_list_count(EeDataList::UnitBehaviors), 0);
-        assert_eq!(ee_data_list_record_size(EeDataList::Upgrades), 240);
+        EeDataList::UnitBehaviors.clear();
+        assert_eq!(EeDataList::UnitBehaviors.count(), 0);
+        assert_eq!(EeDataList::Upgrades.record_size(), 240);
     }
 }
 

@@ -80,12 +80,12 @@ pub(crate) fn constructed_fields(epochs: i32) -> EeAppOptionsFields {
 /// `EEGameOptionsLimits`: gameoptions.yaml's lists and numbers, the tables' sizes (the engine choices only for a
 /// load).
 fn limits(epochs: i32, load: bool) -> EeAppOptionsLimits {
-    use ee_data::tables::{ee_data_list_count, EeDataList};
+    use ee_data::tables::EeDataList;
     let r = option_rules();
     EeAppOptionsLimits {
         load_types: LOAD_TYPES,
-        resource_levels: ee_data_list_count(EeDataList::StartingResources) as u32,
-        variants: ee_data_list_count(EeDataList::GameVariants) as u32,
+        resource_levels: EeDataList::StartingResources.count() as u32,
+        variants: EeDataList::GameVariants.count() as u32,
         epochs,
         map_sizes: r.map_sizes.len() as u32,
         map_size_default: r.map_size_default as u32,

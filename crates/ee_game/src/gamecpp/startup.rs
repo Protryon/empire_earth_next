@@ -1035,13 +1035,13 @@ fn load_table(k: usize, load: impl FnOnce(FileHandle) -> i32, line: i64) {
 fn db_load_list(file: FileHandle, list: ee_data::tables::EeDataList) -> i32 {
     super::db_media::read_records(
         file,
-        ee_data::tables::ee_data_list_record_size(list),
+        list.record_size(),
         &mut |count| {
-            ee_data::tables::ee_data_list_begin(list, count as usize);
+            list.begin(count as usize);
             true
         },
         &mut |_| {},
-        &mut |i, rec| ee_data::tables::ee_data_list_load(list, i as usize, rec),
+        &mut |i, rec| list.load(i as usize, rec),
         false,
     ) as i32
 }
@@ -1428,17 +1428,17 @@ fn ee_gamecpp_startup_delete_database(
     crate::preload_media::delete_media_table(&shared);
     crate::preload_media::clear_songs();
     crate::preload_media::unload_sounds(&shared);
-    use ee_data::tables::{ee_data_list_clear, EeDataList};
-    ee_data_list_clear(EeDataList::Colors);
+    use ee_data::tables::EeDataList;
+    EeDataList::Colors.clear();
     ee_data::tables::ee_data_ai_targeting_unload();
     super::db_media::ee_gamecpp_db_terrain_unload();
     super::db_media::ee_gamecpp_db_colors_unload();
-    ee_data_list_clear(EeDataList::TerrainTypes);
+    EeDataList::TerrainTypes.clear();
     super::db_media::ee_gamecpp_db_cliff_unload();
-    ee_data_list_clear(EeDataList::Upgrades);
-    ee_data_list_clear(EeDataList::UnitBehaviors);
-    ee_data_list_clear(EeDataList::StartingResources);
-    ee_data_list_clear(EeDataList::GameVariants);
+    EeDataList::Upgrades.clear();
+    EeDataList::UnitBehaviors.clear();
+    EeDataList::StartingResources.clear();
+    EeDataList::GameVariants.clear();
     ee_data::tables::ee_data_world_clear();
     cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
     super::entry::delete_resource();
