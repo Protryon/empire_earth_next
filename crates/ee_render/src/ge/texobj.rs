@@ -5,7 +5,7 @@
 //! (`renderer::texture_files`); this manager goes with the old UI (iced Phase 3).
 //!
 //! Every call the manager makes on another object (its lock, its path, the files, its textures) is a method of its
-//! [`ManagerHost`], in the original's order. The texture pack's settings and the made textures' counter stay
+//! [`ManagerHost`], in the original's order. The texture pack is the manager's own; the made textures' counter stays
 //! `managers.rs`'s process-wide state.
 
 use std::collections::BTreeMap;
