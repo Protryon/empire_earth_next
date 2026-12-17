@@ -1701,7 +1701,9 @@ goldens without the owner's approval.
 one ignored. Windows x64 cross-target Clippy, ownership checks and three
 4,096-tick comparisons passed. The release build at `ffecedcdf2` differs
 only in two test fixture kinds and documentation. Its Linux tour, two-AI
-game and LAN session passed. Full multi-seed and native Windows checks
+game and LAN session passed. The editor, all 28 scenarios, 8/8 save/load comparisons and path continuation passed. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed. Full multi-seed and native Windows checks
 remain outstanding.
 
 **Rounds 217–218 evidence.** On `c40ca29552` the Linux Rust gate passed
