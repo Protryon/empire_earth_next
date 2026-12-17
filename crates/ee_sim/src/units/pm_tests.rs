@@ -1250,6 +1250,8 @@ fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
     contact.splash = false;
     assert_eq!(contact.resolve(water), SurfaceHit::Stop { death: false, decal: false });
     assert_eq!(contact.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: true, decal: true });
+    let decal_only = AircraftContact { death: false, ..contact };
+    assert_eq!(decal_only.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: false, decal: true });
     let space = EeUnitsPmTile { height: 0., terrain_type: TERRAIN_SPACE };
     assert_eq!(contact.resolve(space), SurfaceHit::Clear);
     contact.plane = false;

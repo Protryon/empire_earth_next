@@ -53,13 +53,60 @@ fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
         .map_or(0, |class| class.effect_handle(slot))
 }
 
-pub(super) fn impact_decal(owner: &dyn GameWorld, unit: u64, at: Ge3DPoint) {
-    super::step::UnitStep::for_owner(owner, unit, |step| {
-        let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
-        if graphic_effect != 0 {
-            step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+pub(super) enum SurfaceImpact {
+    Aircraft(AircraftContact),
+    Decal(Ge3DPoint),
+}
+
+impl SurfaceImpact {
+    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
+        let mut pending = Some(self);
+        while let Some(impact) = pending {
+            pending = super::step::UnitStep::for_owner(owner, unit, |step| {
+                let at = match impact {
+                    Self::Decal(at) => at,
+                    Self::Aircraft(mut contact) => {
+                        let tile = rec::TileSource::Handle(contact.tile)
+                            .in_world(step.world)
+                            .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
+                            .unwrap_or_default();
+                        match contact.resolve(tile) {
+                            SurfaceHit::Clear => return None,
+                            SurfaceHit::Splash => {
+                                let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
+                                let at = Ge3DPoint { z: 0., ..contact.at };
+                                step.world
+                                    .emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+                                // The effect can change the terrain under the aircraft.
+                                contact.splash = false;
+                                return Some(Self::Aircraft(contact));
+                            }
+                            SurfaceHit::Stop { death, decal } => {
+                                if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                                    super::pm::apply_velocity(&mut u.complex, 0.);
+                                }
+                                if death {
+                                    let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
+                                    step.world.emit_effect(super::host_fwd::unit_request(unit, graphic_effect, false));
+                                    // Resolve the class anew after the death effect.
+                                    return decal.then_some(Self::Decal(contact.at));
+                                }
+                                if !decal {
+                                    return None;
+                                }
+                                contact.at
+                            }
+                        }
+                    }
+                };
+                let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
+                if graphic_effect != 0 {
+                    step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+                }
+                None
+            });
         }
-    });
+    }
 }
 
 /// Copy a prepared call from the same generation as the unit's goal link.
@@ -530,41 +577,8 @@ impl PmHost for Game<'_> {
         let p = [io.x, io.y, io.z];
         io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
     }
-    fn aircraft_contact(&mut self, obj: u64, mut contact: AircraftContact) {
-        // Each effect can reenter and change the tile or the unit class.
-        // Resume from a fresh step after splash, and resolve any decal last.
-        loop {
-            let hit = super::step::UnitStep::for_owner(self.owner, obj, |step| {
-                let tile = rec::TileSource::Handle(contact.tile)
-                    .in_world(step.world)
-                    .map(|t| EeUnitsPmTile { height: t.height(), terrain_type: t.terrain_type() })
-                    .unwrap_or_default();
-                let hit = contact.resolve(tile);
-                match hit {
-                    SurfaceHit::Clear => {}
-                    SurfaceHit::Splash => {
-                        let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
-                        let at = Ge3DPoint { z: 0., ..contact.at };
-                        step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-                    }
-                    SurfaceHit::Stop { death, .. } => {
-                        if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                            super::pm::apply_velocity(&mut unit.complex, 0.);
-                        }
-                        if death {
-                            let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
-                            step.world.emit_effect(super::host_fwd::unit_request(obj, graphic_effect, false));
-                        }
-                    }
-                }
-                hit
-            });
-            match hit {
-                SurfaceHit::Splash => contact.splash = false,
-                SurfaceHit::Stop { decal: true, .. } => return impact_decal(self.owner, obj, contact.at),
-                _ => return,
-            }
-        }
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
+        SurfaceImpact::Aircraft(contact).apply(self.owner, obj);
     }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
         super::step::UnitStep::for_owner(self.owner, obj, |step| {
