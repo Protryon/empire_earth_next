@@ -245,17 +245,6 @@ pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
     }
 }
 
-// ---- the world's contagion manager
-
-/// `CreateContagionHelper(functor, calamity, target)`: the new id.
-pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: P, c: P, target: P) -> i32 {
-    ee_sim::tech::contagion_store::create(
-        &mut crate::gamecpp::calamity_io::contagion(owner),
-        ee_sim::tech::contagion_store::InfectionSource { functor: functor as u64, calamity: c as u64 },
-        target as u64,
-    )
-}
-
 // ---- EECalamityManager
 
 use ee_sim::tech::calamity_record::{Calamities, CalamityStart};
