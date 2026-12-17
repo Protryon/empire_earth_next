@@ -459,13 +459,28 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
         let finished = linked.finish_units().unwrap();
         for (state, _) in &finished.pending().players {
             let owner = state.staged.player.player;
-            for (base, _) in &state.staged.units {
+            for (base, complex) in &state.staged.units {
                 let unit = finished.unit(base.id).unwrap();
-                let maximum = finished.upgrade(owner, base.class).unwrap().fields.mMaxHitPoints;
+                let stats = &finished.upgrade(owner, base.class).unwrap().fields;
+                let maximum = stats.mMaxHitPoints;
                 let mut expected = unit.unit;
                 expected.mHitPoints = base.hit_fraction.to_bits() as i32;
                 ee_sim::units::unit_load::finish_hit_points(&mut expected, maximum);
                 assert_eq!(unit.unit.mHitPoints, expected.mHitPoints, "unit {:?}", base.id);
+                if let Some(cx) = complex {
+                    let limits = ee_sim::units::unit_load::EeUnitsFinishLoadIn {
+                        max_hit_points: maximum,
+                        flight_time: stats.mFlightTime,
+                        garrison_capacity: source.class(base.class).unwrap().fields.mGarrisonCapacity,
+                        power: stats.mPower,
+                    };
+                    let mut fields = cx.fields.clone();
+                    ee_sim::units::unit_load::finish_fractions(&mut fields, &limits);
+                    assert_eq!(unit.complex.mLastHitPoints, fields.mLastHitPoints);
+                    assert_eq!(unit.complex.mFlightTime, fields.mFlightTime);
+                    assert_eq!(unit.complex.mGarrisonCount, fields.mGarrisonCount);
+                    assert_eq!(unit.complex.mPower, fields.mPower);
+                }
             }
         }
         let restored = finished.apply_unit_overrides().unwrap();
