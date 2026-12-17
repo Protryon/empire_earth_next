@@ -412,8 +412,7 @@ fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goa
     }
 }
 
-/// Keep the effect identity paired with its table. The effect store and
-/// the owner unit are accessed separately, never with the world still held.
+/// Resolve the unit and its effect together in the owning world.
 fn unit_effect(
     owner: &crate::sim_world::WorldCell,
     unit: usize,
@@ -426,7 +425,7 @@ fn unit_effect(
     }
     gc::records::read_unit_in(owner, gc::records::UnitKey::Handle(unit), |world, u| {
         let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
-        effects.items().get(index).map(|item| world.shared.areas.fields(item.raw()))
+        effects.items().get(index).map(|item| world.area_effects.fields(item.raw()))
     })
 }
 

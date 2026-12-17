@@ -54,7 +54,7 @@ fn media_index<C: AreaCpp + ?Sized>(c: &mut C, media: usize) -> i64 {
 
 /// An effect as its owner's id and its index in the owner's own list (the last match), and its kind.
 fn reference<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &mut Record, effect: usize) {
-    let snapshot = world.inspect(std::panic::Location::caller(), |w| w.shared.areas.snapshot(effect));
+    let snapshot = world.inspect(std::panic::Location::caller(), |w| w.area_effects.snapshot(effect));
     let owner = ee_sim::ids::AreaOwnerHandle::opt_raw(snapshot.fields.mUnit);
     let mut index: i64 = -1;
     if owner != 0 {
@@ -74,7 +74,7 @@ fn reference<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C
 /// An own effect's state.
 fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &mut Record, effect: usize) {
     let (snapshot, cover) = world.inspect(std::panic::Location::caller(), |w| {
-        let records = &w.shared.areas;
+        let records = &w.area_effects;
         let snapshot = records.snapshot(effect);
         let e = snapshot.fields;
         let cover = e.mUnit.map_or(2, |owner| {
@@ -200,13 +200,12 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
     // Capture and save share the same active list, including duplicates and
     // the last matching index in each owner's generated list.
     let state = world.inspect(std::panic::Location::caller(), |world| {
-        let records = &world.shared.areas;
-        let state = records.running(world);
+        let state = world.shared.areas.running(world);
         r.u32(state.active.len() as u32);
         for (&handle, saved) in world.active_area_effects.items().iter().zip(&state.active) {
             r.u32(saved.mOwner);
             r.i32(i64::from(saved.mIndex));
-            r.i32(i64::from(records.affecting_template(handle).0));
+            r.i32(i64::from(world.area_effects.affecting_template(handle).0));
         }
         state
     });
@@ -250,23 +249,19 @@ mod tests {
     #[test]
     fn active_capture_and_save_use_the_same_duplicate_references() {
         use crate::screens::area_effect_store::fixture;
-        use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle};
+        use ee_sim::ids::AreaOwnerHandle;
         use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
         let world = crate::sim_world::WorldCell::isolated();
-        let records = world.shared().areas.clone();
-        let template = fixture::template(&records, EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
-        let (key, unit) = world.update(std::panic::Location::caller(), |w| {
+        world.update(std::panic::Location::caller(), |w| {
+            let template = fixture::template(w, EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
             let mut u = Box::new(ee_sim::world::Unit::new(true));
             u.rts.mUnitID = 77;
-            w.units_mut().insert(u, false)
-        });
-        let effect = fixture::effect(
-            &records,
-            template,
-            EeAreaEffectFields { mUnit: AreaOwnerHandle::from_u64(unit), ..Default::default() },
-        );
-        let handle = AreaEffectHandle::from_raw(effect.id).unwrap();
-        world.update(std::panic::Location::caller(), |w| {
+            let (key, unit) = w.units_mut().insert(u, false);
+            let handle = fixture::effect(
+                w,
+                template,
+                EeAreaEffectFields { mUnit: AreaOwnerHandle::from_u64(unit), ..Default::default() },
+            );
             w.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.extend([handle, handle]);
             w.active_area_effects.items.extend([handle, handle]);
         });
@@ -308,20 +303,19 @@ mod tests {
     fn a_unit_without_effects_is_skipped_and_a_reference_names_its_owner() {
         let mut fake = Fake::default();
         let world = crate::sim_world::WorldCell::isolated();
-        let records = world.shared().areas.clone();
+        use crate::screens::area_effect_store::fixture;
         fake.answer("aes_own_count", &[2, 2, 2]);
-        let t = crate::screens::area_effect_store::fixture::template(
-            &records,
-            ee_sim::tech::area_effect::EeAreaEffectTemplateFields { mKind: 3, ..Default::default() },
-        );
-        let effect = crate::screens::area_effect_store::fixture::effect(
-            &records,
-            t,
-            ae::EeAreaEffectFields { mUnit: ee_sim::ids::AreaOwnerHandle::from_raw(30), ..Default::default() },
-        );
-        fake.answer("aes_unit_id", &[77]).answer("aes_own_at", &[40, effect.id as i64]);
+        let effect = world.update(std::panic::Location::caller(), |w| {
+            let t = fixture::template(w, ae::EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
+            fixture::effect(
+                w,
+                t,
+                ae::EeAreaEffectFields { mUnit: ee_sim::ids::AreaOwnerHandle::from_raw(30), ..Default::default() },
+            )
+        });
+        fake.answer("aes_unit_id", &[77]).answer("aes_own_at", &[40, effect.raw() as i64]);
         let mut r = Record::default();
-        reference(&world, &mut fake, &mut r, effect.id);
+        reference(&world, &mut fake, &mut r, effect.raw());
         assert_eq!(r.0, [77, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]);
     }
 }
