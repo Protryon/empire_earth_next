@@ -675,7 +675,7 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
 fn saved_command_tape_supplies_selection_and_daylight_without_regenerating_inputs() {
     use ee_sim::message_ids::EEMessageID;
     use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
-    let saved = physics::checkpoint_batch(8, &[], None);
+    let saved = physics::checkpoint_batch(8, &[], None, None);
     let mut restored = RestoredBatch::restore(&saved).unwrap();
     let (batch, turn) = restored.resume(Turn::default());
     assert!(turn.scenario_game);
