@@ -7,7 +7,7 @@ use super::bodies::{
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, rec, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, uu_adapt, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -24,10 +24,6 @@ enum Resume {
     Rejected(Vec<u8>),
     UpdateJit,
     Probe(Replacement, Footprint),
-    Unpacked {
-        old: u64,
-        new: u64,
-    },
     SetPacked {
         unit: u64,
         packed: bool,
@@ -44,11 +40,6 @@ pub(crate) enum Action {
     Improve(Improvement),
     Delete(u64, Option<DeleteRefund>),
     Replace(Replacement, bool),
-    StepAside {
-        unit: u64,
-        class: u64,
-        at: [i32; 2],
-    },
     Research(u64, Research),
     Replant(ReplantOrders),
     /// Deliver queued outputs before reading another member or restoring the slot.
@@ -132,14 +123,6 @@ impl Orders {
                     }
                     self.no_room = true;
                 }
-                Resume::Unpacked { old, new } => {
-                    let source = rec::unit_in(world, old).expect("source retained during replacement");
-                    return Some(Action::StepAside {
-                        unit: new,
-                        class: rec::unit_class_handle_in(world, new),
-                        at: [source.rts.mTileX, source.rts.mTileY],
-                    });
-                }
                 Resume::SetPacked { unit, packed } => {
                     world.units_mut().get_by_handle_mut(unit).expect("replacement unit").complex.mIsPacked = packed;
                 }
@@ -184,12 +167,15 @@ impl Orders {
             Action::Replace(request, packed) => {
                 let old = request.unit;
                 let new = crate::units::uu_body::game::replace_for_owner(owner, request);
-                self.resume =
-                    if packed { Resume::SetPacked { unit: new, packed } } else { Resume::Unpacked { old, new } };
-            }
-            Action::StepAside { unit, class, at } => {
-                uu_ffi::step_aside_in(owner, unit, class, self.player(), at, true);
-                self.resume = Resume::SetPacked { unit, packed: false };
+                if !packed {
+                    let site = crate::units::uu_world::ClearanceSite::Unpack {
+                        source: old,
+                        replacement: new,
+                        player: self.player(),
+                    };
+                    uu_ffi::step_aside_in(owner, site);
+                }
+                self.resume = Resume::SetPacked { unit: new, packed };
             }
             Action::Research(unit, change) => {
                 match change {
