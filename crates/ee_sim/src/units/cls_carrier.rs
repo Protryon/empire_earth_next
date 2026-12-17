@@ -57,8 +57,6 @@ pub trait CarrierHost: MoveHost {
     /// the carrier's tag point `index` of its animation at the plane's frame in the carrier's location scaled by its
     /// stats (`EETagPointList::Scale`, `GetPoint`); None when the carrier's model has no tag points there
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint>;
-    /// `mOrientation = o`
-    fn set_orientation(&mut self, unit: u64, o: GeOrientation);
     /// The dispatch class supplies altitude, the live aircraft supplies type and command.
     fn flight_command(&mut self, class: u64, unit: u64) -> FlightCommand;
     /// `SetTransformation(its location at p, true)`; `mPhysicalModel.SetScale(s)`
@@ -67,8 +65,6 @@ pub trait CarrierHost: MoveHost {
     /// the class's `RouteDockWaypoint(unit)` (its UCBD note) and `FlyToGoal(p, unit)`
     fn route_dock_waypoint(&mut self, class: u64, unit: u64);
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64);
-    /// Aircraft without traffic control do not start the return path.
-    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)>;
     /// Publish the waypoints, braking heading and goal for the same aircraft.
     fn land(&mut self, unit: u64, landing: Landing);
     /// `EELocationGoalPoint(unit->GetGoal())`
@@ -107,25 +103,28 @@ fn set_position(t: &mut GeTransformation, p: Ge3DPoint) {
     t.m[2][3] = p.z;
 }
 
-/// `EEUnitClass::LandableReturnToAirport(unit)`: rolls 3 ahead, climbs 7 ahead to 3/4 cruising height (plus the
-/// ground when it is higher), then flies to the goal; true (nothing done without an air traffic control).
-pub fn return_to_airport<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) -> bool {
-    let Some((t, ground)) = h.return_origin(unit) else {
-        return true;
-    };
-    h.drop_path(unit);
-    let p = t.apply_point(at(0.0, 3.0, 0.0));
-    add_waypoint_at(h, unit, p.x, p.y, ground, true);
-    let mut p = t.apply_point(at(0.0, 7.0, 0.0));
-    let mut height = h.flight_command(cls, unit).cruise * 0.75;
-    if ground > height {
-        height += ground;
+impl crate::units::step::UnitStep<'_> {
+    /// `LandableReturnToAirport` keeps the old path without traffic control.
+    /// Install both legs before the flight callback. The callback receives
+    /// the climb point without the terrain offset added to the waypoint.
+    pub(super) fn return_to_airport(mut self, class: u64) -> Option<Ge3DPoint> {
+        let (plane, kind) = super::rec::unit_and_class_in(self.world, self.handle)?;
+        super::cls_air::air_control_in(self.world, plane, kind)?;
+        let ground = plane.rts.mTile.and_then(|at| self.world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
+        let t = plane.physical_model.location;
+        self.drop_path();
+        let mut roll = t.apply_point(at(0., 3., 0.));
+        roll.z = ground;
+        RouteEdit::Flight { from: None, to: roll, snap: true }.install(&mut self);
+        let mut climb = t.apply_point(at(0., 7., 0.));
+        climb.z = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude) * 0.75;
+        if ground > climb.z {
+            climb.z += ground;
+        }
+        RouteEdit::Flight { from: None, to: climb, snap: true }.install(&mut self);
+        self.world.units_mut().get_mut(self.key?)?.complex.mOrientation = t.orientation();
+        Some(climb)
     }
-    add_waypoint_at(h, unit, p.x, p.y, height, true);
-    p.z = height;
-    h.set_orientation(unit, t.orientation());
-    h.fly_to_goal(cls, p, unit);
-    true
 }
 
 /// `EEUnitClass::RouteDockWaypoint(unit)`: drops the path and adds a waypoint at the home carrier's take-off point
