@@ -49,7 +49,6 @@ pub enum PlayerCommand {
     IncrementEpic,
     Cheat { code: i64, arg: i64 },
     Acknowledge { unit: u64 },
-    LockCiv,
     Remove,
     RemoveImprovement { category: i64, item: i64 },
     UpdateJit,
@@ -1149,6 +1148,7 @@ enum PlayerOrder {
     Jit { sender: u64 },
     ChatType { sender: u64 },
     ChatTarget { sender: u64 },
+    LockCivilizations { local: u64 },
     Report { sender: u64 },
     Accepted(AcceptedCommand),
     Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
@@ -1172,6 +1172,7 @@ impl PlayerOrder {
                 player.fields.mJITManufacturing = !player.fields.mJITManufacturing;
                 return Some(PlayerNotice::Jit { sender });
             }
+            Self::LockCivilizations { local } => lock_other_civilizations(world, local),
             Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.mChatType = record.u32(1),
             Self::ChatTarget { sender } => {
                 world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
@@ -1189,6 +1190,29 @@ impl PlayerOrder {
             }
         }
         None
+    }
+}
+
+/// Timer and chat delivery may change the local seat. Read the published
+/// roster after both, including staged players. Gaia is never locked.
+fn lock_other_civilizations(world: &mut crate::World, local: u64) {
+    let published = crate::world::view::WorldPublication::from_world(world).read();
+    if let Some(view) = published.view() {
+        let current = view.current_player_index();
+        for i in 1..view.num_players() as i64 {
+            if i != current {
+                let handle = view.player(i as usize).map(|p| p.handle());
+                if let Some(player) = handle.and_then(|h| world.player_by_handle_mut(h)) {
+                    player.saved.mCivilizationLocked = true;
+                }
+            }
+        }
+    } else {
+        for (slot, player) in world.players_mut() {
+            if slot.raw() != 0 && player.as_handle() != local {
+                player.saved.mCivilizationLocked = true;
+            }
+        }
     }
 }
 
@@ -1210,6 +1234,20 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
                 },
             );
             PlayerOrder::Jit { sender: p }
+        }
+        t::CIV_TIMER_EXPIRED => {
+            let local = b.current();
+            if !b.h.inspect(|v| !v.civ_chosen(local) && !v.observer(local)) {
+                return None;
+            }
+            if b.m.u8(1) != 0 {
+                b.sound(MessageSound::ClockTick);
+                b.chat_text(ChatText::RunningOut, false);
+                return None;
+            }
+            b.h.world_command(b.message, WorldCommand::TimerExpired);
+            b.chat_text(ChatText::SelectionExpired, false);
+            PlayerOrder::LockCivilizations { local }
         }
         t::MAKE_WORLD_VISIBLE => PlayerOrder::Visibility { sender: b.sender() },
         t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => {
@@ -1327,27 +1365,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 b.h.player_command(p, PlayerCommand::Remove);
                 if p != b.current() {
                     b.h.world_command(b.message, WorldCommand::ResignText { player: p });
-                }
-            }
-        }
-        // EEMCivTimerExpired (0x4bd008): for a local player still choosing: the warning (a clock tick), or the end
-        // of the choice (the timer-expired event; every other player's civilization locked)
-        t::CIV_TIMER_EXPIRED => {
-            let local = b.current();
-            if b.h.inspect(|v| !v.civ_chosen(local) && !v.observer(local)) {
-                if b.m.u8(1) != 0 {
-                    b.sound(MessageSound::ClockTick);
-                    b.chat_text(ChatText::RunningOut, false);
-                } else {
-                    b.h.world_command(b.message, WorldCommand::TimerExpired);
-                    b.chat_text(ChatText::SelectionExpired, false);
-                    let (current, count) = b.h.inspect(|v| (v.current_index(), v.player_count() as i64));
-                    for i in 1..count {
-                        if i != i64::from(current) {
-                            let pl = b.player(i);
-                            b.h.player_command(pl, PlayerCommand::LockCiv);
-                        }
-                    }
                 }
             }
         }
@@ -1604,9 +1621,6 @@ pub trait Simulation {
     fn player_id(&mut self, handle: u64) -> u32;
     fn class_type(&mut self, handle: u64) -> u32;
     fn tile_size(&mut self, handle: u64) -> i32;
-
-    fn player_count(&mut self) -> u64;
-    fn current_index(&mut self) -> i32;
 }
 
 pub struct View<'a>(pub &'a crate::World);
@@ -1763,13 +1777,6 @@ impl Simulation for View<'_> {
     }
     fn tile_size(&mut self, handle: u64) -> i32 {
         self.0.unit_classes().by_handle(handle).map_or(0, |c| c.fields.mTileSize)
-    }
-
-    fn player_count(&mut self) -> u64 {
-        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.num_players())
-    }
-    fn current_index(&mut self) -> i32 {
-        crate::world::WorldView::from_world(self.0).map_or(0, |v| v.fields().get().mCurrentPlayer)
     }
 }
 
@@ -1969,13 +1976,6 @@ mod tests {
         }
         fn tile_size(&mut self, _handle: u64) -> i32 {
             self.answer(Question::Class(ClassField::TileSize)) as i32
-        }
-
-        fn player_count(&mut self) -> u64 {
-            0
-        }
-        fn current_index(&mut self) -> i32 {
-            0
         }
     }
     impl Script {
@@ -2459,6 +2459,57 @@ mod tests {
         assert!(matches!(orders.next(&mut h), Some(SelectedAction::Delete(0x33, None))));
         assert!(!orders.pending());
         assert!(orders.next(&mut h).is_none());
+    }
+
+    #[test]
+    fn standalone_civilization_expiry_skips_gaia_and_the_local_seat() {
+        let mut world = crate::World::new();
+        let seats = [0, 1, 2].map(|slot| {
+            let id = crate::ids::PlayerId::new(slot).unwrap();
+            world.set_player(id, Box::default());
+            world.player_handle(id)
+        });
+        lock_other_civilizations(&mut world, seats[1]);
+        assert_eq!(seats.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked), [false, false, true]);
+    }
+
+    #[test]
+    fn civilization_expiry_observes_admission_and_the_post_notice_roster() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
+        let kind = t::CIV_TIMER_EXPIRED;
+        for excluded in [PlayerField::CivChosen, PlayerField::Observer] {
+            let mut h = Script::default().on(Question::Player(excluded), 1);
+            let mut r = record(kind, &[(1, &[0])]);
+            assert!(execute(&mut h, 1, kind, 0, &mut r, &[]).is_none());
+            assert!(h.world.is_empty() && h.sounds.is_empty());
+        }
+        let mut h = Script::default();
+        let mut warning = record(kind, &[(1, &[1])]);
+        assert!(execute(&mut h, 1, kind, 0, &mut warning, &[]).is_none());
+        assert_eq!(h.sounds, [MessageSound::ClockTick]);
+        assert!(h.world.is_empty());
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        let players = [0, 1, 2, 3].map(|slot| {
+            let mut p = Box::new(Player::new());
+            p.rts.mPlayerID = slot;
+            header.rts.mPlayers[slot as usize] = std::ptr::from_mut(p.as_mut()).cast();
+            world.register_unplaced_player(p)
+        });
+        h.answers.push((Question::Current, players[1] as i64));
+        let mut r = record(kind, &[(1, &[0])]);
+        let Some(AcceptedEdit::Player(edit)) = execute(&mut h, 1, kind, 0, &mut r, &[]) else {
+            panic!("expected civilization expiry");
+        };
+        assert_eq!(h.world, [WorldCommand::TimerExpired]);
+        header.rts.mNumPlayers = 3;
+        header.fields.mCurrentPlayer = 2;
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        assert!(edit.apply_in(&mut world).is_none());
+        assert_eq!(
+            players.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked),
+            [false, true, false, false]
+        );
     }
 
     #[test]
