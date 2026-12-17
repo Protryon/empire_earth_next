@@ -2459,7 +2459,10 @@ fn lua_research(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.stance(ids, n)`: the behaviour table's index
 fn lua_stance(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Any, "stance");
+    let (g, s) = match begin_selection(l, input, Test::Any, "stance") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if !is_int(l, 2) || l.to_integer(2) < 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2479,7 +2482,18 @@ fn plain(l: LuaCtx<'_>, input: BindingWorld<'_>, verb: &'static str) -> i32 {
         "explore" => (false, Test::Mobile, EEMessageID::kMessageExplore, true),
         _ => (true, Test::Any, EEMessageID::kMessageKillUnit, false),
     };
-    command!(l, input, g, s, inside, test, verb);
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return result(l, BAD_ARGUMENT, 0, 0);
+    };
+    let s = match begin(l, &g, inside, test, verb) {
+        Ok(state) => state,
+        Err(n) => return n,
+    };
+    if msg == EEMessageID::kMessageExplore && input.world.is_none() && s.read(|world, _| world.path_manager.is_none()) {
+        trace_cmd(&g, s, verb, CANNOT_DO, 0, 0, 0);
+        return result(l, CANNOT_DO, 0, 0);
+    }
     let m = if msg == EEMessageID::kMessageKillUnit {
         message(msg, Execution::Selection, &[V::I(1)])
     } else {

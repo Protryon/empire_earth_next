@@ -39,12 +39,21 @@ fn address<T>(value: &T) -> usize {
 }
 
 fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
+    session_with_micro(header, None)
+}
+
+fn session_with_micro(
+    header: Option<&mut Header>,
+    micro: Option<&str>,
+) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
     world.ai_session().configure(Inputs { llm_available: true, ..Default::default() });
     let mut modules = LuaModules::default();
     modules.insert(
         r"ai\probe.lua".into(),
-        Some(
+        Some(if let Some(body)=micro {
+            format!("return {{step=function() return {{}} end, micro=function(info,memory) {body} end}}").into_bytes()
+        } else {
             br#"
         return {
             step = function(view, memory)
@@ -238,8 +247,8 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
             end
         }
     "#
-            .to_vec(),
-        ),
+            .to_vec()
+        }),
     );
     world.ai_session().configure_modules(modules);
     let mut seat = Box::new(Player::new_computer());
@@ -1168,6 +1177,10 @@ fn installed_citizen_places_and_pays_for_one_wall_foundation() {
 }
 
 fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
+    citizen_with_micro(width, funded, None)
+}
+
+fn citizen_with_micro(width: usize, funded: bool, micro: Option<&str>) -> (Arc<WorldStore>, u64, u64) {
     use ee_sim::{
         ids::{ClassId, StatsHandle},
         units::{
@@ -1176,7 +1189,7 @@ fn citizen_session(width: usize, funded: bool) -> (Arc<WorldStore>, u64, u64) {
         },
         world::{Map, Unit, UnitClass, UnitClassUpgrade},
     };
-    let (store, player, _) = session(None);
+    let (store, player, _) = session_with_micro(None, micro);
     let me = PlayerId::new(1).unwrap();
     let worker = store.update(|world| {
         let mut map = Box::new(Map::new(1.));
@@ -1624,6 +1637,123 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
                 })
                 .collect();
             assert_eq!(positions, [(17, 16), (18, 17)]);
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_stance_only_changes_eligible_members() {
+    use ee_sim::ids::{BehaviorId, ClassId};
+    let (store, player, worker) = citizen_with_micro(
+        12,
+        false,
+        Some(
+            r#"
+        local selection = {0x01000001,0x01000002}
+        memory.invalid = ai.stance(selection, 2) == "refused"
+        memory.order = ai.stance(selection, 3) == "ok"
+    "#,
+        ),
+    );
+    let fixed = add_producer(&store, player, true);
+    store.update(|world| {
+        let mut data = ee_data::tables::SimulationData::default();
+        data.behaviors.resize(4, None);
+        data.behaviors[3] = Some((0x1000, Default::default()));
+        world.install_data(data.into());
+        world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.mCanChangeBehavior = true;
+    });
+    run_order_probe(&store, player, true);
+    store.inspect(|world| {
+        assert_eq!(world.units().get_by_handle(worker).unwrap().complex.mBehavior, Some(BehaviorId::new(3)));
+        assert!(world.units().get_by_handle(fixed).unwrap().complex.mBehavior.is_none());
+    });
+    retire(&store, player);
+}
+
+fn install_order_routes(world: &mut World) {
+    use ee_sim::{
+        app::storm::{StormContinent, StormSector, StormTerrain},
+        astar::continent_grid::TilePoint,
+    };
+    StormTerrain {
+        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
+        sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+        grid: &[1; 144],
+    }
+    .install(world)
+    .unwrap();
+}
+
+#[test]
+fn installed_explore_needs_routes_and_stop_clears_the_goal() {
+    use ee_sim::{ids::TilePos, world::GoalKind};
+    for (routes, stop) in [(false, false), (true, false), (true, true)] {
+        let script = format!(
+            r#"
+            local actor = {{0x01000001}}
+            memory.invalid = ai.stop({{0x02000001}}) == "refused"
+            memory.order = ai.explore(actor) == "ok"
+            if {stop} then memory.order = memory.order and ai.stop(actor) == "ok" end
+        "#
+        );
+        let (store, player, worker) = citizen_with_micro(12, false, Some(&script));
+        store.update(|world| {
+            if routes {
+                install_order_routes(world);
+            }
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(TilePos::new(2, 2));
+        });
+        run_order_probe(&store, player, routes);
+        store.inspect(|world| {
+            let unit = world.units().get_by_handle(worker).unwrap();
+            let queue = unit.owned_goal_queue(0).unwrap();
+            if routes && !stop {
+                assert_eq!(queue.goals.len(), 1);
+                assert!(matches!(world.goals().kind_state(queue.goals[0]), Some(GoalKind::Explore(_))));
+            } else {
+                assert!(queue.goals.is_empty());
+                assert!(unit.complex.mActiveGoal.is_none());
+            }
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_delete_refunds_only_a_paid_foundation() {
+    use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
+    use ee_sim::ids::{ClassId, StatsHandle};
+    for paid in [false, true] {
+        let (store, player, worker) = citizen_with_micro(
+            12,
+            true,
+            Some(
+                r#"
+            memory.invalid = ai.delete({0x02000001}) == "refused"
+            memory.order = ai.delete({0x01000001}) == "ok"
+        "#,
+            ),
+        );
+        store.update(|world| {
+            let factor = kWorldDeleteRefundFactor as usize;
+            let mut data = ee_data::tables::SimulationData::default();
+            data.world_entries.resize(factor + 1, Default::default());
+            data.world_entries[factor].mFloatValue = 1.;
+            world.install_data(data.into());
+            let stats = world.player_by_handle(player).unwrap().objects.upgrades[32];
+            let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
+            unit.unit.mUnitClass = Some(ClassId::new(32));
+            unit.unit.mStats = StatsHandle::from_u64(stats);
+            unit.complex.mIsBuilt = false;
+            unit.complex.mIsDeletable = true;
+            unit.complex.mIsPaidFor = paid;
+        });
+        run_order_probe(&store, player, true);
+        store.inspect(|world| {
+            assert!(world.units().get_by_handle(worker).is_none_or(|u| u.unit.mHitPoints == 0));
+            assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps[3], if paid { 14 } else { 7 });
         });
         retire(&store, player);
     }
