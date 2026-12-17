@@ -503,7 +503,7 @@ impl ConversionStep {
         use crate::units::unit_queries::UnitQueries;
 
         let world = source.world;
-        if crate::world::WorldView::from_world(world).is_some_and(|v| v.in_cinematic()) {
+        if world.in_cinematic() {
             return None;
         }
         let priest = source.unit()?;

@@ -1678,6 +1678,24 @@ impl<'t> WorldView<'t> {
     }
 }
 
+impl crate::World {
+    /// Live games always follow their published state, even during setup.
+    /// A staged live clock is not an installed standalone simulation clock.
+    pub(crate) fn unit_clock(&self) -> Option<EeUnitsPhysicsSaved> {
+        match WorldView::from_world(self) {
+            Some(view) => view.physics(),
+            None => self.shared.clock.standalone_snapshot(),
+        }
+    }
+
+    pub(crate) fn in_cinematic(&self) -> bool {
+        match WorldView::from_world(self) {
+            Some(view) => view.in_cinematic(),
+            None => self.standalone_cinematic.is_some_and(|id| self.scenario().manager(id).is_some()),
+        }
+    }
+}
+
 /// Read the live option first, including a published selection of zero.
 /// A standalone match has its own selection even when it shares the data.
 pub fn game_variant_id(world: &crate::World) -> usize {

@@ -164,12 +164,10 @@ impl TickData for LiveTick<'_> {
         self.inspect_class(|_, u, _, _| Some(u.complex_fields().mConversionStartTime)).unwrap_or_default()
     }
     fn cinematic(&self) -> bool {
-        self.inspect_class(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.in_cinematic()))
-            .unwrap_or_default()
+        self.inspect_class(|w, _, _, _| Some(w.in_cinematic())).unwrap_or_default()
     }
     fn tick_ms(&self) -> i32 {
-        self.inspect_class(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.tick_ms() as i32))
-            .unwrap_or_default()
+        self.inspect_class(|w, _, _, _| Some(w.unit_clock()?.mTickTimeMs)).unwrap_or_default()
     }
     fn physics_order(&self) -> u32 {
         self.inspect_class(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsOrder)).unwrap_or_default()

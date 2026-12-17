@@ -180,6 +180,7 @@ pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) 
 #[cfg(not(test))]
 pub(super) fn enter_offline(world: &mut crate::World, id: ScenarioManagerId, previous: f32) {
     use crate::world::outputs::{MediaRequest, ScenarioCamera};
+    world.standalone_cinematic = Some(id);
     world.cinematic_cue(CinematicCue::AudioLatency(300));
     let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
     manager.fields.mCinematicStartTime = manager.fields.mTime;
@@ -209,6 +210,7 @@ pub(super) fn change_speed(world: &crate::World, previous: f32, next: f32) {
 
 #[cfg(not(test))]
 pub(super) fn exit_offline(world: &mut crate::World, id: ScenarioManagerId, speed: &mut f32) {
+    world.standalone_cinematic = None;
     if let Some(previous) = world.scenario_mut().manager_mut(id).expect("checked manager").speed_before_cinematic.take()
     {
         change_speed(world, *speed, previous);

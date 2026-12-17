@@ -542,8 +542,7 @@ pub(super) fn work_outer_in<'a>(
 pub(super) fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
     let Some(outer) = work_outer_in(world, target) else { return WorkSite::default() };
     let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.mMaxHitPoints as i32);
-    let can_work = (outer.hit_points() as i32) < max_hit_points
-        && !crate::world::WorldView::from_world(world).is_some_and(|view| view.in_cinematic());
+    let can_work = (outer.hit_points() as i32) < max_hit_points && !world.in_cinematic();
     WorkSite { outer: outer.handle(), max_hit_points, can_work }
 }
 

@@ -30,7 +30,7 @@ pub enum RestoreRecord {
 /// World and executes the steps that must run between exclusive borrows.
 pub(crate) enum WorldFixup {
     #[cfg(not(test))]
-    ServerStart,
+    ServerStart(Option<crate::units::game_over::OfflineVictory>),
     Clock {
         tick: u32,
         seed: u32,
@@ -136,7 +136,8 @@ impl WorldFixup {
     pub(crate) fn apply(self, world: &mut crate::World) -> Option<OutsideWorld> {
         match self {
             #[cfg(not(test))]
-            Self::ServerStart => {
+            Self::ServerStart(victory) => {
+                world.bind_offline_round(victory);
                 world.start_offline_projectiles();
                 world.shared.restore_loaded_seed();
             }
@@ -336,8 +337,11 @@ impl LoadQueue {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn server_records(owner: &super::WorldStore) -> impl Iterator<Item = RestoreRecord> + '_ {
-        Self::records(owner, Some(WorldFixup::ServerStart))
+    pub(crate) fn server_records(
+        owner: &super::WorldStore,
+        victory: Option<crate::units::game_over::OfflineVictory>,
+    ) -> impl Iterator<Item = RestoreRecord> + '_ {
+        Self::records(owner, Some(WorldFixup::ServerStart(victory)))
     }
 
     /// Handle each yielded host record before advancing. Detach the next phase

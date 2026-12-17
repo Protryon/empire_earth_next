@@ -257,8 +257,22 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
     let mut ending = OfflineRound::restore(&mut resumed, &pending).unwrap();
     let restored = WorldStore::new(resumed);
     for (owner, round) in [(&owner, &mut round), (&restored, &mut ending)] {
+        // Requesting an exit is not the exit itself. Damage remains visual
+        // only until the final phase of the manager update, even on reload.
+        let (id, handle) = owner.update(|world| {
+            let mut target = Box::new(ee_sim::world::Unit::new(true));
+            target.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            target.unit.mHitPoints = 100;
+            world.units_mut().insert(target, false)
+        });
+        let strike = || {
+            ee_sim::units::eu_hit::game::run_take_hit(owner, (handle, 0), 7, 0, 0);
+            owner.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints)
+        };
+        assert_eq!(strike(), 100);
         assert_eq!(round.run(owner), Ok(0));
         assert!(!round.victory.cinematic);
+        assert_eq!(strike(), 93);
         assert_eq!(round.speed, 1.);
         assert_eq!(owner.shared().clock.saved().mTickSeconds, 0.5);
         assert_eq!(owner.inspect(|world| world.scenario().manager(round.victory.manager).unwrap().fields.mTime), 1500.);
