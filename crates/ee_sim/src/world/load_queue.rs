@@ -194,29 +194,11 @@ fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
 
 /// The driver supplies host services only for file and presentation records.
 /// An edit can request follow-up work after its world borrow ends.
-pub enum RestoreTask {
+enum RestoreTask {
     Record(RestoreRecord),
     #[cfg(test)]
     Run(Box<dyn FnOnce() + Send>),
-    Edit(RestoreEdit),
-}
-
-/// An opaque, single-use edit. Only the queue constructs these operations.
-pub struct RestoreEdit(WorldFixup);
-
-/// Detached work that may reenter the session or deliver media callbacks.
-pub struct RestoreAction(OutsideWorld);
-
-impl RestoreEdit {
-    pub fn apply(self, world: &mut crate::World) -> Option<RestoreAction> {
-        self.0.apply(world).map(RestoreAction)
-    }
-}
-
-impl RestoreAction {
-    pub fn run(self, owner: &dyn GameWorld) -> Option<RestoreEdit> {
-        self.0.run(owner).map(RestoreEdit)
-    }
+    Edit(WorldFixup),
 }
 
 #[derive(Default)]
@@ -293,7 +275,7 @@ impl LoadQueue {
         self.queue_at(LoadPhase::Restore, task);
     }
     pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
-        self.pending().batch(phase).push(RestoreTask::Edit(RestoreEdit(task)));
+        self.pending().batch(phase).push(RestoreTask::Edit(task));
     }
 
     /// Abandon both phases atomically. Dropping the detached tasks can
@@ -303,10 +285,16 @@ impl LoadQueue {
         drop(abandoned);
     }
 
+    /// A snapshot of pending work. An executing batch has already detached.
+    pub fn is_empty(&self) -> bool {
+        let pending = self.pending();
+        pending.restore.is_empty() && pending.resolve.is_empty()
+    }
+
     /// Detach one phase at a time. Restore work can enqueue a resolution
     /// for this tick. New work for a detached phase waits for the next tick.
     /// No lock survives a yield to the driver.
-    pub fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
+    fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
         [LoadPhase::Restore, LoadPhase::Resolve]
             .into_iter()
             .flat_map(|phase| std::mem::take(self.pending().batch(phase)))
@@ -337,7 +325,7 @@ impl LoadQueue {
         self.tasks().for_each(|task| match task {
             RestoreTask::Record(_) => panic!("expected only simulation fixups"),
             RestoreTask::Run(run) => run(),
-            RestoreTask::Edit(RestoreEdit(task)) => edit(task),
+            RestoreTask::Edit(task) => edit(task),
         });
     }
 }

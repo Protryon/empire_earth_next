@@ -852,7 +852,8 @@ mod tests {
 
     #[test]
     fn schedule_restore_belongs_to_the_session_receiving_the_world_chunk() {
-        let destination = std::sync::Arc::new(SharedWorld::default());
+        let store = ee_sim::world::game_hooks::WorldStore::default();
+        let destination = store.shared();
         let other = SharedWorld::default();
         {
             let mut ctx = PwCtx::loading(
@@ -869,14 +870,12 @@ mod tests {
             assert!(std::sync::Arc::ptr_eq(ctx.areas.as_ref().unwrap(), &destination.areas));
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }
-        let store = ee_sim::world::game_hooks::WorldStore::default();
-        assert!(other.fixups.tasks().next().is_none());
-        let mut tasks = destination.fixups.tasks();
-        let Some(ee_sim::world::game_hooks::RestoreTask::Edit(edit)) = tasks.next() else { panic!("schedule") };
-        let warning = store.update(|world| edit.apply(world)).expect("empty roster has no player zero");
-        assert!(warning.run(&store).is_none());
-        assert!(tasks.next().is_none());
-        assert!(destination.fixups.tasks().next().is_none());
+        assert!(other.fixups.is_empty());
+        assert!(!destination.fixups.is_empty());
+        // No player zero exists. The simulation handles the schedule warning
+        // before returning, without exposing a resumable edit to the game.
+        assert!(destination.fixups.records_for(&store).next().is_none());
+        assert!(destination.fixups.is_empty());
     }
 
     #[test]
