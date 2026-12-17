@@ -1786,7 +1786,6 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
 pub(crate) struct Reload {
-    random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
     limits: (f32, f32),
@@ -1802,7 +1801,7 @@ pub(crate) struct ReloadTimer {
 impl ReloadTimer {
     /// Commit only to the generation that supplied the timer. A draw can also
     /// change the firing mode, so sample it again before the second draw.
-    pub(crate) fn commit(self, mut step: super::step::UnitStep<'_>) -> Option<Reload> {
+    pub(crate) fn commit(self, step: &mut super::step::UnitStep<'_>) -> Option<Reload> {
         step.change(Change::ReloadTimer { owner: self.owner, timer: self.timer });
         if self.check_high && crate::combat::world::high_shot(step.world, step.handle) {
             Reload::prepare(step, crate::combat::world::ReloadSource::HighShot, Reload::range)
@@ -1820,7 +1819,7 @@ impl Reload {
     }
 
     pub(crate) fn prepare(
-        step: super::step::UnitStep<'_>,
+        step: &mut super::step::UnitStep<'_>,
         source: crate::combat::world::ReloadSource,
         range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
     ) -> Option<Self> {
@@ -1847,12 +1846,12 @@ impl Reload {
         };
         let data = &step.world.data;
         let limits = *step.world.reload_range.get_or_insert_with(|| range(data));
-        Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits, check_high })
+        Some(Self { owner: step.key, time, limits, check_high })
     }
 
-    pub(crate) fn draw(self) -> ReloadTimer {
+    pub(crate) fn sampled(self, draw: f32) -> ReloadTimer {
         let (min, max) = self.limits;
-        let factor = self.random.generate() * (max - min) + min;
+        let factor = draw * (max - min) + min;
         let timer = ee_base::math::um::lrintf(factor * self.time as f32);
         ReloadTimer { owner: self.owner, timer, check_high: self.check_high }
     }
