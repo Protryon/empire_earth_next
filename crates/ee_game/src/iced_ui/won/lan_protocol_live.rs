@@ -1,9 +1,12 @@
-//! The LAN screen's live host on the lobby protocol (`lan.protocol: lobby` in `config.yaml`; the default `won`
+//! The LAN screen's live host on the lobby protocol (`lan.protocol: lobby` in `config.yaml`, the default; `won`
 //! keeps the WON LAN lobby, `lan.rs`): the WON lobby still owns the LAN page (its tabs, Options, Help, the LAN
-//! name), while the game list comes from L3's discovery browser, Direct Connect from the saved `lan.direct` list,
-//! and Host and Join from the lobby service's LAN mode, whose staging room is the Internet's staging screen
-//! (docs/progress/lan-on-lobby-protocol-plan.md L4). A launch goes to the game through `lan_launch.rs` (L5).
+//! name), while the game list comes from L3's discovery browser (the WON lobby's own LAN discovery is off),
+//! Direct Connect from the saved `lan.direct` list, and Host and Join from the lobby service's LAN mode, whose
+//! staging room is the Internet's staging screen (docs/progress/lan-on-lobby-protocol-plan.md L4). A launch goes to
+//! the game through `lan_launch.rs` to `lobby_launch.rs` (L5); a host's saved game is chosen from the saved-game
+//! list and shared through the pocket lobby. Leaving the LAN page (another lobby page) leaves its game.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -17,7 +20,8 @@ use ee_won_lobby::lobbystrings;
 use super::super::{lan_lobby, won_dialogs, won_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
 use super::lan_backend::LanBackend;
-use super::lan_protocol::{direct_rows, found_rows, LanCommand, LanLobby};
+use super::lan_backend::LanSession as _;
+use super::lan_protocol::{direct_rows, found_rows, DialogCommand, LanCommand, LanLobby};
 
 /// How long after a failed bind the discovery browser is tried again.
 const BROWSER_RETRY: Duration = Duration::from_secs(5);
@@ -53,6 +57,9 @@ pub fn start(handle: &NetHandle, version: &str) {
     if protocol != LanProtocol::Lobby {
         return;
     }
+    // the discovery browser listens on the port; the WON LAN lobby's would only find WON games
+    lanview::set_lan_discovery(false);
+    super::lan_launch::install(Box::new(super::lobby_launch::DirectLaunches));
     let service = LobbyService::lan(version, handle, LanSetup::game());
     let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity()));
     let lobby = LanLobby::new(backend, super::fonts::installed_language(), lookup, lan::read_direct());
@@ -78,9 +85,9 @@ pub(in super::super) fn has_dialog() -> bool {
 /// browser's games and the pings.
 pub(in super::super) fn poll() {
     let launches = with(|l| {
-        let launches = l.lobby.lobby().poll();
+        let launches = l.lobby.poll();
         let state = l.lobby.lobby().state();
-        let (staging, me) = (state.staging.clone(), state.me().cloned());
+        let (staging, me, file) = (state.staging.clone(), state.me().cloned(), state.game_file.clone());
         if l.browser.is_none() && l.browser_tried.is_none_or(|tried| tried.elapsed() >= BROWSER_RETRY) {
             l.browser_tried = Some(Instant::now());
             match Browser::start(&l.net, &DiscoveryConfig::lan()) {
@@ -97,12 +104,67 @@ pub(in super::super) fn poll() {
         if l.lobby.take_direct_changed() {
             lan::save_direct(l.lobby.direct());
         }
-        (launches, staging, me)
+        (launches, staging, me, file)
     });
-    let Some((launches, staging, me)) = launches else { return };
+    let Some((launches, staging, me, file)) = launches else { return };
     for launch in launches {
-        // TODO(L5): the hook's implementation starts the game (`won_glue/internet.rs`)
-        let _ = super::lan_launch::hand_off(launch, staging.as_ref(), me.as_ref());
+        LAUNCHED.fetch_add(1, Ordering::AcqRel);
+        let _ = super::lan_launch::hand_off(launch, staging.as_ref(), me.as_ref(), file.as_ref());
+    }
+}
+
+/// The launches handed to the game this run (the fixture's `lannet ... launched`).
+static LAUNCHED: AtomicU32 = AtomicU32::new(0);
+
+/// Once a pump: a LAN game left open behind another lobby page (the player switched pages while in it) is left (a
+/// host's leaving dissolves it), unless it is being launched or played.
+pub(in super::super) fn watch_page() {
+    if PROTOCOL.get() != Some(&LanProtocol::Lobby) || active() || super::lobby_launch::busy() {
+        return;
+    }
+    if !(crate::won_glue::ee_app_won_lobby_state(1) && lanview::is_open()) {
+        return;
+    }
+    with(|l| {
+        use super::backend::{LobbyAction, LobbyBackend as _};
+        use ee_net::lobby::Connection;
+        if matches!(l.lobby.backend().service().state().connection, Connection::InLan { .. } | Connection::SigningIn) {
+            eprintln!("lan: the LAN page was left: leaving its game");
+            l.lobby.lobby().backend_mut().send(LobbyAction::SignOut);
+        }
+    });
+}
+
+/// After a launched LAN game: leaves `game` on the LAN lobby service (false: it is not the staged game any more).
+pub(super) fn leave_game(game: &ee_lobby_api::Id) -> bool {
+    with(|l| {
+        let staged = l.lobby.in_staging()
+            && l.lobby.lobby().state().staging.as_ref().is_some_and(|staging| &staging.game.id == game);
+        if staged {
+            l.lobby.lobby().staging_action(ws::Action::LeaveGame);
+        }
+        staged
+    })
+    .unwrap_or(false)
+}
+
+/// The saved games in `Data\Saved Games` (`*.ees`), by file name.
+fn saved_games() -> Vec<String> {
+    use ee_base::plat_sys::game_file::{self, ATTR_DIRECTORY};
+    let Ok(entries) = game_file::find(b"Data\\Saved Games\\*.ees") else { return Vec::new() };
+    entries
+        .into_iter()
+        .filter(|entry| entry.attributes & ATTR_DIRECTORY == 0)
+        .filter_map(|entry| String::from_utf8(entry.name).ok())
+        .filter(|name| name.len() > 4 && name.is_char_boundary(name.len() - 4))
+        .filter(|name| name[name.len() - 4..].eq_ignore_ascii_case(".ees") && !name.contains(['/', '\\']))
+        .collect()
+}
+
+/// A LAN screen command the live host carries out.
+fn carry_out(l: &mut Live, command: LanCommand) {
+    if command == LanCommand::ListSavedGames {
+        l.lobby.show_saved_games(saved_games());
     }
 }
 
@@ -176,6 +238,7 @@ pub(in super::super) fn dispatch(action: lan_lobby::Action) {
                 let _ = browser.refresh();
             }
         }
+        carry_out(l, command.clone());
         command
     });
     if let Some(LanCommand::Forward(action)) = command {
@@ -196,7 +259,10 @@ pub(in super::super) fn staging_snapshot(
 }
 
 pub(in super::super) fn staging_action(action: ws::Action) {
-    with(|l| l.lobby.lobby().staging_action(action));
+    with(|l| {
+        let command = l.lobby.staging_action(action);
+        carry_out(l, command);
+    });
 }
 
 pub(in super::super) fn dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
@@ -205,12 +271,21 @@ pub(in super::super) fn dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
 }
 
 pub(in super::super) fn dialogs_action(action: won_dialogs::Action) {
-    with(|l| l.lobby.dialogs_action(action));
+    with(|l| {
+        if let DialogCommand::ShareSavedGame(name) = l.lobby.dialogs_action(action) {
+            let path = format!("Data\\Saved Games\\{name}");
+            match ee_base::plat_sys::game_file::read(path.as_bytes()) {
+                Ok(bytes) => l.lobby.lobby().backend_mut().share_saved_game(&name, bytes),
+                Err(error) => eprintln!("lan: the saved game {name}: {error}"),
+            }
+        }
+    });
 }
 
-/// The fixture's line on the LAN lobby service (for L5's harness): the switch, in a LAN game, hosting, the games
-/// found, the saved Direct Connect entries, the humans in the staging room and how many are ready. Empty with
-/// `lan.protocol: won`.
+/// The fixture's line on the LAN lobby service (tools/harness/README.md, "The LAN game gate"): the switch, the LAN
+/// page shown on the lobby protocol, in a LAN game, hosting, the games found, the saved Direct Connect entries,
+/// the humans in the staging room and how many are ready, the staging room's chat lines, the game's saved game held,
+/// a LAN dialog open, the launches handed to the game. Empty with `lan.protocol: won`.
 pub fn lannet_line() -> String {
     let protocol = PROTOCOL.get().copied().unwrap_or_default();
     if protocol != LanProtocol::Lobby {
@@ -220,6 +295,7 @@ pub fn lannet_line() -> String {
     let fields = with(|l| {
         use super::backend::LobbyBackend as _;
         let state = l.lobby.backend().state();
+        let dialog = l.lobby.has_dialog();
         let humans: Vec<_> = state
             .staging
             .iter()
@@ -227,14 +303,19 @@ pub fn lannet_line() -> String {
             .filter(|slot| slot.kind == ee_lobby_api::SlotKind::Human && slot.user.is_some())
             .collect();
         format!(
-            " ingame {} hosting {} found {} direct {} staging {} ready {}",
+            " ingame {} hosting {} found {} direct {} staging {} ready {} chat {} file {} dialog {} launched {}",
             u8::from(state.staging.is_some()),
             u8::from(l.lobby.backend().service().hosted_lobby().is_some()),
             l.lobby.found().len(),
             l.lobby.direct().len(),
             humans.len(),
             humans.iter().filter(|slot| slot.ready).count(),
+            state.staging_chat.len(),
+            u8::from(state.game_file.is_some()),
+            u8::from(dialog),
+            LAUNCHED.load(Ordering::Acquire),
         )
     });
-    format!("lannet protocol {protocol}{}\n", fields.unwrap_or_default())
+    let page = u8::from(active());
+    format!("lannet protocol {protocol} page {page}{}\n", fields.unwrap_or_default())
 }

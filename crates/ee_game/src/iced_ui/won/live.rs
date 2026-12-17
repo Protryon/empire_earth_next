@@ -29,7 +29,8 @@ pub fn drive_lobby(event: Option<&Platform>) -> bool {
     if lan {
         super::lan_protocol_live::poll();
     }
-    super::internet_launch::pump();
+    super::lan_protocol_live::watch_page();
+    super::lobby_launch::pump();
     // the service's screens own their dialogs; WON's (its start-up failure) stay out of the way
     let (dialog, owner) = if protocol {
         (super::protocol_live::with(|l| l.dialog().is_some()), ScreenId::WonDialogs)

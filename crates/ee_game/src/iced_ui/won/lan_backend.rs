@@ -6,7 +6,9 @@
 //! - hosting starts the pocket lobby ([`LanSession::host`], or the screens' `HostGame` with the LAN name), and a
 //!   game is joined by its lobby's address and a LAN name ([`LanSession::join`]), not by a listed game's id;
 //! - the account, room, friend and whisper actions do nothing (a pocket lobby serves none);
-//! - the end of a LAN game's session is no message: the staging room closes (a kick still says so).
+//! - the end of a LAN game's session is no message: the staging room closes (a kick still says so);
+//! - a join without a password that the game refuses for its password asks for one ([`LanSession::password_needed`]:
+//!   a Direct Connect row does not know whether its game has one) instead of saying it is wrong.
 
 use ee_lobby_api::{GameSettings, Identity};
 use ee_net::lobby::lan::Url;
@@ -44,6 +46,12 @@ pub trait LanSession {
     fn host(&mut self, form: LanHostForm);
     /// Joins the LAN game whose pocket lobby is at `lobby`, by `player_name` (`password` empty: none).
     fn join(&mut self, lobby: Url, player_name: &str, password: &str);
+    /// The host plays the saved game `name` (`bytes`): it is uploaded to the pocket lobby and named in the game's
+    /// settings; every other player's service fetches it before the launch.
+    fn share_saved_game(&mut self, name: &str, bytes: Vec<u8>);
+    /// A join without a password was refused for the game's password: its lobby and LAN name, to ask for one and
+    /// join again (once).
+    fn password_needed(&mut self) -> Option<(Url, String)>;
 }
 
 /// The LAN mode's action for the screens' (`None`: nothing to send). `name` is the LAN name a hosted game takes.
@@ -108,6 +116,9 @@ pub struct LanBackend {
     local: Local,
     /// The LAN name a hosted game takes (the last one hosted or joined with).
     name: String,
+    /// The last join: its lobby, LAN name and whether it gave a password.
+    joining: Option<(Url, String, bool)>,
+    password_needed: Option<(Url, String)>,
     state: LobbyState,
     mapped: Option<(u64, Local)>,
 }
@@ -117,7 +128,7 @@ impl LanBackend {
     pub fn new(service: LobbyService, identity: Option<Identity>) -> Self {
         let local = Local { identity, ..Local::default() };
         let state = map_state(service.state(), &local);
-        Self { service, local, name: String::new(), state, mapped: None }
+        Self { service, local, name: String::new(), joining: None, password_needed: None, state, mapped: None }
     }
 
     /// The service (tests, the fixture's line).
@@ -152,10 +163,23 @@ impl LanSession for LanBackend {
     fn join(&mut self, lobby: Url, player_name: &str, password: &str) {
         self.name = player_name.to_owned();
         let password = (!password.is_empty()).then(|| Secret::new(password));
+        self.joining = Some((lobby.clone(), player_name.to_owned(), password.is_some()));
+        self.password_needed = None;
         let identity = identity(&self.local);
         let request = LanJoinRequest { lobby, name: player_name.to_owned(), password, identity };
         self.service.act(service::LobbyAction::JoinLan(request));
         self.remap();
+    }
+
+    fn share_saved_game(&mut self, name: &str, bytes: Vec<u8>) {
+        let data = service::FileData::new(bytes);
+        let mode = ee_lobby_api::GameMode::SavedGame;
+        self.service.act(service::LobbyAction::ShareFile { mode, name: name.to_owned(), data });
+        self.remap();
+    }
+
+    fn password_needed(&mut self) -> Option<(Url, String)> {
+        self.password_needed.take()
     }
 }
 
@@ -173,8 +197,18 @@ impl LobbyBackend for LanBackend {
 
     fn poll(&mut self) -> Vec<LobbyNotice> {
         self.service.poll();
-        let mut notices: Vec<LobbyNotice> =
-            self.service.take_notices().into_iter().filter_map(map_lan_notice).collect();
+        let mut notices = Vec::new();
+        for notice in self.service.take_notices() {
+            if let service::LobbyNotice::Refused { action: ActionKind::JoinLan, problem } = &notice {
+                if problem.code() == Some(ee_lobby_api::ProblemCode::WrongPassword) {
+                    if let Some((lobby, name, false)) = self.joining.take() {
+                        self.password_needed = Some((lobby, name));
+                        continue;
+                    }
+                }
+            }
+            notices.extend(map_lan_notice(notice));
+        }
         if let Some(launch) = self.service.take_launch() {
             notices.push(LobbyNotice::Launch(launch));
         }
