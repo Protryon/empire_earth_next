@@ -489,14 +489,11 @@ impl CondHost for ClsGame<'_> {
     fn launch(&mut self, unit: u64, clearance: bool) -> bool {
         uai_cond::launch(self, unit, clearance)
     }
-    fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32> {
-        let decision = UnitQueries { unit, class }
-            .inspect_target_for(self.owner, |source| air::landing_condition(source, event, animal))?;
-        Some(i32::from(match decision {
-            air::Landing::Answer(value) => value,
-            air::Landing::CheckBomb => super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit),
-            air::Landing::CheckCarrier => super::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit),
-        }))
+    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
+        super::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit)
+    }
+    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
+        super::ucn_noted::ee_units_ucn_away_from_goal(self.owner, class, unit)
     }
 }
 

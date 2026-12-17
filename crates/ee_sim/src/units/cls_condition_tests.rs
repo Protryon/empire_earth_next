@@ -77,7 +77,7 @@ struct Mock {
     answers: BTreeMap<(Trace, u64, u64, i64), i64>,
     floats: BTreeMap<(Trace, u64, u64, i64), f32>,
     points: BTreeMap<(Trace, u64), [f32; 3]>,
-    landing: Option<i32>,
+    landing: Option<Landing>,
     goals: BTreeMap<u64, Goal>,
     behavior: ee_data::tables::EeDataUnitBehaviorFields,
     owner: Owner,
@@ -131,6 +131,10 @@ impl Mock {
 }
 
 impl TriggerRecords for Mock {
+    fn landing(&mut self, source: &Condition, _animal: bool) -> Option<Landing> {
+        assert_eq!((source.class, source.unit), (CLASS, UNIT));
+        self.landing
+    }
     fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
         **self.classes.get(&class).unwrap()
     }
@@ -403,8 +407,15 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn landing(&mut self, _class: u64, _unit: u64, _event: u32, _animal: bool) -> Option<i32> {
-        self.landing
+    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
+        assert_eq!((class, unit), (CLASS, UNIT));
+        assert_eq!(self.landing, Some(Landing::CheckBomb));
+        true
+    }
+    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
+        assert_eq!((class, unit), (CLASS, UNIT));
+        assert_eq!(self.landing, Some(Landing::CheckCarrier));
+        false
     }
 }
 
@@ -655,8 +666,14 @@ fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
     }
     let mut m = with(category(EE_CLASS_KIND_LANDABLE, 0));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 1, "the common answer");
-    m.landing = Some(0);
+    m.reads = 0;
+    m.landing = Some(Landing::Answer(false));
     assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0, "the landing answer");
+    m.landing = Some(Landing::CheckBomb);
+    assert_eq!(answer(&mut m, TRIGGER_UNIT_IN_WEAPON_RANGE), 1);
+    m.landing = Some(Landing::CheckCarrier);
+    assert_eq!(answer(&mut m, TRIGGER_ALWAYS_TRUE), 0);
+    assert_eq!(m.reads, 3, "landing decisions share the class lookup");
 }
 
 #[test]
