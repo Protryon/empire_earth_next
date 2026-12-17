@@ -415,14 +415,7 @@ impl ActionReads<'_> {
     pub(super) fn update_water_state(&mut self) {
         self.note(ActionNote::UpdateWaterState, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            crate::units::cu_misc::update_water_state(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                false,
-            );
-        }
+        self.host.step(|mut step| step.update_water_state(false));
     }
     pub(super) fn flee_after_calamity(&mut self) {
         self.note(ActionNote::FleeAfterCalamity, 0, 0);

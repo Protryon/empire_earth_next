@@ -52,27 +52,18 @@ pub struct Trigger {
     pub false_action: u64,
 }
 
-/// The SendParatrooperPlaneOffMap instruction. The script supplies the
-/// ownership transfer because it can grant upgrades to a new owner, including
-/// for passengers. Only the departing plane's action needs this operation.
-#[derive(Clone, Copy, Debug)]
-pub struct AircraftDeparture {
-    pub distance: f32,
-    pub flight_time_ms: i64,
-    pub transfer_to_neutral: fn(&dyn crate::world::game_hooks::GameWorld, u64) -> u64,
-}
+pub(super) const DEPARTURE: u32 = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as u32;
 
 /// A script action and its triggers. No external layout is required.
 #[derive(Debug)]
 pub struct Action {
     pub kind: u32,
     pub triggers: Vec<Trigger>,
-    departure: Option<Box<AircraftDeparture>>,
 }
 
 impl Action {
     pub fn new(kind: u32) -> Self {
-        Self { kind, triggers: Vec::new(), departure: None }
+        Self { kind, triggers: Vec::new() }
     }
 }
 fn new_action(kind: i32) -> Box<Action> {
@@ -197,9 +188,6 @@ pub fn add_trigger(triggers: &mut Vec<Trigger>, t: Trigger) {
 
 /// Where the parser gets a script's text.
 pub trait ScriptSource {
-    /// Bind only a departure instruction found in the fully linked script.
-    fn departure(&self) -> AircraftDeparture;
-
     /// the bytes of `Unit AI Scripts\<name>.tai`, `None` when it is missing or does not open
     fn read(&mut self, name: &[u8]) -> Option<Vec<u8>>;
 }
@@ -331,15 +319,11 @@ pub fn link(script: &mut Script) {
     }
 }
 
-/// File reads, linking and departure callbacks run outside the class owner.
+/// File reads and linking run outside the class owner.
 pub fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) -> Box<Script> {
     let mut script = Box::new(Script::default());
     load(name, &mut script, source);
     link(&mut script);
-    let depart = crate::unit_ids::EEUnitActionID::kActionSendParatrooperPlaneOffMap as i32;
-    if let Some(action) = script.actions.get_mut(&depart) {
-        action.departure = Some(Box::new(source.departure()));
-    }
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
     script
 }
@@ -425,7 +409,7 @@ pub(super) fn movement_command(
     hash.u32(u32::try_from(name.len()).ok()?);
     hash.bytes(name);
     for (&id, action) in &script.actions {
-        if action.kind != id as u32 || action.departure.is_some() {
+        if action.kind != id as u32 || action.kind == DEPARTURE {
             return None;
         }
         hash.i32(id);
@@ -451,7 +435,7 @@ pub(super) fn movement_command(
 
 /// Match a simple command against its class script. The archive can bind a
 /// leaf action by script name and kind. Actions with linked triggers or a
-/// departure callback require a wider definition than this pair.
+/// departure instruction require a wider definition than this pair.
 #[cfg(not(test))]
 pub(super) fn leaf_command<'w>(
     world: &'w crate::World,
@@ -462,7 +446,7 @@ pub(super) fn leaf_command<'w>(
     let handle = class_action(world, class, kind as i32);
     let (name, id) = scripts.by_action.get(&handle)?;
     let action = scripts.by_name.get(name)?.actions.get(id)?;
-    if action.kind != kind || !action.triggers.is_empty() || action.departure.is_some() {
+    if action.kind != kind || !action.triggers.is_empty() || action.kind == DEPARTURE {
         return None;
     }
     Some((name, crate::ids::ActionHandle::from_u64(handle)?))
@@ -484,13 +468,6 @@ pub fn registered_command(world: &crate::World, command: Option<crate::ids::Acti
 /// Resolve an optional unit command while its owning world is already borrowed.
 pub fn command_kind(world: &crate::World, command: Option<crate::ids::ActionHandle>) -> u32 {
     registered_command(world, command).unwrap_or(0)
-}
-
-/// Copy the instruction while the command is registered. The transfer runs
-/// outside the world borrow and can therefore replace the unit and its command.
-pub(crate) fn departure(scripts: &Scripts, action: u64) -> Option<AircraftDeparture> {
-    let (name, id) = scripts.by_action.get(&action)?;
-    scripts.by_name.get(name)?.actions.get(id)?.departure.as_deref().copied()
 }
 
 /// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
@@ -539,10 +516,6 @@ mod tests {
     struct Files(Vec<(&'static str, &'static str)>);
 
     impl ScriptSource for Files {
-        fn departure(&self) -> AircraftDeparture {
-            AircraftDeparture { distance: 120., flight_time_ms: 800, transfer_to_neutral: |_, unit| unit + 17 }
-        }
-
         fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
             self.0.iter().find(|(n, _)| n.as_bytes() == name).map(|(_, t)| t.as_bytes().to_vec())
         }
@@ -642,27 +615,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_linked_departure_action_owns_the_transfer() {
+    fn departure_is_resolved_only_by_the_session_that_linked_the_action() {
         let name = b"linked departure";
         let mut files = Files(vec![("linked departure", "Idle\n{\n AlwaysTrue true(SendParatrooperPlaneOffMap)\n}\n")]);
         let script = get_script(name, &mut files);
         let idle = find_action(script, ACTION_IDLE);
         let depart = find_action(script, 1023);
-        let instruction = crate::world::game_hooks::with_world(|world| {
-            assert!(departure(&world.scripts, idle).is_none());
-            assert!(departure(&world.scripts, 0).is_none());
+        crate::world::game_hooks::with_world(|world| {
+            assert_ne!(action_kind_in(&world.scripts, idle), Some(DEPARTURE));
+            assert_eq!(action_kind_in(&world.scripts, 0), None);
             assert_eq!(trigger_view(world, idle, 0).unwrap().true_action, depart);
-            departure(&world.scripts, depart).unwrap()
+            assert_eq!(action_kind_in(&world.scripts, depart), Some(DEPARTURE));
+            assert_eq!(action_kind_in(&Scripts::default(), depart), None);
         });
-        assert_eq!(instruction.distance, 120.);
-        assert_eq!(instruction.flight_time_ms, 800);
-        assert_eq!(
-            (instruction.transfer_to_neutral)(
-                &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
-                8
-            ),
-            25
-        );
     }
 
     #[test]

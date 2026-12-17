@@ -28,24 +28,21 @@ fn morale_count(world: &mut crate::World, target: u64, positive: bool) -> Option
 
 /// A missing attachment leaves the opening effect in place. A configured
 /// attachment replaces it even when effect admission returns no handle.
-pub(super) fn apply_morale(owner: &dyn GameWorld, target: u64, positive: bool, previous: u32) -> u32 {
-    UnitStep::for_owner(owner, target, |step| {
-        let world = step.world;
-        let Some((_, class)) = rec::unit_and_class_in(world, target) else { return previous };
-        let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
-        let mut handle = previous;
-        if graphic_effect != 0 {
-            let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
-            handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
-            if previous != 0 {
-                world.destroy_effect(EffectHandle(previous));
-            }
+pub(super) fn apply_morale(world: &mut crate::World, target: u64, positive: bool, previous: u32) -> u32 {
+    let Some((_, class)) = rec::unit_and_class_in(world, target) else { return previous };
+    let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
+    let mut handle = previous;
+    if graphic_effect != 0 {
+        let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
+        handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
+        if previous != 0 {
+            world.destroy_effect(EffectHandle(previous));
         }
-        if let Some(count) = morale_count(world, target, positive) {
-            *count = count.wrapping_add(1);
-        }
-        handle
-    })
+    }
+    if let Some(count) = morale_count(world, target, positive) {
+        *count = count.wrapping_add(1);
+    }
+    handle
 }
 
 /// Remove the previous visual and its applied counter together. A failed
@@ -56,7 +53,7 @@ pub(super) enum EffectEnd {
 }
 
 impl EffectEnd {
-    pub(super) fn apply(self, world: &mut crate::World) {
+    fn apply(self, world: &mut crate::World) {
         let effect = match self {
             Self::Visual(effect) => effect,
             Self::Morale { target, positive, applied, effect } => {
@@ -76,17 +73,45 @@ impl EffectEnd {
         }
     }
 
-    /// Capture observes the old link and can change the target. Sample the
-    /// complex part only after delivery and commit the link after this returns.
-    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool) {
-        let effect = match self {
-            Self::Visual(0) => return,
-            Self::Visual(effect) | Self::Morale { effect, .. } => effect,
-        };
-        if capture && effect != 0 {
-            super::calamity_record::OrderObservation::DestroyEffect(effect).emit(owner);
+    pub(super) fn retire(self, cast: Option<(usize, usize)>) -> RetiringEffect {
+        match self {
+            Self::Visual(0) => RetiringEffect { pending: None, cast: None },
+            _ => RetiringEffect { pending: Some(self), cast },
         }
-        owner.update(|world| self.apply(world));
+    }
+}
+
+/// Capture can change the target. The active link must still be visible
+/// during both capture and destruction, and cleared before StopSounds.
+pub(super) struct RetiringEffect {
+    pending: Option<EffectEnd>,
+    cast: Option<(usize, usize)>,
+}
+
+impl RetiringEffect {
+    pub(super) fn advance(&mut self, world: &mut crate::World) {
+        if let Some(end) = self.pending.take() {
+            end.apply(world);
+            if world.has_outputs() {
+                return;
+            }
+        }
+        if let Some((slot, handle)) = self.cast.take() {
+            world.active_casts.clear_effect(slot, handle);
+        }
+    }
+
+    pub(super) fn finish(mut self, owner: &dyn GameWorld, capture: bool) {
+        if capture {
+            if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
+                if *effect != 0 {
+                    super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner);
+                }
+            }
+        }
+        while self.pending.is_some() || self.cast.is_some() {
+            owner.update(|world| self.advance(world));
+        }
     }
 }
 
@@ -339,10 +364,10 @@ mod tests {
             assert_eq!(start_morale(world, 0, target, &class), 0);
             start_morale(world, target, target, &class)
         });
-        let applied = apply_morale(owner, target, true, opening);
+        let applied = owner.update(|world| apply_morale(world, target, true, opening));
         assert_eq!((opening, applied), (1, 2));
         assert_eq!(count(), i32::MIN);
-        EffectEnd::Morale { target, positive: true, applied: true, effect: applied }.finish(owner, false);
+        EffectEnd::Morale { target, positive: true, applied: true, effect: applied }.retire(None).finish(owner, false);
         assert_eq!(count(), i32::MAX);
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
@@ -371,7 +396,7 @@ mod tests {
         owner.update(|w| {
             w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = GraphicEffectHandle::from_raw(beam);
         });
-        assert_eq!(apply_morale(owner, target, true, 77), 0);
+        assert_eq!(owner.update(|world| apply_morale(world, target, true, 77)), 0);
         assert_eq!(count(), i32::MIN);
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(77))]);
     }
@@ -384,12 +409,12 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let count = || owner.inspect(|w| w.units().get(id).unwrap().complex.mNegativeMorale);
-        assert_eq!(apply_morale(owner, target, false, 80), 80);
-        EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }.finish(owner, false);
-        EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }.finish(owner, false);
+        assert_eq!(owner.update(|world| apply_morale(world, target, false, 80)), 80);
+        EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }.retire(None).finish(owner, false);
+        EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }.retire(None).finish(owner, false);
         assert_eq!(count(), 1);
         assert_eq!(owner.update(crate::World::take_outputs), None);
-        EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }.finish(owner, false);
+        EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }.retire(None).finish(owner, false);
         assert_eq!(count(), 0);
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(80))]);
     }

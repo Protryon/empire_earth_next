@@ -20,7 +20,7 @@ pub(crate) use super::player::PlayerMutation;
 
 use super::patrol_group;
 use super::player_areas::{
-    AreaKind,
+    AreaChoice, AreaKind,
     AreaKind::{Herd, Town},
     AreaRoster, Areas, Membership, Reservation,
 };
@@ -58,11 +58,8 @@ pub struct OwnedPlayerAreas<'a> {
 
 use super::player::PlayerEdit;
 
-type Draw = std::sync::Arc<ee_base::random::RandomStream>;
-
 impl AreaRoster for PlayerEdit<'_> {
     type Patrol = crate::cp::town_world::PatrolPoints;
-    type Draw = Draw;
     fn append(&mut self, kind: AreaKind, area: u64) {
         let list = kind.list();
         let w = &mut *self.world;
@@ -152,9 +149,12 @@ impl AreaRoster for PlayerEdit<'_> {
     fn herd_has(&self, herd: u64, unit: u64) -> bool {
         herd_has(self.world, herd, unit)
     }
-    fn herd_choice(&mut self, unit: u64) -> Membership<Draw> {
+    fn herd_choice(&mut self, unit: u64) -> AreaChoice {
+        use std::ops::ControlFlow::Break;
         let world = &*self.world;
-        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit) else { return Membership::Rejected };
+        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit) else {
+            return Break(Membership::Rejected);
+        };
         let herds = world
             .player_by_handle(self.player)
             .and_then(|p| p.lists.as_deref())
@@ -165,14 +165,13 @@ impl AreaRoster for PlayerEdit<'_> {
             animal.holder,
             |herd| crate::cp::herd_world::can_join(world, herd, &animal),
             |herd, member| herd_has(world, herd, member),
-            || world.shared.random.clone(),
         ) {
             return choice;
         }
-        match super::player_areas::reserve(self.world, Herd, self.player, unit) {
+        Break(match super::player_areas::reserve(self.world, Herd, self.player, unit) {
             Some(Reservation::Herd { animal, id }) => Membership::NewHerd { animal, id },
             _ => Membership::Rejected,
-        }
+        })
     }
     fn tiles(&self, area: u64) -> i32 {
         crate::astar::objects::area_ref_in(self.world.areas(), self.world.towns(), area)
@@ -212,13 +211,18 @@ impl AreaRoster for PlayerEdit<'_> {
 
 impl Areas for OwnedPlayerAreas<'_> {
     type Patrol = crate::cp::town_world::PatrolPoints;
-    type Draw = Draw;
     type Records<'w> = PlayerEdit<'w>;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
         PlayerEdit::run(self.owner, self.player, scan)
     }
-    fn draw(&mut self, source: Draw, hi: i32) -> i32 {
-        source.generate_int(0, hi)
+    fn membership(&mut self, kind: AreaKind, unit: u64, pending: Option<u64>) -> Membership {
+        use std::ops::ControlFlow::{Break, Continue};
+        match self
+            .roster(|r| r.plan_member(kind, unit, pending).map_continue(|tie| (tie, r.world.shared.random.clone())))
+        {
+            Break(choice) => choice,
+            Continue((tie, random)) => tie.choose(|hi| random.generate_int(0, hi)),
+        }
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         match kind {

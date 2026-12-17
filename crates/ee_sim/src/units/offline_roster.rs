@@ -2,6 +2,7 @@
 //! controller inputs, the player's scalar ledger and team ordering. Units,
 //! technology trees, script state, schedules and the turn are separate.
 //! EERS stores little-endian fields, never group, AI or player addresses.
+//! Version 4 preserves command mode, damage history and production counts.
 //! Version 3 adds player modifiers for scenarios, civilizations and commands.
 //! Version 2 adds the next unit number. Version 1 starts every seat at zero.
 use super::sections::Reader;
@@ -19,6 +20,7 @@ use crate::{
 use std::sync::Arc;
 
 const MAGIC: &[u8] = b"EERS\x01";
+const WITH_ACTIVITY: &[u8] = b"EERS\x04";
 const WITH_MODIFIERS: &[u8] = b"EERS\x03";
 const WITH_CURSORS: &[u8] = b"EERS\x02";
 
@@ -47,6 +49,17 @@ pub struct PlayerModifiers {
     pub jit_manufacturing: bool,
 }
 
+/// Per-seat gameplay state that cannot be inferred from a list of surviving
+/// units. The order codec separately rebuilds live attack reference counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeatActivity {
+    pub shift_mode: bool,
+    pub heroes: i32,
+    pub heroes_in_production: i32,
+    pub teleporters: i32,
+    pub damage_from: [i32; 17],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Seat {
     pub id: PlayerId,
@@ -59,6 +72,7 @@ pub struct Seat {
     pub sees_all: bool,
     pub heals_units: bool,
     pub modifiers: PlayerModifiers,
+    pub activity: SeatActivity,
     pub saved: EeUnitsPlayerSaved,
 }
 
@@ -73,6 +87,7 @@ impl Seat {
             sees_all: false,
             heals_units: false,
             modifiers: PlayerModifiers::default(),
+            activity: SeatActivity::default(),
             saved: Default::default(),
         }
     }
@@ -100,6 +115,11 @@ impl Seat {
         player.fields.mBB44 = self.modifiers.player_flag;
         player.fields.mInstantBuild = self.modifiers.instant_build;
         player.fields.mJITManufacturing = self.modifiers.jit_manufacturing;
+        player.fields.mShiftMode = self.activity.shift_mode;
+        player.fields.mNumHeroes = self.activity.heroes;
+        player.fields.mNumHeroesInProduction = self.activity.heroes_in_production;
+        player.fields.mNumTeleporters = self.activity.teleporters;
+        player.fields.mDamageFrom = self.activity.damage_from;
         player.lists.get_or_insert_with(Default::default);
         if let Some(ai) = self.computer {
             player.kind.mKind = Kind::Computer;
@@ -258,6 +278,13 @@ impl Roster {
                     instant_build: p.fields.mInstantBuild,
                     jit_manufacturing: p.fields.mJITManufacturing,
                 },
+                activity: SeatActivity {
+                    shift_mode: p.fields.mShiftMode,
+                    heroes: p.fields.mNumHeroes,
+                    heroes_in_production: p.fields.mNumHeroesInProduction,
+                    teleporters: p.fields.mNumTeleporters,
+                    damage_from: p.fields.mDamageFrom,
+                },
                 saved: p.saved,
             });
         }
@@ -277,13 +304,17 @@ impl Roster {
     pub fn encode(&self) -> Result<Vec<u8>, &'static str> {
         self.validate()?;
         // Preserve negative zero even when all other modifiers are zero.
-        let modifiers = self.seats.iter().any(|seat| {
-            seat.modifiers != PlayerModifiers::default()
-                || seat.modifiers.tribute_fee.is_sign_negative()
-                || seat.modifiers.conversion_factor.is_sign_negative()
-        });
+        let activity = self.seats.iter().any(|seat| seat.activity != SeatActivity::default());
+        let modifiers = activity
+            || self.seats.iter().any(|seat| {
+                seat.modifiers != PlayerModifiers::default()
+                    || seat.modifiers.tribute_fee.is_sign_negative()
+                    || seat.modifiers.conversion_factor.is_sign_negative()
+            });
         let cursors = modifiers || self.seats.iter().any(|seat| seat.next_unit != 0);
-        let mut out = if modifiers {
+        let mut out = if activity {
+            WITH_ACTIVITY
+        } else if modifiers {
             WITH_MODIFIERS
         } else if cursors {
             WITH_CURSORS
@@ -322,6 +353,13 @@ impl Roster {
                 out.push(seat.modifiers.instant_build.into());
                 out.push(seat.modifiers.jit_manufacturing.into());
             }
+            if activity {
+                let a = seat.activity;
+                out.push(a.shift_mode.into());
+                for word in [a.heroes, a.heroes_in_production, a.teleporters].into_iter().chain(a.damage_from) {
+                    out.extend(word.to_le_bytes());
+                }
+            }
             write_ledger(&mut out, &seat.saved);
         }
         out.push(self.teams.len() as u8);
@@ -333,9 +371,12 @@ impl Roster {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
-        let modifiers = bytes.starts_with(WITH_MODIFIERS);
+        let activity = bytes.starts_with(WITH_ACTIVITY);
+        let modifiers = activity || bytes.starts_with(WITH_MODIFIERS);
         let cursors = modifiers || bytes.starts_with(WITH_CURSORS);
-        let magic = if modifiers {
+        let magic = if activity {
+            WITH_ACTIVITY
+        } else if modifiers {
             WITH_MODIFIERS
         } else if cursors {
             WITH_CURSORS
@@ -389,6 +430,21 @@ impl Roster {
                     }
                 } else {
                     PlayerModifiers::default()
+                },
+                activity: if activity {
+                    let mut a = SeatActivity {
+                        shift_mode: flag(&mut input)?,
+                        heroes: i32::from_le_bytes(input.read()?),
+                        heroes_in_production: i32::from_le_bytes(input.read()?),
+                        teleporters: i32::from_le_bytes(input.read()?),
+                        ..Default::default()
+                    };
+                    for damage in &mut a.damage_from {
+                        *damage = i32::from_le_bytes(input.read()?);
+                    }
+                    a
+                } else {
+                    SeatActivity::default()
                 },
                 saved: read_ledger(&mut input)?,
             });

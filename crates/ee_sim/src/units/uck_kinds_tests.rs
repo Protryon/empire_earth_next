@@ -27,8 +27,8 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
 
 #[test]
 fn building_update_reads_its_own_calamities_after_dispatch() {
-    let world = crate::World::new();
-    let other = crate::World::new();
+    let mut world = crate::World::new();
+    let mut other = crate::World::new();
     let unit = Box::new(crate::world::Unit::new(true));
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = 2;
@@ -36,19 +36,19 @@ fn building_update_reads_its_own_calamities_after_dispatch() {
     assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
     use crate::tech::{calamity_class::ClassSnapshot, calamity_update::kind};
     use crate::world::heads::CalamityHead;
-    let activate = |world: &crate::World| {
+    let activate = |world: &mut crate::World| {
         let class = ClassSnapshot { handle: 1, kind: kind::CLOAKING, ..Default::default() };
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = class.handle as usize;
-        world.shared.environment.calamities.activate_order(head, &class);
+        world.active_casts.activate_order(head, &class);
     };
-    activate(&other);
-    assert!(!step.calamities.is_active(kind::CLOAKING));
-    activate(&world);
-    assert!(step.calamities.is_active(kind::CLOAKING));
-    world.shared.environment.calamities.remove_active(0);
-    assert!(!step.calamities.is_active(kind::CLOAKING));
-    assert!(other.shared.environment.calamities.is_active(kind::CLOAKING));
+    activate(&mut other);
+    assert!(!world.active_casts.is_active(kind::CLOAKING));
+    activate(&mut world);
+    assert!(world.active_casts.is_active(kind::CLOAKING));
+    world.active_casts.remove_active(0);
+    assert!(!world.active_casts.is_active(kind::CLOAKING));
+    assert!(other.active_casts.is_active(kind::CLOAKING));
 }
 
 #[test]

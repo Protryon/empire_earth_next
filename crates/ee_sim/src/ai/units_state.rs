@@ -171,19 +171,12 @@ impl<F: FnOnce(&crate::World, &mut UnitsState) -> R, R> PlayerMutation for ScanS
     }
 }
 
-pub(super) enum RouteChange {
-    Clear(UnitsStateId),
-    Take(UnitsStateId, i64),
-}
+pub(super) struct TakeRoute(pub UnitsStateId, pub i64);
 
-impl PlayerMutation for RouteChange {
+impl PlayerMutation for TakeRoute {
     type Output = ();
-
     fn apply_in(self, w: &mut crate::World) {
-        match self {
-            Self::Clear(key) => key.clear_routes(w),
-            Self::Take(key, handle) => key.take_route(w, handle),
-        }
+        self.0.take_route(w, self.1);
     }
 }
 
@@ -1603,10 +1596,10 @@ mod tests {
         state.held.insert(57);
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 12), -2);
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -1);
-        RouteChange::Take(key, 10).apply_in(&mut world);
+        TakeRoute(key, 10).apply_in(&mut world);
         assert!(me.units_in(&world).unwrap().tiles.is_empty());
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -2);
-        RouteChange::Clear(key).apply_in(&mut world);
+        key.clear_routes(&mut world);
         assert!(me.units_in(&world).unwrap().routes.is_empty());
         assert!(me.units_in(&world).unwrap().held.contains(&57));
     }

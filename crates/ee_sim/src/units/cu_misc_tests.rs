@@ -120,31 +120,40 @@ fn refresh_rechecks_selection_before_advancing_the_player_scan() {
 
 #[test]
 fn the_water_state_by_level_or_kind() {
-    let state = |h: &Mock| h.log.iter().filter(|e| e.0 == Trace::SetWaterState).map(|e| e.2).collect::<Vec<_>>();
-    let base = || {
-        Mock::default()
-            .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 4)
-            .answer(Trace::UnitTile, 0, 5)
-            .answer(Trace::TileTerrain, 5, 10)
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (idx, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(0, 0, Some(idx));
+    world.install_map(map);
+    let id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    unit.unit.mUnitClass = Some(id);
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let mut update = |domains, kind, terrain, level, on_tile| {
+        let cls = world.unit_classes_mut().get_mut(id).unwrap();
+        cls.fields.mDomains = domains;
+        cls.fields.mWaterKind = kind;
+        let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
+        tile.set_terrain_type(terrain);
+        tile.set_ai_value(level);
+        world.units_mut().get_mut(key).unwrap().complex.mWaterState = 7;
+        crate::units::step::UnitStep::for_tick(&mut world, handle).update_water_state(on_tile);
+        world.units().get(key).unwrap().complex.mWaterState
     };
-    let mut h = base().answer(Trace::TileLevel, 5, 1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
-    update_water_state(&mut h, 1, true);
-    assert_eq!(state(&h), [2]);
-    let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
-    update_water_state(&mut h, 1, true);
-    assert_eq!(state(&h), [3]);
-    let mut h = base().answer(Trace::TileLevel, 5, -1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
-    update_water_state(&mut h, 1, true);
-    assert_eq!(state(&h), [0]);
-    let mut h = base().answer(Trace::TileTerrain, 5, 3);
-    update_water_state(&mut h, 1, true);
-    assert!(state(&h).is_empty(), "land keeps its state");
-    let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
-    update_water_state(&mut h, 1, false);
-    assert_eq!(state(&h), [2]);
-    let mut h = Mock::default();
-    update_water_state(&mut h, 1, false);
-    assert_eq!(state(&h), [0]);
+    assert_eq!(update(4, 2, 10, 1, true), 2);
+    assert_eq!(update(4, 2, 10, 0, true), 3);
+    assert_eq!(update(4, 1, 10, -1, true), 0);
+    assert_eq!(update(4, 1, 3, 0, true), 7);
+    assert_eq!(update(0, 1, 10, 0, true), 7);
+    assert_eq!(update(8, 2, 12, 1, true), 2);
+    assert_eq!(update(4, 1, 3, -1, false), 2);
+    assert_eq!(update(0, 1, 10, 0, false), 0);
 }
 
 #[test]
@@ -334,6 +343,24 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(Unit::new(false)), false);
     assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), None);
+}
+
+#[test]
+fn stale_waiting_candidates_leave_the_current_resource_ready_to_detach() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    UnitStep::new(&mut world, handle, false).acquire_resource(resource);
+    world.units_mut().set_gathering(handle, false);
+    let search = WaitingSearch { old: resource, units: vec![0, u64::MAX], sample: 0.7 };
+    match UnitStep::new(&mut world, handle, false).detach_after_search(0, Some(search)) {
+        None => {}
+        Some(ResourcePause::Wake(other)) => panic!("stale waiting candidate {other}"),
+        Some(ResourcePause::Release(last)) => panic!("unexpected last release of {}", last.unit),
+    }
+    assert_eq!(world.units().holders(id), Some(1));
+    assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
 }
 
 #[test]

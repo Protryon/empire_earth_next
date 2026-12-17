@@ -6,8 +6,8 @@
 //! when the unit's step (kind 12) or its outermost `ActionChanged` (kind 13) returns.
 
 mod stream;
-pub(super) use stream::Active;
 pub use stream::NoteStream;
+pub(super) use stream::{Active, Output};
 
 /// `kUnitStateUpdate`
 const NOTE_KIND_UPDATE: u32 = 12;

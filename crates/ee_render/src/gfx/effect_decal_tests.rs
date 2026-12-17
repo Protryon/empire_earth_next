@@ -101,8 +101,9 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
             0
         );
-        assert!(r.particle.moved);
-        assert_eq!(r.particle.draw_position.x, 0.1);
+        assert!(r.display_particle().moved);
+        assert_eq!(r.display_particle().draw_position.x, 0.1);
+        assert_eq!((r.particle.age, r.particle.last_time), (0.0, 0.0));
         x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, l));
         assert_eq!(
             x.calls[0],
@@ -119,8 +120,9 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             0
         );
-        assert_eq!(r.position.x, 0.1);
-        assert!(!r.particle.moved);
+        assert_eq!(r.display_position(r.position).x, 0.1);
+        assert_eq!(r.position.x, 0.0);
+        assert!(!r.display_particle().moved);
         h.tick.now = 2000.0;
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),

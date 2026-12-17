@@ -46,15 +46,18 @@ fn sorted_rows(mut rows: Vec<(Terrain, i32)>, mut lookup: impl FnMut(i32) -> Opt
     rows.into_iter().map(|row| row.0).collect()
 }
 
+/// A row's terrain (its `table` handle).
+#[cfg(not(test))]
+pub(crate) fn table(handle: usize) -> crate::gamecpp::db_media::TerrainIndex {
+    crate::gamecpp::db_media::TerrainIndex::from_handle(handle).expect("a terrain row")
+}
+
 /// The map tab and palette both skip missing entries and negative IDs.
 #[cfg(not(test))]
 pub(crate) fn terrain(index: usize) -> Option<Terrain> {
-    let table = ee_data::db_tables::terrains().at(index) as usize;
-    if table == 0 {
-        return None;
-    }
-    let t = crate::gamecpp::records::terrain(table);
-    (t.mID >= 0).then_some(Terrain { table, id: t.mID, colour_type: t.mColorType })
+    let terrain = crate::gamecpp::db_media::terrain_slot(index)?;
+    let t = crate::gamecpp::records::terrain_record(terrain);
+    (t.mID >= 0).then_some(Terrain { table: terrain.handle(), id: t.mID, colour_type: t.mColorType })
 }
 
 #[cfg(not(test))]
@@ -69,7 +72,7 @@ pub(crate) fn load() -> Tables {
     let rows = (0..ee_data::db_tables::terrains().len())
         .filter_map(terrain)
         .filter_map(|row| {
-            let t = crate::gamecpp::records::terrain(row.table);
+            let t = crate::gamecpp::records::terrain_record(table(row.table));
             t.mIsInEditor.then_some((row, t.mNameID))
         })
         .collect();

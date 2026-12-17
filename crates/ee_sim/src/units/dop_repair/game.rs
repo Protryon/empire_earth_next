@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::units::cu_body::game::Game;
-use crate::units::dop_records::{RecordEdit, RecordUpdate};
-use crate::units::{cu_body, goal_calls, goals, host_fwd, player_lists, rec};
+use crate::units::dop_records::RecordUpdate;
+use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
 use crate::world::unit_fields::behavior_id_from_index;
 
 struct Repair<'a> {
@@ -124,77 +124,30 @@ impl Repair<'_> {
     }
 
     fn restore_links_and_effects(&self, stranded: bool, auto: bool) {
-        use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
-        let (saved, expired) = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+        let mut tail = None;
+        while let Some(next) = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
             let world = step.world;
-            links::Held.apply(world, step.handle);
-            if stranded {
-                let player = crate::units::player_units::Roster::OwnerOf(step.handle).resolve(world);
-                player_lists::append_stranded(world, player, vec![step.handle]);
-            }
-            self.restore_behavior(world, step.handle);
-            links::Resource::Last.apply(world, step.handle);
-            let u = world.units().get_by_handle(step.handle).expect("live effect owner");
-            let expired = (u.unit.mHitPoints < 1)
-                .then(|| AreaLinks::capture(world, step.handle, UnitEffectList::Generated).expect("live effect owner"));
-            (u.complex.mNumAreaEffects, expired)
-        });
-        let edit = if let Some(links) = expired {
-            links.release(self.owner);
-            Some(UnitEdit::ClearReleasedEffects)
-        } else {
-            crate::units::cu_world::make_area_effects(&mut Game::for_owner(self.owner), self.unit);
-            crate::save_versions::EESaveHasRunningState(self.version.major, self.version.minor)
-                .then_some(UnitEdit::AreaEffects(saved))
-        };
-        let count = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
-            if let Some(edit) = edit {
-                RecordEdit::Unit(edit).apply(step.world, step.handle);
-            }
-            goals::refresh_both_in(step.world, step.handle);
-            goals::with_queue_in(step.world, step.handle, 0, |q| q.len()).unwrap_or(0)
-        });
-        if auto {
-            trim_waypoints(count, || {
-                let trailing = rec::with_world_unit_in(self.owner, self.unit, |world, _, u| {
-                    let goal = *u.owned_goal_queue(0)?.goals.last()?;
-                    let record = world.goals().get_raw(goal)?;
-                    Some(
-                        record.kind == Goal::kGoalLocation as u8
-                            && goal_calls::location_goal_of_in(world, goal).auto_waypoint,
-                    )
-                })
-                .flatten();
-                if trailing != Some(true) {
-                    return false;
+            if tail.is_none() {
+                links::Held.apply(world, step.handle);
+                if stranded {
+                    let player = crate::units::player_units::Roster::OwnerOf(step.handle).resolve(world);
+                    player_lists::append_stranded(world, player, vec![step.handle]);
                 }
-                goals::pop_delete_queue(self.owner, self.unit, 0, false);
-                true
-            });
+                self.restore_behavior(world, step.handle);
+                links::Resource::Last.apply(world, step.handle);
+                tail = Some(RepairTail::begin(world, step.handle, self.version));
+                if world.has_outputs() {
+                    return Some(TailWork::Publish);
+                }
+            }
+            tail.as_mut().unwrap().advance(world, step.handle, self.version, auto)
+        }) {
+            match next {
+                TailWork::Publish => {}
+                TailWork::Effects(work) => work.deliver(self.owner),
+                TailWork::Pop => goals::pop_delete_queue(self.owner, self.unit, 0, false),
+            }
         }
-        crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
-            let world = step.world;
-            let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
-                return;
-            };
-            let rot = class.map_or(0, |c| c.fields.mRottingTime);
-            if rot < u.complex.mRottingAwayTime {
-                RecordEdit::Unit(UnitEdit::RottingTime(rot)).apply(world, step.handle);
-            }
-            if self.version.major == 0 && self.version.minor <= 0xca {
-                RecordEdit::ClassDeletability.apply(world, step.handle);
-            }
-            let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
-                return;
-            };
-            if class.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
-                && crate::world::UnitView::from_world_handle(world, step.handle)
-                    .is_some_and(|u| u.command_type() == 6001)
-                && u.unit.mResourceAmount != 0
-            {
-                RecordEdit::Unit(UnitEdit::Resource(0)).apply(world, step.handle);
-            }
-        });
     }
 }
 

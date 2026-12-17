@@ -295,3 +295,48 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
         retire(store);
     }
 }
+
+#[test]
+fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
+    use ee_sim::cp::lists::EeCpDangerZone;
+    let live = install(&[2, 3]);
+    start(&live);
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    let zones = [10, 19].map(|time| EeCpDangerZone { x: 3, y: 8, time });
+    live.update(|world| {
+        let cp = world.computer_player_mut(id(2)).unwrap();
+        let home = Arc::make_mut(cp.objects.placement.as_mut().unwrap());
+        home.town = [9, 4];
+        home.rust.types_seen.extend([31, 17]);
+        home.rust.site_tiles_collected = true;
+        home.rust.water_sites.extend([[3, 5], [1, 9]]);
+        home.rust.space_sites.push([8, 3]);
+        cp.fields.lists_mut().zones.extend(zones);
+    });
+    let saved = AiCheckpoint::save(&live).unwrap();
+    assert!(saved.starts_with(b"EEAI\x03"));
+    let mut truncated = saved.clone();
+    truncated.remove(saved.len() - 5);
+    assert!(AiCheckpoint::decode(&truncated).is_err());
+    let restored = install(&[2, 3]);
+    restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+    restored.shared().random.set_seed(live.shared().random.seed());
+    AiCheckpoint::decode(&saved).unwrap().restore(&restored, Some(config())).unwrap();
+    restored.inspect(|world| {
+        let cp = world.computer_player(id(2)).unwrap();
+        let home = cp.objects.placement.as_ref().unwrap();
+        assert_eq!(home.player, world.player_handle(id(2)));
+        assert_eq!(home.town, [9, 4]);
+        assert_eq!(home.rust.types_seen, [17, 31].into());
+        assert!(home.rust.site_tiles_collected);
+        assert_eq!(home.rust.water_sites, [[3, 5], [1, 9]]);
+        assert_eq!(home.rust.space_sites, [[8, 3]]);
+        assert_eq!(cp.fields.lists().zones, zones);
+        let other = world.computer_player(id(3)).unwrap();
+        assert!(other.fields.lists().zones.is_empty());
+        assert!(other.objects.placement.as_ref().unwrap().rust.types_seen.is_empty());
+    });
+    assert_eq!(AiCheckpoint::save(&restored).unwrap(), saved);
+    retire(&restored);
+    retire(&live);
+}

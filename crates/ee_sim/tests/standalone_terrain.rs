@@ -246,3 +246,154 @@ fn empty_combat_regions_survive_terrain_only_but_orphan_entries_are_rejected() {
     target.map_mut().unwrap().init_unit_regions(2, 5);
     assert!(TerrainArchive::save(&target).is_err());
 }
+
+#[test]
+fn malformed_sub_sector_links_leave_the_destination_reusable() {
+    let original = generated().inspect(TerrainArchive::save).unwrap();
+    let start = original.windows(4).position(|b| b == b"CMRG").unwrap();
+    // First weather node has one neighbor (#2), zero links, location
+    // (2,6), no native geometry or area IDs, ID 1 and kind 1.
+    let fields: Vec<_> = [1i32, 2, 0, 2, 6, 0, 0, 0, 1, 1].into_iter().flat_map(i32::to_le_bytes).collect();
+    let at = start + original[start..].windows(fields.len()).position(|row| row == fields).unwrap();
+    let mut wrong_parent = original.clone();
+    // Before its neighbor list are the sector index and an empty sparse set.
+    wrong_parent[at - 16..at - 12].copy_from_slice(&2i32.to_le_bytes());
+
+    let mut bad_corner = original.clone();
+    bad_corner[at + 8..at + 12].copy_from_slice(&1u32.to_le_bytes());
+    // Reference an unknown sub-sector in a corner of a valid link to #2.
+    bad_corner.splice(at + 12..at + 12, [2u32, u32::MAX, 0].into_iter().flat_map(u32::to_le_bytes));
+    let len = (bad_corner.len() - start) as u32;
+    bad_corner[start - 4..start].copy_from_slice(&len.to_le_bytes());
+
+    let mut target = World::new();
+    for bytes in [wrong_parent, bad_corner] {
+        assert!(TerrainArchive::decode(&bytes).unwrap().install(&mut target).is_err());
+        assert!(target.map().is_none() && target.areas().is_empty());
+    }
+    TerrainArchive::decode(&original).unwrap().install(&mut target).unwrap();
+    assert_eq!(TerrainArchive::save(&target).unwrap(), original);
+}
+
+#[test]
+fn sight_references_continue_across_mesh_restore_with_or_without_regions() {
+    for spatial in [false, true] {
+        let source = generated();
+        source.update(|world| {
+            let map = world.map_mut().unwrap();
+            if spatial {
+                map.init_unit_regions(3, 5);
+            }
+            map.terrain.reference_tile(6, 6);
+            map.terrain.set_tile_reference_count(5, 6, u16::MAX);
+        });
+        let bytes = source.inspect(TerrainArchive::save).unwrap();
+        assert!(bytes.starts_with(b"EETM\x03"));
+        assert!(TerrainArchive::decode(&bytes[..bytes.len() - 1]).is_err());
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(TerrainArchive::decode(&extra).is_err());
+        let mut restored = World::new();
+        TerrainArchive::decode(&bytes).unwrap().install(&mut restored).unwrap();
+        assert_eq!(TerrainArchive::save(&restored).unwrap(), bytes);
+        let advance = |world: &mut World| {
+            let field = &mut world.map_mut().unwrap().terrain;
+            field.dereference_tile(6, 6);
+            field.reference_tile(5, 6);
+            assert_eq!(field.tile(6, 6).reference_count, 1);
+            assert_eq!(field.tile(5, 6).reference_count, 0);
+            field.dereference_tile(6, 6);
+        };
+        source.update(advance);
+        advance(&mut restored);
+        let cleared = TerrainArchive::save(&restored).unwrap();
+        assert_eq!(cleared, source.inspect(TerrainArchive::save).unwrap());
+        assert_eq!(cleared[4], if spatial { 2 } else { 1 });
+    }
+}
+
+fn diamond() -> WorldStore {
+    let mut world = World::new();
+    let mut map = Box::new(ee_sim::world::Map::new(1.));
+    // Non-square mesh, so transposing the tile grid changes its corners.
+    map.configure_dimensions(7, 5, 3);
+    map.rts.mB195620 = true;
+    map.terrain.create_flat_mesh(7, 5);
+    map.reserve_tiles(144);
+    map.reset_grid(144);
+    for y in 0..12 {
+        for x in 0..12 {
+            if map.terrain.is_valid_tile(x, y) {
+                let (index, _) = map.take_next_tile(x as f32 - y as f32).unwrap();
+                map.set_grid_slot(x as usize, y as usize, Some(index));
+                let tile = map.tile_by_array_index_mut(index as usize).unwrap();
+                tile.set_terrain_type(index as i32);
+                tile.set_ai_value((3 * x + y) as i8);
+                tile.set_visibility_word(1, index + 1);
+            }
+        }
+    }
+    map.fields.mChecksumCursor = 97;
+    map.tile_by_array_index_mut(143).unwrap().set_visibility_word(0, 19);
+    world.install_map(map);
+    let source = WorldStore::new(world);
+    climate::install_terrain(&source);
+    source
+}
+
+#[test]
+fn native_diamond_restores_reserved_array_grid_positions_and_column_major_ai() {
+    let source = diamond();
+    for sight in [false, true] {
+        if sight {
+            source.update(|w| {
+                let map = w.map_mut().unwrap();
+                map.terrain.reference_tile(6, 6);
+                map.init_unit_regions(3, 5);
+            });
+        }
+        let bytes = source.inspect(TerrainArchive::save).unwrap();
+        assert!(bytes.starts_with(b"EETM\x04"));
+        let mut restored = World::new();
+        TerrainArchive::decode(&bytes).unwrap().install(&mut restored).unwrap();
+        let map = restored.map().unwrap();
+        source.inspect(|w| {
+            let old = w.map().unwrap();
+            assert_eq!(map.fields, old.fields);
+            assert_eq!(map.grid_len(), 144);
+            assert_eq!(map.tile_array_len(), 144);
+            assert_eq!(map.fields.mNextTile, 82);
+            for i in 0..144 {
+                match (old.tile_by_grid_index(i), map.tile_by_grid_index(i)) {
+                    (None, None) => continue,
+                    (Some(a), Some(b)) => {
+                        assert_eq!(old.array_index_of_handle(a.as_handle()), map.array_index_of_handle(b.as_handle()));
+                        assert_eq!(a.ai_value(), b.ai_value());
+                        assert_eq!(a.terrain_type(), b.terrain_type());
+                        assert_eq!(a.visibility_words(), b.visibility_words());
+                        assert_eq!(a.height(), b.height());
+                    }
+                    _ => panic!("diamond slot {i} changed"),
+                }
+            }
+        });
+        assert_eq!(TerrainArchive::save(&restored).unwrap(), bytes);
+        assert_eq!(restored.map_mut().unwrap().take_next_tile(1.).unwrap().0, 82);
+    }
+}
+
+#[test]
+fn diamond_rejects_holes_corner_aliases_and_noncanonical_array_order() {
+    for (x, index) in [(4, None), (0, Some(0)), (4, Some(1))] {
+        let source = diamond();
+        source.update(|w| w.map_mut().unwrap().set_grid_slot(x, 0, index));
+        assert!(source.inspect(TerrainArchive::save).is_err());
+    }
+    let mut bytes = diamond().inspect(TerrainArchive::save).unwrap();
+    bytes[9] = 4;
+    assert!(TerrainArchive::decode(&bytes).is_err());
+    bytes[9] = 0;
+    // The mesh shape must agree with the RTS map's height and width.
+    bytes[10 + 28..10 + 32].copy_from_slice(&6i32.to_le_bytes());
+    assert!(TerrainArchive::decode(&bytes).is_err());
+}

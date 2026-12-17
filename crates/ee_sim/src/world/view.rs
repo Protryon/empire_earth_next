@@ -22,7 +22,7 @@ use std::marker::PhantomData;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-use crate::units::physics_save::{EeUnitsPhysicsSaved, SessionClock};
+use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved, SessionClock};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -144,9 +144,7 @@ impl WorldPublication {
     #[cfg(not(test))]
     pub(crate) fn matches_world(&self, world: &crate::World) -> bool {
         match (&self.records, &world.published_rts) {
-            (Some(old), Some(current)) => {
-                old.records == current.records && std::sync::Arc::ptr_eq(&old.clock, &current.clock)
-            }
+            (Some(old), Some(current)) => old.records == current.records && old.clock.same_source(&current.clock),
             (None, None) => true,
             _ => false,
         }
@@ -268,6 +266,26 @@ impl RecordRead<'_> {
 }
 
 impl<'w> WorldRead<'w> {
+    /// Bind media setup to the session that admitted this effect. A retained
+    /// header alone cannot supply random draws. No arena borrow spans loading.
+    pub fn effect_media_setup<'a>(
+        &'a self,
+        resources: &'a super::game_hooks::EffectResources,
+        effect: usize,
+    ) -> Option<super::graphic_effects::EffectMediaSetup<'a>> {
+        let session = match &self.handles.session {
+            ReadSession::Live(store) => store.shared(),
+            ReadSession::StandaloneVm(store) => store.upgrade()?.shared(),
+            #[cfg(any(test, feature = "test-world"))]
+            ReadSession::Fixture(owner) => owner.inspect(|world| world.shared.clone()),
+            ReadSession::Uninstalled | ReadSession::RecordsOnly => return None,
+        };
+        if self.publication.records.as_ref().is_some_and(|p| !p.clock.observes(&session.clock)) {
+            return None;
+        }
+        session.effect_media_setup(resources, effect)
+    }
+
     /// The RTS record associated with this read, if the game registered one.
     pub fn view(&self) -> Option<WorldView<'_>> {
         self.publication.records.as_ref().map(WorldView::at)
@@ -342,12 +360,30 @@ fn publication_keeps_its_world_identity_and_reads_live_fields_on_each_callback()
 }
 
 #[test]
+fn retained_header_does_not_extend_the_clock_lifetime() {
+    let header = super::view_tests::FakeWorld::default();
+    let session = super::game_hooks::SharedWorld::default();
+    let clock = std::sync::Arc::downgrade(&session.clock);
+    session.clock.update(|s| s.mGameTime = 83);
+    let publication = PublishedWorld::new(WorldView::fixture(&header).records, &session);
+    let token = WorldRead::records_only(&publication);
+    let view = token.view().unwrap();
+    assert!(view.physics().is_none());
+    session.clock.publish();
+    assert_eq!(view.game_time(), 83);
+    drop(session);
+    assert!(clock.upgrade().is_none());
+    assert!(view.physics().is_none());
+    assert_eq!(view.game_time(), 0);
+}
+
+#[test]
 fn retained_views_follow_only_their_own_live_physics_clock() {
     let first = super::view_tests::FakeWorld::default();
     let other = super::view_tests::FakeWorld::default();
     let mut owner = crate::World::new();
-    let records = WorldView::fixture(&first).fixture_records();
-    let clock = records.clock.clone();
+    let records = PublishedWorld::new(WorldView::fixture(&first).records, &owner.shared);
+    let clock = owner.shared.clock.clone();
     owner.published_rts = Some(records);
     let publication = WorldPublication::from_world(&owner);
     let token = publication.clone().read();
@@ -357,17 +393,22 @@ fn retained_views_follow_only_their_own_live_physics_clock() {
     assert_eq!(view.game_time(), 0);
     clock.publish();
     assert_eq!(view.game_time(), 35);
-    view.set_time_of_day_running(true);
-    assert!(clock.saved().mTimeOfDayRuns);
-    let other = WorldView::fixture(&other).fixture_records();
-    other.clock.update(|s| s.mGameTime = 17);
-    other.clock.publish();
+    let frozen = view.physics().unwrap();
+    let replacement = super::game_hooks::SharedWorld::default();
+    let other = PublishedWorld::new(WorldView::fixture(&other).records, &replacement);
+    replacement.clock.update(|s| s.mGameTime = 17);
+    replacement.clock.publish();
+    assert!(view.observes_clock(&clock));
+    clock.set_time_of_day_running(true);
+    assert!(view.physics().unwrap().mTimeOfDayRuns);
+    assert!(!view.observes_clock(&replacement.clock));
     owner.published_rts = Some(other);
     clock.update(|s| {
         s.mGameTime = 89;
         s.mTickTimeMs = 12;
     });
     assert_eq!(view.tick_ms(), 12);
+    assert_eq!(frozen.mGameTime, 35);
     assert_eq!(publication.read().view().unwrap().game_time(), 89);
     clock.retire();
     assert!(view.physics().is_none());
@@ -1494,13 +1535,21 @@ pub struct WorldRecords {
 #[derive(Clone, Debug)]
 pub struct PublishedWorld {
     pub records: WorldRecords,
-    pub clock: std::sync::Arc<SessionClock>,
+    clock: ClockObservation,
+}
+
+impl PublishedWorld {
+    /// Retaining a header permits observing the clock it was published with.
+    /// Only its session can edit or retire that clock.
+    pub fn new(records: WorldRecords, session: &super::game_hooks::SharedWorld) -> Self {
+        Self { records, clock: ClockObservation::new(&session.clock) }
+    }
 }
 
 #[derive(Clone, Copy)]
 pub struct WorldView<'t> {
     records: WorldRecords,
-    clock: Option<&'t SessionClock>,
+    clock: Option<&'t ClockObservation>,
     _t: PhantomData<&'t RecordRead<'t>>,
 }
 
@@ -1528,7 +1577,7 @@ impl<'t> WorldView<'t> {
     }
     #[cfg(test)]
     pub(crate) fn fixture_records(self) -> PublishedWorld {
-        PublishedWorld { records: self.records, clock: Default::default() }
+        PublishedWorld { records: self.records, clock: ClockObservation::new(&Default::default()) }
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
@@ -1655,11 +1704,10 @@ impl<'t> WorldView<'t> {
         self.clock?.snapshot()
     }
 
-    pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
-        if let Some(clock) = self.clock {
-            clock.set_time_of_day_running(enabled);
-        }
+    pub(crate) fn observes_clock(&self, clock: &SessionClock) -> bool {
+        self.clock.is_some_and(|bound| bound.observes(clock))
     }
+
     /// `gPhysics->mGameTime` (0 before the physics exists)
     pub fn game_time(&self) -> i64 {
         self.physics().map_or(0, |p| p.mGameTime as i64)
@@ -1675,6 +1723,37 @@ impl<'t> WorldView<'t> {
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
         MapView::at(self.rts().get().mMap as usize)
+    }
+}
+
+impl crate::World {
+    /// Worker-owned timers can run before an RTS header is installed.
+    /// Unlike game_time_ms, these follow the simulation's own running
+    /// clock even when a different header is visible during a load.
+    pub(crate) fn simulation_time_ms(&self) -> u32 {
+        self.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32)
+    }
+
+    /// Installed maps and rosters may substitute for published records
+    /// only in an explicit standalone match, never during staged loading.
+    pub(crate) fn standalone_match(&self) -> bool {
+        self.published_rts.is_none() && self.shared.clock.standalone_speed().is_some()
+    }
+
+    /// Live games always follow their published state, even during setup.
+    /// A staged live clock is not an installed standalone simulation clock.
+    pub(crate) fn unit_clock(&self) -> Option<EeUnitsPhysicsSaved> {
+        match WorldView::from_world(self) {
+            Some(view) => view.physics(),
+            None => self.shared.clock.standalone_snapshot(),
+        }
+    }
+
+    pub(crate) fn in_cinematic(&self) -> bool {
+        match WorldView::from_world(self) {
+            Some(view) => view.in_cinematic(),
+            None => self.standalone_cinematic.is_some_and(|id| self.scenario().manager(id).is_some()),
+        }
     }
 }
 

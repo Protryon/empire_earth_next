@@ -916,7 +916,7 @@ pub(crate) unsafe fn init_globals(
     crate::gamecpp::world::ee_gamecpp_world_init();
 
     owner.update(std::panic::Location::caller(), |world| {
-        ee_sim::astar::pm::install(world, crate::path_host::services());
+        ee_sim::astar::pm::install(world);
         let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
         ee_sim::astar::world_view::install_manager(world, |record| {
             let destination = addr_of_mut!((*cm).mRecord);

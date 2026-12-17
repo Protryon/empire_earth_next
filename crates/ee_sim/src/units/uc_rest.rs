@@ -137,10 +137,30 @@ impl ElevationSite {
     }
 }
 
-/// The source can be missing, but even the fallback path still draws from the session.
 pub struct VolcanoSite {
-    pub site: Option<([f32; 2], [f32; 3])>,
-    pub random: std::sync::Arc<ee_base::random::RandomStream>,
+    radii: [f32; 2],
+    center: [f32; 3],
+}
+
+impl VolcanoSite {
+    #[cfg(not(test))]
+    fn read(world: &crate::World, unit: u64) -> Option<Self> {
+        use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+        let target = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let view = target.view()?;
+        let class = world.shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
+        Some(Self { radii: class.radii, center: super::unit_geom::position(&view) })
+    }
+
+    fn candidate(&self, [direction, fraction]: [f32; 2]) -> [f32; 2] {
+        use ee_base::math::um::um_cos;
+        let angle = direction * std::f32::consts::TAU - std::f32::consts::PI;
+        let [min, max] = self.radii;
+        let distance = (1.0 - fraction) * min + fraction * max;
+        let x = um_cos(angle) * distance + self.center[0];
+        let y = um_cos(std::f32::consts::FRAC_PI_2 - angle) * distance + self.center[1];
+        [x, y]
+    }
 }
 
 /// The helicopter priest needs the flight session for every goal and path query.
@@ -169,12 +189,12 @@ pub trait ContainerHost {
 }
 
 pub trait UcRestRust {
-    fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
+    #[cfg(test)]
+    fn volcano_site(&mut self, unit: u64) -> Option<VolcanoSite>;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
-    fn volcano_draw(&mut self, stream: &ee_base::random::RandomStream) -> f32 {
-        stream.generate()
-    }
+    #[cfg(test)]
+    fn volcano_draw(&mut self) -> f32;
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
@@ -392,20 +412,23 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
 /// buildings' host).
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    use ee_base::math::um::{floor, um_cos};
+    use ee_base::math::um::floor;
     let s = UnitContext { h, class, unit };
-    let VolcanoSite { site, random } = s.h.volcano_site(unit);
-    let ([min, max], center) = site.unwrap_or_else(|| {
+    #[cfg(not(test))]
+    let (site, random) = s.h.map_records(|world| (VolcanoSite::read(world, unit), world.shared.random.clone()));
+    #[cfg(test)]
+    let site = s.h.volcano_site(unit);
+    let site = site.unwrap_or_else(|| {
         s.h.missing_volcano();
-        ([0.; 2], s.h.world_position(unit))
+        VolcanoSite { radii: [0.; 2], center: s.h.world_position(unit) }
     });
     // Each rejected tile consumes both draws, in the same order as GetRandomLocation.
     let point = loop {
-        let angle = s.h.volcano_draw(&random) * std::f32::consts::TAU - std::f32::consts::PI;
-        let fraction = s.h.volcano_draw(&random);
-        let distance = (1.0 - fraction) * min + fraction * max;
-        let x = um_cos(angle) * distance + center[0];
-        let y = um_cos(std::f32::consts::FRAC_PI_2 - angle) * distance + center[1];
+        #[cfg(not(test))]
+        let draws = [random.generate(), random.generate()];
+        #[cfg(test)]
+        let draws = [s.h.volcano_draw(), s.h.volcano_draw()];
+        let [x, y] = site.candidate(draws);
         if let Some(z) = s.h.volcano_tile_height([floor(x), floor(y)]) {
             break [x, y, z];
         }
@@ -749,19 +772,17 @@ pub mod game {
         fn target_continent(&mut self, target: u64) -> u64 {
             let world = self.0;
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-            crate::astar::world_view::RegisteredManager::in_world(world)
-                .record()
-                .expect("registered continent manager")
-                .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
+            crate::units::rec::order_terrain(world)
+                .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
             let world = self.0;
             use crate::units::rec::MapSource;
-            let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+            let Some(manager) = crate::units::rec::order_terrain(world) else {
                 return 0;
             };
-            let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-            let map = MapSource::Active(published).select(world);
+            let selected = MapSource::Order.select(world).map_or(0, |m| m.as_handle());
+            let map = MapSource::Active(selected).select(world);
             let candidates = tiles.into_iter().rev().map(|[x, y]| {
                 let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
@@ -809,19 +830,6 @@ pub mod game {
             crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
         }
 
-        fn volcano_site(&mut self, unit: u64) -> VolcanoSite {
-            use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
-            let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-            self.records.records(|world| {
-                let target = query.resolve(world);
-                let shared = &target.world.shared;
-                let site = target.view().and_then(|view| {
-                    let class = shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
-                    Some((class.radii, super::super::unit_geom::position(&view)))
-                });
-                VolcanoSite { site, random: shared.random.clone() }
-            })
-        }
         fn volcano_tile_height(&mut self, [x, y]: [i32; 2]) -> Option<f32> {
             self.records.records(|world| {
                 crate::units::rec::MapSource::Active(0)

@@ -4,7 +4,7 @@ See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the 
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 204. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 230. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 [Calamity inputs](ee-sim-calamity-boundary.md) include the issuing class
 snapshot, player, caster and target generations, location and elapsed tick.
@@ -38,7 +38,65 @@ Given the same initial state and ordered inputs, two independent `ee_sim` worlds
 
 Keep a decision in the simulation when it affects a future gameplay tick. Move device access, file discovery and application policy to the caller. When a game callback supplies a gameplay value, make that value a replayable input or compute it from world data. Replacing a global with a callback that reads the same global still leaves an implicit input.
 
-## Match inputs through round 204
+## Match inputs through round 230
+
+The game submits the timer sample before acknowledging start. Keep that
+sample local to its session. Draw storm, herd and quake randomness from
+the admitting stream. Drawing a selected unit must leave the saved icon
+phase and region unchanged.
+
+Preserve diamond terrain gaps and the order of the native routing cells.
+A farm preview must leave serialized geometry alone. Decode cinematic exit
+before game dispatch and resolve the manager on the admitting session.
+
+Restore the land physics and registered script before advancing a patrol.
+Keep route point order, current goal, direction and both group and member
+links. Preserve the initial angle, growth and color motion of scenario units
+without rerolling. Drain outstanding placement and registration work before
+saving. Select editor terrain by session identity. Aircraft departure needs
+the script and class data, and the simulation applies the ownership change.
+
+Tick admission and the one-shot start notification use shared saved-state
+operations. Compare the clock bytes across restore before and after the
+first completed tick. The map includes live sight references. Parent and
+child transport manifests must agree in both directions and form an acyclic
+graph. Volcano jitter, impact and wall draws leave saved effect state alone.
+Earthquake growth samples space on the step even when hidden.
+
+Replay command admission, daylight edits and clock resets now use simulation
+operations. Shared map dimensions and edge calculations also apply to the
+standalone terrain fixture. Recoil and aircraft choices no longer store RNG
+streams. Icon frames reuse their texture, but fallback media selection during
+setup still consumes physics randomness and remains a boundary to audit.
+
+* Restore AI home placement, danger fields, active attack orders and the
+  last-attacker hold together. Check component digests on each tick.
+* Use terrain edges from the loaded mesh. Preserve holes in path IDs and
+  the distinction between straight neighbors and diagonal corner links.
+  Transport landing also needs the continent grid.
+* A replay header installs speed and debt in one clock edit. A live timer
+  change can run callbacks between debt installation and input reads.
+  Follow [clock ownership](ee-sim-clock-ownership.md) for publication and
+  reset ordering.
+
+* Keep the received multiplayer seed on the destination World until
+  the first repair. Retiring the clock or abandoning a load clears it.
+  Install a complete path section and register its repair together.
+* Set the standalone rate and install the map and seats before applying
+  gameplay orders. Published roster slots take precedence when present.
+  Replay scripts must use the same permissions, catalog and controller
+  records. Test spawning requires explicit opt-in.
+
+* Supply weather, cinematic state, roster and accepted commands in order.
+  Restore the pending shift, unit arena, group path phases and production
+  clocks with the match. Restored paid orders must not charge again.
+* Check both complete match bytes and the live lockstep checksum each
+  turn and immediately across restores. Compare ordered effects separately
+  from when the presentation consumer drains them. Group recall must
+  resolve the restored worker even when receiver handles differ.
+* Decode saved groups and area effects before borrowing the destination.
+  Queue complete records on its first-tick repair list. Discard both
+  repair phases on aborted loads.
 
 * EERS version 3 preserves player modifiers separately from technology
   definitions. Do not apply a saved technology bonus twice on installation.

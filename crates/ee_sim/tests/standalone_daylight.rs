@@ -1,6 +1,6 @@
 //! Accepted day/night commands run before daylight advances on the next tick.
 use ee_sim::netmsg::bodies::DaylightCommand;
-use ee_sim::units::tick_driver::offline::{advance, Inputs};
+use ee_sim::units::tick_driver::offline::{Server, Turn};
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
 use std::sync::Arc;
@@ -19,24 +19,25 @@ fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
         s.mTimeOfDayRuns = true;
         s.mTimeOfDayStep = 0.003;
     });
-    let mut input = Inputs { time_of_day: 0.75, ..Default::default() };
+    let mut server = Server { time_of_day: 0.75, ..Default::default() };
     for kind in [TOGGLE, SNAP] {
-        DaylightCommand::decode(kind).unwrap().apply_offline(&shared.clock, &mut input);
+        server.cursor.pending_daylight.push(DaylightCommand::decode(kind).unwrap());
     }
     assert_eq!(shared.random.seed(), 7);
+    assert!(shared.clock.saved().mTimeOfDayRuns);
+    assert_eq!(server.time_of_day, 0.75);
+    let stopped = server.step(&store, None, Turn::default()).tick.unwrap().unwrap();
+    assert!(server.cursor.pending_daylight.is_empty());
     assert!(!shared.clock.saved().mTimeOfDayRuns);
-    assert_eq!(input.time_of_day, 0.35);
-    let stopped = advance(&store, input).unwrap().unwrap();
     assert_eq!(stopped.weather.daylight, None);
     assert_eq!(stopped.time_of_day, 0.35);
     assert_eq!(shared.clock.saved().mTimeOfDayStep, 0.003);
 
-    let mut input = Inputs { time_of_day: stopped.time_of_day, yaw: stopped.weather.yaw, ..Default::default() };
     for kind in [SNAP, TOGGLE] {
-        DaylightCommand::decode(kind).unwrap().apply_offline(&shared.clock, &mut input);
+        server.cursor.pending_daylight.push(DaylightCommand::decode(kind).unwrap());
     }
+    let resumed = server.step(&store, None, Turn::default()).tick.unwrap().unwrap();
     assert!(shared.clock.saved().mTimeOfDayRuns);
-    let resumed = advance(&store, input).unwrap().unwrap();
     let expected = 0.35 + (0.003 + 0.5 * 0.0016666667);
     assert_eq!(resumed.weather.daylight, Some(expected));
     assert_eq!(resumed.time_of_day, expected);
@@ -45,14 +46,15 @@ fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
 
 #[test]
 fn toggles_are_session_local_and_do_not_replace_a_pending_hour() {
-    let first = World::new();
+    let first = Arc::new(WorldStore::default());
     let other = World::new();
-    let mut input = Inputs { time_of_day: 0.8, ..Default::default() };
+    let mut server = Server { time_of_day: 0.8, ..Default::default() };
     let toggle = DaylightCommand::decode(TOGGLE).unwrap();
     for expected in [true, false, true] {
-        toggle.apply_offline(&first.shared.clock, &mut input);
-        assert_eq!(input.time_of_day, 0.8);
-        assert_eq!(first.shared.clock.saved().mTimeOfDayRuns, expected);
+        server.cursor.pending_daylight.push(toggle);
+        assert!(server.step(&first, None, Turn::default()).tick.unwrap().is_none());
+        assert_eq!(server.time_of_day, 0.8);
+        assert_eq!(first.shared().clock.saved().mTimeOfDayRuns, expected);
         assert!(!other.shared.clock.saved().mTimeOfDayRuns);
     }
     assert_eq!(DaylightCommand::decode(0xff), None);

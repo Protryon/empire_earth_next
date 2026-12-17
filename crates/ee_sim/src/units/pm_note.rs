@@ -94,7 +94,7 @@ impl crate::units::step::UnitStep<'_> {
     /// unit identity before releasing the world to publish the record.
     pub(super) fn note_physics(self, kind: u32, action: u32) -> Option<PmStepOut> {
         let w = self.world;
-        let ticks = crate::world::WorldView::from_world(w).and_then(|v| v.physics()).map_or(0, |p| p.mNumTicksDone);
+        let ticks = w.unit_clock().map_or(0, |p| p.mNumTicksDone);
         let u = w.units().get(self.key?)?;
         let a = u.complex.mAngularVelocity;
         let p = u.complex.mInitialContactLocation;
@@ -199,6 +199,25 @@ mod tests {
         assert_ne!(initial, fold(&mut world));
         world.units_mut().remove(id);
         assert!(UnitStep::new(&mut world, handle, true).note_physics(1, 3).is_none());
+    }
+
+    #[test]
+    fn standalone_motion_records_follow_the_installed_clock_only() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 37;
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let record = |w: &mut crate::World| UnitStep::new(w, handle, true).note_physics(1, 3).unwrap().record;
+        world.shared.clock.update(|clock| clock.mNumTicksDone = 14);
+        assert!(record(&mut world).is_none());
+        assert_eq!(world.unit_diagnostics.physics.tick, 0);
+        world.shared.clock.set_standalone_rate(4, 2.);
+        record(&mut world);
+        assert!(record(&mut world).is_none());
+        world.shared.clock.update(|clock| clock.mNumTicksDone += 1);
+        let [tick, calls, ..] = record(&mut world).unwrap();
+        assert_eq!((tick, calls), (14, 2));
     }
 
     #[test]

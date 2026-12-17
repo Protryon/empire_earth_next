@@ -1410,24 +1410,32 @@ pub fn draw_frame() {
         // Draw the captured lasso above the world and below the panels and pointer.
         #[cfg(not(test))]
         {
-            let rect = if rt.layers.iter().any(|layer| matches!(layer, Screen::Hud(_))) {
-                super::hud_model::command_drag().draw();
-                super::hud_model::world_selection().outline()
+            let (gesture, rect) = if rt.layers.iter().any(|layer| matches!(layer, Screen::Hud(_))) {
+                (Some(super::hud_model::command_drag()), super::hud_model::world_selection().outline())
             } else if rt
                 .layers
                 .iter()
                 .any(|layer| matches!(layer, Screen::EditorTriggers(_) | Screen::ScenarioEditor(_)))
             {
-                crate::screens::editor_form_ffi::draw_unit_command();
-                crate::screens::editor_form_ffi::editor_selection_box()
+                (
+                    crate::screens::editor_form_ffi::facing_unit_command(),
+                    crate::screens::editor_form_ffi::editor_selection_box(),
+                )
             } else {
-                None
+                (None, None)
             };
-            if let Some(rect) = rect {
-                let lines = ee_render::gfx::select::box_lines(&rect);
-                let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);
-                crate::gamecpp::ro_models::record_selection_box(&segments);
-            }
+            ee_render::renderer::system::with_system(|g| {
+                if let Some(gesture) = &gesture {
+                    gesture.draw(g);
+                }
+                if let Some(rect) = rect {
+                    let lines = ee_render::gfx::select::box_lines(&rect);
+                    let segments = lines.points.map(|[a, b]| [a.x, a.y, b.x, b.y]);
+                    crate::gamecpp::ro_models::held::record_selection_box(g, &segments);
+                }
+            });
+            // a gesture's copy may hold the arrow's last reference: released after the system is let go
+            drop(gesture);
         }
         let (layers, overlay) = (&mut rt.layers, &mut rt.overlay);
         ee_render::renderer::system::with_system(|g| {

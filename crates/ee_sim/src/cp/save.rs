@@ -87,31 +87,25 @@ pub(crate) struct Favorites {
     history: Vec<(u32, i32)>,
 }
 
-pub(super) struct Restore {
-    fixups: std::sync::Arc<crate::world::game_hooks::LoadQueue>,
-    player: u64,
-    slot: Option<crate::ids::PlayerId>,
-    favorites: Option<Favorites>,
-    running: Option<EeCpLoaded>,
-}
-
 impl crate::units::player::PlayerMutation for LoadedPlayer {
-    type Output = Restore;
-    fn apply_in(self, world: &mut crate::World) -> Restore {
-        let player = world.player_by_handle_mut(self.player).expect("registered player");
-        let slot = player.player_id();
-        let f = &mut player.computer_mut().expect("computer player").fields;
-        f.apply_load(self.snapshot);
-        let favorites = (self.live && self.loaded.favorites_ok).then(|| Favorites {
-            types: [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType],
-            history: f.lists().history.clone(),
-        });
-        Restore {
-            fixups: world.shared.fixups.clone(),
-            slot,
-            player: self.player,
-            favorites,
-            running: self.loaded.running.then_some(self.loaded),
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        use crate::world::game_hooks::WorldFixup;
+
+        let Self { player, snapshot, loaded, live } = self;
+        let target = world.player_by_handle_mut(player).expect("registered player");
+        let slot = target.player_id();
+        let f = &mut target.computer_mut().expect("computer player").fields;
+        f.apply_load(snapshot);
+        if live && loaded.favorites_ok {
+            let saved = Favorites {
+                types: [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType],
+                history: f.lists().history.clone(),
+            };
+            world.fixups.queue(WorldFixup::Player(PlayerRestore::Favorites { slot, player, saved }));
+        }
+        if loaded.running {
+            world.fixups.queue(WorldFixup::Player(PlayerRestore::Running { slot, player, loaded }));
         }
     }
 }
@@ -137,19 +131,6 @@ impl PlayerRestore {
                 f.mNextPopulationTime = loaded.next_population_time as _;
                 f.mLastDamagedTime = loaded.last_damaged_time as _;
             }
-        }
-    }
-}
-
-impl Restore {
-    pub(super) fn enqueue(self) {
-        use crate::world::game_hooks::WorldFixup;
-        let Self { fixups, slot, player, favorites, running } = self;
-        if let Some(saved) = favorites {
-            fixups.queue(WorldFixup::Player(PlayerRestore::Favorites { slot, player, saved }));
-        }
-        if let Some(loaded) = running {
-            fixups.queue(WorldFixup::Player(PlayerRestore::Running { slot, player, loaded }));
         }
     }
 }

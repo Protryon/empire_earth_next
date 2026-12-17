@@ -197,29 +197,21 @@ pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate:
     }
 }
 
-/// Raw handles can refer to an editor map. Coordinate queries use the
-/// published RTS map, while a unit's stored tile uses the active map.
+/// Raw handles can refer to an editor map. Coordinate queries use the order
+/// map, with a published RTS header taking precedence over standalone terrain.
+/// A unit's stored tile uses the active map.
 #[derive(Clone, Copy)]
 pub(super) enum TileSource {
     Handle(u64),
-    Published(i64, i64),
+    Order(i64, i64),
     Unit(u64),
-}
-
-/// Scalar terrain data resolved against one tile generation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct TileSample {
-    pub handle: u64,
-    pub terrain: i32,
-    pub height: f32,
-    pub ai: i8,
 }
 
 impl TileSource {
     fn source(self) -> MapSource {
         match self {
             Self::Handle(handle) => MapSource::ContainingTile(handle),
-            Self::Published(..) => MapSource::Published,
+            Self::Order(..) => MapSource::Order,
             Self::Unit(_) => MapSource::Active(0),
         }
     }
@@ -227,25 +219,13 @@ impl TileSource {
     fn resolve<'a>(self, world: &crate::World, map: &'a crate::world::Map) -> Option<&'a crate::world::Tile> {
         match self {
             Self::Handle(handle) => map.tile_by_array_index(map.array_index_of_handle(handle)? as usize),
-            Self::Published(x, y) => map.tile(x, y),
+            Self::Order(x, y) => map.tile(x, y),
             Self::Unit(unit) => map.tile_at_pos(world.units().get_by_handle(unit)?.rts.mTile?),
         }
     }
 
     pub(super) fn in_world(self, world: &crate::World) -> Option<&crate::world::Tile> {
         self.resolve(world, self.source().select(world)?)
-    }
-
-    pub(super) fn sample(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<TileSample> {
-        self.source().read(owner, |world, map| {
-            let tile = self.resolve(world, map)?;
-            Some(TileSample {
-                handle: tile.as_handle(),
-                terrain: tile.terrain_type(),
-                height: tile.height(),
-                ai: tile.ai_value(),
-            })
-        })?
     }
 
     /// Preserve one position per entry, including null and stale handles.
@@ -283,7 +263,7 @@ pub(crate) enum MapSource {
 /// Live startup can install a map before publishing the RTS header. Only
 /// opt in to installed order inputs after standalone physics is configured.
 pub(crate) fn standalone_orders(world: &crate::World) -> bool {
-    WorldView::from_world(world).is_none() && world.map().is_some() && world.shared.clock.standalone_speed().is_some()
+    world.map().is_some() && world.standalone_match()
 }
 
 /// Transport and scenario queries must use the same continent tables as
@@ -461,16 +441,20 @@ mod terrain_tests {
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
         world.shared.clock.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
         assert_eq!(super::order_player(&world, 1).unwrap().handle(), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
         assert_eq!(super::order_map(&world).unwrap().handle(), map);
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
     }
 
@@ -522,17 +506,32 @@ mod terrain_tests {
         };
         let (map, tile) = install(a, 2.0);
         let (_, other) = install(b, 8.0);
+        let order = TileSource::Order(0, 0);
+        assert!(a.inspect(|w| order.in_world(w).is_none()));
+        a.update(|w| w.shared.clock.set_standalone_rate(10, 1.));
+        assert_eq!(a.inspect(|w| order.in_world(w).unwrap().as_handle()), tile);
+        assert!(b.inspect(|w| order.in_world(w).is_none()));
         let src = TileSource::Handle(tile);
-        assert_eq!(src.sample(a).unwrap().handle, tile);
-        assert_eq!(src.sample(b), None);
+        assert_eq!(a.inspect(|w| src.in_world(w).unwrap().as_handle()), tile);
+        assert!(b.inspect(|w| src.in_world(w).is_none()));
         assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
+        let occupant = a.update(|world| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (_, handle) = world.units_mut().insert(unit, true);
+            world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
+            handle
+        });
+        b.update(|world| world.shared.clock.set_standalone_rate(10, 1.));
+        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![occupant]));
+        assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
         let source = MapSource::Installed(map);
         assert!(source.read(b, |_, _| ()).is_none());
         assert!(b.update(|w| source.select_mut(w).is_none()));
         a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
-        assert_eq!(src.sample(a).map(|s| s.height), Some(4.0));
-        assert_eq!(TileSource::Handle(other).sample(b).map(|s| s.height), Some(8.0));
+        assert_eq!(a.inspect(|w| src.in_world(w).map(|t| t.height())), Some(4.0));
+        assert_eq!(b.inspect(|w| TileSource::Handle(other).in_world(w).map(|t| t.height())), Some(8.0));
     }
 
     #[test]

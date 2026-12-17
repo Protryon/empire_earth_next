@@ -21,14 +21,8 @@ fn wide_text(member: P) -> String {
 
 /// The physics' game time and game over (0, false without the physics).
 fn physics() -> (u64, bool) {
-    let ph = crate::gamecpp::globals::get!(gPhysics) as P;
-    if ph == 0 {
-        return (0, false);
-    }
-    (
-        (crate::gamecpp::records::physics_saved(ph).mGameTime as u32 as i64) as u32 as u64,
-        (crate::gamecpp::records::physics_saved(ph).mGameOver as i64) != 0,
-    )
+    crate::gamecpp::records::physics_status()
+        .map_or((0, false), |status| (u64::from(status.game_ms as u32), status.game_over))
 }
 
 /// The log's file name in local time: "/game-%Y%m%d-%H%M%S.log".

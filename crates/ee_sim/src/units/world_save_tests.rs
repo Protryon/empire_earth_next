@@ -403,12 +403,14 @@ fn loaded(ids: &[u32]) -> crate::World {
 
 #[test]
 fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
-    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(loaded(&[5, 2, 9])));
-    let queue = crate::world::game_hooks::LoadQueue::default();
-    queue.restore_world(Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
-    queue.restore_world(Pending::UnitOrder(vec![2, 5, 9], [vec![5, 9, 5], vec![], vec![2]]));
-    assert!(queue.records_for(&owner).next().is_none());
+    use crate::world::game_hooks::{LoadQueue, TestOwner};
+    let mut w = loaded(&[5, 2, 9]);
+    w.fixups.restore_world(Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
+    w.fixups.restore_world(Pending::UnitOrder(vec![2, 5, 9], [vec![5, 9, 5], vec![], vec![2]]));
+    let owner = TestOwner(std::sync::Mutex::new(w));
+    assert!(LoadQueue::records_for(&owner).next().is_none());
     let mut w = owner.0.lock().unwrap();
+    assert!(w.fixups.is_empty());
     assert_eq!(chain_ids(&w), [2, 5, 9]);
     assert_eq!(StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(&w, list)), [vec![5, 9], vec![], vec![2]]);
     assert_eq!(
@@ -531,6 +533,28 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     let clear = RestoreTarget { goal, target: SavedTarget::Storage(41) };
     assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(0)));
     assert_eq!(gather::gather_units_in(&world, goal), (ghost, 0));
+}
+
+#[test]
+fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
+    use crate::formations::units::{formation_dereference_in, formation_new_in};
+    let mut world = crate::World::new();
+    let old = formation_new_in(&mut world, 1);
+    world.executing_local_selection = true;
+    world.sight_updates_enabled = false;
+    world.dop_contacts_loaded.push((12, 42, vec![34]));
+    world.world_save_ghosts.records.push(EeUnitsWorldGhost { id: 42, ..Default::default() });
+    world.world_save_ghosts.made.push(12);
+    world.clear();
+    assert!(!world.executing_local_selection);
+    assert!(world.sight_updates_enabled);
+    assert!(world.dop_contacts_loaded.is_empty());
+    assert!(world.world_save_ghosts.records.is_empty());
+    assert!(take_ghost_references(&mut world).is_empty());
+    assert!(world.formations.is_empty());
+    let new = formation_new_in(&mut world, 1);
+    formation_dereference_in(&mut world, old);
+    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
 }
 
 #[test]

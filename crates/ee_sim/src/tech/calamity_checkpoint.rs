@@ -82,7 +82,7 @@ impl CalamityCheckpoint {
         let db = &world.shared.environment.calamities;
         let classes = db.classes.read().unwrap();
         let rows = classes.as_deref().map(Vec::as_slice).unwrap_or_default();
-        let active = db.active.read().unwrap();
+        let active = &world.active_casts.active;
         let ids = UnitsById::read(world);
         let link = |handle: usize| (handle != 0).then(|| ids.saved(world, handle as u64)).transpose();
         let mut checkpoint = Self { next_helper_id: world.contagions.next_id, ..Self::default() };
@@ -167,8 +167,7 @@ impl CalamityCheckpoint {
         let db = world.shared.environment.calamities.clone();
         let classes = db.classes.read().unwrap();
         let rows = classes.as_deref().map(Vec::as_slice).unwrap_or_default();
-        let mut active = db.active.write().unwrap();
-        if !active.is_empty()
+        if !world.active_casts.active.is_empty()
             || world.contagions.helpers().next().is_some()
             || !world.contagions.calamity_indexes.is_empty()
         {
@@ -225,7 +224,7 @@ impl CalamityCheckpoint {
             contagion_store::mark(world.units_mut(), unit, flags, true);
         }
         world.contagions = manager;
-        *active = pending;
+        world.active_casts.active = pending;
         Ok(())
     }
 }

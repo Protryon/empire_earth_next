@@ -312,6 +312,50 @@ fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order()
 }
 
 #[test]
+fn member_path_phases_survive_without_the_original_formation() {
+    use ee_sim::world::GoalKind;
+    let (mut world, key) = issued_route();
+    let order = world.units().get(key).unwrap().complex.mActiveGoal.unwrap();
+    for phase in 1..=5 {
+        let GoalKind::Location(goal) = &mut world.goals_mut().get_mut(order).unwrap().state else { unreachable!() };
+        goal.group_path_state = phase;
+        let snapshot = UnitArchive::capture(&world);
+        if phase == 5 {
+            assert!(snapshot.is_err());
+            continue;
+        }
+        let bytes = snapshot.unwrap().encode().unwrap();
+        assert_eq!(&bytes[..4], b"EEU7");
+        let mut fresh = prepared();
+        UnitArchive::decode(&bytes).unwrap().install(&mut fresh).unwrap();
+        let active = fresh.units().get_by_saved(saved()).unwrap().complex.mActiveGoal.unwrap();
+        let GoalKind::Location(goal) = &fresh.goals().get(active).unwrap().state else { unreachable!() };
+        assert_eq!(goal.group_path_state, phase);
+        assert!(!goal.group_movement);
+        assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_tagged_member_location_requires_a_nonzero_known_phase() {
+    let (mut world, key) = issued_route();
+    let last = world.units().get(key).unwrap().owned_goal_queue(1).unwrap().goals[0];
+    let ee_sim::world::GoalKind::Location(goal) = &mut world.goals_mut().get_raw_mut(last).unwrap().state else {
+        unreachable!()
+    };
+    goal.group_path_state = 2;
+    let mut bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    // This route ends in the second queue's phase byte and common flags.
+    let phase = bytes.len() - 2;
+    assert_eq!(bytes[phase], 2);
+    UnitArchive::decode(&bytes).unwrap();
+    for invalid in [0, 5, u8::MAX] {
+        bytes[phase] = invalid;
+        assert_eq!(UnitArchive::decode(&bytes).unwrap_err(), "invalid queued goals");
+    }
+}
+
+#[test]
 fn refuse_partial_shared_or_grouped_orders_and_changed_goal_identity() {
     let (mut world, key) = issued_route();
     let archive = UnitArchive::capture(&world).unwrap();
@@ -551,6 +595,42 @@ fn attack_order_rebinds_both_units_and_releases_target_once() {
         assert_eq!(w.player(owner()).unwrap().saved.mCombatState, 1);
         UnitArchive::capture(w).unwrap();
     });
+}
+
+#[test]
+fn last_attacker_has_a_separate_hold_and_repeated_restore_never_adds_another() {
+    let source = attack_order(|_| {});
+    let (before, bytes) = source.update(|w| {
+        let before = UnitArchive::capture(w).unwrap();
+        let actor = w.units().id_by_saved(saved()).unwrap();
+        let victim = w.units().id_by_saved(victim_id()).unwrap();
+        w.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(actor);
+        assert_eq!(UnitArchive::capture(w).unwrap_err(), "missing last attacker reference");
+        w.units_mut().add_holder(actor).unwrap();
+        let saved = UnitArchive::capture(w).unwrap();
+        assert!(UnitArchive::capture_player(w, victim_id().player().unwrap()).is_err());
+        (before, saved.encode().unwrap())
+    });
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    for in_place in [false, true] {
+        let mut dest = prepared();
+        add_enemy_seat(&mut dest);
+        if in_place {
+            before.install(&mut dest).unwrap();
+            archive.restore(&mut dest).unwrap();
+        } else {
+            archive.install(&mut dest).unwrap();
+        }
+        let actor = dest.units().id_by_saved(saved()).unwrap();
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            assert_eq!(dest.units().get_by_saved(victim_id()).unwrap().complex.mLastAttacker, Some(actor));
+            assert_eq!(dest.units().holders(actor), Some(2));
+        }
+        // Replacing a live retained link would require a retirement callback.
+        assert!(before.restore(&mut dest).is_err());
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
 }
 
 #[test]
@@ -1313,4 +1393,168 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         assert_eq!(w.units().holders(key), Some(3));
         assert_eq!(w.units().get(key).unwrap().complex.mCargo.len(), 2);
     });
+}
+
+#[test]
+fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another() {
+    use ee_sim::{
+        units::{
+            cu_body::game::Game,
+            cu_cargo::{load_cargo, release_cargo},
+            u12a_small::set_location_xy,
+        },
+        world::game_hooks::WorldStore,
+    };
+    fn configure(w: &mut World) {
+        use ee_sim::{
+            unit_ids::EEUnitCategory,
+            units::{group::EE_MOVEMENT_LAND, pm},
+            world::unit_class_fields::PhysicsModelHandle,
+        };
+        w.initialize_player_groups(owner());
+        let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
+        transport.fields.mWeight = 2;
+        transport.fields.mIsInactive = false;
+        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        transport.fields.mDomains = EE_MOVEMENT_LAND;
+        transport.links.mPhysicsModel =
+            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    }
+    use ee_sim::units::player::{refs_of, with_ref};
+    let mut world = prepared();
+    boarding_content(&mut world, false);
+    configure(&mut world);
+    let tree = world.tech_mut().new_tree();
+    let player = world.player_mut(owner()).unwrap();
+    player.objects.mTechnologies = Some(tree);
+    player.lists.get_or_insert_with(Default::default);
+    let epoch = world.tech_mut().prepare_epoch(tree, 0);
+    let citizen = world.tech_mut().prepare_node(epoch);
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().index_database_node(epoch, 0, citizen);
+    let inner_id = SavedUnitId::from_parts(owner(), 8);
+    let outer_id = SavedUnitId::from_parts(owner(), 9);
+    let source = WorldStore::new(world);
+    let refs = refs_of(&source, source.inspect(|w| w.player_handle(owner()))).unwrap();
+    let [carrier, rider, passenger, other] =
+        [outer_id, inner_id, saved(), SavedUnitId::from_parts(owner(), 7)].map(|id| {
+            let (key, handle) = source.update(|world| {
+                let mut unit = Box::new(Unit::new(true));
+                unit.rts.mPlayer = Some(owner());
+                unit.rts.mUnitID = id.raw();
+                unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+                unit.rts.mIsValid = true;
+                unit.rts.mTileX = 14;
+                unit.rts.mTileY = 23;
+                let transport = id == outer_id || id == inner_id;
+                unit.unit.mUnitClass = Some(ClassId::new(if transport { 19 } else { 18 }));
+                unit.unit.mHitPoints = 100;
+                unit.complex.mCargoRoom = if transport { 8 } else { 0 };
+                let (key, h) = world.units_mut().insert(unit, false);
+                world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+                (key, h)
+            });
+            with_ref(&refs, |p| p.add_unit(&source, handle, true));
+            source.update(|w| {
+                w.units_mut().release_holder(key).unwrap();
+            });
+            handle
+        });
+    ee_sim::app::active::update_active_units(&source);
+    let mut game = Game::for_owner(&source);
+    for (a, b) in [(rider, other), (rider, passenger), (carrier, rider)] {
+        assert_eq!(load_cargo(&mut game, a, b, false, false), 0);
+    }
+    ee_sim::app::active::update_active_units(&source);
+    let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = prepared();
+    boarding_content(&mut dest, false);
+    configure(&mut dest);
+    archive.install(&mut dest).unwrap();
+    archive.restore(&mut dest).unwrap();
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let [outer, inner, first] = [outer_id, inner_id, saved()].map(|id| dest.units().id_by_saved(id).unwrap());
+    let [a, b, c] = [outer, inner, first].map(|id| dest.units().handle_of(id).unwrap());
+    assert_ne!(b, rider);
+    assert_eq!(dest.units().holders(outer), Some(4));
+    assert_eq!(dest.units().holders(inner), Some(5));
+    let store = WorldStore::new(dest);
+    let mut game = Game::for_owner(&store);
+    set_location_xy(&mut game, a, 16., 25., true);
+    store.inspect(|w| {
+        let moved = w.units().get(outer).unwrap();
+        assert_eq!((moved.rts.mTileX, moved.rts.mTileY), (16, 25));
+        assert_eq!(moved.complex.mCargo, [Some(inner)]);
+        assert_eq!(w.units().get(inner).unwrap().complex.mContainer, Some(outer));
+        assert_eq!(w.units().get(first).unwrap().complex.mContainer, Some(inner));
+    });
+    release_cargo(&mut game, a, b);
+    set_location_xy(&mut game, b, 17., 25., true);
+    store.inspect(|w| {
+        assert_eq!(w.units().holders(outer), Some(3));
+        assert_eq!(w.units().get(outer).unwrap().complex.mCargoRoom, 8);
+        assert_eq!(w.units().holders(inner), Some(3));
+        let unit = w.units().get(inner).unwrap();
+        assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (17, 25));
+        assert_eq!(unit.complex.mContainer, None);
+        assert_eq!(unit.complex.mCargo[1], Some(first));
+        assert_eq!(w.player(owner()).unwrap().lists.as_ref().unwrap().off_map.len(), 2);
+    });
+    release_cargo(&mut game, b, c);
+    store.inspect(|w| {
+        assert_eq!(w.units().holders(inner), Some(2));
+        assert_eq!(w.units().get(inner).unwrap().complex.mCargoRoom, 7);
+        assert_eq!(w.units().get(first).unwrap().complex.mContainer, None);
+    });
+}
+
+#[test]
+fn nested_transport_rejects_cycles_and_broken_links_before_any_restore() {
+    let (mut world, [inner, first, second]) = loaded_fortress();
+    let outer_id = SavedUnitId::from_parts(owner(), 9);
+    let outer = append_boarding_unit(&mut world, inner, outer_id, ClassId::new(19));
+    let hold = &mut world.units_mut().get_mut(outer).unwrap().complex;
+    hold.mCargo = vec![Some(inner)];
+    hold.mCargoRoom = 7;
+    world.unit_classes_mut().get_mut(ClassId::new(19)).unwrap().fields.mWeight = 1;
+    world.units_mut().get_mut(inner).unwrap().complex.mContainer = Some(outer);
+    for id in [outer, inner] {
+        world.units_mut().add_holder(id).unwrap();
+    }
+    let bytes = UnitArchive::capture(&world).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let [inside, passenger] = [inner, second].map(|id| world.units().get(id).unwrap().rts.mUnitID);
+    let manifest =
+        [inside, 8, 6, 4, 2, 3, 2, passenger, 1, saved().raw(), 1, outer_id.raw(), 8, 7, 4, 0, 0, 1, inside, 1]
+            .map(u32::to_le_bytes)
+            .concat();
+    let at = bytes.windows(manifest.len()).position(|window| window == manifest).unwrap();
+    // Keep room and slot counts intact. A loop through both carriers, a
+    // self-loop and a passenger claimed by both must all fail at decode.
+    for (slot, id, error) in [
+        (7, outer_id.raw(), "cyclic cargo links"),
+        (18, outer_id.raw(), "cyclic cargo links"),
+        (18, passenger, "invalid cargo passenger"),
+        (18, SavedUnitId::from_parts(owner(), 99).raw(), "invalid cargo passenger"),
+    ] {
+        let mut invalid = bytes.clone();
+        let start = at + slot * 4;
+        invalid[start..start + 4].copy_from_slice(&id.to_le_bytes());
+        assert_eq!(UnitArchive::decode(&invalid).unwrap_err(), error);
+    }
+    let keys = [outer, inner, first, second];
+    let retains = keys.map(|id| world.units().holders(id));
+    world.units_mut().get_mut(first).unwrap().unit.mHitPoints = 19;
+    for (key, parent) in [(inner, outer), (first, inner)] {
+        world.units_mut().get_mut(key).unwrap().complex.mContainer = None;
+        assert_eq!(archive.restore(&mut world), Err("inconsistent cargo links"));
+        assert_eq!(world.units().get(first).unwrap().unit.mHitPoints, 19);
+        assert_eq!(world.units().get(key).unwrap().complex.mContainer, None);
+        assert_eq!(keys.map(|id| world.units().holders(id)), retains);
+        world.units_mut().get_mut(key).unwrap().complex.mContainer = Some(parent);
+    }
+    archive.restore(&mut world).unwrap();
+    assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
 }

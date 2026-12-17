@@ -325,8 +325,8 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
         ],
     }
     .with_color_key(POINTER_COLOR_KEY);
-    let ptr_id = r.textures_mut().insert(ptr_img, TextureLoad::default());
-    let ov_id = r.textures_mut().insert(ov_img, TextureLoad::default());
+    let ptr_id = r.texture_library().textures().insert(ptr_img, TextureLoad::default());
+    let ov_id = r.texture_library().textures().insert(ov_img, TextureLoad::default());
     r.frame_mut().unwrap().pointer =
         Some(PointerDesc { position: [4.8, 4.2], size: [4.0, 4.0], texture: ptr_id, overlay: Some(ov_id) });
     assert!(r.run_pass(Pass::Pointer, Some(&targets)));

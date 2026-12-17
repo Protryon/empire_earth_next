@@ -402,7 +402,6 @@ pub(crate) struct DamageRoll {
 
 pub(crate) struct Recoil {
     key: crate::ids::UnitId,
-    random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
 impl Recoil {
@@ -412,17 +411,13 @@ impl Recoil {
         }
         let key = victim.unit.mComplexUnit?;
         let unit = world.units().get(key)?;
-        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
-            .then(|| Self { key, random: world.shared.random.clone() })
+        (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.).then_some(Self { key })
     }
 
-    pub(crate) fn draw(self) -> DamageRoll {
-        let (min, max) = if self.random.generate() < 0.5 {
-            (DamageRoll::MIN, DamageRoll::MAX)
-        } else {
-            (-DamageRoll::MAX, -DamageRoll::MIN)
-        };
-        let delta = self.random.generate() * (max - min) + min;
+    pub(crate) fn sample(self, direction: f32, magnitude: f32) -> DamageRoll {
+        let (min, max) =
+            if direction < 0.5 { (DamageRoll::MIN, DamageRoll::MAX) } else { (-DamageRoll::MAX, -DamageRoll::MIN) };
+        let delta = magnitude * (max - min) + min;
         DamageRoll { key: self.key, delta }
     }
 }
@@ -455,10 +450,12 @@ pub(crate) fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, vic
                 roll.apply_in(step.world);
                 return None;
             }
-            Recoil::prepare(step.world, step.world.units().get(step.key?)?)
+            let victim = step.world.units().get(step.key?)?;
+            let recoil = Recoil::prepare(step.world, victim)?;
+            Some((recoil, step.world.shared.random.clone()))
         });
-        let Some(recoil) = recoil else { return };
-        roll = Some(recoil.draw());
+        let Some((recoil, random)) = recoil else { return };
+        roll = Some(recoil.sample(random.generate(), random.generate()));
     }
 }
 
@@ -957,6 +954,26 @@ mod tests {
         owner.inspect(|world| {
             assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.0);
             assert_eq!(world.shared.random.seed(), 1_210_316_419);
+        });
+    }
+
+    #[test]
+    fn recoil_observer_can_replace_the_seed_between_direction_and_magnitude() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use std::sync::{Arc, Mutex};
+        let (world, complex, victim) = moving_space_unit();
+        world.shared.random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            stream.set_seed(37);
+        })));
+        let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
+        owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = 0.);
+        notify_damage(owner, victim);
+        let mut expected = ee_base::random::LcgRandom { seed: 37, ..Default::default() };
+        let delta = expected.generate() * (DamageRoll::MAX - DamageRoll::MIN) + DamageRoll::MIN;
+        owner.inspect(|w| {
+            assert_eq!(w.shared.random.seed(), expected.seed);
+            assert_eq!(w.units().get(complex).unwrap().complex.mRoll, delta);
         });
     }
 

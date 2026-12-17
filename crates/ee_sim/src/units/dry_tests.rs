@@ -115,8 +115,8 @@ fn goals_are_records_of_their_arguments() {
 #[test]
 fn the_draws_walk_the_range_without_drawing() {
     let mut h = dry(&[]);
-    assert_eq!([h.random((), 2, 4), h.random((), 2, 4), h.random((), 2, 4), h.random((), 2, 4)], [2, 3, 4, 2]);
-    assert_eq!(h.random((), 5, 1), 5);
+    assert_eq!([h.random(2, 4), h.random(2, 4), h.random(2, 4), h.random(2, 4)], [2, 3, 4, 2]);
+    assert_eq!(h.random(5, 1), 5);
     assert!(h.game.calls.is_empty());
     let (log, _) = h.finish();
     assert_eq!(&log[..4], &[RANDOM, 2, 4, 2]);
@@ -128,7 +128,7 @@ fn reads_go_to_the_game_and_are_logged() {
     let mut h = dry(&[]);
     h.game.height = 2.5;
     h.game.town_point = Some(42);
-    assert_eq!(h.map_height(1.0, 2.0), 2.5);
+    assert_eq!(h.map_height(1.0, 2.0), Some(2.5));
     assert_eq!(h.town_patrol_point(9), Some(42));
     assert_eq!(h.game.calls, vec![Call::MapHeight(1.0f32.to_bits(), 2.0f32.to_bits()), Call::TownPoint(9)]);
     let (log, _) = h.finish();
@@ -179,9 +179,9 @@ fn a_keep_counts_the_disagreements_of_the_two_tests() {
 fn interleaved_cases_keep_their_draws_and_logs_separate() {
     let mut a = dry(&[5]);
     let mut b = dry(&[6]);
-    assert_eq!(a.random((), 10, 12), 10);
-    assert_eq!(b.random((), 10, 12), 10);
-    assert_eq!(a.random((), 10, 12), 11);
+    assert_eq!(a.random(10, 12), 10);
+    assert_eq!(b.random(10, 12), 10);
+    assert_eq!(a.random(10, 12), 11);
     let mut ids = Vec::new();
     a.group_ids(a.selection(), &mut ids);
     assert_eq!(ids, vec![5]);

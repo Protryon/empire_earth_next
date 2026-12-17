@@ -643,7 +643,8 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     world.shared.random.set_seed(1);
     let draw = strike.settle(&mut world, Some(attacker), None).expect_err("live target needs recoil");
     assert_eq!(world.shared.random.seed(), 1);
-    let roll = draw.draw();
+    let random = &world.shared.random;
+    let roll = draw.sample(random.generate(), random.generate());
     // Reuse the same address during the draw. Settlement still sees the
     // kill, but the replacement must not inherit the old target's roll.
     let mut victim = world.units_mut().remove(key).unwrap().unit;

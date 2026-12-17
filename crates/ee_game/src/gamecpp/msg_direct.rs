@@ -167,16 +167,17 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
 pub(crate) fn physics_post(message: u32) {
-    if let Some(thread) = records::g_physics_rts().mThread.as_deref() {
+    if let Some(thread) = records::with_g_physics(|o| o.rts.mThread.get()) {
         thread.post(message, 0, 0, true);
     }
 }
 
 /// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.
 pub(crate) fn physics_set_slow_playback(slow: bool) {
-    let p = records::g_physics_rts();
-    p.mSlowPlayback = slow;
-    let speed = p.mSpeed;
+    let speed = records::with_g_physics(|o| {
+        o.rts.mSlowPlayback.set(slow);
+        o.rts.mSpeed.get()
+    });
     #[cfg(not(test))]
     {
         let physics = get!(gPhysics) as *mut c_void;

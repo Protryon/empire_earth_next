@@ -317,7 +317,7 @@ fn an_old_record_is_skipped_by_its_eras_reads() {
         let mut fields = BufferIo::reader(vec![0; 32]);
         assert_eq!(load(&mut world, &mut fields, (0, minor), 44), None);
         assert_eq!(fields.position, 20 + usize::from(minor <= 0x64) + 8 * usize::from(minor >= 0x27));
-        assert!(world.shared.restorables.at(0).is_none());
+        assert!(world.restorables.at(0).is_none());
     }
 }
 
@@ -342,9 +342,9 @@ fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
     let second = load(&mut world, &mut fields, (0, 280), 0).unwrap();
     assert!(load(&mut world, &mut fields, (0, 280), 0).is_none());
     assert_eq!(fields.position, 14);
-    assert_eq!(world.shared.restorables.at(0), Some(Doppelganger(first)));
-    assert_eq!(world.shared.restorables.at(1), Some(Doppelganger(second)));
-    assert!(world.shared.restorables.at(2).is_none());
+    assert_eq!(world.restorables.at(0), Some(Doppelganger(first)));
+    assert_eq!(world.restorables.at(1), Some(Doppelganger(second)));
+    assert!(world.restorables.at(2).is_none());
     let a = world.doppelganger(first).unwrap();
     let b = world.doppelganger(second).unwrap();
     assert!(!a.base.mIsComplex && b.base.mIsComplex);
@@ -357,7 +357,7 @@ fn tile_images_queue_in_order_even_when_a_nested_record_is_short() {
 fn failed_file_binding_stops_before_allocating() {
     let mut world = crate::World::new();
     load_tile(&mut world, ee_base::fs::FileHandle::NULL, (1, 0), 44, 1);
-    assert!(world.shared.restorables.at(0).is_none());
+    assert!(world.restorables.at(0).is_none());
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     FileHandle::lend_memory(&mut file, |h| load_tile(&mut world, h, (0, 280), tile, 2));
     assert_eq!(file.state().position(), 18);
     for (i, expected) in [(0, (17, 3)), (1, (41, 2))] {
-        let Some(Restorable::Doppelganger(id)) = world.shared.restorables.at(i) else { panic!("missing saved image") };
+        let Some(Restorable::Doppelganger(id)) = world.restorables.at(i) else { panic!("missing saved image") };
         let image = &world.doppelganger(id).unwrap().base;
         assert_eq!(image.mTile, Some(index));
         assert_eq!((image.mUnit.raw(), image.mPlayer.raw()), expected);

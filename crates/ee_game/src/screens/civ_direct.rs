@@ -4,12 +4,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gamecpp::globals::sound_manager;
-use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
 use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::ids::AreaOwnerHandle;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
@@ -214,30 +212,6 @@ pub(crate) fn aes_unit_complex(unit: usize) -> usize {
 /// `unit->GetUnitID()`.
 pub(crate) fn aes_unit_id(unit: usize) -> u64 {
     with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.rts.mUnitID as u64)).unwrap_or(0)
-}
-
-// ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
-
-/// `effect->mUnit`.
-pub(crate) fn aeh_owner(records: &AreaRecords, effect: usize) -> usize {
-    records.effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
-}
-
-/// `effect->mLocation.mX`.
-pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
-    records.effects.read(effect, |e| e.fields.mLocation.x)
-}
-
-/// `effect->mLocation.mY`.
-pub(crate) fn aes_effect_y(records: &AreaRecords, effect: usize) -> f32 {
-    records.effects.read(effect, |e| e.fields.mLocation.y)
-}
-
-/// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
-pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
-    let e = records.effects.read(effect, |e| e.fields);
-    let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
-    ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)

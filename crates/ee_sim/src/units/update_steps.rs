@@ -21,7 +21,6 @@ pub(super) struct Sequence {
     pub kind: UpdateSequence,
     pub target: super::upd_entry::UpdateTarget,
     pub class: u64,
-    pub calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
 }
 
@@ -39,13 +38,8 @@ impl Sequence {
     }
 
     pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, action: ClassAction) -> Option<Read> {
-        let mut effects = LiveUpdate {
-            owner,
-            queries: self.queries(),
-            calamities: &self.calamities,
-            capture: self.capture.as_deref(),
-            conversion_due: false,
-        };
+        let mut effects =
+            LiveUpdate { owner, queries: self.queries(), capture: self.capture.as_deref(), conversion_due: false };
         let next = action.run(self.kind, self.target.frame, &mut effects);
         if effects.conversion_due {
             people::convert_due(owner, self.class, self.target.unit);
@@ -56,7 +50,6 @@ impl Sequence {
 
 struct LiveUpdate<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    calamities: &'a crate::tech::calamity_record::Calamities,
     queries: UnitQueries,
     capture: Option<&'a crate::app::capture::Recording>,
     conversion_due: bool,
@@ -98,6 +91,9 @@ impl LiveUpdate<'_> {
 }
 
 impl TickData for LiveTick<'_> {
+    fn calamity_camouflage(&self) -> bool {
+        self.world.active_casts.is_active(crate::tech::calamity_update::kind::CLOAKING)
+    }
     type Heal = super::goal_obj::GoalCall;
     fn prepare_heal(&mut self) -> Self::Heal {
         let step = super::step::UnitStep::for_tick(self.world, self.queries.unit);
@@ -168,12 +164,10 @@ impl TickData for LiveTick<'_> {
         self.inspect_class(|_, u, _, _| Some(u.complex_fields().mConversionStartTime)).unwrap_or_default()
     }
     fn cinematic(&self) -> bool {
-        self.inspect_class(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.in_cinematic()))
-            .unwrap_or_default()
+        self.inspect_class(|w, _, _, _| Some(w.in_cinematic())).unwrap_or_default()
     }
     fn tick_ms(&self) -> i32 {
-        self.inspect_class(|w, _, _, _| Some(crate::world::WorldView::from_world(w)?.tick_ms() as i32))
-            .unwrap_or_default()
+        self.inspect_class(|w, _, _, _| Some(w.unit_clock()?.mTickTimeMs)).unwrap_or_default()
     }
     fn physics_order(&self) -> u32 {
         self.inspect_class(|_, u, _, _| Some(u.complex_fields().mCurrentPhysicsOrder)).unwrap_or_default()
@@ -330,9 +324,6 @@ impl TickData for LiveTick<'_> {
 
 impl UpdateSteps for LiveUpdate<'_> {
     type Heal = super::goal_obj::GoalCall;
-    fn calamity_camouflage(&self) -> bool {
-        self.calamities.is_active(0x17)
-    }
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);
         crate::units::goals::tick(self.owner, &self.queries);

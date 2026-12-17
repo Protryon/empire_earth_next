@@ -45,20 +45,16 @@ impl CuHost for Mock {
     fn effect_origin(&mut self, _: u64) -> Option<[f32; 2]> {
         Some([2.0, -0.5])
     }
-    fn affecting_effects(&mut self, _: u64) -> Option<crate::tech::area_records::AreaLinks> {
-        Some(crate::tech::area_records::AreaLinks {
-            records: Default::default(),
-            items: (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw).collect(),
-        })
-    }
-    fn affecting_template(
-        &mut self,
-        _records: &crate::tech::area_records::AreaRecords,
-        effect: crate::ids::AreaEffectHandle,
-    ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-        self.templates.push(effect.raw());
-        let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
-        (kind, crate::ids::AreaGraphicHandle::from_raw(graphic))
+    fn affecting_graphic(&mut self, _unit: u64, kind: i64) -> Option<usize> {
+        crate::units::cu_world::matching_graphic(
+            (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw),
+            kind,
+            |effect| {
+                self.templates.push(effect.raw());
+                let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
+                (kind, crate::ids::AreaGraphicHandle::from_raw(graphic))
+            },
+        )
     }
 
     fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
@@ -554,17 +550,21 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
     unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     unit.complex.mReloadTimer = 1;
     let (key, handle) = world.units_mut().insert(unit, false);
-    assert!(Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| panic!(
+    assert!(Reload::prepare(&mut UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| panic!(
         "early table read"
     ))
     .is_none());
     world.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0;
     let first =
-        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| (0.5, 1.5)).unwrap();
+        Reload::prepare(&mut UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| (0.5, 1.5)).unwrap();
     assert_eq!(first.time, 1250);
-    Change::ReloadTimer { owner: first.owner, timer: 1001 }.apply(&mut world, handle);
+    let seed = world.shared.random.seed();
+    let timer = first.sampled(0.25);
+    assert_eq!(timer.timer, 938);
+    assert_eq!(world.shared.random.seed(), seed);
+    Change::ReloadTimer { owner: timer.owner, timer: 1001 }.apply(&mut world, handle);
     let second =
-        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, |_| panic!("cached"))
+        Reload::prepare(&mut UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, |_| panic!("cached"))
             .unwrap();
     assert_eq!(second.time, 1502);
     world.units_mut().remove(key);
@@ -593,7 +593,7 @@ fn reload_limits_come_from_the_acting_world() {
     let mut first = world_with_limits(0.5, 1.5);
     let mut second = world_with_limits(0.75, 1.25);
     let read = |world: &mut crate::World| {
-        Reload::prepare(UnitStep::new(world, U, false), ReloadSource::Goal(100), Reload::range).unwrap().limits
+        Reload::prepare(&mut UnitStep::new(world, U, false), ReloadSource::Goal(100), Reload::range).unwrap().limits
     };
     assert_eq!(read(&mut first), (0.5, 1.5));
     assert_eq!(read(&mut second), (0.75, 1.25));
@@ -611,13 +611,13 @@ fn the_reload_range_is_read_once() {
     let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for _ in 0..2 {
         let timer = Reload::prepare(
-            crate::units::step::UnitStep::new(&mut world, handle, false),
+            &mut crate::units::step::UnitStep::new(&mut world, handle, false),
             crate::combat::world::ReloadSource::Goal(100),
             |_| h.reload_range(U),
         )
         .unwrap()
-        .draw();
-        assert!(timer.commit(crate::units::step::UnitStep::retained(&mut world, key)).is_none());
+        .sampled(world.shared.random.generate());
+        assert!(timer.commit(&mut crate::units::step::UnitStep::retained(&mut world, key)).is_none());
         let expected_time = ee_base::math::um::lrintf((expected.generate() + 0.5) * 100.);
         assert_eq!(world.units().get(key).unwrap().complex.mReloadTimer, expected_time);
     }
@@ -1280,8 +1280,8 @@ fn holding_again_adds_a_growth_reference_without_releasing_the_parent() {
 fn effect_cleanup_keeps_each_list_visible_until_its_release_returns() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let generated = crate::ids::AreaEffectHandle::from_raw(1).unwrap();
-    let affecting = crate::ids::AreaEffectHandle::from_raw(2).unwrap();
+    let generated = world.area_effects.fixture_healing(1);
+    let affecting = world.area_effects.fixture_healing(2);
     world.units_mut().get_mut(id).unwrap().complex.mAreaEffects.items.push(generated);
     let mut copy = UnitEffects::copy_source(unit);
     let Some(EffectWork::Release(links)) = copy.advance(&mut world) else { panic!("generated first") };

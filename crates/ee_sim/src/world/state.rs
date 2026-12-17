@@ -79,6 +79,8 @@ pub struct World {
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     units: Units,
+    /// Effects held by generated, affecting and active lists.
+    pub area_effects: crate::tech::area_records::AreaEffects,
     /// Indexed templates persist across matches until database teardown.
     pub area_templates: crate::tech::area_effect::EeAreaEffectTemplateList,
     /// Ordered holders from the last area pass. Released before unit arena teardown.
@@ -92,6 +94,8 @@ pub struct World {
     /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, addressed by [`DoppelgangerId`].
     /// Freed individually via [`World::remove_doppelganger`] on destroy.
     doppelgangers: Arena<DoppelgangerId, DoppelgangerObj>,
+    /// Staged managers and images in saved chunk order. Keep through handoff.
+    pub restorables: super::restore::Restorables,
     /// Owned `EEGhostUnit` objects, addressed by [`GhostId`].
     /// Freed individually via [`World::remove_ghost`] on destroy.
     ghosts: Arena<GhostId, GhostObj>,
@@ -106,6 +110,9 @@ pub struct World {
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
     /// Variant-only installations may not know the rest of the match options.
     pub(super) standalone_variant: u32,
+    /// The active standalone round owns the cinematic flag. Keep only its
+    /// generational manager ID here so nested gameplay sees transitions too.
+    pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
@@ -122,6 +129,9 @@ pub struct World {
     pub area_ids: crate::units::player_areas::AreaIds,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
     scenario: ScenarioStore,
+    /// Test-run policy survives map clear until the driver begins its next game.
+    pub defeat_guard: crate::units::player_rest::DefeatGuard,
+    pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
 
@@ -151,6 +161,12 @@ pub struct World {
     pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
     pub(crate) collision_period: u32,
+    /// Installed and staged weather share the arena owning their route requests.
+    /// Manager teardown retires them explicitly, including across a staged load.
+    pub storms: super::environment::Storms,
+    pub fixups: super::game_hooks::LoadQueue,
+    /// Replay the saved multiplayer seed once after all load-time draws.
+    pub(crate) loaded_seed: Option<u32>,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     pub(crate) path_waits: crate::astar::request::Waits,
@@ -262,15 +278,18 @@ impl World {
             patrol_groups: PatrolGroups::new(),
             units: Units::new(),
             active_area_effects: Default::default(),
+            area_effects: Default::default(),
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            restorables: Default::default(),
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: shared.data(),
             standalone_options: None,
             standalone_variant: 0,
+            standalone_cinematic: None,
             shared,
             published_rts: None,
             ai_session,
@@ -281,6 +300,8 @@ impl World {
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
+            defeat_guard: Default::default(),
+            active_casts: Default::default(),
             contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
@@ -294,6 +315,9 @@ impl World {
             population_rules: None,
             collision_settings: Default::default(),
             collision_period: 1,
+            storms: Default::default(),
+            fixups: Default::default(),
+            loaded_seed: None,
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),
@@ -336,6 +360,7 @@ impl World {
 
     /// Resets all world state between games.
     pub fn clear(&mut self) {
+        self.abandon_load();
         self.outputs.clear();
         for id in self.voices.drain() {
             use crate::units::audio::{Audio, VoiceAction};
@@ -344,28 +369,61 @@ impl World {
         for index in 0..self.players.len() {
             if let Some(mut player) = self.players[index].take() {
                 player.events.shutdown(self);
+                self.unit_players.drop_player(player.as_handle());
             }
         }
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
         self.ai_game_seed = 0;
+        #[cfg(not(test))]
+        {
+            self.ai_schedule = crate::ai::next_game::schedule::Schedule::new();
+        }
         self.standalone_options = None;
         self.standalone_variant = 0;
+        self.standalone_cinematic = None;
         self.llm.clear();
         self.goals.clear();
         #[cfg(test)]
         self.combat_records.clear();
         self.groups.clear();
         self.patrol_groups.clear();
+        self.formations.clear();
+        self.executing_local_selection = false;
+        self.sight_updates_enabled = true;
+        // These links refer to the retired unit arena. A later load can
+        // assign the same saved IDs to unrelated units.
+        self.dop_contacts_loaded.clear();
+        self.world_save_ghosts = Default::default();
         self.pending_towns = None;
+        // Whole-match teardown drops both staged and active storms together
+        // with their route requests. No callbacks into the retired manager.
+        self.storms = Default::default();
+        self.path_manager = None;
+        self.path_waits = Default::default();
+        self.graph_searches = Default::default();
+        self.tile_searches = Default::default();
+        self.path_modifiers = Default::default();
+        self.path_requests.clear();
+        self.reported_missing_path_unit = false;
+        self.cm_loaded_regions.clear();
         self.contagions = Default::default();
-        self.shared.environment.calamities.discard_orders();
+        self.active_casts.discard_orders();
         #[cfg(not(test))]
         {
             self.queued_endpoints.clear();
             self.offline_projectiles = None;
         }
+        // A wholesale reset discards all area holders together with the unit
+        // arena. Normal retirement delivers callbacks before this point.
+        self.active_area_effects.clear();
+        self.area_effects = Default::default();
+        // Queues retain both live handles and saved IDs. Discard them before
+        // a replacement unit can acquire either the address or the ID.
+        self.active_lists = Default::default();
+        self.update_order.clear();
+        self.unit_store.clear();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
@@ -827,6 +885,18 @@ impl World {
         &self.units
     }
 
+    /// Restore walker references, machines and queue nodes in saved order.
+    pub(crate) fn land_restore_parts(
+        &mut self,
+    ) -> (&mut Units, &mut crate::astar::path_search::Searches, &mut crate::astar::pm::Installed) {
+        (&mut self.units, &mut self.tile_searches, self.path_manager.as_mut().expect("validated land manager"))
+    }
+
+    /// Apply area coverage without borrowing unrelated world state.
+    pub(crate) fn effects_and_units(&mut self) -> (&mut crate::tech::area_records::AreaEffects, &mut Units) {
+        (&mut self.area_effects, &mut self.units)
+    }
+
     /// Mutable access to the owned [`Units`] arena.
     pub fn units_mut(&mut self) -> &mut Units {
         &mut self.units
@@ -1036,6 +1106,21 @@ mod tests {
         assert_eq!(w.tick_count(), 2);
         w.clear();
         assert_eq!(w.tick_count(), 0);
+    }
+
+    #[test]
+    fn reset_drops_diplomacy_only_for_players_it_destroys() {
+        let mut world = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        world.set_player(slot, Box::default());
+        let placed = world.player_handle(slot);
+        let unplaced = world.register_unplaced_player(Box::default());
+        for player in [placed, unplaced] {
+            world.unit_players.set(player, Default::default());
+        }
+        world.clear();
+        assert!(world.unit_players.get(placed).is_none());
+        assert!(world.unit_players.get(unplaced).is_some());
     }
 
     #[test]

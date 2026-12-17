@@ -836,7 +836,7 @@ pub(super) fn load_with<H: Loader>(
     records: &mut impl super::eu_more::UnitRecords,
     handle: u64,
     inp: &EeUnitsUnitSaveIn,
-) -> (i32, Option<super::dop_contacts::LoadedUnit>) {
+) -> i32 {
     let (status, depth, behavior) = records.records(|world| {
         let unit = super::rec::unit_mut_in(world, handle).expect("live unit");
         let depth = unit.rts.mObjectKind.mValue;
@@ -848,22 +848,25 @@ pub(super) fn load_with<H: Loader>(
         (status, depth, behavior)
     });
     if depth < 2 {
-        return (status, None);
+        return status;
     }
     let status = complex_load_rest(host, ArenaUnit { records, handle }, inp, status, behavior);
     if status != 0 || inp.live_state == 0 {
-        return (status, None);
+        return status;
     }
     // No callback occurs between the turret snapshot and the final live ID.
-    // Stage only the complete live section. Publishing fixups stays outside.
+    // Queue only complete records, while the same world still owns the unit.
     records.records(|world| {
         let angles = super::rec::unit_in(world, handle).map_or_else(Vec::new, |unit| {
             let x = &unit.complex;
             x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
         });
         match super::dop_load::live_state(host, inp.running_state != 0, angles) {
-            Err(code) => (code, None),
-            Ok(state) => (0, Some(super::dop_contacts::LoadedUnit::stage(world, handle, state))),
+            Err(code) => code,
+            Ok(state) => {
+                super::step::UnitStep::for_tick(world, handle).stage_live_state(state);
+                0
+            }
         }
     })
 }

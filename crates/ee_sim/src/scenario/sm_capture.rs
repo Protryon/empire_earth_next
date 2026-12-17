@@ -94,7 +94,7 @@ pub(super) trait CaptureWorld {
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
     fn player(&mut self, index: usize) -> u64;
-    fn clock(&mut self) -> CaptureClock;
+    fn clock(&mut self, weather: bool) -> CaptureClock;
 }
 
 /// SMOB's units before (`EESMCaptureObjectState`): their count and FNV-1a, the seed.
@@ -637,8 +637,8 @@ pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeS
     let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
     // the manager, the world and the camera
     let (scene, _) = r.w.source();
-    scene.records(|records| records.capture_effect(m, &mut r.r, &e, &players, scene.physics));
-    let clock = r.w.clock();
+    let weather = scene.records(|records| records.capture_effect(m, &mut r.r, &e, &players, scene.physics));
+    let clock = r.w.clock(weather);
     r.f32(clock.time);
     r.f32(clock.speed);
     r.u32(b(clock.running) | (b(clock.cinematic) << 1) | (b(clock.weather) << 2));
@@ -781,13 +781,12 @@ pub(super) fn round_in(
     files: &mut impl CaptureFiles,
     manager: ScenarioManagerId,
     view: Option<crate::world::WorldView<'_>>,
-    random: Option<&ee_base::random::RandomStream>,
     version: EeScenarioCapVersion,
 ) -> RoundRecords {
     let rounds = world.scenario_mut().next_capture_round();
     let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
     let cinematic = view.is_some_and(|view| view.in_cinematic());
-    let now = random.map_or(0, ee_base::random::RandomStream::seed);
+    let now = world.shared.random.seed();
     let mut round = Record::payload(tag(b"SMUP"));
     let lists = ScenarioLists::new(world.scenario(), Some(manager));
     let manager = lists.manager();

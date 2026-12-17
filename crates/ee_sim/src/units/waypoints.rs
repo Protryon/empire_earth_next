@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::astar::pm::PathCall;
+use crate::astar::pm::{PathCall, WaypointProbe};
 use crate::astar::pm_host::PathDelivery;
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
@@ -670,10 +670,13 @@ impl UnitStep<'_> {
         use crate::units::cls_condition::WaypointCheck;
         use WaypointResult::{Answer, Last, Wait};
         match check {
-            WaypointCheck::Empty if self.waypoint_count() == 0 => {
-                Wait(PathCall::HasAutoPath { unit: self.handle }, AfterPath::Auto)
+            WaypointCheck::Empty if self.waypoint_count() == 0 => match WaypointProbe::Empty.check(&mut self) {
+                Some(ready) => AfterPath::Done.resume(self, ready),
+                None => Wait(PathCall::HasAutoPath { unit: self.handle }, AfterPath::Auto),
+            },
+            WaypointCheck::Last if self.waypoint_count() == 1 => {
+                WaypointProbe::Last.check(&mut self).map_or(Last, Answer)
             }
-            WaypointCheck::Last if self.waypoint_count() == 1 => Last,
             WaypointCheck::Last | WaypointCheck::Empty => Answer(false),
             WaypointCheck::Arrived => Answer(self.edit_path(PathEdit::ClearCollision(CollisionReset::Arrived))),
             WaypointCheck::Next => match self.waypoint_count() {
@@ -743,9 +746,20 @@ mod game {
         pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
     }
 
-    /// The current order is an automatic waypoint with a following goal.
-    /// Run path manager callbacks before sampling the remaining path.
+    /// Check the queued goal, path queues and remaining waypoints together.
+    /// A capture writer can change the route between calls, so re-read it
+    /// after the writer returns on the recorded path.
     pub(crate) fn can_advance_auto_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        use crate::units::cls_condition::{Focus, TriggerState};
+        if let Some(answer) = UnitStep::for_owner(owner, unit, |mut step| {
+            let state = TriggerState::read(step.world, rec::unit_in(step.world, unit), Focus::AutoWaypoint);
+            if !state.auto_waypoint_queued {
+                return Some(false);
+            }
+            Some(WaypointProbe::Advance.check(&mut step)? && can_advance(step.world, unit))
+        }) {
+            return answer;
+        }
         pm::call(owner, PathCall::IsPathDone { unit }).flag()
             && pm::call_then(
                 owner,

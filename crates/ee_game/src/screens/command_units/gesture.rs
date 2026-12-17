@@ -68,10 +68,11 @@ impl Gesture {
         self.arrow.as_ref().map(|a| a.project(at, self.point.z))
     }
 
+    /// The facing arrow, while the drag faces.
     #[cfg(not(test))]
-    pub fn draw(&self) {
+    pub fn draw(&self, g: &mut ee_render::renderer::system::System) {
         if let (Some(angle), Some(arrow)) = (self.facing, &self.arrow) {
-            arrow.draw(angle, self.point);
+            arrow.draw(g, angle, self.point);
         }
     }
 }

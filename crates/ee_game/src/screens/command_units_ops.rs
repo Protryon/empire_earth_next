@@ -1,45 +1,61 @@
 //! Screen projection, picking and rendering for the command gesture.
 
+use crate::gamecpp::rast::{COMPARE_LESS, Z_BUFFER_TEST_ONLY};
 #[cfg(test)]
 use crate::screens::command_units::*;
 use crate::screens::game_cpp::Cpp;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
+use ee_render::renderer::scene_state::SceneState;
 use ee_sim::{geom::viewport::GeViewport, world::camera_targets::CameraTargets};
 
-/// Save and restore the world render state around the arrow mesh. The model
-/// owner supplies the draw so the live form never needs a control pointer.
-pub(crate) fn draw_arrow<C: Cpp + ?Sized>(
-    c: &mut C,
-    camera: &CameraTargets,
-    apply: impl FnOnce(&GeViewport),
-    f: &[f32],
-    submit: impl FnOnce(&mut C, u32, f32),
-) {
-    c.cu_save_ambient_color();
-    c.cu_transform_reset();
-    c.cu_save_viewport();
-    let screen = c.cu_screen();
-    let intensity = c.cu_ambient_intensity();
-    let lighting = c.cu_lighting(screen);
-    let zbuffer = c.cu_zbuffer(screen);
-    let zcompare = c.cu_zcompare(screen);
-    apply(&camera.frame.set_depth_range(0., 0.));
-    c.cu_set_zbuffer_test_only(screen);
-    c.cu_set_zcompare_less(screen);
-    c.cu_set_ambient_white(screen);
-    c.cu_set_ambient_intensity(1.0, screen);
-    c.cu_set_lighting(0, screen);
-    c.cu_transform_yaw(f[0]);
-    c.cu_transform_position(f[1], f[2], f[3]);
-    let zoom = camera.zoom();
-    submit(c, screen, zoom + 0.5);
-    camera.frame.set_depth_range(0., 1.);
-    c.cu_restore_viewport(screen);
-    c.cu_set_zbuffer(zbuffer, screen);
-    c.cu_set_zcompare(zcompare, screen);
-    c.cu_restore_ambient_color(screen);
-    c.cu_set_ambient_intensity(intensity, screen);
-    c.cu_set_lighting(lighting, screen);
+/// The 3D scene's states the facing arrow changes, kept to be put back after its draw: the ambient colour and
+/// intensity, the lighting, the depth test and compare, and the viewport.
+pub(crate) struct ArrowScene {
+    ambient_color: [f32; 3],
+    ambient_intensity: f32,
+    lighting: u32,
+    z_buffer: u32,
+    z_compare: u32,
+    view_rectangle: ee_base::math::types::GeRectangle,
+    depth_range: (f32, f32),
+}
+
+impl ArrowScene {
+    /// `scene` saved, then set for the arrow: `viewport` (the camera's frame at depth 0..0), the depth tested but not
+    /// written with a less-than compare, a white ambient light of full intensity and no lighting.
+    pub(crate) fn enter(scene: &mut SceneState, viewport: &GeViewport) -> ArrowScene {
+        let saved = ArrowScene {
+            ambient_color: scene.ambient_color(),
+            ambient_intensity: scene.ambient_intensity(),
+            lighting: scene.lighting,
+            z_buffer: scene.z_buffer,
+            z_compare: scene.z_compare,
+            view_rectangle: scene.view_rectangle,
+            depth_range: scene.depth_range,
+        };
+        scene.set_viewport(viewport.view_rectangle, viewport.near_depth, viewport.far_depth);
+        scene.z_buffer = Z_BUFFER_TEST_ONLY;
+        scene.z_compare = COMPARE_LESS;
+        scene.set_ambient_color([1.0; 3]);
+        scene.set_ambient_intensity(1.0);
+        scene.lighting = 0;
+        saved
+    }
+
+    /// The states [`ArrowScene::enter`] saved, put back.
+    pub(crate) fn leave(self, scene: &mut SceneState) {
+        scene.set_viewport(self.view_rectangle, self.depth_range.0, self.depth_range.1);
+        scene.z_buffer = self.z_buffer;
+        scene.z_compare = self.z_compare;
+        scene.set_ambient_color(self.ambient_color);
+        scene.set_ambient_intensity(self.ambient_intensity);
+        scene.lighting = self.lighting;
+    }
+}
+
+/// The arrow's model scale at the camera's `zoom`.
+pub(crate) fn arrow_scale(camera: &CameraTargets) -> f32 {
+    camera.zoom() + 0.5
 }
 
 /// Intersect a single frame's pick ray with the plane at the original press height.
@@ -105,28 +121,23 @@ mod tests {
     use crate::screens::game_cpp::Fake;
 
     #[test]
-    fn the_arrow_draw_puts_the_rasterizer_back() {
-        let mut fake = Fake::default();
-        fake.answer("cu_screen", &[1]).answer("cu_lighting", &[3]);
+    fn the_arrow_scene_is_set_and_put_back() {
+        let mut scene = SceneState::default();
+        scene.set_ambient_color([0.25, 0.5, 0.75]);
+        scene.set_ambient_intensity(0.5);
+        (scene.lighting, scene.z_buffer, scene.z_compare) = (3, 1, 7);
+        scene.set_viewport(ee_base::math::types::GeRectangle::new(1., 2., 3., 4.), 0.25, 0.75);
+        let before = scene.clone();
         let camera = CameraTargets::default();
         camera.set_zoom(2.);
-        draw_arrow(
-            &mut fake,
-            &camera,
-            |v| assert_eq!((v.near_depth, v.far_depth), (0., 0.)),
-            &[0.5, 1., 2., 3.],
-            |c, screen, scale| {
-                assert_eq!(camera.frame.snapshot().far_depth, 0.);
-                c.cu_model_scale(9, scale);
-                c.cu_model_draw(9, screen);
-            },
-        );
-        let v = camera.frame.snapshot();
-        assert_eq!((v.near_depth, v.far_depth), (0., 1.));
-        let calls = fake.calls();
-        assert!(calls.contains("cu_transform_yaw(0.5)\ncu_transform_position(1.0, 2.0, 3.0)"));
-        assert!(calls.contains("cu_model_scale(9, 2.5)"));
-        assert!(calls.ends_with("cu_set_ambient_intensity(0.0, 1)\ncu_set_lighting(3, 1)"));
+        let viewport = camera.frame.set_depth_range(0., 0.);
+        let saved = ArrowScene::enter(&mut scene, &viewport);
+        assert_eq!(scene.depth_range, (0., 0.));
+        assert_eq!((scene.lighting, scene.z_buffer, scene.z_compare), (0, Z_BUFFER_TEST_ONLY, COMPARE_LESS));
+        assert_eq!((scene.ambient_color(), scene.ambient_intensity()), ([1.0; 3], 1.0));
+        assert_eq!(arrow_scale(&camera), 2.5);
+        saved.leave(&mut scene);
+        assert_eq!(scene, before);
     }
 
     #[test]

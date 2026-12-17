@@ -332,7 +332,6 @@ impl ShimRet for bool {
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Fake {
-    pub areas: std::sync::Arc<AreaRecords>,
     pub log: Vec<String>,
     pub answers: std::collections::BTreeMap<&'static str, Vec<i64>>,
     pub texts: std::collections::BTreeMap<&'static str, Vec<Vec<u8>>>,
@@ -469,8 +468,6 @@ recorded_calls! {
     fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64);
     fn su_click_execute(ctl: usize, x: f32, y: f32);
     fn su_left_down(ctl: usize) -> i64;
-    fn cu_model_scale(ctl: usize, v: f32);
-    fn cu_model_draw(ctl: usize, screen: u32);
     fn cu_bounds_reset();
     fn cu_group_bounds();
     fn cu_bounds_center();
@@ -579,27 +576,9 @@ use crate::screens::uit_sound;
 #[cfg(not(test))]
 use crate::screens::uit_world;
 
-use ee_sim::tech::area_records::AreaRecords;
-
 #[cfg(not(test))]
 pub(crate) struct AreaFfi<'a> {
     pub owner: Option<&'a crate::sim_world::WorldCell>,
-    pub records: &'a AreaRecords,
-}
-pub(crate) trait AreaSource {
-    fn records(&self) -> &AreaRecords;
-}
-#[cfg(not(test))]
-impl AreaSource for AreaFfi<'_> {
-    fn records(&self) -> &AreaRecords {
-        self.records
-    }
-}
-#[cfg(test)]
-impl AreaSource for Fake {
-    fn records(&self) -> &AreaRecords {
-        &self.areas
-    }
 }
 
 macro_rules! shims {
@@ -1885,25 +1864,6 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
-    fn cu_screen() -> u32 = cu_direct::cu_screen;
-    fn cu_save_ambient_color() = cu_direct::cu_save_ambient_color;
-    fn cu_save_viewport() = cu_direct::cu_save_viewport;
-    fn cu_ambient_intensity() -> f32 = cu_direct::cu_ambient_intensity;
-    fn cu_lighting(screen: u32) -> u64 = cu_direct::cu_lighting;
-    fn cu_zbuffer(screen: u32) -> u64 = cu_direct::cu_zbuffer;
-    fn cu_zcompare(screen: u32) -> u64 = cu_direct::cu_zcompare;
-    fn cu_set_zbuffer_test_only(screen: u32) = cu_direct::cu_set_zbuffer_test_only;
-    fn cu_set_zcompare_less(screen: u32) = cu_direct::cu_set_zcompare_less;
-    fn cu_set_ambient_white(screen: u32) = cu_direct::cu_set_ambient_white;
-    fn cu_set_ambient_intensity(v: f32, screen: u32) = cu_direct::cu_set_ambient_intensity;
-    fn cu_set_lighting(v: u64, screen: u32) = cu_direct::cu_set_lighting;
-    fn cu_set_zbuffer(v: u64, screen: u32) = cu_direct::cu_set_zbuffer;
-    fn cu_set_zcompare(v: u64, screen: u32) = cu_direct::cu_set_zcompare;
-    fn cu_restore_viewport(screen: u32) = cu_direct::cu_restore_viewport;
-    fn cu_restore_ambient_color(screen: u32) = cu_direct::cu_restore_ambient_color;
-    fn cu_transform_reset() = cu_direct::cu_transform_reset;
-    fn cu_transform_yaw(yaw: f32) = cu_direct::cu_transform_yaw;
-    fn cu_transform_position(x: f32, y: f32, z: f32) = cu_direct::cu_transform_position;
     fn cu_target_x() -> f32 = cu_direct::cu_target_x;
     fn cu_target_y() -> f32 = cu_direct::cu_target_y;
     fn cu_target_z() -> f32 = cu_direct::cu_target_z;
@@ -2075,7 +2035,7 @@ shims! {
 }
 
 shims! {
-    AreaCpp: AreaSource for AreaFfi<'_>;
+    AreaCpp for AreaFfi<'_>;
     fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
     fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
@@ -2089,7 +2049,6 @@ shims! {
     fn aeh_unit_type(t: usize) -> u64 = civ_direct::aeh_unit_type;
     fn aeh_planet(carrier: usize) -> i32 = civ_direct::aeh_planet;
     fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
-    fn aeh_owner(effect: usize) -> usize = [records] civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
@@ -2099,12 +2058,9 @@ shims! {
     fn aes_affecting_count(unit: usize) -> usize = [owner] ae_direct::aes_affecting_count;
     fn aes_affecting_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_affecting_at;
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
-    fn aes_effect_x(effect: usize) -> f32 = [records] civ_direct::aes_effect_x;
-    fn aes_effect_y(effect: usize) -> f32 = [records] civ_direct::aes_effect_y;
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
-    fn aec_checksum(effect: usize) -> i64 = [records] civ_direct::aec_checksum;
     fn aec_media_count() -> u64 = ae_direct::aec_media_count;
     fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
 }

@@ -184,7 +184,7 @@ fn weapon_point(token: EffectScope<'_>, unit: u64, site: WeaponSite) -> (Ge3DPoi
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
 fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     e.set_position(at);
-    let now = (world().tick)().game_clock;
+    let now = (world().tick)(token).game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;

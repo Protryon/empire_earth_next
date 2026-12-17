@@ -5,7 +5,7 @@
 //!
 //! Each answer is 0 (false), 1 (true) or 2 (true from an active goal that is not the unit's current goal). The
 //! shots' kinds (torpedo, missile, projectile) answer through ee_combat's goals ([`Answer::Combat`]); the landing
-//! kinds through cls_air.rs (the host's `landing`).
+//! kinds through cls_air.rs.
 //!
 //! The reads with no record (the goals, the behaviour, the herd, the attackers, the reach and damage tests, the
 //! path manager's statements) are the host's operations, each the original's expression or statement; the unit's
@@ -22,9 +22,9 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
+use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::uu::EeUnitsUuUnit;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// What `EvaluateCondition` answers for a class.
@@ -108,25 +108,51 @@ impl MapCheck {
     }
 }
 
-/// Safe unit snapshot for condition evaluation.
-#[derive(Clone, Default)]
+/// Trigger facts copied without retaining the unit's owned lists or class.
+#[derive(Clone, Copy)]
 pub struct CondUnit {
-    pub uu: EeUnitsUuUnit,
-    pub cx: crate::units::unit_fields::EeUnitsComplexUnitFields,
-    pub unit: crate::units::unit_fields::EeUnitsUnitFields,
-    pub class: EeUnitsUnitClassFields,
+    unit_type: u32,
+    built: bool,
+    open: f32,
+    locked: bool,
+    empty_ammo: bool,
+    reloaded: bool,
+    heading: f32,
+    damaged: bool,
+    rotted: bool,
+    exhausted: bool,
+    growth: f32,
+    can_heal: bool,
+}
+impl CondUnit {
+    pub(super) fn read(
+        cx: &crate::units::unit_fields::EeUnitsComplexUnitFields,
+        unit: &crate::units::unit_fields::EeUnitsUnitFields,
+        class: Option<&EeUnitsUnitClassFields>,
+    ) -> Self {
+        Self {
+            unit_type: class.map_or(0, |c| c.mUnitType),
+            built: cx.mIsBuilt,
+            open: cx.mOpenFraction,
+            locked: cx.mIsLocked,
+            empty_ammo: cx.mAmmunition == 0 && class.is_some_and(|c| c.mUsesAmmunition),
+            reloaded: cx.mReloadTimer == 0,
+            heading: cx.mInitialContactHeading,
+            damaged: cx.mLastHitPoints as i32 > unit.mHitPoints as i32,
+            rotted: cx.mRottingAwayTime == 0,
+            exhausted: unit.mResourceAmount == 0,
+            growth: cx.mGrowth,
+            can_heal: cx.mHealSearchTimer == 0.,
+        }
+    }
 }
 
 /// Active goals can answer a trigger directly. Otherwise the base trigger
 /// uses the flags captured before the goal ran, if it requested those flags.
-pub enum GoalAnswer {
-    Matched(u64),
-    Fallback(Option<Goal>),
-    /// No goal body ran, so the first trigger read still describes the unit.
-    Inactive {
-        last_attacker: u64,
-        cargo: usize,
-    },
+enum GoalAnswer {
+    Matched(i32),
+    Fallback(Goal),
+    Idle(BasePredicate),
 }
 
 /// Which linked records the trigger needs in addition to the unit's own state.
@@ -432,44 +458,131 @@ pub struct NearbyRequest {
     pub check_targeting: bool,
 }
 
+/// Only the fields used by a damage or retaliation decision.
+#[derive(Default)]
+pub struct Combatant {
+    class: u64,
+    family: u32,
+    ammo: i32,
+    building: bool,
+    armed: bool,
+    alive: bool,
+}
+
+/// Records borrowed for the portion of a trigger that cannot invoke a
+/// goal, range or path callback.
+pub trait TriggerRecords {
+    fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing>;
+    fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields;
+    fn altitude(&mut self, unit: u64) -> f32;
+    fn unit_snap(&mut self, obj: u64) -> CondUnit;
+    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal>;
+    fn active(&mut self, unit: u64, flags: bool) -> TriggerState;
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
+    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool;
+    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState;
+    fn move_freely(&mut self, unit: u64) -> bool;
+    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
+    fn goal_target(&mut self, unit: u64, goal: u64) -> u64;
+    fn combatant(&mut self, unit: u64) -> Combatant;
+    fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool;
+}
+
+impl TriggerRecords for &crate::World {
+    fn landing(&mut self, x: &Condition, animal: bool) -> Option<Landing> {
+        let source = super::unit_queries::UnitQueries { unit: x.unit, class: x.class };
+        super::cls_air::landing_condition(source.resolve(self), x.event, animal)
+    }
+    fn class_fields(&mut self, class: u64) -> EeUnitsUnitClassFields {
+        super::rec::ClassRef::Handle(class).resolve(self).map(|c| c.fields).unwrap_or_default()
+    }
+    fn altitude(&mut self, unit: u64) -> f32 {
+        crate::world::UnitView::from_world_handle(self, unit).map_or(0., |source| source.transform_in(self)[2][3])
+    }
+    fn unit_snap(&mut self, obj: u64) -> CondUnit {
+        if let Some((u, class)) = super::rec::unit_and_class_in(self, obj) {
+            CondUnit::read(&u.complex, &u.unit, class.map(|c| &c.fields))
+        } else {
+            CondUnit::read(&Default::default(), &Default::default(), None)
+        }
+    }
+    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
+        self.state(unit, if state { Focus::CurrentGoal } else { Focus::ActiveGoal }).goal
+    }
+    fn active(&mut self, unit: u64, _flags: bool) -> TriggerState {
+        self.state(unit, Focus::Evaluate)
+    }
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
+        self.state(unit, Focus::GoalClock(goal)).elapsed >= ms
+    }
+    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
+        super::rec::unit_in(self, unit).is_some_and(|u| {
+            (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
+        })
+    }
+
+    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
+        TriggerState::read(self, super::rec::unit_in(self, unit), focus)
+    }
+    fn move_freely(&mut self, unit: u64) -> bool {
+        super::rec::unit_in(self, unit).is_some_and(|u| crate::combat::reads::moves_freely_in(self, u))
+    }
+    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
+        rule.read(self, super::rec::unit_in(self, unit))
+    }
+    fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
+        super::goal_obj::GoalRecord::in_world(self, goal).attack().target
+    }
+    fn combatant(&mut self, unit: u64) -> Combatant {
+        let Some(source) = crate::world::UnitView::from_world_handle(self, unit) else { return Combatant::default() };
+        let class = source.class_in(self);
+        let armed = source
+            .complex_unit_in(self)
+            .and_then(|u| self.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats)))
+            .is_some_and(|stats| stats.fields.mAttack != 0.);
+        Combatant {
+            class: class.as_ref().map_or(0, |c| c.handle()),
+            family: class.as_ref().map_or(0, |c| c.unit_class().fields.mFamily),
+            ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.mAmmoType),
+            building: class.as_ref().is_some_and(|c| super::uu::class_flags(c).0 != 0),
+            armed,
+            alive: source.unit_fields().mHitPoints as i32 > 0,
+        }
+    }
+    fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
+        super::rec::ClassRef::Handle(target.class)
+            .resolve(self)
+            .is_some_and(|c| !c.fields.mIsFlare && self.unit_classes().damage_factor(target.family as i32, ammo) != 0.)
+    }
+}
+
 /// The world the trigger answers ask.
 pub trait CondHost {
-    /// a unit's snapshot
-    fn unit_snap(&mut self, obj: u64) -> CondUnit;
-    /// Resolve the active or state goal and its flags together when the host
-    /// owns both records. Replay hosts retain the original operation order.
-    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal>;
-    fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> GoalAnswer;
-    /// a class object's record
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
-    /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
-    fn location(&mut self, unit: u64) -> [f32; 3];
-    fn trigger_state(&mut self, unit: u64, focus: Focus) -> TriggerState;
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool;
-    fn goal_target(&mut self, unit: u64, goal: u64) -> u64;
+    type TriggerRecords<'w>: TriggerRecords;
+    fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R) -> R;
+
+    /// Evaluate outside the records borrow. A successful callback can replace
+    /// the current goal. A failed one leaves the original flags in effect.
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: TriggerState) -> bool;
     fn auto_waypoint(&mut self, unit: u64) -> bool;
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool;
-    fn waypoints(&mut self, unit: u64) -> usize;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     fn can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn condition_target(&mut self, unit: u64) -> u64;
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32;
-    fn move_freely(&mut self, unit: u64) -> bool;
     fn conversion_cost(&mut self, unit: u64) -> i32;
-    fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool;
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
-    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn obstacle(&mut self, unit: u64) -> bool;
     fn attack_nearby(&mut self, unit: u64, class: u64, request: NearbyRequest) -> bool;
     fn start_next_build(&mut self, unit: u64) -> bool;
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool;
     fn launch(&mut self, unit: u64, clearance: bool) -> bool;
-    /// the landing kinds' answer (cls_air.rs; None: the common one)
-    fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32>;
+    fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool;
+    fn away_from_goal(&mut self, class: u64, unit: u64) -> bool;
 }
 
 // the triggers
@@ -650,55 +763,17 @@ impl Goal {
 }
 
 /// The unit, its class (the `this` the body ran on) and the event.
-struct Ctx {
-    class: u64,
-    cls: EeUnitsUnitClassFields,
-    unit: u64,
-    event: u32,
+pub struct Condition {
+    pub class: u64,
+    pub cls: EeUnitsUnitClassFields,
+    pub unit: u64,
+    pub event: u32,
 }
 
-impl Ctx {
+impl Condition {
     fn cls(&self) -> &EeUnitsUnitClassFields {
         &self.cls
     }
-}
-
-fn goal<H: CondHost + ?Sized>(h: &mut H, unit: u64, state: bool) -> Option<Goal> {
-    h.goal_info(unit, state)
-}
-
-/// A unit's records (the complex unit's, the unit's and its class's).
-struct Rec(
-    EeUnitsUuUnit,
-    crate::units::unit_fields::EeUnitsComplexUnitFields,
-    crate::units::unit_fields::EeUnitsUnitFields,
-    EeUnitsUnitClassFields,
-);
-
-impl Rec {
-    fn cx(&self) -> &crate::units::unit_fields::EeUnitsComplexUnitFields {
-        &self.1
-    }
-    fn unit(&self) -> &crate::units::unit_fields::EeUnitsUnitFields {
-        &self.2
-    }
-    fn hit_points(&self) -> i32 {
-        self.unit().mHitPoints as i32
-    }
-    fn resource_amount(&self) -> i32 {
-        self.unit().mResourceAmount as i32
-    }
-    fn class(&self) -> &EeUnitsUnitClassFields {
-        &self.3
-    }
-    fn flag(&self, field: &bool) -> bool {
-        *field
-    }
-}
-
-fn rec<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> Rec {
-    let s = h.unit_snap(unit);
-    Rec(s.uu, s.cx, s.unit, s.class)
 }
 
 /// The class's kinds (its category's entry).
@@ -725,107 +800,230 @@ pub fn can_attack_move(kinds: u64) -> bool {
 
 /// `EEUnitClass::EvaluateCondition`: the kinds tested deepest first, as the vtables resolved an override.
 pub fn condition<H: CondHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: u32) -> Answer {
-    let cls = h.class(class);
-    let x = Ctx { class, cls, unit, event };
-    let k = class_kinds(x.cls());
-    let v = if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        landing(h, &x, true)
-    } else if k & EE_CLASS_KIND_FORTRESS != 0 {
-        fortress(h, &x)
-    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
-        building_priest(h, &x)
-    } else if k & EE_CLASS_KIND_GATE != 0 {
-        gate(h, &x)
-    } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
-        helicopter(h, &x, true)
-    } else if k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT | EE_CLASS_KIND_HELICOPTER) != 0 {
-        helicopter(h, &x, false)
-    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
-        mining_building(h, &x)
-    } else if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
-        naval_building(h, &x)
-    } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
-        ship(h, &x, citizen)
-    } else if k & EE_CLASS_KIND_NAVAL_PRIEST != 0 {
-        ship(h, &x, priest)
-    } else if k & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-        ship(h, &x, base_of)
-    } else if k & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
-        spaceship(h, &x)
-    } else if k & EE_CLASS_KIND_TORPEDO != 0 {
-        return Answer::Combat(CombatKind::Torpedo);
-    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
-        citizen(h, &x)
-    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
-        priest(h, &x)
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        building(h, &x)
-    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        landing(h, &x, false)
-    } else if k & EE_CLASS_KIND_MISSILE != 0 {
-        return Answer::Combat(CombatKind::Missile);
-    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-        return Answer::Combat(CombatKind::Projectile);
-    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
-        spaceship(h, &x)
-    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-        submerged_naval(h, &x)
-    } else {
-        base_of(h, &x)
-    };
-    Answer::Value(v)
+    evaluate(h, super::unit_queries::UnitQueries { unit, class }, event, Dispatch::Specialized)
 }
 
-fn landing<H: CondHost + ?Sized>(h: &mut H, x: &Ctx, animal: bool) -> i32 {
-    match h.landing(x.class, x.unit, x.event, animal) {
-        Some(v) => v,
-        None => base_of(h, x),
+enum Dispatch {
+    Base,
+    Specialized,
+}
+
+/// Run the base condition even when a specialized class overrides this trigger.
+pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: u32) -> i32 {
+    let source = super::unit_queries::UnitQueries { unit, class };
+    let Answer::Value(answer) = evaluate(h, source, event, Dispatch::Base) else {
+        unreachable!("base never dispatches combat")
+    };
+    answer
+}
+
+fn evaluate<H: CondHost + ?Sized>(
+    h: &mut H,
+    source: super::unit_queries::UnitQueries,
+    event: u32,
+    dispatch: Dispatch,
+) -> Answer {
+    let super::unit_queries::UnitQueries { unit, class } = source;
+    let (x, check, pending) = h.assess(|r| {
+        let x = Condition { class, cls: r.class_fields(class), unit, event };
+        let check = match dispatch {
+            Dispatch::Specialized => specialized(r, &x),
+            Dispatch::Base => Check::Base,
+        };
+        // Only classes that delegate to a goal may touch it. A citizen's
+        // work trigger asks for a match without reading the common flags.
+        let pending = match check {
+            Check::Base | Check::TempleConversion => Some(prepare_goal(r, &x, true)),
+            Check::CitizenGoal => Some(prepare_goal(r, &x, false)),
+            _ => None,
+        };
+        (x, check, pending)
+    });
+    check.finish(h, &x, pending)
+}
+
+type PendingGoal = std::ops::ControlFlow<GoalAnswer, (Goal, TriggerState)>;
+
+fn prepare_goal(r: &mut impl TriggerRecords, x: &Condition, base: bool) -> PendingGoal {
+    use std::ops::ControlFlow::{Break, Continue};
+    let state = r.active(x.unit, base);
+    if let Some(goal) = state.goal {
+        return Continue((goal, state));
+    }
+    let predicate = if base { read_base(r, x, None, Some(&state)) } else { BasePredicate::Known(false) };
+    Break(GoalAnswer::Idle(predicate))
+}
+
+fn finish_goal<H: CondHost + ?Sized>(h: &mut H, x: &Condition, pending: PendingGoal) -> GoalAnswer {
+    use std::ops::ControlFlow::{Break, Continue};
+    match pending {
+        Break(answer) => answer,
+        Continue((goal, state)) => {
+            if h.invoke_goal(x.unit, x.event, state) {
+                // Only sample the current goal after the callback returned.
+                let current = h.assess(|r| r.state(x.unit, Focus::Unit).state_goal);
+                GoalAnswer::Matched(if goal.obj != current { 2 } else { 1 })
+            } else {
+                GoalAnswer::Fallback(goal)
+            }
+        }
     }
 }
 
-fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
-    base(h, x.class, &x.cls, x.unit, x.event)
+/// Pure predicates finish alongside the class lookup. Only owned arguments
+/// leave the records borrow for operations that may call back into the world.
+enum Check {
+    Known(bool),
+    Combat(CombatKind),
+    Base,
+    BombOnTarget,
+    AwayFromGoal,
+    Sunk,
+    StartBuild,
+    CitizenGoal,
+    Convert(u64),
+    Mana(i32),
+    TempleConversion,
+    Member(Member),
+    NotMember(Member),
+    Launch { clearance: bool },
+}
+
+impl Check {
+    fn finish<H: CondHost + ?Sized>(self, h: &mut H, x: &Condition, pending: Option<PendingGoal>) -> Answer {
+        let goal = |h: &mut H| finish_goal(h, x, pending.expect("prepared goal branch"));
+        let u = x.unit;
+        let flag = match self {
+            Self::Known(flag) => flag,
+            Self::Combat(kind) => return Answer::Combat(kind),
+            Self::Base => {
+                let result = goal(h);
+                return Answer::Value(base_of(h, x, result));
+            }
+            Self::BombOnTarget => h.bomb_on_target(x.class, u),
+            Self::AwayFromGoal => h.away_from_goal(x.class, u),
+            Self::Sunk => sunk(h, u),
+            Self::StartBuild => h.start_next_build(u),
+            Self::CitizenGoal => {
+                return Answer::Value(match goal(h) {
+                    GoalAnswer::Matched(v) => v,
+                    _ => 0,
+                })
+            }
+            Self::Convert(attacker) => h.can_convert(u, attacker),
+            Self::Mana(power) => power >= h.conversion_cost(u),
+            Self::TempleConversion => {
+                // Building inherits the base response to these triggers. Its
+                // active goal must run before reading the priest's state.
+                let result = goal(h);
+                base_of(h, x, result);
+                return h.assess(|r| priest(r, x)).finish(h, x, None);
+            }
+            Self::Member(which) => h.member(u, x.class, which),
+            Self::NotMember(which) => !h.member(u, x.class, which),
+            Self::Launch { clearance } => h.launch(u, clearance),
+        };
+        Answer::Value(i32::from(flag))
+    }
+}
+
+fn landing(r: &mut impl TriggerRecords, x: &Condition, animal: bool) -> Check {
+    match r.landing(x, animal) {
+        Some(Landing::Answer(flag)) => Check::Known(flag),
+        Some(Landing::CheckBomb) => Check::BombOnTarget,
+        Some(Landing::CheckCarrier) => Check::AwayFromGoal,
+        None => Check::Base,
+    }
+}
+
+fn specialized<T: TriggerRecords>(r: &mut T, x: &Condition) -> Check {
+    let k = class_kinds(x.cls());
+    if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+        landing(r, x, true)
+    } else if k & EE_CLASS_KIND_FORTRESS != 0 {
+        fortress(r, x)
+    } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
+        building_priest(r, x)
+    } else if k & EE_CLASS_KIND_GATE != 0 {
+        gate(r, x)
+    } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
+        helicopter(r, x, true)
+    } else if k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT | EE_CLASS_KIND_HELICOPTER) != 0 {
+        helicopter(r, x, false)
+    } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
+        mining_building(r, x)
+    } else if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+        naval_building(r, x)
+    } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
+        ship(r, x, citizen)
+    } else if k & EE_CLASS_KIND_NAVAL_PRIEST != 0 {
+        ship(r, x, priest)
+    } else if k & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+        ship(r, x, |_, _| Check::Base)
+    } else if k & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+        spaceship(r, x)
+    } else if k & EE_CLASS_KIND_TORPEDO != 0 {
+        Check::Combat(CombatKind::Torpedo)
+    } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
+        citizen(r, x)
+    } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
+        priest(r, x)
+    } else if k & EE_CLASS_KIND_BUILDING != 0 {
+        building(r, x)
+    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+        landing(r, x, false)
+    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+        Check::Combat(CombatKind::Missile)
+    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+        Check::Combat(CombatKind::Projectile)
+    } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
+        spaceship(r, x)
+    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+        submerged_naval(r, x)
+    } else {
+        Check::Base
+    }
 }
 
 /// `FortressEvaluateCondition`: sunk below -2 when dying.
-fn fortress<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn fortress(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
-        return base_of(h, x);
+        return Check::Base;
     }
-    i32::from(h.location(x.unit)[2] < BUILDING_SUNK)
+    Check::Known(r.altitude(x.unit) < BUILDING_SUNK)
 }
 
 /// `HelicopterPriestEvaluateCondition` (`priest`) and the helicopters' and helicopter transports': dying done below
 /// its tile's height, the move prepared with waypoints; the others the priest's or the common answer.
-fn helicopter<H: CondHost + ?Sized>(h: &mut H, x: &Ctx, is_priest: bool) -> i32 {
+fn helicopter(r: &mut impl TriggerRecords, x: &Condition, is_priest: bool) -> Check {
     match x.event {
         TRIGGER_DYING_ANIMATION_FINISHED => {
-            let terrain = h.trigger_state(x.unit, Focus::Terrain);
-            i32::from(terrain.position[2] < terrain.tile.1)
+            let terrain = r.state(x.unit, Focus::Terrain);
+            Check::Known(terrain.position[2] < terrain.tile.1)
         }
-        TRIGGER_MOVE_PREPARATION_COMPLETE => i32::from(h.waypoints(x.unit) > 0),
-        _ if is_priest => priest(h, x),
-        _ => base_of(h, x),
+        TRIGGER_MOVE_PREPARATION_COMPLETE => Check::Known(r.path_ready(x.unit, false)),
+        _ if is_priest => priest(r, x),
+        _ => Check::Base,
     }
 }
 
 /// `SpaceshipEvaluateCondition` and the space transport's (`SpaceshipVirtualA0`): dying done at once, the move
 /// prepared with waypoints.
-fn spaceship<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn spaceship(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     match x.event {
-        TRIGGER_DYING_ANIMATION_FINISHED => 1,
-        TRIGGER_MOVE_PREPARATION_COMPLETE => i32::from(h.waypoints(x.unit) > 0),
-        _ => base_of(h, x),
+        TRIGGER_DYING_ANIMATION_FINISHED => Check::Known(true),
+        TRIGGER_MOVE_PREPARATION_COMPLETE => Check::Known(r.path_ready(x.unit, false)),
+        _ => Check::Base,
     }
 }
 
 /// The ships' (naval, naval transport, naval citizen and priest): dying done once sunk below the water; the others
 /// `other`'s.
-fn ship<H: CondHost + ?Sized>(h: &mut H, x: &Ctx, other: fn(&mut H, &Ctx) -> i32) -> i32 {
+fn ship<T: TriggerRecords>(r: &mut T, x: &Condition, other: fn(&mut T, &Condition) -> Check) -> Check {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
-        return other(h, x);
+        return other(r, x);
     }
-    i32::from(sunk(h, x.unit))
+    Check::Sunk
 }
 
 /// Apply the model's internal transform in world orientation, then scale. The
@@ -850,221 +1048,313 @@ pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 }
 
 /// `SubmergedNavalEvaluateCondition`: dying done below the ground.
-fn submerged_naval<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn submerged_naval(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
-        return base_of(h, x);
+        return Check::Base;
     }
-    i32::from(h.trigger_state(x.unit, Focus::Map(MapCheck::BelowGround)).map_match)
+    Check::Known(r.state(x.unit, Focus::Map(MapCheck::BelowGround)).map_match)
 }
 
 /// `BasicCitizenEvaluateCondition`.
-fn citizen<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn citizen(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
         TRIGGER_BUILDING_IN_BUILD_QUEUE => {
-            h.trigger_state(x.unit, Focus::BuildQueue).build_queued && h.start_next_build(x.unit)
-        }
-        TRIGGER_BUILD_QUEUE_EMPTY => !h.trigger_state(x.unit, Focus::BuildQueue).build_queued,
-        // true while the citizen still has a goal (EEUnitClassPeople.cpp's note on the original's sense)
-        TRIGGER_SMART_TASK_NOT_ASSIGNED => goal(h, x.unit, true).is_some(),
-        TRIGGER_GOAL_IS_REPAIR_SITE => goal(h, x.unit, false).is_some_and(|g| g.kind == GOAL_BUILD_REPAIR),
-        e if CITIZEN_GOAL_TRIGGERS.contains(&e) => return active_goal_answer(h, x.unit, e).unwrap_or(0),
-        _ => return base_of(h, x),
-    };
-    i32::from(flag)
-}
-
-/// The active goal's answer: 1, or 2 when it is not the current goal; None when it has none or answers false.
-fn active_goal_answer<H: CondHost + ?Sized>(h: &mut H, unit: u64, event: u32) -> Option<i32> {
-    let GoalAnswer::Matched(active) = h.evaluate_active(unit, event, false) else { return None };
-    let state = h.trigger_state(unit, Focus::Unit).state_goal;
-    Some(if active != state { 2 } else { 1 })
-}
-
-/// `BasicPriestEvaluateCondition`: the conversion triggers.
-fn priest<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
-    let u = x.unit;
-    let flag = match x.event {
-        TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
-            attacker != 0 && h.can_convert(u, attacker)
-        }
-        TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
-            let state = h.trigger_state(u, Focus::Unit);
-            state.last_attacker != 0 && state.power >= h.conversion_cost(u)
-        }
-        TRIGGER_CONVERT_GOAL_STILL_VALID => h.trigger_state(u, Focus::Attack).attack.is_some_and(|g| g.valid),
-        TRIGGER_GOAL_IS_NOT_CONVERSION => {
-            let state = h.trigger_state(u, Focus::Attack);
-            state.attack.is_none_or(|g| state.crusader && !g.conversion)
-        }
-        TRIGGER_GOAL_IS_CONVERSION => {
-            let state = h.trigger_state(u, Focus::Attack);
-            state.attack.is_some_and(|g| !state.crusader || g.conversion)
-        }
-        TRIGGER_ENEMY_UNIT_CONVERTED => h.trigger_state(u, Focus::Attack).attack.is_some_and(|g| g.friendly),
-        _ => return base_of(h, x),
-    };
-    i32::from(flag)
-}
-
-fn member<H: CondHost + ?Sized>(h: &mut H, x: &Ctx, which: Member) -> bool {
-    h.member(x.unit, x.class, which)
-}
-
-/// `BuildingEvaluateCondition`.
-fn building<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
-    let u = x.unit;
-    let flag = match x.event {
-        TRIGGER_DYING_ANIMATION_FINISHED => {
-            let t = rec(h, u).class().mUnitType as u32;
-            t == UNIT_TYPE_SPACE_TURRET
-                || t == UNIT_TYPE_ORBITAL_SPACE_STATION
-                || t == UNIT_TYPE_SPACE_DOCK
-                || h.location(u)[2] < BUILDING_SUNK
-        }
-        TRIGGER_ENEMY_UNIT_SPOTTED => {
-            let built = rec(h, u);
-            if built.flag(&built.cx().mIsBuilt) {
-                return base_of(h, x);
+            if r.state(x.unit, Focus::BuildQueue).build_queued {
+                return Check::StartBuild;
             }
             false
         }
-        TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => member(h, x, Member::SelectRelease),
-        TRIGGER_CHOOSE_RANDOM_VOLCANO_TARGET => member(h, x, Member::EruptVolcano),
-        TRIGGER_SECONDARY_TARGET_FOUND => h.trigger_state(u, Focus::Orders).secondary_target,
-        TRIGGER_CALAMITY_TARGET_STILL_VALID => x.cls().mUnitType as u32 == UNIT_TYPE_CAPITOL,
-        TRIGGER_NO_LAUNCH_REQUESTS => h.launch(u, false),
-        TRIGGER_TAKEOFF_CLEARANCE_GRANTED => h.launch(u, true),
-        TRIGGER_LAUNCHED_AIRPLANE => true,
-        _ => return base_of(h, x),
+        TRIGGER_BUILD_QUEUE_EMPTY => !r.state(x.unit, Focus::BuildQueue).build_queued,
+        // true while the citizen still has a goal (EEUnitClassPeople.cpp's note on the original's sense)
+        TRIGGER_SMART_TASK_NOT_ASSIGNED => r.goal_info(x.unit, true).is_some(),
+        TRIGGER_GOAL_IS_REPAIR_SITE => r.goal_info(x.unit, false).is_some_and(|g| g.kind == GOAL_BUILD_REPAIR),
+        e if CITIZEN_GOAL_TRIGGERS.contains(&e) => return Check::CitizenGoal,
+        _ => return Check::Base,
     };
-    i32::from(flag)
+    Check::Known(flag)
+}
+
+/// `BasicPriestEvaluateCondition`: the conversion triggers.
+fn priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
+    let u = x.unit;
+    let flag = match x.event {
+        TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => {
+            let attacker = r.state(u, Focus::Unit).last_attacker;
+            if attacker != 0 {
+                return Check::Convert(attacker);
+            }
+            false
+        }
+        TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
+            let state = r.state(u, Focus::Unit);
+            if state.last_attacker != 0 {
+                return Check::Mana(state.power);
+            }
+            false
+        }
+        TRIGGER_CONVERT_GOAL_STILL_VALID
+        | TRIGGER_GOAL_IS_NOT_CONVERSION
+        | TRIGGER_GOAL_IS_CONVERSION
+        | TRIGGER_ENEMY_UNIT_CONVERTED => {
+            let state = r.state(u, Focus::Attack);
+            match x.event {
+                TRIGGER_CONVERT_GOAL_STILL_VALID => state.attack.is_some_and(|g| g.valid),
+                TRIGGER_GOAL_IS_NOT_CONVERSION => state.attack.is_none_or(|g| state.crusader && !g.conversion),
+                TRIGGER_GOAL_IS_CONVERSION => state.attack.is_some_and(|g| !state.crusader || g.conversion),
+                _ => state.attack.is_some_and(|g| g.friendly),
+            }
+        }
+        _ => return Check::Base,
+    };
+    Check::Known(flag)
+}
+
+/// `BuildingEvaluateCondition`.
+fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
+    let u = x.unit;
+    let flag = match x.event {
+        TRIGGER_DYING_ANIMATION_FINISHED => {
+            matches!(
+                r.unit_snap(u).unit_type,
+                UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION | UNIT_TYPE_SPACE_DOCK
+            ) || r.altitude(u) < BUILDING_SUNK
+        }
+        TRIGGER_ENEMY_UNIT_SPOTTED => {
+            if r.unit_snap(u).built {
+                return Check::Base;
+            }
+            false
+        }
+        TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => return Check::Member(Member::SelectRelease),
+        TRIGGER_CHOOSE_RANDOM_VOLCANO_TARGET => return Check::Member(Member::EruptVolcano),
+        TRIGGER_SECONDARY_TARGET_FOUND => r.state(u, Focus::Orders).secondary_target,
+        TRIGGER_CALAMITY_TARGET_STILL_VALID => x.cls().mUnitType as u32 == UNIT_TYPE_CAPITOL,
+        TRIGGER_NO_LAUNCH_REQUESTS => return Check::Launch { clearance: false },
+        TRIGGER_TAKEOFF_CLEARANCE_GRANTED => return Check::Launch { clearance: true },
+        TRIGGER_LAUNCHED_AIRPLANE => true,
+        _ => return Check::Base,
+    };
+    Check::Known(flag)
 }
 
 /// `BuildingPriestEvaluateCondition`: the building's answer, the conversion triggers the priest's (both asked).
-fn building_priest<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
-    let answer = building(h, x);
+fn building_priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     match x.event {
         TRIGGER_ENEMY_UNIT_CONVERTED
         | TRIGGER_GOAL_IS_CONVERSION
         | TRIGGER_CONVERT_GOAL_STILL_VALID
         | TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION
-        | TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => priest(h, x),
-        _ => answer,
+        | TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => Check::TempleConversion,
+        _ => building(r, x),
     }
 }
 
 /// `GateEvaluateCondition`.
-fn gate<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
-    let r = rec(h, x.unit);
+fn gate(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
-        TRIGGER_IS_OPEN => r.cx().mOpenFraction == GATE_OPEN,
-        TRIGGER_IS_CLOSED => r.cx().mOpenFraction == GATE_CLOSED,
-        TRIGGER_LOCKED => r.flag(&r.cx().mIsLocked),
-        TRIGGER_NOT_LOCKED => !r.flag(&r.cx().mIsLocked),
-        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => member(h, x, Member::EnemiesNear),
-        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => !member(h, x, Member::EnemiesNear),
-        TRIGGER_UNIT_IN_OPENING_RANGE => member(h, x, Member::PasserNear),
-        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => !member(h, x, Member::PasserNear),
-        _ => return building(h, x),
+        TRIGGER_IS_OPEN | TRIGGER_IS_CLOSED | TRIGGER_LOCKED | TRIGGER_NOT_LOCKED => {
+            let gate = r.unit_snap(x.unit);
+            match x.event {
+                TRIGGER_IS_OPEN => gate.open == GATE_OPEN,
+                TRIGGER_IS_CLOSED => gate.open == GATE_CLOSED,
+                TRIGGER_LOCKED => gate.locked,
+                _ => !gate.locked,
+            }
+        }
+        TRIGGER_SPECIAL_UNIT_IN_OPENING_RANGE => return Check::Member(Member::EnemiesNear),
+        TRIGGER_SPECIAL_UNIT_NOT_IN_OPENING_RANGE => return Check::NotMember(Member::EnemiesNear),
+        TRIGGER_UNIT_IN_OPENING_RANGE => return Check::Member(Member::PasserNear),
+        TRIGGER_UNIT_NOT_IN_OPENING_RANGE => return Check::NotMember(Member::PasserNear),
+        _ => return building(r, x),
     };
-    i32::from(flag)
+    Check::Known(flag)
 }
 
 /// `MiningBuildingEvaluateCondition`: the resource depleted when its mine is gone or empty.
-fn mining_building<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn mining_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     if x.event != TRIGGER_RESOURCE_DEPLETED {
-        return building(h, x);
+        return building(r, x);
     }
-    i32::from(h.trigger_state(x.unit, Focus::Terrain).mine_depleted)
+    Check::Known(r.state(x.unit, Focus::Terrain).mine_depleted)
 }
 
 /// `NavalBuildingEvaluateCondition` (the space buildings' too).
-fn naval_building<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
+fn naval_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
-        TRIGGER_FIGHTER_HAS_GOAL => h.trigger_state(x.unit, Focus::Orders).fighter_goal,
-        TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => member(h, x, Member::SelectRelease),
-        TRIGGER_DYING_ANIMATION_FINISHED => member(h, x, Member::HasSunk),
-        _ => return building(h, x),
+        TRIGGER_FIGHTER_HAS_GOAL => r.state(x.unit, Focus::Orders).fighter_goal,
+        TRIGGER_AIRPLANE_AVAILABLE_TO_LAUNCH => return Check::Member(Member::SelectRelease),
+        TRIGGER_DYING_ANIMATION_FINISHED => return Check::Member(Member::HasSunk),
+        _ => return building(r, x),
     };
-    i32::from(flag)
+    Check::Known(flag)
 }
 
-fn queued<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    h.trigger_state(unit, Focus::Orders).location_queued
+/// Resolve every record needed before the next callback. After a goal
+/// declines the trigger, repeat this phase against the new live records.
+enum BasePredicate {
+    Known(bool),
+    CheckTarget,
+    CanReach(u64),
+    InWeaponRange(u64),
+    OutOfReach(u64),
+    Retaliate,
+    Flee,
 }
 
-/// `EEUnitClass::BaseEvaluateCondition` (`class`, `cls`: the class it ran on): the active goal answers first (2
-/// when it is not the current goal), then the unit's triggers.
-pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClassFields, unit: u64, event: u32) -> i32 {
-    let u = unit;
-    let (g, idle) = match h.evaluate_active(u, event, true) {
-        GoalAnswer::Matched(active) => {
-            // The goal callback may have replaced the current goal.
-            let state = h.trigger_state(u, Focus::Unit).state_goal;
-            return if active != state { 2 } else { 1 };
+impl BasePredicate {
+    fn finish<H: CondHost + ?Sized>(self, h: &mut H, u: u64, g: Option<Goal>) -> bool {
+        match self {
+            Self::Known(answer) => answer,
+            Self::CheckTarget => h.condition_target(u) != 0,
+            Self::CanReach(attacker) => h.can_reach(u, attacker),
+            Self::InWeaponRange(attacker) => h.in_reach(u, attacker) && h.assess(|r| r.unit_snap(u).built),
+            Self::OutOfReach(target) => !h.in_reach(u, target),
+            Self::Retaliate => should_retaliate(h, u, g),
+            Self::Flee => h.condition_target(u) != 0 && g.is_none_or(|goal| !goal.b1c),
         }
-        GoalAnswer::Fallback(info) => (info, None),
-        GoalAnswer::Inactive { last_attacker, cargo } => (None, Some((last_attacker, cargo))),
+    }
+}
+
+fn read_base<T: TriggerRecords>(
+    r: &mut T,
+    x: &Condition,
+    g: Option<Goal>,
+    idle: Option<&TriggerState>,
+) -> BasePredicate {
+    let Condition { unit: u, event, ref cls, .. } = *x;
+    let last_attacker = |r: &mut T| idle.map_or_else(|| r.state(u, Focus::Unit).last_attacker, |x| x.last_attacker);
+    let elapsed = |r: &mut T, ms: u32| g.is_some_and(|g| r.goal_elapsed(u, g.obj, ms));
+    BasePredicate::Known(match event {
+        TRIGGER_AM_I_UNDER_ATTACK
+        | TRIGGER_ATTACKER_IS_REACHABLE
+        | TRIGGER_ATTACKER_IN_WEAPON_RANGE
+        | TRIGGER_SHOULD_I_RETALIATE => {
+            let attacker = last_attacker(r);
+            if attacker != 0 {
+                return match event {
+                    TRIGGER_AM_I_UNDER_ATTACK => BasePredicate::CheckTarget,
+                    TRIGGER_ATTACKER_IS_REACHABLE => BasePredicate::CanReach(attacker),
+                    TRIGGER_ATTACKER_IN_WEAPON_RANGE => BasePredicate::InWeaponRange(attacker),
+                    _ => BasePredicate::Retaliate,
+                };
+            }
+            false
+        }
+        TRIGGER_SHOULD_I_RUN => {
+            if r.permits(u, OrderRule::Flee) && last_attacker(r) != 0 {
+                return BasePredicate::Flee;
+            }
+            false
+        }
+        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => return idle_or_defenseless(r, u, g),
+        TRIGGER_CAN_I_MOVE_FREELY => {
+            if r.move_freely(u) || r.state(u, Focus::Orders).location_queued {
+                true
+            } else if r.permits(u, OrderRule::Guard) && g.is_some_and(|goal| goal.kind == GOAL_ATTACK_UNIT) {
+                // A guard closes on a live attacker only while that unit
+                // remains the target of the goal we evaluated.
+                let attacker = last_attacker(r);
+                attacker != 0
+                    && g.is_some_and(|goal| r.goal_target(u, goal.obj) == attacker)
+                    && r.combatant(attacker).alive
+            } else {
+                false
+            }
+        }
+        TRIGGER_CAN_I_TARGET_ENEMIES => r.permits(u, OrderRule::Target),
+        TRIGGER_AMMO_EXHAUSTED => r.unit_snap(u).empty_ammo,
+        TRIGGER_RELOADED => r.unit_snap(u).reloaded,
+        TRIGGER_ATTACKER_IS_NOT_BUILDING => {
+            let attacker = last_attacker(r);
+            attacker != 0 && r.combatant(attacker).family != FAMILY_BUILDING
+        }
+        TRIGGER_CAN_DAMAGE_ATTACKER => {
+            let attacker = last_attacker(r);
+            attacker != 0 && can_damage_attacker(r, u, attacker)
+        }
+        TRIGGER_CAN_FLEE => r.permits(u, OrderRule::Flee),
+        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => r.permits(u, OrderRule::Pursue),
+        TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION => r.unit_snap(u).heading != NO_HEADING,
+        TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE => {
+            let state = r.state(u, Focus::Response(None));
+            state.last_attacker != 0 && state.distance_squared < state.response_range
+        }
+        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => r.permits(u, OrderRule::Return),
+        TRIGGER_TAKING_LIGHT_DAMAGE => r.unit_snap(u).damaged,
+        TRIGGER_OWNER_IS_COMPUTER => r.state(u, Focus::Owner).owner.computer,
+        TRIGGER_OWNER_IS_HUMAN => r.state(u, Focus::Owner).owner.human,
+        TRIGGER_ONE_SECOND_ELAPSED => elapsed(r, 1000),
+        TRIGGER_TWO_SECONDS_ELAPSED => elapsed(r, 2000),
+        TRIGGER_LOCATION_OFF_MAP => r.state(u, Focus::Map(MapCheck::OffMap)).map_match,
+        TRIGGER_LOCATION_IN_SPACE => r.state(u, Focus::Map(MapCheck::Space)).map_match,
+        TRIGGER_LOCATION_WAY_OFF_MAP => r.state(u, Focus::Map(MapCheck::Stray)).map_match,
+        TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED => elapsed(r, 1500),
+        TRIGGER_THREE_SECONDS_ELAPSED => elapsed(r, 3000),
+        TRIGGER_CARGO_IS_EMPTY => idle.map_or_else(|| r.state(u, Focus::Unit).cargo, |x| x.cargo) == 0,
+        TRIGGER_UNIT_HIT_SPACE => {
+            let state = r.state(u, Focus::Terrain);
+            state.tile.0 == TERRAIN_SPACE && state.position[2] <= 0.0
+        }
+        TRIGGER_REACHED_BOTTOM_OF_SPACE => {
+            let point = r.state(u, Focus::Terrain).position;
+            point[2] <= DIVE_DEPTH
+        }
+        TRIGGER_DYING_ANIMATION_FINISHED => r.state(u, Focus::DeathAnimation).animation_finished,
+        TRIGGER_CAN_I_MOVE => r.state(u, Focus::Motion).max_velocity > 0.1,
+        TRIGGER_MOVE_PREPARATION_COMPLETE => r.path_ready(u, true),
+        TRIGGER_UNIT_ROTTED_AWAY => r.unit_snap(u).rotted,
+        TRIGGER_RESOURCE_DEPLETED | TRIGGER_RESOURCES_ROTTED_AWAY => r.unit_snap(u).exhausted,
+        TRIGGER_NEXT_PATROL_POINT_RETRIEVED => r.path_ready(u, false),
+        TRIGGER_IS_ADULT => r.unit_snap(u).growth >= 1.0,
+        TRIGGER_IS_BABY => r.unit_snap(u).growth < 1.0,
+        TRIGGER_HEAL_SEARCH_TIME_ELAPSED => cls.mHealDelay != 0.0 && r.unit_snap(u).can_heal,
+        TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
+            r.state(u, Focus::Herd).herd.is_some_and(|herd| match event {
+                TRIGGER_HAS_GROUP_ATTACK => herd.group_attack,
+                TRIGGER_HAS_GROUP_FLEE => herd.group_flee,
+                _ => herd.vengeance,
+            })
+        }
+        _ => false,
+    })
+}
+
+/// Answer using flags from the evaluated goal, even if the callback replaced it.
+fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer) -> i32 {
+    let Condition { unit: u, class, ref cls, event } = *x;
+    let this = cls;
+    let (g, idle) = match result {
+        GoalAnswer::Matched(answer) => return answer,
+        GoalAnswer::Fallback(info) => (Some(info), None),
+        GoalAnswer::Idle(predicate) => (None, Some(predicate)),
     };
-    // Only reuse the initial read at the start of a branch. After any host
-    // operation we must resolve the unit and its links again.
-    let initial_attacker = |h: &mut H| idle.map_or_else(|| h.trigger_state(u, Focus::Unit).last_attacker, |x| x.0);
     let kind = g.map_or(0, |g| g.kind);
     let b1c = g.is_some_and(|g| g.b1c);
-    let elapsed = |h: &mut H, ms: u32| g.is_some_and(|g| h.goal_elapsed(u, g.obj, ms));
     let flag = match event {
-        TRIGGER_CAN_I_TARGET_ENEMIES => h.permits(u, OrderRule::Target),
-        TRIGGER_AM_I_UNDER_ATTACK => initial_attacker(h) != 0 && h.condition_target(u) != 0,
+        // Goal flags belong to the original generation, even if the callback
+        // replaced it. These decisions require no further record access.
         TRIGGER_ATTACK_MOVE_ENABLED => {
             kind == GOAL_LOCATION && can_attack_move(class_kinds(this)) && !g.is_some_and(|g| g.forced)
         }
-        TRIGGER_AMMO_EXHAUSTED => {
-            let r = rec(h, u);
-            r.cx().mAmmunition == 0 && r.flag(&r.class().mUsesAmmunition)
-        }
-        TRIGGER_RELOADED => rec(h, u).cx().mReloadTimer == 0,
-        TRIGGER_ATTACKER_IS_NOT_BUILDING => {
-            let attacker = initial_attacker(h);
-            attacker != 0 && rec(h, attacker).class().mFamily as u32 != FAMILY_BUILDING
-        }
-        TRIGGER_ATTACKER_IS_REACHABLE => {
-            let attacker = initial_attacker(h);
-            attacker != 0 && h.can_reach(u, attacker)
-        }
-        TRIGGER_CAN_DAMAGE_ATTACKER => {
-            let attacker = initial_attacker(h);
-            if attacker == 0 {
-                false
-            } else {
-                let a = rec(h, attacker);
-                let ammo = rec(h, u).class().mAmmoType as i32;
-                h.can_damage(a.0.class_obj, a.class().mFamily as u32, ammo)
-            }
-        }
-        TRIGGER_CAN_FLEE => h.permits(u, OrderRule::Flee),
-        TRIGGER_CAN_I_MOVE_FREELY => {
-            let mut flag = h.move_freely(u) || queued(h, u);
-            // port (EEUnitAI.cpp's note): a guard closes on the unit that hit it
-            if !flag && h.permits(u, OrderRule::Guard) && kind == GOAL_ATTACK_UNIT {
-                let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
-                if attacker != 0
-                    && g.is_some_and(|g| h.goal_target(u, g.obj) == attacker)
-                    && rec(h, attacker).hit_points() > 0
-                {
-                    flag = true;
-                }
-            }
-            flag
-        }
-        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => h.permits(u, OrderRule::Pursue),
+        TRIGGER_GOAL_IS_LOCATION | TRIGGER_SAFE_LOCATION_FOUND => g.is_some() && kind == GOAL_LOCATION,
+        TRIGGER_GOAL_IS_UNIT => g.is_some() && kind == GOAL_ATTACK_UNIT,
+        TRIGGER_GOAL_IS_PLAYER_INITIATED => b1c,
+        TRIGGER_GOAL_IS_ATTACK_LOCATION => g.is_some() && kind == GOAL_ATTACK_GROUND,
+        TRIGGER_UNIT_HAS_GOAL => g.is_some(),
+        TRIGGER_GOAL_IS_CALAMITY => g.is_some() && kind == GOAL_CAST_CALAMITY,
+        TRIGGER_GOAL_IS_EXPLORE => g.is_some() && kind == GOAL_EXPLORE,
+        TRIGGER_GOAL_IS_NOT_CALAMITY => g.is_none() || kind != GOAL_CAST_CALAMITY,
+        TRIGGER_GOAL_IS_PATROL => g.is_some() && kind == GOAL_PATROL,
+        TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
+        TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
+        TRIGGER_ALWAYS_TRUE => true,
         TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS => {
             if kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND {
                 false
             } else {
                 let (_, drop) = h.drop_location(u);
                 let location = Ge3DPoint { x: drop[0], y: drop[1], z: 0.0 };
-                let state = h.trigger_state(u, Focus::Contact);
+                let state = h.assess(|r| r.state(u, Focus::Contact));
                 let range = state.line_of_sight;
                 let [x, y, z] = state.initial_contact;
                 let contact = Ge3DPoint { x, y, z };
@@ -1082,152 +1372,84 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 distance < range * range
             }
         }
-        TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION => rec(h, u).cx().mInitialContactHeading != NO_HEADING,
-        TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE => {
-            let state = h.trigger_state(u, Focus::Response(None));
-            state.last_attacker != 0 && state.distance_squared < state.response_range
-        }
-        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => h.permits(u, OrderRule::Return),
-        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
-        TRIGGER_ATTACKER_IN_WEAPON_RANGE => {
-            let attacker = initial_attacker(h);
-            attacker != 0 && h.in_reach(u, attacker) && {
-                let r = rec(h, u);
-                r.flag(&r.cx().mIsBuilt)
-            }
-        }
-        TRIGGER_GOAL_IS_LOCATION | TRIGGER_SAFE_LOCATION_FOUND => g.is_some() && kind == GOAL_LOCATION,
-        TRIGGER_TAKING_LIGHT_DAMAGE => {
-            let r = rec(h, u);
-            r.cx().mLastHitPoints as i32 > r.hit_points()
-        }
-        TRIGGER_GOAL_IS_UNIT => g.is_some() && kind == GOAL_ATTACK_UNIT,
+        TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING if kind != GOAL_ATTACK_UNIT => g.is_none(),
         TRIGGER_ENEMY_UNIT_IN_LOS => h.enemy_in_range(u),
-        TRIGGER_OWNER_IS_COMPUTER => h.trigger_state(u, Focus::Owner).owner.computer,
-        TRIGGER_OWNER_IS_HUMAN => h.trigger_state(u, Focus::Owner).owner.human,
-        TRIGGER_GOAL_IS_PLAYER_INITIATED => b1c,
-        TRIGGER_ONE_SECOND_ELAPSED => elapsed(h, 1000),
-        TRIGGER_GOAL_IS_ATTACK_LOCATION => g.is_some() && kind == GOAL_ATTACK_GROUND,
-        TRIGGER_UNIT_HAS_GOAL => g.is_some(),
-        TRIGGER_GOAL_IS_CALAMITY => g.is_some() && kind == GOAL_CAST_CALAMITY,
-        TRIGGER_GOAL_IS_EXPLORE => g.is_some() && kind == GOAL_EXPLORE,
-        TRIGGER_TWO_SECONDS_ELAPSED => elapsed(h, 2000),
-        TRIGGER_LOCATION_OFF_MAP => h.trigger_state(u, Focus::Map(MapCheck::OffMap)).map_match,
-        TRIGGER_LOCATION_IN_SPACE => h.trigger_state(u, Focus::Map(MapCheck::Space)).map_match,
-        TRIGGER_GOAL_IS_NOT_CALAMITY => g.is_none() || kind != GOAL_CAST_CALAMITY,
-        TRIGGER_LOCATION_WAY_OFF_MAP => h.trigger_state(u, Focus::Map(MapCheck::Stray)).map_match,
-        TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED => elapsed(h, 1500),
-        TRIGGER_THREE_SECONDS_ELAPSED => elapsed(h, 3000),
-        TRIGGER_CARGO_IS_EMPTY => idle.map_or_else(|| h.trigger_state(u, Focus::Unit).cargo, |x| x.1) == 0,
-        TRIGGER_UNIT_HIT_SPACE => {
-            let state = h.trigger_state(u, Focus::Terrain);
-            state.tile.0 == TERRAIN_SPACE && state.position[2] <= 0.0
-        }
-        TRIGGER_REACHED_BOTTOM_OF_SPACE => {
-            let point = h.trigger_state(u, Focus::Terrain).position;
-            point[2] <= DIVE_DEPTH
-        }
-        TRIGGER_DYING_ANIMATION_FINISHED => h.trigger_state(u, Focus::DeathAnimation).animation_finished,
-        TRIGGER_CAN_I_MOVE => h.trigger_state(u, Focus::Motion).max_velocity > 0.1,
-        TRIGGER_MOVE_PREPARATION_COMPLETE => {
-            let r = rec(h, u);
-            r.flag(&r.cx().mIsPathDone) && h.waypoints(u) > 0
-        }
-        TRIGGER_UNIT_ROTTED_AWAY => rec(h, u).cx().mRottingAwayTime == 0,
-        TRIGGER_RESOURCE_DEPLETED | TRIGGER_RESOURCES_ROTTED_AWAY => rec(h, u).resource_amount() == 0,
         TRIGGER_OBSTACLE_DETECTED => h.obstacle(u),
         TRIGGER_SHOULD_MOVE_TO_NEXT_AUTO_WAYPOINT => g.is_some() && h.auto_waypoint(u),
-        TRIGGER_GOAL_IS_PATROL => g.is_some() && kind == GOAL_PATROL,
         TRIGGER_NO_MORE_WAYPOINTS => h.waypoint_step(u, WaypointCheck::Empty),
         TRIGGER_NEXT_WAYPOINT_RETRIEVED => h.waypoint_step(u, WaypointCheck::Next),
-        TRIGGER_NEXT_PATROL_POINT_RETRIEVED => h.waypoints(u) > 0,
         TRIGGER_ARRIVED_AT_MOVE_WAYPOINT => h.waypoint_step(u, WaypointCheck::Arrived),
         TRIGGER_ONE_WAYPOINT_REMAINING => h.waypoint_step(u, WaypointCheck::Last),
-        TRIGGER_IS_ADULT => rec(h, u).cx().mGrowth >= 1.0,
-        TRIGGER_IS_BABY => rec(h, u).cx().mGrowth < 1.0,
-        TRIGGER_HEAL_SEARCH_TIME_ELAPSED => this.mHealDelay != 0.0 && rec(h, u).cx().mHealSearchTimer == 0.0,
-        TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
-        TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
-            h.trigger_state(u, Focus::Herd).herd.is_some_and(|herd| match event {
-                TRIGGER_HAS_GROUP_ATTACK => herd.group_attack,
-                TRIGGER_HAS_GROUP_FLEE => herd.group_flee,
-                _ => herd.vengeance,
-            })
-        }
         TRIGGER_CAN_I_SEE_ENEMY | TRIGGER_ENEMY_UNIT_SPOTTED => h.attack_nearby(
             u,
             class,
             NearbyRequest { goal: g.map_or(0, |g| g.obj), check_targeting: event == TRIGGER_CAN_I_SEE_ENEMY },
         ),
-        TRIGGER_SHOULD_I_RETALIATE => should_retaliate(h, u, g),
-        TRIGGER_SHOULD_I_RUN => {
-            h.permits(u, OrderRule::Flee)
-                && h.trigger_state(u, Focus::Unit).last_attacker != 0
-                && h.condition_target(u) != 0
-                && !b1c
+        _ => {
+            let predicate = idle.unwrap_or_else(|| h.assess(|r| read_base(r, x, g, None)));
+            predicate.finish(h, u, g)
         }
-        TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED => !b1c,
-        TRIGGER_ALWAYS_TRUE => true,
-        _ => false,
     };
     i32::from(flag)
 }
 
-/// `UnitIdleOrAttackingDefenselessBuilding`: idle, or attacking a building that cannot hurt it; (a port) attacking a
-/// unit out of its reach while another hits it.
-fn idle_or_defenseless<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) -> bool {
-    let Some(g) = g else { return true };
-    if g.kind != GOAL_ATTACK_UNIT {
-        return false;
-    }
-    let target = h.goal_target(u, g.obj);
-    let t = rec(h, target);
-    if t.0.land_building == 0 {
-        let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
-        return attacker != 0 && attacker != target && !h.in_reach(u, target);
-    }
-    if t.0.stats_attack != 0.0 {
-        let own = rec(h, u);
-        let ammo = t.class().mAmmoType as i32;
-        let family = own.class().mFamily as u32;
-        return !h.can_damage(own.0.class_obj, family, ammo);
-    }
-    true
+fn can_damage_attacker(r: &mut impl TriggerRecords, unit: u64, attacker: u64) -> bool {
+    let victim = r.combatant(attacker);
+    let ammo = r.combatant(unit).ammo;
+    r.can_damage(&victim, ammo)
 }
 
-/// `ShouldIRetaliate`.
+fn defenseless(r: &mut impl TriggerRecords, unit: u64, building: &Combatant) -> bool {
+    if !building.armed {
+        return true;
+    }
+    let own = r.combatant(unit);
+    !r.can_damage(&own, building.ammo)
+}
+
+/// A unit may switch away from an unarmed building, or from an unreachable
+/// unit when another attacker hits it. Reach is tested after releasing the read.
+fn idle_or_defenseless(r: &mut impl TriggerRecords, u: u64, g: Option<Goal>) -> BasePredicate {
+    let Some(g) = g else { return BasePredicate::Known(true) };
+    if g.kind != GOAL_ATTACK_UNIT {
+        return BasePredicate::Known(false);
+    }
+    let target = r.goal_target(u, g.obj);
+    let t = r.combatant(target);
+    if t.building {
+        return BasePredicate::Known(defenseless(r, u, &t));
+    }
+    let attacker = r.state(u, Focus::Unit).last_attacker;
+    if attacker != 0 && attacker != target {
+        BasePredicate::OutOfReach(target)
+    } else {
+        BasePredicate::Known(false)
+    }
+}
+
+/// The target callback can change unit orders. Read the live permission,
+/// attack goal, weapon compatibility and range only after it returns.
 fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) -> bool {
-    if h.trigger_state(u, Focus::Unit).last_attacker == 0 {
-        return false;
-    }
     let attacker = h.condition_target(u);
-    if attacker == 0 || !h.permits(u, OrderRule::Target) || g.is_some_and(|g| g.b1c) {
-        return false;
-    }
-    let a = rec(h, attacker);
-    let ammo = rec(h, u).class().mAmmoType as i32;
-    if !h.can_damage(a.0.class_obj, a.class().mFamily as u32, ammo) {
-        return false;
-    }
-    if let Some(g) = g {
-        if g.kind != GOAL_ATTACK_UNIT {
-            return false;
-        }
-        let target = h.goal_target(u, g.obj);
-        let t = rec(h, target);
-        if t.0.land_building == 0 {
-            return false;
-        }
-        if t.0.stats_attack != 0.0 {
-            let own = rec(h, u);
-            let ammo = t.class().mAmmoType as i32;
-            if h.can_damage(own.0.class_obj, own.class().mFamily as u32, ammo) {
+    attacker != 0
+        && h.assess(|r| {
+            if !r.permits(u, OrderRule::Target) || g.is_some_and(|g| g.b1c) || !can_damage_attacker(r, u, attacker) {
                 return false;
             }
-        }
-    }
-    let state = h.trigger_state(u, Focus::Response(Some(attacker)));
-    state.distance_squared < state.response_range && h.can_reach(u, attacker)
+            if let Some(g) = g {
+                if g.kind != GOAL_ATTACK_UNIT {
+                    return false;
+                }
+                let target = r.goal_target(u, g.obj);
+                let building = r.combatant(target);
+                if !building.building || !defenseless(r, u, &building) {
+                    return false;
+                }
+            }
+            let state = r.state(u, Focus::Response(Some(attacker)));
+            state.distance_squared < state.response_range
+        })
+        && h.can_reach(u, attacker)
 }
 
 #[cfg(test)]

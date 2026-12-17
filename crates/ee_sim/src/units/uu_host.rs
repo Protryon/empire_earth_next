@@ -4,7 +4,6 @@
 
 #![cfg(not(test))]
 
-use crate::astar::world_view::RegisteredManager;
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -48,8 +47,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         record_tilt(recording, result, m, axis)
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        RegisteredManager::in_world(self.0)
-            .record()
+        rec::order_terrain(self.0)
             .map_or(0, |r| r.region_id_in(self.0, crate::astar::continent_grid::TilePoint { x, y }, kind))
     }
     fn passable_flags(&mut self, class: u64, unit: u64) -> i32 {
@@ -107,10 +105,10 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
             |continent| crate::astar::objects::inspect_continent_in(self.0, continent, |c| c.id).unwrap_or(0) as usize;
         let row = number(a);
         let column = number(b);
-        RegisteredManager::in_world(self.0).record().is_some_and(|r| r.adjacent(row, column))
+        rec::order_terrain(self.0).is_some_and(|r| r.adjacent(row, column))
     }
     fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
-        let Some(r) = RegisteredManager::in_world(self.0).record() else { return 0 };
+        let Some(r) = rec::order_terrain(self.0) else { return 0 };
         let id = r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y });
         r.continent_of_id(id)
     }
@@ -171,8 +169,7 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
         rec::MapSource::Order.select(self.0).is_some_and(|map| {
             map.terrain.is_valid_tile(ux, uy)
                 && map.terrain.is_space_tile(ux, uy)
-                && !RegisteredManager::in_world(self.0)
-                    .record()
+                && !rec::order_terrain(self.0)
                     .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
         })
     }
@@ -183,7 +180,7 @@ impl super::uu_place::DockTerrain for super::uu_cases::View<'_> {
     }
     fn clear_channel(&mut self, tiles: &[Tile], kind: i32) -> bool {
         let pts: Vec<_> = tiles.iter().map(|&[x, y]| crate::astar::hull::EeHullPoint { x, y }).collect();
-        RegisteredManager::in_world(self.0).record().is_some_and(|r| {
+        rec::order_terrain(self.0).is_some_and(|r| {
             crate::astar::cm_queries::in_same_area(self.0, r, &pts, kind)
                 && !crate::astar::cm_queries::has_shore_tile(r, &pts)
         })

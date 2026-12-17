@@ -338,42 +338,41 @@ impl MoveHost for ClsGame<'_> {
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit);
     }
-    fn update_water_state(&mut self, unit: u64) {
-        crate::units::cu_misc::update_water_state(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            true,
-        );
-    }
-    fn cancel_paths(&mut self, unit: u64) {
-        crate::units::waypoints::cancel_paths(self.owner, unit);
-    }
-    fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
+    fn route_to_goal(&mut self, (class, unit): (u64, u64), goal: u64, point: Ge3DPoint) {
         use crate::astar::modifier_obj::GraphPlanner;
+        use crate::astar::pm::PathCall;
         use crate::units::step::UnitStep;
-        crate::astar::pm::issue_order(self.owner, |world| {
-            let mut step = UnitStep::for_tick(world, unit);
-            let (origin, mv::PathOptions { revs, graph, arg8 }) = step.begin_path_request(goal, location);
-            let (from, modifier) = match origin {
-                mv::PathOrigin::Ready(tile) => (tile, None),
-                mv::PathOrigin::CheckAvoidance(player) => {
-                    let player = step.world.player_by_handle(player).expect("live computer player");
-                    let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
-                        .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
-                    (step.finish_path_request(goal), modifier)
-                }
-            };
-            crate::astar::pm::PathCall::RequestUnitPath {
-                unit,
-                from,
-                to: (to[0], to[1]),
-                unlimited: false,
-                revs: i64::from(revs),
-                graph,
-                modifier,
-                arg8,
-            }
-        });
+        crate::astar::pm::issue_order(
+            self.owner,
+            |world| {
+                let mut step = UnitStep::for_tick(world, unit);
+                let location = step.path_start_location(class)?;
+                let Some(to) = mv::destination_tile(&location, point) else {
+                    return Some(PathCall::CancelPaths { unit, auto_paths: true });
+                };
+                let (origin, mv::PathOptions { revs, graph, arg8 }) = step.begin_path_request(goal, &location);
+                let (from, modifier) = match origin {
+                    mv::PathOrigin::Ready(tile) => (tile, None),
+                    mv::PathOrigin::CheckAvoidance(player) => {
+                        let player = step.world.player_by_handle(player).expect("live computer player");
+                        let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
+                            .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
+                        (step.finish_path_request(goal), modifier)
+                    }
+                };
+                Some(PathCall::RequestUnitPath {
+                    unit,
+                    from,
+                    to: (to[0], to[1]),
+                    unlimited: false,
+                    revs: i64::from(revs),
+                    graph,
+                    modifier,
+                    arg8,
+                })
+            },
+            |world| UnitStep::for_tick(world, unit).finish_goal_route(),
+        );
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64) {
         use goal_obj::GoalMutation;

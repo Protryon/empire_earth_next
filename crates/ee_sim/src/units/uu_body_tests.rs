@@ -110,9 +110,14 @@ impl ConstructionHost for Mock {
         panic!("unexpected wall restore")
     }
 
-    fn shuffle(&mut self, upgrades: &mut [u32], _: &ee_base::random::RandomStream) {
-        self.shuffled.push(upgrades.to_vec());
-        upgrades.reverse();
+    fn begin_conversion(&mut self, unit: u64, player_index: i64, conversion: bool) -> Conversion {
+        let plan = self.read_site(|site| ConversionPlan::read(site, unit, player_index));
+        let needs_draw = plan.needs_draw();
+        plan.begin(player_index, conversion, |upgrades| {
+            assert_eq!(needs_draw, upgrades.len() > 1);
+            self.shuffled.push(upgrades.to_vec());
+            upgrades.reverse();
+        })
     }
     fn grant_adaptation(&mut self, grant: AdaptationGrant, kind: Acquisition) {
         self.acquired.push(kind);
@@ -174,12 +179,7 @@ impl SiteData for Mock {
         }
     }
     fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-        Some(AdaptationSource {
-            purchases: self.purchases(self.placement(unit).player),
-            power_count: 3,
-            category: 5,
-            random: Default::default(),
-        })
+        Some(AdaptationSource { purchases: self.purchases(self.placement(unit).player), power_count: 3, category: 5 })
     }
     fn utility_input(&self, unit: u64) -> UtilityInput {
         UtilityInput {
@@ -412,6 +412,23 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
 }
 
 #[test]
+fn adaptation_draws_only_for_multiple_upgrade_candidates_without_a_power() {
+    let mut h = Mock::default()
+        .player(1, PLAYER)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
+        .with_health(UNIT, |v| v.built = true);
+    h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
+    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    h.source.upgrades.push(1);
+    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    h.source.upgrades.push(2);
+    assert!(ConversionPlan::read(&h, UNIT, 1).needs_draw());
+    h.source.powers.push(crate::tech::civ::POWER_FIRST);
+    assert!(!ConversionPlan::read(&h, UNIT, 1).needs_draw());
+}
+
+#[test]
 fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let mut h = Mock::default()
         .player(1, PLAYER)
@@ -638,14 +655,19 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 
 #[test]
 fn recompute_area_effects_skips_the_pending_list() {
-    use crate::units::player::PlayerQuery;
+    use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_objects::UnitPtrHandle;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let pending = world.units_mut().get_mut(id).unwrap();
     pending.unit.mComplexUnit = Some(id);
-    // An unresolved template cannot be visited until the unit joins the active list.
-    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(11).unwrap())
+    let effect = world.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
+        count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+        template: None,
+        fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
+    });
+    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(effect).unwrap())
         .apply_in(&mut world, handle)
         .unwrap();
     let mut owner = Box::new(crate::world::Player::new());
@@ -653,7 +675,17 @@ fn recompute_area_effects_skips_the_pending_list() {
     lists[PlayerList::Pending].push(handle);
     owner.lists = Some(lists);
     let player = world.register_unplaced_player(owner);
-    GeneratedEffects.read(&world, player);
+    mark_generated(&mut world, player);
+
+    assert!(!world.area_effects.fields(effect).mDirty);
+
+    // The same effect becomes eligible on the owner's active chain.
+    let owner = world.player_by_handle_mut(player).unwrap();
+    owner.lists.as_mut().unwrap()[PlayerList::Pending].clear();
+    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    owner.objects.mLastUnit = owner.objects.mFirstUnit;
+    mark_generated(&mut world, player);
+    assert!(world.area_effects.fields(effect).mDirty);
 }
 
 fn health_world() -> (crate::World, u64) {

@@ -223,11 +223,19 @@ fn world(
 
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::terrain_mesh(p[1], &mut mesh(), true);
+            crate::gamecpp::db_media::terrain_mesh(
+                crate::gamecpp::db_media::TerrainIndex::from_handle(p[1]),
+                &mut mesh(),
+                true,
+            );
         }
         EE_SCREENS_SELTX_TERRAIN_UNLOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::terrain_mesh(p[1], &mut mesh(), false);
+            crate::gamecpp::db_media::terrain_mesh(
+                crate::gamecpp::db_media::TerrainIndex::from_handle(p[1]),
+                &mut mesh(),
+                false,
+            );
         }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();

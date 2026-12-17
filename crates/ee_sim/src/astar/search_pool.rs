@@ -39,6 +39,10 @@ impl<M> Pool<M> {
         self.machines.get_mut(&h)
     }
 
+    pub(super) fn restore(&mut self, h: u64, machine: M) {
+        self.machines.insert(h, machine);
+    }
+
     pub(super) fn take(&mut self, h: u64) -> Option<(u64, M)> {
         self.machines.remove(&h).map(|machine| (h, machine))
     }
@@ -47,6 +51,22 @@ impl<M> Pool<M> {
 pub(super) trait Machine: Sized {
     fn pool(world: &mut World) -> &mut Pool<Self>;
     fn reserve_handle(&mut self, world: &mut World) -> u64;
+
+    /// Continue a queued search that needs neither host setup nor output.
+    /// A running machine's larger next budget is visible with the result.
+    fn advance_queue(
+        world: &mut World,
+        handle: u64,
+        ready: impl FnOnce(&Self) -> Option<CaptureRun>,
+        run: impl FnOnce(&World, &mut Self, CaptureRun) -> (bool, i64),
+    ) -> Option<(bool, i64)> {
+        let pool = Self::pool(world);
+        let capture = ready(pool.get(handle)?)?;
+        let (_, mut machine) = pool.take(handle)?;
+        let result = run(world, &mut machine, capture);
+        Self::pool(world).restore(handle, machine);
+        Some(result)
+    }
 
     /// A phase may start from a queued machine or a machine that has just
     /// finished a host call. Keep the machine detached only for a subsequent
@@ -60,7 +80,7 @@ pub(super) trait Machine: Sized {
             let (h, machine) = start(world)?;
             let (machine, result) = edit(world, h, machine);
             if let Some(machine) = machine {
-                Self::pool(world).machines.insert(h, machine);
+                Self::pool(world).restore(h, machine);
             }
             Some(result)
         })

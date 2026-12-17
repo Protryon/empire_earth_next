@@ -137,7 +137,7 @@ fn wa_water_frame(mesh: &TerrainRender) {
             .iter()
             .map(|n| {
                 n.as_ref().and_then(|(name, load, packed)| {
-                    r.textures_mut().named(name, *load, || pass_texture_png(name, *packed))
+                    r.texture_library().textures().named(name, *load, || pass_texture_png(name, *packed))
                 })
             })
             .collect();
@@ -286,7 +286,8 @@ pub(crate) fn decoded_as(
     r: &mut ee_render::renderer::Renderer,
     texture: Option<ee_render::renderer::textures::AnimatedTextureId>,
 ) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
-    texture.and_then(|t| r.animated_textures_mut().packed_as(t)).map(|(file, load)| (file.to_owned(), load))
+    let animated = r.texture_library().animated();
+    texture.and_then(|t| animated.packed_as(t)).map(|(file, load)| (file.to_owned(), load))
 }
 
 /// A texture file's PNG as a pass decodes it: a pack file (`packed`) on the data path, else [`sky_texture_png`].
@@ -328,8 +329,10 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
             r,
             texture.material().map(|m| m.texture),
         ) {
-            Some((file, packed)) => r.textures_mut().named(&file, packed, || pass_texture_png(&file, true)),
-            None => r.textures_mut().named(name, load, || sky_texture_png(name)),
+            Some((file, packed)) => {
+                r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
+            }
+            None => r.texture_library().textures().named(name, load, || sky_texture_png(name)),
         };
         if frame.space_map {
             stars = sky(STAR_TEXTURE_NAME, star_texture);
@@ -392,9 +395,11 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
                         let is_cliff = *index >= 1 && *index <= cliff_count;
                         let texture = named.as_ref().and_then(|(name, load, packed)| {
                             if is_cliff {
-                                r.textures_mut().named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library()
+                                    .textures()
+                                    .named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
                             } else {
-                                r.textures_mut().named(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library().textures().named(name, *load, || pass_texture_png(name, *packed))
                             }
                         });
                         (texture, *index)
@@ -441,9 +446,12 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
                 if !grid_runs.is_empty() {
                     let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
                     let area_tex = match decoded_as(r, area_effect_texture().material().map(|m| m.texture)) {
-                        Some((file, packed)) => r.textures_mut().named(&file, packed, || pass_texture_png(&file, true)),
+                        Some((file, packed)) => {
+                            r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
+                        }
                         None => r
-                            .textures_mut()
+                            .texture_library()
+                            .textures()
                             .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
                     };
                     let start = draw.grid_corners.len() as u32;
@@ -477,13 +485,11 @@ type PassFile = (String, ee_render::renderer::textures::TextureLoad, bool);
 #[cfg(not(test))]
 pub(crate) fn te_texture_named(texture: Option<ee_render::renderer::textures::AnimatedTextureId>) -> Option<PassFile> {
     let texture = texture?;
-    ee_render::gx::ffi::with_renderer(|r| {
-        let a = r.animated_textures_mut();
-        match a.packed_as(texture) {
-            Some((file, load)) => Some((file.to_owned(), load, true)),
-            None => a.loaded_as(texture).map(|(name, load)| (name.to_owned(), load, false)),
-        }
-    })
+    let a = ee_render::renderer::system::texture_library().animated();
+    match a.packed_as(texture) {
+        Some((file, load)) => Some((file.to_owned(), load, true)),
+        None => a.loaded_as(texture).map(|(name, load)| (name.to_owned(), load, false)),
+    }
 }
 
 /// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the
@@ -519,7 +525,8 @@ pub fn te_place_terrain() {
         let resolved: Vec<_> = lines
             .iter()
             .map(|(pts, texture, width)| {
-                let tex = texture.material().and_then(|m| r.animated_textures_mut().resolve(m)).and_then(|(t, _)| t);
+                let tex =
+                    texture.material().and_then(|m| r.texture_library().animated().resolve(m)).and_then(|(t, _)| t);
                 (pts, tex, *width)
             })
             .collect();
@@ -700,7 +707,7 @@ pub(super) fn rc_fill(
         return;
     }
     let ticks = if super::globals::have!(gPhysics) {
-        (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
+        (crate::gamecpp::records::with_g_physics(|o| o.rts.mTicksRun.get()) as i64) as u32
     } else {
         0
     };

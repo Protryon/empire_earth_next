@@ -1,0 +1,319 @@
+//! Unlike weather-only routing, one path sector can own multiple sub-sectors.
+//! Exercise both the sparse geometry and the direct lookup grids on restore.
+use ee_sim::{
+    astar::{
+        cm::{EeAStarCmRecord, EeAStarCmTable as Table},
+        cm_io, cm_query,
+        continent_grid::TilePoint,
+        pm,
+    },
+    units::tick_driver::offline::TerrainArchive,
+    world::Map,
+    World,
+};
+
+#[path = "support/graph.rs"]
+mod graph;
+use graph::{area, words, Block};
+
+fn column(x: i32) -> [TilePoint; 2] {
+    [TilePoint { x, y: 0 }, TilePoint { x, y: 1 }]
+}
+
+const COLUMNS: [u16; 4] = [1, 1, 2, 2];
+
+fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
+    let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
+    graph::regions(2, [left, Block { x: 1, kind: 10, ..left }], &grid_ids, recycled, Some([0, 0]))
+}
+
+fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
+    let continent = terrain.continent_of_id(1);
+    let sector = terrain.sector_at(0, 0);
+    assert_ne!(sector, 0);
+    assert_eq!(terrain.tables().area(1), continent);
+    assert_eq!(cm_io::area_tile_count_in(world, continent), 4);
+    for x in 0..2 {
+        let id = x as usize + 1;
+        let path = terrain.table_at(Table::PathAreas, id);
+        let sub = terrain.table_at(Table::PathSubSectors, id);
+        assert_ne!(sub, 0);
+        assert_eq!(terrain.tables().area(id as u32 + 1), path);
+        assert_eq!(cm_io::area_tile_points_in(world, path), column(x));
+        for point in column(x) {
+            assert_eq!(terrain.sector_at(point.x, point.y), sector);
+            assert_eq!(terrain.find_sub_sector_in(world, point), sub);
+            assert_eq!(cm_query::path_area_at_in(world, terrain, point), path);
+            assert_eq!(cm_query::sector_path_area_at_in(world, terrain, sector, point), path);
+            assert_eq!(cm_query::continent_path_area_at_in(world, terrain, continent, point), path);
+        }
+    }
+}
+
+fn source_world() -> World {
+    let mut source = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for i in 0..4 {
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(i % 2, i / 2, Some(index));
+    }
+    source.install_map(map);
+    source
+}
+
+#[test]
+fn a_sector_with_two_subsectors_restores_both_paths_and_recaptures_identically() {
+    let mut source = source_world();
+    let mut record = EeAStarCmRecord::new();
+    let original = regions(COLUMNS, false);
+    let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+    record.finish_region_restore(loaded);
+    let first = pm::install_standalone(&mut source, record);
+    check_queries(&source, &first);
+    let bytes = TerrainArchive::save(&source).unwrap();
+    assert!(bytes.ends_with(&original));
+
+    let mut target = World::new();
+    let second = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    for kind in [Table::Continents, Table::PathSectors, Table::PathAreas, Table::PathSubSectors] {
+        assert_eq!(first.table(kind).len(), second.table(kind).len());
+        for (&old, &new) in first.table(kind).iter().zip(second.table(kind)).skip(1) {
+            assert_ne!(old, new);
+        }
+    }
+    drop(first);
+    drop(source);
+    check_queries(&target, &second);
+    assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+}
+
+#[test]
+fn recycled_ids_survive_restore_and_misfiled_tiles_reject_the_whole_installation() {
+    let mut source = source_world();
+    let mut record = EeAStarCmRecord::new();
+    let original = regions(COLUMNS, true);
+    let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+    record.finish_region_restore(loaded);
+    pm::install_standalone(&mut source, record);
+    let bytes = TerrainArchive::save(&source).unwrap();
+    assert!(bytes.ends_with(&original));
+
+    // All IDs still name live sub-sectors. Each has two cells. Only the
+    // correspondence between grid cells and sparse columns is wrong.
+    let mut damaged = bytes.clone();
+    let offset = bytes.len() - original.len();
+    damaged[offset..].copy_from_slice(&regions([1, 2, 1, 2], true));
+    let mut target = World::new();
+    assert!(TerrainArchive::decode(&damaged).unwrap().install(&mut target).is_err());
+    assert!(target.map().is_none() && target.areas().is_empty());
+
+    let restored = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    check_queries(&target, &restored);
+    assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    let mut allocator = restored.as_ref().clone();
+    assert_eq!(allocator.last_sub_sector_id, 3);
+    assert_eq!(allocator.table(Table::PathSubSectors)[3], 0);
+    assert_eq!(allocator.new_sub_sector_id(), 3);
+    assert_eq!(allocator.new_sub_sector_id(), 4);
+    assert_eq!(allocator.next_path_area_id, 5);
+    assert_eq!(allocator.table(Table::PathAreas)[3..], [0, 0]);
+    assert_eq!(allocator.new_path_area_id(), 4);
+    assert_eq!(allocator.new_path_area_id(), 3);
+    assert_eq!(allocator.new_path_area_id(), 5);
+}
+
+#[test]
+fn full_routes_reject_inconsistent_reverse_corners_and_path_tiles() {
+    let mut source = source_world();
+    let mut record = EeAStarCmRecord::new();
+    let original = regions(COLUMNS, false);
+    let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+    record.finish_region_restore(loaded);
+    pm::install_standalone(&mut source, record);
+    let bytes = TerrainArchive::save(&source).unwrap();
+
+    // Both references resolve, but only one direction now lists a corner.
+    let mut link = Vec::new();
+    words(&mut link, &[1, 2, 1, 2, 0, 0, 0, 0, 2, 1, 1, 1, 1, -1]);
+    let link_start = bytes.windows(link.len()).position(|row| row == link).unwrap();
+    let mut inconsistent = bytes.clone();
+    inconsistent[link_start + 16..link_start + 20].copy_from_slice(&1u32.to_le_bytes());
+
+    // Sub-sector and continent are unchanged. Only the path area moves.
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    area(&mut left, Table::PathAreas, 2, &column(0));
+    area(&mut right, Table::PathAreas, 2, &column(1));
+    let at = bytes.windows(left.len()).position(|row| row == left).unwrap();
+    let mut shifted = bytes.clone();
+    shifted[at..at + left.len()].copy_from_slice(&right);
+
+    let mut target = World::new();
+    for damaged in [inconsistent, shifted] {
+        assert!(TerrainArchive::decode(&damaged).unwrap().install(&mut target).is_err());
+        assert!(target.map().is_none() && target.areas().is_empty());
+    }
+    let restored = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    check_queries(&target, &restored);
+}
+
+#[test]
+fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
+    use ee_sim::{
+        astar::request::{take_completed, EePathAsgFlags},
+        world::game_hooks::WorldStore,
+    };
+    let mut source = source_world();
+    graph::install(&mut source, 2);
+    let bytes = TerrainArchive::save(&source).unwrap();
+    let mut target = World::new();
+    TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    for world in [source, target] {
+        let store = WorldStore::new(world);
+        let request = pm::call(
+            &store,
+            pm::PathCall::RequestPath {
+                from: (0, 0),
+                to: (0, 1),
+                player: 1,
+                flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                kind: 1,
+                revs: 500,
+                modifier: None,
+                unlimited: false,
+            },
+        )
+        .request();
+        let mut tick = pm::PathUpdate::begin(&store).unwrap();
+        assert!(tick.run().is_none(), "isolated routes need no sector repair");
+        let path = store.update(|world| take_completed(world, request)).unwrap();
+        assert_eq!(path.last(), Some(&[0, 1]));
+    }
+}
+
+fn path_map(diamond: bool) -> (World, EeAStarCmRecord) {
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.configure_dimensions(2, 1, 2);
+    map.rts.mB195620 = true;
+    map.terrain.create_flat_mesh(2, 1);
+    map.reserve_tiles(9);
+    map.reset_grid(9);
+    let mut ids = [0; 9];
+    for y in 0..3 {
+        for x in 0..3 {
+            if !diamond || map.terrain.is_valid_tile(x as u32, y as u32) {
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+                ids[x * 3 + y] = if x == 0 { 1 } else { 2 };
+            }
+        }
+    }
+    world.install_map(map);
+    let left = Block { x: 0, y: 0, width: 1, height: if diamond { 2 } else { 3 }, kind: 1 };
+    let right = Block { x: 1, y: 0, width: 2, height: 3, kind: 1 };
+    let bytes = graph::regions(3, [left, right], &ids, false, None);
+    let mut record = EeAStarCmRecord::new();
+    let loaded = record.restore_loaded_in(&mut world, &bytes).unwrap();
+    record.finish_region_restore(loaded);
+    (world, record)
+}
+
+#[test]
+fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
+    use ee_sim::{app::storm::StormSchedule, astar::request::EePathAsgFlags, world::game_hooks::WorldStore};
+    for diamond in [false, true] {
+        let mut checkpoint = None;
+        for (cached_subs, cached_continents) in [(true, true), (false, true), (false, false)] {
+            let (mut source, mut record) = path_map(diamond);
+            if !cached_subs {
+                record.sub_sector_ids = None;
+            }
+            if !cached_continents {
+                record.continent_ids = None;
+            }
+            pm::install_standalone(&mut source, record);
+            let bytes = TerrainArchive::save(&source).unwrap();
+            let mut target = World::new();
+            let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+            assert_eq!(terrain.sub_sector_ids.is_some(), cached_subs);
+            assert_eq!(terrain.continent_ids.is_some(), cached_continents);
+            assert_eq!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 0 }) == 0, diamond);
+            assert_ne!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 1 }), 0);
+            assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+
+            let store = WorldStore::new(target);
+            store.shared().clock.set_standalone_rate(1, 1.);
+            store.update(|w| w.storms.install_manager(1));
+            let request = pm::call(
+                &store,
+                pm::PathCall::RequestPath {
+                    from: (0, 1),
+                    to: (2, 1),
+                    player: 1,
+                    flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                    kind: 1,
+                    revs: 500,
+                    modifier: None,
+                    unlimited: false,
+                },
+            )
+            .request();
+            let pending = StormSchedule::default().checkpoint_with_requests(&store, 1, &[(1, request)]).unwrap();
+            assert_eq!(checkpoint.get_or_insert_with(|| pending.clone()), &pending);
+        }
+    }
+}
+
+#[test]
+fn native_path_holes_are_allowed_only_outside_the_playable_mesh() {
+    for (slot, value) in [(1, 0), (2, 1), (6, 2)] {
+        let (mut world, mut record) = path_map(true);
+        record.sub_sector_ids.as_mut().unwrap()[slot] = value;
+        pm::install_standalone(&mut world, record);
+        assert!(TerrainArchive::save(&world).is_err());
+    }
+}
+
+#[test]
+fn repaired_subsector_keeps_both_center_and_single_tile_area_membership() {
+    use ee_sim::astar::cm_host;
+    let center = TilePoint { x: 1, y: 0 };
+    let edge = TilePoint { x: 1, y: 1 };
+    for (kind, singleton, valid) in [(1, edge, true), (1, center, false), (10, edge, false)] {
+        let mut source = source_world();
+        let mut record = EeAStarCmRecord::new();
+        let left = Block { x: 0, y: 0, width: 1, height: 2, kind: 1 };
+        let mut original = graph::regions(2, [left, Block { x: 1, kind, ..left }], &COLUMNS, false, None);
+        // Both sub-sectors now point to area 1. The area owning the
+        // second cell of the right column still has its own serial.
+        let mut fields = Vec::new();
+        words(&mut fields, &[1, 0, 2, 1, 2, 2, kind, -1]);
+        let at = original.windows(fields.len()).rposition(|b| b == fields).unwrap();
+        original[at + 16..at + 20].copy_from_slice(&1i32.to_le_bytes());
+        let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+        record.finish_region_restore(loaded);
+        let other = if singleton == center { edge } else { center };
+        let [a, b] = column(0);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &[a, b, other]);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &[singleton]);
+        pm::install_standalone(&mut source, record);
+        let bytes = TerrainArchive::save(&source);
+        if !valid {
+            assert!(bytes.is_err());
+            continue;
+        }
+        let mut target = World::new();
+        let bytes = bytes.unwrap();
+        let rec = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(cm_query::path_area_at_in(&target, &rec, edge), rec.table_at(Table::PathAreas, 1));
+        assert_eq!(
+            cm_query::sector_path_area_at_in(&target, &rec, rec.sector_at(1, 1), edge),
+            rec.table_at(Table::PathAreas, 2)
+        );
+        assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    }
+}

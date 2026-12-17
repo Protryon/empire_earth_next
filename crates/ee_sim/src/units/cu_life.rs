@@ -9,7 +9,9 @@
 
 use crate::ids::BehaviorId;
 use crate::units::cu_body::*;
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
+#[cfg(test)]
+use crate::units::cu_records::Field;
+use crate::units::cu_records::{Change, ClassField, FloatField, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
@@ -713,7 +715,7 @@ enum ResetStage {
 enum ResetBoundary {
     Cleanup(crate::ids::UnitId, QueueCleanup),
     Release(UnitEffectList, AreaLinks),
-    Draw { has_class: bool, has_stats: bool, stream: super::cu_records::PendingDraw },
+    Draw { has_class: bool, has_stats: bool },
     Model(PendingModelRelease),
 }
 
@@ -748,15 +750,14 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        let links = AreaLinks::capture(step.world, unit, list).expect("live effect owner");
-                        if !links.items.is_empty() {
+                        if let Some(links) = AreaLinks::clear_unit(step.world, unit, list) {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }
                     LifeUpdate::ResetMapState.apply(&mut step.world.units_mut().get_mut(step.key?)?.complex);
-                    let (has_class, has_stats, draw) = ResetHeading { random }.resolve(step.world, unit);
-                    if let Some(stream) = draw {
-                        return Some(ResetBoundary::Draw { has_class, has_stats, stream });
+                    let (has_class, has_stats) = ResetHeading.resolve(step.world, unit);
+                    if random {
+                        return Some(ResetBoundary::Draw { has_class, has_stats });
                     }
                     Self::Record { has_class, has_stats, heading: TWO_PI }
                 }
@@ -860,9 +861,11 @@ impl UnitReset {
         let mut stage = ResetStage::Start { identity };
         let mut records = super::eu_more::Game::for_owner(owner);
         loop {
-            let (unit, pending) = records.records(|world| {
+            let (unit, pending, random) = records.records(|world| {
                 let unit = *handle.get_or_insert_with(|| super::eu_more::publish_complex(world));
-                (unit, self.advance(world, unit, stage))
+                let pending = self.advance(world, unit, stage);
+                let random = matches!(pending, Some(ResetBoundary::Draw { .. })).then(|| world.shared.random.clone());
+                (unit, pending, random)
             });
             let Some(boundary) = pending else { return unit };
             stage = match boundary {
@@ -890,9 +893,11 @@ impl UnitReset {
                     links.release(owner);
                     ResetStage::Effects { released: Some(list) }
                 }
-                ResetBoundary::Draw { has_class, has_stats, stream } => {
-                    ResetStage::Record { has_class, has_stats, heading: stream.generate() * TWO_PI }
-                }
+                ResetBoundary::Draw { has_class, has_stats } => ResetStage::Record {
+                    has_class,
+                    has_stats,
+                    heading: random.expect("heading draw").generate() * TWO_PI,
+                },
                 ResetBoundary::Model(reset) => {
                     let cleared = reset.clear_model();
                     ResetStage::Appearance(reset, cleared)
@@ -903,19 +908,16 @@ impl UnitReset {
 }
 
 #[derive(Clone, Copy)]
-struct ResetHeading {
-    random: bool,
-}
+struct ResetHeading;
 
 impl super::cu_records::RecordQuery for ResetHeading {
-    type Value = (bool, bool, Option<super::cu_records::PendingDraw>);
+    type Value = (bool, bool);
 
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
         let record = super::rec::unit_in(world, unit);
         let has_class = record.is_some_and(|u| u.unit.mUnitClass.is_some());
         let has_stats = has_class && super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer)) != 0;
-        let draw = self.random.then(|| super::cu_records::PendingDraw::Stream(world.shared.random.clone()));
-        (has_class, has_stats, draw)
+        (has_class, has_stats)
     }
 
     #[cfg(test)]
@@ -924,11 +926,10 @@ impl super::cu_records::RecordQuery for ResetHeading {
         peer: Option<u64>,
         mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
-        use super::cu_records::{PendingDraw, Trace};
+        use super::cu_records::Trace;
         let has_class = Query::HasClass.recorded(peer, &mut read) != 0;
         let has_stats = has_class && read(Trace::HasPlayer, 0, 0) != 0;
-        let draw = self.random.then(|| PendingDraw::Recorded(f32::from_bits(read(Trace::Random, 0, 0) as u32)));
-        (has_class, has_stats, draw)
+        (has_class, has_stats)
     }
 }
 
@@ -942,8 +943,12 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
     s.h.update_life(unit, LifeUpdate::ResetMapState);
     // the record's members, from the class and stats as the original read them (the heading's draw first)
-    let (has_class, has_stats, draw) = s.h.read_record(unit, ResetHeading { random: random_heading });
-    let heading = draw.map_or(TWO_PI, |draw| draw.generate() * TWO_PI);
+    let (has_class, has_stats) = s.h.read_record(unit, ResetHeading);
+    let heading = if random_heading {
+        f32::from_bits(s.h.record(super::cu_records::Trace::Random, unit, 0, 0, 0, &mut [0.; 4]) as u32) * TWO_PI
+    } else {
+        TWO_PI
+    };
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
@@ -1027,11 +1032,7 @@ impl InitialPlacement {
             let tile =
                 (i64::from(ee_base::math::um::floor(matrix[0][3])), i64::from(ee_base::math::um::floor(matrix[1][3])));
             super::eu_body::begin_move(step.world, step.handle, tile, false);
-            let domains = Query::Class(ClassField::Domains).get(step.world, step.handle);
-            let state = super::cu_misc::initial_water_state(domains, || {
-                Query::Class(ClassField::WaterKind).get(step.world, step.handle)
-            });
-            step.change(Change::Field(Field::WaterState(state)));
+            step.update_water_state(false);
             if Query::Class(ClassField::TileSize).get(step.world, step.handle) > 1 {
                 let offset = Query::SelectedClass(self.class, ClassField::TileSize).get(step.world, step.handle) as f32
                     * 0.5
@@ -1532,7 +1533,7 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
     if flags & 8 != 0 {
         let fields = &source.complex;
         for &handle in fields.mAffectingAreaEffects.items().iter().chain(fields.mAreaEffects.items()) {
-            sum = sum.wrapping_add(crate::tech::area_records::AreaRecords::checksum_in(world, handle) as u32);
+            sum = sum.wrapping_add(crate::tech::area_records::AreaEffects::checksum_in(world, handle) as u32);
         }
     }
     sum

@@ -88,11 +88,10 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
             return Self::Disabled;
         }
         let time = u.complex.mProductionTime;
-        let view = crate::world::WorldView::from_world(world);
-        if time <= 0 || view.as_ref().is_some_and(|w| w.in_cinematic()) {
+        if time <= 0 || world.in_cinematic() {
             return Self::Running;
         }
-        let tick = view.map_or(0, |w| w.tick_ms() as i32);
+        let tick = world.unit_clock().map_or(0, |p| p.mTickTimeMs);
         let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
         if let Some(left) = remaining_production(time, tick, instant) {
             UnitEdit::ProductionTime(left).apply_in(world, unit);
@@ -756,12 +755,8 @@ pub trait UcHost {
         None
     }
     #[cfg(test)]
-    fn animation_input(
-        &mut self,
-        _class: u64,
-        _unit: u64,
-    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        panic!("unexpected animation input")
+    fn idle_draw(&mut self) -> f32 {
+        panic!("unexpected idle draw")
     }
     #[cfg(test)]
     fn animation_clock(&mut self, _class: u64, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
@@ -1535,7 +1530,7 @@ impl UnitActionHost for game::SessionGame<'_> {
     fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
         use super::eu_more::UnitRecords;
         use super::uc_anim::BreathWeather;
-        let Some((assets, weather)) = self.records.records(|world| {
+        let Some((assets, cold)) = self.records.records(|world| {
             if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
                 return None;
             }
@@ -1551,14 +1546,14 @@ impl UnitActionHost for game::SessionGame<'_> {
                 .tag_count?;
             let time = crate::world::WorldView::from_world(world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
             let weather = super::step::UnitStep::for_tick(world, unit).breath_weather(time);
-            Some((model.assets, weather))
+            let cold = match weather {
+                BreathWeather::Cold => true,
+                BreathWeather::CheckStorm(tile) => world.storms.in_snow(tile),
+                BreathWeather::MissingUnit => false,
+            };
+            Some((model.assets, cold))
         }) else {
             return;
-        };
-        let cold = match weather {
-            BreathWeather::Cold => true,
-            BreathWeather::CheckStorm(tile) => assets.environment.in_snow(tile),
-            BreathWeather::MissingUnit => false,
         };
         if cold && self.seen_by_current(unit) {
             let graphic_effect =
@@ -2136,11 +2131,10 @@ pub(crate) mod game {
         ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
             self.records.records(|world| {
                 let step = crate::units::step::UnitStep::for_tick(world, unit);
-                let world = crate::world::WorldView::from_world(step.world);
-                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
+                if step.world.in_cinematic() {
                     return None;
                 }
-                let tick_ms = world.map(|v| v.tick_ms() as i32);
+                let tick_ms = step.world.unit_clock().map(|p| p.mTickTimeMs);
                 let trace = FormulaTrace::for_session(&step.world.shared);
                 let interval = step.world.data.rules.combat.regeneration_interval;
                 let mut input = step.regeneration(garrison, tick_ms)?;

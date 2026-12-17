@@ -2310,11 +2310,7 @@ impl EeUnitsPmTick {
     /// and clock are shared records, independent of the unit arena.
     pub(super) fn from_world(world: &crate::World) -> Self {
         let mut out = EeUnitsPmTick::default();
-        let clock = match crate::world::WorldView::from_world(world) {
-            Some(view) => view.physics(),
-            None => world.shared.clock.standalone_snapshot(),
-        };
-        if let Some(p) = clock {
+        if let Some(p) = world.unit_clock() {
             out.tick_seconds = p.mTickSeconds;
             out.ticks_per_second = p.mTicksPerGameSecond;
             out.tick_time = p.mTickTime;

@@ -399,7 +399,7 @@ mod tests {
             None,
         );
         let template = template.unwrap();
-        let effect = records.effects.insert(AreaEffectHead {
+        let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields::default(),

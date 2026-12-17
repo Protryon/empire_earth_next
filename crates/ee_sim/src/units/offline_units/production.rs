@@ -1,0 +1,250 @@
+//! Queue insertion has already charged the seat. The roster owns that debit
+//! and any hero reservation. Rebind by technology ID, checking the refund
+//! price against installed definitions without emitting a gameplay cost event.
+use super::{idle::TECH_NONE, UnitArchive};
+use crate::{
+    ids::{ClassId, PlayerId, TechNodeId},
+    tech::pricing::PreparedCost,
+    world::{unit_fields::EeUnitsProductionEntry, Unit},
+    World,
+};
+use ee_base::fs::{self, Error, FsFile, FsWrite, MemoryBuffer};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Production {
+    balance: [i32; 5],
+    heroes: i32,
+    current: Option<Job>,
+    queue: Vec<(Job, i32)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Job {
+    technology: i32,
+    product: i32,
+    kind: i32,
+    duration: i32,
+    scale: u32,
+    costs: [i32; 5],
+    flags: u8,
+}
+
+impl Job {
+    fn resolve(
+        world: &World,
+        owner: PlayerId,
+        producer: i32,
+        technology: i32,
+    ) -> Result<(TechNodeId, Self), &'static str> {
+        let player = world.player(owner).ok_or("missing producer seat")?;
+        let tree = player.objects.mTechnologies.ok_or("missing production tree")?;
+        let tech = world.tech();
+        let id = tech.tree_get(tree, technology).ok_or("unknown production technology")?;
+        let node = tech.node(id).ok_or("missing production node")?;
+        let definition = tech.node_data(id).ok_or("missing production data")?;
+        let data = &definition.fields;
+        if node.is_epoch()
+            || data.mID != technology
+            || node.fields.mTree != Some(tree)
+            || technology <= 0
+            || technology == TECH_NONE
+            || (data.mCostResource != 0 && data.mRequiredStatisticValue != 0)
+        {
+            return Err("unsupported production technology");
+        }
+        let product = data.mUnitClass;
+        let class = u16::try_from(product).ok().map(ClassId::new).filter(|&id| world.class(id).is_some());
+        let scale = if data.mMakesUnit {
+            let class = class.ok_or("missing product class")?;
+            let stats = player
+                .objects
+                .upgrades
+                .get(product as usize)
+                .and_then(|&h| world.upgrade(h))
+                .filter(|stats| stats.links.mUnitClass == Some(class))
+                .ok_or("missing product stats")?;
+            stats.fields.mBuildTimeScale.to_bits()
+        } else {
+            1f32.to_bits()
+        };
+        let costs = PreparedCost::in_world(world, id, producer)
+            .reservation_costs()
+            .map(|cost| player.computer().map_or(cost, |cp| cp.fields.scale_cost(cost)));
+        let flags = u8::from(data.mMakesUnit)
+            | u8::from(node.fields.mIsAvailable) << 1
+            | u8::from(node.fields.mIsResearched) << 2
+            | u8::from(node.fields.mIsObsolete) << 3
+            | u8::from(class.is_none() && data.mKind != 3) << 4
+            | u8::from(!definition.unit_classes().is_empty()) << 5
+            | u8::from(tech.is_available(id)) << 6;
+        Ok((id, Self { technology, product, kind: data.mKind, duration: data.mBuildTime, scale, costs, flags }))
+    }
+
+    // Non-repeatable research without a unit class takes a lock at payment.
+    fn locked(&self) -> bool {
+        self.flags & 16 != 0
+    }
+
+    fn write(&self, file: &mut MemoryBuffer) -> fs::Result<()> {
+        for value in [self.technology, self.product, self.kind, self.duration] {
+            file.write_i32(value)?;
+        }
+        file.write_u32(self.scale)?;
+        for cost in self.costs {
+            file.write_i32(cost)?;
+        }
+        file.write_u8(self.flags)
+    }
+
+    fn read(file: &mut MemoryBuffer) -> fs::Result<Self> {
+        let technology = file.read_i32()?;
+        let product = file.read_i32()?;
+        let kind = file.read_i32()?;
+        let duration = file.read_i32()?;
+        let scale = file.read_u32()?;
+        let mut costs = [0; 5];
+        for value in &mut costs {
+            *value = file.read_i32()?;
+        }
+        let flags = file.read_u8()?;
+        if flags > 127 || technology <= 0 || technology == TECH_NONE {
+            return Err(Error::Failed);
+        }
+        Ok(Self { technology, product, kind, duration, scale, costs, flags })
+    }
+}
+
+impl Production {
+    fn jobs(&self) -> impl Iterator<Item = &Job> {
+        self.current.iter().chain(self.queue.iter().map(|(job, _)| job))
+    }
+
+    pub(super) fn collect_locks(
+        &self,
+        owner: PlayerId,
+        locks: &mut BTreeSet<(PlayerId, i32)>,
+    ) -> Result<(), &'static str> {
+        for job in self.jobs().filter(|job| job.locked()) {
+            if !locks.insert((owner, job.technology)) {
+                return Err("duplicate exclusive research");
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn capture(world: &World, unit: &Unit) -> Result<Option<Box<Self>>, &'static str> {
+        let cx = &unit.complex;
+        let active = !matches!(cx.mCurrentResearch, 0 | TECH_NONE);
+        if !active && cx.mBuildQueue.is_empty() {
+            return Ok(None);
+        }
+        let owner = unit.rts.mPlayer.ok_or("unowned producer")?;
+        let seat = world.player(owner).ok_or("missing producer")?;
+        let kind =
+            world.class(unit.unit.mUnitClass.ok_or("classless producer")?).ok_or("unknown producer")?.fields.mUnitType;
+        let resolve = |technology| {
+            let (node, job) = Job::resolve(world, owner, kind as i32, technology)?;
+            if world.tech().fields(node).mIsAllowed == job.locked() {
+                return Err("invalid paid production permission");
+            }
+            Ok(job)
+        };
+        let current = active.then(|| resolve(cx.mCurrentResearch)).transpose()?;
+        let mut queue = Vec::new();
+        for entry in &cx.mBuildQueue {
+            if !matches!(entry.mFlag, 0 | 1) {
+                return Err("invalid production flag");
+            }
+            queue.push((resolve(entry.mTechnology)?, entry.mFlag));
+        }
+        Ok(Some(Box::new(Self {
+            balance: std::array::from_fn(|i| seat.saved.mResourceCaps[i + 2]),
+            heroes: seat.fields.mNumHeroesInProduction,
+            current,
+            queue,
+        })))
+    }
+    pub(super) fn apply(&self, fields: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+        if let Some(job) = &self.current {
+            fields.mCurrentResearch = job.technology;
+        }
+        fields.mBuildQueue = self
+            .queue
+            .iter()
+            .map(|(job, flag)| EeUnitsProductionEntry { mTechnology: job.technology, mFlag: *flag })
+            .collect();
+    }
+    pub(super) fn write(&self, file: &mut MemoryBuffer) -> fs::Result<()> {
+        for value in self.balance {
+            file.write_i32(value)?;
+        }
+        file.write_i32(self.heroes)?;
+        file.write_u8(u8::from(self.current.is_some()))?;
+        if let Some(job) = &self.current {
+            job.write(file)?;
+        }
+        file.write_u32(self.queue.len().try_into().map_err(|_| Error::Failed)?)?;
+        for (job, flag) in &self.queue {
+            job.write(file)?;
+            file.write_u8(*flag as u8)?;
+        }
+        Ok(())
+    }
+    pub(super) fn read(file: &mut MemoryBuffer, cleared: bool) -> fs::Result<Self> {
+        let mut balance = [0; 5];
+        for value in &mut balance {
+            *value = file.read_i32()?;
+        }
+        let heroes = file.read_i32()?;
+        let current = match file.read_u8()? {
+            0 => None,
+            1 if !cleared => Some(Job::read(file)?),
+            _ => return Err(Error::Failed),
+        };
+        let mut queue = Vec::new();
+        for _ in 0..file.read_u32()? {
+            let job = Job::read(file)?;
+            let flag = file.read_u8()?;
+            if flag > 1 {
+                return Err(Error::Failed);
+            }
+            queue.push((job, i32::from(flag)));
+        }
+        if current.is_none() && queue.is_empty() {
+            return Err(Error::Failed);
+        }
+        Ok(Self { balance, heroes, current, queue })
+    }
+}
+
+impl UnitArchive {
+    pub(super) fn production_locks(&self, world: &World) -> Result<BTreeSet<TechNodeId>, &'static str> {
+        let mut locks = BTreeSet::new();
+        for row in self.rows.values() {
+            let Some(jobs) = row.idle.as_ref().and_then(|cx| cx.jobs.as_ref()) else {
+                continue;
+            };
+            let owner = row.binding.owner;
+            let seat = world.player(owner).ok_or("missing producer seat")?;
+            let kind = row.binding.class.as_ref().ok_or("missing producer class")?.kind;
+            if jobs.balance != seat.saved.mResourceCaps[2..] || jobs.heroes != seat.fields.mNumHeroesInProduction {
+                return Err("production ledger mismatch");
+            }
+            for saved in jobs.jobs() {
+                let (node, live) = Job::resolve(world, owner, kind as i32, saved.technology)?;
+                if &live != saved {
+                    return Err("production definition mismatch");
+                }
+                if saved.locked() {
+                    if !locks.insert(node) {
+                        return Err("shared production tree between seats");
+                    }
+                } else if !world.tech().fields(node).mIsAllowed {
+                    return Err("production unavailable");
+                }
+            }
+        }
+        Ok(locks)
+    }
+}

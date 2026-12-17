@@ -371,10 +371,92 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
     }
 }
 
-fn trim_waypoints(count: usize, mut pop_auto: impl FnMut() -> bool) {
-    for _ in 0..count {
-        if !pop_auto() {
-            break;
+/// Snapshot the saved count before the first install, but read the goal
+/// queue after the last effect callback. A goal destructor may change both
+/// the following goal and the unit class used for the final repairs.
+enum RepairTail {
+    Live(crate::units::cu_world::UnitEffects, Option<u32>),
+    Expired(Option<crate::tech::area_records::AreaLinks>),
+    Trim(usize),
+}
+
+enum TailWork {
+    #[cfg(not(test))]
+    Publish,
+    Effects(crate::units::cu_world::EffectWork),
+    Pop,
+}
+
+impl RepairTail {
+    fn begin(world: &mut crate::World, unit: u64, version: Version) -> Self {
+        use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
+        let record = world.units().get_by_handle(unit).expect("live effect owner");
+        if record.unit.mHitPoints < 1 {
+            return Self::Expired(AreaLinks::clear_unit(world, unit, UnitEffectList::Generated));
+        }
+        let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
+            .then_some(record.complex.mNumAreaEffects);
+        Self::Live(crate::units::cu_world::UnitEffects::rebuild(unit), saved)
+    }
+
+    fn advance(&mut self, world: &mut crate::World, unit: u64, version: Version, auto: bool) -> Option<TailWork> {
+        use crate::units::{cu_world::EffectWork, dop_records::RecordEdit, goals};
+        if !matches!(self, Self::Trim(_)) {
+            let edit = match self {
+                Self::Live(effects, saved) => {
+                    if let Some(work) = effects.advance(world) {
+                        return Some(TailWork::Effects(work));
+                    }
+                    saved.map(UnitEdit::AreaEffects)
+                }
+                Self::Expired(links) => {
+                    if let Some(links) = links.take() {
+                        return Some(TailWork::Effects(EffectWork::Release(links)));
+                    }
+                    Some(UnitEdit::ClearReleasedEffects)
+                }
+                Self::Trim(_) => unreachable!(),
+            };
+            if let Some(edit) = edit {
+                RecordEdit::Unit(edit).apply(world, unit);
+            }
+            goals::refresh_both_in(world, unit);
+            let count = if auto { goals::with_queue_in(world, unit, 0, |q| q.len()).unwrap_or(0) } else { 0 };
+            *self = Self::Trim(count);
+        }
+        let Self::Trim(remaining) = self else { unreachable!() };
+        if *remaining > 0
+            && goals::with_queue_in(world, unit, 0, |q| {
+                q.goals.last().is_some_and(|&goal| goals::auto_waypoint_in(world.goals(), goal))
+            }) == Some(true)
+        {
+            *remaining -= 1;
+            return Some(TailWork::Pop);
+        }
+        Self::finish(world, unit, version);
+        None
+    }
+
+    fn finish(world: &mut crate::World, unit: u64, version: Version) {
+        use crate::units::{dop_records::RecordEdit, rec};
+        let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
+            return;
+        };
+        let rot = class.map_or(0, |c| c.fields.mRottingTime);
+        if rot < u.complex.mRottingAwayTime {
+            RecordEdit::Unit(UnitEdit::RottingTime(rot)).apply(world, unit);
+        }
+        if version.major == 0 && version.minor <= 0xca {
+            RecordEdit::ClassDeletability.apply(world, unit);
+        }
+        let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
+            return;
+        };
+        if class.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
+            && crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.command_type() == 6001)
+            && u.unit.mResourceAmount != 0
+        {
+            RecordEdit::Unit(UnitEdit::Resource(0)).apply(world, unit);
         }
     }
 }

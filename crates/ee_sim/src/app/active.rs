@@ -811,6 +811,35 @@ mod swap_tests {
     }
 
     #[test]
+    fn reset_forgets_queued_handles_and_records_before_unit_id_reuse() {
+        use crate::app::active_ffi::{active_list_in, active_set_list_in, set_active_in};
+        use crate::units::store::EeUnitRecord;
+
+        let mut world = crate::World::new();
+        let id = 0x0100_0007;
+        let key = install(&mut world, id, 1);
+        let object = world.units().handle_of(key).unwrap();
+        world.with_unit_store_ctx(|store, _| store.insert(EeUnitRecord { id, object, ..Default::default() }));
+        assert!(world.unit_store.contains(id));
+        for list in StepList::SAVE_ORDER {
+            active_set_list_in(&mut world, list, &[id]);
+        }
+        set_active_in(&mut world, id, true);
+        assert!(world.queue_unit_swap(UnitSwap { old: key, new: key }));
+        world.active_lists.placements.push((object, 0));
+        assert!(world.active_lists.has_pending_handles());
+
+        world.clear();
+        let replacement = install(&mut world, id, 1);
+        assert!(world.unit_store.is_empty());
+        for list in StepList::SAVE_ORDER {
+            assert!(active_list_in(&world, list).is_empty());
+        }
+        assert_eq!(world.active_lists, ActiveLists::new());
+        assert_eq!(world.units().holders(replacement), Some(1));
+    }
+
+    #[test]
     fn placement_release_stops_at_the_last_holder_and_leaves_reentrant_work_queued() {
         let mut world = crate::World::new();
         let [a, b, c] = [1, 2, 3].map(|id| install(&mut world, id, 2));
