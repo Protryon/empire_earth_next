@@ -1,26 +1,13 @@
 //! Storms must progress without a graphics manager or a presentation sink.
 use ee_base::random::URandom;
-use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::app::storm::{new_fields, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
-use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::world::environment::{StormProjection, StormRect};
-use ee_sim::world::game_hooks::{GameSession, WorldStore};
-use ee_sim::world::view::{PublishedWorld, WorldRecords};
+use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::Map;
 use ee_sim::World;
 
-#[derive(Default)]
-struct Header {
-    rts: EeRtsWorldFields,
-    fields: EeWorldFields,
-    options: EeAppOptionsFields,
-    lobby: EeAppOptionsFields,
-}
-
 struct Session {
     store: WorldStore,
-    // PublishedWorld borrows these records by address. Drop the store first.
-    _header: Box<Header>,
 }
 
 impl Session {
@@ -36,21 +23,9 @@ impl Session {
                 map.set_grid_slot(x, y, Some(index));
             }
         }
-        let mut header = Box::<Header>::default();
-        header.rts.mMap = world.install_map(map) as *mut _;
-        header.rts.mGameSpeed = 1.5;
-        let publication = PublishedWorld {
-            records: WorldRecords {
-                object: std::ptr::from_ref(header.as_ref()).expose_provenance(),
-                rts: std::ptr::from_ref(&header.rts).expose_provenance(),
-                fields: std::ptr::from_ref(&header.fields).expose_provenance(),
-                game_options: std::ptr::from_ref(&header.options).expose_provenance(),
-                lobby_options: std::ptr::from_ref(&header.lobby).expose_provenance(),
-            },
-            clock: world.shared.clock.clone(),
-        };
-        GameSession::publish(&mut world, publication);
-        Self { store: WorldStore::new(world), _header: header }
+        world.install_map(map);
+        world.shared.clock.set_standalone_rate(3, 1.5);
+        Self { store: WorldStore::new(world) }
     }
 
     fn advance(&self, manager: usize, time: u32, schedule: &mut StormSchedule) -> Vec<StormProjection> {
@@ -201,7 +176,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     snow.area.set(StormRect::at([2, 2]));
     env.add_state(3, 22, snow);
 
-    shared.clock.set_rate(2, 1.);
+    assert_eq!(shared.clock.saved().mTickTime, 500.);
     shared.clock.update(|clock| {
         clock.mGameClock = 0.;
         clock.mTicksToProcess = 5;
@@ -305,4 +280,20 @@ fn weather_uses_only_the_manager_installed_on_each_world() {
     b.environment.set_weather(&dry.store, false).unwrap();
     assert_eq!(a.environment.enabled_manager(), Some(1));
     assert_eq!(b.environment.enabled_manager(), None);
+}
+
+#[test]
+fn deadlines_follow_the_explicit_rate_of_each_standalone_session() {
+    let first = Session::new();
+    let other = Session::new();
+    for scene in [&first, &other] {
+        scene.store.shared().environment.install_manager(1);
+    }
+    first.store.shared().clock.set_rate(4, 2.);
+    for (scene, expected) in [(&first, 200), (&other, 150)] {
+        let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
+        scene.advance(1, 0, &mut schedule);
+        assert_eq!(schedule.next_step, expected);
+        assert_eq!(scene.store.shared().clock.saved().mTickTime, 500.);
+    }
 }
