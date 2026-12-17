@@ -271,6 +271,11 @@ fn chunks(save: &[u8], catalog: Option<&Catalog>, source: &World) -> Native {
             .unwrap()
             .stage_units(&roster)
             .unwrap();
+        let world_save::SavedOrder::Units { chain: installed, steps: active } = setup.unit_order() else {
+            unreachable!()
+        };
+        assert_eq!(&installed, chain);
+        assert_eq!(&active, steps);
         assert_eq!(setup.map().unwrap().size(), side);
         assert!(setup.map().unwrap().unit_regions_ref().is_some());
         assert_eq!(

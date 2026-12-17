@@ -28,6 +28,11 @@ impl NativeSetup {
         script::registered_command(&self.world, self.unit(id)?.complex.mCommand)
     }
 
+    /// Read the global chain and three step lists in native save order.
+    pub fn unit_order(&self) -> super::super::SavedOrder {
+        super::super::OrderSection::Units.capture(&self.world)
+    }
+
     pub fn owner_order(&self, owner: PlayerId) -> Vec<u32> {
         player_roster::unit_ids(&self.world, u32::from(owner.raw()))
     }
@@ -117,6 +122,7 @@ impl NativeSetup {
             }
         }
         self.install_images()?;
+        self.unit_order.take().ok_or("missing native unit order")?.stage_unit_order(&mut self.world)?;
         self.phase = Phase::Units;
         Ok(self)
     }
