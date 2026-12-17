@@ -123,3 +123,81 @@ fn reject_bad_waypoint_distances_and_truncated_timer_sections() {
     path.push_back(EeUnitsWaypoint { distance: 10., start_distance: 12., ..Default::default() });
     assert!(UnitArchive::capture(&world).is_err());
 }
+
+fn worker_content(world: &mut World, arrival: bool) {
+    use ee_sim::{
+        unit_ids::EEUnitCategory,
+        units::{group::EE_MOVEMENT_LAND, pm, script},
+        world::unit_class_fields::PhysicsModelHandle,
+    };
+    let mut script = Box::<script::Script>::default();
+    let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
+        let id = script::action_id(from);
+        let mut action = script::Action::new(id as u32);
+        action.triggers.push(script::Trigger {
+            conditions: vec![i64::from(script::trigger_id(event))],
+            any_of: true,
+            true_id: script::action_id(to),
+            ..Default::default()
+        });
+        script.actions.insert(id, Box::new(action));
+    };
+    transition(b"PrepareToMove", b"MovePreparationComplete", b"Advance");
+    if arrival {
+        transition(b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint");
+    }
+    script::link(&mut script);
+    let installed = script.install(world, b"worker");
+    let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.links.mAIScript = installed;
+    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+}
+
+#[test]
+fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
+    use ee_sim::{ids::ActionHandle, units::script};
+    for name in [b"PrepareToMove".as_slice(), b"Advance"] {
+        let (mut source, key) = actor();
+        worker_content(&mut source, true);
+        let action = script::action_id(name);
+        let handle = script::class_action(&source, source.class(ClassId::new(18)).unwrap(), action);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        route(unit);
+        let cx = &mut unit.complex;
+        cx.mCommand = ActionHandle::from_u64(handle);
+        cx.mCurrentPhysicsAction = 3;
+        cx.mCurrentPhysicsOrder = 2;
+        cx.mIsCitizen = true;
+        cx.mVelocity = 0.875;
+        cx.mAngularVelocity.yaw = 0.125;
+        cx.mOrientation.yaw = -0.25;
+        cx.mU0DC.x = 3.;
+        cx.mLastMapPosition.y = 4.;
+        cx.mPushVelocityX = 0.125;
+        cx.mUnitVariables = vec![2, -1, 8];
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut target = prepared();
+        worker_content(&mut target, true);
+        archive.install(&mut target).unwrap();
+        let unit = target.units().get_by_saved(saved()).unwrap();
+        assert_ne!(unit.complex.mCommand, ActionHandle::from_u64(handle));
+        assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(action as u32));
+        assert_eq!(unit.complex.mVelocity, 0.875);
+        assert_eq!(unit.complex.mAngularVelocity.yaw, 0.125);
+        assert_eq!(unit.complex.mUnitVariables, [2, -1, 8]);
+        assert_eq!(unit.owned_goal_queue(1).unwrap().time_left(7), 18);
+        assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([6., 8., 0.], 7.)));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        let (mut changed, dest) = actor();
+        worker_content(&mut changed, false);
+        changed.units_mut().get_mut(dest).unwrap().unit.mHitPoints = 1;
+        assert!(archive.restore(&mut changed).is_err());
+        assert_eq!(changed.units().get(dest).unwrap().unit.mHitPoints, 1);
+        assert!(changed.units().get(dest).unwrap().waypoints.is_none());
+        source.units_mut().get_mut(key).unwrap().complex.mVelocity = f32::INFINITY;
+        assert!(UnitArchive::capture(&source).is_err());
+    }
+}

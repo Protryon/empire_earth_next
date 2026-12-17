@@ -1,7 +1,7 @@
 //! Portable subset of a complex unit. The production complex save
 //! also walks orders and linked objects and defers repairs to FinishLoad.
 //! Keep only independent idle state here, in the simulation's native units.
-use super::{ambient::Ambient, orders::Orders};
+use super::{ambient::Ambient, orders::Orders, worker::Worker};
 use crate::ids::ActionHandle;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
@@ -9,6 +9,7 @@ use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Idle {
     pub(super) orders: Orders,
+    pub(super) worker: Option<Box<Worker>>,
     pub(super) ambient: Option<Ambient>,
     last_hp: i32,
     power: i32,
@@ -30,9 +31,11 @@ pub(super) struct Idle {
 impl Idle {
     pub(super) fn capture(world: &crate::World, unit: &crate::world::Unit) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
+        let worker = Worker::capture(world, unit)?;
         let idle = Self {
             orders: Orders::capture(unit)?,
-            ambient: Ambient::capture(world, unit)?,
+            ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
+            worker,
             last_hp: cx.mLastHitPoints,
             power: cx.mPower,
             regeneration: cx.mRegenerationTimer,
@@ -58,7 +61,7 @@ impl Idle {
     }
 
     pub(super) fn fields(&self, command: Option<ActionHandle>) -> EeUnitsComplexUnitFields {
-        EeUnitsComplexUnitFields {
+        let mut fields = EeUnitsComplexUnitFields {
             mCommand: command,
             mRottingAwayTime: self.ambient.as_ref().map_or(0, |cmd| cmd.remaining),
             mIsPathDone: self.orders.path_done,
@@ -79,7 +82,11 @@ impl Idle {
             mIsDeletable: self.deletable,
             mIsPaidFor: self.paid,
             ..Default::default()
+        };
+        if let Some(worker) = &self.worker {
+            worker.apply(&mut fields);
         }
+        fields
     }
 
     pub(super) fn write(&self, file: &mut MemoryBuffer) -> Result<()> {
@@ -101,13 +108,17 @@ impl Idle {
                 | u8::from(self.deletable) << 2
                 | u8::from(self.paid) << 3
                 | u8::from(has_orders) << 4
-                | u8::from(self.ambient.is_some()) << 5,
+                | u8::from(self.ambient.is_some()) << 5
+                | u8::from(self.worker.is_some()) << 6,
         )?;
         if has_orders {
             self.orders.write(file)?;
         }
         if let Some(cmd) = &self.ambient {
             cmd.write(file)?;
+        }
+        if let Some(worker) = &self.worker {
+            worker.write(file)?;
         }
         Ok(())
     }
@@ -125,12 +136,13 @@ impl Idle {
         let next_trigger = file.read_u32()?;
         let updates = file.read_u32()?;
         let flags = file.read_u8()?;
-        if flags > 63 || !heal_search.is_finite() {
+        if flags > 127 || flags & 0x60 == 0x60 || !heal_search.is_finite() {
             return Err(Error::Failed);
         }
         Ok(Self {
             orders: if flags & 16 != 0 { Orders::read(file)? } else { Orders::default() },
             ambient: if flags & 32 != 0 { Some(Ambient::read(file)?) } else { None },
+            worker: if flags & 64 != 0 { Some(Box::new(Worker::read(file)?)) } else { None },
             last_hp,
             power,
             regeneration,
