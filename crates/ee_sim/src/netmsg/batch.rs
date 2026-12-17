@@ -2,6 +2,10 @@
 //! when its turn arrives, so callbacks may change later queued messages.
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 
+#[path = "fast_selection.rs"]
+mod fast_selection;
+pub use fast_selection::{FastSelection, SelectionDecision, SelectionStep};
+
 /// Tick fields used after checksum handling. The speed divisor is local
 /// to the received tick and is included explicitly in replay inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
