@@ -640,7 +640,7 @@ pub trait GroupHost {
     fn release_groups(&mut self, player: u64, which: GroupTeardown);
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
-    fn publish_finished(&mut self, group: G);
+    fn end_order(&mut self, group: u64, end: OrderEnd);
     /// the goal's `GetGoalLocation`
     fn goal_location(&mut self, target: PathTarget) -> [f32; 3];
     /// Detach only the next ready path and compute all its deliveries before
@@ -2164,12 +2164,7 @@ impl GroupAction {
         match self {
             Self::Remove { group, unit } => remove_unit(host, group as G, unit),
             Self::Move(group) => move_along_found_paths(host, group as G),
-            Self::Finish { group, goal } => {
-                if goal != 0 {
-                    host.delete_goal(goal);
-                }
-                host.publish_finished(group as G);
-            }
+            Self::Finish { group, goal } => host.end_order(group, OrderEnd::Validated(goal)),
             Self::Button(owner, index) => host.post_saved_group(&owner, index),
         }
     }
@@ -2638,22 +2633,37 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
     finish_admission(h, group, unit, pending);
 }
 
-/// `ClearGoal()`.
-pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
-    delete_current_goal(h, g, None);
-    apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), ..Default::default() })
-        .expect("live group handle");
+/// Validation freezes the goal before returning an action. Other callers
+/// end the group's current order at the start of the edit.
+#[derive(Clone, Copy)]
+pub enum OrderEnd {
+    Clear,
+    Finish,
+    Validated(u64),
 }
 
-/// A fill freezes the selection count before the goal destructor. The
-/// destructor may mutate selection order, so only retain the bound.
-fn delete_current_goal(h: &mut impl GroupHost, g: G, selection: Option<G>) -> usize {
-    let (count, goal) =
-        h.inspect(|world, _| (selection.map_or(0, |source| len(world, source)), group_in(world, g).goal));
-    if goal != 0 {
-        h.delete_goal(goal);
+impl OrderEnd {
+    pub(super) fn goal(self, world: &World, group: u64) -> u64 {
+        match self {
+            Self::Validated(goal) => goal,
+            Self::Clear | Self::Finish => group_in(world, group as G).goal,
+        }
     }
-    count
+
+    pub(super) fn publish(self, world: &mut World, group: u64) -> Option<u64> {
+        let group = group as G;
+        if matches!(self, Self::Clear) {
+            live_group(world, group).goal = 0;
+            None
+        } else {
+            Some(finish_in(world, group))
+        }
+    }
+}
+
+/// `ClearGoal()`.
+pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
+    h.end_order(raw_of(g), OrderEnd::Clear);
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
@@ -2681,8 +2691,7 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
-    delete_current_goal(h, g, None);
-    h.publish_finished(g);
+    h.end_order(raw_of(g), OrderEnd::Finish);
 }
 
 /// Publish only after goal destruction returns. Clearing the link, taking
@@ -2739,7 +2748,10 @@ impl Fill {
 /// sort 1 sorted slowest first.
 #[cfg(test)]
 pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
-    let count = delete_current_goal(h, g, Some(selection));
+    let (count, goal) = h.inspect(|world, _| (len(world, selection), group_in(world, g).goal));
+    if goal != 0 {
+        h.delete_goal(goal);
+    }
     let clear = h.update_world(|world| {
         GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets: true, ..Default::default() }
             .apply_in(world)
