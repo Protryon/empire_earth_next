@@ -226,7 +226,6 @@ fn unit_id(
         }
         let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
         let missing = MissingUnit::record(step.world, (id == EE_PATH_NO_UNIT).then_some(h));
-        #[cfg(not(test))]
         if binding.is_some() && h != 0 {
             let mut step = step;
             step.retain();

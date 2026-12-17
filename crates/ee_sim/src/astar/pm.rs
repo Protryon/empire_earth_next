@@ -158,6 +158,10 @@ pub trait PathHost:
     + crate::astar::path_search::Bounded
     + crate::astar::pm_host::PathUnits
 {
+    #[cfg(test)]
+    fn uses_fixture_units(&self) -> bool {
+        false
+    }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
     fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]);
 }
@@ -428,11 +432,38 @@ impl PathManager {
 
     fn release_unit(&mut self, host: &mut dyn PathHost, n: u32) {
         let id = std::mem::replace(&mut self.node_mut(n).unit, EE_PATH_NO_UNIT);
-        if id != EE_PATH_NO_UNIT {
+        if id == EE_PATH_NO_UNIT {
+            return;
+        }
+        #[cfg(test)]
+        if host.uses_fixture_units() {
+            let unit = host.held_unit(id);
+            host.unit_reference(unit, false);
+            return;
+        }
+        let Some(generation) = self.installation.clone() else {
             let unit = host.held_unit(id);
             if unit != 0 {
-                self.during_callback(host, |host| host.unit_reference(unit, false));
+                host.unit_reference(unit, false);
             }
+            return;
+        };
+
+        // Only a destructor needs access to the live queues. A surviving
+        // walker drops the node's holder in the very edit that resolved it.
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        let release = self.publish(host.session(), destination, |world, _| {
+            let unit = super::pm_host::resolve(world, id);
+            crate::units::FinalRelease::take(world, unit)
+        });
+        if let Some(last) = release {
+            self.resume_after(host, generation, saved, |host| {
+                #[cfg(not(test))]
+                last.finish(host.session());
+                #[cfg(test)]
+                let _ = (last, host);
+            });
         }
     }
 
@@ -1954,39 +1985,84 @@ impl<'a> Detached<'a> {
         finish: impl FnOnce(&mut crate::World, &mut PathManager, T) -> R,
     ) -> Option<R> {
         let Self { running, mut manager, mut host } = self;
-        let result = catch_unwind(AssertUnwindSafe(|| body(&mut manager, &mut host)));
-        resumed(host.owner.update(|world| {
-            let result = match result {
-                Ok(value) if world.path_manager.as_ref().is_some_and(|i| running.owns(i)) => {
-                    catch_unwind(AssertUnwindSafe(|| Some(finish(world, &mut manager, value))))
-                }
-                Ok(_) => Ok(None),
-                Err(panic) => Err(panic),
-            };
-            running.restore(world, manager);
-            result
-        }))
+        let destination = Destination::Finish(&running);
+        match catch_unwind(AssertUnwindSafe(|| body(&mut manager, &mut host))) {
+            Ok(value) => manager
+                .publish(host.owner, destination, |world, m| {
+                    Some(catch_unwind(AssertUnwindSafe(|| finish(world, m, value))))
+                })
+                .map(resumed),
+            Err(panic) => {
+                let _ = manager.publish(host.owner, destination, |_, _| Some(()));
+                resume_unwind(panic)
+            }
+        }
+    }
+}
+
+enum Destination<'a> {
+    Finish(&'a Running),
+    Callback { generation: &'a Weak<()>, saved: &'a mut Weak<()> },
+}
+
+impl Destination<'_> {
+    fn accepts(&self, installed: &Installed) -> bool {
+        installed.manager.is_none()
+            && match self {
+                Self::Finish(running) => running.owns(installed),
+                Self::Callback { generation, .. } => generation.ptr_eq(&Arc::downgrade(&installed.generation)),
+            }
     }
 }
 
 impl PathManager {
+    /// Closing a command preserves its reservation for capture. Only a
+    /// callback temporarily yields it. Preparation can also consume all
+    /// remaining work in place, without publishing or reclaiming anything.
+    fn publish<T>(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        destination: Destination<'_>,
+        prepare: impl FnOnce(&mut crate::World, &mut Self) -> Option<T>,
+    ) -> Option<T> {
+        owner.update(|world| {
+            if !destination.accepts(world.path_manager.as_ref()?) {
+                return None;
+            }
+            let value = prepare(world, self)?;
+            // A command's closing edit may replace the installation. Preserve
+            // its result (including a panic) without restoring stale queues.
+            if let Some(installed) = world.path_manager.as_mut().filter(|i| destination.accepts(i)) {
+                if let Destination::Callback { saved, .. } = destination {
+                    *saved = std::mem::take(&mut installed.reserved);
+                }
+                installed.manager = Some(std::mem::take(self));
+            }
+            Some(value)
+        })
+    }
+
     /// A nested search sees the live queues, including the current pin.
-    /// Return the caller's reservation only after the nested work finishes.
     fn during_callback<T>(&mut self, host: &mut dyn PathHost, body: impl FnOnce(&mut dyn PathHost) -> T) -> T {
         let Some(generation) = self.installation.clone() else {
             return body(host);
         };
-        let saved = host.session().update(|world| {
-            let installed = world.path_manager.as_mut()?;
-            if !generation.ptr_eq(&Arc::downgrade(&installed.generation)) || installed.manager.is_some() {
-                return None;
-            }
-            installed.manager = Some(std::mem::take(self));
-            Some(std::mem::take(&mut installed.reserved))
-        });
-        let Some(saved) = saved else {
+        let mut saved = Weak::new();
+        let destination = Destination::Callback { generation: &generation, saved: &mut saved };
+        if self.publish(host.session(), destination, |_, _| Some(())).is_none() {
             return body(host);
-        };
+        }
+        self.resume_after(host, generation, saved, body)
+    }
+
+    /// Return the caller's reservation only after the nested work finishes.
+    fn resume_after<T>(
+        &mut self,
+        host: &mut dyn PathHost,
+        generation: Weak<()>,
+        saved: Weak<()>,
+        body: impl FnOnce(&mut dyn PathHost) -> T,
+    ) -> T {
         let result = catch_unwind(AssertUnwindSafe(|| body(host)));
         self.installation = Some(generation.clone());
         host.session().update(|world| {

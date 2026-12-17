@@ -159,6 +159,9 @@ impl SearchSession for Fake {
     }
 }
 impl PathHost for Fake {
+    fn uses_fixture_units(&self) -> bool {
+        true
+    }
     fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
         for h in spares.tiles.drain(..).rev() {
             self.machines.get_mut(&h).unwrap().deleted = true;
@@ -1135,10 +1138,12 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
 
     let cell = install_for_test();
     let owner: &dyn GameWorld = cell.as_ref();
-    let unit = owner.update(|world| {
+    let (key, unit) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mUnitID = 17;
-        world.units_mut().insert(u, false).1
+        let (key, handle) = world.units_mut().insert(u, false);
+        world.unit_ids.register(17, handle as usize);
+        (key, handle)
     });
     let request = request::new(owner, 1, 1, [0, 0], [1, 1], &[false; 17]);
     let probe = Probe { owner: cell.clone(), writes: AtomicUsize::new(0) };
@@ -1148,7 +1153,11 @@ fn graph_binding_and_pool_retirement_share_each_uninterrupted_edit() {
         assert_eq!(manager.node(n).unit, 17);
         assert_eq!(request::references(owner, request), Some(2));
         assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(2));
+        probe.writes.store(0, Ordering::Relaxed);
         manager.release_node(host, n);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
         for _ in 0..3 {
             manager.new_node(host, request, 0);
         }
