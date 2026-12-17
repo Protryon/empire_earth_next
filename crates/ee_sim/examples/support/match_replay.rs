@@ -1,6 +1,26 @@
 //! A fixed two-seat match. Static roster and rules are fixture data.
 //! Persist the changing ledger alongside the production manager bytes.
-use super::Driver;
+use super::{opponent::Opponent, Driver};
+use ee_sim::units::tick_driver::offline::Inputs;
+pub(super) const END: u32 = 4096;
+
+pub(super) struct Match {
+    round: OfflineRound,
+    opponent: Opponent,
+}
+
+impl Match {
+    pub(super) fn inputs(&mut self) -> Inputs<'_> {
+        Inputs {
+            authority: true,
+            local: self.round.victory.local,
+            scenario_game: true,
+            round: Some(&mut self.round),
+            scripts: Some(self.opponent.scripts()),
+            ..Default::default()
+        }
+    }
+}
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
@@ -19,16 +39,25 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<OfflineRound> {
-    driver.store.update(|world| {
-        let mut second = Box::new(Player::new());
+pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Match> {
+    let (saved, ai) = if let Some(bytes) = saved {
+        let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
+        let (scenario, ai) =
+            rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData)?;
+        (Some(scenario), Some(ai))
+    } else {
+        (None, None)
+    };
+    let round = driver.store.update(|world| -> io::Result<OfflineRound> {
+        let mut second = Box::new(Player::new_computer());
         second.lists = Some(Box::default());
         world.set_player(opponent(), second);
         world.initialize_player_groups(opponent());
         for (team, slot) in [1u8, 2].into_iter().enumerate() {
             let player = world.player_mut(PlayerId::new(slot).unwrap()).unwrap();
             player.rts.mPlayerID = slot.into();
-            player.kind.mKind = EeUnitsPlayerKindTag::Human;
+            player.rts.mSlot = slot;
+            player.kind.mKind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
             player.saved.mEndOfGameCount = 1;
             teams_ffi::set_team_in(world, team, &[slot.into()]);
         }
@@ -69,7 +98,7 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Offline
             entries.set_condition(0, false, 1);
             entries.set_effect(0, 15, 1);
             entries.set_operator(ee_sim::scenario::trigger_members::TriggerList::Effects, 0, 1);
-            entries.set_effect(1, 39, 2);
+            entries.set_effect(1, END - 1, 2);
             id
         };
         let victory = OfflineVictory {
@@ -81,18 +110,26 @@ pub(super) fn setup(driver: &Driver, saved: Option<&[u8]>) -> io::Result<Offline
             wonders: 0,
         };
         Ok(OfflineRound { victory, difficulty: 1, speed: 1., time_of_day: 0. })
-    })
+    })?;
+    Ok(Match { round, opponent: Opponent::install(&driver.store, ai)? })
 }
 
-pub(super) fn save(driver: &Driver, round: &OfflineRound) -> Vec<u8> {
-    driver.store.update(|world| {
+pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
+    let round = &state.round;
+    let scenario = driver.store.update(|world| {
         let mut bytes = world.player(opponent()).unwrap().saved.mResourceCaps[3].to_le_bytes().to_vec();
         bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
         bytes
-    })
+    });
+    let mut payload = (scenario.len() as u32).to_le_bytes().to_vec();
+    payload.extend(scenario);
+    payload.extend(state.opponent.save()?);
+    Ok(payload)
 }
 
-pub(super) fn observe(driver: &Driver, round: &OfflineRound, mut emit: impl FnMut(u32)) {
+pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
+    let round = &state.round;
+    state.opponent.observe(&mut emit);
     driver.store.inspect(|world| {
         assert!(WorldView::from_world(world).is_none());
         let manager = world.scenario().manager(round.victory.manager).unwrap();
@@ -117,9 +154,10 @@ pub(super) fn observe(driver: &Driver, round: &OfflineRound, mut emit: impl FnMu
 }
 
 /// Independent expectations catch a regression common to both processes.
-pub(super) fn check_tick(driver: &Driver, tick: u32) {
+pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
+    state.opponent.check_tick(tick);
     driver.store.inspect(|world| {
-        let terminal = tick == 40;
+        let terminal = tick == END;
         assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(winner.saved.mGameResult, u32::from(terminal), "winner at tick {tick}");
