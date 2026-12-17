@@ -141,34 +141,49 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
     }
 }
 
-/// `SightMoved(old x, old y, new x, new y)`: the line of sight moved from the old tile to the new one (added or
-/// removed when either is off the map); the tiles as the original's `unsigned long`s read as `long`s (the off-map
-/// tile is -10000).
-pub fn sight_moved<H: CuHost + ?Sized>(h: &mut H, unit: u64, ox: i64, oy: i64, nx: i64, ny: i64) {
-    let s = &mut S { h, unit };
-    let large = s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1;
-    if !s.h.sight_ready(s.unit) {
-        return;
-    }
-    if ox == OFF_MAP {
-        s.h.sight_on(s.unit, (nx, ny));
-        return;
-    }
-    if nx != OFF_MAP {
-        if s.h.read_record(s.unit, Query::HitPoints) > 0 {
-            let offset = if !large {
-                0.5
-            } else {
-                s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) as i32 as f32 * 0.5
-            };
-            let at = |v: i64| v as i32 as f32 + offset;
-            let mut f = [at(ox), at(oy), at(nx), at(ny)];
-            s.h.move_sight_circle(unit, &mut f);
-            return;
+/// A dead unit adds the new footprint before clearing the old one.
+/// Delivering the first change can replace the player or unit, so only
+/// retain the old coordinates for the second lookup.
+pub(super) enum SightChange {
+    Toggle { at: Option<(u32, u32)>, on: bool },
+    Move { from: (i32, i32), to: (i64, i64) },
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum SightPlan {
+    Circle { player: u64, path: [f32; 5] },
+    Footprint { at: Option<(u32, u32)>, on: bool, remove: Option<(u32, u32)> },
+}
+
+impl SightChange {
+    pub(super) fn plan(self, world: &crate::World, unit: u64) -> Option<SightPlan> {
+        let (from, to) = match self {
+            Self::Toggle { at, on } => return Some(SightPlan::Footprint { at, on, remove: None }),
+            Self::Move { from, to } => (from, to),
+        };
+        let (player, radius) = super::uu_cases::View(world).sight_source(unit)?;
+        let old = (from.0 as u32, from.1 as u32);
+        let new = (to.0 as u32, to.1 as u32);
+        if i64::from(from.0) == OFF_MAP {
+            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: None });
         }
-        s.h.sight_on(s.unit, (nx, ny));
+        if to.0 == OFF_MAP {
+            return Some(SightPlan::Footprint { at: Some(old), on: false, remove: None });
+        }
+        if Query::HitPoints.get(world, unit) <= 0 {
+            return Some(SightPlan::Footprint { at: Some(new), on: true, remove: Some(old) });
+        }
+        let size = Query::Class(ClassField::TileSize).get(world, unit);
+        let offset = if size > 1 { size as i32 as f32 * 0.5 } else { 0.5 };
+        let path = [
+            from.0 as f32 + offset,
+            from.1 as f32 + offset,
+            to.0 as i32 as f32 + offset,
+            to.1 as i32 as f32 + offset,
+            radius,
+        ];
+        Some(SightPlan::Circle { player, path })
     }
-    s.h.sight_off(s.unit, (ox, oy));
 }
 
 /// `IsPassableBy(other)`: whether a unit may pass this gate (closed and locked rules, the Trojan horse) or tile
