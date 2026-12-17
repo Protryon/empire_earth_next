@@ -200,7 +200,7 @@ impl<'a> StormStep<'a> {
     pub fn advance_storms(self) -> (PathStep<'a>, Option<StormUpdate>) {
         let Self { tick, due } = self;
         let update = due.map(|DueStorms { manager, mut schedule, time }| {
-            let changes = tick.session.environment.advance_storms(
+            let changes = crate::world::environment::Storms::advance_storms(
                 tick.owner,
                 manager,
                 time,

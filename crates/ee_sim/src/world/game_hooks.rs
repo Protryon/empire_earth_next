@@ -79,7 +79,7 @@ impl Default for SharedWorld {
         Self {
             data: Default::default(),
             shutdown: Default::default(),
-            random: environment.random.clone(),
+            random: Default::default(),
             recording: environment.calamities.recording.clone(),
             clock: environment.calamities.recording.clock.clone(),
             farm_sway: Default::default(),

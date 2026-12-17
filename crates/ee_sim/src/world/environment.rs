@@ -11,19 +11,11 @@ use crate::tech::calamity_record::Calamities;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Environment {
-    pub random: Arc<ee_base::random::RandomStream>,
     /// Weather and calamity actions share area templates and their graphics.
     pub areas: Arc<crate::tech::area_records::AreaRecords>,
     pub calamities: Arc<Calamities>,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        let calamities = Arc::new(Calamities::default());
-        Self { random: calamities.random.clone(), calamities, areas: Default::default() }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -247,12 +239,11 @@ impl Storms {
     }
 }
 
-impl Environment {
+impl Storms {
     /// Step newest first. Publish geometry before a stay/pause random draw,
     /// and commit STRM before cancellation or stepping the next storm. World
     /// access, draw observers and capture can all query the installed snow.
     pub(crate) fn step_storms(
-        &self,
         owner: &dyn GameWorld,
         manager: usize,
         time: u32,
@@ -266,12 +257,12 @@ impl Environment {
             let input = entry.state.prepare_step(time, recording);
             (entry, false, input)
         };
-        let Some((mut remaining, mut resume)) = owner.inspect(|world| {
+        let Some((random, mut remaining, mut resume)) = owner.inspect(|world| {
             if schedule.is_some() && world.storms.enabled_manager() != Some(manager) {
                 return None;
             }
             let count = world.storms.managers.get(&manager).map_or(0, Vec::len);
-            Some((count, count.checked_sub(1).map(|index| start(world, index))))
+            Some((world.shared.random.clone(), count, count.checked_sub(1).map(|index| start(world, index))))
         }) else {
             return Vec::new();
         };
@@ -283,7 +274,7 @@ impl Environment {
             // the sweep may need a rain/wind draw before sampling game speed.
             let drawn = remaining == 0 && !retire;
             if drawn {
-                schedule.as_mut().expect("pending weather schedule").draw(&self.random, survivors);
+                schedule.as_mut().expect("pending weather schedule").draw(&random, survivors);
             }
             // Fold consecutive ready requests, deadlines and retirements
             // into one edit. Stop before each externally visible operation.
@@ -349,7 +340,7 @@ impl Environment {
                 StormAction::Draw { moved: changed } => {
                     moved = changed;
                     let moving = snapshot.state.fields.mState == 3;
-                    StormInput::Delay { moving, delay: snapshot.state.draw_delay(&self.random) }
+                    StormInput::Delay { moving, delay: snapshot.state.draw_delay(&random) }
                 }
                 StormAction::Request => {
                     snapshot.state.request_route(owner);
@@ -375,14 +366,13 @@ impl Environment {
     }
 
     pub fn advance_storms(
-        &self,
         owner: &dyn GameWorld,
         manager: usize,
         time: u32,
         recording: &Recording,
         schedule: &mut StormSchedule,
     ) -> Vec<StormProjection> {
-        self.step_storms(owner, manager, time, recording, Some(schedule))
+        Self::step_storms(owner, manager, time, recording, Some(schedule))
     }
 }
 
@@ -526,10 +516,9 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     env.add_state(1, 13, storm(STORM_BLIZZARD, 6));
     env.add_state(2, 21, storm(STORM_SNOW, 5));
     assert!(env.in_snow([4, 5]));
-    let environment = world.shared.environment.clone();
     let owner = TestOwner(std::sync::Mutex::new(world));
     let bytes = recorded(|recording| {
-        let results = environment.step_storms(&owner, 1, 42, recording, None);
+        let results = Storms::step_storms(&owner, 1, 42, recording, None);
         let ids: Vec<_> = results.iter().map(|row| (row.handle, row.expired)).collect();
         assert_eq!(ids, [(13, true), (12, false), (11, true)]);
         assert!(results[0].output.end_effect);
@@ -578,7 +567,7 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         }
         world.install_map(map);
         world.shared.clock.set_standalone_rate(1, 1.);
-        let env = world.shared.environment.clone();
+        let random = world.shared.random.clone();
         let mut moving = StormState {
             fields: new_fields(STORM_RAIN),
             center: [2, 2],
@@ -595,9 +584,9 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         world.storms.add_state(1, 2, moving);
         world.storms.add_state(1, 3, ready);
         let owner = Arc::new(TestOwner(std::sync::Mutex::new(world)));
-        env.random.set_seed(6000);
+        random.set_seed(6000);
         let probe = owner.clone();
-        env.random.set_trace(Some(Arc::new(move |_, _| {
+        random.set_trace(Some(Arc::new(move |_, _| {
             let world = probe.0.try_lock().expect("release storm world for draw");
             let weather = &world.storms;
             assert_eq!(weather.storm_state(1, 3).unwrap().fields.mState, 3);
@@ -607,13 +596,13 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
             assert_eq!(moving.fields.mNextMoveTime, 0);
             world.shared.clock.set_standalone_rate(3, 1.5);
         })));
-        let changes = env.step_storms(owner.as_ref(), 1, 100, recording, None);
-        env.random.set_trace(None);
+        let changes = Storms::step_storms(owner.as_ref(), 1, 100, recording, None);
+        random.set_trace(None);
         assert_eq!(changes.len(), 3);
         assert_eq!(changes[1].state.fields.mNextMoveTime, 22600);
         assert!(changes[1].moved);
         assert_eq!(changes[2].state.fields.mState, 3);
-        (changes[1].state.tiles.clone(), changes[1].state.fields, env.random.seed())
+        (changes[1].state.tiles.clone(), changes[1].state.fields, random.seed())
     };
     let expected = run(&crate::World::new().shared.recording);
     let bytes = recorded(|recording| assert_eq!(run(recording), expected));
@@ -642,20 +631,20 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
 
     let mut world = crate::World::new();
     world.shared.clock.set_standalone_rate(1, 1.);
-    let env = world.shared.environment.clone();
+    let random = world.shared.random.clone();
     let recording = world.shared.recording.clone();
     world.storms.install_manager(1);
     let mut storm = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
     storm.fields.mState = 2;
     world.storms.add_state(1, 1, storm);
     let owner = Arc::new(Sweep { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
-    env.random.set_seed(17);
+    random.set_seed(17);
     let mut schedule =
         StormSchedule { wind: 2., target: 1., rate: 0.25, max_storms: 1, interval: 100, ..Default::default() };
-    let changes = env.advance_storms(owner.as_ref(), 1, 100, &recording, &mut schedule);
+    let changes = Storms::advance_storms(owner.as_ref(), 1, 100, &recording, &mut schedule);
     assert!(!changes[0].expired);
     assert_eq!(owner.edits.load(Ordering::Relaxed), 1);
-    assert_eq!((env.random.seed(), schedule.wind, schedule.next_step), (17, 1.75, 200));
+    assert_eq!((random.seed(), schedule.wind, schedule.next_step), (17, 1.75, 200));
 
     {
         let mut world = owner.owner.0.lock().unwrap();
@@ -664,12 +653,12 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
         world.storms.add_state(1, 1, storm);
     }
     let probe = owner.clone();
-    env.random.set_trace(Some(Arc::new(move |_, _| {
+    random.set_trace(Some(Arc::new(move |_, _| {
         let world = probe.owner.0.try_lock().expect("rain observer runs after retirement");
         assert!(world.storms.storm_handles(1).is_empty());
         world.shared.clock.set_standalone_rate(2, 1.5);
     })));
-    let changes = env.advance_storms(owner.as_ref(), 1, 200, &recording, &mut schedule);
+    let changes = Storms::advance_storms(owner.as_ref(), 1, 200, &recording, &mut schedule);
     assert!(changes[0].expired);
     assert_eq!((schedule.wind, schedule.next_step), (1.5, 350));
 
@@ -678,13 +667,13 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     let mut expired = changes.into_iter().next().unwrap().state;
     expired.fields.mState = 5;
     owner.owner.0.lock().unwrap().storms.add_state(1, 2, expired);
-    env.random.set_seed(17);
+    random.set_seed(17);
     let bytes = crate::app::capture::tests::recorded(|capture| {
-        let changes = env.advance_storms(owner.as_ref(), 1, 350, capture, &mut schedule);
+        let changes = Storms::advance_storms(owner.as_ref(), 1, 350, capture, &mut schedule);
         assert_eq!(changes.len(), 1);
         assert!(changes[0].expired);
     });
-    env.random.set_trace(None);
+    random.set_trace(None);
     assert!(!bytes.is_empty());
     assert_eq!((schedule.wind, schedule.next_step), (1.25, 500));
 }
@@ -707,26 +696,34 @@ fn paused_weather_draws_before_the_only_world_edit_and_resamples_the_clock() {
         }
     }
     let mut world = crate::World::new();
+    // A staged environment may share the live catalog, never its draw stream.
+    let other = crate::World::new();
+    world.shared = Arc::new(super::game_hooks::SharedWorld {
+        environment: other.shared.environment.clone(),
+        ..Default::default()
+    });
+    other.shared.random.set_seed(123);
     world.shared.clock.set_standalone_rate(1, 1.);
-    let env = world.shared.environment.clone();
+    let random = world.shared.random.clone();
     let recording = world.shared.recording.clone();
     world.storms.install_manager(1);
     let mut storm = StormState { fields: crate::app::storm::new_fields(STORM_SNOW), ..Default::default() };
     storm.fields.mState = 4;
     world.storms.add_state(1, 1, storm);
     let owner = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), writes: AtomicUsize::new(0) });
-    env.random.set_seed(17);
+    random.set_seed(17);
     let probe = owner.clone();
-    env.random.set_trace(Some(Arc::new(move |_, _| {
+    random.set_trace(Some(Arc::new(move |_, _| {
         assert_eq!(probe.writes.load(Ordering::Relaxed), 0);
         let world = probe.owner.0.try_lock().unwrap();
         world.shared.clock.set_standalone_rate(2, 1.5);
     })));
-    let changes = env.step_storms(owner.as_ref(), 1, 100, &recording, None);
-    env.random.set_trace(None);
+    let changes = Storms::step_storms(owner.as_ref(), 1, 100, &recording, None);
+    random.set_trace(None);
     let mut expected = ee_base::random::URandom::new(17);
     expected.generate();
-    assert_eq!(env.random.seed(), expected.seed);
+    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(other.shared.random.seed(), 123);
     assert_eq!(owner.writes.load(Ordering::Relaxed), 1);
     assert_eq!(changes[0].state.fields.mNextMoveTime, 22600);
 }

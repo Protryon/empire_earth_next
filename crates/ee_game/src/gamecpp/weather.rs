@@ -6,13 +6,13 @@
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use ee_sim::app::capture::Recording;
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
 use ee_sim::app::storm::{self as st, StormSchedule, StormState};
 use ee_sim::app::storm::{PendingStorm, StormKind};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormRect};
 use ee_sim::world::game_hooks::GameWorld;
+use ee_sim::world::game_hooks::SharedWorld;
 
 use super::persistent::Pf;
 use super::P;
@@ -151,7 +151,8 @@ fn publish_move(id: EffectId, state: &StormState) {
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
-pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::GameWorld, recording: &Recording) {
+pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::GameWorld, shared: &SharedWorld) {
+    let recording = &shared.recording;
     let m = super::records::g_fields().mEnvironmentManager as P;
     if !recording.active() || m == 0 {
         return;
@@ -159,7 +160,7 @@ pub fn ee_gamecpp_capture_storm_sweep(world: &dyn ee_sim::world::game_hooks::Gam
     set_weather(world, m, true);
     let env = owner(m).expect("live weather manager");
     for kind in [StormKind::Rain, StormKind::Snow, StormKind::Hurricane, StormKind::Blizzard] {
-        let pending = PendingStorm::prepare(world, kind, &env.random);
+        let pending = PendingStorm::prepare(world, kind, &shared.random);
         let visited = pending.footprint();
         let graphic =
             env.graphic_effects().get(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);

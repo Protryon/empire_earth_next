@@ -71,9 +71,8 @@ fn the_step_routes_moves_lingers_and_ends() {
     s.fields.mState = 2;
     s.route.goal = [10, 0];
     let tick = |storm: &mut StormState, time| {
-        let env = &session.shared.environment;
         owner.0.lock().unwrap().storms.add_state(1, 1, std::mem::take(storm));
-        let step = env.step_storms(owner, 1, time, recording, None).pop().unwrap();
+        let step = crate::world::environment::Storms::step_storms(owner, 1, time, recording, None).pop().unwrap();
         if !step.expired {
             owner.0.lock().unwrap().storms.remove_storm(1, 0);
         }

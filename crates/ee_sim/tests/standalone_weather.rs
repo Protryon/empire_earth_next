@@ -29,7 +29,7 @@ impl Session {
 
     fn advance(&self, manager: usize, time: u32, schedule: &mut StormSchedule) -> Vec<StormProjection> {
         let shared = self.store.shared();
-        shared.environment.advance_storms(&self.store, manager, time, &shared.recording, schedule)
+        ee_sim::world::environment::Storms::advance_storms(&self.store, manager, time, &shared.recording, schedule)
     }
 }
 
