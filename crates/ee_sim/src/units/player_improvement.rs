@@ -143,7 +143,7 @@ impl PlayerQuery for Charge {
     }
 }
 
-pub(super) struct CheckBuy(pub Order);
+pub(in crate::units) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
     type Output = Result<Option<u64>, Rejection>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {

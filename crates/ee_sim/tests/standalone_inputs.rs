@@ -434,6 +434,16 @@ fn accepted_improvement_charges_the_current_owner_and_rechecks_life_on_replay() 
         prepare_health_improvement(world, new_owner);
         // The saved ID still belongs to player one's lookup bucket.
         world.units_mut().get_mut(target).unwrap().rts.mPlayer = Some(new_owner);
+        world.player_mut(new_owner).unwrap().saved.mResourceCaps[WOOD] = 6;
+    });
+    // Do not charge or enqueue a rejected quote. The same wire order
+    // must see a later deposit before evaluating affordability again.
+    input.apply(&session.store);
+    session.store.update(|world| {
+        let buyer = world.player_mut(new_owner).unwrap();
+        assert_eq!(buyer.saved.mResourceCaps[WOOD], 6);
+        assert!(!buyer.fields.mQueued.map.contains_key(&1));
+        buyer.saved.mResourceCaps[WOOD] = 40;
     });
     input.apply(&session.store);
     session.store.update(|world| world.units_mut().get_mut(target).unwrap().unit.mHitPoints = 0);
