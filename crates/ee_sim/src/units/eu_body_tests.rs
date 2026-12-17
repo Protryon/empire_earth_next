@@ -412,9 +412,22 @@ fn gathering_uses_the_current_target_and_player_records() {
     map.reset_grid(1);
     let (idx, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(0, 0, Some(idx));
-    map.tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_DEEP_WATER as i32);
+    let tile = map.tile_mut(0, 0).unwrap();
+    tile.set_terrain_type(0);
+    tile.resize_visibility(1);
+    tile.set_visibility_word(0, 1 << 16);
     world.install_map(map);
     resource.rts.mTile = Some(TilePos::new(0, 0));
+    let visible_tree =
+        |w: &crate::World| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, &resource, (0, 0), (false, false));
+    assert!(!visible_tree(&world), "staged map");
+    world.shared.clock.set_standalone_rate(2, 1.);
+    assert!(visible_tree(&world));
+    world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_visibility_word(0, 0);
+    assert!(!visible_tree(&world), "hidden resource");
+    world.player_mut(mine).unwrap().rts.mSeesAll = true;
+    assert!(visible_tree(&world));
+    world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_DEEP_WATER as i32);
     assert!(!land(&world, &resource));
 
     let ship = ClassId::new(3);
