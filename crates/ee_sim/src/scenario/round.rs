@@ -157,12 +157,13 @@ impl OfflineRound {
         use std::ops::ControlFlow::{Break, Continue};
         enum Boundary {
             Trigger(TriggerCall),
-            Effect(ScenarioElementId, bool),
+            Effect(super::effect::EffectCall),
+            Publish,
         }
         let id = self.victory.manager;
         let mut check: Option<OfflineCheck> = None;
         let mut state = None;
-        let mut rejected = None;
+        let mut effect: Option<super::effect::TimedEffect> = None;
         loop {
             // Conditions, random draws and effects can reenter. Keep the
             // cursor, never a reference to a manager, across those calls.
@@ -174,13 +175,27 @@ impl OfflineRound {
                 let (_, schedule) = state.get_or_insert_with(|| {
                     (self.victory.before(world), Schedule::offline(self.speed, world.shared.clock.saved().mTickSeconds))
                 });
-                if let Some((error, effect)) = rejected.take() {
-                    let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
-                    schedule.cursor.reject(manager, effect);
-                    return Err(RoundError::Effect(error));
-                }
                 let source = Roster::Installed { cinematic: self.victory.cinematic };
                 loop {
+                    if let Some(active) = effect.take() {
+                        let selected = active.id;
+                        match active.advance(
+                            world,
+                            &mut self.victory,
+                            &mut self.time_of_day,
+                            inputs,
+                            Some((self.difficulty, self.speed)),
+                        ) {
+                            Err(error) => {
+                                let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
+                                schedule.cursor.reject(manager, selected);
+                                return Err(RoundError::Effect(error));
+                            }
+                            Ok(Some(call)) => return Ok(Continue(Boundary::Effect(call))),
+                            Ok(None) if world.has_outputs() => return Ok(Continue(Boundary::Publish)),
+                            Ok(None) => {}
+                        }
+                    }
                     if let Some(active) = &mut check {
                         if let Continue(call) = active.advance(world, inputs).map_err(RoundError::Trigger)? {
                             return Ok(Continue(Boundary::Trigger(call)));
@@ -197,8 +212,13 @@ impl OfflineRound {
                             };
                             check = Some(trigger.start(world, index).map_err(RoundError::Trigger)?);
                         }
-                        Selection::Due(Due::Effect(effect, cinematic)) => {
-                            return Ok(Continue(Boundary::Effect(effect, cinematic)))
+                        Selection::Due(Due::Effect(selected, cinematic)) => {
+                            // The scan and direct mutations share one borrow.
+                            // Observers can replace the effect on delivery.
+                            effect = Some(super::effect::TimedEffect::new(selected, cinematic));
+                            if world.has_outputs() {
+                                return Ok(Continue(Boundary::Publish));
+                            }
                         }
                         Selection::Finished(exit) => {
                             if exit {
@@ -218,19 +238,8 @@ impl OfflineRound {
                 Continue(Boundary::Trigger(call)) => {
                     check.as_mut().expect("pending trigger").resume(owner, inputs, call)
                 }
-                Continue(Boundary::Effect(effect, cinematic)) => {
-                    if let Err(error) = super::effect::apply_timed(
-                        owner,
-                        &mut self.victory,
-                        effect,
-                        cinematic,
-                        &mut self.time_of_day,
-                        inputs,
-                        Some((self.difficulty, self.speed)),
-                    ) {
-                        rejected = Some((error, effect));
-                    }
-                }
+                Continue(Boundary::Effect(call)) => effect = call.run(owner, inputs),
+                Continue(Boundary::Publish) => {}
             }
         }
     }

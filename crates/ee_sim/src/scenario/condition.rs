@@ -195,6 +195,16 @@ impl PlayerChoice {
         Self { selector, count, players }
     }
 
+    /// A fixed seat or roster needs no RNG observer boundary. A controller
+    /// shuffle of zero or one entry also leaves the order unchanged.
+    pub(super) fn fixed(self) -> Result<Vec<i32>, Self> {
+        match self.selector {
+            PlayerSelector::Random { .. } => Err(self),
+            PlayerSelector::ByController { random: true, .. } if self.players.len() > 1 => Err(self),
+            _ => Ok(self.players),
+        }
+    }
+
     pub(super) fn resolve(self, single: bool, mut draw: impl FnMut(i32, i32) -> i32) -> (i32, Vec<i32>) {
         let Self { selector, count, mut players } = self;
         let result = match selector {
