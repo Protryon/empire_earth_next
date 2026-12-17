@@ -1196,3 +1196,60 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
         retire(&store, player);
     }
 }
+
+#[test]
+fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
+    use ee_sim::units::{
+        player_body::game::{LoadedPlayerRepair, RepairProgress},
+        player_lists::PlayerList,
+    };
+
+    for points in [0, 1] {
+        let mut world = World::new();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.civilization.mAvailablePoints = points;
+        player.civilization.mNoPointsAdded = false;
+        player.saved.mPopulationCount = 8;
+        player.fields.mNumHeroes = 3;
+        install_groups(&mut world, &mut player);
+        let lists = player.lists.as_deref_mut().unwrap();
+        lists[PlayerList::LoadedIds].push(9);
+        lists[PlayerList::SiteIds].push(10);
+        let active = player.objects.mActiveGroup.raw() as u64;
+        let saved = player.objects.mGroups[2].raw() as u64;
+        world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
+        let handle = player.as_handle();
+        world.set_player(PlayerId::new(1).unwrap(), player);
+        let store = WorldStore::new(world);
+        let mut load = LoadedPlayerRepair::new(&store, handle, (0, 260), None);
+        let mut blinks = 0;
+        loop {
+            let step = store.update(|world| load.advance(world));
+            match step.resume() {
+                RepairProgress::Blink => {
+                    blinks += 1;
+                    store.inspect(|world| {
+                        let p = world.player_by_handle(handle).unwrap();
+                        let lists = p.lists.as_deref().unwrap();
+                        assert!(lists[PlayerList::LoadedIds].is_empty());
+                        assert_eq!(lists[PlayerList::SiteIds], [10]);
+                        assert_eq!(p.saved.mPopulationCount, 8);
+                        assert_eq!(world.groups().get_raw(active).unwrap().saved_group, 2);
+                    });
+                }
+                RepairProgress::Diagnostic(text) => panic!("{text}"),
+                RepairProgress::Continue => {}
+                RepairProgress::Done => break,
+            }
+        }
+        assert_eq!(blinks, points);
+        store.inspect(|world| {
+            let p = world.player_by_handle(handle).unwrap();
+            assert!(p.lists.as_deref().unwrap()[PlayerList::SiteIds].is_empty());
+            assert_eq!(p.saved.mPopulationCount, 0);
+            assert_eq!(p.fields.mNumHeroes, 0);
+            assert_eq!(world.groups().get_raw(active).unwrap().saved_group, saved);
+        });
+    }
+}

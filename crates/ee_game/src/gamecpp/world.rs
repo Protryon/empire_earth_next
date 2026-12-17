@@ -450,43 +450,21 @@ fn repair_loaded_player(
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
     crate::civilization::reapply_purchased(owner, player);
-    let computer = ee_sim::cp::player_game::computer_context(owner, player);
-    let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
-    use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
-    let mut repair = ee_sim::units::player_body::begin_repair(player, version);
-    let mut blink = None;
-    let mut result = None;
+    use ee_sim::units::player_body::game::{LoadedPlayerRepair, RepairProgress};
+    let mut repair = LoadedPlayerRepair::new(owner, player, version, pending);
     loop {
-        match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
-            RepairCallback::Unit(repair) => repair.finish(owner),
-            RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                unit,
-                group,
-            ),
-            RepairCallback::AddBuilding(unit) => {
-                if player != 0 {
-                    ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
-                }
-            }
-            RepairCallback::Refresh(route) => route.apply(owner),
-            RepairCallback::Diagnostic(text) => {
+        let step = owner.update(std::panic::Location::caller(), |world| repair.advance(world));
+        match step.resume() {
+            RepairProgress::Continue => {}
+            RepairProgress::Diagnostic(text) => {
                 ee_base::error::debug_out(text.as_bytes());
             }
-            RepairCallback::Blink => {
+            RepairProgress::Blink => {
                 #[cfg(not(test))]
-                let status = crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
-                #[cfg(test)]
-                let status = 0;
-                blink = Some(status);
+                crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
             }
-            RepairCallback::Groups => result = Some(repair.repair_groups(&mut groups, blink)),
-            RepairCallback::Done => break,
+            RepairProgress::Done => break,
         }
-    }
-    let result = result.expect("group repair precedes manager repair");
-    if let Some(ctx) = computer {
-        ee_sim::cp::player_game::repair_managers_in(owner, ctx, version, result, pending);
     }
 }
 
