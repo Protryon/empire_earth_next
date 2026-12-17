@@ -38,11 +38,11 @@ type Tile = (i32, i32);
 /// One unload goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Unload {
-    transport: Held,
-    unload: Tile,
-    first: Tile,
-    destination: Tile,
-    range: f32,
+    pub(super) transport: Held,
+    pub(super) unload: Tile,
+    pub(super) first: Tile,
+    pub(super) destination: Tile,
+    pub(super) range: f32,
 }
 
 impl Unload {
