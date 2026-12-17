@@ -147,6 +147,7 @@ impl NativePlayers {
         if header.maximum != self.seats.maximum || self.seats.count != self.players.len() {
             return Err("native setup seat mismatch");
         }
+        world.standalone_options = Some(header.options);
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
         for (index, (state, computer)) in self.players.iter().enumerate() {
