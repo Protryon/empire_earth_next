@@ -756,10 +756,6 @@ fn save_tech_allowed(file: Pf) -> i64 {
 pub(crate) fn restore_record(owner: &'static crate::sim_world::WorldCell, record: RestoreRecord) {
     match record {
         RestoreRecord::World(pending) => restore(&mut PwCtx { owner: Some(owner), ..Default::default() }, &pending),
-        #[cfg(test)]
-        RestoreRecord::Areas(_) => unreachable!("test builds skip the area save chunk"),
-        #[cfg(not(test))]
-        RestoreRecord::Areas(state) => crate::screens::civ_whole_ffi::restore_areas(owner, &state),
         RestoreRecord::Dump(path) => crate::sim_driver::dump::dump_state(&path),
     }
 }

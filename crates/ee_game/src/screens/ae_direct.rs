@@ -41,34 +41,12 @@ fn read_list<R>(
     crate::gamecpp::records::with_unit_in(owner, unit, |u| read(kind.get(&u.complex)))
 }
 
-fn edit_list<R>(
-    owner: Option<&WorldCell>,
-    EffectList(unit, kind): EffectList,
-    edit: impl FnOnce(&mut EeAreaEffectList) -> R,
-) -> R {
-    let owner = owner.expect("area effect unit edit requires world owner");
-    crate::gamecpp::records::with_unit_mut_in(owner, unit, |u| edit(kind.get_mut(&mut u.complex)))
-}
-
 fn ael_count(owner: Option<&WorldCell>, list: EffectList) -> usize {
     read_list(owner, list, EeAreaEffectList::len)
 }
 
 fn ael_at(owner: Option<&WorldCell>, list: EffectList, index: usize) -> usize {
     read_list(owner, list, |list| list.items[index].raw())
-}
-
-fn ael_add(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: AreaEffectHandle) {
-    records.effects.retain(effect.raw());
-    edit_list(owner, list, |list| list.items.push(effect));
-}
-
-fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList) {
-    let items = read_list(owner, list, |list| list.items.clone());
-    for e in items {
-        effect_dereference(owner, records, e);
-    }
-    edit_list(owner, list, EeAreaEffectList::clear);
 }
 
 pub(crate) fn aes_own_count(owner: Option<&WorldCell>, unit: usize) -> usize {
@@ -85,15 +63,6 @@ pub(crate) fn aes_affecting_count(owner: Option<&WorldCell>, unit: usize) -> usi
 
 pub(crate) fn aes_affecting_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
     ael_at(owner, EffectList(unit, UnitEffectList::Affecting), index)
-}
-
-pub(crate) fn aes_affecting_clear(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize) {
-    clear(owner, records, EffectList(unit, UnitEffectList::Affecting));
-}
-
-pub(crate) fn aem_affecting_add(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize, effect: usize) {
-    let effect = AreaEffectHandle::from_raw(effect).expect("live area effect");
-    ael_add(owner, records, EffectList(unit, UnitEffectList::Affecting), effect);
 }
 
 /// Stable identity used by the remaining template and media passes.
@@ -127,13 +96,6 @@ pub(crate) fn aem_effects_erase(records: &AreaRecords, m: usize) {
     with_manager(records, m, |manager| manager.mEffects.clear());
 }
 
-pub(crate) fn aem_effects_add(records: &AreaRecords, m: usize, effect: usize) {
-    records.effects.retain(effect);
-    with_manager(records, m, |manager| {
-        manager.mEffects.items.push(AreaEffectHandle::from_raw(effect).expect("live area effect"))
-    });
-}
-
 pub(crate) fn aem_templates_count(records: &AreaRecords, m: usize) -> usize {
     with_manager(records, m, |manager| manager.mTemplates.len())
 }
@@ -160,21 +122,10 @@ pub(crate) fn aeh_repairable(owner: Option<&WorldCell>, t: usize) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn aes_world_unit(id: u64) -> usize {
-    crate::gamecpp::gameops_direct::world_unit(0, &[id as u32 as i64], &[]) as usize
-}
-
 pub(crate) fn aeh_continent(owner: Option<&WorldCell>, x: i32, y: i32) -> i32 {
     owner.map_or(0, |session| {
         session.inspect(std::panic::Location::caller(), |w| ee_sim::astar::cm_inline::non_space_region(w, x, y))
     })
-}
-
-pub(crate) fn aes_debug_lost(count: u64) {
-    ee_base::error::debug_out_str(&format!(
-        "EEAEManager: {} saved area effects are not the loaded ones\n",
-        count as u32
-    ));
 }
 
 // ---- the capture's (TEST ONLY)
