@@ -392,7 +392,7 @@ impl super::player::PlayerMutation for Record {
             game_screen_active: state.as_ref().is_none_or(|v| v.game_screen_active()),
         }
         .flags();
-        let time = state.map_or(0, |v| v.game_time() as u32);
+        let time = world.game_time_ms();
         if let Some(pl) = world.player_by_handle_mut(player) {
             self.change.record(pl, self.series.index, time, flags);
         }

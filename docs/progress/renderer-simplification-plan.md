@@ -2730,6 +2730,55 @@ Census over the lane's files, round 3's tip -> this round:
 
 `unsafe_census.py --ratchet origin/rust`: PASS.
 
+### R4 idiomatic gfx lane, round 4: effect methods, hooks by reference, typed regions, typed effect entries (`r4-gfx`, 2026-12-17)
+
+- World hooks by reference:
+  - The effect world's hooks take no `c_void` context.
+  - Points pass as `&Ge3DPoint`, and answers come back as return values: the weapon point is `(Ge3DPoint, bool)`,
+    the wall gate posts are `Option<(Ge3DPoint, Ge3DPoint)>`, the wall piece is `Option<f32>`, the farm drop site
+    is `Option<(i32, i32)>`, and the ground point is a value.
+  - The hosts' `context`, `terrain_z`, `space_tile`, `particle_ground` and `draw_blood` fields are gone.
+- Region tables: the map's `effect_regions` is an `Option<EffectRegionsId>` (a `NonZeroU32`), made and freed by
+  `EffectRegions::create` and `EffectRegions::free`.
+- Effect entries:
+  - `fx_world::create(graphic, EffectSite)` returns `Made { result, handle: Option<u32> }`. `EffectSite` is one of
+    Unit, BetweenUnits, UnitToPoint, Placed or Weather.
+  - `fx_world::destroy`, `find` and `set_local` take typed values.
+  - The gameops `Eff*` slot entries, their test stubs and every `*mut u32` handle out-pointer are gone.
+- Methods:
+  - Every `ee_gfx_effect_*` call on an effect is an `EffectId` method (`new`, `new_loaded`, `begin`, `attach`,
+    `reference`, `release`, `load`, `save`, `repair`, `set_up`, ...).
+  - `base_queue` and the storm, rain and ambient entries are `EeGfxEffectRecord` methods.
+  - The decal entries are `EeGfxDecalHost::impact` and `EeGfxDecalHost::track`.
+  - The layout registers with `EeGfxObjectLayout::install`, and the particle ground is
+    `EeGfxParticleGround::terrain()`.
+  - The queue and sweep functions drop their C prefix.
+  - No `fn ee_gfx_*` is left in `gfx/effect_*`.
+- Remaining:
+  - The region tables are still a static slot table keyed by the id.
+  - Unit and graphic-effect handles are still plain `u64`/`usize`.
+
+### R4 idiomatic gfx lane, round 5 (first slices): effect_common's contexts, the tiles' unsafe, the last C names (`r4-gfx`, 2026-12-17)
+
+- effect_common: the smoke and emitter hosts had no users, so they are deleted along with their `c_void`
+  contexts. effect_common has no `c_void` left.
+- Weather tiles:
+  - `EeGfxEffectArgs<'a>` borrows its weather tiles as `&'a [[i32; 2]]` instead of a raw pointer and a count.
+  - effect_ctor's `from_raw_parts`, its one `unsafe`, is gone.
+- gfx outside the effects:
+  - Graphic object media load and unload are the `GraphicMedia::load_media` and `unload_media` methods.
+  - effect_obj calls effect_batch directly, and `ffi.rs` is deleted.
+  - The unused `unsafe` `ee_gfx_tags_find` is deleted.
+  - No `fn ee_` is left in gfx outside the tests.
+- Not done (reported):
+  - `Gobj::record`'s `unsafe` (effect_reads): a handle is the exposed address of its graphic row's record.
+    Removing it means reading through `GraphicLibrary::lookup` (a lock per read on the draw path). It also
+    means replacing the `&'static` returns (`fields`, `tags`) with closures, across about 20 ee_game draw
+    callers.
+  - `REGION_TABLES`: the natural owner is the map record in ee_sim. ee_sim cannot name the ee_render table type,
+    so ownership there needs more than a field-type change: a type-erased slot, its accessors, and a downcast.
+    The effect manager could own it instead, but the map makes its regions before the game's manager exists.
+
 ### R4, lane r4-gx round 5: GX's window as a GameWindow, the swap chain over the window (2026-12-16, branch `r4-gx`)
 
 Base `origin/rust` `e3ca04faf5`, with `origin/rust` merged on the way, last at `3fc06734fc`.

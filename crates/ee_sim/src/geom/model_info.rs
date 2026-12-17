@@ -48,9 +48,9 @@ pub struct MaterialInfo {
 pub struct ModelInfo {
     pub name: Vec<u8>,
     pub center: Ge3DPoint,
-    pub polygon_count: u32,
-    pub vertex_count: u32,
-    pub lod_count: u32,
+    pub polygon_count: usize,
+    pub vertex_count: usize,
+    pub lod_count: usize,
     pub frames: Vec<FrameInfo>,
     /// The tag point arrays, one per frame not shared (each the tag point count long).
     tag_arrays: Vec<Vec<Ge3DPoint>>,
@@ -84,24 +84,17 @@ impl ModelInfo {
         Arc::new_cyclic(|me| {
             let mut info = ModelInfo {
                 name: model.name.clone(),
-                center: Ge3DPoint::default(),
+                center: model.center,
                 polygon_count: c.polygon,
                 vertex_count: c.vertex,
                 lod_count: c.lod,
                 frames: Vec::new(),
                 tag_arrays: Vec::new(),
-                tag_point_names: vec![Vec::new(); c.tag_point as usize],
+                tag_point_names: vec![Vec::new(); c.tag_point],
                 materials: Vec::new(),
-                sub_models: vec![None; c.sub_model as usize],
+                sub_models: vec![None; c.sub_model],
                 parent,
             };
-            for (k, v) in model.center.iter().take(3).enumerate() {
-                match k {
-                    0 => info.center.x = *v,
-                    1 => info.center.y = *v,
-                    _ => info.center.z = *v,
-                }
-            }
             info.frames_from(model, shared, c.frame, c.tag_point);
             info.materials_from(model, c.material, c.lod);
             for (name, slot) in model.tag_point_names.iter().zip(info.tag_point_names.iter_mut()) {
@@ -119,22 +112,22 @@ impl ModelInfo {
     /// The frames: the arrays `AllocateInternalData` made (a tag point array per frame not shared, a shared frame
     /// reading its source's), then each decoded frame's radius, tag points (into its target frame's array), transform
     /// and box.
-    fn frames_from(&mut self, model: &CemModel, shared: &[(u32, i32)], frame_count: u32, tag_count: u32) {
+    fn frames_from(&mut self, model: &CemModel, shared: &[(u32, i32)], frame_count: usize, tag_count: usize) {
         let mut sorted = shared.to_vec();
         sorted.sort_by_key(|e| e.0);
         sorted.dedup_by_key(|e| e.0);
         let is_shared = |i: u32| crate::order::search_by_key(&sorted, &i, |e| e.0).is_ok();
-        let mut slots: Vec<Option<usize>> = vec![None; frame_count as usize];
+        let mut slots: Vec<Option<usize>> = vec![None; frame_count];
         if tag_count > 0 {
             for (i, slot) in slots.iter_mut().enumerate() {
                 if !is_shared(i as u32) {
                     *slot = Some(self.tag_arrays.len());
-                    self.tag_arrays.push(vec![Ge3DPoint::default(); tag_count as usize]);
+                    self.tag_arrays.push(vec![Ge3DPoint::default(); tag_count]);
                 }
             }
         }
         for &(i, offset) in &sorted {
-            if i >= frame_count {
+            if i as usize >= frame_count {
                 continue;
             }
             let source = (offset as u32).wrapping_add(i);
@@ -149,66 +142,33 @@ impl ModelInfo {
                 tag_slot,
             })
             .collect();
-        for (i, frame) in model.frames.iter().enumerate().take(frame_count as usize) {
-            let target = &mut self.frames[i];
-            if let Some(radius) = frame.radius {
-                target.radius = radius;
-            }
-            if let Some(Some(slot)) = slots.get(frame.target as usize) {
+        for (i, frame) in model.frames.iter().enumerate().take(frame_count) {
+            self.frames[i].radius = frame.radius;
+            if let Some(Some(slot)) = slots.get(frame.target) {
                 for (dst, point) in self.tag_arrays[*slot].iter_mut().zip(&frame.tag_points) {
                     *dst = *point;
                 }
             }
             let target = &mut self.frames[i];
-            for (k, value) in frame.transform.iter().take(16).enumerate() {
-                target.internal.m[k / 4][k % 4] = *value;
-            }
-            let b = &mut target.bbox;
-            for (k, value) in frame.bbox.iter().take(6).enumerate() {
-                match k {
-                    0 => b.bottom_left_front.x = *value,
-                    1 => b.bottom_left_front.y = *value,
-                    2 => b.bottom_left_front.z = *value,
-                    3 => b.top_right_back.x = *value,
-                    4 => b.top_right_back.y = *value,
-                    _ => b.top_right_back.z = *value,
-                }
-            }
-            // GEBoundingBox::Load: the corners as read, the dimensions once both were (no reordering)
-            if frame.bbox.len() == 6 {
-                b.width = b.top_right_back.x - b.bottom_left_front.x;
-                b.height = b.top_right_back.z - b.bottom_left_front.z;
-                b.depth = b.top_right_back.y - b.bottom_left_front.y;
-            }
+            target.internal = frame.transform;
+            target.bbox = frame.bounding_box();
         }
     }
 
-    /// The materials: `GEMaterial(screens, lods)`'s defaults, then each decoded material's name, its values (the
-    /// texture index, each level's polygon start and length, the vertex start, then the vertex length) and its
-    /// texture's file name.
-    fn materials_from(&mut self, model: &CemModel, material_count: u32, lod_count: u32) {
-        let lods = lod_count as usize;
+    /// The materials: `GEMaterial(screens, lods)`'s defaults, then each decoded material's name, texture index, level
+    /// ranges (as many as both have), vertex range and texture file name.
+    fn materials_from(&mut self, model: &CemModel, material_count: usize, lod_count: usize) {
         self.materials = (0..material_count)
-            .map(|_| MaterialInfo { lod_ranges: vec![(0, 0); lods], ..MaterialInfo::default() })
+            .map(|_| MaterialInfo { lod_ranges: vec![(0, 0); lod_count], ..MaterialInfo::default() })
             .collect();
         for (material, target) in model.materials.iter().zip(self.materials.iter_mut()) {
             target.name.clone_from(&material.name);
-            for (k, &value) in material.values.iter().enumerate() {
-                if k == 0 {
-                    target.texture_index = value;
-                } else if k <= 2 * lods {
-                    let range = &mut target.lod_ranges[(k - 1) / 2];
-                    if (k - 1) % 2 == 0 {
-                        range.0 = value;
-                    } else {
-                        range.1 = value;
-                    }
-                } else if k == 2 * lods + 1 {
-                    target.vertex_start = value;
-                } else {
-                    target.vertex_length = value;
-                }
+            target.texture_index = material.texture_index;
+            for (range, &value) in target.lod_ranges.iter_mut().zip(&material.lod_ranges) {
+                *range = value;
             }
+            target.vertex_start = material.vertex_start;
+            target.vertex_length = material.vertex_count;
             target.texture_filename.clone_from(&material.texture_filename);
         }
     }

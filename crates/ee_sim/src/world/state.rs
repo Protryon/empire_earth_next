@@ -93,6 +93,8 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    /// Match option used while no RTS options record is published.
+    pub(super) standalone_variant: u32,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
@@ -129,6 +131,8 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
+    /// Pending edict proposal. The server tallies votes separately.
+    pub voting: crate::app::voting::EeAppVoting,
     /// Debug collision commands affect only this simulation session.
     pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
@@ -206,6 +210,13 @@ impl World {
         self.reload_range = None;
     }
 
+    /// Set the game variant for a standalone match. Like the RTS option,
+    /// this is a row index, resolved against the data installed at use time.
+    /// Published options take precedence. Clearing the match resets it to zero.
+    pub fn set_game_variant(&mut self, index: u32) {
+        self.standalone_variant = index;
+    }
+
     /// Connect the renderer's existing model table before sharing the session with AI players.
     pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
         let shared = std::sync::Arc::new(super::game_hooks::SharedWorld { models, ..Default::default() });
@@ -235,6 +246,7 @@ impl World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: shared.data(),
+            standalone_variant: 0,
             shared,
             published_rts: None,
             ai_session,
@@ -254,6 +266,7 @@ impl World {
             formations: crate::formations::units::FormationStore::new(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
+            voting: Default::default(),
             collision_settings: Default::default(),
             collision_period: 1,
             path_requests: Arena::new(),
@@ -312,6 +325,7 @@ impl World {
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_inbox = Default::default();
         self.ai_game_seed = 0;
+        self.standalone_variant = 0;
         self.llm.clear();
         self.goals.clear();
         #[cfg(test)]
@@ -330,6 +344,7 @@ impl World {
         *self.shared.recording.unit_notes() = Default::default();
         self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.tick_count = 0;
+        self.voting = Default::default();
         self.collision_settings = Default::default();
         self.collision_period = 1;
     }
@@ -570,9 +585,26 @@ impl World {
             .filter_map(|(i, slot)| Some((PlayerId::from_index(i)?, slot.as_deref_mut()?)))
     }
 
+    /// Time used by gameplay records. A live header owns its clock even
+    /// while another world is staged. Only an explicitly configured
+    /// standalone session may read an unpublished physics record.
+    pub(crate) fn game_time_ms(&self) -> u32 {
+        match crate::world::WorldView::from_world(self) {
+            Some(view) => view.game_time() as u32,
+            None => self.shared.clock.standalone_time_and_speed().map_or(0, |(time, _)| time),
+        }
+    }
+
     /// Returns the number of simulation ticks processed on this `World`.
     pub fn tick_count(&self) -> u64 {
         self.tick_count
+    }
+
+    /// The AI reply cursor uses the unit tick, which is distinct from the
+    /// physics clock and is not restored by the physics save block.
+    #[cfg(not(test))]
+    pub(crate) fn restore_replay_tick(&mut self, tick: u64) {
+        self.tick_count = tick;
     }
 
     /// Advances the world's tick counter (called by the simulation tick entry point).

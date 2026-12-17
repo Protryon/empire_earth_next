@@ -9,8 +9,8 @@
 //! player who sees all, with no team; the host's server seats them by name as the humans). A scenario or saved game:
 //! the room's file (shared by the host, fetched by every other player's service before the launch) is written where
 //! the game loads it (`lobby_launch`), and its name is the game's map type, with each player's loaded type set
-//! (`Options::file_name`). What is still missing for files: a file picker on the Internet staging screen, and a
-//! multiplayer saved game's seats (the old LAN lobby's reserved slots).
+//! (`Options::file_name`). The host picks the file in the staging room (`game_files`: the list, and a saved game's
+//! seats as the original's `EELobbySetupSavedGame` set them, so room slot `i` is the saved game's player `i`).
 //!
 //! Not carried, as the game has nowhere to put them:
 //! - a computer slot's own difficulty: the game's options have the one `Difficulty` (the room's), no per-player one;
@@ -23,7 +23,7 @@ use crate::iced_ui::lobby_staging::GameSettings as ScreenSettings;
 
 /// The game's player slots (`EEGameOptions::mPlayers`) and the staging room's player slots.
 pub const GAME_PLAYERS: usize = 16;
-pub const ROOM_PLAYERS: usize = 8;
+pub const ROOM_PLAYERS: usize = ee_net::lobby::seats::ROOM_PLAYERS;
 
 /// The game's options (`EEGameOptions`' fields the lobby sets).
 #[derive(Clone, Debug, PartialEq, Eq)]

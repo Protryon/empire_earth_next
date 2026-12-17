@@ -3,7 +3,7 @@
 //! class over [`crate::surface`]'s GX calls and [`crate::filter`]'s bilinear copies. The C++ class keeps its vtable
 //! (the game calls it through `GESurface`), the `GESurface` base (the reference count, the logical-size members) and
 //! one member, the object; every call on another object is a typed call on its [`DxObjects`] (shared with
-//! [`crate::dx7::scrobj`]): the surfaces it holds are handles its host resolves, never pointers it follows.
+//! [`crate::dx7::scrobj`]): the surfaces it holds are its objects' typed surfaces, never pointers it follows.
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::cell::Cell;
@@ -15,95 +15,83 @@ use crate::ge::pixel;
 use crate::dx7::api::*;
 use crate::dx7::filter::{copy_with_filter, PixelOps, Rect};
 use crate::dx7::surface::{self, LogicalMetrics};
+use crate::ge::cppobj::{ScreenShell, SurfaceShell, WindowShell};
 
 /// The objects around a `DX7Screen` and its `DX7Surface`s, by typed call: the counted surfaces (`GESurface`) that
-/// own each `EeDx7Surface`, the windows (`GEWindow`) and the window events. The game's are [`GameObjects`] (the
-/// `cppobj` shells and windows); the replays and the tests own theirs by number.
+/// own each `EeDx7Surface`, the screens (`GEScreen`) that make them, the windows (`GEWindow`) and the window events.
+/// The game's are [`GameObjects`] (the `cppobj` shells and windows); the replays and the tests own theirs by number.
 ///
-/// A surface handle is the `GESurface` that owns an [`EeDx7Surface`] (its `owner`), a window handle a `GEWindow`.
-/// A call may run another surface's destructor (a dereference), so no host holds a borrow of a surface across one.
-pub trait DxObjects {
-    /// `new DX7Surface(gx, desc, parent)` as its `GESurface` (one reference): its handle.
-    ///
-    /// # Safety
-    /// `gx` is a live GX surface (or null) and `parent` the live screen that made it.
-    unsafe fn surface_new(&self, gx: H, desc: &SurfaceDescription, parent: H) -> H;
+/// A surface is the `GESurface` that owns an [`EeDx7Surface`] (its `owner`): holding one is holding a reference to
+/// it, so each call is on a live surface. A call may run another surface's destructor (a dereference), so no host
+/// holds a borrow of a surface across one.
+pub trait DxObjects: 'static {
+    /// A `GESurface`.
+    type Surface: Copy + PartialEq + core::fmt::Debug;
+    /// A `GEScreen` (a surface's parent).
+    type Screen: Copy;
+    /// A `GEWindow` (live while the caller holds it).
+    type Window: Copy;
+    /// `new DX7Surface(gx, desc, parent)` as its `GESurface` (one reference).
+    fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Self::Screen) -> Self::Surface;
     /// `surface->Reference()`.
-    ///
-    /// # Safety
-    /// `surface` is a live surface of this host.
-    unsafe fn surface_reference(&self, surface: H);
+    fn surface_reference(&self, surface: Self::Surface);
     /// `surface->Dereference()`: the last reference deletes the surface ([`EeDx7Surface::delete`]).
-    ///
-    /// # Safety
-    /// `surface` is a live surface of this host the caller holds a reference to.
-    unsafe fn surface_dereference(&self, surface: H);
-    /// The surface's GX surface (`mSurface`).
-    ///
-    /// # Safety
-    /// `surface` is a live surface of this host, not borrowed by the caller.
-    unsafe fn surface_gx(&self, surface: H) -> Option<GxSurface>;
-    /// `surface->GetAllocatedSize()`: its bytes and its attached surfaces'.
-    ///
-    /// # Safety
-    /// As [`Self::surface_gx`].
-    unsafe fn surface_allocated_size(&self, surface: H) -> u32;
+    fn surface_dereference(&self, surface: Self::Surface);
+    /// The surface's GX surface (`mSurface`). The surface is not borrowed by the caller.
+    fn surface_gx(&self, surface: Self::Surface) -> Option<GxSurface>;
+    /// `surface->GetAllocatedSize()`: its bytes and its attached surfaces'. The surface is not borrowed by the caller.
+    fn surface_allocated_size(&self, surface: Self::Surface) -> u32;
     /// The surface's logical size members (its `GESurface`'s; the pixel size is left 0): its object is not read, so
     /// a method holding that object mutably may ask.
-    ///
-    /// # Safety
-    /// `surface` is a live surface of this host.
-    unsafe fn surface_logical(&self, surface: H) -> LogicalMetrics;
-    /// `parent->mAttachedSurfaces.push_back(child)` (the attachment chain a screen builds).
-    ///
-    /// # Safety
-    /// `parent` and `child` are live surfaces of this host, `parent` not borrowed by the caller.
-    unsafe fn push_attached(&self, parent: H, child: H);
+    fn surface_logical(&self, surface: Self::Surface) -> LogicalMetrics;
+    /// `parent->mAttachedSurfaces.push_back(child)` (the attachment chain a screen builds; `parent` not borrowed).
+    fn push_attached(&self, parent: Self::Surface, child: Self::Surface);
     /// The 16 x 16 probe window (`CreateAWindow({0, 0}, 16, 16, "TestWindowClass", "", &window, 2, NULL)`): its
-    /// result and the window.
-    fn probe_window(&self) -> (i32, H);
+    /// result and the window (none when the platform refused).
+    fn probe_window(&self) -> (i32, Option<Self::Window>);
     /// A `GEWindow`'s platform window (`GetOSRepresentation()`; none: a window without one).
-    ///
-    /// # Safety
-    /// `window` is a live window of this host.
-    unsafe fn window_os(&self, window: H) -> Option<GameWindow>;
-    /// `delete window`.
-    ///
-    /// # Safety
-    /// `window` was made by [`Self::probe_window`] and is not used again.
-    unsafe fn window_delete(&self, window: H);
+    fn window_os(&self, window: Self::Window) -> Option<GameWindow>;
+    /// `delete window`: the probe window, not used again.
+    fn window_delete(&self, window: Self::Window);
     /// `TSThread::DispatchWindowEvents()`.
     fn dispatch_events(&self);
+    /// A screen joins `sScreens` (its constructor) or leaves it (its destructor). Nothing in the game reads the list:
+    /// only the tests and the replays keep it.
+    fn list_screen(&self, _screen: Self::Screen, _listed: bool) {}
 }
 
 /// The game's objects: a surface is a `cppobj::SurfaceShell` (an `Arc`-counted `CppSurface` over its
-/// [`EeDx7Surface`]), a window a `GEWindow` the game window calls made.
-#[cfg(not(test))]
+/// [`EeDx7Surface`]), a screen a `cppobj::ScreenShell`, a window a `GEWindow` the game window calls made. Under
+/// `cargo test` only its types are used (nothing makes a game surface or window there).
 pub struct GameObjects;
 
-#[cfg(not(test))]
-use crate::ge::cppobj::SurfaceShell;
-
-#[cfg(not(test))]
 impl DxObjects for GameObjects {
-    unsafe fn surface_new(&self, gx: H, desc: &SurfaceDescription, parent: H) -> H {
-        crate::ge::cppobj::made::surface_make(gx, desc, parent)
+    type Surface = SurfaceShell;
+    type Screen = ScreenShell;
+    type Window = WindowShell;
+    fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: ScreenShell) -> SurfaceShell {
+        #[cfg(not(test))]
+        return crate::ge::cppobj::made::surface_make(gx, desc, parent);
+        #[cfg(test)]
+        {
+            let _ = (gx, desc, parent);
+            unreachable!("no game surface under cargo test")
+        }
     }
-    unsafe fn surface_reference(&self, surface: H) {
-        SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface").shared().reference();
+    fn surface_reference(&self, surface: SurfaceShell) {
+        surface.shared().reference();
     }
-    unsafe fn surface_dereference(&self, surface: H) {
-        SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface").shared().release();
+    fn surface_dereference(&self, surface: SurfaceShell) {
+        surface.shared().release();
     }
-    unsafe fn surface_gx(&self, surface: H) -> Option<GxSurface> {
-        GxSurface::of(SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface").surface().gx)
+    fn surface_gx(&self, surface: SurfaceShell) -> Option<GxSurface> {
+        surface.surface().gx
     }
-    unsafe fn surface_allocated_size(&self, surface: H) -> u32 {
-        SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface").allocated_size()
+    fn surface_allocated_size(&self, surface: SurfaceShell) -> u32 {
+        surface.allocated_size()
     }
-    unsafe fn surface_logical(&self, surface: H) -> LogicalMetrics {
-        let (width, height, shift) =
-            SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface").logical_members();
+    fn surface_logical(&self, surface: SurfaceShell) -> LogicalMetrics {
+        let (width, height, shift) = surface.logical_members();
         LogicalMetrics {
             logical_width: width,
             logical_height: height,
@@ -112,22 +100,31 @@ impl DxObjects for GameObjects {
             logical_shift: shift,
         }
     }
-    unsafe fn push_attached(&self, parent: H, child: H) {
-        SurfaceShell::from_handle(parent.expose_provenance()).expect("a surface").surface().attached.push(child);
+    fn push_attached(&self, parent: SurfaceShell, child: SurfaceShell) {
+        parent.surface().attached.push(child);
     }
-    fn probe_window(&self) -> (i32, H) {
-        let mut window = NULL;
-        let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
-        (result, window)
+    fn probe_window(&self) -> (i32, Option<WindowShell>) {
+        #[cfg(not(test))]
+        {
+            let mut window = NULL;
+            let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
+            // SAFETY: `window` is null or the new window's slot, live until `window_delete`
+            (result, unsafe { WindowShell::from_handle(window.expose_provenance()) })
+        }
+        #[cfg(test)]
+        unreachable!("no game window under cargo test")
     }
-    unsafe fn window_os(&self, window: H) -> Option<GameWindow> {
-        use crate::ge::cppobj::{Slot, WindowShell};
-        let os =
-            WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window();
-        GameWindow::from_raw(os.addr())
+    fn window_os(&self, window: WindowShell) -> Option<GameWindow> {
+        GameWindow::from_raw(window.get().os_window().addr())
     }
-    unsafe fn window_delete(&self, window: H) {
-        crate::ge::game_hosts::delete_game_window(window);
+    fn window_delete(&self, window: WindowShell) {
+        // SAFETY: the probe window, made by `probe_window` and not used again
+        #[cfg(not(test))]
+        unsafe {
+            crate::ge::game_hosts::delete_game_window(core::ptr::with_exposed_provenance_mut(window.handle()))
+        };
+        #[cfg(test)]
+        let _ = window;
     }
     fn dispatch_events(&self) {
         ee_base::ts::dispatch_window_events();
@@ -164,20 +161,20 @@ impl From<GeRectangle> for Rect {
 }
 
 /// The surface.
-pub struct EeDx7Surface {
-    objects: &'static dyn DxObjects,
-    /// The C++ surface (`this`, as its `GESurface*`).
-    pub(crate) owner: H,
+pub struct EeDx7Surface<D: DxObjects = GameObjects> {
+    objects: &'static D,
+    /// The surface's `GESurface` (`this`).
+    pub(crate) owner: D::Surface,
     /// `mDescription`.
     pub desc: SurfaceDescription,
-    /// `mAttachedSurfaces` (`GESurface*`).
-    pub attached: Vec<H>,
+    /// `mAttachedSurfaces`: this surface holds a reference to each.
+    pub attached: Vec<D::Surface>,
     /// `mTransparencyColor` (a `GEColor`: red, green, blue).
     pub transparency: [f32; 3],
     /// `mSurface`.
-    pub gx: H,
-    /// `mParentScreen` (a `GEScreen*`).
-    pub parent: H,
+    pub gx: Option<GxSurface>,
+    /// `mParentScreen`.
+    pub parent: D::Screen,
     /// `mMemoryAddress` (`Lock`).
     pub memory: *mut c_void,
     /// `mBytesPerRow` (`Lock`).
@@ -252,19 +249,25 @@ impl EeDx7Surface {
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        crate::dx7::gx::with_surface_bytes(self.gx, copy)
+        crate::dx7::gx::with_surface_bytes(self.surface(), copy)
     }
 }
 
-impl EeDx7Surface {
+impl<D: DxObjects> EeDx7Surface<D> {
     /// `mSurface`, typed (every surface the screen made has one).
     pub fn surface(&self) -> GxSurface {
-        GxSurface::of(self.gx).expect("a DX7 surface over a GX surface")
+        self.gx.expect("a DX7 surface over a GX surface")
     }
 
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments; `owner` is its surface handle
     /// in `objects`.
-    pub fn create(objects: &'static dyn DxObjects, owner: H, gx: H, desc: SurfaceDescription, parent: H) -> Self {
+    pub fn create(
+        objects: &'static D,
+        owner: D::Surface,
+        gx: Option<GxSurface>,
+        desc: SurfaceDescription,
+        parent: D::Screen,
+    ) -> Self {
         EeDx7Surface {
             objects,
             owner,
@@ -285,9 +288,8 @@ impl EeDx7Surface {
     pub fn delete<G: Gx>(mut self, gx: &mut G) {
         self.text_unlock();
         for &surface in &self.attached {
-            // SAFETY: this surface holds a reference to each attached surface (a chain never contains itself), and
-            // gives it up here
-            unsafe { self.objects.surface_dereference(surface) };
+            // this surface holds a reference to each attached surface (a chain never contains itself), and gives it up
+            self.objects.surface_dereference(surface);
         }
         if self.desc.mType != 7 {
             gx.release_surface(self.surface());
@@ -295,11 +297,10 @@ impl EeDx7Surface {
     }
 
     /// `AttachSurface`: attaches `other` and keeps a reference to it (its `GESurface`); native error on failure.
-    pub fn attach_surface<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, other: &EeDx7Surface) -> i32 {
+    pub fn attach_surface<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, other: &Self) -> i32 {
         let result = surface::attach(gx, host, self.surface(), other.surface());
         if result == K_OK {
-            // SAFETY: a live surface's owner is the live `GESurface` that holds it
-            unsafe { self.objects.surface_reference(other.owner) };
+            self.objects.surface_reference(other.owner);
             self.attached.push(other.owner);
         }
         result
@@ -307,24 +308,21 @@ impl EeDx7Surface {
 
     /// `DetachSurface`: detaches the attached surface at `index` and drops its reference; native error on failure.
     pub fn detach_surface<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, index: usize) -> i32 {
+        // this surface holds a reference to each attached surface, so the child is live until the dereference that
+        // gives it up; a chain never contains itself, so the child is not borrowed
         let child = self.attached[index];
-        // SAFETY: this surface holds a reference to each attached surface, so the child is live until the
-        // dereference that gives that reference up; a chain never contains itself, so the child is not borrowed
-        unsafe {
-            let other = self.objects.surface_gx(child).expect("an attached surface over a GX surface");
-            let result = surface::detach(gx, host, self.surface(), other);
-            if result == K_OK {
-                self.attached.remove(index);
-                self.objects.surface_dereference(child);
-            }
-            result
+        let other = self.objects.surface_gx(child).expect("an attached surface over a GX surface");
+        let result = surface::detach(gx, host, self.surface(), other);
+        if result == K_OK {
+            self.attached.remove(index);
+            self.objects.surface_dereference(child);
         }
+        result
     }
 
-    /// The first attached surface, or null for an empty chain.
-    #[cfg(not(test))]
-    pub(crate) fn first_attached(&self) -> H {
-        self.attached.first().copied().unwrap_or(NULL)
+    /// The first attached surface (`None` for an empty chain).
+    pub fn first_attached(&self) -> Option<D::Surface> {
+        self.attached.first().copied()
     }
 
     /// Clearing the whole surface needs no logical rectangle or host metrics.
@@ -335,8 +333,7 @@ impl EeDx7Surface {
 
     /// This surface's `DX7Metrics`: the logical size members of its `GESurface` and its own pixel size.
     fn own_metrics(&self) -> LogicalMetrics {
-        // SAFETY: a live surface's owner is the live `GESurface` that holds it; only its logical members are read
-        let logical = unsafe { self.objects.surface_logical(self.owner) };
+        let logical = self.objects.surface_logical(self.owner);
         LogicalMetrics { pixel_width: self.desc.mWidth, pixel_height: self.desc.mHeight, ..logical }
     }
 
@@ -362,7 +359,7 @@ impl EeDx7Surface {
         &self,
         gx: &mut G,
         host: &mut O,
-        target: &EeDx7Surface,
+        target: &Self,
         source: GeRectangle,
         destination: GeRectangle,
         transparent: bool,
@@ -378,7 +375,7 @@ impl EeDx7Surface {
         &mut self,
         gx: &mut G,
         host: &mut O,
-        target: Option<&mut EeDx7Surface>,
+        target: Option<&mut Self>,
         source: GeRectangle,
         destination: GeRectangle,
     ) -> i32 {
@@ -393,11 +390,8 @@ impl EeDx7Surface {
     pub fn size_in_bytes(&self) -> u32 {
         let d = self.desc;
         let own = surface::own_size(d.mPixelDepth as u32, d.mHeight as u32, d.mWidth as u32) as u32;
-        self.attached.iter().fold(own, |size, &child| {
-            // SAFETY: this surface holds a reference to each attached surface, so each is live; a chain never contains
-            // itself, and its size is only read
-            size.wrapping_add(unsafe { self.objects.surface_allocated_size(child) })
-        })
+        // this surface holds a reference to each attached surface; a chain never contains itself
+        self.attached.iter().fold(own, |size, &child| size.wrapping_add(self.objects.surface_allocated_size(child)))
     }
 
     /// `Copy16BitWithFilter`/`Copy32BitWithFilter` from `source` into `target` (`None`: the source itself, as a
@@ -523,23 +517,5 @@ impl EeDx7Surface {
         } else {
             pixels.wrapping_shr(shift as u32)
         }
-    }
-}
-
-#[cfg(not(test))]
-pub use ffi::*;
-
-#[cfg(not(test))]
-mod ffi {
-    use super::*;
-    use crate::dx7::gx::RawGx;
-
-    /// The game's `DX7Surface` of `GESurface` `owner`.
-    pub fn ee_dx7sf_new(owner: H, gx: H, description: &SurfaceDescription, parent: H) -> *mut EeDx7Surface {
-        Box::into_raw(Box::new(EeDx7Surface::create(&GameObjects, owner, gx, *description, parent)))
-    }
-
-    pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
-        (*Box::from_raw(p)).delete(&mut RawGx)
     }
 }

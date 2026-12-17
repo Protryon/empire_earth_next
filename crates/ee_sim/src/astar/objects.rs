@@ -415,7 +415,7 @@ impl AreaTable {
         }
     }
 
-    pub(crate) fn continent_mut(&mut self, handle: u64) -> Option<&mut EeAStarContinentObj> {
+    pub fn continent_mut(&mut self, handle: u64) -> Option<&mut EeAStarContinentObj> {
         let id = self.id_of(handle)?;
         match &mut self.arena.get_mut(id)?.payload {
             AreaPayload::Continent(area) => Some(area),
@@ -463,7 +463,7 @@ impl AreaTable {
         }
     }
 
-    pub(crate) fn sector_mut(&mut self, handle: u64) -> Option<&mut EeAStarSectorRecord> {
+    pub fn sector_mut(&mut self, handle: u64) -> Option<&mut EeAStarSectorRecord> {
         let id = self.id_of(handle)?;
         match &mut self.arena.get_mut(id)?.payload {
             AreaPayload::Sector(area) => Some(&mut area.rec),
@@ -471,7 +471,7 @@ impl AreaTable {
         }
     }
 
-    pub(crate) fn sub_mut(&mut self, handle: u64) -> Option<&mut EeAStarSubSectorObj> {
+    pub fn sub_mut(&mut self, handle: u64) -> Option<&mut EeAStarSubSectorObj> {
         let id = self.id_of(handle)?;
         match &mut self.arena.get_mut(id)?.payload {
             AreaPayload::SubSector(area) => Some(area),

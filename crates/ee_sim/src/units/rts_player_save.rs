@@ -312,15 +312,11 @@ impl PlayerRecordIo for PlayerRecord {
         ee_base::fs::FsWrite::write_u32(&mut self.stream(), value)
     }
     fn load_color(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
-        let c = &mut player.objects.mColor;
-        let mut rgb = [c.red, c.green, c.blue];
-        let result = ee_data::value_codecs::color_load(&mut rgb, &mut self.stream());
-        [c.red, c.green, c.blue] = rgb;
-        result
+        player.objects.mColor = ee_data::value_codecs::color_load(&mut self.stream())?;
+        Ok(())
     }
     fn save_color(&mut self, player: &Player) -> ee_base::fs::Result<()> {
-        let c = player.objects.mColor;
-        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.stream())
+        ee_data::value_codecs::color_save(&player.objects.mColor, &mut self.stream())
     }
     fn shade(&mut self, player: &mut Player) {
         let c = player.objects.mColor;

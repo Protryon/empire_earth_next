@@ -50,6 +50,49 @@ fn finish(check: &mut VictoryCheck, world: &mut World) -> (i64, Vec<u32>) {
 }
 
 #[test]
+fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
+    use crate::netmsg::bodies::AcceptedResignation;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld};
+    let mut world = game();
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 3;
+    header.fields.mCurrentPlayer = 1;
+    header.options.mIsScenarioGame = true;
+    let player = seat(&mut world, 2);
+    player.rts.mSlot = 7;
+    let sender = player.as_handle();
+    header.rts.mPlayers[2] = std::ptr::with_exposed_provenance_mut(sender as usize);
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let pending = AcceptedResignation { slot: 7 }.begin(&mut world).unwrap();
+    assert_eq!(pending.departed, Some((2, sender)));
+    assert_eq!(teams_ffi::all_in(&world), &[vec![1]]);
+    let p = seat(&mut world, 2);
+    assert!(p.rts.mObserverMode && !p.rts.mSeesAll);
+    assert_eq!(p.saved.mGameResult, 0);
+    pending.finish_offline(&mut world);
+    assert_eq!(seat(&mut world, 2).saved.mGameResult, 2);
+    assert!(AcceptedResignation { slot: 7 }.begin(&mut world).is_none());
+}
+
+#[test]
+fn standalone_resignation_keeps_the_network_slot_and_respects_the_defeat_guard() {
+    use crate::netmsg::bodies::AcceptedResignation;
+    let mut world = game();
+    seat(&mut world, 1).rts.mSlot = 8;
+    let settings = VictoryInput { local: PlayerId::new(1), ..input() };
+    world.shared.defeat_guard.configure(true);
+    AcceptedResignation { slot: 8 }.apply_offline(&mut world, settings);
+    assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
+    assert_eq!(teams_ffi::count_in(&world), 2);
+    world.shared.defeat_guard.configure(false);
+    AcceptedResignation { slot: 8 }.apply_offline(&mut world, settings);
+    let p = seat(&mut world, 1);
+    assert!(p.rts.mObserverMode && p.rts.mSeesAll);
+    assert_eq!((p.saved.mGameResult, p.rts.mSlot, p.statistics.mEndTime), (2, 8, 42_000));
+    assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
+}
+
+#[test]
 fn defeat_precedes_chat_then_result_then_last_team_victory() {
     let mut a = game();
     let mut b = game();

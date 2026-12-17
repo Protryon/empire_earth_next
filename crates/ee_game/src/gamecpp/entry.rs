@@ -597,7 +597,7 @@ pub fn run(command_line: &str) -> i32 {
             ee_base::ustring::set_startup_path(true, directory);
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
-            super::preferences::ee_gamecpp_prefs_init_defaults();
+            super::preferences::init_defaults();
             let loaded = super::preferences::load_g_prefs(world, &session.shared.graphic_effects) as i64;
             crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
             if sim {

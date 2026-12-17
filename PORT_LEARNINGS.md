@@ -48115,6 +48115,61 @@ A trait whose implementations differ in what a handle is (the tests' numbers, th
 associated type (`EnumerationHost::Screen`) instead of a raw pointer: the algorithm only passes it back, the game
 side needs no unchecked conversion, and the fakes keep their numbers.
 
+## The staging room's file picker and a saved game's seats (lobby-file-picker, 2026-12-17)
+
+`docs/lobby/openapi.yaml` is laid out by hand and `tests/openapi_spec.rs` compares it with the generated document by
+value. Regenerating it from the example rewrites the whole file (a 3,000-line diff of order and quoting): add a new
+enum value, field or problem code to the YAML by hand.
+
+The staging screen's Game Type combo cycles on click (no drop-down), and choosing a file type now opens its list
+first. Showing the room's type in the combo would never reach Scenario: Random Map -> Saved Game (list, cancelled)
+-> the room's Random Map again -> Saved Game again. The combo shows the type being picked (`ProtocolLobby::picking`)
+until a file is shared or another type is chosen, so it cycles on from it.
+
+Ready needs the room's file is a rule of `ee_lobby_rooms` (`files_missing`), so the server and the pocket lobby
+agree; a test that readied a player before the upload now has the player join as an observer until it holds the
+file (`ee_lobby_server/tests/files.rs`).
+
+Slot patches computed from a stale view are refused: the LAN loopback test shared a saved game before the host's
+service had seen the joiner, and the patch that made the joiner's slot (still Open in the host's view) a reserved
+seat was refused as `a player's slot changes by kicking`. The test now waits until the host sees the joiner; a
+player who joins between the host's view and the share gets the same message.
+
+(lobby-share-followups) The fix is to plan where the room is: the share carries the file's seats
+(`FileSeats`, the planning moved to `ee_net::lobby::seats`), and the service plans the patches from the staging the
+settings change returns. A patch still refused as invalid with the room's people changed since the plan (someone
+joined in between) is planned once more from `GET staging`; a second refusal is `LobbyProblem::SeatsChanged` ("A
+player joined while the file was shared; share it again."). A refusal with the room's people unchanged is the
+server's own and passes through: retrying any `invalid` would turn real refusals into a misleading "a player
+joined". The LAN loopback test no longer waits for the host to see the joiner. A share's refusals reach the screens
+as `LobbyNotice::ShareRefused` (seats, room changed, or the server's code), each with its own title: the original's
+`LoadGameError` pairs stay for a file that cannot be read and a seated player missing from the save, the Start check
+uses `EELobbyGame.StartGameError`, and the port's own titles ("Too Many Players", "File Not Shared", English and
+German, `lobby::strings::PortText`) the rest. The upload's refusal now shows its code's text (e.g. "The file is too
+large for the server.") instead of a generic one.
+
+The original's two readings of a saved player's `mType`: the lobby's `EELobbySetSlot` takes 0 a computer, 1 a
+human, 2 an observer, 3 open, 4 closed (what the seats map), while `EECheckSavedGameOptions` counts a scenario's
+type-0 players that are not kept for the computer (`mB36`) as its open players. `EEGameState::Create` gives every
+human and observer of the launch one of those, in order, and reads a null player past the end: two people on an
+Art of Conquest scenario (each has one) crashed both ends in `set_player_name_from_slot`. The lobby now checks the
+scenario's count from its header when sharing and again at Start (an observer can join after the share).
+`EEGameState::Create` itself now walks the seats first (`scenario_seats`, the original's walk with its quirk that
+the first options slot is never skipped) and refuses the load before touching a player when a person would get a
+NULL one: the error text is the lobby's `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` with the count seated, shown by
+the load's own error path (the game exits back, as for an invalid save). A start that bypasses the lobby's check (a
+second lobby, an old pocket lobby) fails cleanly on both ends instead of crashing.
+
+A multiplayer saved game for a harness run is the first game itself: the pause menu's Save Game from the host
+(`internet_game.py --share-file saved`). Every player of a multiplayer game writes the save, and the save deletes
+then creates its file exclusively (`open_save_file`). With both ends on the one fixture stage, the slower end's
+create met the other's file: "Error Creating File" on the host (the save missing, 2 runs in 3 of the full check)
+or on the joiner (its message left over the game, `game-return` timed out). The joiner now runs from its own stage
+(`fixture_game.second_stage`, hard links): its copy of the save is deleted before the share, so it holds the file
+only by fetching it, and the joiner keeps the fetched bytes until the launch writes them (the check compares both
+ends' files after the launch). The fixture's `modal_dialog text` line names a message box's text; the run notes it
+when it answers one.
+
 ## R4 gfx lane round 3: the effect manager by reference (r4-gfx, 2026-12-16)
 
 - A manager whose items call back into it (an effect step creates linked effects through the game's current
@@ -48139,3 +48194,32 @@ side needs no unchecked conversion, and the fakes keep their numbers.
   generator.
 - A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
   only a strong count, so allow it at that one function and say why.
+
+## R4 gfx lane round 4: effect entries by enum, effect calls as methods (r4-gfx, 2026-12-17)
+
+- The census's `crust_untyped_fns` counts any function with three or more plain-integer parameters. Swapping
+  `*mut c_void` parameters for `u64`/`usize` can therefore raise it even though the code got safer. The fix that
+  passes is the idiomatic one: one entry that takes an enum of the call's shapes (`EffectSite`), not one function
+  per shape.
+- A scripted rewrite of `module::f(x, ...)` into `x.f(...)` must remove the whole path prefix when the receiver is a
+  variable (`obj::e.attach` does not resolve). It must keep the prefix when the receiver is a call to a function in
+  that module.
+- Free functions with the same names as the new methods (`impact`, `track`, `replace_unit`) can stay. Inside a method
+  body an unqualified call still resolves to the free function.
+
+## The TCP plug-in's transfer reset kept its slots (won-next, 2026-12-17)
+
+`reset_xfer` emptied `Server::connections`, the list `accept_for_xfer` indexes by client (`clients` keeps its entries).
+A saved game's launch resets the transfer and then accepts each joiner's transfer connection: the host panicked with
+"index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
+reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
+`accept_for_xfer` grows a short list to its client's index instead of panicking.
+
+## R4 gfx lane round 5: borrowed tiles instead of a pointer and count (r4-gfx, 2026-12-17)
+
+- An argument record that carries a caller's buffer for the length of one call can borrow it: `Args<'a>` with
+  `&'a [T]`. The `Copy` derive and `Default` (`&[]`) still work, and the callee's `from_raw_parts` goes away.
+  Functions that build the record without a borrowed input return `Args<'a>` with a free lifetime (or
+  `'static` in tests).
+- `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
+  `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.

@@ -11,7 +11,7 @@ use super::save;
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::save_versions::LoadSource;
-use ee_base::fs::{FileHandle, FsFile, FsWrite};
+use ee_base::fs::{Error, FileHandle, FsFile, FsWrite, MemoryBuffer};
 
 use super::trigger_members::TriggerList;
 use ee_base::fs::ResultCode as _;
@@ -65,14 +65,45 @@ enum StreamTarget {
     Message(ScenarioManagerId, usize),
 }
 
-struct EeScenarioStream<'a> {
+/// Check lengths before allocating from an untrusted snapshot. FileHandle
+/// keeps the legacy loader's partial-read and error behavior.
+pub(super) trait ScenarioFile: FsFile + FsWrite {
+    fn remaining_bytes(&self) -> Option<&[u8]> {
+        None
+    }
+
+    fn load_text(&mut self, text: &mut crate::wide_text::WideText) -> ee_base::fs::Result<()>
+    where
+        Self: Sized,
+    {
+        if !text.is_null() {
+            if let Some(bytes) = self.remaining_bytes() {
+                let size = bytes.first_chunk::<4>().ok_or(Error::EndOfFile)?;
+                if u32::from_le_bytes(*size) as usize > bytes.len() - 4 {
+                    return Err(Error::EndOfFile);
+                }
+            }
+        }
+        text.load(self)
+    }
+}
+
+impl ScenarioFile for FileHandle {}
+
+impl ScenarioFile for MemoryBuffer {
+    fn remaining_bytes(&self) -> Option<&[u8]> {
+        Some(&self.contents()[self.position() as usize..])
+    }
+}
+
+struct EeScenarioStream<'a, F = FileHandle> {
     store: &'a mut ScenarioStore,
-    file: &'a mut FileHandle,
+    file: &'a mut F,
     target: StreamTarget,
     version: (u32, u32),
 }
 
-impl EeScenarioStream<'_> {
+impl<F: ScenarioFile> EeScenarioStream<'_, F> {
     fn manager_id(&self) -> ScenarioManagerId {
         let StreamTarget::Manager(id, _) = self.target else { panic!("expected manager stream") };
         id
@@ -108,7 +139,7 @@ impl EeScenarioStream<'_> {
         if save {
             text.save(self.file).code()
         } else {
-            text.load(self.file).code()
+            self.file.load_text(text).code()
         }
     }
 
@@ -142,11 +173,52 @@ impl EeScenarioStream<'_> {
     }
 }
 
+/// Allocate the built-in slots skipped by the scenario file format without
+/// looking up localized names, publishing a world or opening a game file.
+pub fn new_offline_manager(store: &mut ScenarioStore) -> ScenarioManagerId {
+    let id = store.new_manager();
+    super::lists::reset_offline(store, id);
+    id
+}
+
+/// The current saved-game manager payload, without a chunk or file header.
+/// Only the fields persisted by the game's codec are included.
+pub fn manager_save_bytes(store: &mut ScenarioStore, id: ScenarioManagerId) -> ee_base::fs::Result<Vec<u8>> {
+    use ScenarioElementKind::*;
+    let lists = &store.manager(id).ok_or(Error::NotFound)?.lists;
+    // The wire counts subtract the built-ins. Reject an uninitialized
+    // manager before this subtraction can wrap.
+    if [Conditions, Effects, Objects].iter().any(|&kind| lists.list(kind).is_empty()) || lists.list(Areas).len() < 2 {
+        return Err(Error::Failed);
+    }
+    let mut file = MemoryBuffer::new(1024, true, 1);
+    Error::check(manager_save_in(store, id, &mut file, crate::save_versions::CURRENT))?;
+    Ok(file.contents().to_vec())
+}
+
+/// Restore one complete current manager payload as a fresh manager. A failed
+/// read discards all of its children without resetting any live manager.
+pub fn manager_load_bytes(
+    store: &mut ScenarioStore,
+    bytes: &[u8],
+    source: LoadSource,
+) -> ee_base::fs::Result<ScenarioManagerId> {
+    let mut file = MemoryBuffer::over(bytes.into(), 1024, true);
+    let id = new_offline_manager(store);
+    let code = manager_load_in(store, id, &mut file, crate::save_versions::CURRENT, source);
+    if code != 0 || file.position() as usize != bytes.len() {
+        store.remove_manager(id);
+        Error::check(code)?;
+        return Err(Error::Failed);
+    }
+    Ok(id)
+}
+
 /// Stage the clock and timed entries before borrowing the manager's child records.
 pub(super) fn manager_save_in(
     store: &mut ScenarioStore,
     id: ScenarioManagerId,
-    file: &mut FileHandle,
+    file: &mut impl ScenarioFile,
     version: (u32, u32),
 ) -> i32 {
     let manager = store.manager(id).expect("live manager");
@@ -162,7 +234,7 @@ pub(super) fn manager_save_in(
 pub(super) fn manager_load_in(
     store: &mut ScenarioStore,
     id: ScenarioManagerId,
-    file: &mut FileHandle,
+    file: &mut impl ScenarioFile,
     version: (u32, u32),
     source: LoadSource,
 ) -> i32 {
@@ -183,7 +255,7 @@ pub(super) fn record_io_in(
     store: &mut ScenarioStore,
     kind: ScenarioElementKind,
     id: ScenarioElementId,
-    file: &mut FileHandle,
+    file: &mut impl ScenarioFile,
     version: (u32, u32),
     save: bool,
 ) -> i32 {
@@ -244,10 +316,10 @@ pub(super) fn record_io_in(
     }
 }
 
-pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut FileHandle, save: bool) -> i32 {
+pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut impl ScenarioFile, save: bool) -> i32 {
     for slot in 0..7 {
         let text = media.string(slot);
-        let status = if save { text.save(file) } else { text.load(file) };
+        let status = if save { text.save(file) } else { file.load_text(text) };
         if status != Ok(()) {
             return status.code();
         }
@@ -255,7 +327,7 @@ pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut
     0
 }
 
-impl Stream for EeScenarioStream<'_> {
+impl<F: ScenarioFile> Stream for EeScenarioStream<'_, F> {
     fn read_ulong(&mut self, value: &mut u32) -> i32 {
         self.file.read_u32().store_in(value)
     }
@@ -346,6 +418,10 @@ impl Stream for EeScenarioStream<'_> {
             self.write_ulong(count)
         } else {
             let result = self.read_ulong(&mut count);
+            // A current message has two string lengths, four numbers, and a flag.
+            if self.file.remaining_bytes().is_some_and(|bytes| count as usize > bytes.len() / 25) {
+                return Error::EndOfFile.code();
+            }
             self.store.manager_mut(id).expect("live manager").messages.resize(count as usize);
             result
         };
@@ -829,6 +905,65 @@ mod tests {
     }
 
     #[test]
+    fn offline_snapshot_round_trips_timed_and_pending_effects_across_stores() {
+        use ScenarioElementKind::*;
+        let mut source = ScenarioStore::new();
+        let id = new_offline_manager(&mut source);
+        let effect = source.new_element(Effects);
+        let pending = source.new_element(Pending);
+        let manager = source.manager_mut(id).unwrap();
+        manager.lists.list_mut(Effects).push(effect);
+        manager.lists.list_mut(Pending).push(pending);
+        manager.fields.mTime = 120.5;
+        manager.fields.mTriggerTimer = 45.;
+        manager.timed.add(1, 150, true);
+        manager.timed.add(0, 150, false);
+        let timed = manager.timed.entries.clone();
+        manager.messages.resize(1);
+        manager.messages.items[0].mText.assign_str("Rivière");
+        manager.media_strings.mHints.assign_str("cross");
+        let bytes = manager_save_bytes(&mut source, id).unwrap();
+        drop(source);
+
+        let mut store = ScenarioStore::new();
+        let saved = manager_load_bytes(&mut store, &bytes, LoadSource::SavedGame).unwrap();
+        let scenario = manager_load_bytes(&mut store, &bytes, LoadSource::Scenario).unwrap();
+        assert!(store.manager(scenario).unwrap().lists.list(Pending).is_empty());
+        let loaded = store.manager(saved).unwrap();
+        assert_eq!(loaded.lists.list(Effects).len(), 2);
+        assert_eq!(loaded.lists.list(Pending).len(), 1);
+        assert_eq!(loaded.timed.entries, timed);
+        assert_eq!((loaded.fields.mTime, loaded.fields.mTriggerTimer), (120.5, 45.));
+        assert_eq!(loaded.messages.items[0].mText.bytes(), "Rivière".as_bytes());
+        assert_eq!(loaded.media_strings.mHints.bytes(), b"cross");
+        assert_eq!(manager_save_bytes(&mut store, saved).unwrap(), bytes);
+    }
+
+    #[test]
+    fn invalid_snapshots_leave_the_running_manager_intact() {
+        let mut store = ScenarioStore::new();
+        let uninitialized = store.new_manager();
+        assert_eq!(manager_save_bytes(&mut store, uninitialized), Err(Error::Failed));
+        let live = new_offline_manager(&mut store);
+        store.manager_mut(live).unwrap().timed.add(0, 500, true);
+        let bytes = manager_save_bytes(&mut store, live).unwrap();
+        for end in [0, 28, bytes.len() - 1] {
+            assert!(manager_load_bytes(&mut store, &bytes[..end], LoadSource::SavedGame).is_err());
+        }
+        // The tail is the dialog count followed by two empty strings.
+        for offset in [12, 8, 4] {
+            let mut invalid = bytes.clone();
+            let start = bytes.len() - offset;
+            invalid[start..start + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(manager_load_bytes(&mut store, &invalid, LoadSource::SavedGame).is_err());
+        }
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert_eq!(manager_load_bytes(&mut store, &extra, LoadSource::SavedGame), Err(Error::Failed));
+        assert_eq!(manager_save_bytes(&mut store, live).unwrap(), bytes);
+    }
+
+    #[test]
     fn manager_round_trip_keeps_lists_timers_messages_and_strings_in_the_same_store() {
         use ScenarioElementKind::*;
         scenario_file(false, |s, mid| {
@@ -845,7 +980,14 @@ mod tests {
             manager.messages.items[0].mSound.assign_str("voice");
             manager.data.mLastChatText.assign_str("done");
             manager.media_strings.mInstructions.assign_str("sail");
+            s.version = crate::save_versions::CURRENT;
+            let bytes = manager_save_bytes(s.store, mid).unwrap();
             assert_eq!(manager_save_in(s.store, mid, s.file, s.version), 0);
+            assert_eq!(s.file.length().unwrap() as usize, bytes.len());
+            assert_eq!(s.file.set_position(0, 0, false), Ok(()));
+            let mut written = vec![0; bytes.len()];
+            s.file.read_value(&mut written).unwrap();
+            assert_eq!(written, bytes);
             assert_eq!(s.file.set_position(0, 0, false), Ok(()));
             let copy = s.store.new_manager();
             super::super::lists::reset(s.store, copy, Some(copy));

@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast, clippy::too_many_arguments)] // c_ulong differs per target
 
 use crate::dx7::api::*;
-use crate::dx7::vertex::float_to_long;
+use crate::dx7::vertex::round_to_int;
 use ee_base::plat_winit::WindowOptions;
 
 // kPixelFormat* (rust/render/gestate.h)
@@ -208,14 +208,16 @@ pub fn surface_desc_for(d: &SurfaceDescription) -> SurfaceDesc {
 /// Creating a surface needs only the allocator and attachment operations.
 /// It never changes screen modes or needs mutable access to a live screen.
 pub trait SurfaceHost {
-    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H; // new DX7Surface
-    fn push_attached(&mut self, parent: H, child: H); // mAttachedSurfaces.push_back
+    /// A `GESurface` (holding one is holding a reference).
+    type Surface: Copy;
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> Self::Surface; // new DX7Surface
+    fn push_attached(&mut self, parent: Self::Surface, child: Self::Surface); // mAttachedSurfaces.push_back
 }
 
 /// Screen initialization and device probing.
 pub trait ScreenHost: SurfaceHost {
-    fn surface_gx(&mut self, surface: H) -> Option<GxSurface>; // the DX7Surface's GXSurface*
-    fn surface_dereference(&mut self, surface: H);
+    fn surface_gx(&mut self, surface: Self::Surface) -> Option<GxSurface>; // the DX7Surface's GXSurface*
+    fn surface_dereference(&mut self, surface: Self::Surface);
 
     // the constructor
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool);
@@ -223,10 +225,12 @@ pub trait ScreenHost: SurfaceHost {
     fn set_current_mode(&mut self, index: u32);
 
     // the 32-bit probe (calls that go through the class's virtuals)
-    fn create_probe_window(&mut self) -> (i32, H);
-    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32;
-    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32;
-    fn delete_window(&mut self, window: H);
+    /// A `GEWindow`.
+    type Window: Copy;
+    fn create_probe_window(&mut self) -> (i32, Option<Self::Window>);
+    fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: Self::Window) -> i32;
+    fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: Self::Window) -> i32;
+    fn delete_window(&mut self, window: Self::Window);
     fn dispatch_window_events(&mut self);
     fn mode_count(&mut self) -> u32;
     fn mode(&mut self, index: u32) -> VideoMode;
@@ -392,10 +396,10 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
     screen: &mut S,
     dd: GxDisplay,
     description: &mut SurfaceDescription,
-    out: &mut H,
+    out: &mut Option<S::Surface>,
 ) -> i32 {
     let mut local = *description; // the C++ copy taken before the preference rewrites
-    *out = NULL;
+    *out = None;
     let mut result = K_OK;
     if description.mType as u32 == SURFACE_Z_BUFFER {
         let format = description.mPixelFormat as u32;
@@ -420,14 +424,14 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
             }
         }
     }
-    if !out.is_null() {
+    if out.is_some() {
         return result;
     }
     let desc = surface_desc_for(description);
     let created = gx.create_surface(dd, &desc);
     if let Ok(surface) = created {
         let surface_handle = screen.new_surface(surface, description);
-        *out = surface_handle;
+        *out = Some(surface_handle);
         if description.mType as u32 == SURFACE_FLIPPING_PRIMARY {
             description.mType = SURFACE_BACK_BUFFER as u32;
             let mut parent_gx = surface;
@@ -468,7 +472,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
     let mut device32 = false;
     let mut texture32 = false;
     let (window_result, window) = screen.create_probe_window();
-    if window_result == K_OK {
+    if let (K_OK, Some(window)) = (window_result, window) {
         if screen.capture_window(gx, host, window) == K_OK {
             let count = screen.mode_count();
             let mut i = 0;
@@ -493,8 +497,10 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                 mIsTransparencyEnabled: false,
                 mNoAlpha: false,
             };
-            let mut surface = NULL;
-            if create_surface(gx, host, screen, dd, &mut description, &mut surface) == K_OK && !surface.is_null() {
+            let mut surface = None;
+            if let (K_OK, Some(surface)) =
+                (create_surface(gx, host, screen, dd, &mut description, &mut surface), surface)
+            {
                 let target = screen.surface_gx(surface);
                 if let Ok(direct3d) = gx.direct3d(dd) {
                     let created = match target {
@@ -525,10 +531,9 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                                 mIsTransparencyEnabled: false,
                                 mNoAlpha: false,
                             };
-                            let mut texture = NULL;
-                            if create_surface(gx, host, screen, dd, &mut texture_desc, &mut texture) == K_OK
-                                && !texture.is_null()
-                            {
+                            let mut texture = None;
+                            let result = create_surface(gx, host, screen, dd, &mut texture_desc, &mut texture);
+                            if let (K_OK, Some(texture)) = (result, texture) {
                                 screen.surface_dereference(texture);
                             } else {
                                 texture32 = false;
@@ -588,8 +593,8 @@ pub fn window_params(
     } else {
         WindowParams {
             create_at: true,
-            x: float_to_long(x),
-            y: float_to_long(y),
+            x: round_to_int(x),
+            y: round_to_int(y),
             width,
             height,
             options: WindowOptions { borderless: true, topmost: true, ..Default::default() },
@@ -642,12 +647,14 @@ mod tests {
     }
 
     impl SurfaceHost for Fake {
+        type Surface = H;
         fn new_surface(&mut self, gx: Option<GxSurface>, _d: &SurfaceDescription) -> H {
             surface_h(gx)
         }
         fn push_attached(&mut self, _parent: H, _child: H) {}
     }
     impl ScreenHost for Fake {
+        type Window = H;
         fn surface_gx(&mut self, s: H) -> Option<GxSurface> {
             GxSurface::of(s)
         }
@@ -664,15 +671,15 @@ mod tests {
         fn set_current_mode(&mut self, index: u32) {
             self.current = Some(index);
         }
-        fn create_probe_window(&mut self) -> (i32, H) {
+        fn create_probe_window(&mut self) -> (i32, Option<H>) {
             self.log.borrow_mut().push("plat_create_window 16 16 14".to_string());
             if self.window_ok {
                 self.log.borrow_mut().push("plat_cursor 0".to_string());
                 self.log.borrow_mut().push("dispatch_events".to_string());
-                (K_OK, 33 as H)
+                (K_OK, Some(33 as H))
             } else {
                 self.log.borrow_mut().push("native_error 5".to_string());
-                (K_NATIVE, NULL)
+                (K_NATIVE, None)
             }
         }
         fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
@@ -963,7 +970,7 @@ mod tests {
                 let (mut d, results) = cs_case(&section.name).unwrap();
                 let mut fake = Fake::new(&gx);
                 gx.queue("create_surface", &results);
-                let mut out = NULL;
+                let mut out = None;
                 let r = create_surface(&mut gx, &mut host, &mut fake, DD, &mut d, &mut out);
                 assert_eq!(r, section.result, "{}", section.name);
                 got_extra = vec![format!(
@@ -971,7 +978,7 @@ mod tests {
                     d.mType,
                     d.mPixelFormat,
                     d.mPixelDepth,
-                    if out.is_null() { "0000000000000000" } else { "0000000000000001" }
+                    if out.is_none_or(|s| s.is_null()) { "0000000000000000" } else { "0000000000000001" }
                 )];
             } else if let Some((clip, coop, captured, first, attached, full)) = cap_case(&section.name) {
                 gx.queue("coop", &coop);

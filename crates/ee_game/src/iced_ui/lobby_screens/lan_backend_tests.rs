@@ -203,11 +203,30 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     bob.backend_mut().join(asked.0, &asked.1, "pw");
     wait(&mut [&mut host, &mut bob], &mut launches, "Bob in the game", |l, _| l[1].in_staging());
 
-    // the host's saved game: shared, named in the settings, fetched by Bob
-    host.backend_mut().share_saved_game("Friday.ees", b"saved".to_vec());
+    // shared at once: the host's view may not show Bob yet, but the service seats the room as the pocket lobby has
+    // it (a plan from the stale view would make Bob's slot a reserved seat, refused)
+
+    // the host's saved game: shared, named in the settings, its players seated, fetched by Bob
+    use crate::lobby::game_files::SavedPlayer;
+    let player = |kind, name: &str, team, color| SavedPlayer { kind, name: name.into(), team, color };
+    let mut players = vec![player(1, "Bob", 2, 5), player(1, "Max", 1, 3), player(0, "", 2, 0)];
+    players.resize(8, player(4, "", 0, 0));
+    let seats = crate::lobby::game_files::FileSeats::Saved(players);
+    host.share_file(ee_lobby_api::GameMode::SavedGame, "Friday.ees", b"saved".to_vec(), Some(&seats));
     wait(&mut [&mut host, &mut bob], &mut launches, "the saved game at Bob", |l, _| {
         l[1].state().game_file.as_ref().is_some_and(|(name, data)| name == "Friday.ees" && data.bytes() == b"saved")
+            && l[0].state().staging.as_ref().is_some_and(|s| s.slots.iter().filter(|s| s.has_files).count() == 3)
     });
+    let staging = host.state().staging.as_ref().unwrap();
+    let seats: Vec<_> = staging.slots.iter().take(4).map(|s| (s.kind, s.team, s.color)).collect();
+    use ee_lobby_api::SlotKind as K;
+    assert_eq!(
+        seats,
+        [(K::Human, 1, Some(3)), (K::Human, 2, Some(5)), (K::Computer, 2, None), (K::Closed, 0, None)],
+        "the seated players keep their slots with their saved teams and colours, the others fill the free ones"
+    );
+    let snapshot = bob.staging_snapshot(Default::default(), Vec::new(), Vec::new()).unwrap();
+    assert!(snapshot.file_transfer.as_ref().is_some_and(|ft| ft.file_name == "Friday.ees" && ft.all_complete()));
     let settings = &host.state().staging.as_ref().unwrap().settings;
     assert_eq!(settings.mode, Some(ee_lobby_api::GameMode::SavedGame));
     let plan = crate::lobby::launch::options(settings);

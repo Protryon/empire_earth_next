@@ -377,7 +377,7 @@ pub fn add_goal_in(
 }
 
 fn game_time(world: &crate::World) -> u32 {
-    world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32)
+    world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32)
 }
 
 /// Only append empty queues here. Shrinking detaches queues one at a time
@@ -1345,6 +1345,21 @@ mod tests {
         (7, QueueCommand::Refresh).prepare_in(&mut world);
         assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
         assert_eq!(world.units().get_by_handle(old).unwrap().complex.mGoalState, None);
+    }
+
+    #[test]
+    fn standalone_queue_uses_simulation_time_without_publishing_a_live_clock() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
+        world.shared.clock.update(|p| p.mGameTime = 1200);
+        assert_eq!(game_time(&world), 0);
+        world.shared.clock.set_standalone_rate(20, 1.0);
+        let update = TimerUpdate::Restart { delay: 100 };
+        assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));
+        world.shared.clock.update(|p| p.mGameTime += p.mTickTimeMs);
+        assert_eq!(queue_time_left(&world, world.units().get(id).unwrap(), 0), 50);
+        assert!(world.shared.clock.snapshot().is_none());
     }
 
     #[test]

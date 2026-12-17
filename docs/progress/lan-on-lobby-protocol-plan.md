@@ -45,7 +45,7 @@ the Internet ones. Only these differ:
 Why this design rather than a new peer protocol: it keeps one staging model, one client, one set of screens and one
 set of tests. The staging rules are already in memory and free of the database (`ee_lobby_server/src/games/store.rs`).
 
-## The owner's decisions (2026-12-17: all five accepted)
+## The owner's decisions (2026-12-17: all accepted)
 
 1. **Drop the CD-key peer auth** (recommended): it cannot work without WON, and nothing else depends on it.
 2. **No accounts on LAN** (recommended): a LAN name, as today; the pocket lobby's session token is valid only for
@@ -57,6 +57,9 @@ set of tests. The staging rules are already in memory and free of the database (
 5. **Drop the LAN-only subnet check** (a joiner whose IP's first two bytes differ is refused): recommended, since
    Direct Connect already skips it.
 6. **Internet discovery stays as is**: the pocket lobby is never listed on an Internet server.
+7. **Reserved seats in the protocol** (owner decision 2026-12-17, after the file picker): `ee_lobby_api` keeps the
+   additions the saved game's seats needed: `SlotKind::Reserved`, `reservedName` on `Slot` and `SlotPatch`, and the
+   problem `not_in_saved_game`. The Internet server and the pocket lobby serve them alike (`ee_lobby_rooms`).
 
 ## Status
 
@@ -80,7 +83,37 @@ set of tests. The staging rules are already in memory and free of the database (
   `lan.protocol: won` switch, the WON LAN room's paths, the fixture's `wonhold` / `woninternet` / `wongametype` and
   `lan_game.py --won`. What the game still took from them is `crates/ee_game/src/lobby` (2,774 lines, no `unsafe`;
   details under L6 below).
-
+- **Files** (2026-12-17, done, branch `lobby-file-picker`): the staging room's file picker for the Internet and the
+  LAN alike, and a multiplayer saved game's seats:
+  - The host's Game Type -> Saved Game or Scenario lists `Data\Saved Games\*.ees` or `Data\Scenarios\*.scn`
+    (`lobby::game_files`; one list for both pages: the LAN page's own L5 list and `LanSession::share_saved_game`
+    are gone); Load sends `LobbyAction::ShareFile` with the slot patches that seat the room for it. The combo cycles
+    on click, so it shows the type being picked until a file is shared (`ProtocolLobby::picking`): Random Map ->
+    Saved Game (list) -> Scenario (list) -> Random Map.
+  - Joiners see the file's name and their fetch's progress (`LobbyState.download`, from
+    `LobbyClient::download_file_with_progress`) in the file transfer rows. Ready needs the file: `ee_lobby_rooms`
+    refuses `set_ready(true)` without it (`files_missing`), so the server and the pocket lobby agree.
+  - A saved game's seats follow `EELobbySetupSavedGame`: a seated player keeps their slot with their saved team and
+    colour (a seated player missing from the save refuses it, `PlayerNotInGame`); the other saved players take the
+    free slots in order: a computer, an open or closed slot, or a seat reserved for a saved human's name.
+    `ee_lobby_api` gains `SlotKind::Reserved` and `reservedName` (on `Slot` and `SlotPatch`) and the problem
+    `not_in_saved_game`; `ee_lobby_rooms` seats only that player in a reserved seat (others get
+    `not_in_saved_game`), gives the seat back when they leave, refuses the launch while one is empty, and frees
+    them when the game type changes. The launch maps room slot `i` to game player `i`, as `EELobbyFillPlayers`.
+  - A scenario seats the room's humans and observers on its own open players (`EEGameState::Create`): more people
+    than it has players crashed the load (`set_player_name_from_slot` on a missing player). Its count is read from
+    the header as the original's `EECheckSavedGameOptions`; the share is refused with
+    `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` when the room has more people, the open slots past it are closed, and
+    the host's Start is refused the same way when an observer joined after. Every retail Art of Conquest scenario
+    has one such player.
+  - `internet_game.py --share-file saved`: the host saves the first game, the second is played from it through
+    the picker (README "The Internet game gate"). Not carried: a saved player's starting citizens and a saved
+    observer's being one (a reserved seat is a player's).
+  - Follow-ups (2026-12-17, branch `lobby-share-followups`): the owner approved the reserved seats (decision 7);
+    `EEGameState::Create` refuses a scenario load with more people than open players (the lobby's message, no NULL
+    player read); the share carries the file's seats and the service plans them from the room it changes
+    (`ee_net::lobby::seats`), planning once more when someone joined meanwhile, so the stale-view refusal is gone;
+    each share refusal has its own title and text (`LobbyNotice::ShareRefused`).
 ## Phases
 
 - **L1. The staging rules in a shared crate** (`ee_lobby_rooms`): `ee_lobby_server/src/games/store.rs` and the
@@ -168,9 +201,8 @@ set of tests. The staging rules are already in memory and free of the database (
       `LobbyAction::ShareFile`, mode `saved_game`); every other player's service fetches it before the launch (the
       pocket lobby refuses the launch until all hold it); `DirectLaunch.file` carries it, `lobby_launch` writes it to
       `Data\Saved Games\` (not when the bytes are already there) and the plan's load type is 2 with the file as the
-      map type. A cancel keeps the room's game type. Not carried, as on the Internet: a saved game's seats (WON's
-      `EELobbyLoadSavedGame` reserved slots). Tested on loopback (`lan_backend_tests`), not in the harness (the
-      stage has no multiplayer saved game).
+      map type. A cancel keeps the room's game type. (Since replaced by the shared picker and a saved game's seats:
+      "Files" under Status.)
     - A Direct Connect row cannot know whether its game has a password: a join without one that the game refuses
       for its password now asks for it (`LanSession::password_needed`, `LanDialog::Password`, the WON password
       prompt's keys) and joins again; a wrong password is still the refusal's message.

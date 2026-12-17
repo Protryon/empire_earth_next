@@ -347,7 +347,7 @@ impl AiStep {
         loop {
             match std::mem::replace(&mut self.phase, Phase::Finish) {
                 Phase::Begin => {
-                    let time = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time());
+                    let time = i64::from(step.world.game_time_ms() as i32);
                     let read = step.read_ai(None, time);
                     self.id = read.unit.id;
                     self.before = read.words;

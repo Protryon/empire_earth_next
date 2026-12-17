@@ -16,7 +16,9 @@ use ee_lobby_api::{
 use ee_net::lobby::{self as service, ActionKind, LobbyProblem, LobbyService, Secret};
 use time::OffsetDateTime;
 
-use super::backend::{Chat, Connection, CurrentRoom, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, Server};
+use super::backend::{
+    Chat, Connection, CurrentRoom, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, Server, ShareRefusal,
+};
 
 /// What the adapter keeps beside the service's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -128,6 +130,7 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
         staging_chat,
         identity: local.identity.clone(),
         game_file: state.game_file().map(|(name, data)| (name.to_owned(), data.clone())),
+        download: state.download.clone(),
         lan_member: state.connection.lan_member().cloned(),
     }
 }
@@ -174,6 +177,9 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
         LobbyAction::SetReady(ready) => S::SetReady(ready),
         LobbyAction::Kick { user, ban } => S::Kick { user, ban },
         LobbyAction::StagingChat { text, team_only } => S::GameChat { text, team_only },
+        LobbyAction::ShareFile { mode, name, bytes, seats } => {
+            S::ShareFile { mode, name, data: service::FileData::new(bytes), seats }
+        }
         LobbyAction::Launch => S::Launch,
         LobbyAction::LeaveGame => S::LeaveGame,
     })
@@ -183,6 +189,18 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
 pub fn map_notice(notice: service::LobbyNotice) -> Option<LobbyNotice> {
     use ee_lobby_api::event::{RemovalReason, SessionEndReason};
     Some(match notice {
+        service::LobbyNotice::Refused { action: ActionKind::ShareFile, problem } => {
+            LobbyNotice::ShareRefused(match problem {
+                LobbyProblem::Seats(error) => ShareRefusal::Seats(error),
+                LobbyProblem::SeatsChanged => ShareRefusal::RoomChanged,
+                problem => {
+                    match map_notice(service::LobbyNotice::Refused { action: ActionKind::UpdateSettings, problem })? {
+                        LobbyNotice::Problem { code, detail } => ShareRefusal::Problem { code, detail },
+                        other => return Some(other),
+                    }
+                }
+            })
+        }
         service::LobbyNotice::Refused { action, problem } => {
             let (code, detail) = match problem {
                 LobbyProblem::Refused { code, detail } => (code, detail),

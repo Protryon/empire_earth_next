@@ -1229,7 +1229,7 @@ pub fn aim_point_in(owner: &dyn GameWorld, unit: u64, target: [f32; 3]) -> [f32;
     p
 }
 
-/// Collect from the published map. Keep all predicates local to this
+/// Collect from a region grid. Keep all predicates local to this
 /// traversal so a filter cannot reenter the world while a region is borrowed.
 pub(crate) enum RegionFilter<'a> {
     All,
@@ -1244,12 +1244,19 @@ pub(crate) fn collect_matching(
     filter: RegionFilter<'_>,
     out: &mut Vec<u64>,
 ) -> i32 {
-    let Some(map) = super::rec::MapSource::Published.select(world) else {
-        return out.len() as i32;
+    // Area generation and morale also run on installed standalone terrain.
+    // Preserve the live header's map choice, including a null map during load.
+    let map = if matches!(&filter, RegionFilter::Alive | RegionFilter::Morale { .. })
+        && crate::world::WorldView::from_world(world).is_none()
+    {
+        world.map()
+    } else {
+        super::rec::MapSource::Published.select(world)
     };
+    let Some(map) = map else { return out.len() as i32 };
     let Some(regions) = map.unit_regions_ref() else { return out.len() as i32 };
     let owner = match &filter {
-        RegionFilter::Morale { slot, .. } => super::player_units::Roster::Slot(*slot).resolve(world),
+        RegionFilter::Morale { slot, .. } => crate::app::active::player_at(world, *slot).unwrap_or(0),
         _ => 0,
     };
     let footprint = |handle| {

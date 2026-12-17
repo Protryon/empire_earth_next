@@ -5,6 +5,8 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ee_lobby_api::event::RemovalReason;
@@ -24,6 +26,7 @@ use super::action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem
 use super::discovery::Advertiser;
 use super::lan::{self, LanHost, LanJoinRequest, LanMember, LanSetup};
 use super::remember::RememberStore;
+use super::seats::seat_room;
 use super::state::{ChatEntry, ChatPlace, Connection, LobbyState};
 use crate::runtime::NetHandle;
 
@@ -87,7 +90,7 @@ struct Done {
     /// The session it belongs to (results of an older session are dropped); `None`: any.
     session: Option<u64>,
     action: ActionKind,
-    result: Result<Outcome, ClientError>,
+    result: Result<Outcome, LobbyProblem>,
 }
 
 /// The connected part (a server is configured).
@@ -184,10 +187,20 @@ impl Live {
         F: FnOnce(LobbyClient) -> Fut,
         Fut: Future<Output = Result<Outcome, ClientError>> + Send + 'static,
     {
+        self.spawn_task(action, session, call);
+    }
+
+    /// [`Self::spawn`] of a task that fails with the service's own problems too.
+    fn spawn_task<F, Fut, E>(&self, action: ActionKind, session: Option<u64>, call: F)
+    where
+        F: FnOnce(LobbyClient) -> Fut,
+        Fut: Future<Output = Result<Outcome, E>> + Send + 'static,
+        E: Into<LobbyProblem>,
+    {
         let future = call(self.client.clone());
         let sender = self.sender.clone();
         self.runtime.spawn(async move {
-            let result = future.await;
+            let result = future.await.map_err(Into::into);
             // the service may be gone: nobody to tell
             let _ = sender.send(Done { session, action, result });
         });
@@ -405,6 +418,8 @@ pub struct LobbyService {
     live: Option<Live>,
     /// The file last fetched (or being fetched) for the current game.
     fetching: Option<Sha256>,
+    /// The fetch's bytes received and size (`u64::MAX`: not known), shared with its task.
+    progress: Arc<(AtomicU64, AtomicU64)>,
 }
 
 impl std::fmt::Debug for LobbyService {
@@ -452,7 +467,7 @@ impl LobbyService {
         if let Some(token) = live.remember.load(&live.server) {
             resume(&mut live, &mut state, token);
         }
-        Self { state, notices: VecDeque::new(), live: Some(live), fetching: None }
+        Self { state, notices: VecDeque::new(), live: Some(live), fetching: None, progress: Arc::default() }
     }
 
     /// The service from `config.yaml`'s `lobby` block (see [`super::settings::read`]).
@@ -497,6 +512,7 @@ impl LobbyService {
             notices: VecDeque::new(),
             live: Some(live),
             fetching: None,
+            progress: Arc::default(),
         }
     }
 
@@ -513,7 +529,13 @@ impl LobbyService {
 
     /// No Internet play.
     pub fn disabled() -> Self {
-        Self { state: LobbyState::new(Connection::Disabled), notices: VecDeque::new(), live: None, fetching: None }
+        Self {
+            state: LobbyState::new(Connection::Disabled),
+            notices: VecDeque::new(),
+            live: None,
+            fetching: None,
+            progress: Arc::default(),
+        }
     }
 
     /// The lobby as the screens show it.
@@ -700,17 +722,22 @@ impl LobbyService {
                 let message = GameChatText { text, team_only };
                 client.send_game_message(&game, &message).await.map(|()| Outcome::Nothing)
             }),
-            LobbyAction::ShareFile { mode, name, data } => live.run(kind, |client| async move {
-                let sha256 = client.upload_file(&game, data.0.to_vec()).await?;
-                let patch = GameSettings {
-                    mode: Some(mode),
-                    file: Some(sha256.clone()),
-                    file_name: Some(name),
-                    ..GameSettings::default()
-                };
-                let staging = client.update_settings(&game, &patch).await?;
-                Ok(Outcome::File { sha256, data, staging: Some(Box::new(staging)) })
-            }),
+            LobbyAction::ShareFile { mode, name, data, seats } => {
+                live.spawn_task(kind, Some(live.session), |client| async move {
+                    let sha256 = client.upload_file(&game, data.0.to_vec()).await?;
+                    let patch = GameSettings {
+                        mode: Some(mode),
+                        file: Some(sha256.clone()),
+                        file_name: Some(name),
+                        ..GameSettings::default()
+                    };
+                    let mut staging = client.update_settings(&game, &patch).await?;
+                    if let Some(seats) = &seats {
+                        staging = seat_room(&client, &game, seats, staging).await?;
+                    }
+                    Ok::<_, LobbyProblem>(Outcome::File { sha256, data, staging: Some(Box::new(staging)) })
+                })
+            }
             LobbyAction::Launch => {
                 live.run(kind, |client| async move { client.launch_game(&game).await.map(|()| Outcome::Nothing) })
             }
@@ -721,19 +748,47 @@ impl LobbyService {
     /// Fetches the file the current game names, once per file (a failed fetch is a notice; it is tried again only
     /// when the game names another file).
     fn fetch_needed_file(&mut self) {
-        let Some(live) = &self.live else { return };
+        if self.live.is_none() {
+            return;
+        }
         let Some(sha256) = self.state.file_needed().cloned() else {
             self.fetching = None;
+            if self.state.download.take().is_some() {
+                self.state.touch();
+            }
             return;
         };
         if self.fetching.as_ref() == Some(&sha256) {
+            self.show_progress(&sha256);
             return;
         }
         self.fetching = Some(sha256.clone());
+        let progress = Arc::new((AtomicU64::new(0), AtomicU64::new(u64::MAX)));
+        self.progress = progress.clone();
+        self.show_progress(&sha256);
+        let Some(live) = &self.live else { return };
         live.run(ActionKind::FetchFile, |client| async move {
-            let data = client.download_file(&sha256).await?;
+            let shown = |received, total: Option<u64>| {
+                progress.1.store(total.unwrap_or(u64::MAX), Ordering::Relaxed);
+                progress.0.store(received, Ordering::Relaxed);
+            };
+            let data = client.download_file_with_progress(&sha256, shown).await?;
             Ok(Outcome::File { sha256, data: FileData::new(data), staging: None })
         });
+    }
+
+    /// The fetch of `file` as the state shows it (a change touches the state).
+    fn show_progress(&mut self, file: &Sha256) {
+        let total = self.progress.1.load(Ordering::Relaxed);
+        let download = super::state::Download {
+            file: file.clone(),
+            received: self.progress.0.load(Ordering::Relaxed),
+            total: (total != u64::MAX).then_some(total),
+        };
+        if self.state.download.as_ref() != Some(&download) {
+            self.state.download = Some(download);
+            self.state.touch();
+        }
     }
 
     /// Applies the finished actions and the pushed events to the state. Never blocks; call it once per UI frame.
@@ -806,8 +861,7 @@ impl LobbyService {
         }
         let outcome = match done.result {
             Ok(outcome) => outcome,
-            Err(error) => {
-                let problem = LobbyProblem::from(error);
+            Err(problem) => {
                 match done.action {
                     ActionKind::SignIn | ActionKind::CreateAccount => {
                         self.state.set_connection(Connection::SignedOut);

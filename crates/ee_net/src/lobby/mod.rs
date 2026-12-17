@@ -8,8 +8,11 @@
 //!   removal from a game, the end of the session).
 //! - Files: the host shares a scenario or saved game ([`LobbyAction::ShareFile`]: uploaded, then named in the
 //!   settings); every other player's service fetches the file the game names by itself ([`LobbyState::file_needed`],
-//!   checked against its hash), which the server counts as the player having the files; the game reads the bytes
-//!   with [`LobbyState::game_file`].
+//!   checked against its hash, its progress in [`LobbyState::download`]), which the server counts as the player
+//!   having the files (a player is ready only with them); the game reads the bytes with [`LobbyState::game_file`]. A
+//!   share carries the file's seats ([`seats::FileSeats`]); the service plans the slot patches from the room the
+//!   settings change returns (a saved game's players keep their seats in `ee_lobby_rooms`' reserved seats) and plans
+//!   again from a fresh read when one is refused (someone joined meanwhile).
 //! - [`RememberStore`]: "remember me" keeps only the refresh token, in the player's profile folder; the service
 //!   resumes with it at start-up.
 //! - [`discovery`]: LAN games over UDP for the pocket lobby (docs/progress/lan-on-lobby-protocol-plan.md L3).
@@ -20,6 +23,7 @@ mod action;
 pub mod discovery;
 pub mod lan;
 mod remember;
+pub mod seats;
 mod service;
 pub mod settings;
 mod state;
@@ -28,4 +32,4 @@ pub use action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem, S
 pub use lan::{LanHost, LanJoinRequest, LanMember, LanSetup};
 pub use remember::RememberStore;
 pub use service::LobbyService;
-pub use state::{ChatEntry, ChatPlace, Connection, CurrentRoom, LobbyState, CHAT_LIMIT};
+pub use state::{ChatEntry, ChatPlace, Connection, CurrentRoom, Download, LobbyState, CHAT_LIMIT};

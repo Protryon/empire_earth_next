@@ -54,7 +54,7 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
 }
 
 fn effect_target(f: &Fixture, handle: usize) -> EffectUnit {
-    read_world(|world| effect_unit_in(world, &WorldView::fixture(&f.world), handle as u64)).unwrap()
+    read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), handle as u64)).unwrap()
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_unit_s_values_by_id() {
     let _container = ArenaContainerGuard::install(&mut f);
     assert_eq!(read_world(|w| flare_tile(w, f.soldier_addr as u64)), Some((0, 0)));
     let u = effect_target(&f, f.soldier_addr);
-    assert!(read_world(|world| effect_unit_in(world, &WorldView::fixture(&f.world), 0)).is_none());
+    assert!(read_world(|world| effect_unit_in(world, Some(&WorldView::fixture(&f.world)), 0)).is_none());
     assert!(u.alive_complex() && u.damaged && u.on_tile);
     assert_eq!(u.hit_points, 90);
     assert_eq!(u.tile, (1, 1));
@@ -285,8 +285,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(map_size(w.map().unwrap()), (7, 8));
     read_world(|arena| {
         let filter = crate::scenario::object::EeScenarioObjectFilter { class: 0x2e7, ..Default::default() };
-        assert_eq!(matching_player_units(arena, world, &[0, 1, -1, 1], &filter), [SOLDIER as u32, SOLDIER as u32]);
-        assert!(matching_player_units(arena, None, &[1], &filter).is_empty());
+        assert_eq!(
+            matching_player_units(arena, world, None, &[0, 1, -1, 1], &filter),
+            [SOLDIER as u32, SOLDIER as u32]
+        );
+        assert!(matching_player_units(arena, None, None, &[1], &filter).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, 0)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier as u64)), (1, 1));

@@ -68,6 +68,33 @@ pub struct FastSelection {
 }
 
 impl FastSelection {
+    /// Copy the active selection before remembering its ID. Selection changes
+    /// can reenter, so use the viewed unit captured with the old selection.
+    #[cfg(not(test))]
+    pub fn copy_local(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) {
+        use crate::units::{group_host::GameGroups, group_obj, player_body};
+        let mut groups = GameGroups::for_owner(owner);
+        let viewed = group_obj::copy_player_selection(&mut groups, sender);
+        player_body::set_selected_viewed_unit(&mut groups, sender, viewed);
+    }
+
+    /// A rejected command clears the live group before copying it back.
+    #[cfg(not(test))]
+    pub fn reset(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) {
+        use crate::units::{group_host::GameGroups, group_obj, player_body};
+        let mut groups = GameGroups::for_owner(owner);
+        player_body::unselect_all_units(&mut groups, sender);
+        group_obj::copy_player_selection(&mut groups, sender);
+    }
+
+    /// Finish a selection after unlocking. Keep the original sender even if
+    /// execution changed the slot table, and refresh only on a transition.
+    pub fn disable_jit(world: &mut crate::World, sender: u64) -> Option<crate::netmsg::bodies::PlayerNotice> {
+        let player = world.player_by_handle_mut(sender)?;
+        std::mem::take(&mut player.fields.mJITManufacturing)
+            .then_some(crate::netmsg::bodies::PlayerNotice::Jit { sender })
+    }
+
     pub fn new(framing: Framing, kind: u8, fast: u8, server: bool, local: bool) -> Self {
         let first = match framing {
             Framing::Raw => SelectionStep::Run { mark_local: false },
@@ -130,6 +157,28 @@ impl FastSelection {
 mod tests {
     use super::*;
     use SelectionStep::*;
+
+    #[test]
+    fn disabling_jit_only_notifies_for_the_original_sender_on_change() {
+        let mut world = crate::World::new();
+        let [sender, other] = [1, 2].map(|slot| {
+            let id = crate::ids::PlayerId::new(slot).unwrap();
+            let mut player = Box::new(crate::world::Player::new());
+            player.fields.mJITManufacturing = true;
+            world.set_player(id, player);
+            world.player_handle(id)
+        });
+        let Some(crate::netmsg::bodies::PlayerNotice::Jit { sender: recipient }) =
+            FastSelection::disable_jit(&mut world, sender)
+        else {
+            panic!("expected a JIT notification")
+        };
+        assert_eq!(recipient, sender);
+        assert!(!world.player_by_handle(sender).unwrap().fields.mJITManufacturing);
+        assert!(world.player_by_handle(other).unwrap().fields.mJITManufacturing);
+        assert!(FastSelection::disable_jit(&mut world, sender).is_none());
+        assert!(FastSelection::disable_jit(&mut world, 0).is_none());
+    }
 
     fn trace(framing: Framing, fast: u8, server: bool, local: bool) -> Vec<SelectionStep> {
         let mut sequence = FastSelection::new(framing, 0x48, fast, server, local);

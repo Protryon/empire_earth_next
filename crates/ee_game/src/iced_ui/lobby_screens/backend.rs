@@ -7,9 +7,10 @@
 //! adapter onto the original screens' models is `protocol.rs`; [`FakeBackend`] stands in for the service in tests.
 
 use ee_lobby_api::{
-    Account, ChatLine, CreateAccount, GameSettings, GameSummary, Id, Identity, Launch, ProblemCode, Room, ServerInfo,
-    SkillLevel, SlotPatch, Staging, UserSummary,
+    Account, ChatLine, CreateAccount, GameMode, GameSettings, GameSummary, Id, Identity, Launch, ProblemCode, Room,
+    ServerInfo, SkillLevel, SlotPatch, Staging, UserSummary,
 };
+use ee_net::lobby::seats::{FileSeats, SeatError};
 use ee_net::lobby::LanMember;
 
 /// Where the client is with the service.
@@ -79,6 +80,8 @@ pub struct LobbyState {
     pub identity: Option<Identity>,
     /// The staging room's scenario or saved game once this client holds it (shared or fetched): its name and bytes.
     pub game_file: Option<(String, ee_net::lobby::FileData)>,
+    /// The staging room's file being fetched by this client (its progress), until it is held.
+    pub download: Option<ee_net::lobby::Download>,
     /// A LAN game's session (the LAN lobby, `lan_backend.rs`): this client by its LAN name, with no account.
     pub lan_member: Option<LanMember>,
 }
@@ -172,6 +175,14 @@ pub enum LobbyAction {
         text: String,
         team_only: bool,
     },
+    /// The host plays a scenario or saved game: its bytes are uploaded and named in the settings, then the room is
+    /// seated for `seats` (planned by the service from the room it changes: `ee_net::lobby::seats`).
+    ShareFile {
+        mode: GameMode,
+        name: String,
+        bytes: Vec<u8>,
+        seats: Option<FileSeats>,
+    },
     Launch,
     LeaveGame,
 }
@@ -213,6 +224,13 @@ impl std::fmt::Debug for LobbyAction {
             Self::StagingChat { text, team_only } => {
                 f.debug_struct("StagingChat").field("text", text).field("team_only", team_only).finish()
             }
+            Self::ShareFile { mode, name, bytes, seats } => f
+                .debug_struct("ShareFile")
+                .field("mode", mode)
+                .field("name", name)
+                .field("bytes", &bytes.len())
+                .field("seats", seats)
+                .finish(),
             Self::Launch => f.write_str("Launch"),
             Self::LeaveGame => f.write_str("LeaveGame"),
         }
@@ -224,12 +242,26 @@ impl std::fmt::Debug for LobbyAction {
 pub enum LobbyNotice {
     /// A refused action (or a lost session): its code and the server's detail, if any.
     Problem { code: ProblemCode, detail: Option<String> },
+    /// The host's share of a scenario or saved game was refused.
+    ShareRefused(ShareRefusal),
     /// The account was created (it is signed in next).
     AccountCreated,
     /// The host removed this client from its game.
     RemovedFromGame { banned: bool },
     /// The game starts: the game's own launch takes it from here.
     Launch(Launch),
+}
+
+/// Why a share of a scenario or saved game failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShareRefusal {
+    /// The file cannot seat the room's people (a seated player missing from the saved game, more people than the
+    /// scenario's players).
+    Seats(SeatError),
+    /// The room changed under the share's seats twice (players joined meanwhile).
+    RoomChanged,
+    /// The server refused the upload or the settings: its code and detail.
+    Problem { code: ProblemCode, detail: Option<String> },
 }
 
 /// The lobby service as the screens see it.

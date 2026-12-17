@@ -9,7 +9,7 @@ use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
-pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
+pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
     let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
@@ -50,8 +50,7 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
         EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         EffectPlace::Weather { tiles } => {
             a.entry = EffectEntry::Weather;
-            a.tiles = tiles.as_ptr() as *const i32;
-            a.tile_count = tiles.len() as u32;
+            a.tiles = tiles;
         }
     }
     Some(a)
@@ -60,25 +59,16 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
-    use crate::gfx::{effect_obj, effect_placement};
+    use crate::gfx::effect_obj;
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
     if !visibility.battlefield || request.graphic_effect == 0 {
         return;
     }
     let effect = request.graphic_effect;
     match request.place {
-        EffectPlace::ImpactDecal { at } => {
-            effect_placement::ee_gfx_decal_impact(&effect_obj::decal_host(token), effect, &at)
-        }
+        EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at),
         EffectPlace::TrackDecal { at, unit_type, heading: [x, y] } if visibility.blood => {
-            effect_placement::ee_gfx_decal_track(
-                &effect_obj::decal_host(token),
-                effect,
-                &at,
-                track_kind(unit_type),
-                x,
-                y,
-            );
+            effect_obj::decal_host(token).track(effect, &at, track_kind(unit_type), x, y);
         }
         _ => {}
     }

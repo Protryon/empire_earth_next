@@ -117,7 +117,7 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
         result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 2 }),
         name: b"quad".to_vec(),
-        center: vec![0.0, 0.0, 0.0],
+        center: Ge3DPoint::new(0.0, 0.0, 0.0),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 2] },
@@ -125,13 +125,16 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
         materials: vec![CemMaterial {
             name: b"m0".to_vec(),
             // texture=0, lod0=(0,2), lod1=(0,1), vertex_start=0, vertex_len=4
-            values: vec![0, 0, 2, 0, 1, 0, 4],
+            texture_index: 0,
+            lod_ranges: vec![(0, 2), (0, 1)],
+            vertex_start: 0,
+            vertex_count: 4,
             texture_filename: vec![],
         }],
         tag_point_names: vec![],
         frames: vec![
             CemFrame {
-                radius: Some(2.0),
+                radius: 2.0,
                 target: 0,
                 points: vec![
                     Ge3DPoint::new(-1.0, -1.0, 0.0),
@@ -142,19 +145,23 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
                 normals: vec![],
                 uvs: vec![],
                 tag_points: vec![],
-                transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.0, -1.0, -1.0), Ge3DPoint::new(1.0, 1.0, 1.0)],
             },
             // Frame 1 shares vertex array with frame 0 via offset -1, shifted +4 along X.
             CemFrame {
-                radius: Some(2.0),
+                radius: 2.0,
                 target: 0,
                 points: vec![],
                 normals: vec![],
                 uvs: vec![],
                 tag_points: vec![],
-                transform: vec![1.0, 0.0, 0.0, 4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-                bbox: vec![-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+                transform: GeTransformation {
+                    m: [[1.0, 0.0, 0.0, 4.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                },
+                bbox: [Ge3DPoint::new(-1.0, -1.0, -1.0), Ge3DPoint::new(1.0, 1.0, 1.0)],
             },
         ],
         sub_models: vec![],
@@ -332,6 +339,104 @@ fn multi_node_multi_lod_gltf() -> Vec<u8> {
     .into_bytes()
 }
 
+#[test]
+fn turret_scan_uses_the_shared_model_once_with_glb_priority_and_escaped_names() {
+    let json = String::from_utf8(multi_node_multi_lod_gltf()).unwrap().replace("child_part", r"t\u0075rret_arm");
+    let mut padded = json.as_bytes().to_vec();
+    padded.resize(padded.len().next_multiple_of(4), b' ');
+    let mut glb = b"glTF".to_vec();
+    glb.extend_from_slice(&2u32.to_le_bytes());
+    glb.extend_from_slice(&(20 + padded.len() as u32).to_le_bytes());
+    glb.extend_from_slice(&(padded.len() as u32).to_le_bytes());
+    glb.extend_from_slice(b"JSON");
+    glb.extend_from_slice(&padded);
+
+    let host = TestHost::new(&[("gun.glb", &glb), ("gun.gltf", b"unused"), ("other.gltf", json.as_bytes())]);
+    let model = find_model(&host, b"gun", &[(1, -1)]).unwrap();
+    let expected = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[(1, -1)]));
+    assert_eq!(expected.layout.mounts().len(), 1);
+    assert_eq!(host.take_log(), ["read gun.glb true"]);
+    let mut layouts = GraphicDefinitions::new(host);
+    for name in [b"gun".as_slice(), b"other", b"gun"] {
+        assert_eq!(layouts.geometry(name, b"").layout.mounts(), expected.layout.mounts());
+    }
+    assert_eq!(layouts.host.take_log(), ["read gun.glb true", "read other.glb false", "read other.gltf true"]);
+}
+
+#[test]
+fn model_geometry_matches_imported_radii_and_part_zero_selection() {
+    let base = String::from_utf8(multi_node_multi_lod_gltf()).unwrap();
+    let named = base.replace(r#""lods":"#, r#""radii":[4.2500001,9.0],"lods":"#);
+    let invalid = named.replace("[4.2500001,9.0]", "[488.0]");
+    let host = TestHost::new(&[
+        ("base.gltf", base.as_bytes()),
+        ("named.gltf", named.as_bytes()),
+        ("badcount.gltf", invalid.as_bytes()),
+    ]);
+    let mut definitions = GraphicDefinitions::new(host);
+    let expected = |source: &str| {
+        let model = gltf_to_model(source.as_bytes(), None, SharedFrames(&[])).unwrap();
+        ModelInfo::from_cem(&model, &[]).radius(0)
+    };
+    let radius = expected(&base);
+    let declared = expected(&named);
+    assert!(radius.is_some());
+    assert_eq!(declared, Some(4.25));
+    assert_ne!(radius, declared);
+    assert_eq!(definitions.geometry(b"base", b"").initial_radius, radius);
+    assert_eq!(definitions.geometry(b"base", b"named").initial_radius, declared);
+    assert_eq!(definitions.geometry(b"named", b"badcount").initial_radius, radius);
+    assert_eq!(definitions.geometry(b"", b"named").initial_radius, declared);
+    assert_eq!(definitions.geometry(b"base", b"missing").initial_radius, None);
+    assert_eq!(definitions.geometry(b"", b"").initial_radius, None);
+}
+
+#[test]
+fn declared_radius_uses_scene_root_and_does_not_fetch_external_geometry() {
+    let model = br#"{
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[1]}],
+        "nodes":[
+            {"mesh":0,"extensions":{"EE_model":{"radii":[99]}}},
+            {"children":[2]},
+            {"mesh":0,"extensions":{"EE_model":{"radii":[6.5]}}}
+        ],
+        "meshes":[{"primitives":[{"attributes":{}}]}],
+        "buffers":[{"byteLength":3,"uri":"a.bin"}]
+    }"#;
+    let host = TestHost::new(&[("m.gltf", model), ("a.bin", b"abc")]);
+    let mut definitions = GraphicDefinitions::new(host);
+    assert_eq!(definitions.geometry(b"m", b"").initial_radius, Some(6.5));
+    assert_eq!(definitions.host.take_log(), ["read m.glb false", "read m.gltf true"]);
+}
+
+#[test]
+fn turret_scan_skips_non_mesh_names_and_defers_media_errors() {
+    let tags =
+        br#"{"asset":{"version":"2.0"},"nodes":[{"name":"turret_tag"}],"buffers":[{"byteLength":3,"uri":"a.bin"}]}"#;
+    let mesh=br#"{"asset":{"version":"2.0"},"nodes":[{"name":"turret_main","mesh":0}],"meshes":[{"primitives":[]}],"buffers":[{"byteLength":3,"uri":"sub/a.bin"}]}"#;
+    let host = TestHost::new(&[("tags.gltf", tags), ("bad.glb", b"glTF"), ("bad.gltf", mesh), ("m/gun.gltf", mesh)]);
+    let mut layouts = GraphicDefinitions::new(host);
+    for _ in 0..2 {
+        for name in ["", "none", "tags", "bad", "m/gun"] {
+            assert!(layouts.geometry(name.as_bytes(), b"").layout.mounts().is_empty());
+        }
+    }
+    assert_eq!(
+        layouts.host.take_log(),
+        [
+            "read none.glb false",
+            "read none.gltf false",
+            "read tags.glb false",
+            "read tags.gltf true",
+            "read bad.glb true",
+            "read m/gun.glb false",
+            "read m/gun.gltf true",
+            "read m/sub\\a.bin false",
+        ]
+    );
+    assert!(matches!(find_model(&layouts.host, b"bad", &[]), Err(FindError::Invalid { .. })));
+}
+
 /// Reference `Models` implementation reading directly from decoded `CemModel` arrays (matching the model cache's store
 /// vertex, polygon, transform, bounding-box, and LOD storage) for differential testing against `CollisionStore`.
 struct CemReferenceModels {
@@ -366,16 +471,11 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
     }
 
     fn center(&self, h: usize) -> ee_base::math::types::Ge3DPoint {
-        let Some((m, _, _)) = self.node(h) else { return ee_base::math::types::Ge3DPoint::default() };
-        if m.center.len() >= 3 {
-            ee_base::math::types::Ge3DPoint::new(m.center[0], m.center[1], m.center[2])
-        } else {
-            ee_base::math::types::Ge3DPoint::default()
-        }
+        self.node(h).map(|(m, _, _)| m.center).unwrap_or_default()
     }
 
     fn radius(&self, h: usize, frame: u32) -> f32 {
-        self.node(h).and_then(|(m, _, _)| m.frames.get(frame as usize)).and_then(|f| f.radius).unwrap_or(0.0)
+        self.node(h).and_then(|(m, _, _)| m.frames.get(frame as usize)).map_or(0.0, |f| f.radius)
     }
 
     fn bbox(&self, h: usize, frame: u32) -> ee_base::math::types::GeBoundingBox {
@@ -386,46 +486,24 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
             height: 1.0,
             depth: 1.0,
         };
-        let Some((m, _, _)) = self.node(h) else { return unit() };
-        let Some(f) = m.frames.get(frame as usize) else { return unit() };
-        if f.bbox.len() == 6 {
-            ee_base::math::types::GeBoundingBox {
-                bottom_left_front: ee_base::math::types::Ge3DPoint::new(f.bbox[0], f.bbox[1], f.bbox[2]),
-                top_right_back: ee_base::math::types::Ge3DPoint::new(f.bbox[3], f.bbox[4], f.bbox[5]),
-                width: f.bbox[3] - f.bbox[0],
-                height: f.bbox[5] - f.bbox[2],
-                depth: f.bbox[4] - f.bbox[1],
-            }
-        } else {
-            unit()
-        }
+        self.node(h).and_then(|(m, _, _)| m.frames.get(frame as usize)).map_or_else(unit, |f| f.bounding_box())
     }
 
     fn internal_transform(&self, h: usize, frame: u32) -> ee_base::math::types::GeTransformation {
-        let Some((m, _, _)) = self.node(h) else { return ee_base::math::types::GeTransformation::IDENTITY };
-        let Some(f) = m.frames.get(frame as usize) else { return ee_base::math::types::GeTransformation::IDENTITY };
-        if f.transform.len() == 16 {
-            let mut mat = [[0.0f32; 4]; 4];
-            for (r, row) in mat.iter_mut().enumerate() {
-                for (c, cell) in row.iter_mut().enumerate() {
-                    *cell = f.transform[r * 4 + c];
-                }
-            }
-            ee_base::math::types::GeTransformation { m: mat }
-        } else {
-            ee_base::math::types::GeTransformation::IDENTITY
-        }
+        self.node(h)
+            .and_then(|(m, _, _)| m.frames.get(frame as usize))
+            .map_or(ee_base::math::types::GeTransformation::IDENTITY, |f| f.transform)
     }
 
     fn lod_count(&self, h: usize) -> u32 {
-        self.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(0, |c| c.lod)
+        self.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(0, |c| c.lod as u32)
     }
 
     fn polygon_count(&self, h: usize, lod: u32) -> u32 {
         let Some((m, _, _)) = self.node(h) else { return 0 };
         let Some(counts) = m.counts.as_ref() else { return 0 };
         let Some(l) = m.lods.get(lod as usize) else { return 0 };
-        l.created.unwrap_or(counts.polygon)
+        l.created.unwrap_or(counts.polygon) as u32
     }
 
     fn material_count(&self, h: usize) -> u32 {
@@ -440,7 +518,6 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
                 vertex_start: 0,
             };
         };
-        let lods = m.counts.as_ref().map_or(0, |c| c.lod) as usize;
         let Some(mat) = m.materials.get(index as usize) else {
             return ee_sim::geom::physical_walk::GePhysicalMaterial {
                 polygon_start: 0,
@@ -448,11 +525,12 @@ impl ee_sim::geom::physical_walk::Models for CemReferenceModels {
                 vertex_start: 0,
             };
         };
-        let l = lod as usize;
-        let polygon_start = mat.values.get(1 + 2 * l).copied().unwrap_or(0);
-        let polygon_length = mat.values.get(2 + 2 * l).copied().unwrap_or(0);
-        let vertex_start = mat.values.get(1 + 2 * lods).copied().unwrap_or(0);
-        ee_sim::geom::physical_walk::GePhysicalMaterial { polygon_start, polygon_length, vertex_start }
+        let (polygon_start, polygon_length) = mat.lod_ranges.get(lod as usize).copied().unwrap_or((0, 0));
+        ee_sim::geom::physical_walk::GePhysicalMaterial {
+            polygon_start,
+            polygon_length,
+            vertex_start: mat.vertex_start,
+        }
     }
 
     fn triangle(
@@ -655,7 +733,7 @@ fn verify_differential_collision(model: &CemModel, label: &str) -> (usize, usize
         cid,
         &reference,
         rid,
-        |r, h| r.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(1, |c| c.frame),
+        |r, h| r.node(h).and_then(|(m, _, _)| m.counts.as_ref()).map_or(1, |c| c.frame as u32),
         label,
     )
 }

@@ -111,7 +111,7 @@ impl Rast {
         self.read_screen(|state| state.frames_per_second)
     }
     pub(crate) fn window_handle(self) -> usize {
-        self.read_screen(|state| state.window as usize)
+        self.read_screen(|state| state.window.map_or(0, cppobj::WindowShell::handle))
     }
     /// `GetPrimarySurface(screen)`: the screen's primary surface (none before its activation).
     pub(crate) fn primary_surface(self) -> Option<cppobj::SurfaceShell> {

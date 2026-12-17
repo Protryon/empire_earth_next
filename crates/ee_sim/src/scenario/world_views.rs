@@ -62,7 +62,31 @@ impl ScenarioUnit {
     fn handle(self, world: &crate::World) -> u64 {
         match self {
             Self::Handle(handle) => handle,
-            Self::PlayerBucket(id) => crate::units::uu_cases::world_unit_in(world, id),
+            Self::PlayerBucket(id) => super::unit_views::SavedUnit::resolve(world, id).handle,
+        }
+    }
+}
+
+/// The attack interval and game time are sampled before the draw. A random
+/// observer may reenter the engine, so only owned values cross that boundary.
+#[cfg(not(test))]
+pub(super) struct AttackPlan {
+    player: u64,
+    time: u32,
+    epochs: i32,
+    deathmatch: bool,
+    interval: (i32, i32),
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+#[cfg(not(test))]
+impl AttackPlan {
+    pub(super) fn draw(self) -> (Self, i32) {
+        let minutes = self.random.generate_int(self.interval.0, self.interval.1);
+        (self, minutes)
+    }
+    pub(super) fn commit(self, edit: &mut ScenarioEdit<'_, '_>, minutes: i32) {
+        if let Some(cp) = edit.world.player_by_handle_mut(self.player).and_then(|p| p.computer_mut()) {
+            cp.fields.apply_attack_time(self.time, self.epochs, self.deathmatch, minutes);
         }
     }
 }
@@ -70,6 +94,7 @@ impl ScenarioUnit {
 /// A scenario mutation can update only the records for its operation.
 /// The calling phase releases this borrow before invoking game services.
 pub(super) struct ScenarioEdit<'a, 'view> {
+    pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     world: &'a mut crate::World,
     view: Option<WorldView<'view>>,
 }
@@ -81,22 +106,47 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn schedule_attack(&mut self, index: usize) {
-        let player = self.view.and_then(|view| view.player(index)).map_or(0, |p| p.handle());
-        let time = self.view.map_or(0, |view| view.game_time() as u32);
-        crate::cp::player_game::set_next_attack_time_in(self.world, player, time);
+    pub(super) fn schedule_attack(
+        &self,
+        player: u64,
+        options: Option<&crate::app::options_fields::EeAppOptionsFields>,
+    ) -> AttackPlan {
+        let (time, options) = if self.offline.is_some() {
+            (self.world.shared.clock.saved().mGameTime as u32, *options.expect("validated AI attack timing"))
+        } else {
+            // The game retains the original clock view, but samples the
+            // currently published options even during roster replacement.
+            let time = self.view.map_or(0, |v| v.game_time() as u32);
+            let options = WorldView::from_world(self.world).map(|v| *v.game_options().get()).unwrap_or_default();
+            (time, options)
+        };
+        let owner = self.world.player_by_handle(player).expect("registered player");
+        AttackPlan {
+            player,
+            time,
+            epochs: options.mEpochEnd - options.mEpochStart + 1,
+            deathmatch: crate::cp::player_game::is_deathmatch(&options),
+            interval: owner.computer().expect("computer player").fields.attack_interval(),
+            random: owner.ai_session().shared.random.clone(),
+        }
     }
 
     /// Eligibility follows the retained slot. Field edits below resolve
     /// the installed player again, as during a staged roster replacement.
     pub(super) fn computer_target(&self, slot: i32) -> Option<u64> {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        let handle = self.recipient(slot)?.handle();
+        let recipient = self.recipient(slot)?;
+        if self.offline.is_some() && recipient.player().computer().is_none() {
+            return None;
+        }
+        let handle = recipient.handle();
         (kind_of(self.world, handle) != EeUnitsPlayerKindTag::Human).then_some(handle)
     }
 
     pub(super) fn defer_computer_effect(&mut self, player: i32, source: Option<crate::ids::ScenarioElementId>) {
-        let Some(manager) = super::entry::current_manager_in(self.world) else {
+        let Some(manager) =
+            self.offline.map(|input| input.manager).or_else(|| super::entry::current_manager_in(self.world))
+        else {
             return;
         };
         let Some(slot) = self.recipient(player) else {
@@ -164,7 +214,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
-        Self { world, view }
+        Self { world, view, offline: None }
     }
 
     pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
@@ -179,7 +229,16 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
-        let id = super::area::area_id(self.world, index)?;
+        let id = match self.offline {
+            Some(input) => *self
+                .world
+                .scenario()
+                .manager(input.manager)?
+                .lists
+                .list(super::lists::ScenarioElementKind::Areas)
+                .get(index as usize)?,
+            None => super::area::area_id(self.world, index)?,
+        };
         Some(super::area::AreaCache::new(self.world, self.view, id))
     }
 
@@ -218,7 +277,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     }
 
     pub(super) fn object(self, id: crate::ids::ScenarioElementId, edit: super::objeval::ObjectEdit<'_>) {
-        edit.apply(self.world, self.view, id);
+        edit.apply(self.world, self.view, id, self.offline.map(|o| o.manager));
     }
 
     #[cfg(not(test))]
@@ -234,6 +293,9 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     /// Resolve a staged player through the published slot before validating
     /// its handle in the installed player arena.
     pub(super) fn player(&mut self, index: i64) -> Option<&mut crate::world::Player> {
+        if self.offline.is_some() {
+            return self.world.player_mut(crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?);
+        }
         let handle = WorldView::from_world(self.world)?.player(usize::try_from(index).ok()?)?.handle();
         let id = self.world.player_id_of_addr(handle as usize)?;
         self.world.player_mut(id)
@@ -342,7 +404,7 @@ fn player_index(w: &WorldView, player: u64) -> i32 {
     result
 }
 
-pub(super) fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
+pub(super) fn effect_unit_in(world: &crate::World, view: Option<&WorldView>, handle: u64) -> Option<EffectUnit> {
     let u = UnitView::from_world_handle(world, handle)?;
     let complex = u.complex_unit_in(world);
     let class = u.class_in(world);
@@ -362,7 +424,10 @@ pub(super) fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64
         tile: (x as i32, y as i32),
         on_tile: u.tile_in(world).is_some(),
         player: player.map_or(-1, |p| p.id() as i32),
-        player_index: player_index(view, player.map_or(0, |p| p.handle())),
+        player_index: match view {
+            Some(view) => player_index(view, player.map_or(0, |p| p.handle())),
+            None => u.player_id().map_or(-1, |id| i32::from(id.raw())),
+        },
         unit_type: class.map_or(0, |k| k.unit_type() as i32),
         category: class.map_or(0, |k| k.category() as u32),
         command: complex.map_or(0, |c| c.command_type()),
@@ -507,10 +572,11 @@ struct ObjectMembers<'a, 'view> {
 #[cfg(not(test))]
 impl super::objeval::Members for ObjectMembers<'_, '_> {
     fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
-        ScenarioRecords { world: self.edit.world, view: self.edit.view }.object_selection(self.id, member)
+        ScenarioRecords { world: self.edit.world, view: self.edit.view, offline: self.edit.offline }
+            .object_selection(self.id, member)
     }
     fn edit_object(&mut self, operation: super::objeval::ObjectEdit<'_>) {
-        operation.apply(self.edit.world, self.edit.view, self.id);
+        operation.apply(self.edit.world, self.edit.view, self.id, self.edit.offline.map(|o| o.manager));
     }
     fn units(&self) -> Vec<u32> {
         super::store::ScenarioLists::current(self.edit.world)
@@ -543,13 +609,18 @@ impl super::host::Host for Catalog<'_> {
 pub(super) fn matching_player_units(
     world: &crate::World,
     view: Option<WorldView<'_>>,
+    offline_manager: Option<crate::ids::ScenarioManagerId>,
     players: &[i32],
     filter: &super::object::EeScenarioObjectFilter,
 ) -> Vec<u32> {
+    // A missing publication alone does not select the installed roster.
+    if view.is_none() && offline_manager.is_none() {
+        return Vec::new();
+    }
     let mut catalog = Catalog(world);
     let mut matches = Vec::new();
     for &player in players {
-        let Some(owner) = view.and_then(|v| v.player(player as usize)) else { continue };
+        let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
             let class = unit.class_in(world).map_or(0, |k| k.unit_type() as u32);
             if super::object::accepts_class(&mut catalog, filter, class) {
@@ -576,11 +647,15 @@ pub(super) fn matching_parent_units(
         .iter()
         .copied()
         .filter(|&id| {
-            let saved = super::unit_views::SavedUnit::resolve(world, id);
+            let saved = if view.is_some() {
+                super::unit_views::SavedUnit::published(world, id)
+            } else {
+                super::unit_views::SavedUnit::resolve(world, id)
+            };
             if UnitView::from_world_handle(world, saved.handle).is_none() {
                 return false;
             }
-            let handle = crate::units::uu_cases::world_unit_in_view(world, view.expect("live world"), id);
+            let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
             super::object::accepts_class(&mut catalog, &filter, class)
@@ -634,13 +709,22 @@ pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::id
 /// A snapshot source for the published scenario. The retained view selects
 /// the player buckets and manager. Arena references stay inside this read.
 pub(super) struct ScenarioRecords<'a> {
+    pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     world: &'a crate::World,
     view: Option<WorldView<'a>>,
 }
 
 impl<'a> ScenarioRecords<'a> {
+    #[cfg(not(test))]
+    pub(super) fn installed(world: &'a crate::World, trigger: super::trigger_members::OfflineTrigger) -> Self {
+        Self { world, offline: Some(trigger), view: None }
+    }
+
     pub(super) fn current_lists(&self) -> super::store::ScenarioLists<'a> {
-        super::store::ScenarioLists::current(self.world)
+        match self.offline {
+            Some(input) => super::store::ScenarioLists::new(self.world.scenario(), Some(input.manager)),
+            None => super::store::ScenarioLists::current(self.world),
+        }
     }
 
     /// The manager is sampled before checksums and other callbacks. Those
@@ -662,7 +746,8 @@ impl<'a> ScenarioRecords<'a> {
             let saved = self.saved(id);
             let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
             let command = if fields.mHasStateCheck != 0 && unit.complex {
-                let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id);
+                let handle =
+                    self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
                 UnitView::from_world_handle(self.world, handle)
                     .and_then(|u| u.complex_unit_in(self.world))
                     .map_or(0, |c| c.command_type() as u32)
@@ -688,7 +773,10 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
-        super::store::ScenarioLists::new(self.world.scenario(), published_manager(self.view))
+        super::store::ScenarioLists::new(
+            self.world.scenario(),
+            self.offline.map(|o| o.manager).or_else(|| published_manager(self.view)),
+        )
     }
 
     pub(super) fn live_lists(&self) -> super::store::ScenarioLists<'a> {
@@ -701,9 +789,18 @@ impl<'a> ScenarioRecords<'a> {
         super::calamity_effects::CalamityChoices::new(self.world, published, slot)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn supports_population(
+        &self,
+        choice: u32,
+        rules: Option<crate::units::player_econ::PopulationRules>,
+    ) -> bool {
+        rules.is_some_and(|rules| super::condition::PlayerChoice::supports_population(self.world, choice, rules))
+    }
+
     pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
         let available = players.iter().map(|&player| {
-            let Some(published) = self.view.and_then(|view| view.player(player as usize)) else {
+            let Some(published) = roster_player(self.world, self.view, player) else {
                 return false;
             };
             super::tech_native::technology_available_in(self.world, published, technology)
@@ -766,10 +863,14 @@ impl<'a> ScenarioRecords<'a> {
     /// Saved ids follow the currently published player's bucket, which can
     /// differ from the retained view while players are being reloaded.
     pub(super) fn saved(&self, id: u32) -> super::unit_views::SavedUnit<'a> {
-        super::unit_views::SavedUnit::resolve(self.world, id)
+        if self.offline.is_some() {
+            super::unit_views::SavedUnit::resolve(self.world, id)
+        } else {
+            super::unit_views::SavedUnit::published(self.world, id)
+        }
     }
 
-    pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
+    pub(super) fn geography(&self) -> super::area::Geography<'_, '_> {
         super::area::Geography::new(self.world, self.view)
     }
 
@@ -813,7 +914,7 @@ impl ScenarioEdit<'_, '_> {
     /// The retained publication selects the recipient. An earlier callback
     /// may have replaced its tree or upgrade array, so bind on every phase.
     fn recipient(&self, slot: i32) -> Option<PlayerView<'_>> {
-        self.view?.player(slot as usize)
+        roster_player(self.world, self.view, slot)
     }
 
     pub(super) fn finish_group(
@@ -839,7 +940,7 @@ impl ScenarioEdit<'_, '_> {
         let slot = i64::from(slot);
         match change {
             Change::Population { bonus, pending_player, amount } => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.fields.mShareBonus = bonus;
                 }
                 let (store, manager) = self.current().expect("live manager");
@@ -852,31 +953,40 @@ impl ScenarioEdit<'_, '_> {
             Change::StatisticSet(index, value) => series(handle, index).set_in(self.world, value),
             Change::Tribute { index, series: stat, delta, value } => {
                 series(handle, stat).raise_in(self.world, delta);
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.saved.mTributes[index] = value;
                 }
             }
             Change::Resource(index, value) => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.saved.mResourceCaps[index] = value;
                 }
             }
             Change::Variable(index, value) => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.saved.mScenarioVariables[index] = value;
                 }
             }
             Change::MiningLimit(value) => {
-                if let Some(p) = self.player(slot) {
+                if let Some(p) = self.attribute_player(slot) {
                     p.fields.mMiningLimit = value;
                 }
             }
             Change::Difficulty(value) => {
-                if let Some(cp) = self.player(slot).and_then(|p| p.computer.as_deref_mut()) {
+                if let Some(cp) = self.attribute_player(slot).and_then(|p| p.computer.as_deref_mut()) {
                     cp.fields.mDifficulty = value;
                 }
             }
         }
+    }
+
+    /// A standalone attribute edit targets the installed seat. A retained
+    /// live view must never fall back to it during a staged replacement.
+    fn attribute_player(&mut self, slot: i64) -> Option<&mut crate::world::Player> {
+        if self.view.is_some() {
+            return self.player(slot);
+        }
+        self.world.player_mut(crate::ids::PlayerId::from_index(usize::try_from(slot).ok()?)?)
     }
 
     pub(super) fn change_technology(
@@ -913,10 +1023,14 @@ impl ScenarioEdit<'_, '_> {
         phase.advance(self.world, player, manager, ty, change, record)
     }
 
+    fn effect_manager(&self) -> Option<crate::ids::ScenarioManagerId> {
+        self.offline.map(|input| input.manager).or_else(|| super::entry::current_manager_in(self.world))
+    }
+
     /// No callbacks can modify the selection during a stance or name edit.
     /// Copy the ids once to free the arena for mutations of each target.
     fn member_ids(&self, object: u32) -> Vec<u32> {
-        super::store::ScenarioLists::current(self.world)
+        super::store::ScenarioLists::new(self.world.scenario(), self.effect_manager())
             .object(object as usize)
             .expect("live object")
             .mUnits
@@ -933,7 +1047,8 @@ impl ScenarioEdit<'_, '_> {
         walk: &mut super::unit_effects::AttributeWalk,
         recording: bool,
     ) -> Option<(UnitIdentity, Option<FollowUp>)> {
-        walk.advance(self.world, recording)
+        let manager = self.effect_manager();
+        walk.advance(self.world, manager, recording)
     }
 
     pub(super) fn advance_members(
@@ -943,7 +1058,8 @@ impl ScenarioEdit<'_, '_> {
         scan: &mut super::unit_effects::MemberScan,
         previous: Option<super::unit_effects::MemberAction>,
     ) -> Option<super::unit_effects::MemberAction> {
-        effect.advance(self.world, object, scan, previous)
+        let manager = self.effect_manager();
+        effect.advance(self.world, manager, object, scan, previous)
     }
 
     pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {
@@ -1042,7 +1158,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
     use ScenarioRead::*;
     match op {
         ClassTileSize(_) if scene.view.is_none() => Some(0),
-        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() => None,
+        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() && scene.offline.is_none() => None,
         ClassCount
         | ClassExists(_)
         | ClassSelectable(_)
@@ -1062,6 +1178,16 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | MapTileDry(..)
         | ObjectUnitCount(_)
         | ObjectUnitAt(..) => scene.records(|records| records.scalar(op)),
+        Random(..) | CaptureSeed | AreaContainsUnit(..) | EvaluateObject(..) | PopulationLimit(_) => None,
+        _ if scene.offline.is_some() => scene.records(|r| {
+            let slot = |i| roster_player(r.world, None, i);
+            match op {
+                NumPlayers => Some(r.world.players().last().map_or(0, |(id, _)| i64::from(id.raw()) + 1)),
+                PlayerHuman(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_human()))),
+                PlayerComputer(i) => Some(i64::from(slot(i).is_some_and(|p| p.player().is_computer()))),
+                _ => player_field(op, slot),
+            }
+        }),
         _ => published_field(scene.view, op),
     }
 }
@@ -1081,7 +1207,7 @@ impl ScenarioRecords<'_> {
                 i64::from(crate::units::uu_ffi::block_takes_at(self.world, 0, class, [x, y], [span; 2]))
             }
             Population(slot) => {
-                let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else {
+                let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);
                 };
                 let query = crate::units::player_views::TotalPopulation { pending: false, garrisoned: false };
@@ -1103,6 +1229,17 @@ impl ScenarioRecords<'_> {
     }
 }
 
+pub(super) fn roster_player<'a>(
+    world: &'a crate::World,
+    view: Option<WorldView<'a>>,
+    slot: i32,
+) -> Option<PlayerView<'a>> {
+    let index = usize::try_from(slot).ok()?;
+    match view {
+        Some(view) => view.player(index),
+        None => PlayerView::from_world(world, crate::ids::PlayerId::from_index(index)?),
+    }
+}
 fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64> {
     let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
@@ -1113,12 +1250,21 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     };
     // the world's player slot a (none outside the array, as no original index reached)
     let slot = |a: i32| if a < 0 { None } else { w.player(a as usize) };
+    let fl = |v: bool| Some(i64::from(v));
+    match op {
+        ScenarioRead::World => Some(w.handle() as i64),
+        ScenarioRead::NumPlayers => Some(w.num_players() as i64),
+        ScenarioRead::MapTileExists(a, b) => {
+            fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
+        }
+        _ => player_field(op, slot),
+    }
+}
+fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a>>) -> Option<i64> {
     let at = |b: i32, len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
 
     let fl = |v: bool| Some(v as i64);
     match op {
-        ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::NumPlayers => Some(w.num_players() as i64),
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::PlayerHuman(a) => fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
@@ -1134,9 +1280,6 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
         ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
             Some(slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64))
-        }
-        ScenarioRead::MapTileExists(a, b) => {
-            fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
         _ => None,
     }
@@ -1207,6 +1350,11 @@ impl ScenarioRecords<'_> {
 /// stable world address and read individual fields at the point of use.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScenarioContext<'w> {
+    #[cfg(not(test))]
+    pub(super) inputs: super::round::OfflineInputs<'w>,
+    #[cfg(not(test))]
+    pub(super) offline_speed: Option<f32>,
+    pub(super) offline: Option<super::trigger_members::OfflineTrigger>,
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
     pub(super) owner: Option<&'w dyn crate::world::game_hooks::GameWorld>,
@@ -1225,7 +1373,8 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
 }
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
-        self.owner().update(|world| apply(ScenarioEdit::new(world, self.view)))
+        self.owner()
+            .update(|world| apply(ScenarioEdit { offline: self.offline, ..ScenarioEdit::new(world, self.view) }))
     }
 
     #[cfg(not(test))]
@@ -1247,7 +1396,7 @@ impl<'w> ScenarioContext<'w> {
     /// Read from the retained publication, even when a nested operation
     /// changes the World's current publication. No record outlives this phase.
     pub(super) fn records<R>(self, read: impl FnOnce(ScenarioRecords<'_>) -> R) -> R {
-        self.owner().inspect(|world| read(ScenarioRecords { world, view: self.view }))
+        self.owner().inspect(|world| read(ScenarioRecords { world, view: self.view, offline: self.offline }))
     }
 
     #[cfg(not(test))]
@@ -1279,19 +1428,26 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub fn manager(self) -> Option<crate::ids::ScenarioManagerId> {
-        published_manager(self.view)
+        self.offline.map(|o| o.manager).or_else(|| published_manager(self.view))
     }
     pub fn cinematic(self) -> bool {
-        self.view.is_some_and(|view| view.in_cinematic())
+        self.offline.map_or_else(|| self.view.is_some_and(|view| view.in_cinematic()), |input| input.cinematic)
     }
     pub fn players(self) -> usize {
+        if self.offline.is_some() {
+            return self.records(|r| r.world.players().last().map_or(0, |(id, _)| usize::from(id.raw()) + 1));
+        }
         self.view.map_or(0, |view| view.num_players() as usize)
     }
     pub fn player(self, index: usize) -> Option<u64> {
+        if self.offline.is_some() {
+            return self.records(|r| roster_player(r.world, None, index as i32).map(|p| p.handle()));
+        }
         self.view?.player(index).map(|p| p.handle())
     }
     pub fn time_of_day(self) -> f32 {
-        self.view.map_or(0., |view| view.fields().get().mTimeOfDay)
+        self.offline
+            .map_or_else(|| self.view.map_or(0., |view| view.fields().get().mTimeOfDay), |input| input.time_of_day)
     }
 }
 
@@ -1303,6 +1459,16 @@ pub(crate) fn in_cinematic() -> bool {
 #[cfg(not(test))]
 pub(super) fn capture_clock(scene: ScenarioContext<'_>) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
+    if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
+        return CaptureClock {
+            time: input.time_of_day,
+            speed: scene.offline_speed.or_else(|| shared.clock.standalone_speed()).unwrap_or_default(),
+            running: shared.clock.saved().mTimeOfDayRuns,
+            cinematic: input.cinematic,
+            weather: shared.environment.enabled_manager().is_some(),
+            ..Default::default()
+        };
+    }
     let Some(w) = scene.view else { return CaptureClock::default() };
     let fields = w.fields().get();
     let mut state = CaptureClock {

@@ -9,6 +9,8 @@ use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
+use ee_sim::geom::graphic::{is_turret_name, GraphicGeometry};
+use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
 
@@ -84,21 +86,93 @@ fn directory_of(name: &[u8]) -> &[u8] {
 /// A model on the path: `<name>.glb`, else `<name>.gltf` (its external buffers relative to it), decoded with the
 /// frames the model shares.
 pub fn find_model<H: OpenFormatHost>(host: &H, name: &[u8], shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
-    for extension in [&b".glb"[..], b".gltf"] {
-        let mut file = name.to_vec();
-        file.extend_from_slice(extension);
-        let Some(source) = host.read(&file) else { continue };
-        let directory = directory_of(name);
+    ModelSource::find(host, name)?.decode(host, shared)
+}
+
+struct ModelSource {
+    file: Vec<u8>,
+    source: Vec<u8>,
+}
+
+impl ModelSource {
+    fn find(host: &impl OpenFormatHost, name: &[u8]) -> Result<Self, FindError> {
+        for extension in [&b".glb"[..], b".gltf"] {
+            let mut file = name.to_vec();
+            file.extend_from_slice(extension);
+            let Some(source) = host.read(&file) else { continue };
+            return Ok(Self { file, source });
+        }
+        Err(FindError::NotFound)
+    }
+
+    fn decode(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
+        let Self { file, source } = self;
+        let directory = directory_of(&file);
         // a glTF's external buffer: its uri relative to the .gltf, with Windows separators
         let mut fetch = |uri: &[u8]| -> Option<Vec<u8>> {
             let mut buffer = directory.to_vec();
             buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
             host.read(&buffer)
         };
-        return gltf_to_model(&source, Some(&mut fetch), SharedFrames(shared))
-            .map_err(|f| FindError::Invalid { file, problem: f.0 });
+        gltf_to_model(&source, Some(&mut fetch), SharedFrames(shared))
+            .map_err(|f| FindError::Invalid { file, problem: f.0 })
     }
-    Err(FindError::NotFound)
+
+    fn geometry(self, host: &impl OpenFormatHost) -> Option<GraphicGeometry> {
+        let doc = super::document::parse(&self.source).ok()?;
+        let root = super::import::root_node(&doc)?;
+        // Most shared models declare radii and have no mounts. These need
+        // neither external geometry buffers nor animation decoding.
+        let has_mounts =
+            doc.nodes.iter().any(|node| node.mesh != 0 && node.name.as_deref().is_some_and(is_turret_name));
+        if !has_mounts {
+            if let Some(radius) = super::import::declared_radius(&doc, root) {
+                return Some(GraphicGeometry { initial_radius: Some(radius), ..Default::default() });
+            }
+        }
+        drop(doc);
+        // Shared frames remap vertices and tags only. The radius and transform
+        // belong to the original frame even when its arrays are shared.
+        let model = self.decode(host, &[]).ok()?;
+        model.result.ok()?;
+        Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[])))
+    }
+}
+
+/// One graphic table's model geometry. Normal media loads retain their
+/// existing error reporting for invalid files if the game requests them.
+pub struct GraphicDefinitions<H> {
+    host: H,
+    models: std::collections::BTreeMap<Vec<u8>, GraphicGeometry>,
+}
+
+impl<H: OpenFormatHost> GraphicDefinitions<H> {
+    pub fn new(host: H) -> Self {
+        Self { host, models: Default::default() }
+    }
+
+    fn model(&mut self, name: &[u8]) -> GraphicGeometry {
+        if name.is_empty() {
+            return GraphicGeometry::default();
+        }
+        if let Some(model) = self.models.get(name) {
+            return model.clone();
+        }
+        let model =
+            ModelSource::find(&self.host, name).ok().and_then(|source| source.geometry(&self.host)).unwrap_or_default();
+        self.models.insert(name.to_vec(), model.clone());
+        model
+    }
+
+    /// Part zero defaults to the shared model only when it has no name.
+    /// Turrets always come from the shared model.
+    pub fn geometry(&mut self, shared: &[u8], part_zero: &[u8]) -> GraphicGeometry {
+        let mut geometry = self.model(shared);
+        if !part_zero.is_empty() && part_zero != shared {
+            geometry.initial_radius = self.model(part_zero).initial_radius;
+        }
+        geometry
+    }
 }
 
 /// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first missing one),
@@ -150,77 +224,51 @@ pub fn cem_to_collision_model(
     sub_models: Vec<CollisionModelId>,
 ) -> Option<CollisionModel> {
     let counts = model.counts?;
-    let polygon_count = counts.polygon;
-    let vertex_count = counts.vertex;
-    let material_count = counts.material;
-    let frame_count = counts.frame;
-    let lod_count = counts.lod;
+    let center = model.center;
 
-    let mut center = Ge3DPoint::default();
-    for (k, v) in model.center.iter().take(3).enumerate() {
-        match k {
-            0 => center.x = *v,
-            1 => center.y = *v,
-            _ => center.z = *v,
-        }
-    }
-
-    let mut lod_indices = Vec::with_capacity(lod_count as usize);
-    for i in 0..lod_count {
-        let mut indices = if i == 0 { vec![0u16; polygon_count as usize * 3] } else { Vec::new() };
-        if let Some(lod) = model.lods.get(i as usize) {
-            if let Some(count) = lod.created {
-                indices = vec![0u16; count as usize * 3];
+    let lod_indices = (0..counts.lod)
+        .map(|i| {
+            let lod = model.lods.get(i);
+            let polygons = match lod.and_then(|lod| lod.created) {
+                Some(count) => count,
+                None if i == 0 => counts.polygon,
+                None => 0,
+            };
+            let mut indices = vec![0u16; polygons * 3];
+            for (dst, &index) in indices.iter_mut().zip(lod.map_or(&[][..], |lod| &lod.indices)) {
+                *dst = index as u16;
             }
-            if !indices.is_empty() {
-                for (k, &idx) in lod.indices.iter().enumerate() {
-                    if let Some(dst) = indices.get_mut(k) {
-                        *dst = idx as u16;
-                    }
+            indices
+        })
+        .collect();
+
+    let materials = (0..counts.material)
+        .map(|i| {
+            let mut mat = CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 0); counts.lod] };
+            if let Some(src) = model.materials.get(i) {
+                for (range, &value) in mat.lod_ranges.iter_mut().zip(&src.lod_ranges) {
+                    *range = value;
                 }
+                mat.vertex_start = src.vertex_start;
             }
-        }
-        lod_indices.push(indices);
-    }
-
-    let lods = lod_count as usize;
-    let mut materials = Vec::with_capacity(material_count as usize);
-    for i in 0..material_count {
-        let mut mat = CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 0); lods] };
-        if let Some(src) = model.materials.get(i as usize) {
-            for (k, &value) in src.values.iter().enumerate() {
-                if k == 0 {
-                    continue;
-                } else if k <= 2 * lods {
-                    let lod = (k - 1) / 2;
-                    if (k - 1) % 2 == 0 {
-                        mat.lod_ranges[lod].0 = value;
-                    } else {
-                        mat.lod_ranges[lod].1 = value;
-                    }
-                } else if k == 2 * lods + 1 {
-                    mat.vertex_start = value;
-                }
-            }
-        }
-        materials.push(mat);
-    }
+            mat
+        })
+        .collect();
 
     let mut sorted = shared.to_vec();
     sorted.sort_by_key(|e| e.0);
     sorted.dedup_by_key(|e| e.0);
 
     let mut vertex_arrays: Vec<Vec<Ge3DPoint>> = Vec::new();
-    let mut frame_slots: Vec<Option<usize>> = vec![None; frame_count as usize];
-    for i in 0..frame_count {
-        if sorted.binary_search_by_key(&i, |e| e.0).is_err() {
-            let slot = vertex_arrays.len();
-            vertex_arrays.push(vec![Ge3DPoint::default(); vertex_count as usize]);
-            frame_slots[i as usize] = Some(slot);
+    let mut frame_slots: Vec<Option<usize>> = vec![None; counts.frame];
+    for (i, slot) in frame_slots.iter_mut().enumerate() {
+        if sorted.binary_search_by_key(&(i as u32), |e| e.0).is_err() {
+            *slot = Some(vertex_arrays.len());
+            vertex_arrays.push(vec![Ge3DPoint::default(); counts.vertex]);
         }
     }
     for &(i, offset) in &sorted {
-        if i >= frame_count {
+        if i as usize >= counts.frame {
             continue;
         }
         let source = (offset as u32).wrapping_add(i);
@@ -228,50 +276,32 @@ pub fn cem_to_collision_model(
     }
 
     let unit_box = GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0));
-    let mut frames: Vec<CollisionFrame> = (0..frame_count as usize)
-        .map(|i| CollisionFrame {
+    let mut frames: Vec<CollisionFrame> = frame_slots
+        .iter()
+        .map(|&vertex_slot| CollisionFrame {
             internal_transform: GeTransformation::IDENTITY,
             radius: 0.0,
             bbox: unit_box,
-            vertex_slot: frame_slots[i],
+            vertex_slot,
         })
         .collect();
 
-    for i in 0..frame_count {
-        let Some(frame) = model.frames.get(i as usize) else { continue };
-        if let Some(radius) = frame.radius {
-            frames[i as usize].radius = radius;
-        }
-        if let Some(Some(slot)) = frame_slots.get(frame.target as usize).copied() {
-            let verts = &mut vertex_arrays[slot];
-            for (k, point) in frame.points.iter().enumerate() {
-                if let Some(dst) = verts.get_mut(k) {
-                    *dst = *point;
-                }
+    for (i, frame) in model.frames.iter().enumerate().take(counts.frame) {
+        if let Some(Some(slot)) = frame_slots.get(frame.target).copied() {
+            for (dst, point) in vertex_arrays[slot].iter_mut().zip(&frame.points) {
+                *dst = *point;
             }
         }
-        let t = &mut frames[i as usize].internal_transform;
-        for (k, value) in frame.transform.iter().take(16).enumerate() {
-            t.m[k / 4][k % 4] = *value;
-        }
-        let b = &mut frames[i as usize].bbox;
-        for (k, value) in frame.bbox.iter().take(6).enumerate() {
-            match k {
-                0 => b.bottom_left_front.x = *value,
-                1 => b.bottom_left_front.y = *value,
-                2 => b.bottom_left_front.z = *value,
-                3 => b.top_right_back.x = *value,
-                4 => b.top_right_back.y = *value,
-                _ => b.top_right_back.z = *value,
-            }
-        }
-        if frame.bbox.len() == 6 {
-            b.width = b.top_right_back.x - b.bottom_left_front.x;
-            b.height = b.top_right_back.z - b.bottom_left_front.z;
-            b.depth = b.top_right_back.y - b.bottom_left_front.y;
-        }
+        frames[i] = CollisionFrame {
+            internal_transform: frame.transform,
+            radius: frame.radius,
+            bbox: frame.bounding_box(),
+            vertex_slot: frames[i].vertex_slot,
+        };
     }
 
+    // the collision store keeps the GE's 32-bit level count
+    let lod_count = counts.lod as u32;
     Some(CollisionModel { has_parent, center, lod_count, materials, lod_indices, vertex_arrays, frames, sub_models })
 }
 

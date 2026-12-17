@@ -1,10 +1,11 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
 use ee_base::math::types::Ge3DPoint;
+
+use super::fx_world::EffectSite;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::camera_io;
@@ -61,8 +62,7 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 }
 
 fn window_size(height: bool) -> u32 {
-    let window = super::game_window().and_then(ee_render::ge::cppobj::Slot::get);
-    window.expect("the game window").size(height)
+    super::game_window().expect("the game window").get().size(height)
 }
 
 use ee_sim::scenario::entry::ScenarioSession;
@@ -248,8 +248,9 @@ pub(crate) fn update_manager(
     view: ee_sim::world::WorldView<'_>,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
-) {
+) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
+    use std::ops::ControlFlow::{Break, Continue};
     let mut round = entry::begin_round::<Game>(
         manager,
         difficulty,
@@ -259,10 +260,11 @@ pub(crate) fn update_manager(
         view.game_speed(),
         g_physics_saved().mTickSeconds,
     );
-    while let Some(action) = round.run() {
-        match action {
-            Dialog => present_dialog(owner, shared, view, manager),
-            Camera => move_camera_to_start(owner, shared, manager),
+    loop {
+        match round.run() {
+            Continue(Dialog) => present_dialog(owner, shared, view, manager),
+            Continue(Camera) => move_camera_to_start(owner, shared, manager),
+            Break(check) => return check,
         }
     }
 }
@@ -357,29 +359,15 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         crate::preload_media::effect_unload(graphic);
     }
     fn weather(tiles: &[[i32; 2]], graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_weather(super::fx_world::current(), tiles, graphic as *mut c_void, null_mut());
+        super::fx_world::create(graphic, EffectSite::Weather(tiles));
     }
     fn placed(point: &Ge3DPoint, graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_placed(super::fx_world::current(), point, graphic as *mut c_void, null_mut());
+        super::fx_world::create(graphic, EffectSite::Placed(*point));
     }
     fn between(units: [u64; 2], graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_between_units(
-            super::fx_world::current(),
-            units[0] as *mut c_void,
-            units[1] as *mut c_void,
-            graphic as *mut c_void,
-            null_mut(),
-        );
+        super::fx_world::create(graphic, EffectSite::BetweenUnits { from: units[0], to: units[1] });
     }
     fn on_unit(unit: u64, graphic: usize) {
-        super::fx_world::ee_gamecpp_fw_unit_effect(
-            super::fx_world::current(),
-            unit as *mut c_void,
-            graphic as *mut c_void,
-            null_mut(),
-            false,
-            0,
-            0,
-        );
+        super::fx_world::create(graphic, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 });
     }
 }

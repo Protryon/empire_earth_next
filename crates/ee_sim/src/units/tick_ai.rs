@@ -45,6 +45,11 @@ impl<'w> AiTick<'w> {
     /// The caller installs Lua modules on the AI session at setup. A missing
     /// civilization file still commits the choice, as a failed game load does.
     /// Profiling is diagnostic only and consumes no wall clock during replay.
+    /// Before strategy collection, a restored micro script can query installed
+    /// players, units, memory, visibility, time and replies without a published
+    /// RTS header. For a started match, restore the installed strategy roster
+    /// with [`crate::ai::next_game::schedule::restore_installed_players`].
+    /// Commands that need game-only services still require publication.
     pub fn replay(
         self,
         store: &Arc<WorldStore>,
@@ -90,7 +95,7 @@ impl<'w> AiTick<'w> {
     /// Consume this tick's reply exactly once before looking for due work.
     /// An idle scan or skipped seat completes without needing a script VM.
     fn start<'s>(self, scripts: ScriptInputs<'s>, reply: Option<Delivery>) -> Option<Decisions<'w, 's>> {
-        let mut decisions = Decisions { owner: self.owner, scripts, run: self.tick.start(reply) };
+        let mut decisions = Decisions { owner: self.owner, scripts, run: self.tick.start(reply, scripts) };
         match decisions.advance() {
             Advance::Work => Some(decisions),
             Advance::Done => None,

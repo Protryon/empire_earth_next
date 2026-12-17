@@ -750,7 +750,11 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
 }
 
 fn test_services(owner: &dyn GameWorld) -> PathServices<'_> {
-    PathServices { owner, recording: owner.inspect(|w| w.shared.recording.clone()), closest_tile: unexpected_tile }
+    PathServices {
+        owner,
+        recording: owner.inspect(|w| w.shared.recording.clone()),
+        closest_tile: Some(unexpected_tile),
+    }
 }
 
 #[test]
@@ -1360,4 +1364,23 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.calls += 1;
         self.load_graph_ok
     }
+}
+
+#[test]
+fn offline_region_deadlines_follow_the_admitted_clock_only() {
+    let world = crate::World::new();
+    let staged = crate::World::new();
+    for w in [&world, &staged] {
+        w.shared.clock.update(|s| s.mGameTime = 42_000);
+    }
+    staged.shared.clock.set_rate(4, 1.5);
+    world.shared.clock.set_standalone_rate(4, 1.5);
+    let mut manager = PathManager::default();
+    manager.set_region_updates(PathClock::read(&world), true, false);
+    assert_eq!(manager.next_region_time, 57_000);
+    world.shared.clock.update(|s| s.mGameTime = 56_999);
+    assert!(Work::first(&manager, PathClock::read(&world).time).is_none());
+    world.shared.clock.update(|s| s.mGameTime = 57_000);
+    assert!(matches!(Work::first(&manager, PathClock::read(&world).time), Some(Work::Rebuild(57_000))));
+    assert_eq!(PathClock::read(&staged).time, 0);
 }
