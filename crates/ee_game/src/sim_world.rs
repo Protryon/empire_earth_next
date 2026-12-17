@@ -141,6 +141,7 @@ pub struct WorldCell {
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
+    pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
@@ -216,6 +217,7 @@ impl WorldCell {
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
+            order_capture: Default::default(),
             calamity_classes: Default::default(),
             #[cfg(not(test))]
             alerts: Default::default(),
@@ -243,6 +245,7 @@ impl WorldCell {
             voices: Default::default(),
             dialog: Default::default(),
             farms: Default::default(),
+            order_capture: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
@@ -693,6 +696,8 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
+                Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
+                Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::UpgradeMedia(request) => self.apply_upgrade(request),

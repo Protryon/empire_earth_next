@@ -258,7 +258,8 @@ fn unit_to_point(
     } else if kind == CITIZEN_BEAM {
         edit(e, |r| r.shot.end = target);
     } else {
-        edit(e, |r| r.shot.path.start = weapon_point(e, unit, 6, true).0);
+        let start = weapon_point(e, unit, 6, true).0;
+        edit(e, |r| r.shot.path.start = start);
         edit(e, |r| r.shot.location = target);
     }
     call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
@@ -296,7 +297,8 @@ fn between_units(
         let target_id = if to == 0 { None } else { units.retain_effect_unit(to) };
         crate::gfx::effect_arena::with(e, |fx| (fx.head.target, fx.head.target_id) = (to, target_id));
         if to != 0 {
-            edit(e, |r| r.tracer.target_point = pick_point(e, to));
+            let target_point = pick_point(e, to);
+            edit(e, |r| r.tracer.target_point = target_point);
         }
         edit(e, |r| r.tracer.weapon_tag_point = tag);
         call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);

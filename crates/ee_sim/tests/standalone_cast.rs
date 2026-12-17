@@ -1,0 +1,574 @@
+//! Exercise production spell payment and effects without a connected output sink.
+use ee_sim::ids::{ClassId, PlayerId, UnitId};
+use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget};
+use ee_sim::tech_tree_ids::EETechTreeTechID;
+use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use ee_sim::world::game_hooks::{GameSession, WorldStore};
+use ee_sim::world::view::{PublishedWorld, WorldRecords};
+use ee_sim::world::{Player, Unit, UnitClass};
+use ee_sim::World;
+
+const MORALE: i32 = 13;
+const CONSCRIPTION: i32 = 20;
+const LOGIC_BOMB: i32 = 21;
+const LINE_OF_SIGHT: i32 = 25;
+const CASTER: u32 = 0x0100_0001;
+const TARGET: u32 = 0x0100_0002;
+const PART: u32 = 0x0100_0003;
+const PRICE: i32 = 15;
+
+#[derive(Default)]
+struct Header {
+    spells: Vec<EeCalamityClassFields>,
+    rts: EeRtsWorldFields,
+    fields: EeWorldFields,
+    options: ee_sim::app::options_fields::EeAppOptionsFields,
+    lobby: ee_sim::app::options_fields::EeAppOptionsFields,
+}
+
+struct Session {
+    store: WorldStore,
+    ids: [UnitId; 3],
+    // WorldRecords borrows the roster by address. Drop the store first.
+    _header: Box<Header>,
+}
+
+fn address<T>(record: &T) -> usize {
+    std::ptr::from_ref(record).expose_provenance()
+}
+
+impl Session {
+    fn new(stock: i32, living: bool) -> Self {
+        Self::with_class(stock, living, CONSCRIPTION)
+    }
+
+    fn with_class(stock: i32, living: bool, kind: i32) -> Self {
+        let mut world = World::new();
+        let seat = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 1;
+        player.saved.mResourceCaps[3] = stock;
+
+        let tech = world.tech_mut();
+        let global = tech.global_tree();
+        tech.grow_epochs(global, 1);
+        let tree = tech.new_tree();
+        tech.initialize_tree(tree);
+        let epoch = tech.prepare_epoch(tree, 0);
+        let spell = tech.prepare_node(epoch);
+        let data = &mut tech.node_data_mut(spell).unwrap().fields;
+        data.mID = EETechTreeTechID::kTechConscriptionSpell as i32;
+        data.mCosts[3] = PRICE;
+        tech.index_database_node(epoch, 0, spell);
+        player.objects.mTechnologies = Some(tree);
+
+        let class_id = ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 91;
+        world.unit_classes_mut().insert(class_id, class);
+        let ids = [CASTER, TARGET, PART].map(|id| {
+            let mut unit = Box::new(Unit::new(id != PART));
+            unit.rts.mPlayer = Some(seat);
+            unit.rts.mUnitID = id;
+            unit.rts.mObjectKind.mValue = if id == PART { EE_OBJECT_UNIT } else { EE_OBJECT_COMPLEX_UNIT };
+            unit.rts.mIsValid = true;
+            unit.unit.mUnitClass = Some(class_id);
+            // Give the part the opposite health so checking it instead of its parent fails.
+            unit.unit.mHitPoints = match id {
+                TARGET => i32::from(living),
+                PART => i32::from(!living),
+                _ => 100,
+            };
+            unit.unit.mResourceAmount = 73;
+            unit.complex.mCurrentResearch = 100000;
+            unit.complex.mProductionTime = 123;
+            let (key, handle) = world.units_mut().insert(unit, false);
+            let bucket = &mut player.buckets[(id & 127) as usize];
+            bucket.first = handle as usize;
+            bucket.count = 1;
+            key
+        });
+        let [caster, target, part] = ids;
+        for (id, parent) in [(caster, caster), (target, target), (part, target)] {
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(parent);
+        }
+        let mut header = Box::<Header>::default();
+        let mut spell = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
+        if kind == LINE_OF_SIGHT {
+            spell.mLifeTime = 10.;
+            spell.mSightBonus = 3.;
+            player.rts.mSaveVisMap = true;
+            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == LOGIC_BOMB {
+            spell.mEffectTime2 = 2;
+            spell.mEffectTime3 = 5;
+            spell.mLifeTime = 9.;
+        }
+        if kind == MORALE {
+            header.spells = vec![
+                EeCalamityClassFields { mPositive: true, mEffectDuration: 3, mLifeTime: 10., ..spell },
+                EeCalamityClassFields { mPositive: false, mEffectDuration: 2, mLifeTime: 6., ..spell },
+                EeCalamityClassFields { mPositive: true, mEffectDuration: 3, mLifeTime: 2., ..spell },
+            ];
+        } else {
+            header.spells.push(spell);
+        }
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+        let publication = PublishedWorld {
+            records: WorldRecords {
+                object: address(header.as_ref()),
+                rts: address(&header.rts),
+                fields: address(&header.fields),
+                game_options: address(&header.options),
+                lobby_options: address(&header.lobby),
+            },
+            clock: world.shared.clock.clone(),
+        };
+        GameSession::publish(&mut world, publication);
+        world.set_player(seat, player);
+        let classes = header.spells.iter().map(|row| Some(ClassSnapshot::read(address(row) as u64, row))).collect();
+        world.shared.environment.calamities.replace_classes(classes);
+        Self { store: WorldStore::new(world), ids, _header: header }
+    }
+
+    fn issue(&self, target: u32, expected: bool) {
+        self.issue_class(0, target, expected);
+    }
+
+    fn issue_class(&self, class: u32, target: u32, expected: bool) {
+        let order = CastOrder { class, caster: CASTER, player: 1, target: CastTarget::Unit(target) };
+        let admission = self.store.update(|world| order.issue(world));
+        assert_eq!(admission.accepted(), expected);
+        assert_eq!(admission.finish(&self.store), expected);
+    }
+
+    fn check(&self, stock: i32, paid: bool, holders: [u32; 3]) {
+        self.store.inspect(|world| {
+            let player = world.player(PlayerId::new(1).unwrap()).unwrap();
+            assert_eq!(player.saved.mResourceCaps[3], stock);
+            assert_eq!(self.ids.map(|id| world.units().holders(id).unwrap()), holders);
+            let [caster, target, part] = self.ids.map(|id| world.units().get(id).unwrap());
+            assert_eq!(caster.unit.mResourceAmount, 73);
+            assert_eq!(part.unit.mResourceAmount, 73);
+            assert_eq!(target.unit.mResourceAmount, if paid { 0 } else { 73 });
+            assert_eq!(target.complex.mProductionTime, if paid { 0 } else { 123 });
+        });
+    }
+}
+
+#[test]
+fn conscription_charges_once_and_applies_to_the_living_parent_without_delivery() {
+    for (target, stock, living, paid) in [
+        (TARGET, PRICE, true, true),
+        (PART, PRICE + 2, true, true),
+        (PART, PRICE - 1, true, false),
+        (PART, PRICE, false, false),
+        (TARGET, PRICE, false, false),
+    ] {
+        let session = Session::new(stock, living);
+        let db = session.store.shared().environment.calamities.clone();
+        session.issue(target, true);
+        let remaining = if paid { stock - PRICE } else { stock };
+        assert!(db.is_active(CONSCRIPTION));
+        session.check(remaining, paid, if target == PART { [2, 1, 2] } else { [2, 2, 1] });
+
+        let mut tick = CalamityTick::begin(&db, 16.);
+        assert!(tick.advance(&session.store).is_none());
+        assert_eq!(db.active_count(), 0);
+        session.check(remaining, paid, [1; 3]);
+    }
+}
+
+#[test]
+fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
+    let first = Session::new(PRICE, true);
+    let second = Session::new(PRICE, true);
+    let db = first.store.shared().environment.calamities.clone();
+    first.issue(0x0100_0004, false);
+    assert_eq!(db.active_count(), 0);
+    first.check(PRICE, false, [1; 3]);
+
+    first.issue(TARGET, true);
+    first.issue(PART, true);
+    second.issue(PART, true);
+    assert_eq!(db.active_count(), 2);
+    first.check(0, true, [3, 2, 2]);
+    db.destroy_orders(&first.store);
+    assert_eq!(db.active_count(), 0);
+    first.check(0, true, [1; 3]);
+    second.check(0, true, [2, 1, 2]);
+    second.store.shared().environment.calamities.destroy_orders(&second.store);
+    second.check(0, true, [1; 3]);
+}
+
+fn restore_part_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
+    use ee_sim::tech::calamity_class::ClassKey;
+    use ee_sim::world::heads::CalamityHead;
+
+    let db = session.store.shared().environment.calamities.clone();
+    let class = db.class(ClassKey::Index(class)).unwrap();
+
+    // Start after link repair, at the same ownership transfer as the game loader.
+    let mut head = Box::new(CalamityHead::empty());
+    head.fields.mInitialized = true;
+    head.fields.mTimeAlive = age;
+    head.fields.mBoolPlaceHolder1 = flags[0];
+    head.fields.mBoolPlaceHolder2 = flags[1];
+    head.fields.mHasTargetUnit = true;
+    head.fields.mTargetUnitID = PART;
+    head.fields.mOriginatingUnitID = CASTER;
+    head.fields.mPlayerNumber = 1;
+    head.links.mClass = class.handle as usize;
+    let [caster, _, part] = session.ids;
+    let [caster, part] = session.store.update(|world| {
+        [caster, part].map(|id| {
+            world.units_mut().add_holder(id).unwrap();
+            world.units().handle_of(id).unwrap() as usize
+        })
+    });
+    head.links.mCasterUnit = caster;
+    head.links.mTargetUnit = part;
+    let original = address(head.as_ref());
+    assert_eq!(db.activate_order(head, &class), (original, 0));
+}
+
+#[test]
+fn restored_conscription_releases_repaired_links_without_repeating_start() {
+    let session = Session::new(PRICE, true);
+    let db = session.store.shared().environment.calamities.clone();
+    restore_part_cast(&session, 0, 0., [false; 2]);
+    session.check(PRICE, false, [2, 1, 2]);
+
+    let mut tick = CalamityTick::begin(&db, 16.);
+    assert!(tick.advance(&session.store).is_none());
+    assert_eq!(db.active_count(), 0);
+    session.check(PRICE, false, [1; 3]);
+}
+
+#[test]
+fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
+    let session = Session::new(PRICE, true);
+    let db = session.store.shared().environment.calamities.clone();
+    session.issue(PART, true);
+    session.check(0, true, [2, 1, 2]);
+    let mut tick = CalamityTick::begin(&db, 16.);
+    session.store.update(World::clear);
+    assert_eq!(db.active_count(), 0);
+    assert_eq!(db.class_count(), 1);
+    assert!(tick.advance(&session.store).is_none());
+    session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
+}
+
+impl Session {
+    fn sight_map() -> Box<ee_sim::world::Map> {
+        let mut map = Box::new(ee_sim::world::Map::new(1.));
+        map.rts.mSize = 12;
+        map.set_player_count(2);
+        map.reserve_tiles(144);
+        map.reset_grid(144);
+        for y in 0..12 {
+            for x in 0..12 {
+                let (index, _) = map.take_next_tile(0.).unwrap();
+                map.set_grid_slot(x, y, Some(index));
+            }
+        }
+
+        map
+    }
+
+    fn with_sight() -> Self {
+        let session = Self::with_class(0, true, LINE_OF_SIGHT);
+        let caster = session.store.update(|world| {
+            let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
+            caster.rts.mTileX = 5;
+            caster.rts.mTileY = 5;
+            caster.rts.mTile = Some(ee_sim::ids::TilePos::new(5, 5));
+            caster.complex.mIsBuilt = true;
+            caster.complex.mSight = 1.;
+            caster.as_handle()
+        });
+        // Seed the original circle. The spell must remove it before adding the larger one.
+        ee_sim::units::unit_calls::game::sight_here_in(&session.store, caster, true);
+        session
+    }
+
+    fn cast_sight(&self) {
+        let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Global };
+        let admission = self.store.update(|world| order.issue(world));
+        assert!(admission.accepted());
+        assert!(admission.finish(&self.store));
+    }
+
+    fn check_sight(&self, bonus: f32, outer: u32, active: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(LINE_OF_SIGHT), active);
+            assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
+            assert_eq!(world.units().get(self.ids[0]).unwrap().complex.mSight, 1. + bonus);
+            let map = world.map().unwrap();
+            assert_eq!(map.tile(5, 5).unwrap().visibility(1), 2);
+            assert_eq!(map.tile(8, 5).unwrap().visibility(1), outer);
+            assert_eq!(map.tile(8, 5).unwrap().visibility(0), 0);
+        });
+    }
+}
+
+#[test]
+fn sight_bonus_reveals_then_leaves_explored_tiles_at_exact_expiry() {
+    let session = Session::with_sight();
+    let db = session.store.shared().environment.calamities.clone();
+    session.check_sight(0., 0, false);
+    session.cast_sight();
+    session.check_sight(3., 2, true);
+    assert!(CalamityTick::begin(&db, 9.).advance(&session.store).is_none());
+    session.check_sight(3., 2, true);
+    assert!(CalamityTick::begin(&db, 1.).advance(&session.store).is_none());
+    session.check_sight(0., 1, false);
+}
+
+#[test]
+fn sight_teardown_reverses_only_living_casters_and_always_releases_references() {
+    for dead in [false, true] {
+        let session = Session::with_sight();
+        let db = session.store.shared().environment.calamities.clone();
+        session.cast_sight();
+        session.check_sight(3., 2, true);
+        if dead {
+            // Isolate the Stop health guard from the separate unit death workflow.
+            session.store.update(|world| world.units_mut().get_mut(session.ids[0]).unwrap().unit.mHitPoints = 0);
+        }
+        db.destroy_orders(&session.store);
+        if dead {
+            session.check_sight(3., 2, false);
+        } else {
+            session.check_sight(0., 1, false);
+        }
+    }
+}
+
+#[test]
+fn special_orders_install_goals_on_update_without_a_game_sink() {
+    use ee_sim::units::goals::EeUnitsGoalQueue;
+    const ATTACK: i32 = 18;
+    const LOCATION: i32 = 26;
+    for (class, target, issued) in [
+        (ATTACK, CastTarget::Unit(TARGET), true),
+        (ATTACK, CastTarget::Unit(PART), false),
+        (LOCATION, CastTarget::Location(3, 4), true),
+    ] {
+        let session = Session::with_class(0, true, class);
+        let db = session.store.shared().environment.calamities.clone();
+        let admission = session.store.update(|world| {
+            if class == LOCATION {
+                world.install_map(Session::sight_map());
+            }
+            let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
+            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.as_handle(), ..Default::default() }));
+            CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
+        });
+        assert!(admission.finish(&session.store));
+        let check = |has_goal: bool| {
+            session.store.inspect(|world| {
+                let actor = world.units().get(session.ids[0]).unwrap();
+                assert_eq!(actor.complex.mIsSpecialAttack, class == ATTACK && has_goal);
+                assert_eq!(actor.owned_goal_queue(0).unwrap().len(), usize::from(has_goal));
+            })
+        };
+        check(false);
+        assert_eq!(db.active_count(), 1);
+        assert!(CalamityTick::begin(&db, 16.).advance(&session.store).is_none());
+        assert_eq!(db.active_count(), 0);
+        check(issued);
+    }
+}
+
+const POSITIVE: u32 = 0;
+const NEGATIVE: u32 = 1;
+const EXPIRES_BEFORE_DELAY: u32 = 2;
+
+impl Session {
+    fn advance_casts(&self, elapsed: f32) {
+        let db = self.store.shared().environment.calamities.clone();
+        assert!(CalamityTick::begin(&db, elapsed).advance(&self.store).is_none());
+    }
+
+    fn check_morale(&self, counts: [i32; 2], casts: u32) {
+        self.store.inspect(|world| {
+            assert_eq!(world.shared.environment.calamities.active_count(), casts as usize);
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, [1 + casts, 1, 1 + casts]);
+            // Casts hold a part, but modify the complex parent.
+            let morale = self.ids.map(|id| {
+                let fields = &world.units().get(id).unwrap().complex;
+                [fields.mPositiveMorale, fields.mNegativeMorale]
+            });
+            assert_eq!(morale, [[0, 0], counts, [0, 0]]);
+        });
+    }
+}
+
+#[test]
+fn overlapping_morale_casts_apply_once_at_their_delays_and_expire_independently() {
+    let session = Session::with_class(0, true, MORALE);
+    session.issue_class(POSITIVE, PART, true);
+    session.issue_class(NEGATIVE, PART, true);
+    session.check_morale([0, 0], 2);
+    session.advance_casts(1.);
+    session.check_morale([0, 0], 2);
+    session.advance_casts(1.);
+    session.check_morale([0, 1], 2);
+    session.advance_casts(1.);
+    session.check_morale([1, 1], 2);
+
+    session.issue_class(POSITIVE, PART, true);
+    session.check_morale([1, 1], 3);
+    // The second positive cast becomes due as the negative cast retires ahead of it.
+    session.advance_casts(3.);
+    session.check_morale([2, 0], 2);
+    session.advance_casts(4.);
+    session.check_morale([1, 0], 1);
+    session.advance_casts(3.);
+    session.check_morale([0, 0], 0);
+}
+
+#[test]
+fn morale_expiry_and_teardown_revoke_only_applied_counts() {
+    let session = Session::with_class(0, true, MORALE);
+    session.issue_class(EXPIRES_BEFORE_DELAY, PART, true);
+    session.advance_casts(2.);
+    session.check_morale([0, 0], 0);
+
+    session.issue_class(NEGATIVE, PART, true);
+    session.issue_class(POSITIVE, PART, true);
+    session.advance_casts(2.);
+    session.check_morale([0, 1], 2);
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+    session.check_morale([0, 0], 0);
+}
+
+#[test]
+fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
+    for applied in [false, true] {
+        let session = Session::with_class(0, true, MORALE);
+        // The unit archive also contains unrelated morale. Its count must survive.
+        session.store.update(|world| {
+            let parent = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+            parent.mPositiveMorale = 2 + i32::from(applied);
+            parent.mNegativeMorale = 1;
+        });
+        let age = if applied { 4. } else { 2. };
+        restore_part_cast(&session, POSITIVE, age, [applied, false]);
+        session.check_morale([2 + i32::from(applied), 1], 1);
+        session.advance_casts(1.);
+        session.check_morale([3, 1], 1);
+        session.advance_casts(9. - age);
+        session.check_morale([2, 1], 0);
+    }
+}
+
+impl Session {
+    fn with_logic_bomb() -> Self {
+        use ee_sim::units::goals::EeUnitsGoalQueue;
+        let session = Self::with_class(0, true, LOGIC_BOMB);
+        session.store.update(|world| {
+            let target = world.units_mut().get_mut(session.ids[1]).unwrap();
+            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.as_handle(), ..Default::default() }));
+        });
+        session
+    }
+
+    fn check_bomb(&self, held: Option<u32>, reason: Option<u32>) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.active_count(), usize::from(held.is_some()));
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(
+                holders,
+                match held {
+                    Some(TARGET) => [2, 2, 1],
+                    Some(PART) => [2, 1, 2],
+                    None => [1; 3],
+                    _ => unreachable!(),
+                }
+            );
+            let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
+            assert!(!caster.mIsDisabled && !part.mIsDisabled);
+            assert_eq!(target.mIsDisabled, reason.is_some());
+            assert_eq!(target.mDisabledReason, reason.unwrap_or_default());
+            assert_eq!(target.mIsTinted, reason.is_some());
+        });
+    }
+}
+
+#[test]
+fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at_expiry() {
+    for target in [TARGET, PART] {
+        let session = Session::with_logic_bomb();
+        session.issue(target, true);
+        session.check_bomb(Some(target), None);
+        session.advance_casts(2.);
+        session.check_bomb(Some(target), None);
+        session.advance_casts(2.);
+        session.check_bomb(Some(target), None);
+        session.advance_casts(1.);
+        session.check_bomb(Some(target), Some(0x1c));
+        session.advance_casts(3.);
+        session.check_bomb(Some(target), Some(0x1c));
+        session.advance_casts(1.);
+        session.check_bomb(None, None);
+    }
+}
+
+#[test]
+fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
+    for reason in [0x1a, 0x1c] {
+        let session = Session::with_logic_bomb();
+        session.store.update(|world| {
+            let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+            target.mIsDisabled = true;
+            target.mDisabledReason = reason;
+            target.mIsTinted = true;
+        });
+        // Creation resolves the part, then Start checks its parent's protection.
+        session.issue(PART, true);
+        session.check_bomb(None, Some(reason));
+        session.advance_casts(9.);
+        session.check_bomb(None, Some(reason));
+    }
+}
+
+#[test]
+fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
+    for elapsed in [1., 5.] {
+        let session = Session::with_logic_bomb();
+        session.issue(PART, true);
+        session.advance_casts(elapsed);
+        session.check_bomb(Some(PART), (elapsed >= 5.).then_some(0x1c));
+        session.store.update(|world| {
+            let [_, parent, part] = session.ids;
+            world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 0;
+            world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 10;
+        });
+        session.advance_casts(1.);
+        session.check_bomb(None, None);
+    }
+}
+
+#[test]
+fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
+    for fired in [false, true] {
+        let session = Session::with_logic_bomb();
+        // An intervening action has cleared the original disable. Only a
+        // pending bomb should apply it on crossing the five-second threshold.
+        let age = if fired { 6. } else { 4. };
+        restore_part_cast(&session, 0, age, [true, fired]);
+        session.advance_casts(1.);
+        session.check_bomb(Some(PART), (!fired).then_some(0x1c));
+        session.advance_casts(8. - age);
+        session.check_bomb(None, None);
+    }
+}

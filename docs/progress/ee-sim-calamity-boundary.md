@@ -1,56 +1,79 @@
 # Moving calamity execution into ee_sim
 
-Review of `d283d2c410`, round 130. The acceptance test is the same cast, tick,
-save and retirement with the game output consumer disconnected.
+Rounds 131–135. The acceptance test is the same cast, tick, save
+and retirement with the game output consumer disconnected.
+
+## Six simulation-owned classes
+
+[CastOrder::issue](../../crates/ee_sim/src/tech/calamity_record.rs) returns a
+`CastAdmission`. The caller counts attempts and charges power according to
+admission, even if a later start fails. Finish immediately after the issuing
+world borrow ends and before advancing to the next candidate. Animation,
+scenario, projectile, fixture and capture sweep callers all follow this rule.
+
+* Special attack and special location register during admission. On update
+  they resolve the target part, observe the order, clear goals and install
+  the new action. A dead attack target expires without a goal.
+* Conscription checks the complex target and prices technology 1920 using
+  the caster's player and class. When affordable it pays once and runs both
+  0x138d effects. Dead and unaffordable targets still yield a successful
+  start. Restoring a paid cast must never replay this transaction.
+* Line of sight removes the old visible circle, edits complex sight and
+  reapplies visibility. It ages through the shared lifetime rule. Stop
+  subtracts the bonus only when the retained caster is alive.
+* [Morale](../../crates/ee_sim/src/tech/calamity_orders.rs) can create a
+  beam immediately. At the delay it replaces the beam if the target part
+  has a morale graphic, and increments the positive or negative counter
+  on its complex unit. The saved first flag says whether this cast owes
+  a decrement. Crossing both delay and expiry in one tick applies and
+  removes the buff in the original order.
+* [Logic bomb](../../crates/ee_sim/src/tech/calamity_bomb.rs) rejects a
+  protected target after admission. Record CALS false, release media and
+  both links, then record CALC true. No active slot or Stop is due. On a
+  successful start, use independent saved thresholds for the terrain mark
+  and disable action. Only the disable visual supplies the stored handle.
+  A gate opens in place of the usual halt. Stop re-enables the target and
+  resamples its technology after the action change to restore wonder credit.
+  [Effect placement](../../crates/ee_sim/src/tech/calamity_bomb_fx.rs)
+  uses the cast location for the mark and the live complex unit at disable.
+
+[CalamityTick::advance](../../crates/ee_sim/src/tech/calamity_record.rs) runs
+these classes until it encounters a game-owned entry or exhausts the live
+list. A surviving entry advances the cursor. A retiring entry stays visible
+through stop and target-then-caster release, then the shifted slot is visited.
+Teardown stops the entire list before releasing references. Wholesale
+`World::clear` discards owned entries before draining the unit arena.
+
+The active list owns boxed records. Save repair transfers ownership in file
+order, preserving existing references. Native addresses still serve the
+legacy save and capture readers. They are session-local and cannot serve as
+portable replay identities. `ObserveOrder` delivers synchronous capture
+points between edits. `OrderMedia` synchronously loads and releases assets
+and manages audio nodes. Neither output queues live handles for standalone
+delivery. Reserve a handle for a disable visual that the cast must later
+destroy. Launch and mark discard their handles. The game assigns those
+after setup, so the mark's explosion and smoke get IDs before their parent.
+The shared sequence still makes visual IDs sensitive to delivery timing.
+Do not use those IDs as portable gameplay identities.
+[Standalone tests](../../crates/ee_sim/tests/standalone_cast.rs) exercise
+payment, holder counts, repaired links, reset, visibility and expiry.
 
 ## Where gameplay still crosses the boundary
 
-[CastOrder::issue](../../crates/ee_sim/src/tech/calamity_record.rs#L249)
-activates special attack and special location directly. Rejected orders and
-these two starts need only `ObserveCalamity` when recording. The other **18 of
-20 class kinds** still emit `StartCalamity` on admission. The game
-[start_cast](../../crates/ee_game/src/gamecpp/calamity_objects.rs#L380)
-loads media, binds the target, creates any helper and calls the CALT recorder.
+The remaining **14 of 20 class kinds** emit `StartCalamity`. Game
+[start_cast](../../crates/ee_game/src/gamecpp/calamity_objects.rs) loads
+media, binds the target, creates any helper and calls the CALT recorder.
 Even with capture off, that recorder runs the class. Its Boolean controls
-`PublishedCast::register`. The issue result means admission, so a later start
-failure must not undo power payment or the attempt statistic.
-
-[CalamityPhase](../../crates/ee_sim/src/units/tick_driver.rs) supplies time
-and the active cursor. The game still drives updates, stop and release.
-[ClassRun](../../crates/ee_game/src/gamecpp/calamity_io.rs#L194) implements
+`PublishedCast::register`. Game
+[ClassRun](../../crates/ee_game/src/gamecpp/calamity_io.rs) still implements
 `CalamityHost` through `calamity_call` and numbered `ClassStep` operations.
-Moving the start output alone leaves this second dependency.
-
-## Smallest complete migration — conscription
-
-1. Return pending simulation work alongside admission. Resume it after the
-   issuing edit drops its world borrow, at the old synchronous delivery point,
-   before the next candidate. Use one simulation driver for goal animation,
-   scenario scans, projectile ignition and `CastSweep::advance`. Preserve
-   ordering with earlier effects and nested casts. Never depend on draining
-   presentation outputs to advance this work.
-2. Conscription needs no startup media or helper. Retain the caster, bind the
-   target and assign the player. Run [OrderPhase::Conscript](../../crates/ee_sim/src/tech/calamity_orders.rs)
-   here instead of entering through game `class_run`. Check the complex
-   target's HP, price technology 1920 using the caster class and player,
-   then pay once and apply both 0x138d effects in their existing order.
-   Dead targets and failed affordability still produce a successful start
-   without payment. Bracket these mutations with before/after observations.
-   The special orders' identical-state CALT shortcut would lose the change.
-3. Own the active record and retained unit IDs in simulation. Use a stable
-   cast ID and retain list order for saves. Keep native addresses confined
-   to the compatibility bridge. Return status 7 on the first update, run no
-   class stop logic and release target before caster. Exercise this same
-   path on restore and teardown. Remove the game conscription route and
-   prove this class works with neither `StartCalamity` nor `CalamityHost`.
+Migrate start, update, stop, restored ownership and teardown together.
 
 ## Remaining class groups
 
 | Group | Operations to move together |
 | --- | --- |
-| Special attack, special location | Run the existing prepared order on update. Observe the target part before clearing goals, then install the goal, attack flag if applicable and action notification. |
-| Line of sight | Snapshot bonus and lifetime. Remove visibility, edit complex sight and restore visibility. Subtract the bonus only for a living caster on stop. |
-| Morale, logic bomb, cloaking | Preserve counted buffs, protection checks, disable and wonder restoration, cloak membership and cleanup. |
+| Cloaking | Preserve the area variant, capitol group membership, cloak flag, attached effect and cleanup. |
 | Teleport, time warp, drop object | Preserve placement searches, hold and release, aircraft orders and the drop on stop. |
 | Fire, plague, leprosy, area effect, extra damage, mind control | Move contagion creation, immunity, helper ticks and teardown. Fire and plague create helpers before player assignment. Area effect can defer creation until impact. |
 | Earthquake, hurricane, volcano, meteor storm | Pin variant and asset timing inputs. Preserve tile and victim order, damage, spawning and RNG draws, including sound delays. |

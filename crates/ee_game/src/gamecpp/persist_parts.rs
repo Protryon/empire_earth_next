@@ -874,7 +874,7 @@ pub fn pch_load(
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
         super::calamity_io_call(db, std::ptr::from_mut(&mut calamity).expose_provenance(), file.0, true);
-        list.push(calamity);
+        list.push(db.stage_restore(calamity, (major, minor)));
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     pch(helper).contagion_manager().load(
@@ -894,13 +894,12 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
     };
     let mut list = Vec::with_capacity(staged.len());
     for record in staged {
-        let class = record.links.mClass as P;
-        if class == 0 {
-            // Contagion references are by slot. Preserve the hole and drop
-            // the record before any media lookup or live-unit reference.
+        let Some(record) = record else {
+            // Missing and unsupported classes occupy their original file slots.
             list.push(0);
             continue;
-        }
+        };
+        let class = record.links.mClass;
         let calamity = record.publish();
         let mut error = 0;
         let caster_id = cal(calamity).mOriginatingUnitID;
@@ -966,7 +965,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
             349,
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
-        let target = super::records::cal_links(calamity).mTargetUnit as P;
+        let target = super::records::cal_links(calamity).mTargetUnit;
         let id = if target != 0 {
             // SAFETY: the target's record
             crate::gamecpp::records::un_rts_mut(target).mUnitID
@@ -997,7 +996,7 @@ pub(super) struct PchRecord {
     save_source: Option<&'static crate::sim_world::WorldCell>,
     pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
     // Owned only until repair. Failed or interrupted loads drop these records directly.
-    staged: Option<Vec<ee_sim::world::heads::CalamityHead>>,
+    staged: Option<Vec<Option<ee_sim::world::heads::CalamityHead>>>,
     // Repaired handles are transferred to the live manager by the world.
     calamities: Option<Vec<P>>,
     contagion: Option<Box<ContagionManager>>,
@@ -1214,12 +1213,46 @@ mod tests {
         let missing = ee_sim::world::heads::CalamityHead::empty();
         let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
         missing_with_caster.fields.mOriginatingUnitID = 123;
-        pch(helper).staged = Some(vec![missing, missing_with_caster]);
+        let shared = owner.shared();
+        let db = &shared.environment.calamities;
+        pch(helper).staged =
+            Some(vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))]);
         assert_eq!(pch_repair(&owner, helper), 0);
         assert!(pch(helper).staged.is_none());
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
         assert_eq!(pch_repair(&owner, helper), 0);
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
+        delete_calamities(helper);
+    }
+
+    #[test]
+    fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
+        use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+        let owner = crate::sim_world::WorldCell::isolated();
+        let helper = new_calamities();
+        let db = ee_sim::tech::calamity_record::Calamities::default();
+        let mut class = EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() };
+        let handle = std::ptr::from_mut(&mut class).expose_provenance();
+        db.replace_classes(vec![Some(ClassSnapshot { handle: handle as u64, kind: 7, ..Default::default() })]);
+        let mut plague = ee_sim::world::heads::CalamityHead::empty();
+        plague.links.mClass = handle;
+        let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+        let file = Pf(memory.handle());
+        assert_eq!(file.write_long(1), 0);
+        let record = std::ptr::from_mut(&mut plague).expose_provenance();
+        assert_eq!(crate::gamecpp::calamity_io_call(&db, record, file.0, false), 0);
+        // One helper referencing slot zero, one saved unit ID, helper ID
+        // and spread timer. Version 0.29 has no update timer or counter.
+        for word in [1, 0, 1, 123, 5, 0] {
+            assert_eq!(file.write_ulong(word), 0);
+        }
+        crate::gamecpp::mem_file_rewind(file.0);
+        assert_eq!(pch_load(&owner, &db, helper, 0, 29, file), 0);
+        assert!(matches!(pch(helper).staged.as_deref(), Some([None])));
+        assert!(pch(helper).contagion_manager().helper_mut(5).is_some());
+        assert_eq!(pch_repair(&owner, helper), 0);
+        assert_eq!(pch(helper).calamities.as_deref(), Some(&[0][..]));
+        assert!(pch(helper).contagion_manager().helpers().next().is_none());
         delete_calamities(helper);
     }
 
