@@ -764,9 +764,9 @@ pub fn world_map_rts() -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
     *super::map::rts(super::map::world_map())
 }
 
-/// A terrain's record (`EETerrainTable`'s base: its cast, one case).
-pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    super::db_media::terrain_fields(t)
+/// A copy of a published terrain's record (`EETerrainTable`'s base).
+pub fn terrain_record(t: P) -> ee_data::tables::EeDataTerrainFields {
+    super::db_media::terrain_record(t)
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).

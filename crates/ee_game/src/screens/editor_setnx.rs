@@ -53,7 +53,7 @@ pub(crate) fn terrain(index: usize) -> Option<Terrain> {
     if table == 0 {
         return None;
     }
-    let t = crate::gamecpp::records::terrain(table);
+    let t = crate::gamecpp::records::terrain_record(table);
     (t.mID >= 0).then_some(Terrain { table, id: t.mID, colour_type: t.mColorType })
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn load() -> Tables {
     let rows = (0..ee_data::db_tables::terrains().len())
         .filter_map(terrain)
         .filter_map(|row| {
-            let t = crate::gamecpp::records::terrain(row.table);
+            let t = crate::gamecpp::records::terrain_record(row.table);
             t.mIsInEditor.then_some((row, t.mNameID))
         })
         .collect();

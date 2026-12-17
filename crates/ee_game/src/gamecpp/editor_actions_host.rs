@@ -401,7 +401,7 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let terrain = ee_data::db_tables::terrains().at(iv(0) as usize) as usize;
-                let color_type = if terrain == 0 { 0 } else { rec::terrain(terrain).mColorType };
+                let color_type = if terrain == 0 { 0 } else { rec::terrain_record(terrain).mColorType };
                 crate::gamecpp::game_actions_cpp_host::ga_new_with(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
                     |action| {

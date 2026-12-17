@@ -446,12 +446,12 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
     for i in 0..terrains {
         let terrain = db_media::terrain_get(i as i32);
         let textures = (terrain != 0).then(|| {
-            let tf = crate::gamecpp::records::terrain(terrain);
+            let tf = crate::gamecpp::records::terrain_record(terrain);
             TerrainTextureSet::new(tf.mColumns as u32, tf.mRows as u32, tf.mTextureTileCoverage as u32)
         });
         let id = render.register_texture_set(textures);
         if let Some(set) = render.texture_set_mut(id) {
-            if crate::gamecpp::records::terrain(terrain).mIsWater {
+            if crate::gamecpp::records::terrain_record(terrain).mIsWater {
                 water_set = id;
             }
             db_media::terrain_attach(terrain, set);
@@ -479,10 +479,10 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainR
     }
     let water = db_media::terrain_get(water_set.0 as i32);
     if water != 0 {
-        let color_type = crate::gamecpp::records::terrain(water).mColorType;
+        let color_type = crate::gamecpp::records::terrain_record(water).mColorType;
         let color_set = terrain_type_color_set(color_type);
-        let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
-        let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
+        let period = crate::gamecpp::records::terrain_record(water).mWaterAnimationPeriod as i64;
+        let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain_record(water).mWaterDepth as f64 as f32));
         render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
     }
     render.set_color_table(&colors);
@@ -520,7 +520,7 @@ pub(super) fn pick_default_terrain(m: P, saved: bool) -> P {
 /// The tile's texture table and its terrain type, if available.
 pub(super) fn tile_terrain(m: P, x: i32, y: i32) -> Option<(P, i32)> {
     let table = db_media::terrain_get(texture_set_id(m, x as u32, y as u32) as i32);
-    (table != 0).then(|| (table, crate::gamecpp::records::terrain(table).mTerrainType))
+    (table != 0).then(|| (table, crate::gamecpp::records::terrain_record(table).mTerrainType))
 }
 
 /// SET_TYPE (and the map host's SET_TERRAIN_TYPE): the tile's terrain type.
@@ -534,7 +534,7 @@ pub fn map_set_terrain_type(m: P, x: i32, y: i32, kind: i32) -> i32 {
 pub fn map_save_set_default(owner: &crate::sim_world::WorldCell, m: P, default: usize, x: i32, y: i32) -> i32 {
     let set = db_media::terrain_texture_set_id(default);
     map_set_tile_terrain(owner, m, x, y, set, false);
-    map_set_terrain_type(m, x, y, (crate::gamecpp::records::terrain(default).mTerrainType as i64) as i32)
+    map_set_terrain_type(m, x, y, (crate::gamecpp::records::terrain_record(default).mTerrainType as i64) as i32)
 }
 
 /// FINISH: fresh region tables, the cliffs over the whole map.
@@ -583,8 +583,8 @@ impl MapHost for MapIoHost<'_> {
         }
         Terrain {
             texture_set: db_media::terrain_texture_set_id(t),
-            terrain_type: (crate::gamecpp::records::terrain(t).mTerrainType as i64) as i32,
-            color_type: (crate::gamecpp::records::terrain(t).mColorType as i64) as i32,
+            terrain_type: (crate::gamecpp::records::terrain_record(t).mTerrainType as i64) as i32,
+            color_type: (crate::gamecpp::records::terrain_record(t).mColorType as i64) as i32,
         }
     }
     fn color_set(&mut self, color_type: i32) -> u32 {

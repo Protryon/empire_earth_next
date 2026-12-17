@@ -45,7 +45,7 @@ fn terrain_entry(table: usize) -> (String, String) {
         ee_base::util::strings::resource_string_for_get(id as u16)
             .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
     };
-    let terrain = crate::gamecpp::records::terrain(table);
+    let terrain = crate::gamecpp::records::terrain_record(table);
     let Some(name) = resource(terrain.mNameID) else { return Default::default() };
     let index = terrain.mTerrainType as usize;
     let category = ee_data::tables::terrain_type(index).and_then(|t| resource(t.mNameID)).unwrap_or_default();
