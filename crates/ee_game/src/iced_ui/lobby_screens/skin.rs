@@ -1,6 +1,6 @@
-//! Pure safe Rust iced skin assets and widgets matching Empire Earth's WON Lobby look.
+//! Pure safe Rust iced skin assets and widgets matching Empire Earth's lobby look.
 //!
-//! All skin borders, palette colors, and screen/dialog geometry live directly in [`super::layout::WonLayout`]
+//! All skin borders, palette colors, and screen/dialog geometry live directly in [`super::layout::LobbyLayout`]
 //! (100% safe Rust — no runtime `.cfg` file parsing).
 
 use std::path::{Path, PathBuf};
@@ -16,11 +16,11 @@ use iced_core::{
 use iced_widget::{container, Stack};
 
 use super::fonts::LobbyFont;
-use super::layout::WonLayout;
+use super::layout::LobbyLayout;
 use crate::iced_ui::theme;
 use crate::iced_ui::toolkit_text::FontCache;
 
-/// WON Lobby standard palette (`_LobbySkin.cfg`).
+/// The lobby's standard palette (`_LobbySkin.cfg`).
 pub const TEXT_NORMAL: Color = Color::WHITE;
 pub const TEXT_ACTIVE: Color = Color::from_rgb8(0xFF, 0xE9, 0xA0);
 pub const TEXT_DISABLED: Color = Color::from_rgb8(0x99, 0x99, 0x99);
@@ -33,7 +33,7 @@ pub const TRANSLUCENT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.50);
 
 /// A 9-slice image cut into 9 handles (`tl, t, tr, l, c, r, bl, b, br`).
 #[derive(Clone, Debug)]
-pub struct WonNineSlice {
+pub struct LobbyNineSlice {
     pub slices: [image::Handle; 9],
     pub borders: [f32; 4], // [left, top, right, bottom]
     pub center_size: [f32; 2],
@@ -42,7 +42,7 @@ pub struct WonNineSlice {
     pub tile_vert: bool,
 }
 
-impl WonNineSlice {
+impl LobbyNineSlice {
     pub fn cut(img: &Rgba, borders: [u32; 4], skip_center: bool) -> Self {
         Self::cut_tiled(img, borders, skip_center, false, false)
     }
@@ -65,7 +65,7 @@ impl WonNineSlice {
             img.cut(xr, yr).handle()
         };
 
-        WonNineSlice {
+        LobbyNineSlice {
             slices: [
                 cut_h(0..x1, 0..y1),
                 cut_h(x1..x2, 0..y1),
@@ -156,11 +156,11 @@ impl WonNineSlice {
 
 /// 5-state horizontal strip of 9-slice button frames: `[normal, pressed_or_checked, disabled, over, default]`.
 #[derive(Clone, Debug)]
-pub struct WonButtonFrames {
-    pub frames: [WonNineSlice; 5],
+pub struct LobbyButtonFrames {
+    pub frames: [LobbyNineSlice; 5],
 }
 
-impl WonButtonFrames {
+impl LobbyButtonFrames {
     pub fn cut_strip(strip: &Rgba, borders: [u32; 4]) -> Self {
         Self::cut_strip_opts(strip, borders, false)
     }
@@ -171,19 +171,19 @@ impl WonButtonFrames {
         let frame = |i: u32| {
             let x0 = i * cell_w;
             let x1 = if i == 4 { strip.width } else { (x0 + cell_w).min(strip.width) };
-            WonNineSlice::cut(&strip.cut(x0..x1, 0..h), borders, skip_center)
+            LobbyNineSlice::cut(&strip.cut(x0..x1, 0..h), borders, skip_center)
         };
-        WonButtonFrames { frames: [frame(0), frame(1), frame(2), frame(3), frame(4)] }
+        LobbyButtonFrames { frames: [frame(0), frame(1), frame(2), frame(3), frame(4)] }
     }
 }
 
 /// 8-state checkbox/radio strip (`Checkbox.png` / `Radio.png`, 160x20 -> 8 frames of 20x20).
 #[derive(Clone, Debug)]
-pub struct WonCheckFrames {
+pub struct LobbyCheckFrames {
     pub frames: [image::Handle; 8],
 }
 
-impl WonCheckFrames {
+impl LobbyCheckFrames {
     pub fn cut_strip(strip: &Rgba) -> Self {
         let cell_w = (strip.width / 8).max(1);
         let h = strip.height.max(1);
@@ -192,7 +192,7 @@ impl WonCheckFrames {
             let x1 = (x0 + cell_w).min(strip.width);
             strip.cut(x0..x1, 0..h).handle()
         };
-        WonCheckFrames { frames: [f(0), f(1), f(2), f(3), f(4), f(5), f(6), f(7)] }
+        LobbyCheckFrames { frames: [f(0), f(1), f(2), f(3), f(4), f(5), f(6), f(7)] }
     }
 }
 
@@ -230,14 +230,14 @@ fn stretch_9slice_floor(src: &Rgba, borders: [u32; 4], dw: u32, dh: u32) -> Rgba
 
 /// 4-state simple button strip (`CloseButton.png`, `ComboButton.png`, 80x20 -> 4 frames of 20x20).
 #[derive(Clone, Debug)]
-pub struct WonSimpleFrames {
+pub struct LobbySimpleFrames {
     pub frames: [image::Handle; 4],
-    pub slices: [WonNineSlice; 4],
+    pub slices: [LobbyNineSlice; 4],
     pub baked_18x23: [image::Handle; 4],
     pub baked_18x21: [image::Handle; 4],
 }
 
-impl WonSimpleFrames {
+impl LobbySimpleFrames {
     pub fn cut_strip(strip: &Rgba) -> Self {
         Self::cut_strip_borders(strip, [1, 1, 1, 1])
     }
@@ -251,10 +251,10 @@ impl WonSimpleFrames {
             strip.cut(x0..x1, 0..h)
         };
         let f = |i: u32| cell(i).handle();
-        let s = |i: u32| WonNineSlice::cut(&cell(i), borders, false);
+        let s = |i: u32| LobbyNineSlice::cut(&cell(i), borders, false);
         let b23 = |i: u32| stretch_9slice_floor(&cell(i), borders, 18, 23).handle();
         let b21 = |i: u32| stretch_9slice_floor(&cell(i), borders, 18, 21).handle();
-        WonSimpleFrames {
+        LobbySimpleFrames {
             frames: [f(0), f(1), f(2), f(3)],
             slices: [s(0), s(1), s(2), s(3)],
             baked_18x23: [b23(0), b23(1), b23(2), b23(3)],
@@ -263,26 +263,26 @@ impl WonSimpleFrames {
     }
 }
 
-/// All artwork, 9-slice skins, and pure-Rust layout geometry for the WON Lobby screens.
+/// All artwork, 9-slice skins, and pure-Rust layout geometry for the lobby screens.
 #[derive(Clone, Debug)]
-pub struct WonSkinAssets {
-    pub layout: WonLayout,
+pub struct LobbySkinAssets {
+    pub layout: LobbyLayout,
     pub main_bg: image::Handle,
     pub main_bg_tile: image::Handle,
     pub fleet_bg: image::Handle,
     pub game_logo: image::Handle,
     pub sierra_logo: image::Handle,
     pub default_banner: image::Handle,
-    pub tab_border: WonNineSlice,
-    pub dialog_back: WonNineSlice,
-    pub tabs: WonButtonFrames,
-    pub menu_button: WonButtonFrames,
-    pub option_button: WonButtonFrames,
-    pub header_button: WonButtonFrames,
-    pub checkbox: WonCheckFrames,
-    pub radio: WonCheckFrames,
-    pub combo_button: WonSimpleFrames,
-    pub close_button: WonSimpleFrames,
+    pub tab_border: LobbyNineSlice,
+    pub dialog_back: LobbyNineSlice,
+    pub tabs: LobbyButtonFrames,
+    pub menu_button: LobbyButtonFrames,
+    pub option_button: LobbyButtonFrames,
+    pub header_button: LobbyButtonFrames,
+    pub checkbox: LobbyCheckFrames,
+    pub radio: LobbyCheckFrames,
+    pub combo_button: LobbySimpleFrames,
+    pub close_button: LobbySimpleFrames,
     pub password_icon: image::Handle,
     /// `ServerListCtrl.GameNotExpanded` / `GameExpanded` (Icons/GameClosed.png, Icons/GameOpen.png, 16 x 16): the
     /// game list's details arrow
@@ -294,14 +294,14 @@ pub struct WonSkinAssets {
     /// `GameUserListCtrl.Ready` (Icons/BlueCheck.png), `LobbyGlobal.Searching` (Icons/Flashlight.png) and
     /// `ServerListCtrl.PingFailed` (Icons/Tombstone.png): the connect dialog's lines
     /// `HeaderButton` (Skin/Header.png, `HeaderButtonBorders` 2,2,2,2): a list control's column headers
-    pub list_header: WonButtonFrames,
+    pub list_header: LobbyButtonFrames,
     pub ready_icon: image::Handle,
     pub searching_icon: image::Handle,
     pub failed_icon: image::Handle,
 }
 
-impl WonSkinAssets {
-    /// Large WON background and logo pictures that must upload synchronously before frame 1
+impl LobbySkinAssets {
+    /// Large lobby background and logo pictures that must upload synchronously before frame 1
     /// (prevents `iced_wgpu` background-upload race where `bkg_fleet.jpg` misses the first frame).
     pub fn preload_handles(&self) -> Vec<image::Handle> {
         vec![
@@ -315,7 +315,7 @@ impl WonSkinAssets {
     }
 }
 
-fn find_won_file(rel: &str) -> Option<PathBuf> {
+fn find_lobby_file(rel: &str) -> Option<PathBuf> {
     let base = Path::new("Data/WONLobby Resources");
     let direct = base.join(rel);
     if direct.is_file() {
@@ -336,8 +336,8 @@ fn find_won_file(rel: &str) -> Option<PathBuf> {
     cur.is_file().then_some(cur)
 }
 
-fn load_won_png(rel: &str) -> Result<Rgba, String> {
-    let path = find_won_file(rel).ok_or_else(|| format!("missing WON skin asset: {rel}"))?;
+fn load_lobby_png(rel: &str) -> Result<Rgba, String> {
+    let path = find_lobby_file(rel).ok_or_else(|| format!("missing lobby skin asset: {rel}"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     decode_png(&path, &bytes)
 }
@@ -352,8 +352,8 @@ pub(super) fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
     })
 }
 
-fn load_won_jpg(rel: &str) -> Result<Rgba, String> {
-    let path = find_won_file(rel).ok_or_else(|| format!("missing WON image asset: {rel}"))?;
+fn load_lobby_jpg(rel: &str) -> Result<Rgba, String> {
+    let path = find_lobby_file(rel).ok_or_else(|| format!("missing lobby image asset: {rel}"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     decode_jpg(&path, &bytes)
 }
@@ -372,11 +372,11 @@ pub(super) fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
     Ok(Rgba { width: w, height: h, pixels })
 }
 
-fn load_won_handle(rel: &str) -> Result<image::Handle, String> {
+fn load_lobby_handle(rel: &str) -> Result<image::Handle, String> {
     if rel.ends_with(".jpg") || rel.ends_with(".JPG") {
-        Ok(load_won_jpg(rel)?.handle())
+        Ok(load_lobby_jpg(rel)?.handle())
     } else {
-        Ok(load_won_png(rel)?.handle())
+        Ok(load_lobby_png(rel)?.handle())
     }
 }
 
@@ -400,7 +400,7 @@ fn framed_rgba(w: u32, h: u32, fill: [u8; 4], border: [u8; 4]) -> Rgba {
     Rgba { width: w, height: h, pixels }
 }
 
-impl WonSkinAssets {
+impl LobbySkinAssets {
     /// The lobby's big pictures (the backdrops, the logos, the banner), uploaded before a lobby screen's first frame
     /// (`Overlay::preload`): iced_wgpu draws nothing for a picture until its upload is done.
     pub fn preload_images(&self) -> Vec<image::Handle> {
@@ -476,110 +476,114 @@ impl WonSkinAssets {
             }
             Rgba { width: 80, height: 20, pixels }
         };
-        WonSkinAssets {
-            layout: WonLayout::new(),
+        LobbySkinAssets {
+            layout: LobbyLayout::new(),
             main_bg: solid_rgba(64, 48, [34, 24, 18, 255]).handle(),
             main_bg_tile: solid_rgba(32, 32, [214, 204, 192, 255]).handle(),
             fleet_bg: solid_rgba(64, 48, [18, 24, 34, 255]).handle(),
             game_logo: framed_rgba(64, 36, [236, 228, 210, 255], [140, 120, 90, 255]).handle(),
             sierra_logo: solid_rgba(32, 10, [110, 110, 110, 255]).handle(),
             default_banner: framed_rgba(96, 16, [230, 230, 230, 255], [60, 60, 60, 255]).handle(),
-            tab_border: WonNineSlice::cut(&framed_rgba(16, 16, [0, 0, 0, 0], [180, 180, 180, 255]), [3, 3, 3, 3], true),
-            dialog_back: WonNineSlice::cut(
+            tab_border: LobbyNineSlice::cut(
+                &framed_rgba(16, 16, [0, 0, 0, 0], [180, 180, 180, 255]),
+                [3, 3, 3, 3],
+                true,
+            ),
+            dialog_back: LobbyNineSlice::cut(
                 &framed_rgba(64, 64, [24, 34, 62, 255], [190, 198, 212, 255]),
                 [12, 12, 12, 12],
                 false,
             ),
-            tabs: WonButtonFrames::cut_strip(
+            tabs: LobbyButtonFrames::cut_strip(
                 &strip5([20, 20, 20, 255], [0, 0, 0, 255], [153, 153, 102, 255]),
                 [6, 4, 6, 4],
             ),
-            menu_button: WonButtonFrames::cut_strip(
+            menu_button: LobbyButtonFrames::cut_strip(
                 &strip5([20, 20, 20, 255], [36, 32, 22, 255], [153, 153, 102, 255]),
                 [6, 4, 6, 4],
             ),
-            option_button: WonButtonFrames::cut_strip(
+            option_button: LobbyButtonFrames::cut_strip(
                 &strip5([12, 14, 18, 190], [28, 32, 42, 220], [180, 180, 180, 255]),
                 [6, 4, 6, 4],
             ),
-            header_button: WonButtonFrames::cut_strip(
+            header_button: LobbyButtonFrames::cut_strip(
                 &strip5([12, 14, 18, 140], [28, 32, 42, 180], [200, 200, 200, 255]),
                 [2, 2, 2, 2],
             ),
-            checkbox: WonCheckFrames::cut_strip(&strip8()),
-            radio: WonCheckFrames::cut_strip(&strip8()),
-            combo_button: WonSimpleFrames::cut_strip(&strip4([75, 75, 82, 255])),
-            close_button: WonSimpleFrames::cut_strip(&strip4([120, 52, 46, 255])),
+            checkbox: LobbyCheckFrames::cut_strip(&strip8()),
+            radio: LobbyCheckFrames::cut_strip(&strip8()),
+            combo_button: LobbySimpleFrames::cut_strip(&strip4([75, 75, 82, 255])),
+            close_button: LobbySimpleFrames::cut_strip(&strip4([120, 52, 46, 255])),
             password_icon: solid_rgba(16, 16, [235, 200, 70, 255]).handle(),
             game_closed_icon: solid_rgba(16, 16, [206, 8, 8, 255]).handle(),
             game_open_icon: solid_rgba(16, 16, [8, 206, 8, 255]).handle(),
             skill_icons: std::array::from_fn(|i| solid_rgba(16, 16, [40 * i as u8, 200, 200, 255]).handle()),
-            list_header: WonButtonFrames::cut_strip(&solid_rgba(10, 4, [124, 136, 154, 255]), [2, 2, 2, 2]),
+            list_header: LobbyButtonFrames::cut_strip(&solid_rgba(10, 4, [124, 136, 154, 255]), [2, 2, 2, 2]),
             ready_icon: solid_rgba(16, 16, [60, 110, 230, 255]).handle(),
             searching_icon: solid_rgba(16, 16, [230, 220, 120, 255]).handle(),
             failed_icon: solid_rgba(16, 16, [150, 150, 150, 255]).handle(),
         }
     }
 
-    /// Loads the real WON Lobby textures from `Data/WONLobby Resources/` with pure-Rust layout geometry.
+    /// Loads the real lobby textures from `Data/WONLobby Resources/` with pure-Rust layout geometry.
     pub fn load() -> Result<Self, String> {
-        let main_bg = load_won_handle("Images/main_menu_compilation.jpg")?;
-        let main_bg_tile = load_won_handle("Images/MainBackgroundTile.jpg")?;
-        let fleet_bg = load_won_handle("Images/bkg_fleet.jpg")?;
-        let game_logo_img = load_won_jpg("Images/Logo.jpg")?;
-        let sierra_logo_img = load_won_png("Images/SierraLogo.png")?;
-        let default_banner_img = load_won_jpg("Images/DefaultBanner.jpg")?;
+        let main_bg = load_lobby_handle("Images/main_menu_compilation.jpg")?;
+        let main_bg_tile = load_lobby_handle("Images/MainBackgroundTile.jpg")?;
+        let fleet_bg = load_lobby_handle("Images/bkg_fleet.jpg")?;
+        let game_logo_img = load_lobby_jpg("Images/Logo.jpg")?;
+        let sierra_logo_img = load_lobby_png("Images/SierraLogo.png")?;
+        let default_banner_img = load_lobby_jpg("Images/DefaultBanner.jpg")?;
 
-        let layout = WonLayout::new();
+        let layout = LobbyLayout::new();
         let sk = &layout.skin;
 
-        let tab_border_img = load_won_png("Skin/TabBorder.png")?;
-        let dialog_back_img = load_won_png("Skin/Dialog2.png")?;
-        let tabs_img = load_won_png("Skin/Tabs.png")?;
-        let menu_btn_img = load_won_png("Skin/MenuButtons.png")?;
-        let option_btn_img = load_won_png("Skin/OptionButtons.png")?;
-        let checkbox_img = load_won_png("Skin/Checkbox.png")?;
-        let radio_img = load_won_png("Skin/Radio.png")?;
-        let combo_img = load_won_png("Skin/ComboButton.png")?;
-        let close_img = load_won_png("Skin/CloseButton.png")?;
+        let tab_border_img = load_lobby_png("Skin/TabBorder.png")?;
+        let dialog_back_img = load_lobby_png("Skin/Dialog2.png")?;
+        let tabs_img = load_lobby_png("Skin/Tabs.png")?;
+        let menu_btn_img = load_lobby_png("Skin/MenuButtons.png")?;
+        let option_btn_img = load_lobby_png("Skin/OptionButtons.png")?;
+        let checkbox_img = load_lobby_png("Skin/Checkbox.png")?;
+        let radio_img = load_lobby_png("Skin/Radio.png")?;
+        let combo_img = load_lobby_png("Skin/ComboButton.png")?;
+        let close_img = load_lobby_png("Skin/CloseButton.png")?;
 
-        let password_icon =
-            load_won_handle("Icons/Password.png").unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
-        let game_closed_icon = load_won_handle("Icons/GameClosed.png")?;
-        let game_open_icon = load_won_handle("Icons/GameOpen.png")?;
+        let password_icon = load_lobby_handle("Icons/Password.png")
+            .unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
+        let game_closed_icon = load_lobby_handle("Icons/GameClosed.png")?;
+        let game_open_icon = load_lobby_handle("Icons/GameOpen.png")?;
         let skill_icons = [
-            load_won_handle("Icons/SkillNovice.png")?,
-            load_won_handle("Icons/SkillIntermediate.png")?,
-            load_won_handle("Icons/SkillAdvanced.png")?,
-            load_won_handle("Icons/SkillExpert.png")?,
+            load_lobby_handle("Icons/SkillNovice.png")?,
+            load_lobby_handle("Icons/SkillIntermediate.png")?,
+            load_lobby_handle("Icons/SkillAdvanced.png")?,
+            load_lobby_handle("Icons/SkillExpert.png")?,
         ];
-        let list_header = WonButtonFrames::cut_strip(&load_won_png("Skin/Header.png")?, [2, 2, 2, 2]);
-        let ready_icon = load_won_handle("Icons/BlueCheck.png")?;
-        let searching_icon = load_won_handle("Icons/Flashlight.png")?;
-        let failed_icon = load_won_handle("Icons/Tombstone.png")?;
+        let list_header = LobbyButtonFrames::cut_strip(&load_lobby_png("Skin/Header.png")?, [2, 2, 2, 2]);
+        let ready_icon = load_lobby_handle("Icons/BlueCheck.png")?;
+        let searching_icon = load_lobby_handle("Icons/Flashlight.png")?;
+        let failed_icon = load_lobby_handle("Icons/Tombstone.png")?;
 
-        let tab_border = WonNineSlice::cut_tiled(
+        let tab_border = LobbyNineSlice::cut_tiled(
             &tab_border_img,
             sk.tab_frame_borders.edges,
             true,
             sk.tab_frame_borders.tile_horz,
             sk.tab_frame_borders.tile_vert,
         );
-        let dialog_back = WonNineSlice::cut_tiled(
+        let dialog_back = LobbyNineSlice::cut_tiled(
             &dialog_back_img,
             sk.dialog_back_borders.edges,
             false,
             sk.dialog_back_borders.tile_horz,
             sk.dialog_back_borders.tile_vert,
         );
-        let tabs = WonButtonFrames::cut_strip(&tabs_img, sk.tab_button_borders.edges);
-        let menu_button = WonButtonFrames::cut_strip(&menu_btn_img, sk.push_button_borders.edges);
-        let option_button = WonButtonFrames::cut_strip(&option_btn_img, sk.push_button_borders.edges);
+        let tabs = LobbyButtonFrames::cut_strip(&tabs_img, sk.tab_button_borders.edges);
+        let menu_button = LobbyButtonFrames::cut_strip(&menu_btn_img, sk.push_button_borders.edges);
+        let option_button = LobbyButtonFrames::cut_strip(&option_btn_img, sk.push_button_borders.edges);
         // `TransparentHeaderButton` (`_LobbySkin.cfg`) uses `OptionButtons.png` with transparent interior.
-        let header_button = WonButtonFrames::cut_strip_opts(&option_btn_img, sk.header_button_borders.edges, true);
-        let combo_button = WonSimpleFrames::cut_strip_borders(&combo_img, sk.combo_button_borders.edges);
+        let header_button = LobbyButtonFrames::cut_strip_opts(&option_btn_img, sk.header_button_borders.edges, true);
+        let combo_button = LobbySimpleFrames::cut_strip_borders(&combo_img, sk.combo_button_borders.edges);
 
-        Ok(WonSkinAssets {
+        Ok(LobbySkinAssets {
             layout,
             main_bg,
             main_bg_tile,
@@ -593,10 +597,10 @@ impl WonSkinAssets {
             menu_button,
             option_button,
             header_button,
-            checkbox: WonCheckFrames::cut_strip(&checkbox_img),
-            radio: WonCheckFrames::cut_strip(&radio_img),
+            checkbox: LobbyCheckFrames::cut_strip(&checkbox_img),
+            radio: LobbyCheckFrames::cut_strip(&radio_img),
             combo_button,
-            close_button: WonSimpleFrames::cut_strip(&close_img),
+            close_button: LobbySimpleFrames::cut_strip(&close_img),
             password_icon,
             game_closed_icon,
             game_open_icon,
@@ -611,13 +615,13 @@ impl WonSkinAssets {
 
 /// Static 9-slice panel widget (e.g. `TabBorder.png` or `Dialog2.png`).
 pub struct NineSlicePanel {
-    skin: WonNineSlice,
+    skin: LobbyNineSlice,
     sx: f32,
     sy: f32,
 }
 
 impl NineSlicePanel {
-    pub fn new(skin: WonNineSlice, sx: f32, sy: f32) -> Self {
+    pub fn new(skin: LobbyNineSlice, sx: f32, sy: f32) -> Self {
         NineSlicePanel { skin, sx, sy }
     }
 }
@@ -702,9 +706,9 @@ impl<'a, M: 'a, R: UiRenderer + 'a> From<EtchedSeparator> for Element<'a, M, R> 
     }
 }
 
-/// Interactive WON 9-slice button or tab (`Tabs.png`, `OptionButtons.png`, `MenuButtons.png`).
-pub struct WonButton<M> {
-    frames: WonButtonFrames,
+/// Interactive lobby 9-slice button or tab (`Tabs.png`, `OptionButtons.png`, `MenuButtons.png`).
+pub struct LobbyButton<M> {
+    frames: LobbyButtonFrames,
     label: String,
     font: Font,
     text_size: f32,
@@ -716,7 +720,7 @@ pub struct WonButton<M> {
     disabled: bool,
     translucent: bool,
     on_press: Option<M>,
-    /// the label laid out by the lobby's font (`won::fonts::lobby_label`) and its size: drawn centred on whole
+    /// the label laid out by the lobby's font (`lobby_screens::fonts::lobby_label`) and its size: drawn centred on whole
     /// pixels instead of `label`
     placed: Option<(ee_iced::PlacedText, Size)>,
 }
@@ -726,9 +730,9 @@ struct ButtonState {
     pressed: bool,
 }
 
-impl<M> WonButton<M> {
-    pub fn new(frames: WonButtonFrames, label: impl Into<String>, text_size: f32, sx: f32, sy: f32) -> Self {
-        WonButton {
+impl<M> LobbyButton<M> {
+    pub fn new(frames: LobbyButtonFrames, label: impl Into<String>, text_size: f32, sx: f32, sy: f32) -> Self {
+        LobbyButton {
             frames,
             label: label.into(),
             font: theme::sans(iced_core::font::Weight::Bold),
@@ -752,7 +756,7 @@ impl<M> WonButton<M> {
         self
     }
 
-    /// Draws the label in the lobby's `font` (`won::fonts::lobby_label`: whole pixels on or off where the lobby is
+    /// Draws the label in the lobby's `font` (`lobby_screens::fonts::lobby_label`: whole pixels on or off where the lobby is
     /// drawn 1:1) when it fits on one line `max_width` wide; else as before, iced's text in `font`'s size.
     pub fn lobby_font(mut self, cache: &FontCache, font: LobbyFont, scale: f32, max_width: f32) -> Self {
         self.text_size = font.px(scale) as f32;
@@ -800,7 +804,7 @@ impl<M> WonButton<M> {
     }
 }
 
-impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
+impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyButton<M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<ButtonState>()
     }
@@ -927,15 +931,15 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
     }
 }
 
-impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<WonButton<M>> for Element<'a, M, R> {
-    fn from(w: WonButton<M>) -> Self {
+impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<LobbyButton<M>> for Element<'a, M, R> {
+    fn from(w: LobbyButton<M>) -> Self {
         Element::new(w)
     }
 }
 
-/// Interactive WON checkbox or radio button (`Checkbox.png` / `Radio.png` 20x20 sprite + label).
-pub struct WonCheck<M> {
-    frames: WonCheckFrames,
+/// Interactive lobby checkbox or radio button (`Checkbox.png` / `Radio.png` 20x20 sprite + label).
+pub struct LobbyCheck<M> {
+    frames: LobbyCheckFrames,
     checked: bool,
     disabled: bool,
     label: String,
@@ -943,12 +947,12 @@ pub struct WonCheck<M> {
     sx: f32,
     sy: f32,
     on_press: Option<M>,
-    /// the label in the lobby's font (`won::fonts::lobby_label`) and its size, drawn instead of `label`
+    /// the label in the lobby's font (`lobby_screens::fonts::lobby_label`) and its size, drawn instead of `label`
     placed: Option<(ee_iced::PlacedText, Size)>,
 }
 
-impl<M> WonCheck<M> {
-    /// Draws the label in the lobby's `font` (`won::fonts::lobby_label`: whole pixels on or off where the lobby is
+impl<M> LobbyCheck<M> {
+    /// Draws the label in the lobby's `font` (`lobby_screens::fonts::lobby_label`: whole pixels on or off where the lobby is
     /// drawn 1:1), centred on the box's row beside it.
     pub fn lobby_font(mut self, cache: &FontCache, font: LobbyFont, scale: f32) -> Self {
         self.text_size = font.px(scale) as f32;
@@ -957,14 +961,14 @@ impl<M> WonCheck<M> {
     }
 
     pub fn new(
-        frames: WonCheckFrames,
+        frames: LobbyCheckFrames,
         checked: bool,
         label: impl Into<String>,
         text_size: f32,
         sx: f32,
         sy: f32,
     ) -> Self {
-        WonCheck {
+        LobbyCheck {
             frames,
             checked,
             disabled: false,
@@ -988,7 +992,7 @@ impl<M> WonCheck<M> {
     }
 }
 
-impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCheck<M> {
+impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyCheck<M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<ButtonState>()
     }
@@ -1108,37 +1112,37 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCheck<M> {
     }
 }
 
-impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<WonCheck<M>> for Element<'a, M, R> {
-    fn from(w: WonCheck<M>) -> Self {
+impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<LobbyCheck<M>> for Element<'a, M, R> {
+    fn from(w: LobbyCheck<M>) -> Self {
         Element::new(w)
     }
 }
 
-/// Interactive WON combo box cell (dark/translucent bordered field + `ComboButton.png` dropdown button).
-pub struct WonCombo<M> {
-    combo_btn: WonSimpleFrames,
+/// Interactive lobby combo box cell (dark/translucent bordered field + `ComboButton.png` dropdown button).
+pub struct LobbyCombo<M> {
+    combo_btn: LobbySimpleFrames,
     label: String,
     text_size: f32,
     sx: f32,
     show_button: bool,
     on_press: Option<M>,
-    /// the text in the lobby's font (`won::fonts::lobby_label`) and its size, drawn instead of `label`
+    /// the text in the lobby's font (`lobby_screens::fonts::lobby_label`) and its size, drawn instead of `label`
     placed: Option<(ee_iced::PlacedText, Size)>,
 }
 
-impl<M> WonCombo<M> {
+impl<M> LobbyCombo<M> {
     pub fn new(
-        combo_btn: WonSimpleFrames,
+        combo_btn: LobbySimpleFrames,
         label: impl Into<String>,
         text_size: f32,
         sx: f32,
         _sy: f32,
         show_button: bool,
     ) -> Self {
-        WonCombo { combo_btn, label: label.into(), text_size, sx, show_button, on_press: None, placed: None }
+        LobbyCombo { combo_btn, label: label.into(), text_size, sx, show_button, on_press: None, placed: None }
     }
 
-    /// Draws the text in the lobby's `font` (`won::fonts::lobby_label`), centred on the box's height.
+    /// Draws the text in the lobby's `font` (`lobby_screens::fonts::lobby_label`), centred on the box's height.
     pub fn lobby_font(mut self, cache: &FontCache, font: LobbyFont, scale: f32) -> Self {
         self.text_size = font.px(scale) as f32;
         self.placed = super::fonts::lobby_label(cache, font, scale, &self.label, TEXT_NORMAL);
@@ -1151,7 +1155,7 @@ impl<M> WonCombo<M> {
     }
 }
 
-impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCombo<M> {
+impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyCombo<M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<ButtonState>()
     }
@@ -1302,25 +1306,25 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCombo<M> {
     }
 }
 
-impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<WonCombo<M>> for Element<'a, M, R> {
-    fn from(w: WonCombo<M>) -> Self {
+impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<LobbyCombo<M>> for Element<'a, M, R> {
+    fn from(w: LobbyCombo<M>) -> Self {
         Element::new(w)
     }
 }
 
 /// Interactive 4-state sprite button (`CloseButton.png`).
-pub struct WonSpriteButton<M> {
-    frames: WonSimpleFrames,
+pub struct LobbySpriteButton<M> {
+    frames: LobbySimpleFrames,
     on_press: Option<M>,
 }
 
-impl<M> WonSpriteButton<M> {
-    pub fn new(frames: WonSimpleFrames, on_press: Option<M>) -> Self {
-        WonSpriteButton { frames, on_press }
+impl<M> LobbySpriteButton<M> {
+    pub fn new(frames: LobbySimpleFrames, on_press: Option<M>) -> Self {
+        LobbySpriteButton { frames, on_press }
     }
 }
 
-impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonSpriteButton<M> {
+impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbySpriteButton<M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<ButtonState>()
     }
@@ -1398,8 +1402,8 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonSpriteButton
     }
 }
 
-impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<WonSpriteButton<M>> for Element<'a, M, R> {
-    fn from(w: WonSpriteButton<M>) -> Self {
+impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<LobbySpriteButton<M>> for Element<'a, M, R> {
+    fn from(w: LobbySpriteButton<M>) -> Self {
         Element::new(w)
     }
 }
@@ -1408,19 +1412,19 @@ impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<WonSpriteButton<M>> for Element
 ///
 /// Unlike `TiledSprite` (which stretches tiles to match `UIStretchedTiledBackground`'s `w + 1` stride),
 /// `ee_won_gui` blits `MainBackgroundTile.jpg` at exact `tile_w x tile_h` native pixel stride from `(0, 0)`.
-pub struct WonTiledBg {
+pub struct LobbyTiledBg {
     handle: image::Handle,
     tile_w: f32,
     tile_h: f32,
 }
 
-impl WonTiledBg {
+impl LobbyTiledBg {
     pub fn new(handle: image::Handle, tile_w: f32, tile_h: f32) -> Self {
-        WonTiledBg { handle, tile_w: tile_w.max(1.0), tile_h: tile_h.max(1.0) }
+        LobbyTiledBg { handle, tile_w: tile_w.max(1.0), tile_h: tile_h.max(1.0) }
     }
 }
 
-impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonTiledBg {
+impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyTiledBg {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
@@ -1458,8 +1462,8 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonTiledBg {
     }
 }
 
-impl<'a, M: 'a, R: UiRenderer + 'a> From<WonTiledBg> for Element<'a, M, R> {
-    fn from(w: WonTiledBg) -> Self {
+impl<'a, M: 'a, R: UiRenderer + 'a> From<LobbyTiledBg> for Element<'a, M, R> {
+    fn from(w: LobbyTiledBg) -> Self {
         Element::new(w)
     }
 }
@@ -1467,19 +1471,19 @@ impl<'a, M: 'a, R: UiRenderer + 'a> From<WonTiledBg> for Element<'a, M, R> {
 /// Draws a bitmap at exact `1:1` native pixel dimensions anchored at `(bounds.x, bounds.y)`, clipped to `bounds`.
 ///
 /// Matches `ee_won_gui`'s `ImageComponent { mStretch: false }` (e.g. `bkg_fleet.jpg` `1014x600` cropped to the tab body).
-pub struct WonClippedImage {
+pub struct LobbyClippedImage {
     handle: image::Handle,
     native_w: f32,
     native_h: f32,
 }
 
-impl WonClippedImage {
+impl LobbyClippedImage {
     pub fn new(handle: image::Handle, native_w: f32, native_h: f32) -> Self {
-        WonClippedImage { handle, native_w, native_h }
+        LobbyClippedImage { handle, native_w, native_h }
     }
 }
 
-impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonClippedImage {
+impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for LobbyClippedImage {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
@@ -1506,8 +1510,8 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonClippedImage {
     }
 }
 
-impl<'a, M: 'a, R: UiRenderer + 'a> From<WonClippedImage> for Element<'a, M, R> {
-    fn from(w: WonClippedImage) -> Self {
+impl<'a, M: 'a, R: UiRenderer + 'a> From<LobbyClippedImage> for Element<'a, M, R> {
+    fn from(w: LobbyClippedImage) -> Self {
         Element::new(w)
     }
 }
@@ -1690,8 +1694,8 @@ pub fn place_in_tab_bg<'a, M: 'a, R: UiRenderer + 'a>(
 /// Renders the `InternetScreen` chrome: up to its 6 tab places (`Quick Play`, `Lobby`, `Game`, `Community`,
 /// `Options`, `Help`), filled from the left; `disabled_tab` is drawn disabled.
 #[allow(clippy::too_many_arguments)]
-pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
-    skin: &WonSkinAssets,
+pub fn lobby_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
+    skin: &LobbySkinAssets,
     size: Size,
     tab_labels: &[&str],
     tab_probe_keys: &[Option<&'static str>],
@@ -1703,7 +1707,7 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     on_logout: Option<M>,
     content_layers: Vec<Element<'a, M, R>>,
 ) -> Element<'a, M, R> {
-    won_root_chrome_tabs_slice(
+    lobby_root_chrome_tabs_slice(
         skin,
         size,
         tab_labels,
@@ -1723,8 +1727,8 @@ pub fn won_internet_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
 /// LAN chrome with optional probe keys and click handlers for up to its five top tabs (the third, the game's, is
 /// drawn disabled unless `game_tab_enabled`).
 #[allow(clippy::too_many_arguments)]
-pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
-    skin: &WonSkinAssets,
+pub fn lobby_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
+    skin: &LobbySkinAssets,
     size: Size,
     tab_labels: &[&str],
     tab_probe_keys: &[Option<&'static str>],
@@ -1736,7 +1740,7 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     on_logout: Option<M>,
     content_layers: Vec<Element<'a, M, R>>,
 ) -> Element<'a, M, R> {
-    won_root_chrome_tabs_slice(
+    lobby_root_chrome_tabs_slice(
         skin,
         size,
         tab_labels,
@@ -1754,8 +1758,8 @@ pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
-    skin: &WonSkinAssets,
+fn lobby_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
+    skin: &LobbySkinAssets,
     size: Size,
     tab_labels: &[&str],
     tab_probe_keys: &[Option<&'static str>],
@@ -1802,7 +1806,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     let mut stack = Stack::new().width(Length::Fill).height(Length::Fill);
 
     // 1. Tiled parchment/marble background (exact 100x100 native-pixel stride)
-    stack = stack.push(Element::from(WonTiledBg::new(skin.main_bg_tile.clone(), 100.0, 100.0)));
+    stack = stack.push(Element::from(LobbyTiledBg::new(skin.main_bg_tile.clone(), 100.0, 100.0)));
 
     // 2. Top-right Empire Earth AoC Logo (166x93)
     stack = stack.push(place_native(
@@ -1839,7 +1843,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
         let msg = if disabled { None } else { tab_on_press[idx].clone() };
         stack = stack.push(place_native(
             rect,
-            WonButton::new(skin.tabs.clone(), label, tab_font_px, 1.0, 1.0).disabled(disabled).on_press_maybe(msg),
+            LobbyButton::new(skin.tabs.clone(), label, tab_font_px, 1.0, 1.0).disabled(disabled).on_press_maybe(msg),
         ));
     }
 
@@ -1854,7 +1858,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
                 ..Default::default()
             }),
     ));
-    stack = stack.push(place_native(tab_bg_rect, WonClippedImage::new(skin.fleet_bg.clone(), 1014.0, 600.0)));
+    stack = stack.push(place_native(tab_bg_rect, LobbyClippedImage::new(skin.fleet_bg.clone(), 1014.0, 600.0)));
 
     // 5. Tab body outer 3px border (`TabBorder.png`)
     stack = stack.push(place_native(tab_frame_rect, NineSlicePanel::new(skin.tab_border.clone(), 1.0, 1.0)));
@@ -1876,7 +1880,7 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
         }
         stack = stack.push(place_native(
             rect,
-            WonButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, 1.0, 1.0)
+            LobbyButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, 1.0, 1.0)
                 .active(true)
                 .on_press_maybe(tab_on_press[active_tab].clone()),
         ));
@@ -1908,8 +1912,9 @@ fn won_root_chrome_tabs_slice<'a, M: Clone + 'a, R: UiRenderer + 'a>(
 
     // 10. Logout button (bottom-right, 140x40, MenuButtons.png)
     let btn_font_px = 13.0;
-    let logout_btn: Element<'a, M, R> =
-        WonButton::new(skin.menu_button.clone(), logout_label, btn_font_px, 1.0, 1.0).on_press_maybe(on_logout).into();
+    let logout_btn: Element<'a, M, R> = LobbyButton::new(skin.menu_button.clone(), logout_label, btn_font_px, 1.0, 1.0)
+        .on_press_maybe(on_logout)
+        .into();
     stack = stack.push(place_native(logout_rect, ProbeWrap::new(logout_probe_key, logout_label, logout_btn)));
 
     // 11. Caller's tab content and optional modal overlays

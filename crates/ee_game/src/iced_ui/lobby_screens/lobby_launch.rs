@@ -319,7 +319,7 @@ pub fn returned() {
         Origin::Internet => super::protocol_live::with(|lobby| {
             let staged = leave(lobby.state().staging.as_ref());
             if staged {
-                lobby.staging_action(super::super::won_staging::Action::LeaveGame);
+                lobby.staging_action(super::super::lobby_staging::Action::LeaveGame);
             }
             staged
         }),

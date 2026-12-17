@@ -1,4 +1,4 @@
-//! Pure safe Rust layout geometry for the `iced` WON Lobby (`lan_lobby`, `won_staging`, `won_internet`).
+//! Pure safe Rust layout geometry for the `iced` lobby (`lan_lobby`, `lobby_staging`, `lobby_internet`).
 //!
 //! No `.cfg` files are parsed at runtime — all `1024x768` design-space rectangles and 9-slice
 //! border widths are defined directly in Rust.
@@ -7,22 +7,22 @@ use iced_core::Color;
 
 /// 9-slice border widths `(left, top, right, bottom)` plus edge tiling flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WonBorders {
+pub struct LobbyBorders {
     pub edges: [u32; 4],
     pub tile_horz: bool,
     pub tile_vert: bool,
 }
 
-/// Skin 9-slice borders and palette colors for the WON Lobby chrome.
+/// Skin 9-slice borders and palette colors for the lobby chrome.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-pub struct WonSkinMetrics {
-    pub push_button_borders: WonBorders,
-    pub tab_button_borders: WonBorders,
-    pub header_button_borders: WonBorders,
-    pub tab_frame_borders: WonBorders,
-    pub combo_button_borders: WonBorders,
-    pub dialog_back_borders: WonBorders,
+pub struct LobbySkinMetrics {
+    pub push_button_borders: LobbyBorders,
+    pub tab_button_borders: LobbyBorders,
+    pub header_button_borders: LobbyBorders,
+    pub tab_frame_borders: LobbyBorders,
+    pub combo_button_borders: LobbyBorders,
+    pub dialog_back_borders: LobbyBorders,
     pub dialog_view_area: [f32; 4],
     pub tab_bar_overlap: f32,
     pub tab_horz_offset: f32,
@@ -36,7 +36,7 @@ pub struct WonSkinMetrics {
     pub border_dark: Color,
 }
 
-/// `1024x768` rectangles for the shared WON root chrome.
+/// `1024x768` rectangles for the shared lobby root chrome.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootChromeLayout {
     pub tab_frame: [f32; 4],
@@ -75,7 +75,7 @@ pub struct LanLobbyLayout {
     pub password_modal: [f32; 4],
 }
 
-/// `1024x768` rectangles for the WON LAN Options tab (`LanOptions.cfg` / `CommonOptions.cfg`).
+/// `1024x768` rectangles for the LAN Options tab (`LanOptions.cfg` / `CommonOptions.cfg`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LanOptionsLayout {
     pub outer_frame: [f32; 4],
@@ -105,7 +105,7 @@ pub struct LanOptionsLayout {
     pub btn_restore_defaults: [f32; 4],
 }
 
-/// `1024x768` rectangles for the WON LAN Help tab (`GameBrowserCtrl.cfg`).
+/// `1024x768` rectangles for the LAN Help tab (`GameBrowserCtrl.cfg`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LanHelpLayout {
     pub backdrop: [f32; 4],
@@ -171,7 +171,7 @@ pub struct DialogChromeLayout {
     pub ok_cancel_gap: f32,
 }
 
-/// `1024x768` rectangles for the WON Internet Login / Init Failed screen (`LoginScreen`).
+/// `1024x768` rectangles for the Internet Login / Init Failed screen (`LoginScreen`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LoginScreenLayout {
     pub top_left: [f32; 4],
@@ -188,7 +188,7 @@ pub struct LoginScreenLayout {
     pub btn_back: [f32; 4],
 }
 
-/// `1024x768` rectangles for the WON Internet screens (`Root` overview, `InternetLobby`, `TOUDialog`, `CreditsDialog`).
+/// `1024x768` rectangles for the Internet screens (`Root` overview, `InternetLobby`, `TOUDialog`, `CreditsDialog`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InternetLayout {
     // Root overview panels inside `tab_bg` (`[9, 104, 1015, 687]`)
@@ -211,11 +211,11 @@ pub struct InternetLayout {
     pub lobby_modal: [f32; 4],
 }
 
-/// Complete pure-Rust WON Lobby skin and layout geometry.
+/// Complete pure-Rust lobby skin and layout geometry.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-pub struct WonLayout {
-    pub skin: WonSkinMetrics,
+pub struct LobbyLayout {
+    pub skin: LobbySkinMetrics,
     pub root: RootChromeLayout,
     pub login: LoginScreenLayout,
     pub internet: InternetLayout,
@@ -226,22 +226,22 @@ pub struct WonLayout {
     pub dialog: DialogChromeLayout,
 }
 
-impl Default for WonLayout {
+impl Default for LobbyLayout {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl WonLayout {
-    /// Standard `1024x768` WON Lobby geometry (used at runtime and in tests).
+impl LobbyLayout {
+    /// Standard `1024x768` lobby geometry (used at runtime and in tests).
     pub fn new() -> Self {
-        let skin = WonSkinMetrics {
-            push_button_borders: WonBorders { edges: [10, 5, 10, 5], tile_horz: false, tile_vert: false },
-            tab_button_borders: WonBorders { edges: [10, 5, 10, 5], tile_horz: false, tile_vert: false },
-            header_button_borders: WonBorders { edges: [2, 2, 2, 2], tile_horz: true, tile_vert: false },
-            tab_frame_borders: WonBorders { edges: [3, 3, 3, 3], tile_horz: false, tile_vert: false },
-            combo_button_borders: WonBorders { edges: [1, 1, 1, 1], tile_horz: false, tile_vert: false },
-            dialog_back_borders: WonBorders { edges: [25, 35, 25, 35], tile_horz: true, tile_vert: true },
+        let skin = LobbySkinMetrics {
+            push_button_borders: LobbyBorders { edges: [10, 5, 10, 5], tile_horz: false, tile_vert: false },
+            tab_button_borders: LobbyBorders { edges: [10, 5, 10, 5], tile_horz: false, tile_vert: false },
+            header_button_borders: LobbyBorders { edges: [2, 2, 2, 2], tile_horz: true, tile_vert: false },
+            tab_frame_borders: LobbyBorders { edges: [3, 3, 3, 3], tile_horz: false, tile_vert: false },
+            combo_button_borders: LobbyBorders { edges: [1, 1, 1, 1], tile_horz: false, tile_vert: false },
+            dialog_back_borders: LobbyBorders { edges: [25, 35, 25, 35], tile_horz: true, tile_vert: true },
             dialog_view_area: [20.0, 5.0, 20.0, 5.0],
             tab_bar_overlap: 1.0,
             tab_horz_offset: 2.0,
@@ -416,6 +416,6 @@ impl WonLayout {
             credits_dialog: [342.0, 225.0, 682.0, 543.0],
             lobby_modal: [252.0, 174.0, 772.0, 594.0],
         };
-        WonLayout { skin, root, login, internet, lan, options, help, staging, dialog }
+        LobbyLayout { skin, root, login, internet, lan, options, help, staging, dialog }
     }
 }

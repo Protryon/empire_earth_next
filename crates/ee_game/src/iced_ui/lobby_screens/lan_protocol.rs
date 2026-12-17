@@ -3,13 +3,13 @@
 //! service's staging room (a [`ProtocolLobby`] over the LAN backend, `lan_backend.rs`):
 //! - the LAN games L3's discovery browser found ([`LanLobby::set_found`]) as the LAN tab's rows, with their pings;
 //! - the saved Direct Connect list (`lan.direct`, [`DirectEntry`]) as the Direct Connect tab's rows, its Add dialog
-//!   (`won_dialogs`' Direct Connect form) and Remove;
+//!   (`lobby_dialogs`' Direct Connect form) and Remove;
 //! - Join (a found game's pocket lobby, or a saved address) and Host (the pocket lobby) by the LAN name;
-//! - the host's saved game: the staging room's Game Type -> Saved Game opens the saved-game list (`won_dialogs`'
-//!   file dialog, as the WON LAN room's `EELobbyFileDialog`); the chosen one is shared through the pocket lobby
+//! - the host's saved game: the staging room's Game Type -> Saved Game opens the saved-game list (`lobby_dialogs`'
+//!   file dialog, as the LAN room's `EELobbyFileDialog`); the chosen one is shared through the pocket lobby
 //!   ([`LanSession::share_saved_game`]) and every other player's service fetches it before the launch.
 //!
-//! The tabs, Options, Help, the LAN name and Exit stay the WON lobby's ([`LanCommand::Forward`]) until L6.
+//! The tabs, Options, Help, the LAN name and Exit stay the lobby's ([`LanCommand::Forward`]) until L6.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -19,7 +19,7 @@ use ee_net::lobby::discovery::{BrowserOptions, FoundGame};
 use ee_net::lobby::lan::{found_lobby_url, lobby_url, DirectEntry};
 
 use super::super::lan_lobby::{self, LanGameRow};
-use super::super::{won_dialogs, won_staging as ws};
+use super::super::{lobby_dialogs, lobby_staging as ws};
 use super::backend::LobbyBackend;
 use super::lan_backend::{LanHostForm, LanSession};
 use super::problem;
@@ -49,7 +49,7 @@ pub enum LanCommand {
     None,
     /// Ask the LAN for its games again (the discovery browser's query).
     Refresh,
-    /// The WON lobby's (the tabs, Options, Help, the LAN name, Exit).
+    /// The lobby's (the tabs, Options, Help, the LAN name, Exit).
     Forward(lan_lobby::Action),
     /// List the saved games for the host to choose from ([`LanLobby::show_saved_games`]).
     ListSavedGames,
@@ -321,40 +321,40 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
     }
 
     /// The dialog screen's model: the browser's dialog, else the staging room's.
-    pub fn dialogs_snapshot(&self, texts: won_dialogs::Texts) -> Option<won_dialogs::Snapshot> {
+    pub fn dialogs_snapshot(&self, texts: lobby_dialogs::Texts) -> Option<lobby_dialogs::Snapshot> {
         let dialog = match self.dialog.as_ref() {
             Some(LanDialog::DirectConnect) => {
-                won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog::new())
+                lobby_dialogs::LobbyDialog::DirectConnect(lobby_dialogs::DirectConnectDialog::new())
             }
             Some(LanDialog::Message { title, text }) => {
-                won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(title.clone(), text.clone(), false))
+                lobby_dialogs::LobbyDialog::Error(lobby_dialogs::ErrorScreen::new(title.clone(), text.clone(), false))
             }
             Some(LanDialog::Password { .. }) => {
                 let prompt = (self.lookup)("LobbyGlobal", "Password").unwrap_or_default();
-                won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(prompt))
+                lobby_dialogs::LobbyDialog::Password(lobby_dialogs::PasswordDialog::new(prompt))
             }
             Some(LanDialog::SavedGames { files, selected }) => {
                 let names = files.iter().map(|file| saved_game_name(file).to_owned()).collect();
-                won_dialogs::WonDialog::LobbyFile(won_dialogs::LobbyFileDialog::from_lobby(names, *selected))
+                lobby_dialogs::LobbyDialog::LobbyFile(lobby_dialogs::LobbyFileDialog::from_lobby(names, *selected))
             }
             None => return self.lobby.dialogs_snapshot(texts),
         };
-        Some(won_dialogs::Snapshot { dialog, texts })
+        Some(lobby_dialogs::Snapshot { dialog, texts })
     }
 
     /// A dialog's action: the browser's dialog, else the staging room's.
-    pub fn dialogs_action(&mut self, action: won_dialogs::Action) -> DialogCommand {
+    pub fn dialogs_action(&mut self, action: lobby_dialogs::Action) -> DialogCommand {
         let Some(dialog) = self.dialog.take() else {
             self.lobby.dialogs_action(action);
             return DialogCommand::None;
         };
         match (dialog, action) {
-            (LanDialog::Password { lobby, name }, won_dialogs::Action::SubmitPassword(password)) => {
+            (LanDialog::Password { lobby, name }, lobby_dialogs::Action::SubmitPassword(password)) => {
                 self.lobby.backend_mut().join(lobby, &name, &password)
             }
-            (dialog @ LanDialog::Password { .. }, won_dialogs::Action::DirectConnect { .. })
-            | (dialog @ LanDialog::Password { .. }, won_dialogs::Action::CreateGame(_)) => self.dialog = Some(dialog),
-            (LanDialog::SavedGames { files, selected }, won_dialogs::Action::LoadSavedGame { index }) => {
+            (dialog @ LanDialog::Password { .. }, lobby_dialogs::Action::DirectConnect { .. })
+            | (dialog @ LanDialog::Password { .. }, lobby_dialogs::Action::CreateGame(_)) => self.dialog = Some(dialog),
+            (LanDialog::SavedGames { files, selected }, lobby_dialogs::Action::LoadSavedGame { index }) => {
                 match index.or(selected).and_then(|index| files.get(index)) {
                     Some(file) => return DialogCommand::ShareSavedGame(file.clone()),
                     // Load with nothing selected does nothing
@@ -363,15 +363,15 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
             }
             // a saved game is not deleted from here; other typed actions keep the list open
             (LanDialog::SavedGames { files, selected }, action)
-                if !matches!(action, won_dialogs::Action::DismissDialog) =>
+                if !matches!(action, lobby_dialogs::Action::DismissDialog) =>
             {
                 let selected = match action {
-                    won_dialogs::Action::DeleteSavedGame { index } => index.or(selected),
+                    lobby_dialogs::Action::DeleteSavedGame { index } => index.or(selected),
                     _ => selected,
                 };
                 self.dialog = Some(LanDialog::SavedGames { files, selected });
             }
-            (LanDialog::DirectConnect, won_dialogs::Action::DirectConnect { name, address }) => {
+            (LanDialog::DirectConnect, lobby_dialogs::Action::DirectConnect { name, address }) => {
                 if lobby_url(&address).is_err() {
                     self.show_bad_address(&address);
                     return DialogCommand::None;
@@ -384,9 +384,10 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
                 self.direct_changed = true;
             }
             // a typed action the open dialog does not take keeps it open
-            (LanDialog::DirectConnect, won_dialogs::Action::SubmitPassword(_) | won_dialogs::Action::CreateGame(_)) => {
-                self.dialog = Some(LanDialog::DirectConnect)
-            }
+            (
+                LanDialog::DirectConnect,
+                lobby_dialogs::Action::SubmitPassword(_) | lobby_dialogs::Action::CreateGame(_),
+            ) => self.dialog = Some(LanDialog::DirectConnect),
             // OK on a message, Cancel on the form or the list
             _ => {}
         }

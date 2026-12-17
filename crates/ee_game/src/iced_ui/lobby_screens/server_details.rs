@@ -1,5 +1,5 @@
 //! Expanded game rows and the game options menu shared by all browser lists.
-use super::skin::{WonButton, WonSkinAssets};
+use super::skin::{LobbyButton, LobbySkinAssets};
 pub use crate::lobby::types::server::{Details, Request, Server};
 use crate::lobby::types::GameOption::{self, *};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
@@ -134,7 +134,7 @@ pub struct Row<'a, M> {
     pub map: &'a str,
     pub labels: &'a Labels,
     pub menu: &'a Menu,
-    pub skin: &'a WonSkinAssets,
+    pub skin: &'a LobbySkinAssets,
     pub scale: [f32; 2],
     pub message: fn(Event) -> M,
 }
@@ -148,7 +148,7 @@ impl<M: Clone + 'static> Row<'_, M> {
         let action = if self.details.show { Request::Hide } else { Request::Show };
         let button = mouse_area(icon).on_press(self.action(Choice::Request(action)));
         if first {
-            ProbeWrap::new("won_game_info", self.target.name.clone(), button).into()
+            ProbeWrap::new("lobby_game_info", self.target.name.clone(), button).into()
         } else {
             button.into()
         }
@@ -181,7 +181,7 @@ impl<M: Clone + 'static> Row<'_, M> {
         if self.details.show {
             let sheet = self.sheet();
             if first && self.details.options.is_some() {
-                rows = rows.push(ProbeWrap::new("won_game_details", self.target.name.clone(), sheet));
+                rows = rows.push(ProbeWrap::new("lobby_game_details", self.target.name.clone(), sheet));
             } else {
                 rows = rows.push(sheet);
             }
@@ -194,7 +194,7 @@ impl<M: Clone + 'static> Row<'_, M> {
         let mut buttons = row![].spacing(3. * sx).width(Length::Fill);
         let add = |key, index: usize, action| {
             let label = self.labels.buttons[index].clone();
-            let button = WonButton::new(self.skin.option_button.clone(), label.clone(), (11. * sy).max(8.), sx, sy)
+            let button = LobbyButton::new(self.skin.option_button.clone(), label.clone(), (11. * sy).max(8.), sx, sy)
                 .translucent(true)
                 .on_press(self.action(action));
             // One row at most can own the menu, keeping the probe keys unique.
@@ -202,23 +202,23 @@ impl<M: Clone + 'static> Row<'_, M> {
         };
         let mut items = vec![];
         if self.joinable {
-            items.push(add("won_game_menu_join", 0, Choice::Join));
+            items.push(add("lobby_game_menu_join", 0, Choice::Join));
         }
         if self.details.can_query {
             if !matches!(self.target.server, Server::Lan(_)) {
-                items.push(add("won_game_menu_ping", 1, Choice::Request(Request::Ping)));
+                items.push(add("lobby_game_menu_ping", 1, Choice::Request(Request::Ping)));
             }
-            items.push(add("won_game_menu_query", 2, Choice::Request(Request::Query)));
+            items.push(add("lobby_game_menu_query", 2, Choice::Request(Request::Query)));
         }
         if self.details.show {
-            items.push(add("won_game_menu_hide", 4, Choice::Request(Request::Hide)));
+            items.push(add("lobby_game_menu_hide", 4, Choice::Request(Request::Hide)));
         } else {
-            items.push(add("won_game_menu_show", 3, Choice::Request(Request::Show)));
+            items.push(add("lobby_game_menu_show", 3, Choice::Request(Request::Show)));
         }
         if matches!(self.target.server, Server::Direct(_)) {
-            items.push(add("won_game_menu_remove", 5, Choice::Remove));
+            items.push(add("lobby_game_menu_remove", 5, Choice::Remove));
         }
-        items.push(add("won_game_menu_cancel", 6, Choice::Close));
+        items.push(add("lobby_game_menu_cancel", 6, Choice::Close));
         for (key, label, button) in items {
             buttons = buttons.push(container(ProbeWrap::new(key, label, button)).width(Length::Fill).height(24. * sy));
         }

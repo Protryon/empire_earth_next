@@ -11,8 +11,8 @@ use super::ui_db::UiDb;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
     debug_out, debug_sound, diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby,
-    main_menu, modal_dialog, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
-    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId,
+    lobby_dialogs, lobby_internet, lobby_staging, main_menu, modal_dialog, pause_menu, post_game, random_map,
+    save_game, scenario_editor, scenario_intro, settings, single_player, splash, theme, ScreenId,
 };
 
 /// The active iced screen instance on the graphics thread.
@@ -43,10 +43,10 @@ pub(super) enum Screen {
     CampaignEditor(Box<campaign_editor::CampaignEditorScreen>),
     EditorTriggers(Box<editor_triggers::EditorTriggersScreen>),
     LanLobby(Box<lan_lobby::LanLobbyScreen>),
-    WonInternet(Box<won_internet::WonRootScreen>),
-    WonDialogs(Box<won_dialogs::WonDialogsScreen>),
-    WonStartupError(won_dialogs::StartupError),
-    WonStaging(Box<won_staging::WonStagingScreen>),
+    LobbyInternet(Box<lobby_internet::LobbyRootScreen>),
+    LobbyDialogs(Box<lobby_dialogs::LobbyDialogsScreen>),
+    LobbyStartupError(lobby_dialogs::StartupError),
+    LobbyStaging(Box<lobby_staging::LobbyStagingScreen>),
     ModalDialog(Box<modal_dialog::ModalDialogScreen>),
 }
 
@@ -83,9 +83,9 @@ impl Screen {
             Screen::CampaignEditor(_) => ScreenId::CampaignEditor,
             Screen::EditorTriggers(_) => ScreenId::EditorTriggers,
             Screen::LanLobby(_) => ScreenId::LanLobby,
-            Screen::WonInternet(_) => ScreenId::WonInternet,
-            Screen::WonDialogs(_) | Screen::WonStartupError(_) => ScreenId::WonDialogs,
-            Screen::WonStaging(_) => ScreenId::WonStaging,
+            Screen::LobbyInternet(_) => ScreenId::LobbyInternet,
+            Screen::LobbyDialogs(_) | Screen::LobbyStartupError(_) => ScreenId::LobbyDialogs,
+            Screen::LobbyStaging(_) => ScreenId::LobbyStaging,
             Screen::ModalDialog(_) => ScreenId::ModalDialog,
         }
     }
@@ -107,11 +107,11 @@ impl Screen {
             Screen::CampaignScenario(s) => s.preload_images(),
             Screen::Splash(s) => s.preload_images(),
             Screen::LanLobby(s) => s.preload_images(),
-            Screen::WonInternet(s) => s.preload_images(),
-            Screen::WonStaging(s) => s.preload_images(),
+            Screen::LobbyInternet(s) => s.preload_images(),
+            Screen::LobbyStaging(s) => s.preload_images(),
             Screen::PauseMenu(s) => s.preload_images(),
             // no full-screen picture (dialogs, the HUD, the editors), or screens whose large pictures are
-            // preloaded via `Runtime::preload_images_for` from cached shared assets (editors, WON dialogs)
+            // preloaded via `Runtime::preload_images_for` from cached shared assets (editors, lobby dialogs)
             Screen::ChatLog(_)
             | Screen::Hud(_)
             | Screen::Diplomacy(_)
@@ -123,8 +123,8 @@ impl Screen {
             | Screen::EditorSubscreens(_)
             | Screen::CampaignEditor(_)
             | Screen::EditorTriggers(_)
-            | Screen::WonStartupError(_)
-            | Screen::WonDialogs(_)
+            | Screen::LobbyStartupError(_)
+            | Screen::LobbyDialogs(_)
             | Screen::ModalDialog(_) => Vec::new(),
         }
     }
@@ -157,10 +157,10 @@ impl Screen {
             Screen::CampaignEditor(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CampaignEditor),
             Screen::EditorTriggers(et) => et.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorTriggers),
             Screen::LanLobby(l) => l.view::<ee_iced::Renderer>(size).map(ScreenMessage::LanLobby),
-            Screen::WonInternet(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonInternet),
-            Screen::WonStartupError(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
-            Screen::WonDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
-            Screen::WonStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonStaging),
+            Screen::LobbyInternet(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::LobbyInternet),
+            Screen::LobbyStartupError(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::LobbyDialogs),
+            Screen::LobbyDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::LobbyDialogs),
+            Screen::LobbyStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::LobbyStaging),
             Screen::ModalDialog(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::ModalDialog),
         }
     }
@@ -185,10 +185,10 @@ impl Screen {
             Screen::RandomMap(s) => s.set_render_scale(scale),
             Screen::ScenarioEditor(s) => s.set_render_scale(scale),
             Screen::Settings(s) => s.set_render_scale(scale),
-            Screen::WonStaging(s) => s.set_render_scale(scale),
+            Screen::LobbyStaging(s) => s.set_render_scale(scale),
             Screen::LanLobby(s) => s.set_render_scale(scale),
-            Screen::WonDialogs(s) => s.set_render_scale(scale),
-            Screen::WonInternet(s) => s.set_render_scale(scale),
+            Screen::LobbyDialogs(s) => s.set_render_scale(scale),
+            Screen::LobbyInternet(s) => s.set_render_scale(scale),
             Screen::Hud(s) => s.set_render_scale(scale),
             Screen::ScenarioIntro(s) => s.set_render_scale(scale),
             Screen::Splash(s) => s.set_render_scale(scale),
@@ -268,12 +268,12 @@ impl Screen {
             (Screen::EditorTriggers(s), ScreenMessage::EditorTriggers(m)) => editor::editor_triggers(s, m),
             (Screen::CampaignEditor(s), ScreenMessage::CampaignEditor(m)) => editor::campaign_editor(s, m),
             (Screen::LanLobby(s), ScreenMessage::LanLobby(m)) => lobby::lan_lobby(s, m),
-            (Screen::WonInternet(s), ScreenMessage::WonInternet(m)) => lobby::won_internet(s, m),
-            (Screen::WonStartupError(_), ScreenMessage::WonDialogs(won_dialogs::Message::ErrorBack)) => {
-                vec![lobby::LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog).into()]
+            (Screen::LobbyInternet(s), ScreenMessage::LobbyInternet(m)) => lobby::lobby_internet(s, m),
+            (Screen::LobbyStartupError(_), ScreenMessage::LobbyDialogs(lobby_dialogs::Message::ErrorBack)) => {
+                vec![lobby::LobbyAction::LobbyDialogs(lobby_dialogs::Action::DismissDialog).into()]
             }
-            (Screen::WonDialogs(s), ScreenMessage::WonDialogs(m)) => lobby::won_dialogs(s, m),
-            (Screen::WonStaging(s), ScreenMessage::WonStaging(m)) => lobby::won_staging(s, m),
+            (Screen::LobbyDialogs(s), ScreenMessage::LobbyDialogs(m)) => lobby::lobby_dialogs(s, m),
+            (Screen::LobbyStaging(s), ScreenMessage::LobbyStaging(m)) => lobby::lobby_staging(s, m),
             _ => Vec::new(),
         }
     }
@@ -309,9 +309,9 @@ pub(super) struct Runtime {
     campaign_editor_assets: Option<campaign_editor::Assets>,
     editor_triggers_assets: Option<editor_triggers::Assets>,
     lan_lobby_assets: Option<lan_lobby::Assets>,
-    won_internet_assets: Option<won_internet::Assets>,
-    won_dialogs_assets: Option<won_dialogs::Assets>,
-    won_staging_assets: Option<won_staging::Assets>,
+    lobby_internet_assets: Option<lobby_internet::Assets>,
+    lobby_dialogs_assets: Option<lobby_dialogs::Assets>,
+    lobby_staging_assets: Option<lobby_staging::Assets>,
     /// the UI database's forms, fonts and controls (`Data/db`, read when the first screen that needs them opens)
     ui_db: Option<Rc<UiDb>>,
     modal_dialog_assets: Option<modal_dialog::Assets>,
@@ -379,9 +379,9 @@ impl Runtime {
             campaign_editor_assets: None,
             editor_triggers_assets: None,
             lan_lobby_assets: None,
-            won_internet_assets: None,
-            won_dialogs_assets: None,
-            won_staging_assets: None,
+            lobby_internet_assets: None,
+            lobby_dialogs_assets: None,
+            lobby_staging_assets: None,
             ui_db: None,
             modal_dialog_assets: None,
             layers: Vec::new(),
@@ -434,22 +434,22 @@ impl Runtime {
             }
             Screen::LanLobby(_) => {
                 if let Some(a) = &self.lan_lobby_assets {
-                    handles.extend(a.won.preload_handles());
+                    handles.extend(a.skin.preload_handles());
                 }
             }
-            Screen::WonInternet(_) => {
-                if let Some(a) = &self.won_internet_assets {
-                    handles.extend(a.won.preload_handles());
+            Screen::LobbyInternet(_) => {
+                if let Some(a) = &self.lobby_internet_assets {
+                    handles.extend(a.skin.preload_handles());
                 }
             }
-            Screen::WonDialogs(_) => {
-                if let Some(a) = &self.won_dialogs_assets {
-                    handles.extend(a.won.preload_handles());
+            Screen::LobbyDialogs(_) => {
+                if let Some(a) = &self.lobby_dialogs_assets {
+                    handles.extend(a.skin.preload_handles());
                 }
             }
-            Screen::WonStaging(_) => {
-                if let Some(a) = &self.won_staging_assets {
-                    handles.extend(a.won.preload_handles());
+            Screen::LobbyStaging(_) => {
+                if let Some(a) = &self.lobby_staging_assets {
+                    handles.extend(a.skin.preload_handles());
                 }
             }
             _ => {}
@@ -939,56 +939,58 @@ impl Runtime {
                 self.install(Screen::LanLobby(Box::new(lan_lobby::LanLobbyScreen::new(assets, *snap))));
                 Ok(())
             }
-            OpenedTexts::WonInternet(snap) => {
-                if let Some(Screen::WonInternet(w)) = self.layer_mut(ScreenId::WonInternet) {
+            OpenedTexts::LobbyInternet(snap) => {
+                if let Some(Screen::LobbyInternet(w)) = self.layer_mut(ScreenId::LobbyInternet) {
                     w.set_snapshot(*snap);
                     return Ok(());
                 }
-                let assets = match self.won_internet_assets.clone() {
+                let assets = match self.lobby_internet_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = won_internet::Assets::load().map_err(|e| (ScreenId::WonInternet, e))?;
-                        self.won_internet_assets = Some(loaded.clone());
+                        let loaded = lobby_internet::Assets::load().map_err(|e| (ScreenId::LobbyInternet, e))?;
+                        self.lobby_internet_assets = Some(loaded.clone());
                         loaded
                     }
                 };
-                self.install(Screen::WonInternet(Box::new(won_internet::WonRootScreen::new(assets, *snap))));
+                self.install(Screen::LobbyInternet(Box::new(lobby_internet::LobbyRootScreen::new(assets, *snap))));
                 Ok(())
             }
-            OpenedTexts::WonDialogs(snap) => {
-                if let won_dialogs::WonDialog::StartupError(error) = snap.dialog {
-                    self.install(Screen::WonStartupError(error));
+            OpenedTexts::LobbyDialogs(snap) => {
+                if let lobby_dialogs::LobbyDialog::StartupError(error) = snap.dialog {
+                    self.install(Screen::LobbyStartupError(error));
                     return Ok(());
                 }
-                if let Some(Screen::WonDialogs(w)) = self.layer_mut(ScreenId::WonDialogs) {
+                if let Some(Screen::LobbyDialogs(w)) = self.layer_mut(ScreenId::LobbyDialogs) {
                     w.set_snapshot(*snap);
                     return Ok(());
                 }
-                let assets = match self.won_dialogs_assets.clone() {
+                let assets = match self.lobby_dialogs_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = won_dialogs::Assets::load().map_err(|e| (ScreenId::WonDialogs, e))?;
-                        self.won_dialogs_assets = Some(loaded.clone());
+                        let loaded = lobby_dialogs::Assets::load().map_err(|e| (ScreenId::LobbyDialogs, e))?;
+                        self.lobby_dialogs_assets = Some(loaded.clone());
                         loaded
                     }
                 };
-                self.install(Screen::WonDialogs(Box::new(won_dialogs::WonDialogsScreen::from_snapshot(assets, *snap))));
+                self.install(Screen::LobbyDialogs(Box::new(lobby_dialogs::LobbyDialogsScreen::from_snapshot(
+                    assets, *snap,
+                ))));
                 Ok(())
             }
-            OpenedTexts::WonStaging(snap) => {
-                if let Some(Screen::WonStaging(w)) = self.layer_mut(ScreenId::WonStaging) {
+            OpenedTexts::LobbyStaging(snap) => {
+                if let Some(Screen::LobbyStaging(w)) = self.layer_mut(ScreenId::LobbyStaging) {
                     w.set_snapshot(*snap);
                     return Ok(());
                 }
-                let assets = match self.won_staging_assets.clone() {
+                let assets = match self.lobby_staging_assets.clone() {
                     Some(a) => a,
                     None => {
-                        let loaded = won_staging::Assets::load().map_err(|e| (ScreenId::WonStaging, e))?;
-                        self.won_staging_assets = Some(loaded.clone());
+                        let loaded = lobby_staging::Assets::load().map_err(|e| (ScreenId::LobbyStaging, e))?;
+                        self.lobby_staging_assets = Some(loaded.clone());
                         loaded
                     }
                 };
-                self.install(Screen::WonStaging(Box::new(won_staging::WonStagingScreen::new(assets, *snap))));
+                self.install(Screen::LobbyStaging(Box::new(lobby_staging::LobbyStagingScreen::new(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::ModalDialog(snap) => {
@@ -1075,9 +1077,9 @@ pub fn draw_frame() {
         updated_camp_ed,
         updated_editor_triggers,
         updated_lan_lobby,
-        updated_won_internet,
-        updated_won_dialogs,
-        updated_won_staging,
+        updated_lobby_internet,
+        updated_lobby_dialogs,
+        updated_lobby_staging,
         updated_modal_dialog,
         sound_values,
     ) = mailbox(|m| {
@@ -1101,9 +1103,9 @@ pub fn draw_frame() {
             m.updated_campaign_editor.take(),
             m.updated_editor_triggers.take(),
             m.updated_lan_lobby.take(),
-            m.updated_won_internet.take(),
-            m.updated_won_dialogs.take(),
-            m.updated_won_staging.take(),
+            m.updated_lobby_internet.take(),
+            m.updated_lobby_dialogs.take(),
+            m.updated_lobby_staging.take(),
             m.updated_modal_dialog.take(),
             m.nav.model_of(super::FORM_DEBUG_SOUND).map(|model| model.sound_values),
         )
@@ -1244,25 +1246,25 @@ pub fn draw_frame() {
                 l.refresh_snapshot(*snap);
             }
         }
-        if let Some(snap) = updated_won_internet {
+        if let Some(snap) = updated_lobby_internet {
             if let Some(w) = rt.find_layer(|s| match s {
-                Screen::WonInternet(x) => Some(x),
+                Screen::LobbyInternet(x) => Some(x),
                 _ => None,
             }) {
                 w.refresh_snapshot(*snap);
             }
         }
-        if let Some(snap) = updated_won_dialogs {
+        if let Some(snap) = updated_lobby_dialogs {
             if let Some(w) = rt.find_layer(|s| match s {
-                Screen::WonDialogs(x) => Some(x),
+                Screen::LobbyDialogs(x) => Some(x),
                 _ => None,
             }) {
                 w.set_snapshot(*snap);
             }
         }
-        if let Some(snap) = updated_won_staging {
+        if let Some(snap) = updated_lobby_staging {
             if let Some(w) = rt.find_layer(|s| match s {
-                Screen::WonStaging(x) => Some(x),
+                Screen::LobbyStaging(x) => Some(x),
                 _ => None,
             }) {
                 w.refresh_snapshot(*snap);
@@ -1505,17 +1507,21 @@ fn graphics_shutdown_clears_the_runtime_even_if_called_twice() {
 }
 
 #[test]
-fn won_dialogs_startup_error_needs_no_skin_and_dismisses_through_the_lobby() {
+fn lobby_dialogs_startup_error_needs_no_skin_and_dismisses_through_the_lobby() {
     use super::actions::LobbyAction;
     let mut rt = Runtime::new();
-    let error =
-        won_dialogs::StartupError { title: "Lobby Error".into(), details: "Invalid resources".into(), ok: "Ok".into() };
-    let snap = won_dialogs::Snapshot { dialog: won_dialogs::WonDialog::StartupError(error), ..Default::default() };
-    rt.open_screen(OpenedTexts::WonDialogs(Box::new(snap))).unwrap();
-    assert!(rt.won_dialogs_assets.is_none());
-    let screen = rt.layer_mut(ScreenId::WonDialogs).unwrap();
+    let error = lobby_dialogs::StartupError {
+        title: "Lobby Error".into(),
+        details: "Invalid resources".into(),
+        ok: "Ok".into(),
+    };
+    let snap =
+        lobby_dialogs::Snapshot { dialog: lobby_dialogs::LobbyDialog::StartupError(error), ..Default::default() };
+    rt.open_screen(OpenedTexts::LobbyDialogs(Box::new(snap))).unwrap();
+    assert!(rt.lobby_dialogs_assets.is_none());
+    let screen = rt.layer_mut(ScreenId::LobbyDialogs).unwrap();
     assert_eq!(
-        screen.update(ScreenMessage::WonDialogs(won_dialogs::Message::ErrorBack)),
-        vec![ScreenAction::Lobby(LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog))]
+        screen.update(ScreenMessage::LobbyDialogs(lobby_dialogs::Message::ErrorBack)),
+        vec![ScreenAction::Lobby(LobbyAction::LobbyDialogs(lobby_dialogs::Action::DismissDialog))]
     );
 }

@@ -328,18 +328,18 @@ fn the_browser_widgets_send_their_messages() {
             "lan_tab_help",
             "lan_tab_lan",
             "lan_tab_options",
-            "won_filter_epoch",
-            "won_filter_map",
-            "won_filter_name",
-            "won_filter_players",
-            "won_filter_skill",
-            "won_game_info",
-            "won_sort_epoch",
-            "won_sort_icon",
-            "won_sort_map",
-            "won_sort_name",
-            "won_sort_players",
-            "won_sort_skill",
+            "lobby_filter_epoch",
+            "lobby_filter_map",
+            "lobby_filter_name",
+            "lobby_filter_players",
+            "lobby_filter_skill",
+            "lobby_game_info",
+            "lobby_sort_epoch",
+            "lobby_sort_icon",
+            "lobby_sort_map",
+            "lobby_sort_name",
+            "lobby_sort_players",
+            "lobby_sort_skill",
         ]
     );
 }
@@ -690,7 +690,7 @@ fn the_list_rows_stand_where_the_lobby_paints_them() {
     let row = |i: usize| probed.iter().find(|p| p.key == GAME_ROW_KEYS[i]).expect("a row").bounds;
     // the list area's top-left 2 pixels in, rows the list font's line (or the details arrow's 16) plus 2 tall, from
     // the list's left to its right less the header's end
-    let lan = &WonSkinAssets::synthetic().layout.lan;
+    let lan = &LobbySkinAssets::synthetic().layout.lan;
     let (r0, r1) = (row(0), row(1));
     assert_eq!((r0.x, r0.y), (lan.list_body[0] + 2.0, lan.list_body[1] + 2.0));
     assert_eq!(r1.y, r0.y + r0.height);
@@ -741,7 +741,7 @@ fn column_headers_accept_clicks_and_filter_edits_at_both_sizes() {
         let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
         let probes = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
         let mut ui = Simulator::with_size(Settings::default(), size, s.view::<Cpu>(size));
-        for key in ["won_sort_name", "won_filter_name"] {
+        for key in ["lobby_sort_name", "lobby_filter_name"] {
             let point = probes.iter().find(|p| p.key == key).unwrap().bounds.center();
             ui.point_at(point);
             ui.simulate(ee_iced::events::click_at(point));
@@ -760,7 +760,7 @@ fn the_column_arrow_opens_a_menu_of_localized_presets() {
     let s = LanLobbyScreen::new(Assets::synthetic(), browser());
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
     let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
-    let input = probes.iter().find(|p| p.key == "won_filter_players").unwrap().bounds;
+    let input = probes.iter().find(|p| p.key == "lobby_filter_players").unwrap().bounds;
     let mut ui = simulator(&s);
     // The localized Open preset follows No Filter and Add/Remove.
     let arrow = iced_core::Point::new(input.x + input.width + 9., input.center_y());
@@ -784,7 +784,7 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
     let target = Target { server: Server::Lan(key(10)), name: "Roman Conquest".into() };
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
     let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
-    let point = probes.iter().find(|p| p.key == "won_game_info").unwrap().bounds.center();
+    let point = probes.iter().find(|p| p.key == "lobby_game_info").unwrap().bounds.center();
     let mut ui = simulator(&s);
     ui.point_at(point);
     ui.simulate(ee_iced::events::click_at(point));
@@ -798,12 +798,12 @@ fn game_info_toggles_details_and_context_actions_validate_the_live_target() {
     assert_eq!(menu, Message::GameInfo(Event(target.clone(), Choice::Menu)));
     s.update(menu);
     let keys = probe_keys(&s);
-    assert!(keys.contains(&"won_game_menu_query") && keys.contains(&"won_game_menu_show"));
-    assert!(!keys.contains(&"won_game_menu_ping") && !keys.contains(&"won_game_menu_remove"));
+    assert!(keys.contains(&"lobby_game_menu_query") && keys.contains(&"lobby_game_menu_show"));
+    assert!(!keys.contains(&"lobby_game_menu_ping") && !keys.contains(&"lobby_game_menu_remove"));
     let mut replacement = browser();
     replacement.games[0].name = "New game".into();
     s.refresh_snapshot(replacement);
-    assert!(!probe_keys(&s).contains(&"won_game_menu_join"));
+    assert!(!probe_keys(&s).contains(&"lobby_game_menu_join"));
     assert!(s.update(Message::GameInfo(Event(target, Choice::Join))).is_empty());
 
     s.refresh_snapshot(direct_connect());
@@ -826,7 +826,7 @@ fn lan_filter_menu_saves_and_removes_the_typed_value() {
     let click_second = |s: &LanLobbyScreen| {
         let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.));
         let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
-        let input = probes.iter().find(|p| p.key == "won_filter_name").unwrap().bounds;
+        let input = probes.iter().find(|p| p.key == "lobby_filter_name").unwrap().bounds;
         let mut ui = simulator(s);
         for point in [
             iced_core::Point::new(input.x + input.width + 9., input.center_y()),

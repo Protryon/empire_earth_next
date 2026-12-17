@@ -1,4 +1,4 @@
-//! Drain one ordered input event on the game thread. The active WON lobby gets
+//! Drain one ordered input event on the game thread. The active lobby gets
 //! first refusal while it drives the game window. The winit thread owns Win32 messages.
 
 #[cfg(not(test))]

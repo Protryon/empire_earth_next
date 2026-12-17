@@ -16,7 +16,7 @@ use ee_net::lobby::lan;
 use ee_net::lobby::{LanSetup, LobbyService};
 use ee_net::runtime::NetHandle;
 
-use super::super::{lan_lobby, won_dialogs, won_staging as ws};
+use super::super::{lan_lobby, lobby_dialogs, lobby_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
 use super::lan_backend::LanBackend;
 use super::lan_backend::LanSession as _;
@@ -255,12 +255,12 @@ pub(in super::super) fn staging_action(action: ws::Action) {
     });
 }
 
-pub(in super::super) fn dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
-    let texts = won_dialogs::Texts::read(lookup);
+pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
+    let texts = lobby_dialogs::Texts::read(lookup);
     with(|l| l.lobby.dialogs_snapshot(texts))?
 }
 
-pub(in super::super) fn dialogs_action(action: won_dialogs::Action) {
+pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action) {
     with(|l| {
         if let DialogCommand::ShareSavedGame(name) = l.lobby.dialogs_action(action) {
             let path = format!("Data\\Saved Games\\{name}");

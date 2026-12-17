@@ -1,7 +1,7 @@
 //! The service's model onto the screens' and back.
 
 use super::*;
-use crate::iced_ui::won::backend::HostGame;
+use crate::iced_ui::lobby_screens::backend::HostGame;
 use ee_lobby_api::event::RemovalReason;
 use ee_lobby_api::{Account, Room, ServerInfo, Staging};
 use serde_json::{json, Value};

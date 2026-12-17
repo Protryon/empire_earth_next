@@ -35,7 +35,7 @@ impl Labels {
         }
     }
 
-    fn location(&self, player: &WonPlayerRow) -> String {
+    fn location(&self, player: &LobbyPlayerRow) -> String {
         let p = &player.options;
         let template = match (p.anonymous, p.chat.is_empty(), p.game.is_empty()) {
             (true, _, _) => &self.anonymous,
@@ -55,14 +55,14 @@ pub struct Target {
     pub name: String,
 }
 
-impl From<&WonPlayerRow> for Target {
-    fn from(p: &WonPlayerRow) -> Self {
+impl From<&LobbyPlayerRow> for Target {
+    fn from(p: &LobbyPlayerRow) -> Self {
         Self { id: p.id, user_id: p.options.user_id, name: p.name.clone() }
     }
 }
 
 impl Target {
-    pub(super) fn matches(&self, p: &WonPlayerRow) -> bool {
+    pub(super) fn matches(&self, p: &LobbyPlayerRow) -> bool {
         self.id == p.id && self.user_id == p.options.user_id && self.name == p.name
     }
 }
@@ -75,9 +75,9 @@ pub enum Edit {
     Run(Command),
 }
 
-impl WonRootScreen {
+impl LobbyRootScreen {
     pub(super) fn edit_users(&mut self, edit: Edit) -> Vec<Action> {
-        if self.snapshot.sub_view != WonSubView::InternetLobby
+        if self.snapshot.sub_view != LobbySubView::InternetLobby
             || !self.snapshot.is_logged_in
             || self.friends.open
             || self.lobby_modal != LobbyModal::None
@@ -113,10 +113,10 @@ impl WonRootScreen {
     }
 }
 
-impl<'a> WonInternetLobbyView<'a> {
+impl<'a> InternetLobbyView<'a> {
     pub(super) fn player_target<R: UiRenderer + 'static>(
         &self,
-        p: &WonPlayerRow,
+        p: &LobbyPlayerRow,
         row: Element<'a, Message, R>,
     ) -> Element<'a, Message, R> {
         let target = Target::from(p);
@@ -149,34 +149,34 @@ impl<'a> WonInternetLobbyView<'a> {
         if p.is_local {
             let away = p.options.away;
             actions = actions.push(control(
-                "won_user_away",
+                "lobby_user_away",
                 if away { &labels.back } else { &labels.away },
                 Edit::Run(Command::Away(!away)),
             ));
         } else {
-            actions = actions.push(control("won_user_whisper", &t.whisper, Edit::Whisper));
+            actions = actions.push(control("lobby_user_whisper", &t.whisper, Edit::Whisper));
             if let Some(invited) = p.options.invited {
                 actions = actions.push(control(
-                    "won_user_invite",
+                    "lobby_user_invite",
                     if invited { &labels.uninvite } else { &labels.invite },
                     Edit::Run(Command::Invite(!invited)),
                 ));
             }
             if p.options.user_id != 0 {
                 actions = actions.push(control(
-                    "won_user_friend",
+                    "lobby_user_friend",
                     if p.is_friend { &labels.remove } else { &t.add_friend },
                     Edit::Run(Command::Friend(!p.is_friend)),
                 ));
             }
             actions = actions.push(control(
-                "won_user_ignore",
+                "lobby_user_ignore",
                 if p.is_ignored { &t.unignore } else { &t.ignore },
                 Edit::Run(Command::Ignore(!p.is_ignored)),
             ));
             if let Some(blocked) = p.options.blocked {
                 actions = actions.push(control(
-                    "won_user_block",
+                    "lobby_user_block",
                     if blocked { &labels.unblock } else { &labels.block },
                     Edit::Run(Command::Block(!blocked)),
                 ));
@@ -185,7 +185,7 @@ impl<'a> WonInternetLobbyView<'a> {
         Some(
             column![
                 scrollable(actions).width(Length::Fill).height(Length::Fill),
-                control("won_user_cancel", &t.cancel, Edit::Close)
+                control("lobby_user_cancel", &t.cancel, Edit::Close)
             ]
             .width(Length::Fill)
             .height(Length::Fill)

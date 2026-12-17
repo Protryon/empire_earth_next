@@ -1,4 +1,4 @@
-//! The WON lobby's iced screens (`lan_lobby`, `won_internet`, `won_dialogs`, `won_staging`) in the game: which
+//! The lobby's iced screens (`lan_lobby`, `lobby_internet`, `lobby_dialogs`, `lobby_staging`) in the game: which
 //! one stands in for the lobby's windows, the game pump, and the
 //! live hosts over the lobby shell (`live.rs`, `crate::lobby::shell`).
 
@@ -42,14 +42,14 @@ pub use live::drive_lobby;
 #[cfg(not(test))]
 pub(super) use live::*;
 #[cfg(not(test))]
-pub(super) use staging::{dispatch_won_staging_action, read_won_staging_snapshot};
+pub(super) use staging::{dispatch_lobby_staging_action, read_lobby_staging_snapshot};
 
 /// The iced screens that stand in for the lobby's windows (the dialogs and staging are no toolkit form).
 pub(super) fn is_lobby_screen(screen: ScreenId) -> bool {
-    matches!(screen, ScreenId::LanLobby | ScreenId::WonInternet | ScreenId::WonDialogs | ScreenId::WonStaging)
+    matches!(screen, ScreenId::LanLobby | ScreenId::LobbyInternet | ScreenId::LobbyDialogs | ScreenId::LobbyStaging)
 }
 
-/// An iced screen covers the WON lobby (the top of the screen stack is one of its screens): the graphics thread
+/// An iced screen covers the lobby (the top of the screen stack is one of its screens): the graphics thread
 /// draws it in place of the lobby's frame (any thread).
 pub fn lobby_covered() -> bool {
     super::mailbox(|m| m.stack.last().is_some_and(|&s| is_lobby_screen(s)))
@@ -60,7 +60,7 @@ pub fn lobby_covered() -> bool {
 pub(super) struct LobbyState {
     /// The top prompt belongs to the dedicated dialog screen.
     pub iced_dialog: bool,
-    /// an active `AccountLogic` modal dialog (`TOUDialog`, `CreditsDialog`) rendered inside `WonInternet`
+    /// an active `AccountLogic` modal dialog (`TOUDialog`, `CreditsDialog`) rendered inside `LobbyInternet`
     pub internet_dialog: bool,
     /// this player is in a game (hosting or joined): the staging room
     pub in_game: bool,
@@ -74,20 +74,20 @@ pub(super) struct LobbyState {
 pub(super) fn choose_stack(state: Option<LobbyState>) -> Option<Vec<ScreenId>> {
     let state = state?;
     let base = if state.in_game {
-        Some(ScreenId::WonStaging)
+        Some(ScreenId::LobbyStaging)
     } else if state.internet {
-        Some(ScreenId::WonInternet)
+        Some(ScreenId::LobbyInternet)
     } else if state.lan {
         Some(ScreenId::LanLobby)
     } else {
         None
     };
     if state.internet_dialog {
-        return Some(vec![ScreenId::WonInternet]);
+        return Some(vec![ScreenId::LobbyInternet]);
     }
     if state.iced_dialog {
         let mut stack: Vec<ScreenId> = base.into_iter().collect();
-        stack.push(ScreenId::WonDialogs);
+        stack.push(ScreenId::LobbyDialogs);
         return Some(stack);
     }
     Some(base.into_iter().collect())
@@ -122,24 +122,24 @@ mod tests {
     #[test]
     fn an_iced_dialog_stacks_over_the_base_lobby_screen() {
         let s = LobbyState { iced_dialog: true, lan: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs]));
-        // Works over WonStaging too
+        assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::LanLobby, ScreenId::LobbyDialogs]));
+        // Works over LobbyStaging too
         let staging = LobbyState { iced_dialog: true, lan: true, in_game: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(staging)), Some(vec![ScreenId::WonStaging, ScreenId::WonDialogs]));
-        // TOU / Credits dialogs stay covered by WonInternet directly
+        assert_eq!(choose_stack(Some(staging)), Some(vec![ScreenId::LobbyStaging, ScreenId::LobbyDialogs]));
+        // TOU / Credits dialogs stay covered by LobbyInternet directly
         let internet_dlg = LobbyState { internet_dialog: true, internet: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(internet_dlg)), Some(vec![ScreenId::WonInternet]));
+        assert_eq!(choose_stack(Some(internet_dlg)), Some(vec![ScreenId::LobbyInternet]));
     }
 
     #[test]
     fn a_model_prompt_always_covers_the_lobby_and_owns_input() {
         use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers, MouseButton, MouseButtonEvent};
         let s = LobbyState { iced_dialog: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::WonDialogs]));
+        assert_eq!(choose_stack(Some(s)), Some(vec![ScreenId::LobbyDialogs]));
         let terms = LobbyState { iced_dialog: true, internet_dialog: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(terms)), Some(vec![ScreenId::WonInternet]));
+        assert_eq!(choose_stack(Some(terms)), Some(vec![ScreenId::LobbyInternet]));
         let covered = LobbyState { lan: true, ..s };
-        assert_eq!(choose_stack(Some(covered)), Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs]));
+        assert_eq!(choose_stack(Some(covered)), Some(vec![ScreenId::LanLobby, ScreenId::LobbyDialogs]));
         let modifiers = Modifiers::empty();
         let key = KeyEvent { scan_code: 0x1c, virtual_key: 0x0d, modifiers, repeat: false };
         let click = MouseButtonEvent { x: 0, y: 0, button: MouseButton::Left, clicks: 1, modifiers };
@@ -163,15 +163,15 @@ mod tests {
         let lan = LobbyState { lan: true, ..Default::default() };
         assert_eq!(choose_stack(Some(lan)), Some(vec![ScreenId::LanLobby]));
         let internet = LobbyState { internet: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(internet)), Some(vec![ScreenId::WonInternet]));
+        assert_eq!(choose_stack(Some(internet)), Some(vec![ScreenId::LobbyInternet]));
         let staging = LobbyState { lan: true, in_game: true, ..Default::default() };
-        assert_eq!(choose_stack(Some(staging)), Some(vec![ScreenId::WonStaging]));
+        assert_eq!(choose_stack(Some(staging)), Some(vec![ScreenId::LobbyStaging]));
         assert_eq!(choose_stack(Some(LobbyState::default())), Some(Vec::new()));
     }
 
     #[test]
-    fn the_lobby_screens_are_the_four_won_screens() {
-        for screen in [ScreenId::LanLobby, ScreenId::WonDialogs, ScreenId::WonInternet, ScreenId::WonStaging] {
+    fn the_lobby_screens_are_the_four_lobby_screens() {
+        for screen in [ScreenId::LanLobby, ScreenId::LobbyDialogs, ScreenId::LobbyInternet, ScreenId::LobbyStaging] {
             assert!(is_lobby_screen(screen));
         }
         assert!(!is_lobby_screen(ScreenId::MainMenu));
@@ -180,26 +180,28 @@ mod tests {
 
     #[test]
     fn open_create_account_and_tou_emit_live_actions_and_survive_refresh() {
-        use super::super::won_internet;
+        use super::super::lobby_internet;
 
-        let snap = |sv| won_internet::WonInternetSnapshot {
+        let snap = |sv| lobby_internet::LobbyInternetSnapshot {
             sub_view: sv,
             host_sub_view: Some(sv),
-            ..won_internet::WonInternetSnapshot::default()
+            ..lobby_internet::LobbyInternetSnapshot::default()
         };
 
-        let mut screen =
-            won_internet::WonRootScreen::new(won_internet::Assets::synthetic(), snap(won_internet::WonSubView::Login));
+        let mut screen = lobby_internet::LobbyRootScreen::new(
+            lobby_internet::Assets::synthetic(),
+            snap(lobby_internet::LobbySubView::Login),
+        );
 
         assert_eq!(
-            screen.update(won_internet::Message::OpenCreateAccount),
-            vec![won_internet::Action::OpenCreateAccount]
+            screen.update(lobby_internet::Message::OpenCreateAccount),
+            vec![lobby_internet::Action::OpenCreateAccount]
         );
-        screen.refresh_snapshot(snap(won_internet::WonSubView::CreateAccount));
-        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::CreateAccount);
+        screen.refresh_snapshot(snap(lobby_internet::LobbySubView::CreateAccount));
+        assert_eq!(screen.snapshot().sub_view, lobby_internet::LobbySubView::CreateAccount);
 
         // AccountLogic opens the terms dialog after a valid form is submitted.
-        screen.refresh_snapshot(snap(won_internet::WonSubView::TermsOfUse));
-        assert_eq!(screen.snapshot().sub_view, won_internet::WonSubView::TermsOfUse);
+        screen.refresh_snapshot(snap(lobby_internet::LobbySubView::TermsOfUse));
+        assert_eq!(screen.snapshot().sub_view, lobby_internet::LobbySubView::TermsOfUse);
     }
 }
