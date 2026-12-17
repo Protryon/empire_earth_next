@@ -209,7 +209,7 @@ pub(super) fn tuning(
     t.sees_all = entry.is_some_and(|e| e.sees_all);
     t.population_limit = crate::units::player_econ::base_population_limit(w, me.player());
     let id = me.id() as u64;
-    let settings = me.player().ai_session().switches();
+    let settings = me.player().ai_session().switches_for(w.data().clone());
     let cheats = settings.cheats(id, difficulty);
     for k in 0..7 {
         t.cheats[k] = cheats & (1 << k) != 0;

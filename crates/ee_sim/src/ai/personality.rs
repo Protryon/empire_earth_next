@@ -85,14 +85,21 @@ impl Warnings {
 impl super::Session {
     /// Resolve configured names once after database startup. Emit warnings only after initialization.
     pub fn switches(&self) -> Settings<'_> {
+        self.switches_for(self.data())
+    }
+
+    pub(crate) fn switches_for(&self, data: std::sync::Arc<ee_data::tables::SimulationData>) -> Settings<'_> {
         let mut warnings = Warnings::default();
-        let settings = self.resolve_switches(&mut warnings);
+        let settings = self.resolve_switches(data, &mut warnings);
         warnings.report();
         settings
     }
 
-    pub(crate) fn resolve_switches(&self, warnings: &mut Warnings) -> Settings<'_> {
-        let data = self.data();
+    pub(crate) fn resolve_switches(
+        &self,
+        data: std::sync::Arc<ee_data::tables::SimulationData>,
+        warnings: &mut Warnings,
+    ) -> Settings<'_> {
         let switches = self.switches.get_or_init(|| {
             let inputs = self.inputs();
             switches::parse(
@@ -359,8 +366,8 @@ mod tests {
         let session = crate::ai::Session::default();
         session.configure(crate::ai::Inputs { personalities: Some("missing0,missing1".into()), ..Default::default() });
         let mut warnings = Warnings::default();
-        session.resolve_switches(&mut warnings);
-        session.resolve_switches(&mut warnings);
+        session.resolve_switches(session.data(), &mut warnings);
+        session.resolve_switches(session.data(), &mut warnings);
         assert_eq!(warnings.0.len(), 2);
         assert!(warnings.0[0].contains("missing0"));
         assert!(warnings.0[1].contains("missing1"));

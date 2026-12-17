@@ -474,7 +474,9 @@ pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -
         }
     };
     let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
-    if !player.ai_session().switches().cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
+    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE)
+        || epoch < CP_EPOCH_WW1
+    {
         return Vec::new();
     }
     let humans = super::place_world::human_players_in(world, count);

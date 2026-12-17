@@ -236,14 +236,15 @@ pub(crate) fn construct_at_difficulty(
     warnings: &mut crate::ai::personality::Warnings,
     difficulty: u32,
 ) {
+    let data = world.data().clone();
     let pl = world.player_by_handle_mut(player).expect("registered player");
     let player_id = pl.raw_id();
     let session = pl.ai_session();
-    let data = session.data();
     let level =
         data.rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(session);
-    let cheat = session.resolve_switches(warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    let cheat =
+        session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.mLists = Some(Box::default());
@@ -337,7 +338,7 @@ impl PlayerMutation for RecountPopulation<'_> {
         });
         use super::events as ev;
         let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
-        let weights = population_weights(&ctx.session.data());
+        let weights = population_weights(world.data());
         let player = world.player_by_handle(ctx.player).expect("registered player");
         let fields = &player.computer().expect("computer player").fields;
         let policy = ev::PopulationPolicy::resolve(
@@ -372,7 +373,7 @@ impl PlayerMutation for RecountPopulation<'_> {
                 )
             },
             || {
-                ctx.session.switches().cheat_on(
+                ctx.session.switches_for(world.data().clone()).cheat_on(
                     ctx.player_id as u64,
                     rules.map_or_else(|| lobby_difficulty(world), |r| r.lobby_difficulty),
                     ev::CP_CHEAT_POP_BAND,
@@ -526,7 +527,11 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
         return false;
     }
     let difficulty = lobby_difficulty(world);
-    player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
+    player.ai_session().switches_for(world.data().clone()).cheat_on(
+        player.raw_id() as u64,
+        difficulty,
+        ops::CHEAT_EPOCHS as i32,
+    )
 }
 
 /// The computer accepts epoch technologies unconditionally, then applies
@@ -877,7 +882,10 @@ impl DamageTaken {
         for step in self.steps.by_ref() {
             match step {
                 ops::DamageStep::Naval => {
-                    if !self.ctx.session.switches().naval_flee_on(id) || self.building || self.complex == 0 {
+                    if !self.ctx.session.switches_for(world.data().clone()).naval_flee_on(id)
+                        || self.building
+                        || self.complex == 0
+                    {
                         continue;
                     }
                     let Some((publication, _)) = crate::ai::next_game::reflex::enemy(world, me, self.attacker) else {
@@ -909,8 +917,8 @@ impl DamageTaken {
                     let unit_id = UnitView::from_world_handle(world, self.complex).map(|u| u.id() as i32);
                     let Some(militia) = me.danger_response(world, unit_id) else { continue };
                     if human
-                        || self.ctx.session.switches().experiment(id, "flee")
-                        || self.ctx.session.switches().militia_on(id)
+                        || self.ctx.session.switches_for(world.data().clone()).experiment(id, "flee")
+                        || self.ctx.session.switches_for(world.data().clone()).militia_on(id)
                     {
                         return Some(DamageResponse::Danger(publication, militia));
                     }
@@ -972,12 +980,18 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
         let epoch = is_node_epoch(world, tech);
         let id = buyer.raw_id();
         let session = buyer.ai_session();
-        if epoch && session.switches().cheat_on(u64::from(id), lobby_difficulty(world), ops::CHEAT_EPOCHS as i32) {
+        if epoch
+            && session.switches_for(world.data().clone()).cheat_on(
+                u64::from(id),
+                lobby_difficulty(world),
+                ops::CHEAT_EPOCHS as i32,
+            )
+        {
             return;
         }
         (id < 64
             && crate::ai::personality::trace_on(session)
-            && session.switches().experiment(u64::from(id), "spending"))
+            && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
         .then_some((id, epoch, buyer.saved.mResourceCaps))
     } else {
         None
@@ -1381,7 +1395,8 @@ fn trace_start(
         let f = &player.computer().expect("computer player").fields;
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
     };
-    let cheats = ctx.session.switches().cheats(id, lobby_difficulty(world));
+    let settings = ctx.session.switches_for(world.data().clone());
+    let cheats = settings.cheats(id, lobby_difficulty(world));
     let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
     let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
@@ -1389,12 +1404,12 @@ fn trace_start(
     let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
-    let exp = ctx.session.switches().experiment_names(id);
+    let exp = settings.experiment_names(id);
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
-        String::from_utf8_lossy(&ctx.session.switches().rule(id).id),
+        String::from_utf8_lossy(&settings.rule(id).id),
         crate::ai::switches::cheat_names(cheats),
-        i32::from(ctx.session.switches().demand_split_on(id)),
+        i32::from(settings.demand_split_on(id)),
         exp.to_string_lossy(),
     )
     .into_bytes();
@@ -1477,7 +1492,7 @@ impl<'t> Update<'t> {
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
         let cheat = |world: &crate::World, mask: i64| {
-            self.cp.session().switches().cheat_on(
+            self.cp.session().switches_for(world.data().clone()).cheat_on(
                 u64::from(self.cp.ctx.player_id),
                 lobby_difficulty(world),
                 mask as i32,
