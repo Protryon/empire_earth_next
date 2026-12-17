@@ -622,6 +622,12 @@ pub(crate) fn ga(
                 &r.data.description,
             ) as i64
         }
+        // Quick save sets the action's name before writing the memory
+        // file. Both the save header and the destination spec use it.
+        EE_SCREENS_GAH_E_TEXT_NAME => {
+            r.data.file_name = crate::gamecpp::persist_text::quick_save_name(&r.data.name);
+            0
+        }
         EE_SCREENS_GAH_N_STRING => {
             let mut s = crate::screens::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
             s.push(0);
@@ -906,6 +912,18 @@ pub(crate) fn ga(
 mod hud_action_tests {
     use super::GameAction;
     use crate::screens::game_actions::{EE_SCREENS_GA_BUILD, EE_SCREENS_GA_SCROLL};
+
+    #[test]
+    fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
+        use crate::screens::game_actions::{EeScreensGaFields, EE_SCREENS_GA_EDITOR_QUICK};
+        use crate::screens::game_actions_host::EE_SCREENS_GAH_E_TEXT_NAME;
+        let mut fields = EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_QUICK);
+        for (name, expected) in [("gate", "EEQuickSavegate"), (".scn", "EEQuickSave.scn")] {
+            fields.data.name = name.as_bytes().to_vec();
+            super::ga(None, EE_SCREENS_GAH_E_TEXT_NAME, &mut fields, 0, &mut [0; 8], &mut [0.; 8]);
+            assert_eq!(fields.data.file_name, expected.as_bytes());
+        }
+    }
 
     #[test]
     fn dispatch_reads_the_queued_payload_and_never_invents_a_parent_for_standalone_fields() {
