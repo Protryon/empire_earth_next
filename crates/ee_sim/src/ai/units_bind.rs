@@ -2177,8 +2177,15 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         // The order resolves the resource a second time by saved ID. Avoid
         // taking workers for a missing or replaced object in an installed map.
-        if input.world.is_none() && world.unit_store.object_of(id as u32) != Some(target.handle()) {
-            return BAD_ARGUMENT;
+        if input.world.is_none() {
+            let (x, y) = target.tile_xy();
+            // A synthetic map can contain grid slots outside the playable
+            // mesh. NewGather samples the height at the resource centre.
+            if world.unit_store.object_of(id as u32) != Some(target.handle())
+                || !world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
+            {
+                return BAD_ARGUMENT;
+            }
         }
         OK
     });

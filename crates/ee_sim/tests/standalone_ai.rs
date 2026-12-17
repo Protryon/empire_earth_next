@@ -815,9 +815,10 @@ fn resource_on_map(world: &mut World) -> u64 {
     resource.rts.mUnitID = 7;
     resource.rts.mPlayer = Some(gaia);
     resource.rts.mIsValid = true;
-    resource.rts.mTile = Some(TilePos::new(0, 0));
-    resource.rts.mTileX = 0;
-    resource.rts.mTileY = 0;
+    let middle = (world.map().unwrap().size() / 2) as u16;
+    resource.rts.mTile = Some(TilePos::new(middle, middle));
+    resource.rts.mTileX = i32::from(middle);
+    resource.rts.mTileY = i32::from(middle);
     resource.unit.mUnitClass = Some(class);
     resource.unit.mHitPoints = 1;
     resource.unit.mResourceType = 3;
@@ -1258,14 +1259,23 @@ fn installed_gather_orders_require_explored_registered_resources() {
         gather, group_obj,
         player::{refs_of, with_ref},
     };
-    for (visible, registered, reason) in
-        [(false, false, "unexplored"), (true, false, "bad_argument"), (true, true, "none")]
-    {
+    for (visible, registered, corner, reason) in [
+        (false, false, false, "unexplored"),
+        (true, false, false, "bad_argument"),
+        (true, true, true, "bad_argument"),
+        (true, true, false, "none"),
+    ] {
         let (store, player, worker) = citizen_session(18, false);
         let (neutral, resource) = store.update(|world| {
             world.player_by_handle_mut(player).unwrap().rts.mSeesAll = visible;
             world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
             let resource = if registered { resource_on_map(world) } else { install_resource(world) };
+            if corner {
+                let rts = &mut world.units_mut().get_by_handle_mut(resource).unwrap().rts;
+                rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
+                rts.mTileX = 0;
+                rts.mTileY = 0;
+            }
             (world.player_handle(PlayerId::new(0).unwrap()), resource)
         });
         if registered {
@@ -1285,7 +1295,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
         store.inspect(|world| {
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let mut groups = groups.pending.iter().chain(&groups.running);
-            if registered {
+            if reason == "none" {
                 let group = *groups.next().expect("worker order");
                 assert_eq!(world.groups().get_raw(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
