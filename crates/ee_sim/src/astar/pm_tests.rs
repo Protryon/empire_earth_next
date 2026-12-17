@@ -720,6 +720,53 @@ fn short_search_keeps_pmsp_before_asrn_and_abandons_a_replacement() {
 }
 
 #[test]
+fn short_reset_drops_only_the_old_walker_and_preserves_a_nested_bounded_slot() {
+    use crate::astar::path_search::{bounded_handle, tile_info_in, Bounded, ShortPath};
+    use crate::astar::search_note::TAG_TILE_RUN;
+    struct Reset {
+        owner: Weak<TestOwner>,
+        tag: u32,
+    }
+    impl std::io::Write for Reset {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.tag == u32::from_le_bytes(bytes[..4].try_into().unwrap()) {
+                let owner = self.owner.upgrade().unwrap();
+                with_manager(owner.as_ref(), |m, host| {
+                    m.reset(host);
+                    assert_eq!(host.prepare_bounded(19), 2);
+                })
+                .unwrap();
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    for tag in [0x5053_4d50, TAG_TILE_RUN] {
+        let cell = install_for_test();
+        let owner: &dyn GameWorld = cell.as_ref();
+        let (map, id, unit, recording) = owner.update(|world| {
+            let map = movement_map(world);
+            let mut row = Box::new(crate::world::Unit::new(true));
+            row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (id, unit) = world.units_mut().insert(row, false);
+            (map, id, unit, world.shared.recording.clone())
+        });
+        recording.attach(Reset { owner: Arc::downgrade(&cell), tag }, &[]).unwrap();
+        let request = ShortPath { unit, spec: TileSpec { map, kind: 1 }, tiles: [(1, 3), (6, 3)], queued: 0 };
+        assert_eq!(with_manager(owner, |m, host| m.launch_short(host, request)), Some(None));
+        assert_eq!(bounded_handle(owner), 2);
+        owner.inspect(|world| {
+            assert_eq!(tile_info_in(world, 1, false).machine_type, 0);
+            assert_eq!(tile_info_in(world, 2, false).machine_type, 4);
+            assert_eq!(world.units().holders(id), Some(1));
+        });
+    }
+}
+
+#[test]
 fn quiet_short_search_releases_the_walker_and_the_implicit_node_after_delivery() {
     use crate::astar::path_search::{ShortPath, ShortStep};
     let cell = install_for_test();
@@ -2299,9 +2346,10 @@ impl crate::astar::path_search::Bounded for Fake {
             BoundedBudget::Find { .. } => 0,
         }
     }
-    fn run_bounded(&mut self, _: Option<EePathBounds>) {
+    fn run_bounded(&mut self, _: Option<EePathBounds>) -> bool {
         self.calls += 1;
         self.short_runs += 1;
+        true
     }
     fn short_result(&mut self, _: u64, unit: u64) -> (bool, Tile) {
         if unit != 0 {

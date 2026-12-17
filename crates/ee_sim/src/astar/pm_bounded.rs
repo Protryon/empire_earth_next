@@ -268,18 +268,37 @@ pub(super) fn try_short_path(
     host: &mut dyn PathHost,
     request: ShortPath,
     step: ShortStep,
-    generation: Option<&std::sync::Weak<()>>,
+    lifetimes: Option<(&std::sync::Weak<()>, &std::sync::Weak<()>)>,
 ) -> Option<(bool, (i32, i32))> {
-    let retired = || generation.is_some_and(|g| g.strong_count() == 0);
+    let retired = || lifetimes.is_some_and(|(manager, _)| manager.strong_count() == 0);
+    let cleared = || lifetimes.is_some_and(|(_, slot)| slot.strong_count() == 0);
     let ShortPath { unit, spec, tiles: [from, to], queued } = request;
+    // A reset normally drops the goal itself. During ASRN the machine
+    // was detached, so the callback could retire only its slot. Its
+    // original handle is still private and must be discarded first.
+    let abort = |host: &mut dyn PathHost, detached: Option<u64>| {
+        if retired() {
+            return true;
+        }
+        if !cleared() {
+            return false;
+        }
+        if let Some(machine) = detached {
+            host.delete_tile(machine);
+        }
+        if unit != 0 && !retired() {
+            host.unit_reference(unit, false);
+        }
+        true
+    };
     let machine = match step {
         ShortStep::Start => {
             let machine = host.prepare_bounded(spec.map);
-            if retired() {
+            if retired() || cleared() {
                 return None;
             }
             host.bind_bounded(unit, spec.kind, None, None);
-            if retired() {
+            if retired() || cleared() {
                 return None;
             }
             if unit != 0 {
@@ -298,11 +317,10 @@ pub(super) fn try_short_path(
                 rec.bounds(&bounds);
             }
             rec.commit(host);
-            if retired() {
+            if abort(host, None) {
                 return None;
             }
-            host.run_bounded(Some(bounds));
-            if retired() {
+            if !host.run_bounded(Some(bounds)) || abort(host, Some(machine)) {
                 return None;
             }
             finish_path(host, machine, TileWalker::Short(unit));
@@ -313,7 +331,7 @@ pub(super) fn try_short_path(
             machine
         }
     };
-    if retired() {
+    if abort(host, None) {
         return None;
     }
     let result = host.short_result(machine, unit);
