@@ -1,6 +1,6 @@
-//! Portable match sections at a drained turn boundary. EEMA v1 contains
-//! five little-endian u32-length blocks in order: roster, ordinary units,
-//! server turn, scenario and AI. An empty optional block means the caller
+//! Portable match sections at a drained turn boundary. EEMA v2 contains
+//! six little-endian length-prefixed blocks in order. Roster and units precede the
+//! server turn, scenario, AI and terrain. An empty optional block means the caller
 //! owns that part of the match. A failed capture is never silently omitted.
 //!
 //! Install fixed definitions, roster and upgrade tables, then call
@@ -11,11 +11,12 @@
 use super::{
     checkpoint,
     sections::{put_bytes, Reader},
-    AiCheckpoint, Roster, Server, UnitArchive,
+    AiCheckpoint, Roster, Server, TerrainArchive, UnitArchive,
 };
 use crate::{ids::PlayerId, scenario::round::OfflineRound, world::game_hooks::WorldStore, World};
 
 const MAGIC: &[u8] = b"EEMA\x01";
+const WITH_TERRAIN: &[u8] = b"EEMA\x02";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatchUnits {
@@ -31,10 +32,13 @@ pub struct MatchSections<'a> {
     pub units: MatchUnits,
     pub round: Option<&'a OfflineRound>,
     pub ai: bool,
+    /// Include a complete generated weather map with its routing grid.
+    pub terrain: bool,
 }
 
 pub struct MatchArchive<'a> {
     pub roster: Roster,
+    pub terrain: Option<TerrainArchive<'a>>,
     pub units: Option<UnitArchive>,
     pub ai: Option<AiCheckpoint<'a>>,
     turn: &'a [u8],
@@ -45,7 +49,7 @@ impl<'a> MatchArchive<'a> {
     /// Freeze the roster, unit identity bindings and manager under the
     /// same borrow. Server and Lua checkpoints run outside that borrow.
     pub fn save(store: &WorldStore, server: &Server, sections: MatchSections<'_>) -> Result<Vec<u8>, &'static str> {
-        let (roster, units, round) = store.update(|world| {
+        let (roster, units, round, terrain) = store.update(|world| {
             if world.has_outputs() {
                 return Err("drain match outputs before saving");
             }
@@ -59,15 +63,19 @@ impl<'a> MatchArchive<'a> {
                 MatchUnits::External => None,
             };
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            Ok((roster, units, round))
+            let terrain = sections.terrain.then(|| TerrainArchive::save(world)).transpose()?;
+            Ok((roster, units, round, terrain))
         })?;
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = if terrain.is_some() { WITH_TERRAIN } else { MAGIC }.to_vec();
         put_bytes(&mut bytes, &roster.encode()?)?;
         put_bytes(&mut bytes, &units.map(|rows| rows.encode()).transpose()?.unwrap_or_default())?;
         put_bytes(&mut bytes, &server.checkpoint_turn(store)?)?;
         put_bytes(&mut bytes, round.as_deref().unwrap_or_default())?;
         let ai = if sections.ai { AiCheckpoint::save(store)? } else { Vec::new() };
         put_bytes(&mut bytes, &ai)?;
+        if let Some(map) = terrain {
+            put_bytes(&mut bytes, &map)?;
+        }
         Ok(bytes)
     }
 
@@ -75,12 +83,18 @@ impl<'a> MatchArchive<'a> {
     /// destination. Turn and scenario payloads bind to destination records
     /// and receive their full validation in the respective restore calls.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, &'static str> {
-        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown match archive")?);
+        let (payload, has_terrain) = if let Some(bytes) = bytes.strip_prefix(WITH_TERRAIN) {
+            (bytes, true)
+        } else {
+            (bytes.strip_prefix(MAGIC).ok_or("unknown match archive")?, false)
+        };
+        let mut input = Reader(payload);
         let roster = input.bytes()?;
         let units = input.bytes()?;
         let turn = input.bytes()?;
         let round = input.bytes()?;
         let ai = input.bytes()?;
+        let terrain = if has_terrain { Some(TerrainArchive::decode(input.bytes()?)?) } else { None };
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
@@ -107,7 +121,7 @@ impl<'a> MatchArchive<'a> {
             }
             Some(saved)
         };
-        Ok(Self { roster, units, ai, turn, round: (!round.is_empty()).then_some(round) })
+        Ok(Self { roster, terrain, units, ai, turn, round: (!round.is_empty()).then_some(round) })
     }
 
     pub fn restore_turn(&self, store: &WorldStore, weather: Option<(usize, i32)>) -> Result<Server, &'static str> {

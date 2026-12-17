@@ -72,10 +72,10 @@ fn source() -> (WorldStore, Server, OfflineRound) {
 #[test]
 fn restored_sections_rebind_before_turn_and_scenario_replay() {
     let (source, server, round) = source();
-    let sections = MatchSections { units: MatchUnits::Player(human()), round: Some(&round), ai: false };
+    let sections = MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&round), ai: false };
     let bytes = MatchArchive::save(&source, &server, sections).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();
-    assert!(archive.ai.is_none());
+    assert!(archive.ai.is_none() && archive.terrain.is_none());
     let units = archive.units.as_ref().unwrap();
     assert_eq!(units.player(), Some(human()));
     let mut world = World::new();
@@ -102,14 +102,16 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
     assert_eq!(resumed.cursor.selection[1], 9);
     assert_eq!(destination.shared().random.seed(), 741);
     assert_eq!(destination.shared().clock.saved().mTicksToProcess, 1);
-    let sections = MatchSections { units: MatchUnits::Player(human()), round: Some(&scenario), ai: false };
+    let sections =
+        MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&scenario), ai: false };
     assert_eq!(MatchArchive::save(&destination, &resumed, sections).unwrap(), bytes);
 }
 
 #[test]
 fn optional_sections_are_explicit_and_failed_capture_cannot_drop_a_requested_part() {
     let (source, server, _) = source();
-    let save = |units, ai| MatchArchive::save(&source, &server, MatchSections { units, round: None, ai });
+    let save =
+        |units, ai| MatchArchive::save(&source, &server, MatchSections { terrain: false, units, round: None, ai });
     assert!(save(MatchUnits::Player(PlayerId::new(2).unwrap()), false).is_err());
     assert!(save(MatchUnits::All, true).is_err());
     let complete = save(MatchUnits::All, false).unwrap();
@@ -124,7 +126,7 @@ fn optional_sections_are_explicit_and_failed_capture_cannot_drop_a_requested_par
 #[test]
 fn truncated_misplaced_and_mismatched_sections_are_rejected() {
     let (source, server, round) = source();
-    let sections = MatchSections { units: MatchUnits::Player(human()), round: Some(&round), ai: false };
+    let sections = MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&round), ai: false };
     let bytes = MatchArchive::save(&source, &server, sections).unwrap();
     for end in 0..bytes.len() {
         assert!(MatchArchive::decode(&bytes[..end]).is_err());
@@ -234,4 +236,11 @@ fn legacy_rosters_start_at_zero_and_invalid_unit_cursors_are_rejected() {
     assert_eq!(Roster::decode(&bytes).unwrap().seats[0].next_unit, 0);
     roster.seats[0].next_unit = 0x100_0000;
     assert!(roster.encode().is_err());
+}
+
+#[test]
+fn requested_terrain_cannot_be_omitted_on_a_mapless_match() {
+    let (source, server, _) = source();
+    let sections = MatchSections { units: MatchUnits::All, round: None, ai: false, terrain: true };
+    assert!(MatchArchive::save(&source, &server, sections).is_err());
 }

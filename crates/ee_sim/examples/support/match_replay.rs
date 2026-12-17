@@ -1,5 +1,5 @@
 //! A two-seat match with a portable roster, turn and scenario. The fixture
-//! supplies the map, class definitions, unit layout and AI script.
+//! supplies class definitions, the human unit layout and AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
@@ -145,7 +145,8 @@ pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let sections = MatchSections { units: MatchUnits::Player(opponent()), round: Some(&state.round), ai: true };
+    let sections =
+        MatchSections { terrain: true, units: MatchUnits::Player(opponent()), round: Some(&state.round), ai: true };
     MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 

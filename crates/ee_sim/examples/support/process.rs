@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x09";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x0a";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -62,7 +62,9 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     let (mut driver, mut round) = if snapshot.is_empty() {
         (Driver::restore(archive), None)
     } else {
-        let state = ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
+        let mut state =
+            ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
+        let terrain = state.terrain.take().ok_or_else(invalid)?;
         let units = state.units.as_ref().ok_or_else(invalid)?;
         let opponent = ee_sim::ids::PlayerId::new(2).unwrap();
         if units.player() != Some(opponent) {
@@ -75,15 +77,14 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             .store
             .update(|world| {
                 state.roster.install_with_human(world, ee_sim::ids::PlayerId::new(1).unwrap())?;
+                terrain.install(world)?;
                 units.install(world)?;
                 if world.player(opponent).is_none_or(|seat| seat.rts.mUnitCount != 1) {
                     return Err("expected the replay opponent's unit");
                 }
-                super::climate::install_map(world);
                 Ok::<_, &'static str>(())
             })
             .map_err(io::Error::other)?;
-        super::climate::install_terrain(&driver.store);
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
         let server = state.restore_turn(&driver.store, Some(weather)).map_err(io::Error::other)?;
         let driver = driver.restore_state(archive);
