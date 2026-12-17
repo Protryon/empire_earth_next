@@ -417,7 +417,6 @@ pub enum FloatField {
     ConversionResistance,
 }
 
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(super) struct AffectingGraphic(pub i64);
 
@@ -425,7 +424,7 @@ pub(super) struct AffectingGraphic(pub i64);
 impl RecordQuery for AffectingGraphic {
     type Value = Option<usize>;
     fn resolve(self, world: &World, unit: u64) -> Self::Value {
-        super::cu_world::graphic_in(world, rec::unit_in(world, unit)?, self.0)
+        super::cu_world::graphic_in(world, rec::unit_in(world, unit)?, self)
     }
 }
 

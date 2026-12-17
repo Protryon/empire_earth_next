@@ -875,11 +875,15 @@ pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
     use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
-    graphic_in(world, u, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY))
+    graphic_in(world, u, super::cu_records::AffectingGraphic(i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY)))
 }
 
-pub(super) fn graphic_in(world: &crate::World, u: &crate::world::Unit, kind: i64) -> Option<usize> {
-    matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), kind, |effect| {
+pub(super) fn graphic_in(
+    world: &crate::World,
+    u: &crate::world::Unit,
+    query: super::cu_records::AffectingGraphic,
+) -> Option<usize> {
+    matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), query.0, |effect| {
         world.area_effects.affecting_template(effect)
     })
 }

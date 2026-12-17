@@ -1,5 +1,4 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
-#[cfg(feature = "test-world")]
 use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
