@@ -35,6 +35,19 @@ pub fn map_mut<'a>(map: usize) -> &'a mut Map {
     crate::gamecpp::records::at_head_mut(map, 0)
 }
 
+/// The height field of the live [`Map`] at transitional handle `map`.
+#[inline]
+pub fn terrain<'a>(map: usize) -> &'a ee_sim::terrain::TerrainField {
+    &self::map(map).terrain
+}
+
+/// The height field of the live [`Map`] at transitional handle `map`, to edit
+/// (the simulation's and the editor's map edits).
+#[inline]
+pub fn terrain_mut<'a>(map: usize) -> &'a mut ee_sim::terrain::TerrainField {
+    &mut map_mut(map).terrain
+}
+
 /// Initialize the map and publish the tile size used by terrain edits.
 pub fn new_map(scale: f32) -> Box<Map> {
     let map = Box::new(Map::new(scale));

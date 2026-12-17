@@ -84,7 +84,6 @@ pub(crate) fn record_tilt(
     result
 }
 
-#[cfg(not(test))]
 pub(crate) fn project_in(world: &crate::World, map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
     let map = crate::units::rec::MapSource::terrain(map).select(world).expect("terrain map");
     let point = ground_point(&map.terrain, &Ge3DPoint::new(x, y, z));

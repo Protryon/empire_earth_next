@@ -6,7 +6,6 @@ use crate::world::Unit;
 enum Event {
     ComplexReset,
     Free(u8),
-    Retire(UnitId),
     Removed,
     Media(bool, bool),
     Deactivate,
@@ -47,16 +46,13 @@ impl Lifecycle for Fixture {
     fn free_node(&mut self, u: u64) {
         self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
     }
-    fn retire(&mut self, id: UnitId) {
-        assert_eq!(self.world.units().holders(id), Some(0));
-        self.log.push(Retire(id))
-    }
     fn removal_media(&mut self, unit: u64, complex: bool) {
         self.log.push(Removed);
         let background = removal_media(&mut self.world, unit, complex, 81);
         self.log.push(Media(false, background))
     }
     fn invalidate(&mut self, u: u64) {
+        deactivate(&mut self.world, u);
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
         if !waiting.is_empty() {
@@ -158,7 +154,8 @@ fn clear_and_last_dereference_in_the_originals_order() {
     clear(rec::unit_mut_in(&mut h.world, u).unwrap());
     assert!(!h.unit(u).rts.mIsValid);
     last_dereference(&mut h, u);
-    assert_eq!(h.log, [Free(EE_OBJECT_UNIT), Retire(id)]);
+    assert_eq!(h.log, [Free(EE_OBJECT_UNIT)]);
+    assert!(h.world.units().get(id).is_none());
 }
 
 #[test]
@@ -191,11 +188,61 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     assert_eq!(h.unit(u).complex.mFlightTime, 0);
     assert_eq!(h.unit(u).rts.mTile, None);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
-    destroy(&mut h, id);
+    Retirement::Begin(id).run(&mut h);
     assert!(h.world.units().get(id).is_none());
-    destroy(&mut h, id);
-    assert_eq!(h.log, [ComplexReset, Free(EE_OBJECT_UNIT)]);
+    Retirement::Begin(id).run(&mut h);
+    assert_eq!(h.log, [ComplexReset]);
 }
+#[test]
+fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    let record = h.world.units_mut().get_mut(id).unwrap();
+    record.rts.mUnitID = 123;
+    record.rts.mIsValid = false;
+    h.world.unit_ids.register(123, unit as usize);
+    release_node(&mut h.world, unit, None).unwrap();
+    let Ok(Some(detached)) = Retirement::AfterFree(unit).advance(&mut h.world) else {
+        panic!("invalidated unit should detach without verification");
+    };
+    assert_eq!(detached.holders, 0);
+    assert_eq!(detached.unit.rts.mObjectKind.mValue, 0);
+    assert!(detached.unit.rts.mIsNodeFreed);
+    assert!(h.world.units().get(id).is_none());
+    assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), 0);
+}
+
+#[test]
+fn retirement_revalidates_the_generation_after_each_verification() {
+    for replaced_after_node in [false, true] {
+        let mut h = Fixture::new();
+        let (id, handle) = h.add();
+        initialize_rts(&mut h.world, handle, true);
+        let Err(retry @ Retirement::RetryNode(_)) = Retirement::Begin(id).advance(&mut h.world) else {
+            panic!("live base node needs verification");
+        };
+        assert_eq!(h.unit(handle).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
+        let retry = if replaced_after_node {
+            let Err(detach @ Retirement::RetryDetach(_)) = retry.advance(&mut h.world) else {
+                panic!("still valid after node release");
+            };
+            assert_eq!(h.unit(handle).rts.mObjectKind.mValue, 0);
+            assert!(h.unit(handle).rts.mIsNodeFreed);
+            detach
+        } else {
+            retry
+        };
+        h.world.units_mut().remove(id).unwrap();
+        let (replacement, unit) = h.add();
+        initialize_rts(&mut h.world, unit, true);
+        assert!(matches!(retry.advance(&mut h.world), Ok(None)));
+        assert_ne!(id, replacement);
+        assert!(h.unit(unit).rts.mTileNode.is_some());
+        assert!(h.unit(unit).rts.mIsValid);
+    }
+}
+
 #[test]
 fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
     use crate::world::unit::{RtsUnitLink, Unit, Units};
@@ -253,8 +300,13 @@ fn replacement_after_verification_keeps_its_link() {
     assert_ne!(new, id);
     assert_eq!(handle, unit);
     initialize_rts(&mut h.world, handle, true);
-    assert_eq!(release_node(&mut h.world, unit, Some(id)), Ok(()));
+    h.world.units_mut().set_holders(new, 2);
+    assert!(!release_verified(&mut h.world, unit, id, true));
+    assert_eq!(h.world.units().holders(new), Some(2));
     assert!(h.unit(handle).rts.mTileNode.is_some());
+    assert!(release_verified(&mut h.world, unit, new, true));
+    assert_eq!(h.world.units().holders(new), Some(0));
+    assert!(h.unit(handle).rts.mIsNodeFreed);
 }
 
 #[test]

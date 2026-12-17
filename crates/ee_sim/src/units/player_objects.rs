@@ -63,8 +63,8 @@ impl CivilizationFile {
         self.0.clone().unwrap_or_default()
     }
 
-    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> i32 {
-        let Some(text) = self.0.as_mut() else { return 0 };
+    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> ee_base::fs::Result<()> {
+        let Some(text) = self.0.as_mut() else { return Ok(()) };
         let mut record = UString::new();
         let status = record.load(file);
         text.clear();
@@ -72,8 +72,8 @@ impl CivilizationFile {
         status
     }
 
-    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
-        let Some(text) = self.0.as_ref() else { return 0 };
+    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> ee_base::fs::Result<()> {
+        let Some(text) = self.0.as_ref() else { return Ok(()) };
         UString::from_bytes(text).save(file)
     }
 }
@@ -270,41 +270,40 @@ mod tests {
             text: Vec<u8>,
         }
         impl ee_base::fs::FsWrite for NameFile {
-            fn write_u32(&mut self, n: u32) -> i32 {
+            fn write_u32(&mut self, n: u32) -> ee_base::fs::Result<()> {
                 self.size = n;
-                0
+                Ok(())
             }
-            fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+            fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
                 self.text = data.to_vec();
-                (0, data.len() as u32)
+                Ok(data.len())
             }
         }
         impl ee_base::fs::FsFile for NameFile {
-            fn read_u32(&mut self, n: &mut u32) -> i32 {
-                *n = self.size;
-                0
+            fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
+                Ok(self.size)
             }
-            fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+            fn read_bytes(&mut self, out: &mut [u8]) -> ee_base::fs::Result<usize> {
                 out[..self.text.len()].copy_from_slice(&self.text);
-                (0, self.text.len() as u32)
+                Ok(self.text.len())
             }
         }
         let mut file = NameFile::default();
         let mut name = CivilizationFile::default();
         name.assign_bytes(b"ignored");
-        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 0);
         let mut name = CivilizationFile::allocated();
         name.assign_bytes(b"a\xff\0ignored");
-        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 3);
         assert_eq!(file.text, b"a\xff\0");
         name.assign_bytes(b"other");
-        assert_eq!(name.load(&mut file), 0);
+        assert_eq!(name.load(&mut file), Ok(()));
         // UString decodes invalid UTF-8 as Windows-1252 on load.
         assert_eq!(name.bytes_vec(), "aÿ".as_bytes());
         file.text.pop();
-        assert_ne!(name.load(&mut file), 0);
+        assert!(name.load(&mut file).is_err());
         assert!(name.bytes_vec().is_empty());
     }
 

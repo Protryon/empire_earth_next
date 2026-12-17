@@ -235,11 +235,12 @@ impl super::player::PlayerQuery for ViewedUnits {
 /// State consumed after each callback. No player, herd or unit reference
 /// survives a callback, even when its slot in the roster stays the same.
 enum PlayerResume {
-    Start(u32),
+    Start,
     Unviewed(u64),
     Validate(u64),
     HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
     HerdKilled { player: u64, index: usize },
+    Growing { player: u64, index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
     Events(u64),
     Timers(u64, Resume),
 }
@@ -248,8 +249,19 @@ enum PlayerAction {
     Unview,
     Unselect,
     Group(super::group_obj::GroupAction),
-    UpdateHerd { index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
-    KillHerd { index: usize, members: Vec<u64> },
+    UpdateHerd {
+        index: usize,
+        herd: Box<crate::astar::objects::HerdSnapshot>,
+    },
+    KillHerd {
+        index: usize,
+        members: Vec<u64>,
+    },
+    ReleaseGrowth {
+        index: usize,
+        herd: Box<crate::astar::objects::HerdSnapshot>,
+        release: Box<super::cu_records::FinalRelease>,
+    },
     Traffic(Option<Box<super::atc::PendingTraffic>>),
     Event(Box<super::player_events::EventBoundary>),
     Timer(TimerAction),
@@ -274,12 +286,13 @@ impl<'a> PlayerSweep<'a> {
     fn advance(&mut self, world: &mut crate::World, resume: PlayerResume) -> Option<(u64, PlayerAction)> {
         use super::player::PlayerQuery;
         match resume {
-            PlayerResume::Start(detection) => super::tick::begin_unit_tick(world, detection),
+            PlayerResume::Start => super::tick::begin_unit_tick(world),
             PlayerResume::Unviewed(player) => {
                 let unselect = ViewedUnits::AfterUnview.read(world, player).1;
                 return Some((player, self.validate(world, player, unselect)));
             }
             PlayerResume::Validate(player) => return Some((player, self.validate(world, player, false))),
+            PlayerResume::Growing { player, index, herd } => return Some((player, self.grow(world, index, herd))),
             PlayerResume::HerdUpdated { player, index, write } => {
                 if let Some(change) = write {
                     change.publish(world);
@@ -333,8 +346,23 @@ impl<'a> PlayerSweep<'a> {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
         let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
         let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
-        self.herds(world, herds.unwrap_or_default(), end, recheck)
-            .unwrap_or_else(|| PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)))
+        match self.herds(world, herds.unwrap_or_default(), end, recheck) {
+            Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
+            Some(action) => action,
+            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)),
+        }
+    }
+
+    fn grow(
+        &self,
+        world: &mut crate::World,
+        index: usize,
+        mut herd: Box<crate::astar::objects::HerdSnapshot>,
+    ) -> PlayerAction {
+        match herd.grow(world, self.tick.game_time) {
+            Some(release) => PlayerAction::ReleaseGrowth { index, herd, release: Box::new(release) },
+            None => PlayerAction::UpdateHerd { index, herd },
+        }
     }
 
     /// Process the original slots backwards. A due herd can change its
@@ -377,6 +405,10 @@ impl PlayerTick {
             PlayerAction::Group(action) => {
                 action.deliver(&mut GameGroups::for_owner(owner));
                 PlayerResume::Validate(player)
+            }
+            PlayerAction::ReleaseGrowth { index, herd, release } => {
+                release.finish(owner);
+                PlayerResume::Growing { player, index, herd }
             }
             PlayerAction::UpdateHerd { index, herd } => {
                 let write = crate::cp::herd_game::update(owner, *herd, self.game_time);
@@ -440,12 +472,12 @@ mod sweep {
     impl PlayerTick {
         /// Only the player count is fixed at entry. Unit count freezes when
         /// the last player callback finishes, before the first unit is resolved.
-        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>, detection_unit: u32) -> UnitUpdates<'_> {
+        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>) -> UnitUpdates<'_> {
             UnitUpdates {
                 players: PlayerSweep::new(self, roster),
                 units: UnitSweep::default(),
                 session: None,
-                work: Some(Work::Begin(detection_unit)),
+                work: Some(Work::Begin),
             }
         }
     }
@@ -457,7 +489,7 @@ mod sweep {
     }
 
     enum Work {
-        Begin(u32),
+        Begin,
         Player(u64, PlayerAction),
         Unit(u32, u64, UnitTurn),
         Effect(ActiveAi, ai::Effect),
@@ -525,7 +557,7 @@ mod sweep {
         /// condition and the next evaluation of the live script.
         pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
             let resume = match self.work.take()? {
-                Work::Begin(period) => Resume::Player(PlayerResume::Start(period)),
+                Work::Begin => Resume::Player(PlayerResume::Start),
                 Work::Player(player, action) => Resume::Player(self.players.tick.run_action(owner, player, action)),
                 Work::Unit(id, unit, turn) => {
                     self.shared().stepping_unit.store(if unit == 0 { 0 } else { id }, Ordering::Relaxed);

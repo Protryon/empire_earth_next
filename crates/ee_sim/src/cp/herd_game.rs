@@ -63,14 +63,32 @@ pub fn delete_herd_in(owner: &dyn GameWorld, h: u64) {
 
 /// The unit's herd's `AttackBack(unit, true)` or `HandleUnitHit(unit)` in `owner`.
 pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool) {
-    edit_herd_in(
+    use std::ops::ControlFlow::{Break, Continue};
+    AreaEdit::run_phase(
         owner,
         |world| super::herd_world::member_edit(world, unit),
-        |herd| {
-            if attack_back {
-                herd.attack_back(unit, true);
+        |world, herd, fields, runtime| {
+            let member = super::herd_world::member_record(world, unit);
+            let counter = if attack_back {
+                let Some(units) = super::herd_world::counter_attack(world, &member, &fields.mLists.units) else {
+                    return Break(());
+                };
+                Some(units)
             } else {
-                herd.handle_unit_hit(unit);
+                None
+            };
+            Continue((
+                Game::for_herd(owner, herd, runtime, crate::astar::objects::HerdInputs::read(world)),
+                member,
+                counter,
+            ))
+        },
+        |fields, (mut game, member, counter)| {
+            let mut herd = Herd::new(&mut game, fields);
+            if let Some(units) = counter {
+                herd.attack(member.last_attacker, &units);
+            } else {
+                herd.handle_unit_hit(unit, member);
             }
         },
     );
@@ -78,7 +96,19 @@ pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool) {
 
 /// `AddUnit` in `owner`.
 pub fn add_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
-    edit_herd_in(owner, |_| AreaEdit::TimedUpdate(herd), |h| h.add_unit(unit)).1
+    use std::ops::ControlFlow::{Break, Continue};
+    AreaEdit::run_phase(
+        owner,
+        |_| AreaEdit::TimedUpdate(herd),
+        |world, handle, fields, runtime| {
+            let Some(joined) = super::herd_world::admit(world, handle, fields, unit) else { return Break(false) };
+            Continue((Game::for_herd(owner, handle, runtime, crate::astar::objects::HerdInputs::read(world)), joined))
+        },
+        |fields, (mut game, joined)| {
+            Herd::new(&mut game, fields).join(unit, joined);
+            true
+        },
+    )
 }
 
 /// `RemoveUnit` in `owner`.

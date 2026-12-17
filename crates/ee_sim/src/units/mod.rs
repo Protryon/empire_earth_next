@@ -64,6 +64,7 @@ pub mod cu_life;
 pub mod cu_misc;
 pub mod cu_more;
 mod cu_records;
+pub(crate) use cu_records::FinalRelease;
 pub mod cu_small;
 #[cfg(not(test))]
 pub(crate) mod cu_view;
@@ -182,8 +183,11 @@ pub mod stats;
 pub mod step;
 pub mod store;
 pub mod sweep_game;
+pub mod sync_checksum;
 pub mod tech_cases;
 pub mod tick;
+#[cfg(not(test))]
+pub mod tick_driver;
 pub mod tile_sight;
 pub mod tile_sight_host;
 pub mod town_save;

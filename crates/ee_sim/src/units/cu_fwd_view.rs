@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::capture_units::game::{capture_read_for, capture_read_with, ReadCapture};
+use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
@@ -149,9 +149,6 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
 }
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
-    fn set_land_planet(&mut self, unit: u64) {
-        crate::units::uu_cloak::game::set_land_planet(self.world_owner(), unit);
-    }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(self.world_owner(), unit);
         if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {
@@ -184,17 +181,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
                 .is_some_and(crate::units::cls_dispatch::is_aircraft),
         })
     }
-    fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
-        let (reach, before) = result;
-        capture_read_with(self.world_owner(), unit, |view| ReadCapture {
-            which: 0,
-            func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
-            unit,
-            target,
-            result: i32::from(reach),
-            extra: [before as u32, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
-        });
-    }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         capture_read_for(
             self.world_owner(),
@@ -208,19 +194,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             },
         );
     }
-    fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
-        capture_read_for(
-            self.world_owner(),
-            ReadCapture {
-                which: 1,
-                func: crate::combat::cg_query::EE_COMBAT_XR_BORDERING,
-                unit,
-                target,
-                result: i32::from(result),
-                extra: [0; 3],
-            },
-        );
-    }
+
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
         sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);
@@ -278,10 +252,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             eu_more::init_complex(step.world, unit, kind, player as u64)
         });
     }
-    // The base EEUnit contributes zero for all checksum flags.
-    fn unit_checksum(&mut self, _flags: i64) -> i32 {
-        0
-    }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }
@@ -298,10 +268,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         OwnedLiveUnit { owner: self.world_owner(), unit }.taken(suppress);
     }
     fn update_free_unit_power(&mut self, _unit: u64, player: u64) {
-        // `UpdateFreeUnitPower()`: EEPlayerUnits(player, 12)
-        if let Some(refs) = crate::units::player::refs_of(self.world_owner(), player) {
-            crate::units::player::with_ref(&refs, |p| p.update_free_unit_power(self.world_owner()));
-        }
+        super::player_units::update_free_unit_power(self.world_owner(), player);
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
         let (player, kind) = owner_and_type(self.world_owner(), unit);
@@ -312,8 +279,15 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::player_kind::pay(self.world_owner(), player, node, kind, 1.0);
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(self.world_owner(), owner_in(self.world_owner(), unit))
-            .map_or(0, |r| r.hero_count(self.world_owner(), true, true))
+        use super::player::PlayerQuery;
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.world_owner(), |target| {
+            let player = super::cu_view::LocalOwnership.resolve(target.world, unit).owner;
+            if player == 0 {
+                return 0;
+            }
+            super::player_econ::game::Heroes(super::player_units::HeroTotal { living: true, orders: true })
+                .read(target.world, player)
+        })
     }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
@@ -333,22 +307,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight(self.world_owner(), unit, None, true);
-    }
-    fn record_death(&mut self, unit: u64, count: super::cu_body::DeathCount) {
-        use super::player_stats::series;
-        use super::player_units::Roster;
-        let dead = count.target(unit);
-        super::step::UnitStep::for_owner(self.world_owner(), dead, |step| {
-            if let Some(index) = count.loss(|q| q.get(step.world, dead)) {
-                series(Roster::OwnerOf(dead), index).raise_in(step.world, 1);
-            }
-            let index = super::player_rest::death_series(step.world, dead);
-            if index != 0 {
-                // Garrison losses are attributed to the building even if the cargo had another owner.
-                let credited = if matches!(count, super::cu_body::DeathCount::Cargo { .. }) { dead } else { unit };
-                series(Roster::OwnerOf(credited), index).lower_in(step.world, 1);
-            }
-        })
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
         release_unit_ref_in(self.world_owner(), other);

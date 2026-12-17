@@ -12,9 +12,6 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
-use ee_render::gfx::effect_obj::{ee_gfx_effect_storm_move, EeGfxEffectHead};
-use ee_render::gfx::effect_state::EeGfxEffectRecord;
-use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
@@ -23,9 +20,10 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
+use super::map::world_terrain;
 use super::rast::{
-    frame_viewport, rast, scene, world_render_terrain_mut, world_terrain, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA,
-    COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
+    frame_viewport, rast, scene, world_render_terrain_mut, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS_EQUAL,
+    CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
 use super::ro_raster::raster_table as raster;
@@ -210,7 +208,7 @@ pub fn ground_shadows_render_scene() {
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(|frame| gs_lists(&frame, &mut shadows, &mut units));
+        super::ro_lists::with_view(None, |frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -310,6 +308,8 @@ pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
     use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
+    // the sky's textures (the renderer's media: read before the renderer is borrowed)
+    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
     ee_render::gx::ffi::with_renderer(|r| {
         if r.frame_mut().is_none() {
             return;
@@ -318,7 +318,6 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
             TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
         // the sky's own files and load, or the pack's file its load decoded
-        let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
         let mut sky = |name: &str, texture: ee_render::gfx::raster::EeGfxTexture| match decoded_as(
             r,
             texture.material().map(|m| m.texture),
@@ -622,7 +621,7 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     /// The frame's map's terrain.
     fn terrain(&self) -> &'static TerrainField {
-        super::rast::terrain_of(self.map)
+        crate::rts::map::terrain(self.map)
     }
 }
 
@@ -656,7 +655,7 @@ pub fn take_render_snapshot() {
     s.camera_pitch = pitch;
     s.in_cinematic = cinematic;
     s.map = map;
-    s.space_map = map != 0 && super::rast::terrain_of(map).is_space_map();
+    s.space_map = map != 0 && crate::rts::map::terrain(map).is_space_map();
 }
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
@@ -724,7 +723,8 @@ pub(super) fn rc_fill(
         let world_key = super::render_object::world_key(owner, world, player, group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     });
-    super::ro_lists::with_view(|lists| {
+    let session = owner.shared();
+    super::ro_lists::with_view(Some(&session.graphics), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,
@@ -740,38 +740,6 @@ pub(super) fn rc_fill(
         };
         rfil::write(&classes, &f);
     });
-}
-
-// ---- EEEffect's storm bounds (EEEffectHost.cpp)
-
-use ee_sim::world::environment::StormRect;
-
-fn fx_put_bounds(out: &mut StormRect, b: &[i32; 4]) {
-    out.left = b[0] as i32;
-    out.top = b[1] as i32;
-    out.right = b[2] as i32;
-    out.bottom = b[3] as i32;
-}
-
-/// EEEffect::Move (the weather storms'): every tile one step towards its place around the new centre, the storm
-/// recentred on the terrain there; the tiles' bounds written when it moved (ee_gfx effect_storm.rs).
-///
-/// # Safety
-/// `effect` is a live effect, `bounds` its caller's rectangle.
-pub fn storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut StormRect) {
-    let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    // SAFETY: `effect` is the caller's live storm effect; `b` holds the four bounds
-    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) } {
-        fx_put_bounds(out, &b);
-    }
-}
-
-/// EEEffect::GetBounds: the storm's tiles' bounds, written when it has tiles.
-pub fn storm_bounds(record: *const c_void, bounds: &mut StormRect) {
-    let mut b = [0i32; 4];
-    if ee_gfx_storm_bounds(super::records::ref_of(record.cast::<EeGfxEffectRecord>()), &mut b) {
-        fx_put_bounds(bounds, &b);
-    }
 }
 
 #[cfg(test)]

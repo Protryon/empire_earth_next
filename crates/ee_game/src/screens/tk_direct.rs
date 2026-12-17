@@ -16,7 +16,7 @@ use crate::screens::scratch::WideSlot as S;
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
 pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
-    ee_render::gfx::input_views::set_mouse_bounds(ee_base::math::types::GeRectangle { left, top, right, bottom }, true);
+    crate::rts::mouse::with(|m| m.set_bounds(ee_base::math::types::GeRectangle { left, top, right, bottom }, true));
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
@@ -25,7 +25,7 @@ fn pick_at(owner: &crate::sim_world::WorldCell, x: f32, y: f32, flags: u32) -> u
 }
 /// The same at `gMouse->mPosition`.
 pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32) -> usize {
-    let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+    let p = crate::rts::mouse::position();
     pick_at(owner, p.x, p.y, flags)
 }
 pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell) -> usize {
@@ -63,7 +63,7 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
 fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
     use crate::gamecpp::OwnedPtr;
     use ee_base::{
-        fs::{path_obj::FsPath, spec::TempSpec, status},
+        fs::{path_obj::FsPath, spec::TempSpec},
         ustring::UString,
     };
 
@@ -74,7 +74,7 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
         &mut resource,
     );
     let resource = OwnedPtr::new(resource, crate::screens::fs_direct::spec_delete);
-    if result == status::OK {
+    if result == 0 {
         return Some(resource);
     }
 
@@ -126,12 +126,12 @@ pub(crate) fn ui_minimize() {
     }
 }
 pub(crate) fn ui_mute(muted: bool) {
-    ee_audio::mixer::ffi::SPIMSetMuted(muted);
+    ee_audio::mixer::real::SPIMSetMuted(muted);
 }
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {
     let w = |height: bool| (crate::screens::obj_direct::window_size(height) >> 1) as f32;
-    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) });
+    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) }));
 }
 pub(crate) fn mouse_input_lock_enter() {
     crate::rts::ge_direct::mouse_input_enter();

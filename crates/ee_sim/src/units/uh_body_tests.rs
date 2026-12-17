@@ -540,6 +540,11 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     fresh.unit.mUnitClass = Some(class);
     let (key, _) = w.units_mut().insert(fresh, true);
     w.units_mut().register_saved_id(SavedUnitId::new(42), key);
+    w.unit_ids.register(42, old as usize);
+    let order = UnitQueries::order(42).resolve(&w);
+    assert_eq!(order.handle, old);
+    assert!(order.rally_attack(42, 0, None));
+    assert!(!order.rally_attack(42, 0, Some(77)));
     assert!(rally_targetable(&w, 42, old, true));
     assert!(!rally_targetable(&w, 42, old, false));
     assert!(!rally_targetable(&w, u32::MAX, old, true));

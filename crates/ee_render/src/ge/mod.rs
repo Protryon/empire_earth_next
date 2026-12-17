@@ -43,10 +43,9 @@ pub mod model_store;
 pub use ee_sim::geom::visibility as physical;
 /// cbindgen:ignore
 pub mod pixel;
-pub mod prim;
 pub mod rastobj;
 pub mod smallobj;
-/// `GEInitialize` and `GEShutdown`: the engine's start-up over one-statement C++ shims.
+/// `GEInitialize` and `GEShutdown`: the engine's start-up.
 pub mod startup;
 pub mod surface_px;
 pub mod texobj;

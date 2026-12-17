@@ -1,5 +1,5 @@
 //! Player file driver. Only a contiguous section of player records borrows
-//! the world. RTS units, technology, patrols and herds can all call back into it.
+//! the world. RTS units, technology lifecycle, patrols and herds can all call back into it.
 use crate::sim_world::WorldCell;
 use ee_sim::cp::player_game::ComputerArchive;
 use ee_sim::tech::tree_objects as tree;
@@ -85,29 +85,15 @@ impl PlayerArchive for Driver<'_> {
     fn copy_database(&mut self, id: Self::Technology) {
         tree::copy_database_in(self.owner, id);
     }
-    fn load_tech(&mut self, loaded: Self::Technology) -> i32 {
-        ee_sim::tech::nodes::load_player_tree_in(
-            self.owner,
-            loaded,
-            SaveCtx(self.file.file),
-            (self.file.major, self.file.minor),
-        )
+    fn load_patrol(&mut self) -> ee_base::fs::Result<()> {
+        let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file);
+        self.records(|records, _| records.publish_route(route)).map_err(|(group, status)| {
+            patrol_group::game_dereference(self.owner, group);
+            status
+        })
     }
-    fn save_tech(&mut self, id: Self::Technology) -> i32 {
-        ee_sim::tech::nodes::save_player_tree_in(self.owner, id, SaveCtx(self.file.file))
-    }
-    fn load_patrol(&mut self) -> i32 {
-        let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file as u64);
-        match self.records(|records, _| records.publish_route(route)) {
-            Ok(()) => 0,
-            Err((group, status)) => {
-                patrol_group::game_dereference(self.owner, group);
-                status
-            }
-        }
-    }
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
-        patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
+    fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()> {
+        patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file)
     }
     fn release_wonders(&mut self, mut releases: WonderReleases) {
         while releases.run(self.owner) {
@@ -127,7 +113,12 @@ fn a_partial_section_releases_the_world_but_keeps_the_archive_queue() {
         record.fields.mQueued.entry(4).0 = 7.0;
         world.register_unplaced_player(record)
     });
-    let file = SaveFile { file: 0, major: 0, minor: 280, source: ee_sim::save_versions::LoadSource::SavedGame };
+    let file = SaveFile {
+        file: ee_base::fs::FileHandle::NULL,
+        major: 0,
+        minor: 280,
+        source: ee_sim::save_versions::LoadSource::SavedGame,
+    };
     let mut driver = Driver::new(&owner, player, file);
     let status = driver.records(|records, saved| {
         assert_eq!(records.queue_entry(0), (4, 7.0));

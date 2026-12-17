@@ -20,7 +20,7 @@ use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::lle_enums::MouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::UString;
-use ee_net::net::ffi_protocol::{pr_get, pr_reset, pr_send_single};
+use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
@@ -37,6 +37,7 @@ use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::with_objects;
 use crate::screens::scratch::{Object, WideSlot as S};
 use crate::screens::str_direct;
+use ee_base::fs::ResultCode as _;
 
 /// cbindgen:ignore
 mod sys {
@@ -67,7 +68,7 @@ fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
 
 /// `gViewport` (`gU4E8F08`): the main 3D viewport's center.
 fn viewport_center() -> Ge2DPoint {
-    let vp = crate::gamecpp::rast::game_viewport_ref();
+    let vp = crate::gamecpp::rast::game_viewport();
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
@@ -116,9 +117,9 @@ pub(crate) fn cem_find_campaign() -> i64 {
     let status = slots::with_campaign_path(0, |path| match path.find_file(&name, &mut directory.0) {
         Ok(found) => {
             slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle().raw());
-            ee_base::fs::status::OK
+            0
         }
-        Err(status) => status,
+        Err(error) => error.code(),
     });
     i64::from(status)
 }
@@ -133,11 +134,11 @@ pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
     str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
     let name = UString::from_bytes(&joined);
     super::file_archive::with(archive, |a| {
-        let (status, found) = archive_find_file(a, &name);
-        if let Some(found) = found {
-            slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
-        }
-        i64::from(status)
+        let Some((found, status)) = archive_find_file(a, &name) else {
+            return i64::from(ee_base::fs::Error::NotFound.code());
+        };
+        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
+        i64::from(status.code())
     })
 }
 
@@ -218,7 +219,7 @@ pub(crate) fn options_from_last_game() {
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
 pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) {
-    (*sample.0, *id.0) = startup::load_sound(&str_direct::shim_c_text(file), false);
+    (*sample.0, *id.0) = startup::load_sound(&str_direct::shim_c_text(file), false).unwrap_or(startup::NO_SOUND);
 }
 
 /// `EEDeleteCommunications(gCommunications)`.
@@ -228,19 +229,22 @@ pub(crate) fn delete_communications() {
 
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
 pub(crate) fn server_reset_xfer() {
-    let sv = net::global().server;
-    pr_reset(sv.map_or(0, |s| s.protocol()), sv.map_or(0, |s| s.server()), true, 0);
+    if let Some(s) = net::global().server {
+        // (a freed server has no transfer to reset)
+        s.reset_xfer().ok();
+    }
 }
 
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
 pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let Some(sv) = net::global().server else { return };
-    let file = es_direct::lobby_file();
+    // (the lobby's file is still kept as a number in the screens' slots)
+    let file = ee_base::fs::FileHandle::from_raw(es_direct::lobby_file());
     let header = es_direct::lobby_header();
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
-    let mut out_id = 0u32;
-    if sv.xfer_file_to_client(file, checksum, send_to, &mut out_id) == 0 {
+    // (a slot that takes no transfer leaves the id as it was)
+    if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
         *id.0 = out_id;
     }
 }
@@ -938,7 +942,7 @@ pub(crate) fn portrait_improvement_name(u: usize) {
 }
 
 pub(super) fn select_visible_type(lasso: &mut super::game_actions::EeScreensGaFields, unit: usize, mode: i64) {
-    let rect = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
+    let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, unit| {
         let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
         Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
@@ -1147,17 +1151,12 @@ pub(crate) fn mf_gate_update(call: &FormCallHead) {
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
-    super::uit_pick::ground_tile(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), x, y, true);
+    super::uit_pick::ground_tile(crate::rts::mouse::position(), x, y, true);
 }
 
 pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShimLongOut) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(
-        owner,
-        session,
-        ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
-        direction.0,
-    );
+    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0);
 }
 
 fn dialog_portrait(call: &FormCallHead) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
@@ -1180,7 +1179,7 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
     if let Some(dialog) = &call.o.mMessage {
         joined.extend_from_slice(dialog.mSound.bytes());
     }
-    (*sample.0, *length.0) = startup::load_sound(&joined, true);
+    (*sample.0, *length.0) = startup::load_sound(&joined, true).unwrap_or(startup::NO_SOUND);
 }
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
@@ -1228,12 +1227,12 @@ pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
     crate::rts::ge_direct::rs(get!(gRasterizer) as usize, scr).frames_per_second()
 }
 
-pub(crate) fn mff_read_bool(file: usize, field: &mut bool) -> i64 {
-    FileHandle::from_raw(file).read_bool(field) as i64
+pub(crate) fn mff_read_bool(mut file: FileHandle, field: &mut bool) -> i64 {
+    file.read_bool().store_in(field) as i64
 }
 
-pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
-    FileHandle::from_raw(file).write_bool(value) as i64
+pub(crate) fn mff_write_bool(mut file: FileHandle, value: bool) -> i64 {
+    file.write_bool(value).code() as i64
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
@@ -1249,7 +1248,7 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_at(owner, session, ee_render::gfx::input_views::mouse_position().unwrap_or_default());
+    sys::preview_at(owner, session, crate::rts::mouse::position());
 }
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
@@ -1629,22 +1628,19 @@ pub(crate) fn um_load_database(manager: usize) {
     use crate::screens::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     database::load(
         db_text::find_in_data_path,
-        |table, handle| {
-            let file = FileHandle::from_raw(handle);
-            match table {
-                database::Table::Hud => match file.with(|f| database::hud_layout(f, EE_SCREENS_UMC_FORM_MAIN_GAME)) {
-                    Ok(Some(layout)) => {
-                        let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
-                        super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
-                        0
-                    }
-                    Ok(None) => 0,
-                    Err(status) => status,
-                },
-                database::Table::Hotkeys => {
-                    file.with(crate::screens::game_event::shortcuts::load);
+        |table, file| match table {
+            database::Table::Hud => match file.with(|f| database::hud_layout(f, EE_SCREENS_UMC_FORM_MAIN_GAME)) {
+                Ok(Some(layout)) => {
+                    let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
+                    super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
                     0
                 }
+                Ok(None) => 0,
+                Err(status) => status,
+            },
+            database::Table::Hotkeys => {
+                file.with(crate::screens::game_event::shortcuts::load);
+                0
             }
         },
         db_text::file_delete,

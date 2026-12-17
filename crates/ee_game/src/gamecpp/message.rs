@@ -495,7 +495,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(super::records::g_fields().mCurrentPlayer as i64),
             ],
         );
-        super::net::global().local_input(response, MSG_SLOT_SERVER);
+        super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
     }
 }
 
@@ -518,7 +518,7 @@ fn load_or_save_game(m: P) {
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         if let Some(s) = super::net::global().server {
-            s.log_response(response);
+            s.log_response(response).ok();
         }
     } else {
         crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
@@ -614,7 +614,7 @@ fn saved_group_select(owner: &crate::sim_world::WorldCell, m: P, shared: &ee_sim
         true,
     );
     if slot == local_slot && owner.inspect(std::panic::Location::caller(), |world| world.executing_local_selection) {
-        ee_render::gfx::input_views::set_mouse_pointer(0);
+        crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(0);
@@ -811,14 +811,6 @@ pub fn msg_world_act(
         WorldCommand::PostPhysics { event } => {
             md::physics_post(event as u32);
         }
-        WorldCommand::CollisionUnit { unit } => {
-            super::globals::set!(gCollisionDetectionUnit, unit as u32);
-        }
-        WorldCommand::CollisionFlags => {
-            // SAFETY: the world's member
-            let flags = &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags;
-            *flags = (flags.wrapping_add(1)) % 16;
-        }
         WorldCommand::Zoom { zoom } => {
             super::camera_io::CameraIoHost::new(owner, &shared.camera).set_zoom(zoom);
         }
@@ -828,9 +820,9 @@ pub fn msg_world_act(
             md::physics_set_slow_playback(slow);
             if let Some(client) = super::net::global().client {
                 if slow {
-                    client.set_slow_playback();
+                    client.set_slow_playback().ok();
                 } else {
-                    client.set_normal_playback();
+                    client.set_normal_playback().ok();
                 }
             }
         }
@@ -882,12 +874,12 @@ pub fn msg_world_act(
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
             if let Some(s) = super::net::global().server {
-                s.clear_send_to_slot_array();
+                s.clear_send_to_slot_array().ok();
             }
         }
         WorldCommand::LoadResponses { count } => {
@@ -896,7 +888,7 @@ pub fn msg_world_act(
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
             if let Some(server) = super::net::global().server {
-                server.set_send_to_slot_for_player(player as u8, to as u8);
+                server.set_send_to_slot_for_player(player as u8, to as u8).ok();
             }
         }
         WorldCommand::AllLoaded => {
@@ -909,7 +901,7 @@ pub fn msg_world_act(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
@@ -1077,11 +1069,6 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 0,
             );
         }
-        UnitCommand::RallyTime { queue } => {
-            if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {
-                queue_add_time(owner, u, queue, 60000);
-            }
-        }
         UnitCommand::Replant { player } => {
             ee_sim::units::uc_create::game::replant(owner, u as u64, player);
         }
@@ -1159,14 +1146,12 @@ pub fn msg_player_act(
     recording: &ee_sim::app::capture::Recording,
 ) {
     match command {
-        PlayerCommand::ShiftMode { enabled } => {
-            pfields(pl).mShiftMode = enabled;
+        PlayerCommand::ShowShiftMode { enabled } => {
             if pl == current() {
-                ee_render::gfx::input_views::set_mouse_shift_mode(enabled);
+                crate::rts::mouse::with(|m| m.set_shift_mode(enabled));
             }
         }
-        PlayerCommand::SeesAll => {
-            prts(pl).mSeesAll = !prts(pl).mSeesAll;
+        PlayerCommand::RedrawMinimap => {
             if pl == current() {
                 super::minimap::ee_gamecpp_minimap_redraw();
             }
@@ -1175,11 +1160,7 @@ pub fn msg_player_act(
             // pl->mTechnologies->Walk(AdvanceEpoch)
             crate::tech_tree::host::tree(crate::tech_tree::objects::player_tree(pl)).advance_epoch();
         }
-        PlayerCommand::Jit | PlayerCommand::UpdateJit => {
-            // (JIT falls through)
-            if command == PlayerCommand::Jit {
-                pfields(pl).mJITManufacturing = !pfields(pl).mJITManufacturing;
-            }
+        PlayerCommand::UpdateJit => {
             if pl == current() {
                 md::ui_update_jit();
             }
@@ -1194,11 +1175,6 @@ pub fn msg_player_act(
                 arg as i32,
                 recording,
             );
-        }
-        PlayerCommand::ChatType { kind } => psaved(pl).mChatType = kind as u32,
-        PlayerCommand::SendChat { target, enabled } => psaved(pl).mSendChatMessage[target as usize] = enabled,
-        PlayerCommand::Report { first, second } => {
-            owner.update(|world| ee_sim::units::player_stats::report(world, pl as u64, first as i32, second as i32));
         }
         PlayerCommand::ClearSaved { index } => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)

@@ -78,10 +78,6 @@ impl ClassProfile {
             death_effect: record.links.mDeathEffect.raw() as u64,
         }
     }
-    // The production and transport code reads the unsigned type field as a signed long.
-    pub fn signed_type(self) -> i64 {
-        i64::from(self.unit_type as i32)
-    }
     pub(super) fn needs_transform(self) -> bool {
         self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
     }
@@ -933,8 +929,7 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     input.target = location;
     let out = chained_launch(h, &mut input, chain, TAG_CBLS, trace);
     let t = unflatten(&out.launch);
-    let tile = h.launch_tile(out.tile, position(&t));
-    let special = h.special_shot(unit, out.flaming != 0);
+    let (tile, special) = h.launch_site(unit, out.tile, position(&t), out.flaming != 0);
     if special != SpecialShot::Ordinary {
         if let SpecialShot::Flaming { class, player } = special {
             shot_class = class;
@@ -1028,33 +1023,72 @@ pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
     h.unit_action_changed(unit);
 }
 
-/// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
-/// placed there (short of it by the stray distance).
+pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEdit, GeTransformation) {
+    let [x, y] = tile.map(|v| v as f32 + 0.5);
+    let heading = um_arctan2(-(x - here[0]), y - here[1]);
+    let mut t = GeTransformation::IDENTITY;
+    set_position(&mut t, [x, y, here[2]]);
+    t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
+    let p = t.apply_point(Ge3DPoint { x: 0.0, y: 1.0 - stray, z: 0.0 });
+    set_position(&mut t, [p.x, p.y, p.z]);
+    (UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }), t)
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn centre_move(self) -> Option<GeTransformation> {
+        let u = self.world.units().get(self.key?)?;
+        if u.complex.mGoalState.is_none() {
+            UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
+            return None;
+        }
+        let stray = self
+            .world
+            .data
+            .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
+            .mFloatValue;
+        let (edit, pose) = centre_pose([u.rts.mTileX, u.rts.mTileY], position(&u.physical_model.location), stray);
+        edit.apply_in(self.world, self.handle);
+        Some(pose)
+    }
+}
+
+/// Path release can move the unit. Allocate the destination goal from the
+/// new tile and altitude in the same world that receives the goal.
+pub(super) struct TileCentre(pub u64);
+
+impl TileCentre {
+    pub(super) fn point(&self, world: &crate::World) -> [f32; 3] {
+        let Some(u) = world.units().get_by_handle(self.0) else { return [0.5, 0.5, 0.] };
+        let z = if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCanFly) {
+            u.complex.mHeight
+        } else {
+            super::rec::TileSource::Unit(self.0).in_world(world).map_or(0., |t| t.height())
+        };
+        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
+    }
+}
+
+impl super::goal_obj::GoalMutation for TileCentre {
+    type Pending = u64;
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
+        super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
+            location: self.point(world),
+            forced_move: true,
+            ..Default::default()
+        })
+        .insert_in(world, false)
+        .expect("a location needs no targets")
+    }
+}
+
+/// Move goalless units by path, otherwise face and step toward the centre.
 pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
-    if h.current_goal(unit) == 0 {
-        h.edit_unit(unit, UnitEdit::PhysicsAction(0));
-        h.drop_unit_path(unit);
-        let point = h.tile_centre(unit);
-        let goal = h.new_location(point);
-        h.assign_unit_goal(unit, goal);
-    } else {
-        let [tx, ty] = h.tile_coords(unit).map(|v| v as f32 + 0.5);
-        let here = h.physical_position(unit);
-        let target = [tx, ty, here[2]];
-        let current = here;
-        let dx = target[0] - current[0];
-        let heading = um_arctan2(-dx, target[1] - current[1]);
-        let mut t = GeTransformation::IDENTITY;
-        set_position(&mut t, target);
-        t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-        h.edit_unit(
-            unit,
-            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }),
-        );
-        let depth = 1.0f32 - h.stray_distance();
-        let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
-        set_position(&mut t, [p.x, p.y, p.z]);
+    if let Some(t) = h.centre_move(unit) {
         h.update_unit_tile(unit, &t.m);
+    } else {
+        h.drop_unit_path(unit);
+        let goal = h.centre_goal(unit);
+        h.assign_unit_goal(unit, goal);
     }
 }
 

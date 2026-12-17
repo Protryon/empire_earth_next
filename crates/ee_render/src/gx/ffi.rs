@@ -1,5 +1,5 @@
-//! GX's objects behind one lock: the display, its devices and vertex buffers by typed id, the surfaces by
-//! [`SurfaceId`], the display settings, the test present hook and its read-back. `dx7::gx` and ee_game call these
+//! GX's objects behind one lock: the display and its devices by typed id, the surfaces by [`SurfaceId`], the display
+//! settings, the test present hook and its read-back. `dx7::gx` and ee_game call these
 //! safe functions; the graphics system that owns them is [`crate::renderer::system`].
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::ReentrantMutexGuard;
 
 use crate::gx::abi::*;
-use crate::gx::device::{self, Device, VertexBuffer};
+use crate::gx::device::{self, Device};
 use crate::gx::directdraw::{self, DirectDraw};
 use crate::gx::gpu::WgpuBackend;
 use crate::gx::gx::*;
@@ -64,10 +64,6 @@ slot_id!(
     /// A 3D device (`GXDevice`).
     DeviceId
 );
-slot_id!(
-    /// A vertex buffer (`GXVertexBuffer`).
-    VertexBufferId
-);
 
 /// A table of reference-counted objects; a freed slot is reused.
 pub(crate) struct Slots<T>(Vec<Option<T>>);
@@ -111,7 +107,6 @@ pub(crate) struct Display {
     pub(crate) gx: GxCore,
     displays: Slots<DirectDraw>,
     devices: Slots<Device>,
-    buffers: Slots<VertexBuffer>,
     /// the screens' capture count (`DX7Screen`'s `sScreensCaptured`, `sFirstCaptureWasAttachedToDesktop`)
     capture: CaptureState,
 }
@@ -122,7 +117,6 @@ impl Display {
             gx: Gx::with_settings(WgpuBackend::default(), RealPlatform, settings().clone()),
             displays: Slots::default(),
             devices: Slots::default(),
-            buffers: Slots::default(),
             capture: CaptureState::default(),
         }
     }
@@ -278,10 +272,6 @@ pub fn device_caps() -> GxDeviceDesc {
     }
 }
 
-pub fn dd_create_vertex_buffer(fvf: u32, count: u32) -> VertexBufferId {
-    with(|display| VertexBufferId::of_index(display.buffers.insert(VertexBuffer::new(fvf, count))))
-}
-
 pub fn dd_create_device(target: SurfaceId) -> DeviceId {
     with(|display| {
         let device = directdraw::create_device(&mut display.gx, target);
@@ -297,7 +287,7 @@ pub fn surface_release(surface: SurfaceId) -> u32 {
     let mut display = guard.display.borrow_mut();
     let window = display.gx.s(surface).is_primary.then_some(display.gx.s(surface).native);
     let left = display.gx.release(surface);
-    if let Some(window) = window.filter(|w| left == 0 && !w.window.is_null()) {
+    if let Some(window) = window.filter(|w| left == 0 && w.id() != 0) {
         guard.presenter.borrow_mut().forget(&window);
     }
     left
@@ -358,24 +348,7 @@ pub fn surface_set_color_key(surface: SurfaceId, color: Option<u32>) -> GxResult
     with_gx(|gx| gx.set_color_key(surface, color))
 }
 
-// ---- vertex buffers and devices
-
-pub fn vb_release(buffer: VertexBufferId) -> u32 {
-    with(|display| {
-        let object = display.buffers.get_mut(buffer.index());
-        object.references -= 1;
-        let count = object.references;
-        if count == 0 {
-            display.buffers.remove(buffer.index());
-        }
-        count
-    })
-}
-
-/// The buffer's vertices, for the caller to fill: valid until the buffer is released (its storage never moves).
-pub fn vb_lock(buffer: VertexBufferId) -> *mut c_void {
-    with(|display| display.buffers.get_mut(buffer.index()).vertices.as_mut_ptr().cast())
-}
+// ---- devices
 
 pub fn device_enum_texture_formats(mut f: impl FnMut(&GxPixelFormat) -> bool) {
     for format in directdraw::texture_formats() {
@@ -413,45 +386,12 @@ pub fn device_set_render_target(device: DeviceId, target: SurfaceId) -> GxResult
 
 pub fn device_set_viewport(device: DeviceId, viewport: GxViewport) {
     with(|display| {
-        let object = display.devices.get_mut(device.index());
-        object.viewport = viewport;
-        object.uniform_dirty = true;
+        display.devices.get_mut(device.index()).viewport = viewport;
     })
 }
 
 pub fn device_clear(device: DeviceId, rects: Option<&[GxRect]>, flags: u32, color: u32, z: f32) -> GxResult {
     with(|display| device::clear(&mut display.gx, display.devices.get_mut(device.index()), rects, flags, color, z))
-}
-
-pub fn device_set_transform(device: DeviceId, state: u32, matrix: &GxMatrix) -> GxResult {
-    with(|display| display.devices.get_mut(device.index()).set_transform(state, matrix))
-}
-
-pub fn device_set_render_state(device: DeviceId, state: u32, value: u64) -> GxResult {
-    with(|display| display.devices.get_mut(device.index()).set_render_state(state, value))
-}
-
-pub fn device_set_stage_state(device: DeviceId, stage: u32, state: u32, value: u64) -> GxResult {
-    with(|display| display.devices.get_mut(device.index()).set_stage_state(stage, state, value))
-}
-
-pub fn device_set_texture(device: DeviceId, stage: u32, texture: Option<SurfaceId>) -> GxResult {
-    with(|display| device::set_texture(&mut display.gx, display.devices.get_mut(device.index()), stage, texture))
-}
-
-pub fn device_draw(
-    device: DeviceId,
-    primitive: u32,
-    buffer: Option<VertexBufferId>,
-    start: u32,
-    count: u32,
-    indices: Option<&[u16]>,
-) -> GxResult {
-    with(|display| {
-        let Display { gx, devices, buffers, .. } = display;
-        let vb = buffer.map(|b| buffers.get(b.index()));
-        device::draw(gx, devices.get_mut(device.index()), primitive, vb, start, count, indices)
-    })
 }
 
 // ---- test hooks

@@ -95,6 +95,7 @@ pub trait UcbRust {
     fn clear_orders(&mut self, cargo: u64, refresh: bool);
     #[cfg(test)]
     fn queued_order(&self, unit: u64, slot: (usize, usize)) -> Option<RallyOrder>;
+    #[cfg(test)]
     fn alive(&self, target: u64) -> bool;
     fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64;
     #[cfg(test)]
@@ -329,6 +330,23 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: 
     select(h, unit, true)
 }
 
+/// A suitable attack on a live target can be cloned. Otherwise issue a move order.
+fn attack_destination(world: &crate::World, goal: u64, suits: bool) -> Option<[i32; 2]> {
+    let target = world.goals().get_raw(goal).and_then(|g| match &g.state {
+        crate::world::GoalKind::AttackUnit(attack)
+            if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
+        {
+            super::rec::unit_in(world, attack.target)
+        }
+        _ => None,
+    });
+    match target {
+        Some(u) if suits && u.unit.mHitPoints > 0 => None,
+        Some(u) => Some([u.rts.mTileX, u.rts.mTileY]),
+        None => Some([0, 0]),
+    }
+}
+
 /// A copy of a rally goal for `cargo`: an attack it suits on a living target cloned, else a move to the target's
 /// tile; another goal it suits cloned, else a move to its location (`position` keeps it)
 fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
@@ -339,16 +357,24 @@ fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
 ) -> u64 {
     let goal = order.goal;
     if goal != 0 && order.rally == Rally::Attack {
-        let attack = goal;
-        if h.goal_suits(attack, cargo) && h.attack_unit_target(attack) != 0 && {
-            let target = h.attack_unit_target(attack);
-            h.alive(target)
-        } {
-            h.clone_goal(attack)
-        } else {
-            let target = h.attack_unit_target(attack);
-            let [x, y] = h.tile_coords(target).map(|v| v as f32);
+        let suits = h.goal_suits(goal, cargo);
+        // Suitability can change the target. Resolve the attack and the fallback tile together afterward.
+        #[cfg(not(test))]
+        let destination = h.map_records(|world| attack_destination(world, goal, suits));
+        #[cfg(test)]
+        let destination = {
+            let target = h.attack_unit_target(goal);
+            if suits && target != 0 && h.alive(target) {
+                None
+            } else {
+                Some(h.tile_coords(target))
+            }
+        };
+        if let Some(tile) = destination {
+            let [x, y] = tile.map(|v| v as f32);
             h.new_location_2d([x, y])
+        } else {
+            h.clone_goal(goal)
         }
     } else if h.goal_suits(goal, cargo) {
         h.clone_goal(goal)
@@ -783,7 +809,7 @@ fn mine_tiles([x, y]: [i32; 2], size: i32) -> impl Iterator<Item = [i32; 2]> {
 
 /// No callback runs until the first eligible deposit is linked. Test each
 /// deposit at its own position, not the tile that contained its handle.
-fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) -> Option<(u64, u64)> {
+fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) -> Option<u64> {
     use super::rec::{self, MapSource};
     let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
     let map = MapSource::Active(published).select(world)?;
@@ -793,7 +819,7 @@ fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) ->
             let Some(u) = rec::unit_in(world, other) else { continue };
             let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
             if super::eu_body::gather_class_in(world, (mine, other), at, (false, false)).is_some() {
-                return Some((rec::complex_handle_in(world, mine), other));
+                return Some(other);
             }
         }
     }
@@ -951,9 +977,14 @@ pub(crate) mod game {
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32) {
-            if let Some((complex, other)) = self.map_records(|world| mine_deposit(world, mine, origin, size)) {
-                cu_world::set_mine(&mut cu_body::game::Game::for_owner(self.records.owner), complex, other);
-            }
+            use crate::units::{
+                cu_records::{Link, Query},
+                step::StepUnit,
+            };
+            cu_world::replace_link(self.records.owner, StepUnit::ComplexOf(mine), |world, complex| {
+                let next = mine_deposit(world, mine, origin, size)?;
+                Some(cu_world::LinkChange { previous: Query::Mine.get(world, complex) as u64, next, link: Link::Mine })
+            });
         }
         fn return_to_base(&mut self, unit: u64, cargo: u64) {
             crate::units::cu_cargo::load_cargo(
@@ -998,9 +1029,6 @@ pub(crate) mod game {
     }
 
     impl UcbRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn alive(&self, target: u64) -> bool {
-            rec::with_unit_in(self.records.owner, target, |u| u.unit.mHitPoints > 0).unwrap_or_default()
-        }
         fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
             crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at)
         }

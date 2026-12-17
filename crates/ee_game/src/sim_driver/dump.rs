@@ -81,14 +81,17 @@ pub(super) fn checksum() -> Option<Checksum> {
     };
     let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
     gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
-    let mut units: u32 = 0;
-    let mut count: u32 = 0;
-    let mut u = h(O::DmWorldFirstUnit, 0, &[]);
-    while u != 0 {
-        units = units.wrapping_add(h(O::DmUnitChecksum, u as usize, &[3]) as u32);
-        count = count.wrapping_add(1);
-        u = crate::gamecpp::records::unit_tile_next(u as usize) as i64;
-    }
+    let (units, count) = owner.inspect(std::panic::Location::caller(), |world| {
+        let mut sum = 0u32;
+        let mut count = 0u32;
+        let mut current = world.units().first_placed();
+        while let Some(unit) = current {
+            sum = sum.wrapping_add(ee_sim::units::cu_life::tile_physics_checksum(world, unit.as_handle()));
+            count = count.wrapping_add(1);
+            current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
+        }
+        (sum, count)
+    });
     let physics = session.clock.saved();
     let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
@@ -461,13 +464,6 @@ pub(super) fn unit_type_raw(u: usize) -> i64 {
     gc::records::uc(gc::records::unit_class(u)).mUnitType as i64
 }
 
-/// `(unsigned)goal->mKind`
-fn goal_kind(owner: &crate::sim_world::WorldCell, goal: usize) -> u32 {
-    u32::from(
-        owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::goal_obj::goal_kind_at_in(world, goal)),
-    )
-}
-
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
 fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee_sim::world::unit::Unit) {
     use std::fmt::Write;
@@ -497,6 +493,8 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         o.push(&s);
         return;
     }
+    let [tile_sum, physics_sum] = owner
+        .inspect(std::panic::Location::caller(), |world| ee_sim::units::cu_life::tile_physics_parts(world, c as u64));
     let r = crate::gamecpp::records::cx(x);
     let waypoints = h(O::DmCxWpCount, x, &[]);
     s.push_str(&format!(
@@ -508,8 +506,8 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         f(O::DmCxLocY, x, &[]),
         f(O::DmCxLocZ, x, &[]),
         hexf(f64::from(r.mHeight)),
-        x8(h(O::DmComplexChecksum, c, &[1])),
-        x8(h(O::DmComplexChecksum, c, &[2])),
+        x8(i64::from(tile_sum)),
+        x8(i64::from(physics_sum)),
         waypoints as u64,
         i64::from(r.mIsPathDone),
         i64::from(r.mHasArrived),
@@ -540,12 +538,16 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
         ));
     }
     let queues = ld(h(O::DmCxQueues, x, &[]));
-    for q in 0..i64::from(queues) {
-        for g in 0..h(O::DmCxQueueSize, x, &[q]) {
-            let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(owner, goal), x8(h(O::DmGoalOos, goal, &[]))));
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let Some(unit) = world.units().get_by_handle(x as u64) else { return };
+        for q in 0..unit.goal_queues().len() {
+            let Some(queue) = unit.owned_goal_queue(q) else { continue };
+            for &goal in &queue.goals {
+                let (kind, sum) = ee_sim::units::goal_obj::checksum_entry(world, goal);
+                s.push_str(&format!(" g{q}:k{kind}:{}", x8(i64::from(sum))));
+            }
         }
-    }
+    });
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
     let ae = h(O::DmCxAeCount, x, &[]);

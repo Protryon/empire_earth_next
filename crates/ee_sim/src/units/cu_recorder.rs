@@ -385,9 +385,7 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         self.record(Trace::SCaptureCanReach, unit, target, i64::from(result), 0, &mut [0.0; 4]);
     }
-    fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
-        self.record(Trace::SCaptureBordering, unit, target, i64::from(result), 0, &mut [0.0; 4]);
-    }
+
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
         self.record(Trace::SightOn, unit, 0, x, y, &mut [0.0; 4]);
@@ -429,9 +427,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
         let (kind, player) = identity;
         self.record(Trace::UnitInit, unit, kind, player, 0, &mut [0.0; 4]);
-    }
-    fn unit_checksum(&mut self, flags: i64) -> i32 {
-        self.record(Trace::UnitChecksum, 0, 0, flags, 0, &mut [0.0; 4]) as i32
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters);
@@ -650,10 +645,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         let (old, new) = replacement;
         self.record(Trace::GoalReplace, unit, goal, old as i64, new as i64, &mut [0.0; 4]);
     }
-    fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32 {
-        let (queue, index) = slot;
-        self.record(Trace::GoalChecksum, unit, 0, queue as i64, index as i64, &mut [0.0; 4]) as i32
-    }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
         self.record(Trace::MoveSightCircle, unit, 0, 0, 0, path);
     }
@@ -728,9 +719,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         self.record(Trace::WorldCanReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        self.record(Trace::WorldBordering, unit, target, 0, 0, &mut [0.0; 4]) != 0
     }
 
     fn model(&mut self, unit: u64) -> super::AnimationModel {

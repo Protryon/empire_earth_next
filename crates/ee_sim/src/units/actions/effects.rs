@@ -200,11 +200,15 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn place_track_decal(&mut self) {
-        self.note(ActionNote::PlaceTrackDecal, 0, 0);
+        #[cfg(test)]
+        if self.host.blood_stain() {
+            self.note(ActionNote::PlaceTrackDecal, 0, 0);
+        }
         #[cfg(not(test))]
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            self.host.step(|step| {
+            let host = self.host;
+            host.step(|step| {
                 let world = step.world;
                 let u = world.units().get(step.key?)?;
                 let c = world.class(u.unit.mUnitClass?)?;
@@ -218,6 +222,7 @@ impl ActionReads<'_> {
                     },
                 };
                 if request.graphic_effect != 0 {
+                    self.note(ActionNote::PlaceTrackDecal, 0, 0);
                     world.emit_effect(request);
                 }
                 Some(())

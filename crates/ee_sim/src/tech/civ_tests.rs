@@ -445,7 +445,8 @@ impl CivHost for World {
                 StatStep::Write(stat) => {
                     self.write_stat(player, unit, stat);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        self.area_effects(player);
+                        assert_eq!(player, 1);
+                        self.log.push(Event::AreaEffects);
                     }
                 }
                 StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
@@ -485,10 +486,6 @@ impl CivHost for World {
         assert_eq!(player, 1);
         self.log.push(Event::Population);
         self.population
-    }
-    fn area_effects(&mut self, player: i32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::AreaEffects)
     }
     fn research(&mut self, player: i32, tech: i64) {
         assert_eq!(player, 1);

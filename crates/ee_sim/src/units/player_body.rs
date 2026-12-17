@@ -7,7 +7,6 @@
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::selection::{self as sel, SelectionHost};
-use crate::world::group::GroupKind;
 
 /// `kActionMoveToNextPatrolPoint`
 const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
@@ -66,7 +65,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn delete_herd(&mut self, herd: u64);
     fn release_held_unit(&mut self, unit: u64);
     fn set_viewed(&mut self, player: u64, unit: u64);
-    fn next_complex(&mut self, player: u64, previous: u64) -> u64;
+    fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64;
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
@@ -77,8 +76,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn requeue(&mut self, player: u64);
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
-    fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget>;
-    fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64;
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
     fn kill_stranded(&mut self, unit: u64);
@@ -100,8 +97,8 @@ pub trait PlayerBodyHost: SelectionHost {
     fn list_clear(&mut self, player: u64, list: PlayerList, release: bool) {
         self.list_op(player, list, ListOp::Clear(release));
     }
-    /// Clear off-map records and drain their unit references in order.
-    fn clear_off_map(&mut self, player: u64);
+    /// Release off-map units before detaching patrol groups.
+    fn clear_routes(&mut self, player: u64);
 }
 
 fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
@@ -110,36 +107,77 @@ fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
 
 /// `this->mViewedUnit` dereferenced and cleared (the destructor's, `Reset`'s, `Clear`'s).
 fn drop_viewed<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let v = h.viewed_unit(p);
+    let v = h.current_view(p).unit;
     if v != 0 {
         h.release_held_unit(v);
         set_viewed(h, p, 0);
     }
 }
 
-/// Release may run the old unit's destructor. Only then resolve the player
-/// again and install the new view together with its holder.
-fn replace_network_view<H: GroupHost>(h: &mut H, player: u64, old: u64, unit: u64) -> u64 {
-    if old != 0 {
-        h.dereference_unit(old);
+/// Server messages transfer the network view and then restore the saved
+/// local view. A release can run a destructor, so re-read the player after
+/// each one. With no holder to release, finish in the same world edit.
+enum ViewChange {
+    Select { player: u64, unit: u64 },
+    EndMessage(Option<(u64, u64, u64)>),
+    Install { player: u64, unit: u64, local: Option<u64> },
+    RestoreLocal { player: u64, unit: u64 },
+}
+
+impl ViewChange {
+    fn advance(mut self, world: &mut crate::World) -> Option<(u64, Self)> {
+        use super::player_objects::RtsUnitHandle;
+        loop {
+            let (release, next) = match self {
+                Self::Select { player, unit } => {
+                    let old =
+                        world.player_by_handle(player).map_or(0, |pl| pl.objects.mSelectedViewedUnit.raw() as u64);
+                    (old, Self::Install { player, unit, local: None })
+                }
+                Self::EndMessage(None) => {
+                    world.executing_local_selection = false;
+                    return None;
+                }
+                Self::EndMessage(Some((player, local, group))) => {
+                    let (unit, old) = end_selection(world, player, group);
+                    (old, Self::Install { player, unit, local: Some(local) })
+                }
+                Self::Install { player, unit, local } => {
+                    let mut viewed = 0;
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+                        viewed = pl.objects.mViewedUnit.raw() as u64;
+                    }
+                    if let Some(id) = world.units().id_of_handle(unit) {
+                        world.units_mut().add_holder(id);
+                    }
+                    (viewed, Self::RestoreLocal { player, unit: local? })
+                }
+                Self::RestoreLocal { player, unit } => {
+                    // The holder from begin_selection belongs to the restored view.
+                    if let Some(pl) = world.player_by_handle_mut(player) {
+                        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+                    }
+                    return None;
+                }
+            };
+            if release != 0 {
+                return Some((release, next));
+            }
+            self = next;
+        }
     }
-    h.update_world(|world| {
-        let mut viewed = 0;
-        if let Some(pl) = world.player_by_handle_mut(player) {
-            pl.objects.mSelectedViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
-            viewed = pl.objects.mViewedUnit.raw() as u64;
+
+    fn run(mut self, h: &mut impl GroupHost) {
+        while let Some((unit, next)) = h.update_world(|world| self.advance(world)) {
+            h.dereference_unit(unit);
+            self = next;
         }
-        if let Some(id) = world.units().id_of_handle(unit) {
-            world.units_mut().add_holder(id);
-        }
-        viewed
-    })
+    }
 }
 
 pub fn set_selected_viewed_unit<H: GroupHost>(h: &mut H, player: u64, unit: u64) {
-    let old = h
-        .inspect(|world, _| world.player_by_handle(player).map_or(0, |pl| pl.objects.mSelectedViewedUnit.raw() as u64));
-    replace_network_view(h, player, old, unit);
+    ViewChange::Select { player, unit }.run(h);
 }
 
 /// The server temporarily makes the network selection active. Keep the
@@ -187,26 +225,16 @@ impl LocalSelection {
             }
         });
         execute();
-        let restored = h.update_world(|world| {
-            let Some((player, unit, group)) = saved else {
-                world.executing_local_selection = false;
-                return None;
-            };
-            let (viewed, old) = end_selection(world, player, group);
-            Some((player, unit, viewed, old))
-        });
-        let Some((p, unit, viewed, old)) = restored else { return };
-        let current = replace_network_view(h, p, old, viewed);
-        if current != 0 {
-            h.dereference_unit(current);
-        }
-        // The holder from begin_selection now belongs to the restored view.
-        h.update_world(|world| {
-            if let Some(pl) = world.player_by_handle_mut(p) {
-                pl.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
-            }
-        });
+        ViewChange::EndMessage(saved).run(h);
     }
+}
+
+/// Capture the active selection once alongside the first complex unit.
+/// Re-read the successor after every replacement.
+#[derive(Default)]
+pub struct SwapWalk {
+    pub(super) previous: u64,
+    pub(super) active: u64,
 }
 
 /// `UnitsSwapped(swaps)`: every complex unit and air traffic controller replaces the old units by the new ones; each
@@ -214,42 +242,22 @@ impl LocalSelection {
 /// the old one's player), the interface is told for the local player, an unbuilt wall becomes a construction site
 /// and a wonder is replaced.
 pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)]) {
-    let group = h.player_selection(p).active as G;
-    let mut u = h.next_complex(p, 0);
-    while u != 0 {
-        h.replace_complex(u, swaps);
-        u = h.next_complex(p, u);
+    let mut walk = SwapWalk::default();
+    loop {
+        let unit = h.next_complex(p, &mut walk);
+        if unit == 0 {
+            break;
+        }
+        h.replace_complex(unit, swaps);
+        walk.previous = unit;
     }
+    let group = walk.active as G;
     h.replace_air_traffic(p, swaps);
     for &(old, new) in swaps {
         if old == 0 || new == 0 {
             continue;
         }
-        let (same_player, active) = h.inspect(|world, records| {
-            (records.snapshot(old).player == records.snapshot(new).player, go::contains(world, group, old))
-        });
-        if active {
-            go::remove_unit(h, group, old);
-            if same_player {
-                go::add(h, group, new);
-            }
-            go::copy_player_selection(h, p);
-        }
-        for i in 0..20 {
-            let Some(g) = h.inspect(|world, records| {
-                let g = records.saved_group_at(p, i) as G;
-                go::contains(world, g, old).then_some(g)
-            }) else {
-                continue;
-            };
-            go::remove_unit(h, g, old);
-            if same_player {
-                go::add(h, g, new);
-            }
-        }
-        if let Some(owner) = h.selection_owner(p) {
-            h.post_selection(&owner);
-        }
+        go::swap_selection(h, p, group, (old, new));
         h.swap_player_lists(p, old, new);
     }
 }
@@ -283,14 +291,12 @@ fn swap_player_lists(world: &mut crate::World, player: u64, old: u64, new: u64) 
 /// `UnselectAllUnits()`: no viewed unit, the selection emptied.
 pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
     sel::update_selection(h, p, 0, true);
-    let g = h.player_selection(p).active as G;
-    go::clear(h, g);
+    go::clear_active_selection(h, p);
 }
 
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
 pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
-    let g = h.player_group(p, index as i64) as G;
-    go::clear_saved_button(h, g, index + 1);
+    go::clear_saved_button(h, p, index);
 }
 
 /// Retain the original catalog across a media call. Resolve each effect
@@ -370,14 +376,14 @@ pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
 
 /// The point can have its own patrol, distinct from the town's route.
 #[derive(Debug, PartialEq)]
-pub struct PatrolTarget {
+struct PatrolTarget {
     pub(super) unit: u64,
     pub(super) point: u64,
     pub(super) patrol: u64,
 }
 
 /// The nearest-town search reads geometry and records its outline checks
-/// without leaving the borrow. Release it before creating the active group.
+/// without leaving the borrow that creates the active group.
 fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<PatrolTarget> {
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
     let &unit = lists[PlayerList::Repatrol].get(index)?;
@@ -408,20 +414,98 @@ pub(crate) fn nearest_patrol(world: &crate::World, unit: u64) -> Option<(crate::
     Some((id, point))
 }
 
-/// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
-/// nearest town's patrol in a new group; the list emptied (released).
+#[derive(Default)]
+struct PatrolRestore {
+    remaining: Option<usize>,
+    phase: PatrolPhase,
+}
+
+#[derive(Default)]
+enum PatrolPhase {
+    #[default]
+    Next,
+    Publish {
+        group: u64,
+        target: PatrolTarget,
+    },
+    Goal {
+        group: u64,
+        target: PatrolTarget,
+    },
+    Install {
+        group: u64,
+        goal: u64,
+    },
+}
+
+enum PatrolAction {
+    Depart { group: u64, unit: u64, departure: go::Departure },
+    Filter(u64),
+    Delete(u64),
+    Plan(u64),
+}
+
+impl PatrolRestore {
+    /// Freeze the list length, but find the nearest point only after all
+    /// callbacks for later entries have finished. Admission can destroy a
+    /// previous group, so publish the new one only after it completes.
+    fn advance<H: GroupHost>(&mut self, world: &mut crate::World, player: u64) -> Option<PatrolAction> {
+        loop {
+            match std::mem::take(&mut self.phase) {
+                PatrolPhase::Next => {
+                    let count = self.remaining.get_or_insert_with(|| {
+                        super::player_lists::with_player_lists_in(world, player, |lists| {
+                            lists[PlayerList::Repatrol].len()
+                        })
+                        .expect("live player for mLists")
+                    });
+                    *count = count.checked_sub(1)?;
+                    let Some(target) = repatrol_target(world, player, *count) else { continue };
+                    let group = go::new_active_group(world, player);
+                    let unit = target.unit;
+                    self.phase = PatrolPhase::Publish { group, target };
+                    let admission = go::Admission::Check { remove_old: false };
+                    if let Some(departure) = admission.apply(world, group, unit) {
+                        return Some(PatrolAction::Depart { group, unit, departure });
+                    }
+                }
+                PatrolPhase::Publish { group, target } => {
+                    go::group_lists_mut(world, player).pending.push(group);
+                    self.phase = PatrolPhase::Goal { group, target };
+                    return Some(PatrolAction::Filter(group));
+                }
+                PatrolPhase::Goal { group, target } => {
+                    let goal = super::goal_obj::GoalSeed::PatrolRoute { group: target.patrol, target: target.point }
+                        .insert_in(world, true)
+                        .expect("a patrol accepts absent targets");
+                    self.phase = PatrolPhase::Install { group, goal };
+                    // Filtering may have installed a goal. Its destructor
+                    // must still see the old link and the new goal's holders.
+                    let old = go::goal_of(world, group);
+                    if old != 0 {
+                        return Some(PatrolAction::Delete(old));
+                    }
+                }
+                PatrolPhase::Install { group, goal } => {
+                    go::install_goal::<H>(world, group as G, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
+                    return Some(PatrolAction::Plan(group));
+                }
+            }
+        }
+    }
+}
+
+/// Restore patrols from the last waiting unit to the first. Release the
+/// waiting list only after every new order has run.
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    let mut remaining = None;
-    while let Some(PatrolTarget { unit, point, patrol }) = h.next_patrol_target(p, &mut remaining) {
-        let g = go::new(h, GroupKind::Active, p, 0);
-        // SAFETY (below): the new live group
-        go::add(h, g, unit);
-        h.player_groups_push(p, go::GroupList::Pending, g as u64);
-        h.keep_mobile(g as u64);
-        let goal = h.new_patrol_goal(point, patrol);
-        go::clear_goal(h, g);
-        go::order_goal(h, g, goal, false, Some(ACTION_MOVE_TO_NEXT_PATROL_POINT));
-        h.plan_patrol(g as u64);
+    let mut pass = PatrolRestore::default();
+    while let Some(action) = h.update_world(|world| pass.advance::<H>(world, p)) {
+        match action {
+            PatrolAction::Depart { group, unit, departure } => go::finish_admission(h, group, unit, Some(departure)),
+            PatrolAction::Filter(group) => h.keep_mobile(group),
+            PatrolAction::Delete(goal) => h.delete_goal(goal),
+            PatrolAction::Plan(group) => h.plan_patrol(group),
+        }
     }
     h.list_clear(p, PlayerList::Repatrol, true);
 }
@@ -489,8 +573,7 @@ fn drop_areas<H: PlayerBodyHost>(h: &mut H, p: u64, destroying: bool) {
         delete_areas(h, p, false);
         h.list_clear(p, PlayerList::Repatrol, true);
     }
-    h.clear_off_map(p);
-    h.list_clear(p, PlayerList::Patrols, true);
+    h.clear_routes(p);
 }
 
 /// `~EEPlayer()`: the groups, the construction sites, the viewed units, the doppelgangers, the media, the tech tree,
@@ -844,12 +927,10 @@ impl PlayerRepair {
         let version = self.version;
         let mut result = blink_result.unwrap_or(self.air_traffic);
         if result == OK {
-            let g = h.player_selection(p).active as G;
-            go::repair_pointers(h, g);
+            go::repair_pointers(h, go::GroupSource::Active(p));
         }
-        for i in 0..20 {
-            let g = h.player_group(p, i) as G;
-            go::repair_pointers(h, g);
+        for index in 0..20 {
+            go::repair_pointers(h, go::GroupSource::Saved { player: p, index });
         }
         let mut walk = ListWalk::Live(0);
         while let Some(herd) = h.next_entry(p, PlayerList::Herds, &mut walk) {
@@ -1822,8 +1903,13 @@ pub mod game {
                 fn set_viewed(&mut self, player: u64, unit: u64) {
                     self.set_viewed_unit(player, unit);
                 }
-                fn next_complex(&mut self, player: u64, previous: u64) -> u64 {
-                    self.inspect(|world,_|next_complex_unit(world, player, previous))
+                fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64 {
+                    self.inspect(|world, records| {
+                        if walk.previous == 0 {
+                            walk.active = records.selection_pair(player).active;
+                        }
+                        next_complex_unit(world, player, walk.previous)
+                    })
                 }
                 fn swap_player_lists(&mut self,player:u64,old:u64,new:u64) {
                     if self.update_world(|world|swap_player_lists(world,player,old,new)) {
@@ -1837,10 +1923,7 @@ pub mod game {
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
-                    let mut batch = player_events::EventBatch::clear(player,owned);
-                    while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
-                        boundary.deliver(self.world_owner());
-                    }
+                    self.deliver_events(player_events::EventBatch::clear(player,owned));
                 }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64
@@ -1857,10 +1940,7 @@ pub mod game {
                 }
                 fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
                     let _ = version;
-                    let mut batch = player_events::EventBatch::repair(player);
-                    while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
-                        boundary.deliver(self.world_owner());
-                    }
+                    self.deliver_events(player_events::EventBatch::repair(player));
                     0
                 }
                 fn requeue(&mut self, player: u64) {
@@ -1882,24 +1962,6 @@ pub mod game {
                         player_lists::with_player_lists_in(world, player, |lists| walk.next(&lists[list]))
                             .expect("live player for mLists")
                     })
-                }
-                fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget> {
-                    self.inspect(|world, _| {
-                        let count = remaining.get_or_insert_with(|| {
-                            player_lists::with_player_lists_in(world, player, |lists| lists[PlayerList::Repatrol].len())
-                                .expect("live player for mLists")
-                        });
-                        while *count != 0 {
-                            *count -= 1;
-                            if let Some(target) = repatrol_target(world, player, *count) {
-                                return Some(target);
-                            }
-                        }
-                        None
-                    })
-                }
-                fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
-                    crate::units::goal_calls::patrol_in(self.world_owner(),true, patrol, point)
                 }
                 fn keep_mobile(&mut self, group: u64) {
                     crate::units::ag_host::ee_units_ag_keep_mobile(self.world_owner(),group);
@@ -1933,25 +1995,34 @@ pub mod game {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps);
                 }
                 fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
-                    let edit = player_lists::ListEdit::Entry(player.into(), list, op);
-                    let (result, drain) = self.update_world(|world| edit.begin(world));
-                    self.drain_list(drain);
-                    result
+                    self.drain_lists([player_lists::ListEdit::Entry(player.into(), list, op)])
                 }
-                fn clear_off_map(&mut self, player: u64) {
-                    let edit = player_lists::ListEdit::OffMap(player, player_lists::OffMapOp::Clear);
-                    let (_, drain) = self.update_world(|world| edit.begin(world));
-                    self.drain_list(drain);
+                fn clear_routes(&mut self, player: u64) {
+                    self.drain_lists([
+                        player_lists::ListEdit::OffMap(player, player_lists::OffMapOp::Clear),
+                        player_lists::ListEdit::Entry(player.into(), PlayerList::Patrols, ListOp::Clear(true)),
+                    ]);
                 }
             }
         };
     }
 
     impl OwnedGroups<'_> {
-        fn drain_list(&mut self, mut drain: player_lists::ListDrain) {
-            while drain.run(self.world_owner()) {
-                self.update_world(|world| drain.advance(world));
+        fn deliver_events(&self, mut batch: player_events::EventBatch) {
+            while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
+                boundary.deliver(self.world_owner());
             }
+        }
+
+        fn drain_lists<const N: usize>(&self, edits: [player_lists::ListEdit; N]) -> u64 {
+            let mut drain = player_lists::ListDrain::new(edits);
+            while let Some(release) = self.update_world(|world| drain.advance(world)) {
+                release.finish(self.world_owner());
+                if drain.done() {
+                    break;
+                }
+            }
+            drain.result
         }
     }
 
@@ -2335,6 +2406,35 @@ mod selection_transaction_tests {
 }
 
 #[test]
+fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filtering() {
+    use crate::units::group_host::GameGroups;
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let group = go::new_active_group(&mut world, player);
+    let route = world.patrol_groups_mut().alloc(Default::default());
+    let (id, point) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let held = world.units().holders(id).unwrap();
+    let old = world.goals_mut().alloc(1, true, 0).to_raw();
+    world.groups_mut().get_raw_mut(group).unwrap().goal = old;
+    let target = PatrolTarget { unit: 0, point, patrol: route.to_raw() };
+    let mut restore = PatrolRestore { remaining: Some(0), phase: PatrolPhase::Goal { group, target } };
+    assert!(matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Delete(goal)) if goal==old));
+    assert_eq!(go::goal_of(&world, group), old);
+    assert_eq!(world.units().holders(id), Some(held + 1));
+    assert!(
+        matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Plan(planned)) if planned==group)
+    );
+    let goal = go::goal_of(&world, group);
+    assert_ne!(goal, old);
+    assert_eq!(super::patrol::group_in(&world, goal), route.to_raw());
+    let fields = go::active_group_fields(&world, group);
+    assert_eq!(fields.mAction, ACTION_MOVE_TO_NEXT_PATROL_POINT);
+    assert!(!fields.mIsQueued);
+    assert!(restore.advance::<GameGroups>(&mut world, player).is_none());
+}
+
+#[test]
 fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     use crate::units::patrol_group::EeUnitsPatrolGroup;
     use crate::world::Unit;
@@ -2493,6 +2593,30 @@ mod borrowed_player_tests {
             assert_eq!(objects.mViewedUnit.raw(), 0);
             assert_eq!(world.units().holders(id), Some(1));
         });
+    }
+
+    #[test]
+    fn network_restore_observes_a_view_changed_during_release() {
+        let mut world = crate::World::new();
+        let [(local_id, local), (_, old), (next_id, next), (_, changed)] =
+            [(); 4].map(|_| world.units_mut().insert(Box::new(Unit::new(false)), false));
+        let mut pl = Box::new(Player::new());
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next as usize);
+        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(old as usize);
+        let player = world.register_unplaced_player(pl);
+        let end = ViewChange::EndMessage(Some((player, local, 0)));
+        let (released, install) = end.advance(&mut world).unwrap();
+        assert_eq!(released, old);
+        assert_eq!(world.units().holders(next_id), Some(1));
+        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(changed as usize);
+        let (released, restore) = install.advance(&mut world).unwrap();
+        assert_eq!(released, changed);
+        assert_eq!(world.units().holders(next_id), Some(2));
+        assert!(restore.advance(&mut world).is_none());
+        let pl = world.player_by_handle(player).unwrap();
+        assert_eq!(pl.objects.mSelectedViewedUnit.raw(), next as usize);
+        assert_eq!(pl.objects.mViewedUnit.raw(), local as usize);
+        assert_eq!(world.units().holders(local_id), Some(1));
     }
 
     #[test]

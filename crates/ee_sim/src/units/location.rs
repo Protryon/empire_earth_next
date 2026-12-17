@@ -254,7 +254,7 @@ pub fn dump(goal: u64, host: &mut dyn LocationHost) {
 }
 
 /// `GetOutOfSynchChecksum`'s own part: the raw bits of the location and yaw, the flags and the group path state.
-fn checksum_of(x: EeUnitsLocationGoal) -> i64 {
+pub(super) fn checksum_of(x: EeUnitsLocationGoal) -> i64 {
     let bits = |v: f32| v.to_bits() as i32;
     let mut sum = bits(x.location[0]);
     sum = sum.wrapping_add(bits(x.location[1]));

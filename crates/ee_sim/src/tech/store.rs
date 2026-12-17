@@ -292,7 +292,7 @@ impl<'a> TechEdit<'a> {
     pub(super) fn advance_spread<W: super::contagion_store::ContagionIo>(
         self,
         spread: &mut super::contagion_store::Spread<'_, '_, W>,
-    ) -> Option<(u64, bool)> {
+    ) -> Option<super::contagion_store::SpreadPause> {
         spread.advance(self.0)
     }
 

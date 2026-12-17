@@ -1,7 +1,6 @@
 use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
-    TechLoad,
     ContinentId,
     TownContinent,
     TownClosest,
@@ -43,9 +42,7 @@ struct World {
     waypoint_unit: Option<u64>,
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
-    tech_load_result: i32,
-    saved_tree: Option<crate::ids::TechTreeId>,
-    loaded_tree: Option<crate::ids::TechTreeId>,
+    copied_tree: Option<crate::ids::TechTreeId>,
 
     calls: Vec<(Call, u64, i64, i64)>,
     refs: Vec<(char, u64)>,
@@ -69,18 +66,6 @@ impl World {
 }
 
 impl ReloadHost for World {
-    fn save_tree(&mut self, tree: crate::ids::TechTreeId, file: &mut MemoryFile) {
-        self.saved_tree = Some(tree);
-        assert_eq!(ee_base::fs::FsWrite::write_i32(ee_base::fs::GameFile::of_memory(file), 0x4321), 0);
-    }
-    fn load_tree(&mut self, tree: crate::ids::TechTreeId, file: &mut MemoryFile) -> i32 {
-        self.loaded_tree = Some(tree);
-        let mut marker = 0;
-        assert_eq!(ee_base::fs::FsFile::read_i32(ee_base::fs::GameFile::of_memory(file), &mut marker), 0);
-        assert_eq!(marker, 0x4321);
-        self.observe(TechLoad, 0, 0, 0);
-        self.tech_load_result
-    }
     fn apply_research(&mut self, _: crate::tech::nodes::BoundTree, research: bool) {
         self.observe(TechApplySaved, 0, research as i64, 0);
     }
@@ -88,7 +73,7 @@ impl ReloadHost for World {
         self.observe(UnloadClassMedia, 0, class as i64, 0);
     }
     fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
-        assert_eq!(self.saved_tree, Some(tree));
+        self.copied_tree = Some(tree);
         self.refs.push(('t', 0));
     }
     fn refresh_upgrades(&mut self, _: u64) {
@@ -535,13 +520,17 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         store.tree_fields_mut(tree).mStartEpoch = 2;
         store.tree_fields_mut(tree).mEndEpoch = 9;
         for (key, class) in [(0, 31), (1, 32)] {
-            let epoch = store.new_node(true);
-            store.tree_fields_mut(tree).epochs_mut().push(epoch);
-            let node = store.new_node(false);
-            store.lists_mut(epoch).unwrap().nodes.insert(key, node);
-            let data = store.new_data();
-            store.data_mut(data).unwrap().fields.mUnitClass = class;
-            store.fields_mut(node).mData = Some(data);
+            let epoch = store.prepare_epoch(tree, key);
+            let destination = store.prepare_epoch(replacement, key);
+            for slot in [epoch, destination] {
+                store.node_data_mut(slot).unwrap().fields.mID = key as i32;
+            }
+            store.fields_mut(epoch).mCurrentSOL = 10 + key as i32;
+            let node = store.prepare_node(epoch);
+            let data = &mut store.node_data_mut(node).unwrap().fields;
+            data.mUnitClass = class;
+            data.mID = 1000 + key as i32;
+            store.index_database_node(epoch, key as i32, node);
             store.fields_mut(node).mIsUnitMediaLoaded = true;
         }
         let mut pl = Box::new(crate::world::Player::new());
@@ -551,7 +540,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
         let session = TestOwner(std::sync::Mutex::new(world));
         let owner: &dyn GameWorld = &session;
-        let mut host = World { tech_load_result: status, ..Default::default() };
+        let mut host = World::default();
         let before = owner.inspect(|w| w.tech().tree_fields(replacement).mEndEpoch);
         let mut reload = TechTreeReload::new(player, false);
         let mut refreshed = false;
@@ -563,6 +552,11 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                 ReloadProgress::RefreshPurchased => {
                     assert!(!refreshed);
                     refreshed = true;
+                    assert!(reload.file.state().position() >= 32);
+                    if status != 0 {
+                        // Replace the stream with an empty file to force a real short read.
+                        reload.file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1));
+                    }
                     owner.update(|w| {
                         assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
                         let p = w.player_by_handle_mut(player).unwrap();
@@ -573,8 +567,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             }
         }
         assert!(refreshed);
-        assert_eq!(host.saved_tree, Some(tree));
-        assert_eq!(host.loaded_tree, Some(replacement));
+        assert_eq!(host.copied_tree, Some(tree));
         assert_eq!(host.refs, [('t', 0), ('u', 0)]);
         assert_eq!(host.calls.contains(&(TechApplySaved, 0, 1, 0)), status == 0);
         let unloads: Vec<i64> = host.calls.iter().filter(|c| c.0 == UnloadClassMedia).map(|c| c.2).collect();
@@ -584,6 +577,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             let fields = w.tech().tree_fields(replacement);
             if status == 0 {
                 assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
+                assert_eq!(fields.mSaved.as_deref().unwrap().sols, [(0, 10), (1, 11)]);
             } else {
                 assert_eq!(fields.mEndEpoch, before);
             }
@@ -887,6 +881,10 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     unit.unit.mUnitClass = Some(id);
     let (id, unit) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    assert_eq!(death_series(&world, unit), 14);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
+    assert_eq!(death_series(&world, unit), 0);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
     assert_eq!(death_series(&world, unit), 0);

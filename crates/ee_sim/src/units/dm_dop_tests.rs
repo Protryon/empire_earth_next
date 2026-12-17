@@ -1,6 +1,7 @@
 use super::super::dm_body::{Image, Source, Viewer};
 use super::*;
-use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
+use ee_base::fs::field_io::BufferIo;
+use ee_base::fs::Error;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
@@ -146,11 +147,11 @@ fn copy_retains_source_once_and_preserves_target_kind() {
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
     Links { unit: Some(unit), tile: Some(tile), player: None }.apply(&mut world, other);
-    assert!(CopyImage { other, player: 0x300 }.apply(&mut world, target).is_none());
+    assert!(CopyImage { other, player: 0x300 }.initialize(&mut world, target).is_none());
     let image = world.image(target);
     assert_eq!((image.player, image.unit, image.tile), (0x300, unit, tile));
     assert_eq!(world.units().holders(id), Some(before + 1));
-    let media = CopyImage { other: target, player: 0x500 }.apply(&mut world, other).unwrap();
+    let media = CopyImage { other: target, player: 0x500 }.initialize(&mut world, other).unwrap();
     assert_eq!(media.unit, unit);
     assert_eq!(world.units().holders(id), Some(before + 2));
 }
@@ -161,7 +162,7 @@ fn load_keeps_the_ids_and_returns_the_second_read() {
     let image = world.register_doppelganger(Default::default());
     let mut file = BufferIo::reader(17u32.to_le_bytes().to_vec());
     let (status, links) = load(&mut world, image.to_raw(), &mut file);
-    assert_eq!(status, END_OF_FILE);
+    assert_eq!(status, Err(Error::EndOfFile));
     assert_eq!(links.unit, 17);
     assert_eq!(world.doppelganger(image).unwrap().base.mPlayer.raw(), 0);
 }
@@ -205,7 +206,7 @@ fn save_writes_flag_unit_and_player_while_each_succeeds() {
     let bytes = [1, 42, 0, 0, 0, 2, 0, 0, 0];
     for write_limit in [0, 1, 5] {
         let mut file = BufferIo { write_limit, ..BufferIo::writer() };
-        assert_eq!(save(r.save_record(D), &mut file), Err(FAILED));
+        assert_eq!(save(r.save_record(D), &mut file), Err(Error::Failed));
         assert_eq!(file.bytes, bytes[..write_limit]);
     }
     let snapshot = r.save_record(D);
@@ -227,7 +228,7 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     image.base.mIsComplex = true;
     image.complex.mFrame = 112;
     let (status, after) = load(&mut world, id.to_raw(), &mut BufferIo::reader(17u32.to_le_bytes().to_vec()));
-    assert_eq!(status, END_OF_FILE);
+    assert_eq!(status, Err(Error::EndOfFile));
     assert_eq!(after.unit, 17);
     assert_eq!(after.complex.unwrap().mFrame, 112);
     use crate::units::dop_records::RecordUpdate;

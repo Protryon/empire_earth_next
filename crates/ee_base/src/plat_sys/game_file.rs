@@ -37,6 +37,7 @@ pub mod win32 {
     pub const NOT_ENOUGH_MEMORY: u32 = 8;
     pub const NOT_SAME_DEVICE: u32 = 17;
     pub const WRITE_PROTECT: u32 = 19;
+    pub const SHARING_VIOLATION: u32 = 32;
     pub const NOT_SUPPORTED: u32 = 50;
     pub const FILE_EXISTS: u32 = 80;
     pub const INVALID_PARAMETER: u32 = 87;
@@ -127,9 +128,16 @@ fn errno_of(error: &io::Error) -> Option<i32> {
     error.raw_os_error()
 }
 
-/// A game path resolved; a failure reports `ERROR_PATH_NOT_FOUND`, or `ERROR_FILENAME_EXCED_RANGE` for a path too
-/// long.
+/// A game path resolved; a failure reports `ERROR_PATH_NOT_FOUND`, or `ERROR_FILENAME_EXCED_RANGE` for a native path
+/// too long.
+///
+/// A game path of `MAX_PATH` bytes or more is `ERROR_PATH_NOT_FOUND` on every system, as the game's Win32 ANSI calls
+/// (`CreateFileA`, `DeleteFileA`, `CopyFileA`, ...) reported it; std's verbatim paths would reach past the limit on
+/// Windows and report what is (not) there instead.
 fn resolve(path: &[u8]) -> io::Result<PathBuf> {
+    if path.len() >= MAX_PATH {
+        return Err(coded_error(io::ErrorKind::NotFound, win32::PATH_NOT_FOUND));
+    }
     native_path(path).map_err(|e| {
         if e.raw_os_error().is_some() {
             e
@@ -220,6 +228,21 @@ pub fn set_read_only(path: &[u8], read_only: bool) -> io::Result<()> {
 /// Deletes a file; a directory or a read-only file is refused (`ERROR_ACCESS_DENIED`), as Win32's `DeleteFile`.
 pub fn delete_file(path: &[u8]) -> io::Result<()> {
     let native = resolve(path)?;
+    // Windows: `DeleteFile` opens the file for deletion first, so a file another handle holds without delete sharing
+    // is `ERROR_SHARING_VIOLATION` even when it is read-only. std's delete ignores the read-only attribute, so the
+    // checks below emulate it, after this open; every other failure is left to them.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE: u32 = 0x0001_0000;
+        const FILE_SHARE_ALL: u32 = 7;
+        let probe = OpenOptions::new().access_mode(DELETE).share_mode(FILE_SHARE_ALL).open(&native);
+        if let Err(e) = probe {
+            if e.raw_os_error() == Some(win32::SHARING_VIOLATION as i32) {
+                return Err(e);
+            }
+        }
+    }
     let meta = std::fs::symlink_metadata(&native).map_err(|e| missing_path(e, &native))?;
     if meta.is_dir() || meta.permissions().readonly() {
         return Err(coded_error(io::ErrorKind::PermissionDenied, win32::ACCESS_DENIED));
@@ -375,10 +398,20 @@ pub fn create_new(path: &[u8]) -> io::Result<()> {
 }
 
 /// Copies a file (its permissions and write time with it); with `fail_if_exists` an existing destination is refused
-/// (`ERROR_FILE_EXISTS`), as Win32's `CopyFile`.
+/// (`ERROR_FILE_EXISTS`), as Win32's `CopyFile`. The source is looked at before a destination that does not resolve,
+/// as `CopyFileA` opened it first: a missing source, or a directory (`ERROR_ACCESS_DENIED`), is what is reported.
 pub fn copy(source: &[u8], destination: &[u8], fail_if_exists: bool) -> io::Result<()> {
     let from = resolve(source)?;
-    let to = resolve(destination)?;
+    let to = match resolve(destination) {
+        Ok(to) => to,
+        Err(e) => {
+            let meta = std::fs::metadata(&from).map_err(|m| missing_path(m, &from))?;
+            if meta.is_dir() {
+                return Err(coded_error(io::ErrorKind::PermissionDenied, win32::ACCESS_DENIED));
+            }
+            return Err(e);
+        }
+    };
     #[cfg(windows)]
     {
         if fail_if_exists && std::fs::symlink_metadata(&to).is_ok() {
@@ -552,6 +585,10 @@ mod windows {
 
     #[derive(Debug)]
     pub(super) struct FindHandle(HANDLE);
+
+    // SAFETY: the search handle is owned (closed once, on drop) and a kernel handle any thread may use, as std's
+    // `OwnedHandle` is; `next` takes `&mut self`, so one thread uses it at a time
+    unsafe impl Send for FindHandle {}
 
     fn entry(data: &WIN32_FIND_DATAA) -> FindEntry {
         let name: Vec<u8> = data.cFileName.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
@@ -742,6 +779,10 @@ pub struct MappedFile {
     #[cfg(windows)]
     mapping: windows_sys::Win32::Foundation::HANDLE,
 }
+
+// SAFETY: the mapping is owned (unmapped once, on drop), read-only and private, so moving it to another thread and
+// reading it there is a read of immutable memory; the Windows mapping handle is a kernel handle any thread may close
+unsafe impl Send for MappedFile {}
 
 impl MappedFile {
     /// Maps an open file; an empty file cannot be mapped (`ERROR_FILE_INVALID`).
@@ -953,6 +994,8 @@ mod tests {
         assert_eq!(binary.position().unwrap(), 1);
         binary.read_to_end(&mut raw).unwrap();
         assert_eq!(raw, b"\r\ny");
+        // closed before the directory goes: Windows does not delete a file another handle holds open
+        drop(binary);
         assert!(Stream::open(&join(&game, "none"), b"rb").is_err());
         // a text-mode write: Windows' CRT writes CR LF, POSIX the bytes
         let mut w = Stream::open(&file, b"w").unwrap();

@@ -134,20 +134,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             true
         }
         kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION => true,
-        kind::CONSCRIPTION => {
-            // a living target and a caster's player who can afford the spell: paid, the target marked
-            if !call(h, s, EeCalamityOp::TargetExists).ok {
-                return true;
-            }
-            if !(call(h, s, EeCalamityOp::TargetHitPoints).value > 0) {
-                return true;
-            }
-            if !step(h, s, 1).ok {
-                return true;
-            }
-            step(h, s, 2);
-            true
-        }
         kind::FIRE => {
             if !call(h, s, EeCalamityOp::TargetExists).ok {
                 return false;
@@ -636,23 +622,5 @@ mod tests {
         h.log.clear();
         stop(&mut h, &mut EeCalamityState::default(), &p);
         assert!(h.ops().contains(&(Op::ClassStep, 3)));
-    }
-
-    #[test]
-    fn conscription_pays_only_for_a_living_target() {
-        let p = params(kind::CONSCRIPTION, 0);
-        let mut h = Host::default();
-        h.answer(Op::TargetExists, 0, ok());
-        h.answer(Op::TargetHitPoints, 0, value(5));
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        assert!(!h.ops().contains(&(Op::ClassStep, 2)));
-        h.answer(Op::ClassStep, 1, ok());
-        h.log.clear();
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        assert!(h.ops().contains(&(Op::ClassStep, 2)));
-        h.answer(Op::TargetHitPoints, 0, value(0));
-        h.log.clear();
-        assert!(start(&mut h, &mut EeCalamityState::default(), &p));
-        assert!(!h.ops().contains(&(Op::ClassStep, 1)));
     }
 }

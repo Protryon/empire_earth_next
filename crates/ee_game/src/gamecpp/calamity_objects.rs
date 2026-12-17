@@ -25,12 +25,9 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::tech::calamity_class::{
-    self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData, EeCalamityReset,
-};
+use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
-use ee_sim::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, ptr, P};
 use crate::gamecpp::calamity_capture as cap;
@@ -47,16 +44,6 @@ fn klass<'a>(kl: P) -> &'a mut EeCalamityClassFields {
     super::records::kl_mut(kl)
 }
 
-fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's record, as cal
-    crate::gamecpp::records::un_rts_mut(u)
-}
-
-fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::un(u)
-}
-
 pub(super) fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
     // SAFETY: a live functor (made by `functor_new`), used before the next C++ call
     super::records::at_head_mut(fu, 0)
@@ -69,10 +56,6 @@ pub(crate) fn functor<'a>(fu: P) -> &'a mut EeContagionFunctorFields {
 /// The functor's effect `i` (0: `mEffect`, 1: `mEffect2`, 2: `mEffect3`).
 pub(crate) fn functor_effect(fu: P, i: usize) -> P {
     fobj(fu).effects[i]
-}
-
-fn complex(u: P) -> P {
-    crate::gamecpp::records::complex_of(u)
 }
 
 fn target(c: P) -> P {
@@ -131,7 +114,7 @@ fn is_none32(id: u32) -> bool {
 }
 
 /// A file's text (the out-of-sync dumps).
-fn puts(file: P, text: &str) {
+fn puts(file: ee_base::fs::FileHandle, text: &str) {
     crate::gamecpp::write_dump_text(file, text);
 }
 
@@ -232,7 +215,7 @@ fn f6(x: f32) -> String {
 }
 
 /// `DumpOutOfSynch`: the calamity's state in the out-of-sync dump.
-pub fn calamity_dump(c: P, file: P) {
+pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
     let f = *cal(c);
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
@@ -327,12 +310,8 @@ pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functo
 
 // ---- EECalamityManager
 
-use ee_sim::tech::calamity_record::{Calamities, CalamityStart, Destination};
+use ee_sim::tech::calamity_record::{Calamities, CalamityStart};
 use std::sync::Arc;
-
-fn active_push(index: &Calamities, c: P) {
-    index.add_active(c, klass(class_of(c)).mClassEnum);
-}
 
 /// Unique owner of the boxed record at its stable legacy address. Simulation
 /// reads use its ClassSnapshot rather than borrowing the native allocation.
@@ -368,31 +347,6 @@ pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityCl
     Some(*klass(row.handle as P))
 }
 
-/// A new calamity of the class cast by the caster (referenced), at the location, Reset (the bases' CreateCalamity:
-/// 0xae578, 0xb6f21, 0xb70cc).
-fn new_calamity(
-    owner: &crate::sim_world::WorldCell,
-    kl: P,
-    caster_unit: P,
-    at: Option<Ge3DPoint>,
-    target_unit: P,
-) -> P {
-    let c = blank_calamity();
-    super::records::cal_links(c).mClass = kl as *mut _;
-    calamity_set_unit(owner, c, caster_unit, false);
-    let player = caster_player(owner, caster_unit);
-    load_class_media(owner, class_of(c), player, true);
-    if target_unit != 0 {
-        calamity_set_unit(owner, c, target_unit, true);
-        let (x, y) = super::records::with_unit_in(owner, target_unit, |unit| (unit.rts.mTileX, unit.rts.mTileY));
-        super::records::cal_links(c).mTargetLocation = Ge3DPoint::new(x as f32, y as f32, 0.0);
-    } else if let Some(at) = at {
-        super::records::cal_links(c).mTargetLocation = at;
-    }
-    calamity_class_reset(owner, kl, c);
-    c
-}
-
 /// `DestroyCalamities`: every active calamity stopped (CALT) and deleted (asserting that all were).
 pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
     let index = &env.calamities;
@@ -416,15 +370,15 @@ pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::w
 pub fn calamity_load_classes(
     owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
-    file: P,
+    file: ee_base::fs::FileHandle,
 ) -> i32 {
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     if !env.calamities.loaded() {
         owner.calamity_classes.install(&env.calamities, Vec::new());
     }
     let mut count: u32 = 0;
-    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let mut result = crate::gamecpp::gameops_direct::file_read_u_long(file, &[ptr(&mut count)], &[]) as i32;
+    let _ = super::db_text::file_open_read(file);
+    let mut result = crate::gamecpp::persistent::Pf(file).read_ulong(&mut count) as i32;
     if result == 0 {
         let mut rows = Vec::with_capacity(count as usize);
         for _ in 0..count {
@@ -438,7 +392,7 @@ pub fn calamity_load_classes(
         }
         owner.calamity_classes.install(&env.calamities, rows);
     }
-    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
+    let _ = super::db_text::file_close(file);
     result
 }
 
@@ -484,29 +438,38 @@ impl ClassResources {
 pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamityStart) {
     let shared = owner.shared();
     let env = &shared.environment;
-    if let Some((row, handle, request)) = start.request(&env.calamities) {
-        let class =
-            owner.calamity_classes.0.lock().unwrap()[row as usize].as_ref().expect("leased calamity class").handle;
-        assert_eq!(class as u64, handle);
-        let (caster, at, target) = owner.inspect(std::panic::Location::caller(), |world| {
-            let unit = |id| world.units().handle_of(id).expect("synchronous calamity unit") as P;
-            let caster = request.caster.map_or(0, unit);
-            let (at, target) = match request.target {
-                Destination::Global => (None, 0),
-                Destination::Location(point) => (Some(point), 0),
-                Destination::Unit(id) => (None, unit(id)),
-            };
-            (caster, at, target)
-        });
-        let c = new_calamity(owner, class, caster, at, target);
-        cal(c).mPlayerNumber = request.player;
-        calamity_add(owner, env, c);
+    if let Some(media) = owner.update(std::panic::Location::caller(), |w| start.begin(w)) {
+        let class = owner.calamity_classes.0.lock().unwrap()[media.row as usize]
+            .as_ref()
+            .expect("leased calamity class")
+            .handle;
+        assert_eq!(class as u64, media.class);
+        let c = blank_calamity();
+        super::records::cal_links(c).mClass = class as *mut _;
+        super::records::cal_links(c).mCasterUnit = std::ptr::with_exposed_provenance_mut(media.caster as usize);
+        load_class_media(owner, class, media.player as P, true);
+        let cast = owner.update(std::panic::Location::caller(), |w| media.bind_target(w));
+        *cal(c) = cast.fields;
+        super::records::cal_links(c).mTargetUnit = std::ptr::with_exposed_provenance_mut(cast.target as usize);
+        super::records::cal_links(c).mTargetLocation = cast.at;
+        super::records::cal_tail(c).mTilePlaceHolder1 = cast.tile;
+        if cast.create_helper {
+            let id = contagion_create(owner, klass(class).mFunctor as P, c, cast.target as P);
+            cal(c).mIntPlaceHolder1 = id;
+        }
+        cal(c).mPlayerNumber = cast.player_number();
+        let started = cap::ee_gamecpp_capture_calamity_start(owner, env, class as *mut c_void, c as *mut c_void, false);
+        if let Some(slot) = cast.register(&env.calamities, c, cal(c), started) {
+            cap::ee_gamecpp_capture_calamity_save(owner, &env.calamities, c as *mut c_void, slot);
+        } else {
+            calamity_delete(owner, c);
+        }
     }
     start.finish(&env.calamities);
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
-pub fn calamity_dump_all(index: &Calamities, file: P) {
+pub fn calamity_dump_all(index: &Calamities, file: ee_base::fs::FileHandle) {
     puts(file, "OUT OF SYNCH DUMP:  ************************** CALAMITY MANAGER DUMP **************************\n\n");
     for handle in index.active_handles() {
         calamity_dump(handle, file);
@@ -543,35 +506,8 @@ pub fn calamity_restore(
     calamity_destroy_all(owner, env);
     for &c in list {
         if c != 0 {
-            let e = klass(class_of(c)).mClassEnum;
-            if (e != 7 && e != 8 && e != 10) || major != 0 || minor >= 30 {
-                active_push(index, c);
-            }
+            index.restore(c, klass(class_of(c)).mClassEnum, (major, minor));
         }
-    }
-}
-
-/// `AddCalamity`: the calamity started (CALT, CALS) and kept active, or deleted when it does not start (CALK on
-/// its start).
-fn calamity_add(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment, c: P) {
-    let index = &env.calamities;
-    let started =
-        cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, false); // CALT (TEST ONLY): Start
-    if index.recording.active() {
-        // TEST ONLY (ee/EETechCapture.h)
-        let mut r = cap::Record::default();
-        r.i32(klass(class_of(c)).mClassEnum as i32);
-        r.u32(cal(c).mPlayerNumber as u32);
-        r.f32(cal(c).mTimeAlive);
-        r.u32(started as u32);
-        r.commit_to(&index.recording, u32::from_le_bytes(*b"CALS"));
-    }
-    if started {
-        active_push(index, c);
-        cap::ee_gamecpp_capture_calamity_save(owner, index, c as *mut c_void, (index.active_count() as i64 - 1) as u32);
-    // CALK (TEST ONLY): each calamity at its start
-    } else {
-        calamity_delete(owner, c); // releases its caster/target references and the media its ctor loaded
     }
 }
 
@@ -593,6 +529,8 @@ pub fn calamity_update_all(
     elapsed: f32,
 ) {
     let index = &env.calamities;
+    // Camera shake is local presentation. Clear its per-viewer latch before
+    // the first update can deliver a shake.
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
@@ -601,31 +539,21 @@ pub fn calamity_update_all(
         // SAFETY: the live player's record
         crate::gamecpp::records::pl_fields_mut(pl).mEarthquakeShaken = false;
     }
-    let mut i = 0;
-    while let Some(c) = index.active_handle(i) {
+    let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(index, elapsed);
+    while let Some(cast) = tick.current() {
+        let c = cast.handle;
+        let slot = cast.slot();
         let before = cal(c).mTimeAlive;
         let update =
-            cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed); // CALW (TEST ONLY)
-        if index.recording.active() {
-            // TEST ONLY (ee/EETechCapture.h)
-            let mut r = cap::Record::default();
-            r.i32(klass(class_of(c)).mClassEnum as i32);
-            r.u32(cal(c).mPlayerNumber as u32);
-            r.f32(before);
-            r.f32(elapsed);
-            r.f32(cal(c).mTimeAlive);
-            r.f32(klass(class_of(c)).mLifeTime);
-            r.i32(update as i32);
-            r.commit_to(&index.recording, u32::from_le_bytes(*b"CALU"));
-        }
-        cap::ee_gamecpp_capture_calamity_aged(owner, index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
-        if update == 7 {
-            let c = index.active_handle(i).expect("active calamity");
-            cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
+            cap::ee_gamecpp_capture_calamity_update(owner, env, class_of(c) as *mut c_void, c as *mut c_void, elapsed);
+        let lifetime = klass(class_of(c)).mLifeTime;
+        let retire = cast.updated(before, cal(c), lifetime, update);
+        cap::ee_gamecpp_capture_calamity_aged(owner, index, c as *mut c_void, slot, before);
+        if let Some(retire) = retire {
+            let c = retire.handle();
+            cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true);
             calamity_delete(owner, c);
-            index.remove_active(i);
-        } else {
-            i += 1;
+            retire.finish();
         }
     }
 }
@@ -656,7 +584,7 @@ pub(crate) fn create_unit(
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
 fn pick_unit_at_mouse(owner: &crate::sim_world::WorldCell) -> P {
-    let position = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+    let position = crate::rts::mouse::position();
     super::picker::pick_default_at(owner, [position.x, position.y], 0, true)
 }
 
@@ -845,42 +773,6 @@ pub fn run_class(
 fn options_variant() -> i64 {
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     crate::gamecpp::records::world_options_mut(world).mVariant as i64
-}
-
-/// `Reset` of a new calamity: its placeholders (ee_tech calamity_class.rs reset), the time warp's target tile, the
-/// fire's and the plague's contagion helper on the target.
-fn calamity_class_reset(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, c: P) {
-    let mut r = EeCalamityReset::default();
-    let t = target(c);
-    r.has_target = t != 0;
-    if r.has_target && complex(t) != 0 {
-        let cx = complex(t);
-        r.target_tile_x = rts(cx).mTileX;
-        r.target_tile_y = rts(cx).mTileY;
-        r.target_hit_points = uf(cx).mHitPoints;
-    }
-    let f = *cal(c);
-    r.bool1 = f.mBoolPlaceHolder1;
-    r.bool2 = f.mBoolPlaceHolder2;
-    r.float1 = f.mFloatPlaceHolder1;
-    r.int1 = f.mIntPlaceHolder1;
-    r.int2 = f.mIntPlaceHolder2;
-    let tile = super::records::cal_tile(c);
-    r.tile_x = tile[0] as i32;
-    r.tile_y = tile[1] as i32;
-    cc::reset(klass(kl).mClassEnum, &mut r);
-    let f = cal(c);
-    f.mBoolPlaceHolder1 = r.bool1;
-    f.mBoolPlaceHolder2 = r.bool2;
-    f.mFloatPlaceHolder1 = r.float1;
-    f.mIntPlaceHolder1 = r.int1;
-    f.mIntPlaceHolder2 = r.int2;
-    super::records::cal_tail(c).mTilePlaceHolder1 =
-        ee_sim::tech::calamity_record::EeCalamityTile { mX: r.tile_x as u32, mY: r.tile_y as u32 };
-    if r.create_helper {
-        let id = contagion_create(owner, klass(kl).mFunctor as P, c, t);
-        cal(c).mIntPlaceHolder1 = id as i32;
-    }
 }
 
 /// The Windows `max(a, b)`: `(a > b) ? a : b`.

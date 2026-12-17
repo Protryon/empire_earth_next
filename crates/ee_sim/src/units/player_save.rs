@@ -35,18 +35,18 @@ pub struct EeUnitsPlayerSaveIo {
     pub b: u8,
 }
 
-/// An open save stream, by its file handle's number.
+/// An open save stream: its file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SaveCtx(pub usize);
+pub struct SaveCtx(pub ee_base::fs::FileHandle);
 
 impl SaveCtx {
     #[inline]
     pub fn of(file: ee_base::fs::FileHandle) -> Self {
-        Self(file.raw())
+        Self(file)
     }
     #[inline]
     pub fn file(self) -> ee_base::fs::FileHandle {
-        ee_base::fs::FileHandle::from_raw(self.0)
+        self.0
     }
 }
 
@@ -73,9 +73,8 @@ impl crate::units::player::PlayerQuery for SavedPatrols {
     }
 }
 
-/// Snapshot after saving the RTS player. The two intervening primitive
-/// writes have no simulation callbacks. Release the borrow before writing
-/// either field or entering the technology tree file handler.
+/// Snapshot the counter and tree after saving the RTS player. Both header
+/// fields and the concrete tree stream use this same borrow.
 struct SavedTree;
 impl crate::units::player::PlayerQuery for SavedTree {
     type Output = (u32, Option<crate::ids::TechTreeId>);
@@ -164,14 +163,12 @@ pub trait PlayerArchive {
     fn end_upgrades(&mut self);
     fn delete_tech(&mut self, tree: Self::Technology);
     fn copy_database(&mut self, tree: Self::Technology);
-    fn load_tech(&mut self, tree: Self::Technology) -> i32;
-    fn save_tech(&mut self, tree: Self::Technology) -> i32;
-    fn load_patrol(&mut self) -> i32;
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32;
+    fn load_patrol(&mut self) -> ee_base::fs::Result<()>;
+    fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()>;
     fn release_wonders(&mut self, releases: WonderReleases);
 }
 /// Only file primitives and borrowed arena operations belong here. Lifecycle
-/// callbacks (RTS units, herds, trees and media) require PlayerArchive.
+/// callbacks (RTS units, herds, tree replacement and media) require PlayerArchive.
 pub trait PlayerRecords: PlayerSaveHost {
     type Herd;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd;
@@ -180,7 +177,8 @@ pub trait PlayerRecords: PlayerSaveHost {
     fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree>;
     fn clear_tech(&mut self);
     fn create_tech(&mut self) -> Self::Tree;
-    fn after_copy(&mut self) -> Self::Tree;
+    fn load_copied_tech(&mut self) -> i32;
+    fn save_tech(&mut self, tree: Self::Tree) -> i32;
     fn load_active(&mut self) -> i32;
     fn save_active(&mut self) -> i32;
     fn load_group(&mut self, index: u32) -> i32;
@@ -335,41 +333,44 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         (result == OK && present).then(|| h.create_tech())
     });
     if result == OK {
+        let copied = tree.is_some();
         if let Some(tree) = tree {
             h.copy_database(tree);
-            let loaded = h.records(|h, _| h.after_copy());
-            result = h.load_tech(loaded);
         }
-        if result == OK {
-            let load_patrols = h.records(|h, s| {
-                result = h.read_long(&mut s.mPopLimit);
-                if result == OK {
-                    result = h.read_ulong(&mut count);
+        let load_patrols = h.records(|h, s| {
+            if copied {
+                result = h.load_copied_tech();
+                if result != OK {
+                    return false;
                 }
-                if result == OK {
-                    i = 0;
-                    while i < count && result == OK {
-                        result = if i < 7 {
-                            h.read_long(&mut s.mResourceCaps[i as usize])
-                        } else {
-                            h.read_long(&mut scratch_long)
-                        };
-                        i += 1;
-                    }
+            }
+            result = h.read_long(&mut s.mPopLimit);
+            if result == OK {
+                result = h.read_ulong(&mut count);
+            }
+            if result == OK {
+                i = 0;
+                while i < count && result == OK {
+                    result = if i < 7 {
+                        h.read_long(&mut s.mResourceCaps[i as usize])
+                    } else {
+                        h.read_long(&mut scratch_long)
+                    };
+                    i += 1;
                 }
-                // A short patrol header leaves the existing routes intact.
-                if result == OK && h.read_ulong(&mut count) == OK && count > 0 {
-                    h.clear_patrols();
-                    true
-                } else {
-                    false
-                }
-            });
-            if load_patrols {
-                for _ in 0..count {
-                    if h.load_patrol() != OK {
-                        break;
-                    }
+            }
+            // A short patrol header leaves the existing routes intact.
+            if result == OK && h.read_ulong(&mut count) == OK && count > 0 {
+                h.clear_patrols();
+                true
+            } else {
+                false
+            }
+        });
+        if load_patrols {
+            for _ in 0..count {
+                if h.load_patrol().is_err() {
+                    break;
                 }
             }
         }
@@ -617,49 +618,48 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         }
     });
     h.save_rts();
-    let (mut result, tree) = h.records(|h, _| {
+    let (mut result, patrols) = h.records(|h, saved| {
         let (goal_counter, tree) = h.tech_header();
-        let mut status = h.write_ulong(goal_counter);
-        if status == OK {
-            status = h.write_bool(tree.is_some());
-        }
-        (status, tree)
-    });
-    if result == OK {
-        if let Some(tree) = tree {
-            result = h.save_tech(tree);
+        let mut result = h.write_ulong(goal_counter);
+        if result == OK {
+            result = h.write_bool(tree.is_some());
         }
         if result == OK {
-            let patrols = h.records(|h, saved| {
-                result = h.write_long(saved.mPopLimit);
-                if result == OK {
-                    result = h.write_ulong(7);
-                }
-                for cap in saved.mResourceCaps {
-                    if result != OK {
-                        break;
-                    }
-                    result = h.write_long(cap);
-                }
-                if result != OK {
-                    return Vec::new();
-                }
-                let mut patrols = h.patrols();
-                if !has_live_state(major, minor) {
-                    // Before 0.254, omit town routes and emit ordinary routes backwards.
-                    patrols.retain(|route| !route.fields.is_town_patrol);
-                    patrols.reverse();
-                }
-                result = h.write_ulong(patrols.len() as u32);
-                patrols
-            });
-            for patrol in patrols {
-                if result != OK {
-                    break;
-                }
-                result = h.save_patrol(patrol);
+            if let Some(tree) = tree {
+                result = h.save_tech(tree);
             }
         }
+        if result != OK {
+            return (result, Vec::new());
+        }
+        result = h.write_long(saved.mPopLimit);
+        if result == OK {
+            result = h.write_ulong(7);
+        }
+        for cap in saved.mResourceCaps {
+            if result != OK {
+                break;
+            }
+            result = h.write_long(cap);
+        }
+        if result != OK {
+            return (result, Vec::new());
+        }
+        let mut patrols = h.patrols();
+        if !has_live_state(major, minor) {
+            // Before 0.254, omit town routes and emit ordinary routes backwards.
+            patrols.retain(|route| !route.fields.is_town_patrol);
+            patrols.reverse();
+        }
+        result = h.write_ulong(patrols.len() as u32);
+        (result, patrols)
+    });
+    for patrol in patrols {
+        if result != OK {
+            break;
+        }
+        // the route's result joins the stream's status numbers
+        result = h.save_patrol(patrol).err().map_or(OK, ee_base::fs::Error::code);
     }
     let (herds, first) = h.records(|h, saved| {
         h.save_saved_groups();
@@ -897,7 +897,7 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, m
 #[derive(Clone, Copy)]
 pub struct SaveFile {
     pub source: crate::save_versions::LoadSource,
-    pub file: usize,
+    pub file: ee_base::fs::FileHandle,
     pub major: u32,
     pub minor: u32,
 }

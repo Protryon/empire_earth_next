@@ -79,13 +79,13 @@ impl ContagionIo for Log {
     fn calamity_functor(&mut self, calamity: u64) -> u64 {
         calamity + 100
     }
-    fn calamity_dump(&mut self, calamity: u64, _file: u64) {
+    fn calamity_dump(&mut self, calamity: u64, _file: FileHandle) {
         self.text += &format!("[calamity {calamity}]\n");
     }
-    fn text(&mut self, _file: u64, text: &str) {
+    fn text(&mut self, _file: FileHandle, text: &str) {
         self.text += text;
     }
-    fn number(&mut self, _file: u64, number: ContagionNumber<'_>) -> i32 {
+    fn number(&mut self, _file: FileHandle, number: ContagionNumber<'_>) -> i32 {
         let mut read = || {
             let bytes: [u8; 4] = self.file.get(self.at..self.at + 4)?.try_into().unwrap();
             self.at += 4;
@@ -292,7 +292,7 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
         world.contagions.helpers.clear();
     });
     let mut io = Log::default();
-    assert_eq!(archive.save(&mut io, 0, true, &[3, 9]), 0);
+    assert_eq!(archive.save(&mut io, FileHandle::NULL, true, &[3, 9]), 0);
     let words: Vec<u32> = io.file.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
     assert_eq!(words, [1, 1, 4, 0x22, 0, 0x22, 0x11, 1, 0, 0, 1]);
     assert_eq!(archive.checksum(&mut io), 9000 + 0x22 * 2 + 0x11 + 2);
@@ -318,7 +318,7 @@ fn the_dump_writes_the_helpers_their_units_and_calamities() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 9, u[1]);
-    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, 0);
+    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, FileHandle::NULL);
     assert_eq!(
         w.io.text,
         "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size 1\n\
@@ -337,13 +337,13 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false);
     m.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate = 2.5;
     m.create(&mut w, 50, 30, 0);
-    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, 0, true, &[30, 40]), 0);
+    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, FileHandle::NULL, true, &[30, 40]), 0);
     let words: Vec<u32> = w.io.file.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     assert_eq!(words[..7], [2, 1, 2, 0x11, 0x22, 1, 0], "count, the calamity index, the unit ids, the id, ...");
 
     let mut loaded = EeContagionManager::default();
     w.io.at = 0;
-    assert_eq!(loaded.load(&mut w, 0, 0, 0x111, true), 0);
+    assert_eq!(loaded.load(&mut w, FileHandle::NULL, 0, 0x111, true), 0);
     assert_eq!((loaded.next_id, loaded.calamity_indexes.clone()), (2, vec![1, 0]));
     assert_eq!(loaded.helper_mut(1).unwrap().unit_ids, vec![0x11, 0x22]);
     assert_eq!(loaded.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate, 2.5);
@@ -373,7 +373,7 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 40, 0);
-    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, 0, false, &[]), 9);
+    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, FileHandle::NULL, false, &[]), 9);
 }
 
 #[test]
@@ -382,10 +382,10 @@ fn an_old_helper_has_no_update_timer() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
     h.fields = EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 2.0 };
-    arena.inspect(|world| h.archive(world.units())).save(&mut w.io, 0);
+    arena.inspect(|world| h.archive(world.units())).save(&mut w.io, FileHandle::NULL);
     let mut old = EeContagionHelper::default();
     w.io.at = 0;
-    assert_eq!(old.load(&mut w, 0, 0, 0xe6,), 0);
+    assert_eq!(old.load(&mut w, FileHandle::NULL, 0, 0xe6,), 0);
     assert_eq!(
         old.fields,
         EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 0.0 }
@@ -647,17 +647,31 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
     let params = EeContagionParams { chance: 2., radius: 10., ..Default::default() };
-    let pending = h.candidates(&w, &params, 1000., &random, Default::default()).units;
-    assert_eq!(pending, [u[1], u[3]]);
+    let mut spread = Spread {
+        helper: &mut h,
+        session: &mut w,
+        flags: params.flags,
+        skip: false,
+        scan: Some(CandidateWalk::new(&params, 1000., Default::default())),
+        pending: Default::default(),
+    };
+    for expected in [(u[1], 34), (u[3], 68)] {
+        let Some(SpreadPause::Draw { unit, id }) = arena.update(|world| spread.advance(world)) else {
+            panic!("candidate should request a draw");
+        };
+        assert_eq!((unit, id), expected);
+        assert!(spread.session.io.log.is_empty());
+        spread.scan.as_mut().unwrap().previous = Some((unit, id, random.generate()));
+    }
     let seed = random.seed();
     let before = held(&arena, u[3]);
-    assert!(arena.update(|world| h.admit_in(world, &mut w, pending[0], 0)));
+    assert!(matches!(arena.update(|world| spread.advance(world)), Some(SpreadPause::Infect(unit)) if unit == u[1]));
     arena.update(|world| world.units_mut().get_by_handle_mut(u[3]).unwrap().unit.mHitPoints = 0);
-    assert!(!arena.update(|world| h.admit_in(world, &mut w, pending[1], 0)));
+    assert!(arena.update(|world| spread.advance(world)).is_none());
     assert_eq!(random.seed(), seed);
     assert_eq!(held(&arena, u[3]), before);
     assert_eq!(h.units, [u[0], u[1]]);
-    assert_eq!(w.io.log.last().unwrap(), "event 4 68 1");
+    assert!(w.io.log.ends_with(&["event 4 68 1".to_owned(), "event 10 0 0".to_owned()]));
 }
 
 impl EeContagionHelper {

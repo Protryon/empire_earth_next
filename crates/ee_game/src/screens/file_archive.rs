@@ -2,28 +2,28 @@
 //! scenarios. Each operation runs on its caller's thread. Search paths retain
 //! their own copies, never a temporary archive handle.
 
-use ee_base::fs::archive_obj::EeFsArchiveObj;
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::archive_obj::ArchiveFile;
+use ee_base::fs::spec::FileSpec;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 thread_local! {
-    static ARCHIVES: RefCell<BTreeMap<usize, Rc<RefCell<EeFsArchiveObj>>>> = const { RefCell::new(BTreeMap::new()) };
+    static ARCHIVES: RefCell<BTreeMap<usize, Rc<RefCell<ArchiveFile>>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-pub(crate) fn create(spec: Option<&EeFsSpec>) -> usize {
+pub(crate) fn create(spec: Option<&FileSpec>) -> usize {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     let id = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)).expect("archive IDs");
-    let record = Rc::new(RefCell::new(EeFsArchiveObj::new(spec)));
+    let record = Rc::new(RefCell::new(ArchiveFile::new(spec)));
     ARCHIVES.with_borrow_mut(|archives| archives.insert(id, record));
     id
 }
 
 /// Release the table borrow before calling the file system. A nested operation
 /// can open another archive or retire a handle while its record is still in use.
-pub(crate) fn with<R>(id: usize, f: impl FnOnce(&mut EeFsArchiveObj) -> R) -> R {
+pub(crate) fn with<R>(id: usize, f: impl FnOnce(&mut ArchiveFile) -> R) -> R {
     let archive = ARCHIVES.with_borrow(|archives| archives.get(&id).cloned()).expect("live archive");
     let mut record = archive.borrow_mut();
     f(&mut record)

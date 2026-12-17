@@ -12,6 +12,7 @@ use crate::units::location::GOAL_LOCATION;
 use crate::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalEffect, GoalUpdate};
 use crate::world::goal::Goals;
 use crate::world::state::World;
+use ee_base::fs::ResultCode as _;
 
 /// Runs `f` with a mutable borrow of the simulation's [`Goals`] arena.
 #[cfg(test)]
@@ -22,6 +23,13 @@ pub(super) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
 /// A goal object's `mKind` in `w` (0 for none/stale).
 pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.kind)
+}
+
+/// The diagnostic line reports the base kind byte and the low 32 bits
+/// of the same order's checksum.
+pub fn checksum_entry(world: &World, goal: u64) -> (u8, u32) {
+    let record = GoalRecord::in_world(world, goal);
+    (record.base.map_or(0, |g| g.kind), record.checksum() as u32)
 }
 
 /// A goal object's `mID` in `w` (0 for none/stale).
@@ -201,6 +209,41 @@ impl<'a> GoalRecord<'a> {
         Self { world, base, kind, attempts: base.map_or(0, |g| g.path_attempts) }
     }
 
+    /// Checksum handlers only read the held identities. Use the same defaults as
+    /// the action bodies when an order is between allocation and initialization.
+    pub(super) fn checksum(self) -> i64 {
+        use super::rust_goal::{Held, GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT};
+        use super::{build, calamity, explore, gather, load, location, patrol, unload};
+        use crate::world::GoalKind;
+        let id = |held: Held| match held {
+            Held::Object(handle) => {
+                crate::world::UnitView::from_world_handle(self.world, handle).expect("a unit handle").id()
+            }
+            _ => 0,
+        };
+        match (self.base.map_or(0, |g| g.kind), self.kind) {
+            (GOAL_LOCATION, Some(GoalKind::Location(value))) => location::checksum_of(*value),
+            (GOAL_LOCATION, _) => location::checksum_of(Default::default()),
+            (build::GOAL_BUILD_REPAIR, _) => build::BuildIdentity::read(self).checksum(),
+            (GOAL_PATROL, _) => patrol::checksum_in(self),
+            (GOAL_GATHER, Some(GoalKind::Gather(value))) => gather::checksum_of(*value, id),
+            (GOAL_GATHER, _) => gather::checksum_of(gather::Gather::empty(), id),
+            (GOAL_CAST_CALAMITY, Some(GoalKind::Calamity(value))) => calamity::checksum_of(*value, id),
+            (GOAL_CAST_CALAMITY, _) => calamity::checksum_of(calamity::EMPTY, id),
+            (GOAL_EXPLORE, Some(GoalKind::Explore(value))) => value.checksum(),
+            (GOAL_EXPLORE, _) => explore::Explore::default().checksum(),
+            (GOAL_UNLOAD_TRANSPORT, Some(GoalKind::Unload(value))) => unload::checksum_of(*value, id),
+            (GOAL_UNLOAD_TRANSPORT, _) => unload::checksum_of(unload::EMPTY, id),
+            (load::GOAL_LOAD_TRANSPORT | load::GOAL_LOAD_GARRISON, Some(GoalKind::Load(value))) => {
+                load::checksum_of(value, id)
+            }
+            (kind @ (load::GOAL_LOAD_TRANSPORT | load::GOAL_LOAD_GARRISON), _) => {
+                load::checksum_of(&load::Load::empty(kind), id)
+            }
+            _ => crate::combat::goal_dispatch::checksum_in(self),
+        }
+    }
+
     fn order(self) -> GoalOrder {
         GoalOrder {
             base: self.base.map(snapshot),
@@ -309,6 +352,9 @@ pub(crate) enum GoalSeed {
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
+    PatrolRoute { group: u64, target: u64 },
+    TownPatrol(u64),
+    CopyPatrol(super::patrol::Patrol),
     Saved(u8),
 }
 
@@ -319,6 +365,27 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::TownPatrol(group) => {
+                let target = world.patrol_groups().get_raw(group).and_then(|r| r.points().last().copied()).unwrap_or(0);
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::CopyPatrol(patrol) => {
+                let group = patrol.group_handle();
+                let target = world
+                    .patrol_groups()
+                    .get_raw(group)
+                    .map_or(0, |route| route.adjacent_to(world.units(), patrol.target_handle(), false));
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::PatrolRoute { group, target } => {
+                let goal = Self::Bare(GOAL_PATROL).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                super::patrol::install_in(world, goal, group, target);
+                return Some(goal);
+            }
             Self::Gather { resource, storage } => {
                 let goal = Self::Bare(super::gather::GOAL_GATHER).insert_in(world, arg)?;
                 #[cfg(test)]
@@ -409,28 +476,28 @@ impl GoalFile for ee_base::fs::FileHandle {
         ee_base::fs::FsFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
-        ee_base::fs::FsWrite::write_u32(self, v)
+        ee_base::fs::FsWrite::write_u32(self, v).code()
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::FsWrite::write_i32(self, v)
+        ee_base::fs::FsWrite::write_i32(self, v).code()
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::FsWrite::write_f32(self, v)
+        ee_base::fs::FsWrite::write_f32(self, v).code()
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::FsWrite::write_bool(self, v)
+        ee_base::fs::FsWrite::write_bool(self, v).code()
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self, v)
+        ee_base::fs::FsFile::read_u32(self).store_in(v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::FsFile::read_i32(self, v)
+        ee_base::fs::FsFile::read_i32(self).store_in(v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::FsFile::read_f32(self, v)
+        ee_base::fs::FsFile::read_f32(self).store_in(v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::FsFile::read_bool(self, v)
+        ee_base::fs::FsFile::read_bool(self).store_in(v)
     }
 }
 
@@ -630,6 +697,7 @@ pub(super) struct GoalCall {
 impl GoalCall {
     /// Resolve the queue entry and the pointed-to record in one generation.
     /// No reads or callbacks intervene before the resulting call runs.
+    #[cfg(test)]
     pub(super) fn queued(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
@@ -930,7 +998,7 @@ impl PendingDelete {
     }
 }
 
-/// Only orders with no external references can be copied directly during
+/// Orders that retain references without callbacks can be copied during
 /// allocation. Exploration starts a fresh search, whereas movement preserves
 /// all location flags (including formation and automatic waypoint).
 fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
@@ -938,9 +1006,7 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
         (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
-        (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
-            Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
-        }
+        (crate::units::rust_goal::GOAL_PATROL, GoalKind::Patrol(p)) => Some(GoalSeed::CopyPatrol(*p)),
         _ => None,
     }
 }
@@ -975,6 +1041,11 @@ impl CloneOrder {
             return None;
         }
         let arg = record.is_some_and(|r| r.b1c);
+        if let Some(copy) =
+            record.and_then(|r| crate::combat::goal_dispatch::CombatCopy::for_kind(r.kind, self.goal, arg))
+        {
+            return Some(PreparedClone::Copied(copy.prepare_in(world)));
+        }
         if let Some(seed) = record.and_then(copy_seed) {
             return seed.insert_in(world, arg).map(PreparedClone::Copied);
         }

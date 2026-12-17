@@ -186,6 +186,8 @@ pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
 /// borrow as the step so an action cannot race replacement of the mapping.
 pub(crate) enum StepUnit {
     Handle(u64),
+    /// A simple unit or building may hold a separate complex record.
+    ComplexOf(u64),
     Live(u32),
     /// Deferred registry entries remain valid for holders during save restoration.
     Held(u32),
@@ -241,6 +243,7 @@ impl<'w> UnitStep<'w> {
             let handle = match unit.into() {
                 StepUnit::Retained(key) => return apply(UnitStep::retained(world, key)),
                 StepUnit::Handle(handle) => handle,
+                StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
                 StepUnit::Saved(id) => super::uu_cases::world_unit_in(world, id),
                 StepUnit::SavedComplex(id) => {
                     use super::unit_queries::{SavedComplex, UnitAddress};
@@ -725,6 +728,21 @@ mod tests {
         });
         UnitStep::for_owner(&owner, StepUnit::SavedComplex(10), |step| assert_eq!(step.handle, 0));
         UnitStep::for_owner(&owner, StepUnit::Live(10), |step| assert_eq!(step.key, Some(key)));
+    }
+
+    #[test]
+    fn a_mine_step_follows_the_complex_link_and_rejects_a_retired_target() {
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let mut site = Box::new(crate::world::Unit::new(false));
+        site.unit.mComplexUnit = Some(key);
+        let (_, mine) = world.units_mut().insert(site, false);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        UnitStep::for_owner(&owner, StepUnit::ComplexOf(mine), |step| {
+            assert_eq!((step.key, step.handle), (Some(key), handle));
+            step.world.units_mut().remove(key).unwrap();
+        });
+        UnitStep::for_owner(&owner, StepUnit::ComplexOf(mine), |step| assert_eq!(step.handle, 0));
     }
 
     #[test]

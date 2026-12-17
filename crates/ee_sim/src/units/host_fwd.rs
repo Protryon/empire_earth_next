@@ -556,11 +556,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             [unit as i64, 0, 0],
         );
     }
-    fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32 {
-        let owner = self.world_owner();
-        super::goal_obj::GoalCall::queued(owner, unit, slot, super::rust_goal::GoalAction::Checksum)
-            .invoke_in(owner, (0, 0)) as i32
-    }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         use super::player::PlayerQuery;
@@ -651,14 +646,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             unit,
             0,
             |h| crate::combat::world::can_reach_unit(h, unit, target),
-        )
-    }
-    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::on_tile_bordering(h, unit, target),
         )
     }
 

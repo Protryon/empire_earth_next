@@ -1,6 +1,8 @@
 # Taking over the ee_sim World migration
 
-Round 122, 2026-12-16. Code checkpoint `781c2b6a21`. Fetch `origin/rust`
+See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
+
+Round 123, 2026-12-16. Code checkpoint `cf2b25f6bf`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -124,6 +126,7 @@ removed from the count before measuring round 65.
 | 120 (`f4d910dd47`) | 0 | 0 | 0 | 0 | 0 |
 | 121 (`b52adec6af`) | 0 | 0 | 0 | 0 | 0 |
 | 122 (`781c2b6a21`) | 0 | 0 | 0 | 0 | 0 |
+| 123 (`cf2b25f6bf`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -548,6 +551,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 120 | 14 | 15 | 29 | 1,032 |
 | 121 | 14 | 15 | 29 | 1,023 |
 | 122 | 13 | 15 | 28 | 1,024 |
+| 123 | 13 | 15 | 28 | 1,012 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -875,6 +879,10 @@ Death now checks for remembered images and commits health in one phase when no i
 
 The roster writer keeps a shared World borrow through consecutive header and unit records. It hands control back for goal queues and pathfinding, then resolves fresh records on resume. Unit loading retains linked records during the edit. Tower delivery again runs before testing conversion effects. RecordQuery::live_in fell from 22 to 17 and RecordUpdate::commit_in from 36 to 29. Group edits and goal commits each grew by one.
 
+## Round 123
+
+Selection edits now include player slots. Economy decisions read the controller, balances and hero count in the initiating phase. Group inspections fell from 52 to 39, class reads from 46 to 36, target inspections from 91 to 84 and unit records from 83 to 80. Goal commits grew from 47 to 48.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -935,6 +943,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 123 evidence.** The full Linux Rust gate, live tour, two-AI and LAN gates passed. The focused suite passed 4,435 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
 **Round 122 evidence.** The focused suite passed 4,419 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. Calamity seed 2 matched 111 golden digests with four unbaselined. All 28 scenarios, 16 save/load comparisons and a 686-tick reload at 2,100 seconds passed.
 

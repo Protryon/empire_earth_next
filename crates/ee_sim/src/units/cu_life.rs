@@ -599,13 +599,7 @@ impl PendingModelRelease {
         let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
         match UnitStep::for_owner(owner, unit, |step| self.finish_free_node(step, cleared, last)) {
             Ok(released) => released,
-            Err(id) => {
-                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id);
-                !last
-                    || UnitStep::for_owner(owner, unit, |step| {
-                        step.key == Some(id) && step.world.units_mut().set_holders(id, 0)
-                    })
-            }
+            Err(id) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id, last),
         }
     }
 
@@ -1125,14 +1119,18 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
 /// Scenario capture requests exactly GetChecksum(3). The base unit adds
 /// zero, and only a live complex kind contributes its tile and physics
 /// fields. Goal and area callbacks are outside this flag set.
-pub(crate) fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
-    use super::cu_records::{RecordChecksums, RecordQuery};
+pub fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
     let Some(source) = super::rec::unit_in(world, unit) else { return 0 };
     if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
         return 0;
     }
-    let [tile, physics] = RecordChecksums(3).resolve(world, unit);
+    let [tile, physics] = tile_physics_parts(world, unit);
     tile.wrapping_add(physics)
+}
+
+/// Keep both sums for the detailed complex-unit dump.
+pub fn tile_physics_parts(world: &crate::World, unit: u64) -> [u32; 2] {
+    record_checksums(3, |query| query.get(world, unit))
 }
 
 /// The first two checksum flags only inspect record fields. Keep their
@@ -1160,29 +1158,28 @@ pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -
     parts
 }
 
-/// `GetChecksum(flags)`: the unit's out-of-sync checksum of the selected parts (the tile and hit points; the
-/// physics, the floats as their bits; the goals; the area effects), plus the base unit's; summed as the `long`s
-/// they were.
-pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64 {
-    let s = &mut S { h, unit };
-    let [tile, physics] =
-        if flags & 3 != 0 { s.h.read_record(s.unit, super::cu_records::RecordChecksums(flags)) } else { [0, 0] };
-    let mut sum = tile.wrapping_add(physics) as i32;
-
+/// The store has already supplied tile and physics sums. Base units add
+/// zero. Visit each complex unit's queues in slot order, then its effects.
+pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::Unit, flags: u32) -> u32 {
+    if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        return 0;
+    }
+    let mut sum = 0u32;
     if flags & 0x20 != 0 {
-        let mut i = 0;
-        while i < s.h.goal_queue_count(s.unit) {
-            let count = s.h.queue_goal_count(s.unit, i);
-            for j in 0..count {
-                sum = sum.wrapping_add(s.h.goal_checksum(s.unit, (i, j)));
+        for index in 0..source.goal_queues().len() {
+            let Some(queue) = source.owned_goal_queue(index) else { continue };
+            for &goal in &queue.goals {
+                sum = sum.wrapping_add(super::goal_obj::GoalRecord::in_world(world, goal).checksum() as u32);
             }
-            i += 1;
         }
     }
     if flags & 8 != 0 {
-        sum = sum.wrapping_add(s.h.read_record(s.unit, super::cu_records::AreaChecksum));
+        let fields = &source.complex;
+        for &handle in fields.mAffectingAreaEffects.items().iter().chain(fields.mAreaEffects.items()) {
+            sum = sum.wrapping_add(crate::tech::area_records::AreaRecords::checksum_in(world, handle) as u32);
+        }
     }
-    s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
+    sum
 }
 
 impl FanaticismColors {
@@ -1207,14 +1204,41 @@ impl FanaticismColors {
 
 /// Only the first active pulse of a tick needs a sample from the effect catalog.
 /// Do not hold the world while reading the catalog's table lock.
-struct PulseSample {
+pub(super) struct PulseSample {
     effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
     key: crate::ids::UnitId,
     now: u32,
     left: u32,
 }
 
+pub(super) struct PulseTint {
+    sample: PulseSample,
+    period: i32,
+    params: [f32; 6],
+}
+
+impl PulseTint {
+    pub(super) fn apply(self, step: crate::units::step::UnitStep<'_>) {
+        self.sample.finish(step, self.period, self.params);
+    }
+}
+
 impl PulseSample {
+    pub(super) fn live(step: crate::units::step::UnitStep<'_>) -> Option<Self> {
+        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
+        Self::begin(step, now)
+    }
+
+    /// Read the graphic catalog only after releasing the simulation records.
+    pub(super) fn tint(self) -> PulseTint {
+        let effect = self
+            .effects
+            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
+            .unwrap_or_default();
+        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
+        PulseTint { sample: self, period: effect.mIntParam1, params }
+    }
+
     fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units().get(key)?;
@@ -1249,17 +1273,9 @@ impl PulseSample {
 #[cfg(not(test))]
 pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::step::UnitStep;
-    let pending = UnitStep::for_owner(owner, unit, |step| {
-        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
-        PulseSample::begin(step, now)
-    });
-    if let Some(sample) = pending {
-        let effect = sample
-            .effects
-            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
-            .unwrap_or_default();
-        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        UnitStep::for_owner(owner, unit, |step| sample.finish(step, effect.mIntParam1, params));
+    if let Some(sample) = UnitStep::for_owner(owner, unit, PulseSample::live) {
+        let tint = sample.tint();
+        UnitStep::for_owner(owner, unit, |step| tint.apply(step));
     }
 }
 

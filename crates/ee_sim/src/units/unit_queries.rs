@@ -190,6 +190,9 @@ impl Target<'_> {
     pub(super) fn swimming(&self) -> bool {
         self.unit().is_some_and(|unit| super::pm_host::is_swimming_in(self.world, unit.as_handle()))
     }
+    pub(crate) fn aircraft_carrier(&self) -> bool {
+        self.inspect_class(|_, _, class, _| Some(class.ai_kind() == 0xf)).unwrap_or_default()
+    }
     pub(super) fn can_idle_armed(&self) -> bool {
         self.inspect_class(|_, _, _, host| {
             let host = host?;
@@ -228,12 +231,6 @@ impl ActionQueries<'_> {
     pub(super) fn step<R>(&self, apply: impl FnOnce(super::step::UnitStep<'_>) -> R) -> R {
         super::step::UnitStep::for_owner(self.owner, self.unit, apply)
     }
-    pub(crate) fn animation(&self) -> u32 {
-        self.inspect_target(|target| target.animation())
-    }
-    pub(crate) fn swimming(&self) -> bool {
-        self.inspect_target(|t| crate::units::pm_host::is_swimming_in(t.world, self.unit))
-    }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
     }
@@ -255,28 +252,8 @@ impl ActionQueries<'_> {
     pub(crate) fn no_heading(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0)).unwrap_or_default()
     }
-    pub(crate) fn death_effect(&self) -> bool {
-        self.inspect_target(|target| target.dispatch().is_some_and(|ctx| !ctx.class.links.mDeathEffect.is_null()))
-    }
-    pub(crate) fn death_sound(&self) -> bool {
-        self.inspect_link(|w, u| {
-            u.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .is_some_and(|s| !s.links.mDeathSound.is_null())
-        })
-    }
-    pub(crate) fn blood_stain(&self) -> bool {
-        self.inspect_link(|w, u| {
-            u.and_then(|u| w.class(u.unit.mUnitClass?)).is_some_and(|c| !c.links.mBloodStainEffect.is_null())
-        })
-    }
     pub(crate) fn build_queue_empty(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty())).unwrap_or_default()
-    }
-    pub(crate) fn aircraft_carrier(&self) -> bool {
-        self.inspect(|_, _, class, _| Some(class.ai_kind() == 0xf)).unwrap_or_default()
-    }
-    pub(crate) fn exiting_unit(&self) -> i32 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default()
     }
     pub(crate) fn carrier_traffic(&self, require_clearance: bool) -> bool {
         self.inspect(|_, u, class, _| {
@@ -310,9 +287,6 @@ impl ActionQueries<'_> {
             )
         })
         .unwrap_or(Some(0))
-    }
-    pub(crate) fn has_next_part(&self) -> bool {
-        self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mNextPart) != 0)).unwrap_or_default()
     }
 }
 

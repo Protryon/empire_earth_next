@@ -13,6 +13,10 @@ use std::time::Duration;
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
+use ee_base::fs;
+
+/// A file: the record's number.
+type File = usize;
 
 const GOLDEN: &str = include_str!("golden_queues.txt");
 
@@ -111,6 +115,7 @@ impl Replay {
 impl QHost for Replay {
     type Event = usize;
     type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -196,36 +201,36 @@ impl QHost for Replay {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.num(format!("17 {kind} m{m}")) as i32
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(self.num(format!("18 f{f}")) as i32)
+    fn file_create(&self, f: File) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("18 f{f}")) as i32)
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(self.num(format!("19 f{f}")) as i32)
+    fn file_delete(&self, f: File) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("19 f{f}")) as i32)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
-        FileError::check(self.num(format!("20 f{f} {}", access.bits())) as i32)
+    fn file_open(&self, f: File, access: FileAccess) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("20 f{f} {}", access.bits())) as i32)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: File) {
         self.num(format!("21 f{f}"));
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
-        FileError::check(self.num(format!("22 f{f} {}", hex(data))) as i32)
+    fn file_write(&self, f: File, data: &[u8]) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("22 f{f} {}", hex(data))) as i32)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
-        FileError::check(self.num(format!("23 f{f} {value}")) as i32)
+    fn file_write_u32(&self, f: File, value: u32) -> fs::Result<()> {
+        fs::Error::check(self.num(format!("23 f{f} {value}")) as i32)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
+    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
         let answer = self.op(format!("24 f{f} {value}"));
         let (r, v) = answer.split_once(' ').unwrap();
         *value = v.parse().unwrap();
-        FileError::check(r.parse().unwrap())
+        fs::Error::check(r.parse().unwrap())
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
+    fn file_read(&self, f: File, buf: &mut [u8]) -> fs::Result<()> {
         let answer = self.op(format!("25 f{f} {}", buf.len()));
         let (r, bytes) = answer.split_once(' ').unwrap();
         let bytes = unhex(bytes);
         buf[..bytes.len()].copy_from_slice(&bytes);
-        FileError::check(r.parse().unwrap())
+        fs::Error::check(r.parse().unwrap())
     }
 }
 
@@ -324,7 +329,7 @@ fn replay(lines: Vec<String>) {
             }
             ["rp", "record", f] => {
                 let r = rec.as_ref().unwrap().record_mode_file(id(f));
-                expect_ret(&host, FileError::status(r) as i64);
+                expect_ret(&host, r.err().map_or(0, fs::Error::code) as i64);
             }
             ["rp", "recordnet"] => {
                 let r = rec.as_ref().unwrap().record_mode_network();
@@ -395,7 +400,7 @@ struct Log {
     ops: Mutex<Vec<String>>,
     clock: Mutex<u32>,
     /// The record-file answers in call order (Ok once none is left).
-    files: Mutex<std::collections::VecDeque<Result<(), FileError>>>,
+    files: Mutex<std::collections::VecDeque<fs::Result<()>>>,
 }
 
 #[derive(Clone, Default)]
@@ -405,7 +410,7 @@ impl Plain {
     fn log(&self, s: String) {
         self.0.ops.lock().unwrap().push(s);
     }
-    fn file(&self, s: String) -> Result<(), FileError> {
+    fn file(&self, s: String) -> fs::Result<()> {
         self.log(s);
         self.0.files.lock().unwrap().pop_front().unwrap_or(Ok(()))
     }
@@ -414,6 +419,7 @@ impl Plain {
 impl QHost for Plain {
     type Event = usize;
     type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         *self.0.clock.lock().unwrap()
     }
@@ -460,28 +466,28 @@ impl QHost for Plain {
         self.log(format!("deliver {kind} {m}"));
         0
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, f: File) -> fs::Result<()> {
         self.file(format!("create {f}"))
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, f: File) -> fs::Result<()> {
         self.file(format!("delete {f}"))
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, f: File, access: FileAccess) -> fs::Result<()> {
         self.file(format!("open {f} {access:?}"))
     }
-    fn file_close(&self, _f: FileH) {}
-    fn file_write(&self, _f: FileH, data: &[u8]) -> Result<(), FileError> {
+    fn file_close(&self, _f: File) {}
+    fn file_write(&self, _f: File, data: &[u8]) -> fs::Result<()> {
         self.log(format!("write {}", hex(data)));
         Ok(())
     }
-    fn file_write_u32(&self, _f: FileH, value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, _f: File, value: u32) -> fs::Result<()> {
         self.file(format!("write32 {value}"))
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> Result<(), FileError> {
-        FileError::check(1)
+    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
+        fs::Error::check(1)
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> Result<(), FileError> {
-        FileError::check(1)
+    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<()> {
+        fs::Error::check(1)
     }
 }
 
@@ -554,14 +560,14 @@ fn record_mode_remakes_an_existing_file_and_returns_the_write_error() {
     let host = Plain::default();
     *host.0.clock.lock().unwrap() = 5;
     host.0.files.lock().unwrap().extend([
-        Err(FileError::ALREADY_EXISTS),
-        FileError::check(9),
+        Err(fs::Error::AlreadyExists),
+        fs::Error::check(9),
         Ok(()),
         Ok(()),
-        FileError::check(4),
+        fs::Error::check(4),
     ]);
     let r = RecPlay::new(host.clone());
-    assert_eq!(r.record_mode_file(3).map_err(FileError::code), Err(4));
+    assert_eq!(r.record_mode_file(3).map_err(fs::Error::code), Err(4));
     assert_eq!(
         host.0.ops.lock().unwrap().clone(),
         vec!["create 3", "delete 3", "verify 368", "create 3", "open 3 Write", "write32 5"]

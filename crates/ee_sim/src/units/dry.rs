@@ -737,16 +737,14 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_start_action(&mut self, unit: u32, action: i32) {
         self.log(&[START_ACTION, unit, action as u32]);
     }
-    fn unit_load_farm(&mut self, unit: u32) -> u32 {
-        let farm = self.game.unit_load_farm(unit);
+    fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>) -> u32 {
+        let farm = self.game.farm_route(unit, sites);
         self.log(&[LOAD_FARM, unit, farm]);
+        if farm != EE_UNIT_ID_NONE {
+            self.log(&[DROP_SITES, farm, u32::from(!sites.is_empty())]);
+            Self::log_ids(&mut self.log, sites);
+        }
         farm
-    }
-    fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
-        let found = self.game.farm_drop_sites(farm, out);
-        self.log(&[DROP_SITES, farm, u32::from(found)]);
-        Self::log_ids(&mut self.log, out);
-        found
     }
     fn can_take(&mut self, target: u32, unit: u32) -> bool {
         let r = self.game.can_take(target, unit);
@@ -840,17 +838,22 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[PLAYER_SELECTION, self.game.pid(player)]);
         group_ref(0) // the sweep's selection
     }
-    fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-        self.game.unit_seen_by(unit, player)
+    fn airport_selection(
+        &mut self,
+        selection: HostRef,
+        player: HostRef,
+        target: Option<crate::units::rally::AirportTarget>,
+        ids: &mut Vec<u32>,
+    ) -> Option<(crate::units::store::EeUnitRecord, bool)> {
+        ids.clear();
+        if !selection.0.is_null() {
+            self.group_ids(selection, ids);
+        }
+        // The sweep owns selection order. Only the target is live.
+        self.game.airport_selection(HostRef(std::ptr::null_mut()), player, target, &mut Vec::new())
     }
-    fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-        self.game.unit_attackable(unit, damage_index)
-    }
-    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
-        self.game.rally_targetable(unit, seen)
-    }
-    fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-        self.game.unit_can_attack_class(unit, target)
+    fn rally_attack(&mut self, target: u32, viewer: HostRef, aircraft: Option<u32>) -> bool {
+        self.game.rally_attack(target, viewer, aircraft)
     }
     fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
         self.game.unit_max_hit_points(unit)

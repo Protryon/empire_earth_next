@@ -203,6 +203,14 @@ impl EeCpPlaceScope {
         record(self).commit();
     }
 
+    pub(super) fn center_state(&mut self, center: &super::lists::CpCenter) {
+        self.word(center.units.len() as u32);
+        for &id in &center.units {
+            self.word(id);
+        }
+        self.word(center.main);
+    }
+
     pub(crate) fn record_unit_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let id = super::LiveUnit(unit.into()).read_for(world, |_, u| u.id()).unwrap_or(0xffff_fffe);
         self.word(id);

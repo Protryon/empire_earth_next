@@ -6,9 +6,10 @@
 //! [`crate::dx7::scrobj`]).
 //!
 //! No reference to an object lives across a host call: a dereference may delete a surface (its destructor runs
-//! [`EeDx7Surface::destroy`]), so each method works on the raw pointer and copies out what it needs first.
+//! [`EeDx7Surface::delete`]), so each method works on the raw pointer and copies out what it needs first.
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use ee_base::math::types::GeRectangle;
 
@@ -119,7 +120,8 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceObject, surface, 0, 0) as *mut EeDx7Surface
         } else {
-            crate::ge::cppobj::counted::<EeDx7Surface>(surface.expose_provenance())
+            crate::ge::cppobj::SurfaceShell::from_handle(surface.expose_provenance())
+                .map_or(core::ptr::null_mut(), crate::ge::cppobj::SurfaceShell::surface_ptr)
         }
     }
 
@@ -129,7 +131,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceReference, surface, 0, 0);
         } else {
-            crate::ge::cppobj::reference(surface.expose_provenance());
+            crate::ge::cppobj::Shared::from_handle(surface.expose_provenance()).expect("a surface").reference();
         }
     }
 
@@ -141,7 +143,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
         } else {
-            crate::ge::cppobj::release(surface.expose_provenance());
+            crate::ge::cppobj::Shared::from_handle(surface.expose_provenance()).expect("a surface").release();
         }
     }
 
@@ -153,7 +155,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceAllocatedSize, surface, 0, 0) as u32
         } else {
-            EeDx7Surface::allocated_size(self.surface_object(surface))
+            (*self.surface_object(surface)).size_in_bytes()
         }
     }
 
@@ -174,6 +176,27 @@ impl Objects {
             logical_height: c.logical_height,
             pixel_width: d.mWidth,
             pixel_height: d.mHeight,
+            logical_shift: c.logical_shift.get(),
+        }
+    }
+
+    /// The surface's logical size members (its `GESurface`'s; the pixel size is left 0): unlike
+    /// [`Self::surface_metrics`], it does not read the surface's DX7 object, so a method holding that object mutably may
+    /// call it.
+    ///
+    /// # Safety
+    /// `surface` is a live surface.
+    pub unsafe fn surface_logical(self, surface: H) -> LogicalMetrics {
+        if cfg!(test) {
+            let m = self.surface_metrics(surface);
+            return LogicalMetrics { pixel_width: 0, pixel_height: 0, ..m };
+        }
+        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
+        LogicalMetrics {
+            logical_width: c.logical_width,
+            logical_height: c.logical_height,
+            pixel_width: 0,
+            pixel_height: 0,
             logical_shift: c.logical_shift.get(),
         }
     }
@@ -202,7 +225,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::WindowOs, window, 0, 0) as H
         } else {
-            crate::ge::smallobj::ee_ge_win_os(crate::ge::cppobj::plain(window.expose_provenance()))
+            (*crate::ge::cppobj::plain::<crate::ge::smallobj::EeGeWin>(window.expose_provenance())).os_window()
         }
     }
 
@@ -274,8 +297,37 @@ pub struct EeDx7Surface {
 /// # Safety
 /// `p` is live; the reference is not held across a host call.
 unsafe fn sf<'a>(p: *mut EeDx7Surface) -> &'a mut EeDx7Surface {
-    // SAFETY: the caller's contract
-    unsafe { &mut *p }
+    &mut *p
+}
+
+/// Pixel `index` of `WIDTH` bytes (2 or 4, little-endian) in `image`; 0 outside it.
+fn read_pixel<const WIDTH: usize>(image: &[Cell<u8>], index: i64) -> u32 {
+    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(WIDTH));
+    let pixel = at.and_then(|at| image.get(at..at.checked_add(WIDTH)?));
+    pixel.map_or(0, |bytes| bytes.iter().rev().fold(0, |v, c| v << 8 | u32::from(c.get())))
+}
+
+/// Stores pixel `index` of `WIDTH` bytes in `image`; dropped outside it.
+fn write_pixel<const WIDTH: usize>(image: &[Cell<u8>], index: u64, value: u32) {
+    let at = usize::try_from(index).ok().and_then(|i| i.checked_mul(WIDTH));
+    if let Some(pixel) = at.and_then(|at| image.get(at..at.checked_add(WIDTH)?)) {
+        for (n, c) in pixel.iter().enumerate() {
+            c.set((value >> (8 * n)) as u8);
+        }
+    }
+}
+
+#[test]
+fn pixels_read_and_write_little_endian_inside_the_image() {
+    let mut bytes = [0x11u8, 0x22, 0x33, 0x44, 0x55, 0x66];
+    let image = Cell::from_mut(&mut bytes[..]).as_slice_of_cells();
+    assert_eq!(read_pixel::<4>(image, 0), 0x4433_2211);
+    assert_eq!(read_pixel::<2>(image, 2), 0x6655);
+    assert_eq!((read_pixel::<2>(image, 3), read_pixel::<4>(image, 1), read_pixel::<2>(image, -1)), (0, 0, 0));
+    write_pixel::<2>(image, 1, 0xbeef);
+    write_pixel::<2>(image, 3, 0xffff); // outside: dropped
+    write_pixel::<4>(image, u64::MAX, 0xffff_ffff);
+    assert_eq!(bytes, [0x11, 0x22, 0xef, 0xbe, 0x55, 0x66]);
 }
 
 /// Copy a locked 32-bit image without including row padding or assuming alignment.
@@ -338,14 +390,6 @@ impl EeDx7Surface {
         Self::objects(p).surface_object(surface)
     }
 
-    /// `GESurface`'s logical members and the pixel size of `surface` (`DX7Metrics`).
-    ///
-    /// # Safety
-    /// `p` is live; `surface` is a live surface.
-    unsafe fn metrics(p: *mut Self, surface: H) -> LogicalMetrics {
-        Self::objects(p).surface_metrics(surface)
-    }
-
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments.
     pub fn create(host: EeDx7ObjHostFn, owner: H, gx: H, desc: SurfaceDescription, parent: H) -> *mut Self {
         Box::into_raw(Box::new(EeDx7Surface {
@@ -365,33 +409,43 @@ impl EeDx7Surface {
 
     /// `~DX7Surface`: ends any text lock, dereferences the attached surfaces, releases the GX surface (not a back
     /// buffer's: the flip chain owns it), then frees the object.
-    ///
-    /// # Safety
-    /// `p` was made by [`Self::create`] and is not used again.
-    pub unsafe fn destroy<G: Gx>(p: *mut Self, gx: &mut G) {
-        sf(p).text_unlock();
-        let attached = sf(p).attached.clone();
-        for surface in attached {
-            Self::objects(p).surface_dereference(surface);
+    pub fn delete<G: Gx>(mut self, gx: &mut G) {
+        self.text_unlock();
+        for &surface in &self.attached {
+            // SAFETY: this surface holds a reference to each attached surface (a chain never contains itself), and
+            // gives it up here
+            unsafe { self.objects.surface_dereference(surface) };
         }
-        if sf(p).desc.mType != 7 {
-            gx.release_surface(sf(p).surface());
+        if self.desc.mType != 7 {
+            gx.release_surface(self.surface());
         }
-        drop(Box::from_raw(p));
     }
 
-    /// `AttachSurface`: attaches `surface` and keeps a reference to it; native error on failure.
-    ///
-    /// # Safety
-    /// `p` is live; `surface` is a live `DX7Surface`.
-    pub unsafe fn attach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, surface: H) -> i32 {
-        let other = sf(Self::object_of(p, surface)).surface();
-        let result = surface::attach(gx, host, sf(p).surface(), other);
+    /// `AttachSurface`: attaches `other` and keeps a reference to it (its `GESurface`); native error on failure.
+    pub fn attach_surface<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, other: &EeDx7Surface) -> i32 {
+        let result = surface::attach(gx, host, self.surface(), other.surface());
         if result == K_OK {
-            Self::objects(p).surface_reference(surface);
-            sf(p).attached.push(surface);
+            // SAFETY: a live surface's owner is the live `GESurface` that holds it
+            unsafe { self.objects.surface_reference(other.owner) };
+            self.attached.push(other.owner);
         }
         result
+    }
+
+    /// `DetachSurface`: detaches the attached surface at `index` and drops its reference; native error on failure.
+    pub fn detach_surface<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, index: usize) -> i32 {
+        let child = self.attached[index];
+        // SAFETY: this surface holds a reference to each attached surface, so the child is live until the
+        // dereference that gives that reference up; it is not this surface, and only its GX surface is read
+        unsafe {
+            let other = (*self.objects.surface_object(child)).surface();
+            let result = surface::detach(gx, host, self.surface(), other);
+            if result == K_OK {
+                self.attached.remove(index);
+                self.objects.surface_dereference(child);
+            }
+            result
+        }
     }
 
     /// The first attached surface, or null for an empty chain.
@@ -406,12 +460,16 @@ impl EeDx7Surface {
         surface::clear(gx, host, self.surface(), None, fill)
     }
 
-    /// Clear a logical rectangle or the entire surface when no bounds are supplied.
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn clear<G: Gx, O: Host>(
-        p: *mut Self,
+    /// This surface's `DX7Metrics`: the logical size members of its `GESurface` and its own pixel size.
+    fn own_metrics(&self) -> LogicalMetrics {
+        // SAFETY: a live surface's owner is the live `GESurface` that holds it; only its logical members are read
+        let logical = unsafe { self.objects.surface_logical(self.owner) };
+        LogicalMetrics { pixel_width: self.desc.mWidth, pixel_height: self.desc.mHeight, ..logical }
+    }
+
+    /// `Clear`: fills a logical rectangle, or the whole surface when `rect` is `None`.
+    pub fn fill<G: Gx, O: Host>(
+        &self,
         gx: &mut G,
         host: &mut O,
         rect: Option<GeRectangle>,
@@ -419,142 +477,117 @@ impl EeDx7Surface {
         alpha: f32,
     ) -> i32 {
         let Some(rect) = rect else {
-            return sf(p).clear_full(gx, host, color, alpha);
+            return self.clear_full(gx, host, color, alpha);
         };
-        let fill = pixel::pack_float(sf(p).desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
-        let m = Self::metrics(p, sf(p).owner);
-        let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&m))));
-        surface::clear(gx, host, sf(p).surface(), pixels, fill)
+        let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
+        let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&self.own_metrics()))));
+        surface::clear(gx, host, self.surface(), pixels, fill)
     }
 
     /// `CopyTo`: blits a logical source rectangle onto `target`'s logical rectangle, optionally colour-keyed.
-    ///
-    /// # Safety
-    /// `p` is live; `target` is a live `DX7Surface`.
-    pub unsafe fn copy_to<G: Gx, O: Host>(
-        p: *mut Self,
+    pub fn blit_to<G: Gx, O: Host>(
+        &self,
         gx: &mut G,
         host: &mut O,
-        target: H,
+        target: &EeDx7Surface,
         source: GeRectangle,
         destination: GeRectangle,
         transparent: bool,
     ) -> i32 {
-        let source_metrics = Self::metrics(p, sf(p).owner);
-        let target_metrics = Self::metrics(p, target);
-        let s = surface::to_irect(surface::pixel_rect(source.into(), Some(&source_metrics)));
-        let d = surface::to_irect(surface::pixel_rect(destination.into(), Some(&target_metrics)));
-        let target_gx = sf(Self::object_of(p, target)).surface();
-        surface::copy_to(gx, host, sf(p).surface(), target_gx, s, d, transparent)
+        let s = surface::to_irect(surface::pixel_rect(source.into(), Some(&self.own_metrics())));
+        let d = surface::to_irect(surface::pixel_rect(destination.into(), Some(&target.own_metrics())));
+        surface::copy_to(gx, host, self.surface(), target.surface(), s, d, transparent)
     }
 
-    /// `CopyWithFilter`: the logical rectangles in each surface's pixels, then the 32-bit or 16-bit bilinear copy by this
-    /// surface's depth.
-    ///
-    /// # Safety
-    /// `p` is live; `target` is a live `DX7Surface`.
-    pub unsafe fn copy_with_filter<G: Gx, O: Host>(
-        p: *mut Self,
+    /// `CopyWithFilter` into `target` (`None`: within this surface): the logical rectangles in each surface's pixels,
+    /// then the 32-bit or 16-bit bilinear copy by this surface's depth.
+    pub fn filter_to<G: Gx, O: Host>(
+        &mut self,
         gx: &mut G,
         host: &mut O,
-        target: H,
+        target: Option<&mut EeDx7Surface>,
         source: GeRectangle,
         destination: GeRectangle,
     ) -> i32 {
-        let source_metrics = Self::metrics(p, sf(p).owner);
-        let s = surface::pixel_rect(source.into(), Some(&source_metrics));
-        let target_metrics = Self::metrics(p, target);
+        let s = surface::pixel_rect(source.into(), Some(&self.own_metrics()));
+        let target_metrics = target.as_deref().unwrap_or(self).own_metrics();
         let d = surface::pixel_rect(destination.into(), Some(&target_metrics));
-        let t = Self::object_of(p, target);
-        Self::copy_filtered(p, gx, host, t, s, d, sf(p).desc.mPixelDepth == 32)
+        let wide = self.desc.mPixelDepth == 32;
+        Self::copy_filtered(self, target, gx, host, s, d, wide)
     }
 
-    /// `Copy16BitWithFilter`/`Copy32BitWithFilter`: locks both, copies, unlocks; returns this surface's `Unlock`
-    /// result (a failed target lock is not reported).
-    ///
-    /// # Safety
-    /// `p` and `t` are live.
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn copy_filtered<G: Gx, O: Host>(
-        p: *mut Self,
+    /// `GetAllocatedSize`: this surface's bytes plus every attached surface's.
+    pub fn size_in_bytes(&self) -> u32 {
+        let d = self.desc;
+        let own = surface::own_size(d.mPixelDepth as u32, d.mHeight as u32, d.mWidth as u32) as u32;
+        self.attached.iter().fold(own, |size, &child| {
+            // SAFETY: this surface holds a reference to each attached surface, so each is live; a chain never contains
+            // itself, and its size is only read
+            size.wrapping_add(unsafe { self.objects.surface_allocated_size(child) })
+        })
+    }
+
+    /// `Copy16BitWithFilter`/`Copy32BitWithFilter` from `source` into `target` (`None`: the source itself, as a
+    /// copy within one surface): locks both, copies, unlocks; returns the source's `Unlock` result (a failed target
+    /// lock is not reported). Reads outside a locked image are 0 and writes outside it are dropped (out of bounds in
+    /// the original).
+    fn copy_filtered<G: Gx, O: Host>(
+        source: &mut Self,
+        mut target: Option<&mut Self>,
         gx: &mut G,
         host: &mut O,
-        t: *mut Self,
         s: Rect,
         d: Rect,
         wide: bool,
     ) -> i32 {
-        let result = sf(p).lock(gx, host);
+        let result = source.lock(gx, host);
         if result != K_OK {
             return result;
         }
-        if sf(t).lock(gx, host) == K_OK {
-            let ops = FormatOps(sf(p).desc.mPixelFormat);
-            let (source, target) = (sf(p).memory, sf(t).memory);
+        let target_locked = match target.as_deref_mut() {
+            Some(t) => t.lock(gx, host),
+            None => source.lock(gx, host), // locked again, as the original's second `Lock`
+        } == K_OK;
+        if target_locked {
+            let ops = FormatOps(source.desc.mPixelFormat);
+            let source_pitch = source.bytes_per_row;
+            let target_pitch = target.as_deref().map_or(source_pitch, |t| t.bytes_per_row);
+            let from = source.locked_cells();
+            let to = match target.as_deref_mut() {
+                Some(t) => t.locked_cells(),
+                None => from,
+            };
             if wide {
-                let (sp, tp) = (sf(p).bytes_per_row / 4, sf(t).bytes_per_row / 4);
-                let (source, target) = (source.cast::<u32>(), target.cast::<u32>());
-                copy_with_filter(
-                    &ops,
-                    s,
-                    d,
-                    sp,
-                    tp,
-                    |i| *source.offset(i as isize),
-                    |i, v| *target.add(i as usize) = v,
-                );
+                let (read, write) = (|i| read_pixel::<4>(from, i), |i, v| write_pixel::<4>(to, i, v));
+                copy_with_filter(&ops, s, d, source_pitch / 4, target_pitch / 4, read, write);
             } else {
-                let (sp, tp) = (sf(p).bytes_per_row / 2, sf(t).bytes_per_row / 2);
-                let (source, target) = (source.cast::<u16>(), target.cast::<u16>());
-                copy_with_filter(
-                    &ops,
-                    s,
-                    d,
-                    sp,
-                    tp,
-                    |i| u32::from(*source.offset(i as isize)),
-                    |i, v| *target.add(i as usize) = v as u16,
-                );
+                let (read, write) = (|i| read_pixel::<2>(from, i), |i, v| write_pixel::<2>(to, i, v));
+                copy_with_filter(&ops, s, d, source_pitch / 2, target_pitch / 2, read, write);
             }
-            sf(t).unlock(gx, host);
+            match target {
+                Some(t) => t.unlock(gx, host),
+                None => source.unlock(gx, host),
+            };
         }
-        sf(p).unlock(gx, host)
+        source.unlock(gx, host)
     }
 
-    /// `DetachSurface`: detaches the attached surface at `index` and drops its reference; native error on failure.
-    ///
-    /// # Safety
-    /// `p` is live; `index` is one of its attached surfaces.
-    pub unsafe fn detach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: usize) -> i32 {
-        let surface = sf(p).attached[index];
-        let other = sf(Self::object_of(p, surface)).surface();
-        let result = surface::detach(gx, host, sf(p).surface(), other);
-        if result == K_OK {
-            sf(p).attached.remove(index);
-            Self::objects(p).surface_dereference(surface);
+    /// The locked image's bytes, as cells so that a copy within one surface may read and write it at once: the one
+    /// boundary where the lock's pointer becomes a slice. Empty when not locked.
+    fn locked_cells(&mut self) -> &[Cell<u8>] {
+        if !self.locked || self.memory.is_null() {
+            return &[];
         }
-        result
+        let length = self.bytes_per_row as usize * self.desc.mHeight as usize;
+        // SAFETY: a locked surface's `memory` is the start of its GX pixel buffer of `bytes_per_row` x height bytes,
+        // which stays allocated and in place until `unlock`; `&mut self` keeps this the only view of it
+        let bytes = unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), length) };
+        Cell::from_mut(bytes).as_slice_of_cells()
     }
 
     /// `Flip`.
     pub fn flip<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, wait: bool) -> i32 {
         surface::flip(gx, host, self.surface(), wait)
-    }
-
-    /// `GetAllocatedSize`: this surface's bytes plus every attached surface's.
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn allocated_size(p: *mut Self) -> u32 {
-        let d = sf(p).desc;
-        let mut size = surface::own_size(d.mPixelDepth as u32, d.mHeight as u32, d.mWidth as u32) as u32;
-        let mut i = 0;
-        while i < sf(p).attached.len() {
-            let child = sf(p).attached[i];
-            size = size.wrapping_add(Self::objects(p).surface_allocated_size(child));
-            i += 1;
-        }
-        size
     }
 
     /// `Lock`: records the memory address and row pitch.
@@ -639,6 +672,6 @@ mod ffi {
     }
 
     pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
-        EeDx7Surface::destroy(p, &mut RawGx)
+        (*Box::from_raw(p)).delete(&mut RawGx)
     }
 }

@@ -65,6 +65,45 @@ fn timer(host: &mut impl Host, unit: u32, q: i64) {
     host.unit_queue_timer(unit, q, QUEUE_TIME_MS);
 }
 
+/// An attack order tests the damage row only for a visible enemy. Command
+/// 15 permits attacking even when the damage table would refuse the target.
+pub struct AirportTarget {
+    pub id: u32,
+    pub damage_index: i32,
+    pub any_visible: bool,
+}
+
+impl AirportTarget {
+    pub(super) fn resolve(&self, world: &crate::World, viewer: u64) -> Option<(EeUnitRecord, bool)> {
+        let (target, hostile) = world.command_unit(self.id, Some(viewer)).target(self.id)?;
+        let attack = hostile && {
+            let order = super::unit_queries::UnitQueries::order(target.id).resolve(world);
+            crate::combat::leaves::seen_by_in(world, order.handle, Some(viewer), true)
+                && (order.attackable(self.damage_index) || self.any_visible)
+        };
+        Some((target, attack))
+    }
+}
+
+#[test]
+fn airport_override_still_requires_a_listed_enemy() {
+    use crate::units::players::PlayerRecord;
+    let mut world = crate::World::new();
+    let mut target = PlayerRecord { id: 2, ..Default::default() };
+    target.enemies[1] = 1;
+    world.unit_players.set(22, target);
+    world.unit_players.set(11, PlayerRecord { id: 1, ..Default::default() });
+    let mut order = AirportTarget { id: 0x0200_0001, damage_index: 0, any_visible: true };
+    assert!(order.resolve(&world, 11).is_none());
+    world.with_unit_store_ctx(|store, _| {
+        store.insert(EeUnitRecord { id: order.id, owner: 2, player: 22, ..Default::default() });
+    });
+    assert!(order.resolve(&world, 11).unwrap().1);
+    assert!(!order.resolve(&world, 22).unwrap().1);
+    order.any_visible = false;
+    assert!(!order.resolve(&world, 11).unwrap().1);
+}
+
 /// `EEMSetAirportCommand::Execute`: the sender's selected airports get an order for their aircraft. The goal is an
 /// attack on the target (a unit of a player at war with the sender that the sender sees and whose class can be
 /// attacked: the damage table's row 0xc for the commands 8 and 0xe, else 0; command 0xf attacks any such unit) made
@@ -85,20 +124,21 @@ pub fn set_airport_command(
     queued: bool,
 ) {
     let mut ids = Vec::new();
-    let target = host.airport_selection(selection, player, (target_id != -1).then_some(target_id as u32), &mut ids);
+    let request = (target_id != -1).then_some(AirportTarget {
+        id: target_id as u32,
+        damage_index: if command == 8 || command == 0xe { 0xc } else { 0 },
+        any_visible: command == 0xf,
+    });
+    let target = host.airport_selection(selection, player, request, &mut ids);
     let first = ids.first().copied();
-    let damage_index: i64 = if command == 8 || command == 0xe { 0xc } else { 0 };
     let mut goal: Option<GoalHandle> = None;
     let mut attack = false;
     let mut found = true;
     if target_id != -1 {
         match target {
             None => found = false,
-            Some((target, hostile)) => {
-                if hostile
-                    && host.unit_seen_by(target.id, player)
-                    && (host.unit_attackable(target.id, damage_index) || command == 0xf)
-                {
+            Some((target, can_attack)) => {
+                if can_attack {
                     let attacker = match first {
                         Some(id) => id,
                         None => host.unit_complex_id(target.id),
@@ -222,11 +262,9 @@ fn rally_goal(
         if !hostile {
             return location(host, rally);
         }
-        let seen = host.unit_seen_by(target.id, owner);
-        if host.rally_targetable(target.id, seen)
-            && ((building.category != CATEGORY_AIRPLANE && building.category != CATEGORY_PLANET_SPACESHIP)
-                || host.unit_can_attack_class(building.id, target.id))
-        {
+        let aircraft =
+            matches!(building.category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP).then_some(building.id);
+        if host.rally_attack(target.id, owner, aircraft) {
             let spec = EeGoalSpec::AttackUnit { attacker: building.id, target: target.id, convert: false, b1c: true };
             rally.goal = host.goal_new(&spec);
             rally.has_goal = true;

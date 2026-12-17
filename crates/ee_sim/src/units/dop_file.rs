@@ -12,65 +12,49 @@ use ee_base::fs::field_io::FieldIo;
 /// The manager still registers the image for repair after a short read.
 pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo, (major, minor): (u32, u32)) {
     let (status, linked) = super::dm_dop::load(world, image, file);
-    if status != 0 {
+    if status.is_err() {
         return;
     }
     let Some(mut fields) = linked.complex else {
         return;
     };
-    ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
-    read_tail(file, &mut fields, major, minor);
+    let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
+    let _ = read_tail(file, &mut fields, major, minor);
     RecordEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
 }
 
 /// Read in file order, keeping every partial read. Even a failed model read
 /// replaces the saved media index, as the original initialized its local to zero.
-fn read_tail(file: &mut impl FieldIo, r: &mut EeUnitsComplexDopFields, major: u32, minor: u32) -> i32 {
-    let mut model = 0;
-    let status = file.read_i32(&mut model);
-    r.mModel = GraphicObjectHandle::from_raw(model as usize);
-    if status != 0 {
-        return status;
-    }
-    macro_rules! read {
-        ($read:expr) => {{
-            let result = $read;
-            if result != 0 {
-                return result;
-            }
-        }};
-    }
-    read!(file.read_i32(&mut r.mPackedHitPoints));
-    read!(file.read_u32(&mut r.mFrame));
-    read!(file.read_u32(&mut r.mAnimation));
-    read!(file.read_f32(&mut r.mScale));
-    read!(file.read_i32(&mut r.mTileX));
-    read!(file.read_i32(&mut r.mTileY));
+fn read_tail(
+    file: &mut impl FieldIo,
+    r: &mut EeUnitsComplexDopFields,
+    major: u32,
+    minor: u32,
+) -> ee_base::fs::Result<()> {
+    let model = file.read_i32();
+    r.mModel = GraphicObjectHandle::from_raw(*model.as_ref().unwrap_or(&0) as usize);
+    model?;
+    r.mPackedHitPoints = file.read_i32()?;
+    r.mFrame = file.read_u32()?;
+    r.mAnimation = file.read_u32()?;
+    r.mScale = file.read_f32()?;
+    r.mTileX = file.read_i32()?;
+    r.mTileY = file.read_i32()?;
     if major == 0 && minor < 0xe6 {
-        return 0;
+        return Ok(());
     }
-    let mut flag = u8::from(r.mIsFoundation);
-    let status = file.read_u8(&mut flag);
-    r.mIsFoundation = flag != 0;
-    status
+    r.mIsFoundation = file.read_u8()? != 0;
+    Ok(())
 }
 
-fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i32) -> i32 {
-    macro_rules! write {
-        ($write:expr) => {{
-            let result = $write;
-            if result != 0 {
-                return result;
-            }
-        }};
-    }
-    write!(file.write_i32(media_id));
-    write!(file.write_i32(r.mPackedHitPoints));
-    write!(file.write_u32(r.mFrame));
-    write!(file.write_u32(r.mAnimation));
-    write!(file.write_f32(r.mScale));
-    write!(file.write_i32(r.mTileX));
-    write!(file.write_i32(r.mTileY));
+fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i32) -> ee_base::fs::Result<()> {
+    file.write_i32(media_id)?;
+    file.write_i32(r.mPackedHitPoints)?;
+    file.write_u32(r.mFrame)?;
+    file.write_u32(r.mAnimation)?;
+    file.write_f32(r.mScale)?;
+    file.write_i32(r.mTileX)?;
+    file.write_i32(r.mTileY)?;
     file.write_u8(u8::from(r.mIsFoundation))
 }
 
@@ -140,26 +124,8 @@ impl RecordUpdate for ObserveUnit {
     }
 }
 
-/// A simple image delivers its source media before retaining and setting the
-/// tile. Complex images have no such callback before the observation.
-pub(super) struct CreateImage {
-    pub player: u64,
-}
-
-pub(super) struct LiveImage {
-    id: u64,
-    prepared: PreparedImage,
-}
-
-impl RecordUpdate for CreateImage {
-    type Output = LiveImage;
-    fn apply(self, world: &mut crate::World, unit: u64) -> LiveImage {
-        let image = super::dop_records::NewImage::Live.apply(world, unit);
-        LiveImage { id: image.id, prepared: image.initialize(world, unit, self.player) }
-    }
-}
-
-struct PlaceImage {
+/// A simple image retains its source and sets the tile after media delivery.
+pub(super) struct PlaceImage {
     unit: u64,
     tile: u64,
 }
@@ -172,13 +138,13 @@ impl RecordUpdate for PlaceImage {
     }
 }
 
-enum PreparedImage {
+pub(super) enum PreparedImage {
     Simple(super::dm_dop::ImageMedia, PlaceImage),
-    Complex(<ObserveUnit as RecordUpdate>::Output),
+    Complex((std::sync::Arc<crate::world::game_hooks::SharedWorld>, Option<GraphicObjectHandle>)),
 }
 
 impl super::dop_records::CreatedImage {
-    fn initialize(self, world: &mut crate::World, unit: u64, player: u64) -> PreparedImage {
+    pub(super) fn initialize(self, world: &mut crate::World, unit: u64, player: u64) -> PreparedImage {
         let image = self.id;
         let bound = super::dm_dop::Links { unit: Some(unit), player: Some(player), tile: None }.apply(world, image);
         let place = PlaceImage { unit, tile: self.tile };
@@ -190,65 +156,32 @@ impl super::dop_records::CreatedImage {
     }
 }
 
+#[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{dm_body::game::Game, dm_dop};
-    use crate::world::game_hooks::GameWorld;
-    #[cfg(not(test))]
+    use crate::units::dm_dop;
     use ee_base::fs::{field_io::FileFieldIo, FileHandle};
 
     /// The save owns the image fields and graphics library until the tail is written.
-    #[cfg(not(test))]
     pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
 
-    #[cfg(not(test))]
     impl ImageSave {
         pub fn capture(world: &crate::World, id: crate::ids::DoppelgangerId, tile: u64) -> Option<Self> {
             use dm_dop::SaveView;
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
-        pub fn write(self, file: FileHandle) -> i32 {
+        pub fn write(self, file: FileHandle) -> ee_base::fs::Result<()> {
             if file.is_null() {
-                return ee_base::fs::field_io::FAILED;
+                return Err(ee_base::fs::Error::Failed);
             }
             let mut file = FileFieldIo(file);
-            let (mut fields, graphics) = match dm_dop::save(self.0, &mut file) {
-                Err(status) => return status,
-                Ok(None) => return 0,
-                Ok(Some(fields)) => fields,
+            let Some((mut fields, graphics)) = dm_dop::save(self.0, &mut file)? else {
+                return Ok(());
             };
-            ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
+            let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             write_tail(&mut file, &fields, media)
-        }
-    }
-
-    #[cfg(not(test))]
-    pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
-        use dm_dop::ImageRecord;
-        if let Some(media) = (dm_dop::CopyImage { other, player }).commit_in(owner, dop) {
-            Game::for_owner(owner).media(media, true);
-        }
-    }
-
-    impl LiveImage {
-        pub(in crate::units) fn finish(self, owner: &dyn GameWorld) -> u64 {
-            use dm_dop::ImageRecord;
-            match self.prepared {
-                PreparedImage::Simple(media, place) => {
-                    Game::for_owner(owner).media(media, true);
-                    place.commit_in(owner, self.id);
-                }
-                PreparedImage::Complex((assets, Some(graphic))) => {
-                    #[cfg(not(test))]
-                    assets.object_media(owner, graphic.raw(), true);
-                    #[cfg(test)]
-                    let _ = (assets, graphic);
-                }
-                PreparedImage::Complex((_, None)) => {}
-            }
-            self.id
         }
     }
 }

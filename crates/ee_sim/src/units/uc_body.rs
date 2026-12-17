@@ -405,7 +405,8 @@ impl UnitEdit {
                 u.unit.mResourceAmount = 0;
                 u.unit.mResourceType = resource;
             }
-            Self::WakeTimer(v) => c.mWakeTimer = v,
+            Self::WakeTimer(v) if c.mWakeTimer != v => c.mWakeTimer = v,
+            Self::WakeTimer(_) => {}
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
                 let launcher = world.unit_classes().id_of_handle(class);
@@ -892,17 +893,12 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
-    /// Resolve the current tile and height after the path release.
-    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            let Some(u) = target.unit() else { return [0.5, 0.5, 0.] };
-            let z = if u.unit.mUnitClass.and_then(|id| target.world.class(id)).is_some_and(|c| c.fields.mCanFly) {
-                u.complex.mHeight
-            } else {
-                super::rec::TileSource::Unit(unit).in_world(target.world).map_or(0., |t| t.height())
-            };
-            [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
-        })
+    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
+    }
+    fn centre_goal(&mut self, unit: u64) -> u64 {
+        use super::goal_obj::GoalMutation;
+        super::uc_create::TileCentre(unit).commit_for(self.action_owner())
     }
     fn initialize_health(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -920,14 +916,23 @@ pub trait UcHost {
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
     }
-    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
-        self.map_records(|world| launch_tile_in(world, tile, point))
-    }
     #[cfg(not(test))]
-    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot;
+    fn launch_site(
+        &mut self,
+        unit: u64,
+        tile: [i32; 2],
+        point: [f32; 3],
+        flaming: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot);
     #[cfg(test)]
-    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
-        panic!("unexpected special shot check {unit} {flaming}")
+    fn launch_site(
+        &mut self,
+        unit: u64,
+        _tile: [i32; 2],
+        _point: [f32; 3],
+        _flaming: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot) {
+        panic!("unexpected launch site check for {unit}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
@@ -941,19 +946,6 @@ pub trait UcHost {
             panic!("unexpected can_attack_target {unit:?} {target:?}")
         }
     }
-    fn stray_distance(&mut self) -> f32 {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32).mFloatValue
-            })
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected stray_distance ")
-        }
-    }
-
     #[cfg(test)]
     fn tick_ms(&mut self) -> i32 {
         0
@@ -973,35 +965,29 @@ pub trait UcHost {
     fn advance_trail(&mut self, unit: u64) -> bool {
         panic!("unexpected trail tick for {unit}")
     }
-    fn wake_timer(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
-    }
     #[cfg(test)]
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         panic!("unexpected trail for {class}, {unit}")
     }
-    fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+    fn ripple_step(&mut self, class: u64, unit: u64, projectile: bool) -> Option<crate::units::uc_anim::RippleStep> {
         #[cfg(not(test))]
         {
-            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit)
+            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit, projectile)
         }
         #[cfg(test)]
-        panic!("unexpected ripple timing for {class}, {unit}")
+        panic!("unexpected ripple timing for {class}, {unit} (projectile={projectile})")
     }
-    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+    fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
-        {
-            if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(self.action_owner(), class) {
-                crate::world::outputs::MediaRequest::effect(EffectRequest {
-                    graphic_effect: ripple.handle,
-                    place: EffectPlace::Transformation(*at),
-                })
-                .submit(self.action_owner());
-            }
-        }
+        crate::world::outputs::MediaRequest::effect(EffectRequest {
+            graphic_effect,
+            place: EffectPlace::Transformation(*at),
+        })
+        .submit(self.action_owner());
         #[cfg(test)]
-        panic!("unexpected ripple for {class} at {:?}", at.m);
+        panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
     }
+    #[cfg(test)]
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
@@ -1252,9 +1238,6 @@ pub trait UcHost {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsParatrooperBomber)
             .unwrap_or_default()
     }
-    fn cargo_room(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargoRoom).unwrap_or_default()
-    }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke_in(
             self.action_owner(),
@@ -1295,8 +1278,6 @@ pub trait UcHost {
         })
         .unwrap_or_default()
     }
-    #[cfg(not(test))]
-    fn goal_type(&mut self, goal: u64) -> u8;
     #[cfg(test)]
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_base(goal).map_or(0, |base| base.kind)
@@ -1306,6 +1287,7 @@ pub trait UcHost {
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
+    #[cfg(test)]
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1365,14 +1347,14 @@ pub trait UcHost {
         unit: u64,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
-    ) -> u64;
+    ) -> Option<(u64, crate::units::audio::UnitAudio)>;
     #[cfg(test)]
     fn finish_animation(
         &mut self,
         unit: u64,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
-    ) -> u64 {
+    ) -> Option<(u64, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
             1 | 2 => self.model_sounds(unit, Some(input.state as usize))[output.sound as usize - 1],
             _ => 0,
@@ -1383,15 +1365,10 @@ pub trait UcHost {
                 UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction },
             );
         }
-        sound
+        (sound != 0).then(|| (sound, self.unit_audio(unit)))
     }
+    #[cfg(test)]
     fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::audio::PlaybackSource.live_in(self.action_owner(), unit)
-        }
-        #[cfg(test)]
         panic!("unexpected playback source for {unit}")
     }
     fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
@@ -1402,23 +1379,6 @@ pub trait UcHost {
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.adjust_sound(params));
-    }
-    fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
-        if let Some(id) = audio.current {
-            crate::world::outputs::MediaRequest::audio(super::audio::Audio::Voice {
-                id,
-                action: super::audio::VoiceAction::Stop { unless_looping: true },
-            })
-            .submit(self.action_owner());
-        }
-        #[cfg(not(test))]
-        super::audio::VoiceChange::Clear.apply(self.action_owner(), unit);
-        #[cfg(test)]
-        panic!("unexpected sound stop on {unit}");
-    }
-    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        super::audio::VoiceChange::Animation { catalog, handle: sound as usize, params }
-            .apply(self.action_owner(), unit);
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
@@ -1534,44 +1494,25 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    #[cfg(test)]
     fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
-        #[cfg(not(test))]
-        {
-            let (model, mut pose, scale) = self.map_records(|world| {
-                let u = world.units().get_by_handle(unit)?;
-                Some((
-                    super::host_fwd::UnitModel::linked(world, Some(u)),
-                    u.physical_model.location,
-                    u.physical_model.scale,
-                ))
-            })?;
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            if part.points.is_empty() || !self.seen_by_current(unit) {
-                return None;
-            }
-            crate::geom::graphic::scale(&mut pose, scale);
-            Some(super::uc_anim::RippleSource { model: pose, tags: part.points })
-        }
-        #[cfg(test)]
         panic!("unexpected ripple points for {unit}")
     }
     fn ripple_sample(
         &mut self,
+        class: u64,
         unit: u64,
         model: &ee_base::math::types::GeTransformation,
         tag: crate::geom::graphic::Tag,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
         use ee_base::math::um::floor;
         self.map_records(|world| {
             let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
             let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
             let xy = [floor(location.x) as i32, floor(location.y) as i32];
             let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
-            (location, ground)
+            let graphic = world.unit_classes().by_handle(class)?.links.mRippleEffect.raw() as u64;
+            Some((location, ground, graphic))
         })
     }
     fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
@@ -1610,14 +1551,8 @@ pub trait UnitActionHost: UcHost {
         panic!("unexpected planet assignment for unit {unit}");
     }
 
+    #[cfg(test)]
     fn attack_unit_target(&mut self, goal: u64) -> u64 {
-        #[cfg(not(test))]
-        if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
-            crate::combat::goal_attack::attack_of_for(self.action_owner(), goal).target
-        } else {
-            0
-        }
-        #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
     #[cfg(not(test))]
@@ -1700,9 +1635,20 @@ impl UnitActionHost for game::SessionGame<'_> {
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
 pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let goal = h.current_goal(unit);
-    let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
-    h.drop_unit_path(unit);
+    #[cfg(not(test))]
+    let (goal, healing) = super::step::UnitStep::for_owner(h.action_owner(), unit, |mut step| {
+        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(step.world).current_goal();
+        let patient = (goal.handle, goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit));
+        step.drop_path();
+        patient
+    });
+    #[cfg(test)]
+    let (goal, healing) = {
+        let goal = h.current_goal(unit);
+        let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+        h.drop_unit_path(unit);
+        (goal, healing)
+    };
     if !healing || !h.can_reach_patient(unit, goal) {
         return;
     }
@@ -1951,7 +1897,6 @@ pub(crate) mod game {
     use crate::units::eu_more::UnitRecords;
     pub(crate) struct SessionGame<'a> {
         pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
-        pub(crate) capture: crate::combat::cg_query::CaptureScope,
     }
 
     pub(crate) use SessionGame as Game;
@@ -1970,7 +1915,7 @@ pub(crate) mod game {
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self { records: crate::units::eu_more::Game::for_owner(owner), capture: Default::default() }
+            Self { records: crate::units::eu_more::Game::for_owner(owner) }
         }
     }
 
@@ -2179,8 +2124,18 @@ pub(crate) mod game {
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
         }
-        fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
+        fn launch_site(
+            &mut self,
+            unit: u64,
+            tile: [i32; 2],
+            point: [f32; 3],
+            flaming: bool,
+        ) -> ([i32; 2], crate::units::uc_create::SpecialShot) {
+            self.records.records(|world| {
+                let tile = launch_tile_in(world, tile, point);
+                let special = crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming);
+                (tile, special)
+            })
         }
         fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
             self.records.records(|world| {
@@ -2222,9 +2177,9 @@ pub(crate) mod game {
             unit: u64,
             input: &crate::units::animate::EeUnitsAnimateIn,
             output: &crate::units::animate::EeUnitsAnimateOut,
-        ) -> u64 {
+        ) -> Option<(u64, crate::units::audio::UnitAudio)> {
             if input.paused && !matches!(output.sound, 1 | 2) {
-                return 0;
+                return None;
             }
             self.records.records(|world| {
                 let sound = if matches!(output.sound, 1 | 2) {
@@ -2241,11 +2196,8 @@ pub(crate) mod game {
                     UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
                         .apply_in(world, unit);
                 }
-                sound
+                (sound != 0).then(|| (sound, crate::units::audio::UnitAudio::read(world, unit)))
             })
-        }
-        fn goal_type(&mut self, goal: u64) -> u8 {
-            self.records.records(|world| crate::units::goal_obj::goal_kind_at_in(world, goal as usize))
         }
         fn queued_goal_at(&mut self, unit: u64, (queue, index): (usize, usize)) -> Option<u64> {
             self.records
