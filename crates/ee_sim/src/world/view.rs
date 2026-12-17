@@ -22,7 +22,7 @@ use std::marker::PhantomData;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-use crate::units::physics_save::{EeUnitsPhysicsSaved, SessionClock};
+use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved, SessionClock};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -144,9 +144,7 @@ impl WorldPublication {
     #[cfg(not(test))]
     pub(crate) fn matches_world(&self, world: &crate::World) -> bool {
         match (&self.records, &world.published_rts) {
-            (Some(old), Some(current)) => {
-                old.records == current.records && std::sync::Arc::ptr_eq(&old.clock, &current.clock)
-            }
+            (Some(old), Some(current)) => old.records == current.records && old.clock.same_source(&current.clock),
             (None, None) => true,
             _ => false,
         }
@@ -339,6 +337,24 @@ fn publication_keeps_its_world_identity_and_reads_live_fields_on_each_callback()
     first.rts.mNumPlayers = 5;
     assert_eq!(count(owner), 5);
     assert_eq!(count(other), 7);
+}
+
+#[test]
+fn retained_header_does_not_extend_the_clock_lifetime() {
+    let header = super::view_tests::FakeWorld::default();
+    let session = super::game_hooks::SharedWorld::default();
+    let clock = std::sync::Arc::downgrade(&session.clock);
+    session.clock.update(|s| s.mGameTime = 83);
+    let publication = PublishedWorld::new(WorldView::fixture(&header).records, &session);
+    let token = WorldRead::records_only(&publication);
+    let view = token.view().unwrap();
+    assert!(view.physics().is_none());
+    session.clock.publish();
+    assert_eq!(view.game_time(), 83);
+    drop(session);
+    assert!(clock.upgrade().is_none());
+    assert!(view.physics().is_none());
+    assert_eq!(view.game_time(), 0);
 }
 
 #[test]
@@ -1499,21 +1515,21 @@ pub struct WorldRecords {
 #[derive(Clone, Debug)]
 pub struct PublishedWorld {
     pub records: WorldRecords,
-    clock: std::sync::Arc<SessionClock>,
+    clock: ClockObservation,
 }
 
 impl PublishedWorld {
     /// Retaining a header permits observing the clock it was published with.
     /// Only its session can edit or retire that clock.
     pub fn new(records: WorldRecords, session: &super::game_hooks::SharedWorld) -> Self {
-        Self { records, clock: session.clock.clone() }
+        Self { records, clock: ClockObservation::new(&session.clock) }
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct WorldView<'t> {
     records: WorldRecords,
-    clock: Option<&'t SessionClock>,
+    clock: Option<&'t ClockObservation>,
     _t: PhantomData<&'t RecordRead<'t>>,
 }
 
@@ -1541,7 +1557,7 @@ impl<'t> WorldView<'t> {
     }
     #[cfg(test)]
     pub(crate) fn fixture_records(self) -> PublishedWorld {
-        PublishedWorld { records: self.records, clock: Default::default() }
+        PublishedWorld { records: self.records, clock: ClockObservation::new(&Default::default()) }
     }
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
@@ -1669,7 +1685,7 @@ impl<'t> WorldView<'t> {
     }
 
     pub(crate) fn observes_clock(&self, clock: &SessionClock) -> bool {
-        self.clock.is_some_and(|bound| std::ptr::eq(bound, clock))
+        self.clock.is_some_and(|bound| bound.observes(clock))
     }
 
     /// `gPhysics->mGameTime` (0 before the physics exists)

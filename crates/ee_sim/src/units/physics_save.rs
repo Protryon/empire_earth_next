@@ -68,6 +68,37 @@ impl CaptureStep {
     }
 }
 
+/// A reader is scoped to the worker it was issued for. Retaining a view
+/// or effect manager must not keep that worker alive or allow edits.
+#[derive(Debug, Clone)]
+pub struct ClockObservation(std::sync::Weak<SessionClock>);
+
+impl ClockObservation {
+    pub(crate) fn new(clock: &Arc<SessionClock>) -> Self {
+        Self(Arc::downgrade(clock))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn same_source(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+
+    pub(crate) fn observes(&self, clock: &SessionClock) -> bool {
+        std::ptr::eq(self.0.as_ptr(), clock)
+    }
+
+    /// Header readers see only the published interval.
+    pub(crate) fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+        self.0.upgrade()?.snapshot()
+    }
+
+    /// Effects can be constructed during loading before the header goes
+    /// live. Only the timing fields are copied, with no clock handle.
+    pub fn effect_tick(&self) -> Option<crate::world::effect_store::EffectTick> {
+        Some(self.0.upgrade()?.saved().into())
+    }
+}
+
 /// The single saved record for a game, shared with its physics worker.
 /// Registration precedes worker construction. Publication lasts until the
 /// worker has drained its messages, including the final shutdown tick.
