@@ -1,6 +1,6 @@
 //! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
-use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::RegisteredManager};
+use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
 use crate::units::rec;
 use crate::World;
 
@@ -21,11 +21,8 @@ impl Regrowth {
         if matches!(kind, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c) {
             return None;
         }
-        let forest = RegisteredManager::in_world(world).record().expect("live continent manager").unit_area_at_in(
-            world,
-            CmArea::Forest,
-            unit,
-        );
+        let forest =
+            search_terrain(world).expect("installed continent manager").unit_area_at_in(world, CmArea::Forest, unit);
         let area = world.areas().forest(forest)?;
         if area.rec.next_renewal > world.simulation_time_ms() || area.base.tiles.set.size() <= 1 {
             return None;

@@ -2,7 +2,7 @@
 //! links. The map chunk contains visibility, heights and images. The logical
 //! tile types come from the end of the world chunk, after path searches.
 use super::{
-    super::{NativeRoster, NativeStart},
+    super::{restore_forests, ForestLayout, NativeRoster, NativeStart},
     native_images::{read_image, NativeImage},
     NativeSetup, Phase,
 };
@@ -153,6 +153,9 @@ impl NativeSetup {
             return Err("native area serial mismatch");
         }
         regions.finish_region_restore(restored);
+        if !restore_forests(world, Some(&regions), &start.forests, ForestLayout::Saved) {
+            return Err("native forest renewal mismatch");
+        }
         terrain::routes(world, &regions)?;
         pm::install_standalone(world, regions);
         start.paths.clone().restore_native(world).map_err(|_| "invalid native path schedule")?;
