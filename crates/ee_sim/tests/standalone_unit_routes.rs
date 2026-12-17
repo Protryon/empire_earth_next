@@ -1326,7 +1326,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     configure(&mut world);
     // Only the issuing session has a map. A new tile search during
     // restore would leave the two staging points at their zero defaults.
-    world.shared.clock.set_standalone_rate(2, 1.);
+    world.set_standalone_rate(2, 1.);
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     map.rts.mSize = 32;
     map.reserve_tiles(2);

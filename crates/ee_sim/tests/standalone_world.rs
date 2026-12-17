@@ -721,8 +721,8 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
 
     let live = WorldStore::default();
     let shared = live.shared();
-    shared.clock.set_rate(16, 1.0);
     live.update(|world| {
+        world.set_physics_rate(16, 1.0);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 9,
             ..world.shared.clock.saved()

@@ -12,9 +12,9 @@ const SNAP: u8 = 0x63;
 fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
     let store = Arc::new(WorldStore::new(World::new()));
     let shared = store.shared();
-    shared.clock.set_standalone_rate(2, 1.);
-    shared.random.set_seed(7);
     store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.shared.random.set_seed(7);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 2,
             mTimeOfDayRuns: true,

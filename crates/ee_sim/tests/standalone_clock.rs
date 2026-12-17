@@ -7,7 +7,7 @@ use ee_sim::{world::restore::Restorable, World};
 fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     let mut live = World::new();
     let mut other = World::new();
-    live.shared.clock.set_standalone_rate(3, 1.125);
+    live.set_standalone_rate(3, 1.125);
     live.shared.random.set_seed(0);
     live.shared.effect_random.set_random_seed(987);
     live.shared.effect_random.jitter().seed = 456;
@@ -69,15 +69,15 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
 
 #[test]
 fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
-    let source = World::new();
+    let mut source = World::new();
     assert!(source.checkpoint_clock().is_err());
-    source.shared.clock.set_standalone_rate(16, 1.);
+    source.set_standalone_rate(16, 1.);
     source.shared.random.set_seed(9);
     source.shared.effect_random.set_random_seed(10);
     source.shared.effect_random.jitter().seed = 11;
     let bytes = source.checkpoint_clock().unwrap();
     let mut target = World::new();
-    target.shared.clock.set_standalone_rate(2, 0.75);
+    target.set_standalone_rate(2, 0.75);
     let before = target.checkpoint_clock().unwrap();
     for len in 0..bytes.len() {
         assert!(target.restore_clock(&bytes[..len]).is_err());
@@ -130,10 +130,9 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     };
     use std::sync::Arc;
     let live = Arc::new(WorldStore::default());
-    let session = live.shared();
-    session.clock.set_standalone_rate(4, 1.);
-    session.random.set_seed(42);
     live.update(|world| {
+        world.set_standalone_rate(4, 1.);
+        world.shared.random.set_seed(42);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mCurrentTick: 17,
             mNumTicksDone: 16,
@@ -200,8 +199,8 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
         world.initialize_player_groups(id);
     });
     let session = store.shared();
-    session.clock.set_standalone_rate(4, 1.);
     store.update(|world| {
+        world.set_standalone_rate(4, 1.);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mCivTimerRuns: true,
             ..world.shared.clock.saved()
@@ -234,7 +233,7 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
 #[test]
 fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     let mut world = World::new();
-    world.shared.clock.set_standalone_rate(8, 1.);
+    world.set_standalone_rate(8, 1.);
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mShiftModeClock: 14.,
         mGameStarted: true,
