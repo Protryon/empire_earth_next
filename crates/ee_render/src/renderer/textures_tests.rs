@@ -78,3 +78,36 @@ fn a_loaded_texture_is_found_by_name_until_its_last_release() {
     assert_eq!(animated.loaded_as(other), None);
     animated.release_loaded(other);
 }
+
+#[test]
+fn the_library_is_shared_between_threads() {
+    let library = std::sync::Arc::new(TextureLibrary::default());
+    let id = {
+        let other = std::sync::Arc::clone(&library);
+        std::thread::spawn(move || {
+            let image = Image { width: 1, height: 1, rgba: vec![1, 2, 3, 4] };
+            let texture = other.textures().insert(image, TextureLoad::default());
+            other.animated().insert_loaded("a", TextureLoad::default(), vec![Some(texture)], TextureStage::default())
+        })
+        .join()
+        .expect("the loader thread")
+    };
+    let mut tables = library.lock();
+    assert_eq!(tables.textures.len(), 1);
+    assert_eq!(tables.animated.use_loaded("a"), Some(id));
+}
+
+#[test]
+#[should_panic(expected = "the texture library is locked again on the thread that holds it")]
+fn the_library_is_not_locked_again_by_its_holder() {
+    let library = TextureLibrary::default();
+    let _textures = library.textures();
+    let _animated = library.animated();
+}
+
+#[test]
+fn the_library_is_free_again_after_its_holder_lets_it_go() {
+    let library = TextureLibrary::default();
+    drop(library.animated());
+    assert!(library.textures().is_empty());
+}

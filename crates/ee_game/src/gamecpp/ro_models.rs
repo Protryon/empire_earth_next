@@ -78,7 +78,7 @@ pub fn load_animated(
 /// load.
 pub fn release_loaded(texture: ee_render::renderer::textures::AnimatedTextureId) {
     #[cfg(not(test))]
-    ee_render::gx::ffi::with_renderer(|r| r.animated_textures_mut().release_loaded(texture));
+    ee_render::renderer::system::texture_library().animated().release_loaded(texture);
     #[cfg(test)]
     let _ = texture;
 }
@@ -351,7 +351,9 @@ mod live {
     use ee_render::renderer::system::{with_system, System};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::texture_files::{self, TextureRequest};
-    use ee_render::renderer::textures::{AnimatedTextureId, TextureId, TextureLoad, TextureStage, Textures};
+    use ee_render::renderer::textures::{
+        AnimatedTextureId, TextureId, TextureLoad, TextureStage, TextureTables, Textures,
+    };
     use ee_render::renderer::{Pass, RecordTarget};
 
     use crate::gamecpp::{global_objects, rast, render_object, ro_views};
@@ -447,7 +449,7 @@ mod live {
         let state = r.model_state();
         let (tex_id, stage) = texture
             .material()
-            .and_then(|m| r.animated_textures_mut().resolve(m))
+            .and_then(|m| r.texture_library().animated().resolve(m))
             .unwrap_or((None, TextureStage::default()));
         let (_, _, frame) = r.models_parts();
         let Some(frame) = frame else { return };
@@ -473,12 +475,13 @@ mod live {
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
-        with_renderer(|r| {
-            let id = r.animated_textures_mut().use_loaded(cache_name)?;
-            r.animated_textures_mut().set_stage(id, stage);
-            Some(id)
-        })
-        .or_else(|| {
+        let library = ee_render::renderer::system::texture_library();
+        let used = library.animated().use_loaded(cache_name);
+        if let Some(id) = used {
+            library.animated().set_stage(id, stage);
+            return Some(id);
+        }
+        {
             let request = TextureRequest {
                 pixel_depth: load.pixel_depth,
                 has_alpha: load.has_alpha,
@@ -494,17 +497,16 @@ mod live {
                 found.map(|png| png.frames.len() as u32)
             })?;
             let (_, first) = files.frames[0];
-            with_renderer(|r| {
-                let (textures, animated) = r.texture_tables();
-                let frames = decode_frames(textures, &files.decode)?;
-                let id = animated.insert_loaded(&files.name, first, frames, stage);
-                if files.from_pack {
-                    let (file, load) = &files.decode[0];
-                    animated.set_packed(id, file, *load);
-                }
-                Some(id)
-            })
-        })
+            let mut tables = library.lock();
+            let TextureTables { textures, animated } = &mut *tables;
+            let frames = decode_frames(textures, &files.decode)?;
+            let id = animated.insert_loaded(&files.name, first, frames, stage);
+            if files.from_pack {
+                let (file, load) = &files.decode[0];
+                animated.set_packed(id, file, *load);
+            }
+            Some(id)
+        }
     }
 
     pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
@@ -668,8 +670,7 @@ mod live {
         let r_ = rast::frame_viewport().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-        let (_, textures, frame) = g.renderer().models_parts();
-        if let Some(frame) = frame {
+        if let (_, mut textures, Some(frame)) = g.renderer().models_parts() {
             frame.world2d.viewport = Some(pixels);
             let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
             for l in lines {
