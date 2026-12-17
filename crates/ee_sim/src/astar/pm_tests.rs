@@ -1278,6 +1278,49 @@ fn dump_lines() {
     );
 }
 
+#[test]
+fn search_snapshot_keeps_queue_order_and_reserves_only_until_output_returns() {
+    struct Output<'a> {
+        owner: &'a dyn GameWorld,
+        items: Vec<Item>,
+    }
+    impl FileOut for Output<'_> {
+        fn put(&mut self, item: Item) {
+            if self.items.is_empty() {
+                assert!(self.owner.update(|world| SavedPart::Running.capture(world)).is_none());
+            }
+            self.items.push(item);
+        }
+    }
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let snapshot = owner.update(|world| {
+        for id in [17, 3, 6] {
+            let mut row = Box::new(crate::world::Unit::new(true));
+            row.rts.mUnitID = id;
+            let (_, unit) = world.units_mut().insert(row, false);
+            world.unit_ids.register(id, unit as usize);
+            let machine = crate::astar::path_search::PathSearch::new(id == 3, if id == 3 { 4 } else { 1 }, 0);
+            let path = world.tile_searches.insert(machine);
+            let m = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
+            let n = m.take_node();
+            m.node_mut(n).unit = id;
+            m.node_mut(n).path_machine = path;
+            m.paths.push_back(n);
+        }
+        SavedPart::Searches.capture(world).unwrap()
+    });
+    let mut output = Output { owner, items: Vec::new() };
+    snapshot.write(&mut output);
+    let mut items = VecDeque::from(output.items);
+    let LoadedPaths::Searches(rows) = LoadedPaths::decode(SavedPart::Searches, &mut items).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(rows.iter().map(|r| r.unit).collect::<Vec<_>>(), [17, 6]);
+    assert!(items.is_empty());
+    assert!(owner.update(|world| SavedPart::Running.capture(world)).is_some());
+}
+
 /// The saved layouts: the typed values in the C++ writers' order, read back.
 #[test]
 fn saved_layouts() {
@@ -2722,10 +2765,6 @@ impl crate::astar::path_search::TileMachines for Fake {
         m.max_revs = max_revs.unwrap_or_else(|| crate::astar::path_splice::path_revs(10, true, true)).into();
         self.run_tile(h, false).0
     }
-    fn save_tile(&mut self, _: &Node, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
-        self.calls += 1;
-        false
-    }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
     fn claim_graph(&mut self, spares: &mut VecDeque<u64>, spec: GraphSpec, load: Option<GraphLoad<'_>>) -> (u64, bool) {
@@ -2791,10 +2830,6 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.calls += 1;
         self.note(Event::ApplyGraph);
         false
-    }
-    fn save_graph(&mut self, _: &Node) -> Option<SavedGraph> {
-        self.calls += 1;
-        None
     }
 }
 
