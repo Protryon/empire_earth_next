@@ -1552,9 +1552,9 @@ pub fn players_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>
                 h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1])
             );
         }
-        let c = gc::pobj(q).mComputerPlayer.raw();
+        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer).raw();
         if c != 0 {
-            let f = gc::cpf(c);
+            let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone());
             let flags: String = [
                 f.mActive,
                 f.mIsCheating,

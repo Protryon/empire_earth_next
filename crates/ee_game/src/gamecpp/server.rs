@@ -3,12 +3,10 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
-use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
 use ee_sim::netmsg::session::*;
 
-use super::message::prts;
 use super::server_direct as sd;
 use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
@@ -447,21 +445,21 @@ impl SessHost for session_objs::Frame {
         crate::gamecpp::records::player_is_human(crate::sim_world::cell(), player as P)
     }
     fn player_slot(&mut self, player: u64) -> u8 {
-        prts(player as P).mSlot
+        super::records::player_rts(player as P).mSlot
     }
     fn has_human(&mut self, player: u64) -> bool {
-        !pobj(player as P).mHumanPlayer.is_null()
+        !super::records::with_player(player as P, |p| p.objects.mHumanPlayer).is_null()
     }
     fn player_id(&mut self, player: u64) -> u32 {
-        prts(player as P).mPlayerID
+        super::records::player_rts(player as P).mPlayerID
     }
     fn set_slot(&mut self, player: u64, slot: u8) {
         let _world = super::WorldReadGuard::acquire();
-        prts(player as P).mSlot = slot;
+        super::records::with_player_mut(player as P, |p| p.rts.mSlot = slot);
     }
     fn set_firewall(&mut self, player: u64, behind: bool) {
         let _world = super::WorldReadGuard::acquire();
-        super::message::pfields(player as P).mBehindFirewall = behind;
+        super::records::with_player_mut(player as P, |p| p.fields.mBehindFirewall = behind);
     }
     fn set_player_name(&mut self, player: u64, m: u64) {
         let _world = super::WorldReadGuard::acquire();
@@ -472,7 +470,7 @@ impl SessHost for session_objs::Frame {
     }
     fn reconnect(&mut self, index: usize, slot: u8) {
         let _world = super::WorldReadGuard::acquire();
-        prts(crate::gamecpp::records::g_player(index)).mSlot = slot;
+        super::records::with_player_mut(crate::gamecpp::records::g_player(index), |p| p.rts.mSlot = slot);
     }
     fn remove_player(&mut self, index: u32) {
         let _world = super::WorldReadGuard::acquire();

@@ -568,14 +568,14 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
                 0
             } else {
-                rec::saved(p).mResourceCaps[a[0] as usize] as i64
+                rec::player_saved(p).mResourceCaps[a[0] as usize] as i64
             }
         }
         O::PlayerEnemy => {
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
                 0
             } else {
-                rec::saved(p).mEnemies[a[0] as usize] as i32 as i64
+                rec::player_saved(p).mEnemies[a[0] as usize] as i32 as i64
             }
         }
         #[cfg(not(test))]

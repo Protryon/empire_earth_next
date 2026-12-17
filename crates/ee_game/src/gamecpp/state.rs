@@ -9,13 +9,11 @@
 // the C++'s own casts and loops, kept as written
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
-use crate::gamecpp::{cpf, pobj};
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::units::player_body::StartingResources;
 use ee_sim::units::player_lists::has_human_ally;
-use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
@@ -122,16 +120,6 @@ fn opts<'a>(opt: P) -> &'a mut EeAppOptionsFields {
 fn slot_fields<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
     // SAFETY: an EEGameOptionsPlayer's plain members
     crate::gamecpp::records::opt_player_mut(slot)
-}
-
-fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl)
-}
-
-fn psaved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    // SAFETY: as prts
-    crate::gamecpp::records::saved(pl)
 }
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
@@ -457,7 +445,10 @@ fn create_loaded(owner: &crate::sim_world::WorldCell, st: P, opt: P, err: P, fil
                 set_player_name_from_slot(pl, l.slot.0);
             } else {
                 set_player_name_from_slot(pl, l.slot.0);
-                cpf(pobj(pl).mComputerPlayer.raw()).mReplaceOnLoad = true;
+                super::records::with_player_mut(
+                    super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw(),
+                    |p| p.computer_mut().expect("computer player").fields.mReplaceOnLoad = true,
+                );
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
@@ -542,13 +533,13 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
                 tail(st).mLocalPlayer = player_id as i32;
             }
             if kind == 2 {
-                prts(pl).mObserverMode = true;
-                prts(pl).mSeesAll = true;
+                super::records::with_player_mut(pl, |p| p.rts.mObserverMode = true);
+                super::records::with_player_mut(pl, |p| p.rts.mSeesAll = true);
                 slot_fields(l.slot.0).mTeam = 0;
             }
         }
         super::set_player_color(pl, slot_fields(l.slot.0).mColor as usize);
-        let civ_points = (opts(opt).mLoadType == 0 && !prts(pl).mObserverMode)
+        let civ_points = (opts(opt).mLoadType == 0 && !super::records::player_rts(pl).mObserverMode)
             .then(|| ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32);
         let level = opts(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
@@ -593,7 +584,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         players.into_iter().map(|player| (player, has_human_ally(world, player as u64))).collect::<Vec<_>>()
     });
     for (player, has_ally) in chat {
-        psaved(player).mChatType = u32::from(has_ally);
+        super::records::with_player_mut(player, |p| p.saved.mChatType = u32::from(has_ally));
     }
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
     let rules = super::options::option_rules();
@@ -627,10 +618,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     while i < player_count(st) {
         let pl = player_at(st, i);
         if i == 0 {
-            prts(pl).mSlot = ST_SLOT_NONE;
+            super::records::with_player_mut(pl, |p| p.rts.mSlot = ST_SLOT_NONE);
         }
         if i == 1 {
-            prts(pl).mSlot = ST_SLOT_SERVER;
+            super::records::with_player_mut(pl, |p| p.rts.mSlot = ST_SLOT_SERVER);
         }
         i += 1;
     }
@@ -640,7 +631,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         let mut i: u32 = 0;
         while i < player_count(st) {
             let pl = player_at(st, i);
-            if !prts(pl).mObserverMode {
+            if !super::records::player_rts(pl).mObserverMode {
                 rmap_players.push(pl);
                 if i as i32 == tail(st).mLocalPlayer {
                     local_index = (rmap_players.len() - 1) as u32;

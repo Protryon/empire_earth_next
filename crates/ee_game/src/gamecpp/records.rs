@@ -13,7 +13,7 @@ use ee_sim::world::heads::{
     CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
 };
 use ee_sim::world::player::Player;
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -99,19 +99,85 @@ pub fn uc_mut<'a>(uc: P) -> &'a mut EeUnitsUnitClassFields {
     at_head_mut(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
-/// A player's `RTSPlayer` record.
-pub fn pl_rts_mut<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    at_head_mut(pl, core::mem::offset_of!(Player, rts))
+// ---- Players: borrowed from the game's `World`, which owns every `Player` (placed or not yet placed)
+
+/// Read player `pl` (its transitional handle) under a shared borrow of the game's `World`. `None` for 0 or a handle
+/// no live player has. Copy what is needed out: the borrow ends with `read`, and `read` must not call back into the
+/// game (a nested `World` access on this thread panics).
+#[track_caller]
+pub(crate) fn try_with_player<R>(pl: P, read: impl FnOnce(&Player) -> R) -> Option<R> {
+    if pl == 0 {
+        return None;
+    }
+    crate::sim_world::cell()
+        .inspect(std::panic::Location::caller(), |world| world.player_by_handle(pl as u64).map(read))
 }
 
-/// A player's saved members (mutable).
-pub fn pl_saved_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    at_head_mut(pl, core::mem::offset_of!(Player, saved))
+/// Edit player `pl` under the game `World`'s exclusive borrow: [`try_with_player`]'s rules, one writer at a time.
+#[track_caller]
+pub(crate) fn try_with_player_mut<R>(pl: P, edit: impl FnOnce(&mut Player) -> R) -> Option<R> {
+    if pl == 0 {
+        return None;
+    }
+    crate::sim_world::cell()
+        .update(std::panic::Location::caller(), |world| world.player_by_handle_mut(pl as u64).map(edit))
 }
 
-/// A player's other plain members.
-pub fn pl_fields_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
-    at_head_mut(pl, core::mem::offset_of!(Player, fields))
+/// [`try_with_player`] for a player the caller knows is live (panics otherwise: the C++ dereferenced it).
+#[track_caller]
+pub(crate) fn with_player<R>(pl: P, read: impl FnOnce(&Player) -> R) -> R {
+    try_with_player(pl, read).expect("live player")
+}
+
+/// [`try_with_player_mut`] for a player the caller knows is live.
+#[track_caller]
+pub(crate) fn with_player_mut<R>(pl: P, edit: impl FnOnce(&mut Player) -> R) -> R {
+    try_with_player_mut(pl, edit).expect("live player")
+}
+
+/// A copy of player `pl`'s `RTSPlayer` record.
+#[track_caller]
+pub(crate) fn player_rts(pl: P) -> EeUnitsRtsPlayerFields {
+    with_player(pl, |p| p.rts)
+}
+
+/// A copy of player `pl`'s saved numbers.
+#[track_caller]
+pub(crate) fn player_saved(pl: P) -> EeUnitsPlayerSaved {
+    with_player(pl, |p| p.saved)
+}
+
+/// `player->GetPlayerID()`.
+#[track_caller]
+pub(crate) fn player_id(pl: P) -> u32 {
+    with_player(pl, |p| p.rts.mPlayerID)
+}
+
+/// Copies of a player's `RTSPlayer` record and saved numbers, taken without the `World` borrow.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PresentedPlayer {
+    pub rts: EeUnitsRtsPlayerFields,
+    pub saved: EeUnitsPlayerSaved,
+}
+
+/// Player `pl`'s records for presentation reads (map sight, minimap, picking, effect visibility) that run from draw
+/// passes or inside a `World` borrow, where [`try_with_player`] would panic. Later: snapshot these facts in Pass 0
+/// and drop this read. Copies only; it never lends a reference.
+pub(crate) fn presented_player(pl: P) -> PresentedPlayer {
+    assert!(pl != 0, "presented_player: no player");
+    let player: *const Player = core::ptr::with_exposed_provenance(pl);
+    // SAFETY: validity: `pl` is a handle the game read from the World's roster or a unit's owner, the address of a
+    // `Box<Player>` the World keeps (never moved) until the player is removed between frames; it is aligned and of
+    // type `Player`. Exclusivity: no reference is made, only the two `Copy` records are read by value through raw
+    // field pointers, so no `&mut Player` held elsewhere is aliased by a reference from here. Concurrency: callers
+    // read under the world's read lock (the frame capture, `WorldScope::read`) or on the thread holding its write
+    // lock, so no player edit runs at the same time: the C++'s own rule for these reads.
+    unsafe {
+        PresentedPlayer {
+            rts: core::ptr::addr_of!((*player).rts).read(),
+            saved: core::ptr::addr_of!((*player).saved).read(),
+        }
+    }
 }
 
 /// A calamity's remembered tile (x, y).
@@ -316,26 +382,6 @@ pub fn uc_at(k: usize) -> P {
 /// An `EEUnitClass`'s record.
 pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
-}
-
-/// A player's `RTSPlayer` record.
-pub fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
-    at_head(pl, core::mem::offset_of!(Player, rts))
-}
-
-/// A player's saved numbers.
-pub fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
-    at_head(pl, core::mem::offset_of!(Player, saved))
-}
-
-/// A player's other plain members.
-pub fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
-    at_head(pl, core::mem::offset_of!(Player, fields))
-}
-
-/// Computer player `c`'s record (`EeCpFields`), mutable.
-pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
-    &mut at_head_mut::<Player>(c, 0).computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
 }
 
 /// `gWorld.mGameOptions` (an `EEGameOptions`: the record at its address).
@@ -690,11 +736,6 @@ pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
     &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).links
 }
 
-/// A player's saved numbers ([`pl_saved`]).
-pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    at_head_mut(pl, core::mem::offset_of!(Player, saved))
-}
-
 /// An `EETown`'s record (`EeTownFields`).
 pub fn town<'a>(t: P) -> &'a EeTownFields {
     &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
@@ -828,12 +869,30 @@ mod tests {
         assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
         assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
         assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
-        assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(Player, rts));
-        assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(Player, fields));
-        let mut cp_player = Player::new_computer();
-        let cp_addr = &mut cp_player as *mut Player as P;
-        let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
-        assert_eq!(core::ptr::from_mut(cp_fields_mut(cp_addr)) as P, expected_cp);
+    }
+
+    #[test]
+    fn players_are_borrowed_from_the_world_one_writer_at_a_time() {
+        let pl = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(Box::new(Player::new()))) as P;
+        with_player_mut(pl, |p| {
+            p.rts.mPlayerID = 3;
+            p.saved.mEnemies[2] = 1;
+            p.fields.mShareBonus = 7;
+        });
+        assert_eq!(player_id(pl), 3);
+        assert_eq!(player_saved(pl).mEnemies[2], 1);
+        assert_eq!(with_player(pl, |p| p.fields.mShareBonus), 7);
+        assert_eq!(presented_player(pl).rts.mPlayerID, 3);
+        // no player: None, not a dangling record
+        assert_eq!(try_with_player(0, |p| p.rts.mPlayerID), None);
+        assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.mPlayerID), None);
+        // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
+        let nested = std::panic::catch_unwind(|| with_player_mut(pl, |_| with_player(pl, |p| p.rts.mPlayerID)));
+        assert!(nested.is_err());
+        let nested = std::panic::catch_unwind(|| with_player(pl, |_| with_player_mut(pl, |p| p.rts.mSlot = 1)));
+        assert!(nested.is_err());
+        // the record is unchanged by the refused edits and the World is usable again
+        assert_eq!(player_rts(pl).mSlot, Player::new().rts.mSlot);
     }
 
     #[test]

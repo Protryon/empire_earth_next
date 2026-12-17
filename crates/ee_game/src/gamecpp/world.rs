@@ -20,12 +20,10 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison, clippy::nonminimal_bool)]
 
-use crate::gamecpp::{cpf, pobj};
 use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::EeAppOptionsFields;
 
@@ -51,16 +49,6 @@ const PROGRESS: [f32; 14] = [
 ];
 
 // ---- the records
-
-fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl)
-}
-
-fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
-    // SAFETY: as prts
-    crate::gamecpp::records::pl_fields_mut(pl)
-}
 
 /// The world's game options (`mGameOptions`), or the lobby's (`gGameOptions`).
 fn options<'a>(w: P) -> &'a mut EeAppOptionsFields {
@@ -234,7 +222,7 @@ fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
 
 /// The player's units' media and, for a built land building, its class's buttons.
 fn load_unit_media(owner: &crate::sim_world::WorldCell, pl: P, button_player_of_unit: bool) {
-    let mut u = pobj(pl).mFirstUnit.raw();
+    let mut u = super::records::with_player(pl, |p| p.objects.mFirstUnit).raw();
     while u != 0 {
         ee_sim::units::unit_calls::game::load_media(owner, u as u64, super::is_foundation(u));
         let class = unit_class(u);
@@ -381,20 +369,20 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let n = num_players(w);
     for i in 1..n {
         let pi = player(w, i);
-        if pi == 0 || pfields(pi).mHackUnitClass as usize >= class_count {
+        if pi == 0 || super::records::with_player(pi, |p| p.fields.mHackUnitClass) as usize >= class_count {
             continue;
         }
         for j in 1..n {
             let pj = player(w, j);
             if pj != 0 {
-                let hack = pfields(player(w, i)).mHackUnitClass as i64;
+                let hack = super::records::with_player(player(w, i), |p| p.fields.mHackUnitClass) as i64;
                 super::player_class_media(
                     owner,
                     pj,
                     hack as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                 );
-                let hack = pfields(player(w, i)).mHackUnitClass as i64;
+                let hack = super::records::with_player(player(w, i), |p| p.fields.mHackUnitClass) as i64;
                 super::player_class_media(
                     owner,
                     pj,
@@ -403,7 +391,8 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
                 );
             }
         }
-        pfields(player(w, i)).mHackUnitClass = 0xffff_ffff; // kNoUnitClass
+        // kNoUnitClass
+        super::records::with_player_mut(player(w, i), |p| p.fields.mHackUnitClass = 0xffff_ffff);
     }
     rts::clear(owner, w);
     if crate::gamecpp::globals::have!(gUserInterface) {
@@ -529,7 +518,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     owner.update(std::panic::Location::caller(), |world| {
         ee_sim::units::player_lists::transfer_allies(world, &players, old as u64, new as u64);
     });
-    if !media_loaded(w) && prts(old).mPlayerID > 0 {
+    if !media_loaded(w) && super::records::player_rts(old).mPlayerID > 0 {
         unload_foundations(owner, old);
     }
     let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind);
@@ -537,7 +526,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     owner.update(std::panic::Location::caller(), |world| pending.queue_in(world, m as u64, false));
     rts_release_pending(owner, new);
     super::app_direct_ops::tech_apply_saved(tech);
-    if !media_loaded(w) && prts(new).mPlayerID > 0 {
+    if !media_loaded(w) && super::records::player_rts(new).mPlayerID > 0 {
         load_foundations(owner, new);
     }
     load_unit_media(owner, new, true);
@@ -672,7 +661,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
         for c in 0..=16usize {
             let mut col = [0.0f32; 3];
             ee_data::tables::ee_data_player_color(c as usize, 0, &mut col);
-            let pl_c = super::pobj(player(w, i)).mColor;
+            let pl_c = super::records::with_player(player(w, i), |p| p.objects.mColor);
             if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
                 break;
@@ -726,12 +715,12 @@ pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P) {
         if pl == 0 {
             continue;
         }
-        let cp = pobj(pl).mComputerPlayer.raw();
+        let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
         if cp == 0 {
             continue;
         }
         // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
-        let id = prts(pl).mPlayerID as u64;
+        let id = super::records::player_rts(pl).mPlayerID as u64;
         if id == 0 || id > 16 {
             continue;
         }
@@ -852,7 +841,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     wf(w).mVictoryEnabled = state_options(st).mVictory;
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
     super::app_direct::set_game_speed(w, sf(st).mGameSpeed);
-    let observer = prts(super::records::world_current_player(w)).mObserverMode;
+    let observer = super::records::player_rts(super::records::world_current_player(w)).mObserverMode;
     crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     super::app_direct_ops::w_delete_scenario(owner, w);
@@ -971,7 +960,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         if pl == 0 {
             continue;
         }
-        let cp = pobj(pl).mComputerPlayer.raw();
+        let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
         if cp != 0 {
             // SAFETY: a live computer player
             ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp as u64);
@@ -986,7 +975,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
             let pl = super::records::g_player(i as usize);
-            let color = super::pobj(pl).mColor;
+            let color = super::records::with_player(pl, |p| p.objects.mColor);
             let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as u32;
             let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
             super::records::at_head_mut::<crate::app::game_options::EeAppOptionsPlayerFields>(slot, 0).mColor = idx;
@@ -1110,7 +1099,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             #[cfg(test)]
             let _ = dock;
         }
-        if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
+        if sf(st).mIsLoadedGame && (super::records::player_rts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64);
         }
         super::app_direct_ops::tech_apply_saved(tree);
@@ -1129,8 +1118,9 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         let mut defer = ee_sim::save_versions::EESaveHasTowns(major as u32, minor as u32);
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() && defer {
-            let cp = pobj(super::state::player(i as usize)).mComputerPlayer.raw();
-            defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
+            let cp = super::records::with_player(super::state::player(i as usize), |p| p.objects.mComputerPlayer).raw();
+            defer = cp == 0
+                || !super::records::with_player(cp, |p| p.computer().expect("computer player").fields.mReplaceOnLoad);
             i += 1;
         }
         let mut pending = defer.then(ee_sim::cp::player_game::DeferredManagers::default);
@@ -1138,8 +1128,10 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
             repair_loaded_player(owner, pl as u64, (major as u32, minor as u32), pending.as_mut());
-            let cp = pobj(pl).mComputerPlayer.raw();
-            if cp != 0 && cpf(cp).mReplaceOnLoad {
+            let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
+            if cp != 0
+                && super::records::with_player(cp, |p| p.computer().expect("computer player").fields.mReplaceOnLoad)
+            {
                 world_replace_player(owner, w, i as u32, major as u32, minor as u32, sf(st).mMap as *mut c_void);
             }
             i += 1;
@@ -1325,7 +1317,7 @@ pub fn ee_gamecpp_world_set_count(
     for i in 1..17 {
         let pl = player(w, i);
         if pl != 0 {
-            pfields(pl).mShareBonus = 0;
+            super::records::with_player_mut(pl, |p| p.fields.mShareBonus = 0);
             crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64);
         }
     }
@@ -1383,15 +1375,17 @@ pub fn ee_gamecpp_world_move_to_slot(
         return;
     }
     let pl = player(world, index);
-    let own_slot = prts(pl).mSlot;
+    let own_slot = super::records::player_rts(pl).mSlot;
     if crate::gamecpp::records::player_is_human(owner, pl) {
         super::human_get_name(pl, old_name);
     }
-    prts(pl).mSlot = new_slot;
+    super::records::with_player_mut(pl, |p| p.rts.mSlot = new_slot);
     if crate::gamecpp::records::player_is_human(owner, pl) {
         super::human_set_name(pl, name as P);
     }
-    if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
+    if super::records::player_rts(pl).mSlot
+        == super::records::player_rts(super::records::world_current_player(world)).mSlot
+    {
         // The old scan only assigned an unused local. No unit is selected
         // on a slot transfer; refresh the local player's UI directly.
         wf(world).mCurrentPlayer = index as i32;
@@ -1405,8 +1399,8 @@ pub fn ee_gamecpp_world_move_to_slot(
         ui_post_update_background();
         owner.shared().camera.set_following(false);
     }
-    prts(old).mSlot = own_slot;
-    let id = prts(pl).mPlayerID as u8 as usize;
+    super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot);
+    let id = super::records::player_rts(pl).mPlayerID as u8 as usize;
     let comms = super::globals::get!(gCommunications) as P;
     if crate::gamecpp::net::global().is_server() {
         super::session_objs::with_server_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
@@ -1435,7 +1429,7 @@ pub fn ee_gamecpp_world_player_index(w: *mut c_void, pl: *mut c_void) -> i32 {
 pub fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void {
     let w = w as P;
     for i in 1..num_players(w) {
-        if prts(player(w, i)).mSlot == slot {
+        if super::records::player_rts(player(w, i)).mSlot == slot {
             return player(w, i) as *mut c_void;
         }
     }

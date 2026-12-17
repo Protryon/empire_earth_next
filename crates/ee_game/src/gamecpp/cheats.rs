@@ -7,7 +7,6 @@
 //! its body as the C++ did; the research loop counts down with the C++'s `long`.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use crate::gamecpp::pobj;
 use std::ffi::CString;
 
 use ee_base::math::types::Ge3DPoint;
@@ -46,7 +45,7 @@ fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
 
 /// The units of a player's list, each one's next read after the body ran.
 fn each_unit(pl: P, mut body: impl FnMut(P)) {
-    let mut u = pobj(pl).mFirstUnit.raw();
+    let mut u = super::records::with_player(pl, |p| p.objects.mFirstUnit).raw();
     while u != 0 {
         body(u);
         u = crate::gamecpp::records::unit_next(u);
@@ -85,11 +84,17 @@ fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     each_unit(pl, |u| {
         let cx = crate::gamecpp::records::complex_of(u);
-        if !all && pobj(current).mViewedUnit.raw() == u {
+        if !all && super::records::with_player(current, |p| p.objects.mViewedUnit).raw() == u {
             return;
         }
         if cx != 0 {
-            if all || !super::message::group_contains(owner, pobj(current).mActiveGroup.raw(), cx) {
+            if all
+                || !super::message::group_contains(
+                    owner,
+                    super::records::with_player(current, |p| p.objects.mActiveGroup).raw(),
+                    cx,
+                )
+            {
                 crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
             }
         } else {
@@ -128,9 +133,11 @@ fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
                 }
             }
         }
-        // SAFETY: the player's live queued improvements
-        let queued = &mut super::records::pl_fields_mut(pl).mQueued;
-        queued.erase(i as u32);
+        owner.update(|world| {
+            if let Some(player) = world.player_by_handle_mut(pl as u64) {
+                player.fields.mQueued.erase(i as u32);
+            }
+        });
     }
 }
 
@@ -145,8 +152,8 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
             if pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
-                // SAFETY: the player's record
-                crate::lle::nemsg::set_originating_slot(message, super::records::pl_rts_mut(pl).mSlot);
+                let slot = owner.inspect(|world| world.player_by_handle(pl as u64).map(|p| p.rts.mSlot));
+                crate::lle::nemsg::set_originating_slot(message, slot.expect("live player"));
                 super::net::global().local_input(message, 0xff).ok();
             }
         }
@@ -189,20 +196,17 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
             if !(uf(u).mHitPoints > 0) || cx == 0 || !(stats(u).mFlightTime > 0) {
                 return;
             }
+            // (the C++ also reset an mIsCommandable byte other than 0 or 1 here; a Rust bool is never one)
             let c = cf(cx);
-            // the flag's byte as the C++ compared it (a bool other than 0 or 1)
-            let commandable = super::records::at_head_mut::<u8>(std::ptr::addr_of_mut!(c.mIsCommandable) as P, 0);
-            if c.mFlightTime == 0 && *commandable != 0 && *commandable != 1 {
-                *commandable = 1;
-            }
             if c.mFlightTime != stats(u).mFlightTime {
                 c.mFlightTime = stats(u).mFlightTime;
             }
         }),
         CheatAction::ToggleInstantBuild => {
-            // SAFETY: the player's record
-            let f = crate::gamecpp::records::pl_fields_mut(pl);
-            f.mInstantBuild = !f.mInstantBuild;
+            owner.update(|world| {
+                let f = &mut world.player_by_handle_mut(pl as u64).expect("live player").fields;
+                f.mInstantBuild = !f.mInstantBuild;
+            });
         }
         CheatAction::EndGame { win } => {
             let local = pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;

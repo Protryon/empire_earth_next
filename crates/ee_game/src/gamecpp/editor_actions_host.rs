@@ -294,7 +294,7 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let pl = rec::g_player(iv(0) as usize);
-                let tech = crate::gamecpp::pobj(pl).mTechnologies;
+                let tech = super::records::with_player(pl, |p| p.objects.mTechnologies);
                 let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech), iv(1) as i32)
                     .expect("the tree's tech node");
                 let cls_index = crate::tech_tree::objects::nd(node).mUnitClass as usize;

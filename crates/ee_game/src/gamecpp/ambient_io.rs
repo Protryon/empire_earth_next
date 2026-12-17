@@ -299,10 +299,8 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
     }
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
-    // SAFETY: the players' records, copied
-    let id = crate::gamecpp::records::pl_rts_mut(owner).mPlayerID as usize;
-    // SAFETY: as above
-    let enemies = crate::gamecpp::records::saved(local).mEnemies;
+    let id = super::records::player_id(owner) as usize;
+    let enemies = super::records::player_saved(local).mEnemies;
     if owner == local || enemies[id] == 0 {
         return;
     }

@@ -263,11 +263,11 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_SET_SLOT) => {
             let player = world.player(i[1] as usize)?;
-            crate::gamecpp::records::pl_rts_mut(player.handle() as usize).mSlot = i[2] as u8;
+            crate::gamecpp::records::with_player_mut(player.handle() as usize, |p| p.rts.mSlot = i[2] as u8);
             0
         }
         _ if key == EE_SCREENS_GAH_N_SLOT_FE => {
-            crate::gamecpp::records::pl_rts_mut(current()?.handle() as usize).mSlot = 0xfe;
+            crate::gamecpp::records::with_player_mut(current()?.handle() as usize, |p| p.rts.mSlot = 0xfe);
             0
         }
         // Recorded EE1 calls have no connected service in AoC.

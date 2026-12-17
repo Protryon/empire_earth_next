@@ -250,7 +250,7 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: u32) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
-    let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
+    let mut u = if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit).raw() } else { 0 };
     while u != 0 {
         if crate::gamecpp::records::un(u).mComplexUnit.is_some()
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
@@ -308,7 +308,7 @@ pub fn volcano_boulders() -> Vec<u32> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[]) {
         let p = crate::tech_tree::objects::world_player(i);
-        let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
+        let mut u = if p != 0 { crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::unit_id(u) as u32);
@@ -421,7 +421,8 @@ fn combat_capture_sweep(
 /// The list search keeps missiles and torpedoes but excludes priests.
 fn armed_units(player: usize) -> Vec<usize> {
     let mut all = Vec::new();
-    let mut u = if player != 0 { gc::pobj(player).mFirstUnit.raw() } else { 0 };
+    let mut u =
+        if player != 0 { crate::gamecpp::records::with_player(player, |p| p.objects.mFirstUnit).raw() } else { 0 };
     while u != 0 {
         let c = crate::gamecpp::records::complex_of(u);
         if c != 0

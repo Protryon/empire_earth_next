@@ -133,13 +133,11 @@ fn ucf<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
 }
 
 fn player_id(pl: P) -> u32 {
-    // SAFETY: a live player's record, as rts
-    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
+    super::records::player_id(pl)
 }
 
 fn enemy(pl: P, other: u32) -> u32 {
-    // SAFETY: as player_id
-    crate::gamecpp::records::saved(pl).mEnemies[other as usize]
+    super::records::with_player(pl, |p| p.saved.mEnemies[other as usize])
 }
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
@@ -1390,10 +1388,10 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::Shake => {
             // the earthquake's ShakeCamera: the local player's camera (once per player and manager update)
             let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-            // SAFETY: the live player's record
-            let shaken = &mut crate::gamecpp::records::pl_fields_mut(player).mEarthquakeShaken;
-            if !*shaken {
-                *shaken = true;
+            // once per player and update: test and set under one World borrow
+            let first =
+                super::records::with_player_mut(player, |p| !std::mem::replace(&mut p.fields.mEarthquakeShaken, true));
+            if first {
                 let (angle, amplitude) = (call.x, call.y);
                 capture(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
                 let mut at = super::camera_io::location();

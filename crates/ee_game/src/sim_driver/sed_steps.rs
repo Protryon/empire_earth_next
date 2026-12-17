@@ -610,7 +610,7 @@ fn with_command(
                 if p == 0 {
                     continue;
                 }
-                let mut u = gc::pobj(p).mFirstUnit.raw();
+                let mut u = crate::gamecpp::records::with_player(p, |p| p.objects.mFirstUnit).raw();
                 while u != 0 {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",

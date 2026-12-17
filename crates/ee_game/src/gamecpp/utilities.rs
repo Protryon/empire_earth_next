@@ -366,7 +366,7 @@ pub fn ee_gamecpp_make_click_effect(
     let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     let record = *super::records::at_head_mut(flare, 0);
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
+    let id = super::records::player_rts(local).mPlayerID;
     super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
 }
 

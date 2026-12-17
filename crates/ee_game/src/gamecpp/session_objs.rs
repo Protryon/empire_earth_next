@@ -611,7 +611,7 @@ pub const SLOT_SERVER: u8 = 0xfe;
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8) -> u8 {
     if player_present(player) {
-        super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
+        super::records::player_rts(crate::gamecpp::records::g_player(player as usize)).mSlot
     } else {
         0xff
     }

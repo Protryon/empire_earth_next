@@ -6,7 +6,7 @@ use ee_sim::netmsg::execute as decide;
 use std::panic::Location;
 
 use super::message::*;
-use super::{pobj, P};
+use super::P;
 use crate::app::game_options::EeAppOptionsFields;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
@@ -103,7 +103,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64
     }
     fn group(&mut self, player: u64) -> u64 {
-        pobj(player as P).mActiveGroup.raw() as u64
+        super::records::with_player(player as P, |p| p.objects.mActiveGroup).raw() as u64
     }
     fn saved_group(&mut self, player: u64, index: i64) -> u64 {
         super::msg_direct::saved_group(player as P, index) as u64
@@ -262,11 +262,11 @@ impl FastSelection for Network<'_> {
         with_selection_ids(|current, _| current)
     }
     fn last_selection_id(&mut self, player: u64) -> u8 {
-        let index = prts(player as P).mPlayerID as u8 as usize;
+        let index = super::records::player_id(player as P) as u8 as usize;
         with_selection_ids(|_, ids| ids[index])
     }
     fn set_last_selection_id(&mut self, player: u64, id: u8) {
-        let index = prts(player as P).mPlayerID as u8 as usize;
+        let index = super::records::player_id(player as P) as u8 as usize;
         with_selection_ids(|_, ids| ids[index] = id);
     }
     fn copy_selection(&mut self, player: u64) {

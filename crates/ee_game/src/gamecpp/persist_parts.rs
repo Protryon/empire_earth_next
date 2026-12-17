@@ -10,7 +10,6 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
-use crate::gamecpp::pobj;
 use std::ffi::{c_void, CStr};
 
 use ee_base::error::checksum::ErrorChecksum;
@@ -260,7 +259,7 @@ fn load_player(
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
     r = if pl == 0 { PF_FAILED } else { super::player_archive::load_player(owner, pl as u64, archive) as i64 };
-    let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
+    let cp = if pl != 0 { super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
@@ -277,7 +276,7 @@ fn load_player(
             }
             if r == PF_OK && ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
                 // SAFETY: the loaded player's record
-                let id = super::records::pl_rts_mut(pl).mPlayerID;
+                let id = super::records::player_rts(pl).mPlayerID;
                 crate::ai_host::engine_log(&format!(
                     "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
                     String::from_utf8_lossy(&ai)
@@ -370,7 +369,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 },
             ) as i64;
         }
-        let cp = pobj(pl).mComputerPlayer.raw();
+        let cp = super::records::with_player(pl, |p| p.objects.mComputerPlayer).raw();
         if r == PF_OK && kind == 1 {
             // Keep the 0.251 discriminator for readers that also support classic saves.
             r = file.write_u8(PP_ENGINE_NEXT);
@@ -402,8 +401,8 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: P) -> i32 {
-    let computer = !pobj(pl).mComputerPlayer.is_null();
-    let human = !pobj(pl).mHumanPlayer.is_null();
+    let computer = !super::records::with_player(pl, |p| p.objects.mComputerPlayer).is_null();
+    let human = !super::records::with_player(pl, |p| p.objects.mHumanPlayer).is_null();
     verify(computer || human, 274, c"a[0] != 0");
     if computer && human {
         return 3;

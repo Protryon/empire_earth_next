@@ -598,8 +598,7 @@ pub fn calamity_update_all(
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     for i in 1..n {
         let pl = crate::gamecpp::records::world_player(world, i as usize);
-        // SAFETY: the live player's record
-        crate::gamecpp::records::pl_fields_mut(pl).mEarthquakeShaken = false;
+        super::records::with_player_mut(pl, |p| p.fields.mEarthquakeShaken = false);
     }
     let mut i = 0;
     while let Some(c) = index.active_handle(i) {

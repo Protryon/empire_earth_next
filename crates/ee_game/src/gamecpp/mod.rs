@@ -244,19 +244,8 @@ pub type P = usize;
 
 /// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
 pub fn pcolor(pl: P) -> [f32; 3] {
-    let c = pobj(pl).mColor;
+    let c = records::with_player(pl, |p| p.objects.mColor);
     [c.red, c.green, c.blue]
-}
-
-/// Player `pl`'s pointer members in place (`EeUnitsPlayerObjects`, a base of `EEPlayer`: ee_sim player_objects.rs).
-pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
-    // SAFETY: a live player (an `EEPlayer*` the caller holds), read or written in place on the thread that owns it
-    records::at_head_mut(ee_sim::world::player_fields::objects_of(pl as u64) as P, 0)
-}
-
-/// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
-pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
-    records::cp_fields_mut(cp)
 }
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
@@ -426,8 +415,10 @@ pub(crate) fn is_foundation(u: P) -> bool {
 pub(crate) fn set_player_color(pl: P, color_index: usize) {
     let mut c = [0.0f32; 3];
     ee_data::tables::ee_data_player_color(color_index, 0, &mut c);
-    let po = pobj(pl);
-    ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+    records::with_player_mut(pl, |p| {
+        let po = &mut p.objects;
+        ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+    });
 }
 
 /// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
@@ -954,7 +945,7 @@ pub(crate) fn unit_id(unit: P) -> i64 {
 
 /// `player->GetPlayerID()`.
 pub(crate) fn player_id(pl: P) -> i64 {
-    records::pl_rts_mut(pl).mPlayerID as i64
+    i64::from(records::player_id(pl))
 }
 
 /// `EEUnitCast<EEComplexUnit>(u)`.

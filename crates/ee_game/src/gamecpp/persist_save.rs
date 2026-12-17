@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
-use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::state::EeGameStateTail;
@@ -460,9 +459,11 @@ fn unmute(owner: Option<&crate::sim_world::WorldCell>, loading: bool, quiet: boo
         ee_sim::units::group_obj::show_selection_areas(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner.expect("live save world owner")),
             super::message::group(
-                crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
-                    .mActiveGroup
-                    .raw(),
+                super::records::with_player(
+                    crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize,
+                    |p| p.objects.mActiveGroup,
+                )
+                .raw(),
             ),
         );
     }
@@ -976,18 +977,13 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
     // only with the players read: a failed read left the list empty and the local index unset
     if r == PF_OK && super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
-            prts(players[1]).mSlot = PS_SLOT_NONE;
+            super::records::with_player_mut(players[1], |p| p.rts.mSlot = PS_SLOT_NONE);
         }
         if (local as u32 as usize) < players.len() {
-            prts(players[local as usize]).mSlot = PS_SLOT_SERVER;
+            super::records::with_player_mut(players[local as usize], |p| p.rts.mSlot = PS_SLOT_SERVER);
         }
     }
     r
-}
-
-fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl)
 }
 
 /// Reads `(mType, mMediaAction, mFileName)` tuples for all effects in a saved scenario file's `PS_TAG_SCENARIO`

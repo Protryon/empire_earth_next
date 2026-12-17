@@ -10,7 +10,6 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
-use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
@@ -623,7 +622,7 @@ impl WorldHost for PwCtx<'_> {
         let mut ghost = EeUnitsWorldGhost {
             id: r.mUnitID as u32,
             unit_type: if class != 0 { super::records::uc(class).mUnitType as u32 } else { u32::MAX },
-            player: if pl != 0 { super::records::pl_rts_mut(pl).mPlayerID as u32 } else { u32::MAX },
+            player: if pl != 0 { super::records::player_rts(pl).mPlayerID as u32 } else { u32::MAX },
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
             tile_y: r.mTileY as i32,
@@ -680,7 +679,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
     let players = num_players();
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
+        let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let attacker = if cx != 0 { crate::gamecpp::records::unit_handle_opt(cxf(cx).mLastAttacker) } else { 0 };
@@ -692,7 +691,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
     }
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
+        let mut u = if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit).raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };

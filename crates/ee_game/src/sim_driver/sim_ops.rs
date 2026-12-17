@@ -174,7 +174,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             if pl == 0 {
                 -1
             } else {
-                rec::pl_rts_mut(pl).mPlayerID as i64
+                crate::gamecpp::records::player_rts(pl).mPlayerID as i64
             }
         }
         O::DmWorldFirstUnit => crate::sim_world::installed_cell()

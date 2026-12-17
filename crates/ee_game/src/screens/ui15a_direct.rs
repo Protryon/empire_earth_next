@@ -424,7 +424,7 @@ pub(crate) fn tt_adapters_protocol() {
 /// `ee_gamecpp_world_move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor() {
     let owner = super::ui_objects::ui().expect("active UI").owner;
-    let slot = r::pl_rts_mut(es_direct::current_player()).mSlot;
+    let slot = crate::gamecpp::records::player_rts(es_direct::current_player()).mSlot;
     let addr = server_direct::local_address(slots::SHIM_PROTOCOL.get());
     crate::gamecpp::world::ee_gamecpp_world_move_to_slot(owner, 0xfe, slot, 1, ptr::<c_void>(addr as usize));
 }
@@ -1346,7 +1346,7 @@ pub(crate) fn md_point_xy(
 pub(crate) fn md_tile_seen(call: &FormCallHead) -> bool {
     let tile = call.o.mTile as usize;
     let pl = es_direct::current_player();
-    let player = r::pl_rts_mut(pl);
+    let player = r::player_rts(pl);
     player.mSeesAll || crate::gamecpp::map::tile_visibility(tile, player.mPlayerID as usize) > 1
 }
 

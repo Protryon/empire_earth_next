@@ -221,7 +221,7 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
 
 /// `pl->mGroups[i]` (a hot-key group).
 pub(crate) fn saved_group(pl: P, i: i64) -> P {
-    super::pobj(pl).mGroups[i as usize].raw()
+    super::records::with_player(pl, |p| p.objects.mGroups)[i as usize].raw()
 }
 
 /// The game samples its own clock and editor state for message and end-game writes.
