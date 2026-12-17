@@ -1,135 +1,77 @@
 # Simulation output authority audit
 
-Static trace of `3a2b559f78` for the [deterministic engine plan](ee-sim-deterministic-engine.md). The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **23 production variants** and one test variant. The highest priorities are the calamity start callback, externally returned commands and scenario progress driven by rendering or the HUD. Dropping the output sink would change gameplay. Checking only its match arms would miss other sources of feedback.
+Static trace of `67d9a64ac6` for the [deterministic engine plan](ee-sim-deterministic-engine.md). **The media consumer can change how units brake.** Loading graphics populates model parts that the simulation reads to choose a turn algorithm. Effects also retain simulation units, and the renderer can initiate their final release. These are the first two dependencies to remove before treating a disconnected renderer as interchangeable with a live one.
 
-Paths below start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Line numbers in the dispatch column refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L638) at the audited revision. These are code paths, with no runtime comparison or claim of observed checksum drift.
-
-## Changes in rounds 136 through 143
-
-The historical StartCalamity row below is closed. All 20 class kinds now
-use sim-owned records on cast and restore. The game no longer decides
-whether to register, update or retire an order. Capture and audio observe
-the same ordered transitions. Camera shake remains local, and the random
-stream advances independently of graphics setup success. See the
-[execution boundary](ee-sim-calamity-boundary.md).
-
-## Changes in rounds 134 and 135
-
-`OrderMedia` handles sound nodes and asset lifetimes for morale and logic
-bomb. These requests carry live addresses and require immediate delivery
-when a game is connected. A standalone session skips them. Simulation
-owns the two timers, buff counters, disable flags, effect reservations,
-and retirement. Capture still observes the before and after states. See
-the [remaining fourteen classes](ee-sim-calamity-boundary.md).
-
-## Changes in rounds 131 and 132
-
-`ObserveOrder` carries capture points for conscription, line of sight and
-the two special orders. Game capture pairs nested prefixes and writes the
-records. Simulation executes the actions with or without a sink. The
-[remaining 16 classes](ee-sim-calamity-boundary.md) still need game
-delivery of `StartCalamity` and game class callbacks during the tick.
-
-## Changes in rounds 129 and 130
-
-The tables below describe the original audit revision. The following changes
-affect what a standalone runner must still supply.
-
-* `9e586d49dd` adds `ObserveCalamity` for capture. Special attack and
-  special location orders register before observation. Other classes still
-  require the synchronous `StartCalamity` transition. Check cast rejection,
-  event order and destruction with recording enabled and disabled.
-* `ab512e45f9` makes `GroupMarker` carry the decided placement and queue
-  index. Stale attachments use a generation check. Compare goal state with
-  delayed delivery and no consumer.
-* The 3,000 ms scenario deadline in `5de1e0e348` changed seed 2 from
-  3,330 SMUP records to 3,326. Rounds 191–197 kept the ending flag set.
-  EE-SIM skips render frames, so the old zoom test passed on the first
-  request. The compatibility fix consumes that flag after capture on the
-  issuing update for every host. The trigger delay and letterbox animation
-  retain the original 3,000 ms duration. The corrected
-  build matched all 21 scenario golden digests on seed 2, including SMUP
-  `3330 1237004413d2b0c8`. The other 81 digests matched round 128.
-* `bb2df0c7a0` preserves storm geometry through graphics filtering.
-  Verify both an absent visual and an invalid original archive. Only the
-  latter should fail restoration.
-* `fbf43f5f1a` keys AI response delivery by tick and request. Playback still
-  needs the same recorded input stream.
-* `dcbd57e039` replaces a bare dialog completion with a logical
-  `DialogId`. The presenter keeps its own UI queue key. The manager accepts
-  the matching completion once, before checking pause. A replay still needs
-  the accepted input tick. A HUD timeout must not become an unrecorded
-  gameplay decision.
-* `b730f30e84` separates `ProposeReplant` from `AcceptedReplant`.
-  A proposal can leave over the live transport. Only an accepted entry
-  applies the order, at its original position after fast selection. The
-  high bits of a saved ID matter. Two accepted entries for the same farm
-  remain two commands. The first read resolves the target and captures
-  selection length. The second read site resumes iteration after callbacks
-  that may change the remaining members.
-
-For the remaining startup callbacks, see the
-[calamity migration plan](ee-sim-calamity-boundary.md).
+This audit identifies branches and writes in code. It does not establish a first divergent tick or claim a measured checksum difference. Paths start at [S, ee_sim/src](../../crates/ee_sim/src), [G, ee_game/src](../../crates/ee_game/src) or [R, ee_render/src](../../crates/ee_render/src). Dispatch lines refer to [G/sim_world.rs, WorldCell::dispatch_outputs](../../crates/ee_game/src/sim_world.rs#L654) at this revision.
 
 ## Delivery and reentry
 
-[WorldAccess::ready_outputs](../../crates/ee_sim/src/world/game_hooks.rs#L429) and [WorldCell::defer_outputs](../../crates/ee_game/src/sim_world.rs#L570) determine delivery. An update commits and releases its world borrow before dispatch. A handler may borrow the same world again and publish further outputs. A nested batch can therefore run before the next item in the original batch. Preserve that ordering when moving work across the boundary.
+The [output enum](../../crates/ee_sim/src/world/outputs.rs#L46) has **25 production variants**. Eight can wait in a scoped phase. The other 17 require synchronous delivery when connected. `Researched` is test only.
 
-* **Barrier** means synchronous delivery, flushing the pending prefix first. All 15 production variants outside `Output::can_defer` default to this mode.
-* **Deferred** means eligible to wait inside an explicit phase, with immediate delivery otherwise. G/physics.rs around 1110 and 1157 scopes this around unit updates and subsequent work. Eight variants qualify. Eligibility says nothing about later responses.
-* G/sim_world.rs captures the farm transport for a batch. Every production batch ends with G/preload_media.rs `release_retired`, even when no media event was present. A concurrent reader may just have released the last graphic reference.
-* The game test dispatcher ignores Llm, Effect, FinishFire, DestroyEffect and PlayerAlert. Standalone simulation output collection also differs from the game. In particular S/world/outputs.rs `MediaRequest::submit` can apply an upgrade synchronously through the store. Tests using these paths alone cannot establish production parity.
-
-## Gameplay transitions and returned inputs
-
-| Variant | Dispatch | Consumer and authority | Risk and next action |
-| --- | --- | --- | --- |
-| `StartCalamity` | Barrier 683 | S/tech/calamity_record.rs emits a cast. G/gamecpp/calamity_objects.rs `start_cast` (438) reenters the world for `start.begin`, acquires the class, allocates the object, loads media, then binds the target and tile links. It may create contagion. G/gamecpp/calamity_capture.rs `ee_gamecpp_capture_calamity_start` (704) calls `calamity_objects::run_class(Phase::Start)` **even with recording off**. The result controls registration versus deletion before completion. | **Critical.** Move the entire start decision and its lifetime, target, random draws, cleanup and registration into S. Keep capture observation at the same point. Compare successful, failed and contagion casts with capture on and off. |
-| `Replant` | Barrier 709 | S/units/cu_body.rs and uu_body.rs emit a farm ID. G/sim_world.rs `transport_for` selects the route. G/gamecpp/session_objs.rs `FarmTransport::replant` upgrades a weak reference and makes a `kMessageReplantFarms` record. Server `process_local_user_input` or client `process_user_input` submits it. No route means no submission. S/netmsg/bodies.rs resolves owner and `UnitCommand::Replant`, G/gamecpp/message.rs (1078) calls S/units/uc_create.rs `game::replant`. | **High.** This is an order proposal. Preserve transport validation, acceptance tick and order. Replay only the accepted input once, with live resubmission disabled. Test missing route, client and host. |
-| `Llm` | Deferred 643 | G/ai_host.rs `LlmInbox::dispatch` holds a pending response by request ID and calls `ee_net::llm::dispatch_on_active_runtime`. G/physics.rs (1165) polls `take_response` for `tick.start`. An empty receiver waits, a disconnect yields an empty response. | **High.** Network completion changes which tick sees input. Record request identity, player, accepted response or cancellation and delivery tick. Exclude credentials and disable network calls on replay. |
-| `Contagion` | Barrier 655 | S/world/outputs.rs `contagion_event` publishes for active capture. G/gamecpp/calamity_capture.rs `ee_gamecpp_capture_contagion_event` receives helper fields or operations 7, 8, 9 for damage, infection and cure. No world edit found in this observer. | Low gameplay risk. Preserve nested CONT record order and compare state with recording disabled. Distinguish this observer from the cast helper above. |
+* An update releases the world borrow before dispatch. A barrier flushes the pending prefix in [S/world/game_hooks.rs:476](../../crates/ee_sim/src/world/game_hooks.rs#L476). An output handler can reenter and deliver a nested batch before the next item in the original one. G/physics.rs:1061,1086 scopes deferral through G/sim_world.rs:588.
+* G/sim_world.rs:623–633 binds the farm transport for a proposal batch. Every production batch ends with `release_retired`, even if it contained no media request. The last reader of an old graphics table may have just released a row.
+* Standalone stores retain ordinary outputs for collection. [S/world/outputs.rs:140–161](../../crates/ee_sim/src/world/outputs.rs#L140) intercepts a submitted `UpgradeMedia` for both standalone access modes and runs the driver synchronously. A connected sink that ignores every output skips that work. Game test dispatch also skips `Llm`, `Effect`, `FinishFire`, `DestroyEffect` and `PlayerAlert`. Compare real production paths.
 
 ## Media and audio
 
-| Variant | Dispatch | Consumer and authority | Risk and next action |
-| --- | --- | --- | --- |
-| `UpgradeMedia` | Barrier 684 | G/sim_world.rs `WorldCell::apply_upgrade` (619) drives S/units/upgrade_media.rs `UpgradeDriver`. Preparation and waits inspect state, advancement updates it and may deliver class, template, research and sound work recursively. Media counts and links survive the callback. | High reentry risk. Preserve balanced references and release the borrow around loading. Separate gameplay metadata from loader success and compare game and standalone upgrade outcomes. |
-| `SoundMedia` | Barrier 688 | G/preload_media.rs `sound_media` checks the sample and loads or unloads it. A nonzero status with an upgrade source calls `WorldCell::update` then S/units/upgrade_media.rs `UpgradeSound::failed` (95). It clears the still-matching pending slot, checking the signal, link and upgrade. | Confirmed world feedback affecting later sound cues. Gameplay drift unproven. Keep failure bookkeeping with playback and test missing samples and replacement while pending. |
-| `GraphicMedia` | Barrier 685 | G/preload_media.rs `graphic_request` takes a pinned row into `use_graphic`. `graphic_load_step` passes collision storage, data path and user texture settings to `ee_gfx_gobj_load`. Unload clears parts. Retirement follows release of the row. | Potential rule-data coupling. S/units/uc_anim.rs reads graphic metadata for timing, fallback, sound frames and `fire_on_attack_frame`. Verify whether missing graphics change projectile timing, origins, collision or random draws. Freeze rule metadata in match content. |
-| `TechMedia` | Barrier 698 | G/tech_tree/host.rs `media` reads button data from the owner, invokes area `template_media`, item preload or `sound_object_load`. Class work calls `preload::set_unit_class_media` or `gamecpp::player_class_media` including button work. Sleep calls `ee_base::plat_core::time::sleep(1)`. | Reentrant reads and loader work, wall-time wait and player handle lifetime. Separate counts and immutable class data from loading. Keep waiting outside the tick. |
-| `Audio` | Barrier 682 | G/preload_media.rs `Voices::deliver` uses the shared sound catalog, one-shots, play or reuse by logical voice ID and voice controls. No device result returned to simulation here. | Low. Keep physical retries and voice mapping in the consumer. Compare logical events when muted. |
-| `ScenarioSound` | Barrier 694 | S/scenario/event.rs queues a nonzero handle. G/preload_media.rs `play_sound(sound.get(), 1.0, 0.0, 1.0)` has no return path to scenario state. | Low. Preserve sample lifetime. Test silence separately from the dialog completion path below. |
+### 1. Separate simulation model data from graphic residency
+
+`GraphicMedia` (703) enters G/preload_media.rs:54–80. The first acquisition loads a pinned row. G/preload_media.rs:220–282 gives R/gfx/gobj_media.rs:156–305 access to mutable models, tags, parts and collision storage. Final unload resets `GraphicParts`. [S/geom/graphic_store.rs:232](../../crates/ee_sim/src/geom/graphic_store.rs#L232) reads the current turret vector length and returns zero for a missing row. A session with no loader and no preinstalled parts can therefore supply zero for a turreted model.
+
+There are **ten direct turret count reads** under S/units, S/combat and S/world at this revision.
+
+| Consumers | Consequence |
+| --- | --- |
+| [S/units/pm_host.rs:295](../../crates/ee_sim/src/units/pm_host.rs#L295) → [S/units/pm.rs:1346–1364](../../crates/ee_sim/src/units/pm.rs#L1346) | For non-air braking, a positive count chooses `spin_down_from`. Zero chooses `turn_toward` or a bearing-based turn. Air always spins down. |
+| S/units/uc_body.rs:846,1912, S/combat/cg_query.rs:397, S/combat/world.rs:844 | Turret transforms and aiming depend on parts. The zero case skips `aim.turn` and changes the turret flag in the shot plan. |
+| S/units/cu_life.rs:302, S/units/host_fwd.rs:684 | Unit model and part handling consults the same live storage. |
+| S/units/unit_file.rs:261, S/world/load_queue.rs:119, S/units/dop_repair/game.rs:33 | Save, restore and repair consult model part counts. Check compatibility across different media availability. |
+
+Fix the source of these reads together. Install deterministic per-model data with match content before unit creation and restore. Keep texture uploads and renderer residency separate. Preserve the distinction between a legitimately turretless model and missing required content. A count alone cannot supply the positions and transforms read by aiming. Also trace tags, collision, animation timing and radii. For example S/tech/calamity_bomb_fx.rs:26–61 adjusts launch height using model geometry, which can change the captured start point. Damage divergence there is unproven.
+
+### 2. Separate loader bookkeeping from rule changes
+
+| Barrier and dispatch | What a missing consumer skips |
+| --- | --- |
+| `UpgradeMedia` 702 | G/sim_world.rs:637–652 and S/world/game_hooks.rs:379 run the same `UpgradeDriver` for direct requests. Its steps in S/units/upgrade_media.rs update counts and links and can initiate more class, template, research or sound work. The standalone shortcut covers direct submissions only. |
+| `TechMedia` 716 | S/tech/node_media.rs:60–78 emits ordered class and button work. G/tech_tree/host.rs:18–70 processes area templates, buttons, items, sounds and a sleep. Class paths in G/preload.rs:41–56 and G/gamecpp/mod.rs:614–620 submit further upgrade work. Dropping the outer request also skips these nested submissions. |
+| `OrderMedia` 699 | G/gamecpp/calamity_objects.rs:355–405 handles retained sounds and camera shake. Its class loader at 511–535 also enters S/units/player_rest.rs:824 for on-demand unit media checks, then loads class and button media. These requests carry live handles. |
+| `SoundMedia` 706–710 | On nonzero loader status G calls S/units/upgrade_media.rs:94–99 to clear a still-matching pending sound slot. No consumer means no failure write. This affects later cues. No combat dependency was established. |
+| `Audio` 698, `ScenarioSound` 712 | Voice control and playback in G/preload_media.rs. No device result is returned to the simulation in these arms. |
+
+Keep any required class transitions in S before publishing presentation work. Move device failures, physical references and sleeps out of the rule path. Test nested class loads, unload balance and stale sound failures after replacement. Preserve the current signal and link checks until the pending state moves.
 
 ## Effects, groups and swaps
 
-| Variant | Dispatch | Consumer and authority | Risk and next action |
-| --- | --- | --- | --- |
-| `Effect` | Barrier 647 | G/sim_world.rs checks access and builds a session-specific `WorldRead`. R/gfx/sim_effects.rs `RenderEffects::create` may reenter setup, use the current `ffi_manager::create` with a reserved handle or `place_decal` with visibility settings and effect random draws. | Mixed session and current-manager ownership. Separate visual IDs and random streams, then test two sessions with overlapping IDs and decals suppressed. |
-| `DestroyEffect` | Barrier 677 | R/gfx/sim_effects.rs `RenderEffects::destroy` calls `ffi_manager::destroy` on the current manager using the raw handle. | Lifetime risk. Bind the render handle to its session and test late destruction after replacement. |
-| `FinishFire` | Barrier 666 | R/gfx/sim_effects.rs `RenderEffects::kind` selects `finish_damaged` to set the finished flag, destroys other kinds and ignores missing handles. | Keep handle generation and teardown order. Verify absent and recycled handles. |
-| `SwapCamera` | Barrier 718 | G/physics.rs `swap_camera` calls G/gamecpp/camera_io.rs `swap_unit`. The owner is read again to resolve targets and follow or clear camera state. | Preserve the held unit pair during reads. Verify swaps with and without an active follow target. |
-| `SwapEffects` | Barrier 719 | G/physics.rs `swap_effects` calls R/gfx/ffi_manager.rs `ee_gfx_manager_replace_unit` on the current renderer. S/world/outputs.rs `begin_unit_swap` sends camera work first. `finish_unit_swap` updates contagion and scenario references before publishing effect replacement. | Keep simulation reference updates independent of render delivery. Test old and new ID lifetime and order through both callbacks. |
-| `GroupMarker` | Barrier 720 | G/gamecpp/message.rs `group_marker` (1276) obtains ambient `sim_world::cell()`, checks pause and reads group, formation and queue state. Its `super::goal_location` call may replace the goal, as noted near 1378, before local visual effects. | High priority to prove read purity. Snapshot marker coordinates at command execution. Compare goal queues and targets with markers suppressed. |
+**Second priority after model data.** `Effect` (663), `FinishFire` (682) and `DestroyEffect` (693) reach R/gfx/sim_effects.rs. Creation receives a session read view, but rendering still resolves the current manager. A missing effect makes fire completion a no-op. Two separate dependencies need checks.
+
+1. **Unit lifetime.** [R/gfx/effect_obj.rs:426](../../crates/ee_render/src/gfx/effect_obj.rs#L426) retains a unit. Destruction at 517–551 and replacement at 891–909 release or transfer holders. Legacy marching-line endpoints at 206–209 lack generation IDs. [S/units/cu_fwd_view.rs:29–103](../../crates/ee_sim/src/units/cu_fwd_view.rs#L29) changes arena counts and dispatches the last dereference to complex or simple unit teardown. Without a visual holder, that teardown can run earlier. Use generation-checked visual snapshots or make any required hold and release follow simulation events. Check destruction order, saved references and arena reuse.
+2. **Handle sequence.** S/world/effects.rs:149–170 reserves handles for retained effects before delivery and also supports unreserved emissions. R/gfx/manager_obj.rs:352 activates the manager with the session counter. S/world/effect_store.rs:159–198 draws new handles from it. Skipping allocations for local effects can shift later reserved IDs. Separate local visual IDs from saved identities and test old saves, two sessions and late destruction. A different handle alone does not prove combat drift.
+
+`SwapCamera` (736) resolves a held pair. S/world/outputs.rs:281–292 updates contagion and scenario references before `SwapEffects` (737) transfers renderer references. Preserve that order. Since `ab512e45f9`, `GroupMarker` (738) carries decided placements and queue indices. G/gamecpp/message.rs:887–921 checks local state and creates visuals. It no longer chooses a goal. Include markers in the allocation test.
+
+## Gameplay transitions and returned inputs
+
+All 20 calamity kinds now start, update and retire in S. The old `StartCalamity` output is gone. See the [execution boundary](ee-sim-calamity-boundary.md). `Contagion` (671), `ObserveOrder` (700) and `ObserveCalamity` (701) record already-decided transitions. Preserve nested capture order and compare with recording off.
+
+Two outputs can lead to later inputs. Omitting the consumer can change the input stream. Isolate that from a comparison using identical accepted inputs.
+
+* `ProposeReplant` (727, barrier) sends a saved unit ID through the bound farm transport. Only the accepted record in S/netmsg/bodies.rs:529 applies the order. Since `b730f30e84`, replay must preserve full IDs, fast selection ordering and duplicate accepted commands while suppressing live resubmission.
+* `Llm` (659, deferrable) dispatches through G/ai_host.rs. G/physics.rs:1089 polls `take_response` for the input tick. Preserve the request identity, delivery tick and accepted response or cancellation introduced by `fbf43f5f1a`. Replay without network access.
 
 ## Deferred notifications
 
-| Variant | Dispatch | Consumer and authority | Risk and next action |
-| --- | --- | --- | --- |
-| `PlayerAlert` | Deferred 679 | G/gamecpp/player_hosts.rs `AlertChannels::deliver` opens, loads or closes channels, plays if idle, updates minimap pings or posts HUD text. | Low. Preserve channel order and keep device idle decisions local. |
-| `RefreshGroup` | Deferred 701 | G/screens/ui_objects.rs `main_game_form` presence gates G/gamecpp/records.rs `with_main_form` setting `mRefreshGroup`. | Low. Test absent form and repeated refresh. |
-| `WonderStarted` | Deferred 706 | G/gamecpp/unit_ai_host.rs `wonder_started_chat` formats localized text for `wstr::add_chat_text`. | Low. Retain detached player bytes and name ID. |
-| `MayNotUnpack` | Deferred 714 | G/gamecpp/message.rs `msg_chat_text(ChatText::MayNotUnpack, true)` gives local feedback. | Low. Verify suppression leaves the rejection unchanged. |
-| `UpdateJit` | Deferred 717 | G/gamecpp/msg_direct.rs `ui_update_jit` requests `ui.posts.refresh_group`. | Low. Keep this a UI refresh and test without the HUD. |
-| `ImprovementRejected` | Deferred 721 | G/gamecpp/message.rs `improvement_feedback` plays button audio and posts nonempty chat text. | Low. Check empty text and muted audio after rejection. |
-| `ShowEpochName` | Deferred 697 | S/world/outputs.rs `show_epoch_name` writes `mEpochNameID` before dispatch. G/tech_tree/host.rs `show_epoch_name` posts 0x404 to refresh the form. | Low. Keep the ID write in the simulation and test with no form. |
-| `Researched` | Test only | S/world/outputs.rs test observation, no production game arm. | Keep fixture coverage independent of the production transport. |
+The seven remaining deferrable variants are `PlayerAlert` (695), `ShowEpochName` (715), `RefreshGroup` (719), `WonderStarted` (724), `MayNotUnpack` (732), `UpdateJit` (735) and `ImprovementRejected` (739). These deliver alerts, form refreshes, chat and rejection feedback. S writes the epoch name before the refresh. No gameplay result was found returning from these arms.
 
 ## Feedback outside the output enum
 
-1. **Cinematic exit depends on rendering.** G/gamecpp/render_object.rs `frame_clocks_and_camera` (454–512) advances zoom using elapsed wall time and writes `gF4BE374`. G/gamecpp/scenario_host.rs `update_manager` (270) passes it to S/scenario/round.rs `Letterbox::report` (254). Exact equality to 1.0 permits `EndClear` to reset `mIsEndingCinematic`. S/scenario/entry.rs (520) reaches S/scenario/cinematic.rs `exit_cinematic`, clearing the mode and restoring speed. Timer offsets were already applied in `end` before letterbox out. Cinematic state changes the delta in S/scenario/round.rs `advance` and gates result handling in G/physics.rs (1189–1204). A stalled renderer can delay exit. Drive completion by logical ticks or an explicit recorded acknowledgment. Also isolate the start-camera path in G/gamecpp/scenario_host.rs `move_camera_to_start`, which uses zoom and scroll settings before trigger processing. Its effect on trigger results needs verification.
-2. **HUD timing can resume scenarios.** G/iced_ui/hud_dialog.rs `pump` uses `now_ms` and can finish a dialog. G/screens/cpp_direct.rs `sc_mg_show_dialog` posts 0x508. G/physics.rs (979) handles it when `gScenarioSimDialogs` is false. G/gamecpp/scenario_host.rs `show_dialog` clears `mIsShowingDialog` and continues through presentation, a pause guard, `Dialog::resume` and `post_dialog`. S/scenario/cinematic.rs `prepare_end` checks the dialog state and queue. G/sim_driver/sim_ops.rs (99) has a separate automatic path. Accept a single ordered completion input per dialog and test auto-advance, manual dismissal and duplicate messages.
-3. **Storm state depends on effect objects.** G/gamecpp/weather.rs `storm_begin` (128) chooses a route and footprint with environment randomness and creates weather through the effects world. The manager supplies effect references and bounds. `storm_is_over` checks for a missing effect or state 6. Center and tile count queries near 313 and 328 feed storm work, and save handling near 267 uses an effect handle. Give the simulation ownership of shape, draw order, position and lifetime. Check loss of the visual effect and mid-storm save/restore.
+* **Dialog timing.** G/iced_ui/hud_dialog.rs:75 can advance using wall time. G/sim_world.rs:172–176 maps a UI key to the logical `DialogId` introduced in `dcbd57e039`. S/scenario/round.rs:109 accepts a matching completion. Replay the accepted tick once, including pause, timeout and manual dismissal cases.
+* **Camera and result.** G/gamecpp/scenario_host.rs:223 reads zoom and scroll settings. S/scenario/round.rs:545 clears `mIsMovingCamera` on reaching the start. The flag enters capture at S/scenario/sm_capture.rs:800 and is serialized. The shared cursor at S/scenario/round.rs:324–385 resumes trigger scanning in the same update after camera work. Verify flag parity separately from trigger outcomes. S/scenario/entry.rs:527 drives the round and returns the victory check. Rendering no longer gates cinematic exit.
+* **Historical timing guard.** The 3,000 ms ending deadline in `5de1e0e348` changed seed 2 from 3,330 SMUP records to 3,326. Consuming the ending flag after capture on the issuing update restored all 21 scenario golden digests on that build, including SMUP `3330 1237004413d2b0c8`. Trigger delay and letterbox animation keep the 3,000 ms duration.
+* **Weather.** S/app/storm_state.rs and S/world/environment.rs own storm state. G/gamecpp/weather.rs:78–135,228 projects movement and supplies missing visual geometry for archives. Keep testing a filtered visual and a corrupt original archive separately. Only the corrupt archive should fail.
 
 ## Verification order
 
-Start with the same scenario, seed and accepted inputs in two sessions. Run one normally and the other with delayed frames and no HUD. Compare cinematic flags, timer deltas, trigger order, speed and result tick at each boundary. Then vary graphic and sound availability, storm rendering and capture independently. For each first difference retain the tick, ordered inputs and outputs, authoritative state digest and random stream positions. Repeat with local and remote replant routes and recorded AI responses. Keep the gameplay callbacks active until their transitions have moved into the simulation.
+1. Run identical content and accepted inputs with a live loader and with no media consumer. Compare a turreted non-air unit braking, aiming and firing, then save and reload it. Include turretless and air controls. Check turn rate, yaw, shot origin and tick, part counts and random stream positions.
+2. Repeat with effects suppressed, delayed and destroyed during swaps. Compare holder counts, last releases, unit reuse and saved handles separately from the gameplay digest.
+3. Vary class preload order, missing samples, failed graphics loads, capture and HUD timing independently. Replay accepted farm, AI and dialog inputs without resubmitting them. Retain the first differing tick, ordered inputs and outputs, state digest and stream positions. Test standalone and connected production paths before removing a barrier.

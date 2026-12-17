@@ -1,5 +1,5 @@
-//! Terrain edits and checksum use the game's map data. Nearby sight changes run entirely
-//! in simulation, updating the player's visibility before the local minimap and terrain.
+//! Terrain edits, rolling map checksums and nearby sight changes. Checksums use
+//! the published map or the active standalone map and advance only its cursor.
 #![allow(clippy::unnecessary_cast)]
 // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 // the negated float tests are the C++'s (a NaN takes the same branch)
@@ -57,9 +57,6 @@ pub trait MapHost {
     fn color_set(&mut self, color_type: i32) -> u32;
     /// `EETerrainTable::sCliffTable[id]`'s first and last terrains
     fn cliff(&mut self, id: i32) -> (i32, i32);
-    /// the tile's `GetChecksum(players)` (the tile exists)
-    fn tile_checksum(&mut self, x: i32, y: i32) -> i32;
-
     // the terrain mesh
     fn z(&mut self, x: u32, y: u32) -> f32;
     fn normal(&mut self, x: u32, y: u32) -> GeVector;
@@ -194,33 +191,62 @@ pub(crate) fn sight(h: &mut impl SightMap, x: f32, y: f32, radius: f32, shared: 
 
 /// `ComputeChecksum`: the tiles' and corner heights' sums of the next 64 x 64 window; `cursor` advances (past the
 /// right edge to the next band's start).
-pub fn compute_checksum(h: &mut impl MapHost, d: &EeAppMapDims, cursor: &mut u32) -> i32 {
-    let size = u(d.size);
-    let start_x = *cursor % size;
-    let start_y = *cursor / size;
+pub fn compute_checksum(world: &mut crate::World) -> i32 {
+    use crate::app::capture_record::{tag, Payload};
+    let map = match crate::world::WorldView::from_world(world) {
+        Some(view) => world.map_by_handle(view.rts().get().mMap.addr() as u64),
+        None => world.map(),
+    };
+    let Some(map) = map else { return 0 };
+    let size = u(map.rts.mSize);
+    if size == 0 {
+        return 0;
+    }
+    let handle = map.as_handle();
+    let before = map.fields.mChecksumCursor;
+    let start_x = before % size;
+    let start_y = before / size;
     let mut sum: i32 = 0;
     let end_x = start_x.wrapping_add(0x40);
     let end_y = start_y.wrapping_add(0x40);
     for y in start_y..end_y {
         for x in start_x..end_x {
-            if !h.tile(x as i32, y as i32) {
+            let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { continue };
+            sum = sum.wrapping_add(tile.terrain_type());
+            for player in 0..map.rts.mU19561C {
+                sum = sum.wrapping_add(tile.visibility(player as usize) as i32);
+            }
+            for &id in tile.doppelgangers() {
+                let image = crate::units::obj_fields::DoppelgangerView::new(world, id).expect("live tile image");
+                sum = sum.wrapping_add(image.unit().expect("live image unit").rts.mUnitID as i32);
+            }
+            // A tile-only standalone map has no corner heights.
+            if map.terrain.point_rows().is_empty() {
                 continue;
             }
-            sum = sum.wrapping_add(h.tile_checksum(x as i32, y as i32));
-            let a = ftol(h.z(x, y + 1) * 1000.0);
-            let b = ftol(h.z(x + 1, y + 1) * CHECKSUM_SCALE);
-            let c = ftol(h.z(x, y) * CHECKSUM_SCALE);
-            let e = ftol(h.z(x + 1, y) * CHECKSUM_SCALE);
+            let a = ftol(map.terrain.z(x, y + 1) * 1000.0);
+            let b = ftol(map.terrain.z(x + 1, y + 1) * CHECKSUM_SCALE);
+            let c = ftol(map.terrain.z(x, y) * CHECKSUM_SCALE);
+            let e = ftol(map.terrain.z(x + 1, y) * CHECKSUM_SCALE);
             sum = sum.wrapping_add(a.wrapping_sub(b).wrapping_sub(c).wrapping_sub(e));
         }
     }
-    if end_x < size {
-        *cursor = cursor.wrapping_add(0x40);
+    let cursor = if end_x < size {
+        before.wrapping_add(0x40)
     } else {
-        *cursor = end_y.wrapping_mul(size);
-        if *cursor >= u(d.size.wrapping_mul(d.size)) {
-            *cursor = 0;
+        let next = end_y.wrapping_mul(size);
+        if next >= size.wrapping_mul(size) {
+            0
+        } else {
+            next
         }
+    };
+    world.map_by_handle_mut(handle).expect("sampled map").fields.mChecksumCursor = cursor;
+    let recording = &world.shared.recording;
+    if recording.active() {
+        let mut r = Payload::default();
+        r.u32(before).i32(sum).u32(cursor);
+        recording.commit(tag(b"MAPK"), &r.0);
     }
     sum
 }

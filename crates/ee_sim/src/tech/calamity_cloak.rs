@@ -21,7 +21,7 @@ pub(super) fn install(owner: &dyn GameWorld, caster: u64) -> Option<(Ge3DPoint, 
         if unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        let variant = AreaVariant::capture(world, crate::world::view::game_variant_id(world));
+        let variant = AreaVariant::capture(world);
         Some((key, world.shared.areas.clone(), variant))
     })??;
     records.install_at(owner, CLOAK_TEMPLATE, StepUnit::Retained(key), variant)

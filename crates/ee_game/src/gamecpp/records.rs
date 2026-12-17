@@ -742,11 +742,6 @@ pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
     super::db_media::terrain_fields(t)
 }
 
-/// A unit class's upgrade table (`mImprovements`: its Rust record).
-pub fn improvements<'a>(c: P) -> &'a ee_data::tables::EeDataUpgradeFields {
-    at_head_mut(uc_links(c).mImprovements.as_ptr() as P, 0)
-}
-
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
 pub fn user_interface() -> std::sync::Arc<crate::screens::ui_objects::EeScreensUserInterfaceFields> {
     crate::screens::ui_objects::ui().expect("gUserInterface")

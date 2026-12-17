@@ -17,6 +17,8 @@ use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT, ST
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
 use crate::model_cache::cache;
 use crate::renderer::textures::AnimatedTextureId;
+pub use ee_sim::geom::graphic::PartModels;
+use ee_sim::geom::graphic::{is_turret_name, scan_parts};
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicParts};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::unit_fields::EeUnitsWheel;
@@ -119,22 +121,13 @@ pub enum PartKind {
 }
 
 pub fn part_kind(name: &[u8]) -> PartKind {
-    if name.starts_with(b"turret_") {
+    if is_turret_name(name) {
         PartKind::Turret
     } else if is_orbital_name(name) {
         PartKind::Orbital
     } else {
         PartKind::Other
     }
-}
-
-/// The models the part scan walks.
-pub trait PartModels {
-    fn name(&self, model: ModelHandle) -> Vec<u8>;
-    /// `GetInternalTransform(0)`
-    fn internal0(&self, model: ModelHandle) -> GeTransformation;
-    /// The sub-models (the empty slots left out).
-    fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle>;
 }
 
 /// What the part scan found, in its order.
@@ -180,15 +173,11 @@ pub fn collect_parts(
     model: ModelHandle,
     parent: &GeTransformation,
 ) {
-    let at = parent.compose(&models.internal0(model));
-    match part_kind(&models.name(model)) {
-        PartKind::Turret => sink.turret(at.apply_point(Ge3DPoint::default()), &at, model),
+    scan_parts(models, model, parent, &mut |model, name, at| match part_kind(name) {
+        PartKind::Turret => sink.turret(at.apply_point(Ge3DPoint::default()), at, model),
         PartKind::Orbital => sink.orbital(model),
         PartKind::Other => sink.maybe_wheel(model),
-    }
-    for sub in models.sub_models(model) {
-        collect_parts(models, sink, sub, &at);
-    }
+    });
 }
 
 // ---- the C++ object

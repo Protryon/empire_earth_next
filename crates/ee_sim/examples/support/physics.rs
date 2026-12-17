@@ -18,7 +18,7 @@ use ee_sim::units::physics_tick::{CivTimer, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::sync_checksum::ChecksumParts;
 use ee_sim::units::tick::{CollisionCommand, CollisionSettings};
-use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
+use ee_sim::units::tick_driver::{offline, CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::units::{player, script, world_save::OrderSection};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
@@ -35,7 +35,7 @@ pub(super) const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
 pub(super) const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
 pub(super) struct Driver {
-    pub(super) store: WorldStore,
+    pub(super) store: std::sync::Arc<WorldStore>,
     delivered: Mutex<Vec<Output>>,
     processed: u32,
     reservations: u32,
@@ -209,7 +209,7 @@ impl Driver {
             player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
         }
         Self {
-            store,
+            store: std::sync::Arc::new(store),
             ambient,
             delivered: Mutex::default(),
             processed: 0,
@@ -236,12 +236,12 @@ impl Driver {
         &mut self,
         connected: bool,
         commands: &[CollisionCommand],
-        round: Option<&mut ee_sim::scenario::round::OfflineRound>,
+        round: Option<(offline::Inputs<'_>, &mut super::climate::Climate)>,
     ) -> Frame {
         // Finish the destination session's deferred edits before reading inputs
         // or drawing the first random value. This fixture has no file services.
         let shared = self.store.shared();
-        assert!(shared.fixups.records_for(&self.store).next().is_none(), "unexpected host restore record");
+        assert!(shared.fixups.records_for(self.store.as_ref()).next().is_none(), "unexpected host restore record");
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
         if !commands.is_empty() {
@@ -258,7 +258,7 @@ impl Driver {
         // requests succeed and how much to debit and refund.
         let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
             self.processed = self.processed.wrapping_add(1);
-            let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
+            let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
             let refs = player::refs_of(owner, self.player).unwrap();
             let node = self.technology.to_raw();
             let mut pending = self.reservations;
@@ -283,88 +283,103 @@ impl Driver {
         } else {
             None
         };
-        let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
+        let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
         // Restart the first unit at the back of the active list. This
         // differs from creation order across the mid-fire checkpoint.
         if n == 6 || n == 9 {
             owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
-        let start = n * 1000;
-        let driver = TickDriver::begin(owner, start).unwrap();
-        let (resources, civ) = owner.inspect(|world| {
-            driver.civilization(CivilizationInputs {
-                server: true,
-                local: world.player_by_handle(self.player),
-                ..Default::default()
-            })
-        });
-        let weather_step = resources.after_civilization();
-        let resources_due = weather_step.resources_due;
         // This fixture tracks deadlines without a published map. A seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let manager = (n > 1).then_some(WeatherManager::ClockOnly { deadline: self.next_environment });
-        let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
-        let (paths, update) = storms.advance_storms();
-        assert!(update.is_none());
-        let area = paths.after_weather();
-        let area_due = area.area_due;
-        let players = area.after_area();
-        let shift_due = players.shift_due;
-        let (units, capture) = players.update_units(None);
-        capture.unwrap();
-        let calamities = units.after_effects();
-        // A scripted ignition targets the first passenger. The second
-        // passenger is exposed to the same spread test as a live helper.
-        let fire = ContagionFunctor {
-            fields: EeContagionFunctorFields {
-                mKind: EE_CALAMITY_FUNCTOR_FIRE,
-                mUpdates: 1,
-                mUnitSet: 1,
-                mChance: 0.75,
-                mRadius: 2.,
-                ..Default::default()
-            },
-            effects: [shared.graphic_effects.get(0), 0, 0],
-        };
-        if n.is_multiple_of(8) {
-            let [source, near] = self.passengers;
-            fire.infect(owner, source, Cast::default());
-            let params = fire.fields.params(false);
-            let spread = owner.inspect(|world| {
-                let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
-                contagion::infects(
-                    fire.can_infect_in(world, near),
-                    player(source) == player(near),
-                    params.chance,
-                    params.radius * params.radius,
-                    || shared.random.generate(),
-                    || contagion_store::held_distance_in(world, source, near),
-                )
+        let (civ, weather, time_of_day, resources_due, area_due, shift_due) = if let Some((mut inputs, climate)) = round
+        {
+            assert!(!connected);
+            inputs.time_of_day = self.time_of_day;
+            inputs.yaw = self.yaw;
+            inputs.weather = Some(climate.manager());
+            inputs.processed = self.processed as i32;
+            let result = offline::advance(&self.store, inputs).expect("offline replay").expect("admitted tick");
+            climate.advance(&result);
+            (
+                result.civilization,
+                result.weather,
+                result.time_of_day,
+                result.resources_due,
+                result.area_due,
+                result.shift_due,
+            )
+        } else {
+            let start = n * 1000;
+            let driver = TickDriver::begin(owner, start).unwrap();
+            let (resources, civ) = owner.inspect(|world| {
+                driver.civilization(CivilizationInputs {
+                    server: true,
+                    local: world.player_by_handle(self.player),
+                    ..Default::default()
+                })
             });
-            if spread.takes {
-                fire.infect(owner, near, Cast::default());
-            }
-        } else if n % 8 == 1 && n > 1 {
-            let burning = owner.inspect(|world| {
-                self.passengers
-                    .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
-            });
-            for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
-                if active {
-                    fire.cure(owner, unit);
+            let weather_step = resources.after_civilization();
+            let resources_due = weather_step.resources_due;
+            let (storms, weather) = weather_step.weather(self.time_of_day, self.yaw, manager);
+            let (paths, update) = storms.advance_storms();
+            assert!(update.is_none());
+            let area = paths.after_weather();
+            let area_due = area.area_due;
+            let players = area.after_area();
+            let shift_due = players.shift_due;
+            let (units, capture) = players.update_units(None);
+            capture.unwrap();
+            let calamities = units.after_effects();
+            // A scripted ignition targets the first passenger. The second
+            // passenger is exposed to the same spread test as a live helper.
+            let fire = ContagionFunctor {
+                fields: EeContagionFunctorFields {
+                    mKind: EE_CALAMITY_FUNCTOR_FIRE,
+                    mUpdates: 1,
+                    mUnitSet: 1,
+                    mChance: 0.75,
+                    mRadius: 2.,
+                    ..Default::default()
+                },
+                effects: [shared.graphic_effects.get(0), 0, 0],
+            };
+            if n.is_multiple_of(8) {
+                let [source, near] = self.passengers;
+                fire.infect(owner, source, Cast::default());
+                let params = fire.fields.params(false);
+                let spread = owner.inspect(|world| {
+                    let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                    contagion::infects(
+                        fire.can_infect_in(world, near),
+                        player(source) == player(near),
+                        params.chance,
+                        params.radius * params.radius,
+                        || shared.random.generate(),
+                        || contagion_store::held_distance_in(world, source, near),
+                    )
+                });
+                if spread.takes {
+                    fire.infect(owner, near, Cast::default());
+                }
+            } else if n % 8 == 1 && n > 1 {
+                let burning = owner.inspect(|world| {
+                    self.passengers
+                        .map(|handle| world.units().get_by_handle(handle).unwrap().complex.mFireEffect.mValue != 0)
+                });
+                for (unit, active) in self.passengers.into_iter().zip(burning).rev() {
+                    if active {
+                        fire.cure(owner, unit);
+                    }
                 }
             }
-        }
-        let log = calamities.after_calamities();
-        let (completion, ai) = log.after_log(false, &(self.processed as i32));
-        assert!(ai.is_none(), "fixture has no computer seats");
-        let mut time_of_day = weather.daylight.unwrap_or(self.time_of_day);
-        if let Some(round) = round {
-            round.time_of_day = time_of_day;
-            round.run(owner).expect("offline scenario");
-            time_of_day = round.time_of_day;
-        }
-        completion.finish(start + 9);
+            let log = calamities.after_calamities();
+            let (completion, ai) = log.after_log(false, &(self.processed as i32));
+            assert!(ai.is_none(), "fixture has no computer seats");
+            let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+            completion.finish(start + 9);
+            (civ, weather, time_of_day, resources_due, area_due, shift_due)
+        };
         self.time_of_day = time_of_day;
         self.yaw = weather.yaw;
         if let Some(time) = weather.environment_ms {

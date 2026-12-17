@@ -782,6 +782,25 @@ fn shared_data_uses_each_worlds_selected_variant() {
     standalone.install_data(data);
     assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
     assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+    standalone.set_game_variant(1);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 2.0);
+    standalone.clear();
+    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+    assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
+}
+
+#[test]
+fn published_variant_zero_overrides_an_installed_nonzero_selection() {
+    let record = FakeWorld::default();
+    let mut world = crate::World::new();
+    world.set_game_variant(2);
+    assert_eq!(super::view::game_variant_id(&world), 2);
+    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    assert_eq!(super::view::game_variant_id(&world), 0);
+    world.set_game_variant(3);
+    assert_eq!(super::view::game_variant_id(&world), 0);
+    world.published_rts = None;
+    assert_eq!(super::view::game_variant_id(&world), 3);
 }
 
 #[test]

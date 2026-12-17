@@ -1,5 +1,7 @@
 //! An owned view of one graphic animation. No pointer into a media table survives a host call.
 use super::model_handle::ModelHandle;
+use super::model_info::ModelInfo;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 pub type Tag = (ModelHandle, u32);
 
@@ -32,9 +34,70 @@ pub struct GraphicPart {
     pub turret_models: Vec<Option<ModelHandle>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TurretPart {
     pub position: [f32; 3],
     pub transform: [[f32; 4]; 4],
+}
+
+/// Static parts use the shared model's frame zero, in depth-first order.
+/// The renderer also uses this scan to associate its model handles with the
+/// same angles that the simulation saves and restores.
+pub trait PartModels<M: Copy = ModelHandle> {
+    fn name(&self, model: M) -> Vec<u8>;
+    fn internal0(&self, model: M) -> GeTransformation;
+    fn sub_models(&self, model: M) -> Vec<M>;
+}
+
+pub fn is_turret_name(name: &[u8]) -> bool {
+    name.starts_with(b"turret_")
+}
+
+pub fn scan_parts<M: Copy>(
+    models: &impl PartModels<M>,
+    model: M,
+    parent: &GeTransformation,
+    visit: &mut impl FnMut(M, &[u8], &GeTransformation),
+) {
+    let at = parent.compose(&models.internal0(model));
+    visit(model, &models.name(model), &at);
+    for child in models.sub_models(model) {
+        scan_parts(models, child, &at, visit);
+    }
+}
+
+struct Definition;
+impl<'a> PartModels<&'a ModelInfo> for Definition {
+    fn name(&self, model: &ModelInfo) -> Vec<u8> {
+        model.name.clone()
+    }
+    fn internal0(&self, model: &ModelInfo) -> GeTransformation {
+        model.internal(0).unwrap_or(GeTransformation::IDENTITY)
+    }
+    fn sub_models(&self, model: &'a ModelInfo) -> Vec<&'a ModelInfo> {
+        model.sub_models.iter().filter_map(Option::as_deref).collect()
+    }
+}
+
+/// Mounts for braking, aiming and angle storage. No renderer handle or
+/// reference to the source model survives installation.
+#[derive(Clone, Default)]
+pub struct TurretLayout(pub(super) Box<[TurretPart]>);
+
+impl TurretLayout {
+    pub fn from_model(root: &ModelInfo) -> Self {
+        let mut parts = Vec::new();
+        scan_parts(&Definition, root, &GeTransformation::IDENTITY, &mut |_, name, at| {
+            if is_turret_name(name) {
+                let point = at.apply_point(Ge3DPoint::default());
+                parts.push(TurretPart { position: [point.x, point.y, point.z], transform: at.m });
+            }
+        });
+        Self(parts.into_boxed_slice())
+    }
+    pub fn mounts(&self) -> &[TurretPart] {
+        &self.0
+    }
 }
 
 impl GraphicPart {

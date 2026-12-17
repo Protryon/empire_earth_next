@@ -422,15 +422,6 @@ pub fn calamity_dump_all(index: &Calamities, file: ee_base::fs::FileHandle) {
     }
 }
 
-/// `GetOutOfSynchChecksum`: the sum of the active calamities' (a long, wrapping).
-pub fn calamity_checksum_all(index: &Calamities) -> i32 {
-    let mut sum: i32 = 0;
-    for handle in index.active_handles() {
-        sum = sum.wrapping_add(ee_gamecpp_calamity_checksum(handle as *mut c_void));
-    }
-    sum
-}
-
 /// `EECalamity::GetOutOfSynchChecksum` (ee_tech calamity_record.rs checksum).
 pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
     let c = c as P;

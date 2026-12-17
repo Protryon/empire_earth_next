@@ -16,6 +16,8 @@ use std::sync::Arc;
 #[cfg(not(test))]
 #[path = "tick_ai.rs"]
 pub mod ai;
+#[path = "tick_offline.rs"]
+pub mod offline;
 
 /// An admitted tick with the active lists ready for civilization, resource
 /// and weather work. Idle and terminal clocks do not admit the active lists.
@@ -50,6 +52,7 @@ pub struct WeatherStep<'a> {
 
 /// The session admits only its enabled manager. The synthetic clock replay
 /// checks deadlines alone, without admitting storm work or extra draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WeatherManager {
     Installed { manager: usize, schedule: StormSchedule },
     ClockOnly { deadline: u32 },
@@ -204,6 +207,12 @@ impl<'a> StormStep<'a> {
 
 impl<'a> PathStep<'a> {
     pub fn after_weather(self) -> AreaCheck<'a> {
+        self.after_weather_in(false)
+    }
+
+    fn after_weather_in(self, cinematic: bool) -> AreaCheck<'a> {
+        #[cfg(test)]
+        let _ = cinematic;
         let tick = self.0;
         let owner = tick.owner;
         if let Some(mut paths) = PathUpdate::begin(owner) {
@@ -224,7 +233,7 @@ impl<'a> PathStep<'a> {
         let area_due = tick.timing.area_check_due();
         #[cfg(not(test))]
         if area_due {
-            crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS);
+            crate::tech::area_manager::tick(owner, PhysicsTick::AREA_PERIOD_MS, cinematic);
         }
         AreaCheck { area_due, tick }
     }
