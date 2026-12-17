@@ -238,7 +238,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.unit.token.session.effect_random.clone()
     }
     fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        crate::gfx::effect_obj::ee_gfx_effect_base_queue(self.unit.token, self.call, r, !self.is_confirm)
+        r.base_queue(self.unit.token, self.call, !self.is_confirm)
     }
     fn queue(&mut self, index: u32) {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
@@ -413,7 +413,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, at)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
-        crate::gfx::effect_obj::ee_gfx_particle_ground()
+        EeGfxParticleGround::terrain()
     }
 }
 

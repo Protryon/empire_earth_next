@@ -88,12 +88,12 @@ fn delete_storm(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
 }
 
 fn effect_reference(eff: P) {
-    ee_render::gfx::effect_obj::ee_gfx_effect_reference(effect_id(eff));
+    effect_id(eff).reference();
 }
 
 fn effect_release(eff: P) {
     // the storm's reference
-    ee_render::gfx::effect_obj::ee_gfx_effect_release(effect_id(eff))
+    effect_id(eff).release()
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
@@ -199,7 +199,7 @@ pub(super) fn restore_geometry(manager: P, effects: P) {
                     return false;
                 }
                 let center = [record.storm.center_x, record.storm.center_y];
-                storm.simulation.restore(center, ee_render::gfx::effect_common::storm_tiles(record));
+                storm.simulation.restore(center, record.storm_tiles());
                 true
             })
         });
@@ -305,7 +305,7 @@ fn publish_move(s: P) {
     let bounds = state.area.bounds();
     let [x, y] = state.center;
     with_effect_head_record(handle, |record| {
-        ee_render::gfx::effect_common::ee_gfx_storm_new(record, &state.tiles);
+        record.init_storm(&state.tiles);
         record.storm.center_x = x;
         record.storm.center_y = y;
         record.bounding_radius = radius(bounds);
@@ -314,7 +314,7 @@ fn publish_move(s: P) {
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
     t.m[2][3] = super::map::world_terrain().z(x as u32, y as u32);
-    ee_render::gfx::effect_obj::ee_gfx_effect_set_transformation(effect_id(handle), t);
+    effect_id(handle).set_transformation(t);
 }
 
 fn storm_step(

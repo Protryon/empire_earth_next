@@ -723,7 +723,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, *position)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
-        crate::gfx::effect_obj::ee_gfx_particle_ground()
+        EeGfxParticleGround::terrain()
     }
     fn effect_duration(&mut self) -> u32 {
         self.ask().effect_duration()

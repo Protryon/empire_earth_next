@@ -60,25 +60,16 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
-    use crate::gfx::{effect_obj, effect_placement};
+    use crate::gfx::effect_obj;
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
     if !visibility.battlefield || request.graphic_effect == 0 {
         return;
     }
     let effect = request.graphic_effect;
     match request.place {
-        EffectPlace::ImpactDecal { at } => {
-            effect_placement::ee_gfx_decal_impact(&effect_obj::decal_host(token), effect, &at)
-        }
+        EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at),
         EffectPlace::TrackDecal { at, unit_type, heading: [x, y] } if visibility.blood => {
-            effect_placement::ee_gfx_decal_track(
-                &effect_obj::decal_host(token),
-                effect,
-                &at,
-                track_kind(unit_type),
-                x,
-                y,
-            );
+            effect_obj::decal_host(token).track(effect, &at, track_kind(unit_type), x, y);
         }
         _ => {}
     }

@@ -51,7 +51,7 @@ fn call(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, arg: EffectArg
 }
 
 fn attach(token: EffectScope<'_>, e: EffectId, unit: u64, g: u64, slot: i32, keeps_unit: bool) {
-    obj::ee_gfx_effect_attach(token, e, unit, g, slot, keeps_unit);
+    e.attach(token, unit, g, slot, keeps_unit);
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
@@ -139,7 +139,7 @@ fn weapon_point(e: EffectId, unit: u64, site: i32, test_list: bool) -> (Ge3DPoin
 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
 fn start_particle(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
-    obj::ee_gfx_effect_set_position(e, at);
+    e.set_position(at);
     let now = (world().tick)().game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e) as usize).fields().mDuration as f32;
     edit(e, |r| {
@@ -168,10 +168,8 @@ fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint) {
             int_param1: f.mIntParam1 as i32,
             flag1: f.mFlag1,
         };
-        let ground = obj::ee_gfx_particle_ground();
-        edit(e, |r| {
-            crate::gfx::effect_common::ee_gfx_effect_ambient_new(&token.session.effect_random, r, at, &n, &ground)
-        });
+        let ground = crate::gfx::effect_common::EeGfxParticleGround::terrain();
+        edit(e, |r| r.init_ambient(&token.session.effect_random, at, &n, &ground));
         return;
     }
     let is_2d = obj::is_2d_of(e);
@@ -362,7 +360,7 @@ pub(crate) fn construct(
     geometry: Geometry,
 ) -> EffectId {
     let kind = fields.mKind as i32;
-    let e = obj::ee_gfx_effect_new(units);
+    let e = obj::EffectId::new(units);
     let g = a.graphic_effect;
     match a.entry {
         EffectEntry::Unit => on_unit(token, e, a, fields, geometry),
@@ -422,7 +420,7 @@ pub(crate) fn construct(
                 // SAFETY: the entry's tiles: `tile_count` x, y pairs its caller keeps for the call
                 unsafe { std::slice::from_raw_parts(a.tiles.cast::<[i32; 2]>(), a.tile_count as usize) }
             };
-            edit(e, |r| crate::gfx::effect_common::ee_gfx_storm_new(r, tiles));
+            edit(e, |r| r.init_storm(tiles));
             call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
         }
     }

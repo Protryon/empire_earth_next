@@ -300,7 +300,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
-                ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind);
+                ee_render::gfx::effect_obj::queues_draw(kind);
                 0
             }
             #[cfg(not(test))]
@@ -845,7 +845,7 @@ pub(crate) fn cppobj_plain<T>(p: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjPlain(p)) as usize)
 }
 
-/// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).
+/// Draws queued graphic effects of `kind` (`queues_draw`).
 pub(crate) fn effect_queues_draw(kind: u32) {
     // Queue 3 is EEE3DGoal's 2D text overlay (R3.7 in-world 2D); queues 2, 4, 5, 6 are 3D effects (R3.6).
     let record = kind != 3;

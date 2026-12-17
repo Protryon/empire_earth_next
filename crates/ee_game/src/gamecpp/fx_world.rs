@@ -17,7 +17,7 @@ use ee_render::gfx::effect_obj::{
     register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectTick,
     EeGfxEffectWorld,
 };
-use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
+use ee_render::gfx::effect_reads::EeGfxObjectLayout;
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_sim::world::effect_store::EffectEntry;
@@ -299,7 +299,7 @@ pub(crate) fn register_gfx_layout() {
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
     };
-    ee_gfx_object_layout_set(&layout);
+    layout.install();
     register_effect_world(Box::leak(Box::new(world())));
     register_manager_world(Box::leak(Box::new(manager_world())));
 }
