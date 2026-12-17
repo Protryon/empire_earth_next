@@ -31,7 +31,7 @@ pub struct EeGamecppVideoMode {
     pub height: u32,
     pub refresh_rate: u32,
     pub bit_count: u32,
-    pub pixel_format: u32,
+    pub pixel_format: ee_render::gestate::PixelFormatId,
 }
 
 impl From<ee_render::dx7::screen::VideoMode> for EeGamecppVideoMode {
@@ -190,7 +190,7 @@ pub fn display_clear() {
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
 pub fn enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
-        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8 as u32,
+        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8,
         ..EeGamecppVideoMode::default()
     };
     use ee_render::ge::rastobj::{active, list};

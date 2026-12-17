@@ -190,7 +190,7 @@ impl EeDx7Rasterizer {
         height: u32,
         back_buffers: u32,
         z_buffer: bool,
-        z_format: u32,
+        z_format: crate::gestate::PixelFormatId,
     ) -> i32 {
         let mut activation = Activation { rasterizer: self, screen, manager, window };
         raster::activate_screen(&mut activation, width, height, back_buffers, z_buffer, z_format)

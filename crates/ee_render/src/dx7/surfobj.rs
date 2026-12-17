@@ -291,7 +291,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             // this surface holds a reference to each attached surface (a chain never contains itself), and gives it up
             self.objects.surface_dereference(surface);
         }
-        if self.desc.mType != 7 {
+        if self.desc.mType != SurfaceType::BackBuffer {
             gx.release_surface(self.surface());
         }
     }
@@ -327,7 +327,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
 
     /// Clearing the whole surface needs no logical rectangle or host metrics.
     pub fn clear_full<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, color: [f32; 3], alpha: f32) -> i32 {
-        let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
+        let fill = pixel::pack_float(self.desc.mPixelFormat as u32, color[0], color[1], color[2], alpha) as u32;
         surface::clear(gx, host, self.surface(), None, fill)
     }
 
@@ -349,7 +349,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
         let Some(rect) = rect else {
             return self.clear_full(gx, host, color, alpha);
         };
-        let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
+        let fill = pixel::pack_float(self.desc.mPixelFormat as u32, color[0], color[1], color[2], alpha) as u32;
         let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&self.own_metrics()))));
         surface::clear(gx, host, self.surface(), pixels, fill)
     }
@@ -416,7 +416,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
             None => source.lock(gx, host), // locked again, as the original's second `Lock`
         } == K_OK;
         if target_locked {
-            let ops = FormatOps(source.desc.mPixelFormat);
+            let ops = FormatOps(source.desc.mPixelFormat as u32);
             let source_pitch = source.bytes_per_row;
             let target_pitch = target.as_deref().map_or(source_pitch, |t| t.bytes_per_row);
             let from = source.locked_cells();
@@ -478,7 +478,7 @@ impl<D: DxObjects> EeDx7Surface<D> {
     /// `SetTransparencyColor`: the source colour key of transparent blits.
     pub fn set_transparency_color<G: Gx>(&mut self, gx: &mut G, color: [f32; 3]) {
         self.transparency = color;
-        let key = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], 1.0) as u32;
+        let key = pixel::pack_float(self.desc.mPixelFormat as u32, color[0], color[1], color[2], 1.0) as u32;
         surface::set_transparency_color(gx, self.surface(), key);
     }
 
