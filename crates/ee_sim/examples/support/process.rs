@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x0b";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x0c";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -64,7 +64,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     } else {
         let mut state =
             ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
-        // Only collision settings, fixture deadlines, reservations and
+        // Only fixture deadlines, reservations and
         // fire presentation remain in the auxiliary stream.
         if length != 8 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
             return Err(invalid());
@@ -82,7 +82,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     }
     let mut bytes = Vec::new();
     let mut commands = Vec::new();
-    for _ in start + 1..=end {
+    for tick in start + 1..=end {
         let count = read_word(&mut source)? as usize;
         let mut payload = Vec::new();
         commands.clear();
@@ -112,6 +112,13 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
             match_replay::observe(&driver, r, |_, word| bytes.extend(word.to_le_bytes()));
         }
         output.write_all(&bytes)?;
+        if tick == end && tick < match_replay::END {
+            if let Some(state) = &round {
+                // A restored session must itself produce the next save,
+                // even for fields outside the per-tick observations.
+                output.write_all(&match_replay::save(&driver, state)?)?;
+            }
+        }
     }
     if source.read(&mut [0])? != 0 {
         return Err(invalid());
@@ -151,15 +158,28 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
             }
         }
         if let Some(index) = checkpoints.iter().position(|&point| point == tick) {
-            assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let end = checkpoints.get(index + 1).copied().unwrap_or(ticks);
             let mut snapshot = Vec::new();
             let archive = if let Some(state) = &round {
-                snapshot = match_replay::save(&reference, state)?;
+                let expected = match_replay::save(&reference, state)?;
+                if index == 0 {
+                    snapshot = expected;
+                } else {
+                    assert_eq!(remaining.len(), expected.len(), "checkpoint length at tick {tick}");
+                    if let Some(at) = remaining.iter().zip(&expected).position(|(a, b)| a != b) {
+                        panic!(
+                            "checkpoint tick {tick}, byte {at}, restored {} != reference {}",
+                            remaining[at], expected[at]
+                        );
+                    }
+                    snapshot = remaining.to_vec();
+                    remaining = &[];
+                }
                 reference.checkpoint_state(&frame, None)
             } else {
                 reference.checkpoint(&frame)
             };
+            assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let request = encode(archive, tick, end, &snapshot);
             let mut child = Command::new(std::env::current_exe()?)
                 .arg("--resume-fixture")
@@ -204,6 +224,7 @@ fn fresh_rosters_resume_at_the_tick_nine_reactivation() {
     let mut expected = Vec::new();
     frame_words(&frame, |word| expected.extend(word.to_le_bytes()));
     match_replay::observe(&reference, &state, |_, word| expected.extend(word.to_le_bytes()));
+    expected.extend(match_replay::save(&reference, &state).unwrap());
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
 }
