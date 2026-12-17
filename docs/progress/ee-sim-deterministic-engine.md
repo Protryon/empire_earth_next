@@ -6,17 +6,25 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 190
+## Current implementation through round 191
 
-The game and [standalone replay](../../crates/ee_sim/examples/standalone_physics.rs)
-use the [shared driver](../../crates/ee_sim/src/units/tick_driver.rs). The
-replay starts from a constructed fixture. It interleaves sessions, commands
-collision settings, requests purchases and initiates fires. The simulation
-decides affordability, payment, refunds and spread. It compares state and
-ordered events every tick with presentation immediate, delayed by up to
-13 ticks, and off. A fresh process receives the physics checkpoint, fixture state and
-ordered collision inputs. The parent compares every selected word. It cannot
-yet load and advance a complete match by itself.
+The game and [standalone runner](../../crates/ee_sim/examples/standalone_physics.rs)
+use the [shared tick driver](../../crates/ee_sim/src/units/tick_driver.rs).
+Run `cargo run -p ee_sim --example standalone_physics` to exercise three
+4,096-tick comparisons. They use constructed content. Keep the live game,
+campaign and retail save checks in the release run.
+
+| Comparison | Independent inputs | Assertions |
+| --- | --- | --- |
+| Physics fixture | Collision settings, purchase and refund requests, fire initiation | Compare the ledger, fire spread, clock, physics draws and ordered events every tick. Consume presentation immediately, up to 13 ticks late or never. Resume in fresh processes. |
+| Two-seat scenario | Serialized command batches plus scripted purchases and active-list changes | Compare lower-level advance with a fresh server process. Check worker motion, AI, weather, delayed scenario actions and victory. Compare full saves at process boundaries. |
+| Two interleaved servers | Identical recorded batches only, after setup | Compare every byte of both match archives after every tick. Restore one session five times from its own bytes. Reject unexpected presentation and diagnostic records. |
+
+The server comparison exercises matching script catalogs, roster definitions
+and a fixed terrain setup. It does not prove that every live field is captured.
+The independent expectations for unit arrival, trade and victory catch
+failures shared by both sides. New gameplay features need independent
+assertions as well as a comparison across restoration.
 
 The [two-seat replay](../../crates/ee_sim/examples/support/match_replay.rs)
 uses the [standalone tick](../../crates/ee_sim/src/units/tick_offline.rs)
@@ -28,7 +36,7 @@ first save has a temporarily inactive unit. The opponent gains wood on tick
 16 and buys food on tick 17, then every 256 ticks. The scenario awards the
 human victory on tick 4,096. Check these outcomes independently in addition
 to comparing the selected state and saved bytes with uninterrupted play.
-Each child saves its own match and the remaining fixture words. Compare
+Each child saves its own match and the scripted refund count. Compare
 every byte, including terminal saves in both replays, before handing
 that child's checkpoint to the next process. Supplying the reference save
 at every boundary could conceal accumulated restore errors.
@@ -85,18 +93,26 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 190
+### Standalone restoration through round 191
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
 The [child process](../../crates/ee_sim/examples/support/process.rs)
 installs identities before restoring casts and shots. The archive carries
 both players' registered units, active order, pending activation and removal
-queues, and their references. The child installs compatible definitions and
-builds only the detached fire and passenger objects outside the roster.
-Their health, retirement flags and fire data still travel separately, along
-with a fixture deadline and outstanding purchase count. Keep future
-commands and credentials out of checkpoint bytes.
+queues, and their references. The child installs compatible definitions.
+Only the physics fixture operates on the detached fire targets. The
+two-seat scenario reads the weather deadline from the match and adds one
+word for the scripted refund count. The interleaved server comparison
+uses the match archive alone. Keep future commands and credentials out of
+checkpoint bytes.
+
+The [projectile tests](../../crates/ee_sim/tests/standalone_projectiles.rs)
+check endpoint holders against the turn when saving a match. A moving
+target can survive a restore in mid-flight. Check impact positions, random
+state and the exact recoil bits after another save. A unit-only archive
+cannot recreate the projectile. Worker orders can also preserve ground
+attacks and healing without live effects.
 
 A [two-seat occupied map test](../../crates/ee_sim/tests/standalone_occupied.rs)
 restores the terrain and full unit archive together. The terrain owns the
