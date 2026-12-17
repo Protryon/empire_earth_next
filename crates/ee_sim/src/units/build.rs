@@ -645,14 +645,15 @@ fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
 fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mut dyn BuildHost) {
     if let Held::Object(t) = b.target {
         let complex = host.build_unit(t).complex;
-        if let Some(p) = host.next_free_tile(unit, complex) {
+        let destination = if let Some(p) = host.next_free_tile(unit, complex) {
             *out = p;
             b.set_location(p[0], p[1]);
-            put_for(host, goal, b);
+            super::rust_goal::Destination::Build { goal, state: b }
         } else {
             *out = host.unit_position(complex);
-        }
-        host.tell_group(unit, *out);
+            super::rust_goal::Destination::GroupOnly
+        };
+        destination.reserve(host, unit, *out);
     } else if b.location[0] > 0.0 {
         *out = b.location;
     } else {

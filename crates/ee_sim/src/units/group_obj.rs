@@ -2893,14 +2893,16 @@ impl PlayerMutation for Reservation {
     }
 }
 
-impl super::step::UnitStep<'_> {
-    pub(crate) fn reserve_destination(self, location: [f32; 3]) {
+impl<'w> super::step::UnitStep<'w> {
+    /// Return the same world borrow for any goal writes that follow the reservation.
+    pub(crate) fn reserve_destination(self, location: [f32; 3]) -> &'w mut World {
         let Some(group) = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mActiveGroup)
         else {
-            return;
+            return self.world;
         };
         let group = group.to_raw() as G;
         Reservation { group, id: self.id, location }.apply_in(self.world);
+        self.world
     }
 }
 
