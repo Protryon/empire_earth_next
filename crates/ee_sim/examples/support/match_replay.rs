@@ -3,7 +3,7 @@
 use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
-    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, UnitArchive,
+    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, Step, UnitArchive,
 };
 pub(super) const END: u32 = 4096;
 
@@ -413,7 +413,7 @@ impl MatchRun {
         })
     }
 
-    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<(Vec<u8>, Outcome, Option<DialogId>)> {
+    fn advance(&mut self, bytes: &[u8]) -> io::Result<Step> {
         use ee_sim::units::tick_driver::offline::{RestoredBatch, Turn};
         let Self { driver, state } = self;
         let mut server = Server {
@@ -428,6 +428,16 @@ impl MatchRun {
         let (batch, turn) = saved.resume(turn);
         let step = server.step(&driver.store, Some(batch), turn);
         assert!(step.skipped_dumps.is_empty());
+        state.cursor = server.cursor;
+        state.climate.manager = server.weather.unwrap();
+        driver.time_of_day = server.time_of_day;
+        driver.yaw = server.yaw;
+        Ok(step)
+    }
+
+    fn step(&mut self, bytes: &[u8], tick: u32) -> io::Result<(Vec<u8>, Outcome, Option<DialogId>)> {
+        let step = self.advance(bytes)?;
+        let Self { driver, state } = self;
         use ee_sim::world::outputs::{
             Output::ScenarioNotice as Notice,
             ScenarioNotice::{LocalPlayerOut, SeatOut},
@@ -456,10 +466,6 @@ impl MatchRun {
             assert_eq!(manager.messages.items.len(), usize::from(tick < 9), "queued at tick {tick}");
         });
         let outcome = step.tick.expect("admitted server turn").expect("one tick");
-        state.cursor = server.cursor;
-        state.climate.manager = server.weather.unwrap();
-        driver.time_of_day = server.time_of_day;
-        driver.yaw = server.yaw;
         check_tick(driver, tick, state);
         Ok((save(driver, state)?, outcome, posted))
     }
@@ -515,6 +521,10 @@ fn match_section(expected: &[u8], at: usize) -> &'static str {
 /// Compare every byte of every checkpoint, including the terminal state.
 /// Rebuild one of the two interleaved sessions from its own previous save.
 pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
+    run_server(ticks).map(drop)
+}
+
+fn run_server(ticks: u32) -> io::Result<MatchRun> {
     let mut reference = MatchRun::new()?;
     let mut replay = MatchRun::new()?;
     let mut receipts = Vec::new();
@@ -556,12 +566,75 @@ pub(super) fn verify_server(ticks: u32) -> io::Result<()> {
             assert_eq!(checksum, replay.lockstep(tick), "network checksum immediately after restoring tick {tick}");
         }
     }
-    Ok(())
+    Ok(reference)
 }
 
 #[test]
 fn admitted_batches_restore_worker_selection_formation_and_opponent_trade() {
     verify_server(40).unwrap();
+}
+
+// A new route must be planned by the restored selection. The worker
+// starts idle at the river, with its initial scripted order retired.
+#[test]
+fn recalled_worker_returns_to_camp_across_a_mid_route_restore() -> io::Result<()> {
+    use ee_sim::{
+        message_ids::EEMessageID,
+        netmsg::{
+            batch::TickHeader,
+            bodies::{replay::Message, Record},
+            records::{record_member, EE_NETMSG_RECORD_BYTES},
+        },
+        units::tick_driver::offline::{Batch, Turn},
+    };
+    let mut reference = run_server(40)?;
+    let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
+    let kind = EEMessageID::kMessagePathTo as u8;
+    let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+    let mut record = Record::new(kind, &mut fields);
+    record.set_f32(2, 10.5);
+    record.set_f32(3, 1.5);
+    fields[record_member(kind, 4).offset as usize] = 1; // forced move
+    let mut orders = [Message { slot: 1, target: u8::MAX, kind, fast: 7, fields, list: &[] }];
+    let turn = Turn { local: WORKER.player(), scenario_game: true, ..Default::default() };
+    for tick in 41..=96 {
+        let messages = if tick == 41 { orders.as_mut_slice() } else { &mut [] };
+        let batch = Batch {
+            header: TickHeader { inputs: messages.len() as u32, ticks: 1, speed_divisor: 1 },
+            messages,
+            ticks_per_second: 1,
+            cheats_enabled: false,
+        };
+        let bytes = batch.checkpoint(&turn).map_err(io::Error::other)?;
+        let a = reference.advance(&bytes)?;
+        let b = replay.advance(&bytes)?;
+        assert_eq!(a.outputs, b.outputs, "return outputs at {tick}");
+        compare_turn(&a.tick.unwrap().unwrap(), &b.tick.unwrap().unwrap(), tick);
+        assert_eq!(reference.lockstep(tick), replay.lockstep(tick), "return checksum at {tick}");
+        if matches!(tick, 54 | 96) {
+            let expected = save(&reference.driver, &reference.state)?;
+            let actual = save(&replay.driver, &replay.state)?;
+            assert_eq!(actual, expected, "return archive at {tick}");
+            if tick == 54 {
+                replay = MatchRun::load(&actual)?;
+            }
+            replay.driver.store.inspect(|world| {
+                let worker = world.units().get_by_saved(WORKER).unwrap();
+                let y = worker.physical_model.location.m[1][3];
+                if tick == 54 {
+                    assert!(1.5 < y && y < 9.5, "expected a return trip in progress, y={y}");
+                    assert!(worker.complex.mActiveGoal.is_some());
+                    assert!(!worker.waypoints.as_ref().unwrap().is_empty());
+                } else {
+                    assert!((y - 1.5).abs() < 0.1, "worker back at camp, y={y}");
+                    assert!(worker.complex.mActiveGoal.is_none());
+                    assert!(worker.waypoints.as_ref().unwrap().is_empty());
+                    assert_eq!(world.map().unwrap().tile(10, 1).unwrap().units(), &[worker.as_handle()]);
+                }
+            });
+        }
+    }
+    Ok(())
 }
 
 #[test]
