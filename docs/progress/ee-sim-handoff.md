@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 170, 2026-12-17. Simulation checkpoint `29903cff05`. Fetch `origin/rust`
+Round 173, 2026-12-17. Simulation checkpoint `d378fe8bd2`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -152,6 +152,7 @@ removed from the count before measuring round 65.
 | 168 (`c266eed436`) | 0 | 0 | 0 | 0 | 0 |
 | 169 (`afb5ba18c6`) | 0 | 0 | 0 | 0 | 0 |
 | 170 (`29903cff05`) | 0 | 0 | 0 | 0 | 0 |
+| 171–173 (`d378fe8bd2`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -602,6 +603,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 168 | 34 | 54 | 88 | 1,120 |
 | 169 | 34 | 54 | 88 | 1,120 |
 | 170 | 34 | 54 | 88 | 1,120 |
+| 171–173 | 33 | 54 | 87 | 1,121 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1232,6 +1234,25 @@ movement projection and reservations. Weather and terrain checkpoints are
 public simulation APIs. Portable earthquake saves omit viewer camera and
 shake values. The legacy save layout is unchanged.
 
+## Rounds 171–173
+
+The restored two-seat child now calls Server::step and checks each selected
+word against a reference using the lower-level driver. Apply active-list
+repairs before fixture edits. Reversing those steps caused the next collision
+period to differ at tick nine. Replay handles civilization timers, debug
+collision edits, chat, cinematics and authorized civilization grants with
+explicit local fields. The headerless Lua path reads threat and wonder data
+with the same diplomacy and visibility checks.
+
+The session supplies weapon chains, animation-specific bounds, attack
+points and turret mappings. Queued standalone projectiles now retain
+target generations, transfer them on swaps, settle deadlines and release
+references. Restore projectile bytes only after installing matching graphics
+and unit IDs. Weather can save pending searches and separately keyed graph
+requests. Land movement and region-bound healing use installed terrain.
+The renderer still manages the connected visual objects. See the
+[architecture notes](ee-sim-deterministic-engine.md) for limits.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1292,6 +1313,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 171–173 evidence.** The Linux Rust gate passed with 9,173 tests and
+eight ignored. Windows x64 cross-target Clippy and both 4,096-tick proofs
+passed. The retail geometry probe found 427 mounts and nonzero bounds in
+861 models. The live tour, two-AI and LAN gates, 28 scenarios, editor
+comparison, 686-tick restore and eight save/load comparisons passed for round 173. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Round 170 evidence.** The Linux Rust gate passed with 9,137 tests and eight
 ignored. Both 4,096-tick proofs and Windows x64 cross-target Clippy passed.
