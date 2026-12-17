@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use crate::fs::archive_obj::*;
 use crate::fs::error::{status_code, Error};
 use crate::fs::spec::*;
+use crate::ustring::UString;
 
 const DIRS: [&str; 5] = ["src\\", "src\\Sub\\", "src\\Sub\\deep\\", "src\\Other\\", "alt\\"];
 const PATTERNS: [&str; 7] = ["*.*", "*", "*.txt", "*.dat", "a*", "?.*", "none"];

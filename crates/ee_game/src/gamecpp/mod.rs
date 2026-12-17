@@ -233,9 +233,8 @@ pub enum EeGameCpp {
     FileSpecSetStartupData,
     FileSpecSetVolumeStartup,
     FxFileSpecDelete = Self::FileSpecSetVolumeStartup as u32 + 5,
-    MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
-    MemFileNew,
-    OptPlayer,
+    // (the memory file's new and delete were the two numbers before this one)
+    OptPlayer = Self::FxFileSpecDelete as u32 + 4,
 }
 
 pub use EeGameCpp as O;
@@ -372,19 +371,6 @@ pub(crate) fn sound_object_load(id: i32, load: bool) {
     }
 }
 
-/// `FSFile::Create` on a live file spec handle.
-pub(crate) fn cpp_file_create(p: FileHandle) -> i64 {
-    p.create().code() as i64
-}
-
-/// `FSMemFile::Length` on a live memory file handle.
-#[cfg(test)]
-pub(crate) fn mem_file_length(p: FileHandle) -> u32 {
-    let mut len = 0u32;
-    p.length().store_in(&mut len);
-    len
-}
-
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
     p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
@@ -463,8 +449,6 @@ pub fn h(op: O, p: P, a: &[i64]) -> i64 {
 /// An operation with integer and float arguments (retained for external `screens/` callers).
 pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let a0 = a.first().copied().unwrap_or(0);
-    let a1 = a.get(1).copied().unwrap_or(0);
-    let a2 = a.get(2).copied().unwrap_or(0);
     match op {
         O::CommDelete | O::EntryDeleteCommunicationsKeep => {
             comm_delete(false);
@@ -498,7 +482,8 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             entry_options_write_lock(false);
             0
         }
-        O::FileSpecCreate => cpp_file_create(FileHandle::from_raw(p)),
+        // (the file ops' callers, the screens, still pass the spec as a number)
+        O::FileSpecCreate => FileHandle::from_raw(p).create().code() as i64,
         O::FileSpecNew => file_spec_new().raw() as i64,
         O::FileSpecSetStartupData => {
             set_directory_startup(
@@ -513,11 +498,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::FxFileSpecDelete => {
             file_spec_delete(FileHandle::from_raw(p));
-            0
-        }
-        O::MemFileNew => persistent::MemFile::new_with(a0 as usize, a1 != 0, a2 as usize).into_handle().raw() as i64,
-        O::MemFileDelete => {
-            FileHandle::from_raw(p).free();
             0
         }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,

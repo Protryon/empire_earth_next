@@ -496,7 +496,7 @@ fn repair_loaded_player(
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
     let memory = super::persistent::MemFile::new(1000, 1);
-    let file = memory.handle().raw();
+    let file = memory.handle();
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);

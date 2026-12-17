@@ -4,11 +4,13 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Weak};
 
+use ee_base::fs::{self, FileHandle};
+
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
 use crate::net::handles::{NetError, Table};
-use crate::net::msgmgr::{File, BLOCK};
+use crate::net::msgmgr::BLOCK;
 use crate::net::native;
 use crate::net::qhost::*;
 use crate::net::server::{ManagerHost, Server, ServerArgs, ServerHost};
@@ -93,14 +95,14 @@ pub trait ServerServices: Send + Sync {
     /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
     fn new_response(&self, kind: u8, sent: Msg) -> Msg;
     /// A copy of the transfer's `FSFileSpec` (the names, closed, read)
-    fn file_clone(&self, spec: usize) -> File;
+    fn file_clone(&self, spec: FileHandle) -> FileHandle;
     /// The copy deleted
-    fn file_free(&self, f: File);
-    fn file_is_open(&self, f: File) -> bool;
+    fn file_free(&self, f: FileHandle);
+    fn file_is_open(&self, f: FileHandle) -> bool;
     /// `Open(kFileAccessRead) == kErrorOK`
-    fn file_open(&self, f: File) -> bool;
-    fn file_close(&self, f: File);
-    fn file_length(&self, f: File) -> u32;
+    fn file_open(&self, f: FileHandle) -> bool;
+    fn file_close(&self, f: FileHandle);
+    fn file_length(&self, f: FileHandle) -> u32;
 
     // the game's EEServer
     /// `BootPlayer(slot, booted, exiting)`
@@ -177,6 +179,7 @@ impl SvFfiHost {
 impl QHost for SvFfiHost {
     type Event = native::Event;
     type Thread = native::Thread;
+    type File = FileHandle;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -231,28 +234,28 @@ impl QHost for SvFfiHost {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.q.deliver(kind, m)
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
         self.q.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: FileHandle) {
         self.q.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
+    fn file_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<()> {
         self.q.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
+    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
         self.q.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
+    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<()> {
         self.q.file_read(f, buf)
     }
 }
@@ -279,7 +282,7 @@ impl ServerHost for SvFfiHost {
     fn sim_mode(&self) -> bool {
         ee_base::plat_core::sim::SIM_MODE.get() != 0
     }
-    fn manager(&self) -> &dyn ManagerHost {
+    fn manager(&self) -> &dyn ManagerHost<File = FileHandle> {
         self
     }
     fn protocol_count(&self) -> u32 {
@@ -387,6 +390,7 @@ impl ServerHost for SvFfiHost {
 /// The message manager's calls out: the protocol server's sends and resets, the transfer message and the file
 /// reads here, the reference counts the queues', the rest the game's.
 impl ManagerHost for SvFfiHost {
+    type File = FileHandle;
     fn msg_reference(&self, m: Msg) {
         self.q.msg_reference(m)
     }
@@ -431,29 +435,28 @@ impl ManagerHost for SvFfiHost {
         self.q.msg_dereference(x);
         pr_send_to(self.p(), server, true, slot as u32, &mut exported) == 0
     }
-    fn file_clone(&self, spec: usize) -> File {
+    fn file_clone(&self, spec: FileHandle) -> FileHandle {
         self.services.file_clone(spec)
     }
-    fn file_free(&self, f: File) {
+    fn file_free(&self, f: FileHandle) {
         self.services.file_free(f)
     }
-    fn file_is_open(&self, f: File) -> bool {
+    fn file_is_open(&self, f: FileHandle) -> bool {
         self.services.file_is_open(f)
     }
-    fn file_open(&self, f: File) -> bool {
+    fn file_open(&self, f: FileHandle) -> bool {
         self.services.file_open(f)
     }
-    fn file_close(&self, f: File) {
+    fn file_close(&self, f: FileHandle) {
         self.services.file_close(f)
     }
-    fn file_length(&self, f: File) -> u32 {
+    fn file_length(&self, f: FileHandle) -> u32 {
         self.services.file_length(f)
     }
-    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
-        let (status, count) = (self.q.io.file_read)(f, buf);
-        (status == 0).then_some(count)
+    fn file_read(&self, f: FileHandle, buf: &mut [u8; BLOCK]) -> Option<u32> {
+        (self.q.io.file_read)(f, buf).ok().map(|n| n as u32)
     }
-    fn file_name(&self, f: File) -> Vec<u8> {
+    fn file_name(&self, f: FileHandle) -> Vec<u8> {
         let mut name = (self.q.io.file_name)(f);
         name.truncate(512);
         name
@@ -716,14 +719,9 @@ impl ServerId {
         self.live().map(|srv| srv.tune_server())
     }
     /// `XferFileToClient`: the transfer's id, or [`NetError::XferRefused`] when the slot takes no transfer.
-    pub fn xfer_file_to_client(self, spec: usize, user_data: u32, slot: u8) -> Result<u32, NetError> {
+    pub fn xfer_file_to_client(self, spec: FileHandle, user_data: u32, slot: u8) -> Result<u32, NetError> {
         let srv = self.live().ok_or(NetError::Gone)?;
-        let mut id = 0;
-        if srv.xfer_file_to_client(spec, user_data, slot, &mut id) {
-            Ok(id)
-        } else {
-            Err(NetError::XferRefused)
-        }
+        srv.xfer_file_to_client(spec, user_data, slot).ok_or(NetError::XferRefused)
     }
     pub fn queue_lengths(self) -> Option<(u32, u32)> {
         self.live().map(|srv| {
@@ -752,12 +750,12 @@ mod tests {
         SetS2awId(Msg, u32),
         IsResponse(Msg, Msg),
         NewResponse(u8, Msg),
-        Clone(usize),
-        Free(File),
-        IsOpen(File),
-        Open(File),
-        Close(File),
-        Length(File),
+        Clone(FileHandle),
+        Free(FileHandle),
+        IsOpen(FileHandle),
+        Open(FileHandle),
+        Close(FileHandle),
+        Length(FileHandle),
         Boot(u8, bool, bool),
         Slot28,
         Hold(u32),
@@ -818,25 +816,25 @@ mod tests {
             self.push(Call::NewResponse(kind, sent));
             sent + 1000
         }
-        fn file_clone(&self, spec: usize) -> File {
+        fn file_clone(&self, spec: FileHandle) -> FileHandle {
             self.push(Call::Clone(spec));
-            spec + 1
+            crate::net::ffi::tests::file()
         }
-        fn file_free(&self, f: File) {
+        fn file_free(&self, f: FileHandle) {
             self.push(Call::Free(f));
         }
-        fn file_is_open(&self, f: File) -> bool {
+        fn file_is_open(&self, f: FileHandle) -> bool {
             self.push(Call::IsOpen(f));
             false
         }
-        fn file_open(&self, f: File) -> bool {
+        fn file_open(&self, f: FileHandle) -> bool {
             self.push(Call::Open(f));
             true
         }
-        fn file_close(&self, f: File) {
+        fn file_close(&self, f: FileHandle) {
             self.push(Call::Close(f));
         }
-        fn file_length(&self, f: File) -> u32 {
+        fn file_length(&self, f: FileHandle) -> u32 {
             self.push(Call::Length(f));
             0x1234
         }
@@ -920,7 +918,7 @@ mod tests {
         assert_eq!(gone.send_message_to(1, 5, true), None);
         assert_eq!(gone.send_message_to_all(5, true), None);
         assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
-        assert_eq!(gone.xfer_file_to_client(1, 2, 3), Err(NetError::Gone));
+        assert_eq!(gone.xfer_file_to_client(FileHandle::NULL, 2, 3), Err(NetError::Gone));
         assert!(gone.downgrade().upgrade().is_none());
         assert_eq!(gone.pause_game(true), Err(NetError::Gone));
         assert_eq!(gone.start_threads(), Err(NetError::Gone));
@@ -1013,15 +1011,17 @@ mod tests {
         assert_eq!(m.new_response(0x26, 4), 1004);
         m.process_system_message(4);
         m.xfer_status(1, 50, 9, 2);
-        assert_eq!(m.file_clone(30), 31);
-        assert!(!m.file_is_open(31));
-        assert!(m.file_open(31));
-        assert_eq!(m.file_length(31), 0x1234);
+        let spec = crate::net::ffi::tests::file();
+        let copy = m.file_clone(spec);
+        assert_ne!(copy, spec);
+        assert!(!m.file_is_open(copy));
+        assert!(m.file_open(copy));
+        assert_eq!(m.file_length(copy), 0x1234);
         let mut block = [0; BLOCK];
-        assert_eq!(m.file_read(31, &mut block), Some(0));
-        assert!(m.file_name(31).is_empty());
-        m.file_close(31);
-        m.file_free(31);
+        assert_eq!(m.file_read(copy, &mut block), Some(0));
+        assert!(m.file_name(copy).is_empty());
+        m.file_close(copy);
+        m.file_free(copy);
         m.msg_dereference(4);
         use Call::*;
         assert_eq!(
@@ -1034,14 +1034,16 @@ mod tests {
                 NewResponse(0x26, 4),
                 System(4),
                 XferStatus(1, 50, 9, 2),
-                Clone(30),
-                IsOpen(31),
-                Open(31),
-                Length(31),
-                Close(31),
-                Free(31),
+                Clone(spec),
+                IsOpen(copy),
+                Open(copy),
+                Length(copy),
+                Close(copy),
+                Free(copy),
             ]
         );
+        spec.free();
+        copy.free();
         assert_eq!(*queue.calls.lock().unwrap(), [QueueCall::Reference(4), QueueCall::Dereference(4)]);
     }
 }

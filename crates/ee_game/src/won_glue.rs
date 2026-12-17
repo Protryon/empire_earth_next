@@ -324,6 +324,8 @@ thread_local! {
     static ADDRESSES: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
     static ADDRESS_LISTS: std::cell::RefCell<Handles<Vec<isize>>> = const { std::cell::RefCell::new(Handles::new()) };
     static MESSAGES: std::cell::RefCell<Handles<std::cell::RefCell<Vec<u8>>>> = const { std::cell::RefCell::new(Handles::new()) };
+    /// The Sierra update's file specs, by the number the lobby's ops carry.
+    static SIERRA_FILES: std::cell::RefCell<Handles<ee_base::fs::FileHandle>> = const { std::cell::RefCell::new(Handles::new()) };
 }
 
 /// `EEIsLobbyOpen()` (`which` 0) or `EELobbyIsShown()` (1).
@@ -725,13 +727,15 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
     use crate::screens::game_cpp::{Cpp, EeScreensShimText as Text, Ffi};
     use ee_won_lobby::gluesplit::game as lobby_game;
     let message = |id| MESSAGES.with_borrow(|messages| messages.get(id)).expect("live lobby message");
-    // the ops carry the game's file specs by number
-    let spec = |a: isize| ee_base::fs::FileHandle::from_raw(a as usize);
+    // the ops carry the file spec by its number in SIERRA_FILES
+    let spec = |a: isize| *SIERRA_FILES.with_borrow(|files| files.get(a)).expect("live Sierra update file");
     Some(match op {
         // EELobbyRunSierraUpdate's file and message
-        Op::SierraFileNew => crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]) as isize,
+        Op::SierraFileNew => SIERRA_FILES.with_borrow_mut(|files| files.insert(crate::gamecpp::file_spec_new())),
         Op::SierraFileFree => {
-            files::file_free(spec(a));
+            if let Some(file) = SIERRA_FILES.with_borrow_mut(|files| files.remove(a)) {
+                files::file_free(*file);
+            }
             0
         }
         Op::SierraSetVolume => {
