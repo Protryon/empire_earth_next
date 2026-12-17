@@ -22,15 +22,21 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 pub(super) enum RoutePlan {
     Edit(mv::RouteEdit),
     Dock(u64),
+    Land(super::cls_carrier::Landing),
     OrientAndDock(ee_base::math::types::GeOrientation),
 }
 
 impl RoutePlan {
     pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let mut new_goal = None;
         let note = super::step::UnitStep::for_owner(owner, unit, |mut step| {
             let class = match self {
                 Self::Edit(route) => {
                     route.install(&mut step);
+                    return None;
+                }
+                Self::Land(landing) => {
+                    new_goal = landing.install(step);
                     return None;
                 }
                 Self::Dock(class) => class,
@@ -44,6 +50,9 @@ impl RoutePlan {
             }
             Some(note)
         });
+        if let Some(deck) = new_goal {
+            super::cls_host::set_flight_goal(owner, unit, deck, false);
+        }
         if let Some(note) = note {
             note.commit();
         }
