@@ -150,6 +150,8 @@ pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[
     true
 }
 
+use crate::units::{goals, waypoints as wp};
+
 /// A unit's command is fixed when accepting its graph path. A callback
 /// can change the sector table or the goal queue before the next point.
 pub(super) struct UnitRoute {
