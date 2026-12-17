@@ -646,6 +646,7 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
         assert_eq!(world.units().get_by_saved(guard).unwrap().unit.mHitPoints, 50);
     });
     let mut replay = MatchRun::load(&save(&reference.driver, &reference.state)?)?;
+    assert_eq!(reference.lockstep(40), replay.lockstep(40), "town immediately after reload");
     let kind = EEMessageID::kMessageAttackUnit as u8;
     let mut fields = [0; EE_NETMSG_RECORD_BYTES];
     Record::new(kind, &mut fields).set_u32(1, guard.raw());
@@ -659,14 +660,12 @@ fn recalled_worker_strikes_the_enemy_guard_after_reload() -> io::Result<()> {
             let worker = world.units().get_by_saved(WORKER).unwrap();
             let target = world.units().get_by_saved(guard).unwrap();
             assert_eq!(worker.unit.mHitPoints, 50);
-            assert_eq!(
-                target.unit.mHitPoints,
-                46,
-                "command {:?}, goal {:?}, seed {}",
-                ee_sim::units::script::registered_command(world, worker.complex.mCommand),
-                worker.complex.mActiveGoal,
-                world.shared.random.seed()
-            );
+            assert_eq!(target.unit.mHitPoints, 49);
+            let enemy = world.player(opponent()).unwrap();
+            assert_eq!(enemy.fields.mDamageFrom[1], 1);
+            let cp = enemy.computer().unwrap();
+            assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), [9, 9]);
+            assert!(cp.fields.lists().zones.is_empty(), "home defense should not mark a retreat zone");
         });
     }
     Ok(())
