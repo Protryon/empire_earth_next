@@ -1406,7 +1406,7 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
     use ee_sim::tech_tree_ids::EETechTreeTechID;
     let citizen = EETechTreeTechID::kTechCitizen as i32;
     for built in [false, true] {
-        let (store, player, _) = citizen_session(24, false);
+        let (store, player, worker) = citizen_session(24, false);
         let building = add_producer(&store, player, built);
         let seat = PlayerId::new(1).unwrap();
         store.update(|world| {
@@ -1442,6 +1442,27 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             }
             assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], if built { 0 } else { 7 });
         });
+        if built {
+            use ee_sim::units::{cu_body::game::Game, cu_cargo::remove_research, tick_driver::offline::UnitArchive};
+            let bytes = store.update(|world| {
+                // This micro fixture gives the producer a tile coordinate without
+                // placing a tile node and retains both creation references.
+                world.units_mut().get_by_handle_mut(building).unwrap().rts.mTile = None;
+                for handle in [worker, building] {
+                    let key = world.units().id_of_handle(handle).unwrap();
+                    world.units_mut().release_holder(key);
+                }
+                UnitArchive::capture(world).unwrap().encode().unwrap()
+            });
+            let archive = UnitArchive::decode(&bytes).unwrap();
+            store.update(|world| archive.restore(world)).unwrap();
+            let mut host = Game::for_owner(store.as_ref());
+            remove_research(&mut host, building, i64::from(citizen), 0);
+            store.inspect(|world| {
+                assert!(world.units().get_by_handle(building).unwrap().complex.mBuildQueue.is_empty());
+                assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 7);
+            });
+        }
         retire(&store, player);
     }
 }
