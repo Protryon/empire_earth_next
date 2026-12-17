@@ -745,10 +745,11 @@ fn finish_start(
 enum OrderPhase {
     Start(P),
     Update(P),
+    Stop(P),
 }
 
 /// Pending prefixes for this session's synchronous observations. A nested
-/// start has no CALT of its own but still needs a matching stack entry.
+/// start or stop has no CALT of its own but still needs a matching stack entry.
 #[derive(Default)]
 pub(crate) struct OrderCapture(std::sync::Mutex<Vec<(OrderPhase, Option<Record>)>>);
 
@@ -801,11 +802,13 @@ pub(crate) fn observe_order(
             finish_update(env, handle, record, result);
         }
         Aged { handle, slot, before } => ee_gamecpp_capture_calamity_aged(owner, db, handle, slot, before),
-        Stopped { handle } => {
-            // These classes have an empty Stop. Capture both states before retirement.
+        Stopping { handle } => {
+            // CALT includes caster sight both before and after the bonus is removed.
             let class = super::records::cal_links(handle).mClass;
-            let record = begin_start(owner, env, class, handle, true);
-            finish_start(owner, env, handle, record, false);
+            capture.begin(OrderPhase::Stop(handle), begin_start(owner, env, class, handle, true));
+        }
+        Stopped { handle } => {
+            finish_start(owner, env, handle, capture.finish(OrderPhase::Stop(handle)), false);
         }
     }
 }
@@ -960,8 +963,19 @@ mod tests {
         capture.begin(OrderPhase::Start(8), Some(Record(vec![2])));
         capture.begin(OrderPhase::Start(9), None);
         assert!(capture.finish(OrderPhase::Start(9)).is_none());
+        capture.begin(OrderPhase::Stop(9), None);
+        assert!(capture.finish(OrderPhase::Stop(9)).is_none());
         assert_eq!(capture.finish(OrderPhase::Start(8)).unwrap().payload(), &[2]);
         assert_eq!(capture.finish(OrderPhase::Update(7)).unwrap().payload(), &[1]);
+    }
+
+    #[test]
+    fn stop_keeps_its_prefix_across_nested_starts() {
+        let capture = OrderCapture::default();
+        capture.begin(OrderPhase::Stop(7), Some(Record(vec![3])));
+        capture.begin(OrderPhase::Start(8), None);
+        assert!(capture.finish(OrderPhase::Start(8)).is_none());
+        assert_eq!(capture.finish(OrderPhase::Stop(7)).unwrap().payload(), &[3]);
     }
 
     #[test]
