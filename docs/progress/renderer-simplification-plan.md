@@ -2745,8 +2745,8 @@ reached from inside a display call, so the presenter is borrowed while the displ
 - It is made when the display starts (`dd_create`). It is `None` in headless ee-sim, which replaces
   `with_initialized_renderer` returning `None`.
 - `with_active_renderer` becomes `graphics.as_mut().filter(|g| g.display.active())`.
-- It never leaves the graphics thread, so it needs no `Send`: the `unsafe impl Send for System` goes away. AppKit
-  swap chains must be made on that thread anyway.
+- It never leaves the graphics thread, so it needs no `Send` (the `unsafe impl Send for System` is already gone in
+  r4-gx 0225a90fd6, batch 4: no raw window pointer is left). AppKit swap chains must be made on that thread anyway.
 - Two things stay outside it:
   - `gx::ffi::settings()`, an `Arc<DisplaySettings>` of atomics that the UI thread writes. It is handed to `Graphics`
     at construction and to the settings code, and is not a global.
