@@ -95,17 +95,19 @@ pub(super) fn new_graph(
     flags: &[bool; 17],
 ) -> (u64, i32) {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    let handle = from_record_in(world, &RequestRecord { r, path: Vec::new() });
+    let handle = from_record_in(world, RequestRecord { r, path: Vec::new() });
     (handle, (super::pm_host::sub_sectors_in(world).len() + 1) as i32)
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
+#[cfg(test)]
 pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> u64 {
-    release_then(owner, [], |world| from_record_in(world, rr))
+    owner.update(|world| from_record_in(world, rr.clone()))
 }
 
-pub(crate) fn from_record_in(world: &mut crate::World, rr: &RequestRecord) -> u64 {
-    let req = PathRequest { refs: 1, r: rr.r, path: rr.path.clone() };
+/// Transfer saved points to their destination arena only after a complete read.
+pub(crate) fn from_record_in(world: &mut crate::World, rr: RequestRecord) -> u64 {
+    let req = PathRequest { refs: 1, r: rr.r, path: rr.path };
     handle_of(world.path_requests.insert(req))
 }
 
@@ -353,7 +355,7 @@ mod tests {
     #[test]
     fn taking_a_route_waits_for_completion_and_only_releases_the_callers_reference() {
         let mut world = crate::World::new();
-        let handle = from_record_in(&mut world, &RequestRecord::default());
+        let handle = from_record_in(&mut world, RequestRecord::default());
         assert_eq!(take_completed(&mut world, handle), None);
         reference_in(&mut world, handle);
         set_path_in(&mut world, handle, &[(3, 4), (8, 1)], 6);

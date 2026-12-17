@@ -401,7 +401,7 @@ fn group_completion_rechecks_route_length_before_unit_completion() {
     use crate::units::{cls_condition::WaypointCheck, group_obj::PathRequest};
     use WaypointResult::{Answer, Wait};
     let mut world = crate::World::new();
-    let request = crate::astar::request::from_record_in(&mut world, &Default::default());
+    let request = crate::astar::request::from_record_in(&mut world, Default::default());
     let mut group = crate::world::group::Group::default();
     group.requests.insert(1, PathRequest { path: request, unit_ids: vec![8], ..Default::default() });
     let group = world.groups_mut().alloc(group);
