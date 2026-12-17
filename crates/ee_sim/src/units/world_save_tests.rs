@@ -536,6 +536,28 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
 }
 
 #[test]
+fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
+    use crate::formations::units::{formation_dereference_in, formation_new_in};
+    let mut world = crate::World::new();
+    let old = formation_new_in(&mut world, 1);
+    world.executing_local_selection = true;
+    world.sight_updates_enabled = false;
+    world.dop_contacts_loaded.push((12, 42, vec![34]));
+    world.world_save_ghosts.records.push(EeUnitsWorldGhost { id: 42, ..Default::default() });
+    world.world_save_ghosts.made.push(12);
+    world.clear();
+    assert!(!world.executing_local_selection);
+    assert!(world.sight_updates_enabled);
+    assert!(world.dop_contacts_loaded.is_empty());
+    assert!(world.world_save_ghosts.records.is_empty());
+    assert!(take_ghost_references(&mut world).is_empty());
+    assert!(world.formations.is_empty());
+    let new = formation_new_in(&mut world, 1);
+    formation_dereference_in(&mut world, old);
+    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
+}
+
+#[test]
 fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
     let mut world = crate::World::new();
     let ghost = EeUnitsWorldGhost { id: 42, ..Default::default() };

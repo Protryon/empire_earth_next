@@ -389,6 +389,13 @@ impl World {
         self.combat_records.clear();
         self.groups.clear();
         self.patrol_groups.clear();
+        self.formations.clear();
+        self.executing_local_selection = false;
+        self.sight_updates_enabled = true;
+        // These links refer to the retired unit arena. A later load can
+        // assign the same saved IDs to unrelated units.
+        self.dop_contacts_loaded.clear();
+        self.world_save_ghosts = Default::default();
         self.pending_towns = None;
         // Whole-match teardown drops both staged and active storms together
         // with their route requests. No callbacks into the retired manager.
