@@ -18,7 +18,6 @@
     clippy::manual_is_multiple_of
 )]
 
-use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
@@ -581,23 +580,22 @@ fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
     f(&super::mrecord::string(m), b"data\\Saved Games\\")
 }
 
-/// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
-/// asked and its selection sound played.
-fn saved_group_select(owner: &crate::sim_world::WorldCell, m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    let mut location = Ge3DPoint::default();
-    let pl = sender(m);
-    let form = crate::screens::ui_objects::main_game_form() as usize;
-    let main_group = crate::screens::main_form_fields::main_group_key(form);
-    let slot = i64::from(crate::lle::nemsg::originating_slot(m));
-    let local_slot = prts(current()).mSlot as i64;
-    let mut groups = gh::GameGroups::for_owner(owner);
-    group_obj::select_saved_group(
-        &mut groups,
-        group(pobj(pl).mActiveGroup.raw()),
-        group(md::saved_group(pl, get_byte(m, 1) as i64)),
-        true,
-    );
-    if slot == local_slot && owner.inspect(std::panic::Location::caller(), |world| world.executing_local_selection) {
+/// Snapshot the viewer before selection notifications can reenter the game.
+/// Only local hot-key recalls need additional panel, camera and sound work.
+pub(super) fn apply_selection(
+    owner: &crate::sim_world::WorldCell,
+    input: AcceptedSelection,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    let local = input.recall().and_then(|recall| {
+        let pl = player_by_slot(i64::from(recall.slot));
+        let form = crate::screens::ui_objects::main_game_form() as usize;
+        let panel = crate::screens::main_form_fields::main_group_key(form);
+        (pl != 0 && recall.slot == prts(current()).mSlot).then_some((pl, panel, recall.center_camera))
+    });
+    input.apply(owner);
+    let Some((pl, main_group, center_camera)) = local else { return };
+    if owner.inspect(std::panic::Location::caller(), |world| world.executing_local_selection) {
         crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
@@ -607,7 +605,8 @@ fn saved_group_select(owner: &crate::sim_world::WorldCell, m: P, shared: &ee_sim
         });
         let unit = with_selected_members(owner, pl, |members| members.first().copied().unwrap_or(0) as P);
         if unit != 0 {
-            if get_bool(m, 2) {
+            if center_camera {
+                let mut location = Ge3DPoint::default();
                 crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[]);
                 let mut camera = super::camera_io::CameraIoHost::new(owner, &shared.camera);
                 camera.set_changed();
@@ -718,7 +717,6 @@ pub fn msg_body(
         GameMessage::LoadOrSaveGame => load_or_save_game(m),
         GameMessage::LoadUnitData => load_unit_data(m, shared),
         GameMessage::MigrationSlotInfo => migration_slot_info(owner, m),
-        GameMessage::SavedGroupSelect => saved_group_select(owner, m, shared),
         GameMessage::SendFlare => send_flare(owner, m),
         GameMessage::SetDiplomaticStance => set_diplomatic_stance(owner, m),
         GameMessage::StartLoading => {

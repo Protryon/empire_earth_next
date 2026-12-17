@@ -21,7 +21,6 @@ pub enum GameMessage {
     LoadOrSaveGame,
     LoadUnitData,
     MigrationSlotInfo,
-    SavedGroupSelect,
     SendFlare,
     SetDiplomaticStance,
     StartLoading,
@@ -517,7 +516,7 @@ pub fn execute<'r>(
 
 #[path = "membership.rs"]
 mod membership;
-pub use membership::AcceptedSelection;
+pub use membership::{AcceptedSelection, SavedRecall};
 
 /// Decode only the command payload. The caller chooses the player and selection,
 /// and decides whether any execution results belong in the original record.
@@ -1536,7 +1535,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::LOAD_OR_SAVE_GAME => b.body(GameMessage::LoadOrSaveGame),
         t::LOAD_UNIT_DATA => b.body(GameMessage::LoadUnitData),
         t::MIGRATION_SLOT_INFO => b.body(GameMessage::MigrationSlotInfo),
-        t::SAVED_GROUP_SELECT => b.body(GameMessage::SavedGroupSelect),
         t::SEND_FLARE => b.body(GameMessage::SendFlare),
         t::SET_DIPLOMATIC_STANCE => b.body(GameMessage::SetDiplomaticStance),
         t::START_LOADING => b.body(GameMessage::StartLoading),
