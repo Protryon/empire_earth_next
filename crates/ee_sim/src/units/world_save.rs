@@ -48,7 +48,7 @@ mod native_classes;
 #[path = "native_setup.rs"]
 mod native_setup;
 #[cfg(not(test))]
-pub use native_setup::NativeSetup;
+pub use native_setup::{NativeSetup, NativeTerrain};
 
 #[path = "native_technology.rs"]
 mod native_technology;
