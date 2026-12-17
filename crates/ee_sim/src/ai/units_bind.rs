@@ -2167,6 +2167,7 @@ fn lua_attack_ground(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn harvest_target(world: &crate::World, id: i32, target: UnitView<'_>) -> bool {
     let (x, y) = target.tile_xy();
     world.unit_store.object_of(id as u32) == Some(target.handle())
+        && target.class_in(world).is_some()
         && target.tile_in(world).is_some()
         && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))
 }
