@@ -82,10 +82,11 @@ fn the_game_starts() {
     assert_eq!(f.calls(), "scenario_extension(out)\nselect_default_scenario(\"ScenDefault.scn\")");
     let mut f = Fake::default();
     f.answer("header_new", &[3]);
-    assert_eq!(ui_game(&mut f, 1, EE_SCREENS_UG_OP_LOAD_HEADER, 9, 0), Some(1));
+    let file = ee_base::fs::FileHandle::from_raw(9);
+    assert_eq!(crate::screens::ui_game_calls::file_op(&mut f, EE_SCREENS_UG_OP_LOAD_HEADER, file, 0), 1);
     assert_eq!(
         f.calls(),
-        "header_new()\nheader_set_major(3)\nheader_set_minor(3)\nheader_load_file(3, 9)\nheader_delete(3)"
+        "header_new()\nheader_set_major(3)\nheader_set_minor(3)\nheader_load_file(3, FileHandle(9))\nheader_delete(3)"
     );
     let mut f = Fake::default();
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_FPU, 1, 0);

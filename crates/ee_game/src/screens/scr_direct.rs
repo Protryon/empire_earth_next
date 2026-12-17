@@ -87,9 +87,9 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
 
 /// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
 /// address) as an `int32_t`.
-pub(crate) fn header_load(header: usize, file: usize) -> i32 {
+pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle) -> i32 {
     let header = header as *mut std::ffi::c_void;
-    crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, ee_base::fs::FileHandle::from_raw(file)) as i32
+    crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file)
 }
 
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
