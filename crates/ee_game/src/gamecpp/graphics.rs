@@ -171,7 +171,9 @@ fn screenshot(
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
-        file.handle().with(|file| crate::rts::ge_direct::save_capture(&mut capture, file, jpg));
+        file.handle().with(|file| {
+            crate::rts::graphics::with_lent_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
+        });
     }
     capture.complete(id);
 }

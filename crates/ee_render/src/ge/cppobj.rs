@@ -85,15 +85,8 @@ impl CppCounted {
     }
 }
 
-/// The GX for a release whose caller has none in reach yet (the system's, locked per call), until the frame hands
-/// one down (the graphics-system plan's step (c)). Never inside a call that already holds the system. Under
-/// `cargo test`, a recorder (no game surface is made there).
-#[cfg(not(test))]
-pub fn outer_gx() -> crate::dx7::gx::RawGx {
-    crate::dx7::gx::RawGx
-}
-
-/// The GX for a release whose caller has none in reach yet: under `cargo test`, a recorder.
+/// The unit tests' GX: a recorder (no game surface is made under `cargo test`). The game's calls take theirs from
+/// the caller.
 #[cfg(test)]
 pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
     crate::dx7::api::test_recorder::Recorder::default()
@@ -377,7 +370,9 @@ impl ScreenShell {
     /// The screen at `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
+    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used. (The tests' fakes
+    /// only: the game holds its screens as shells.)
+    #[cfg(test)]
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(handle as *mut GameScreen).map(Self)
     }
@@ -419,7 +414,7 @@ pub mod made {
     #[cfg(not(test))]
     pub fn texture_make_on_surface(surface: SurfaceShell, manager: usize) -> TextureShell {
         let texture = texture_make(manager);
-        texture.get().construct_on_surface(surface.handle());
+        texture.get().construct_on_surface(surface);
         texture
     }
 

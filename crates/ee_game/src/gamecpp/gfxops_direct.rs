@@ -169,7 +169,7 @@ mod imp {
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
     pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
         let file = ge::find_in_manager(texture_manager(), name)?;
-        Ok(ge::surf_load_png(surface, &file))
+        Ok(crate::rts::graphics::with_lent_gx(|gx| ge::surf_load_png(gx, surface, &file)))
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
