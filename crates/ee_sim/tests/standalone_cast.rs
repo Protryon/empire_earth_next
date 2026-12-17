@@ -11,6 +11,7 @@ use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
 const MORALE: i32 = 13;
+const TIME_WARP: i32 = 14;
 const TELEPORT: i32 = 15;
 const CONSCRIPTION: i32 = 20;
 const LOGIC_BOMB: i32 = 21;
@@ -104,6 +105,13 @@ impl Session {
             spell.mSightBonus = 3.;
             player.rts.mSaveVisMap = true;
             header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+        }
+        if kind == TIME_WARP {
+            spell.mLifeTime = 14.;
+            spell.mDepartTime = 2;
+            spell.mAwayTime = 5;
+            header.rts.mMap = world.install_map(Self::sight_map()) as *mut _;
+            player.lists = Some(Box::default());
         }
         if kind == TELEPORT {
             spell.mLifeTime = 10.;
@@ -504,9 +512,9 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
 }
 
 impl Session {
-    fn with_logic_bomb() -> Self {
+    fn with_queued_target(kind: i32) -> Self {
         use ee_sim::units::goals::EeUnitsGoalQueue;
-        let session = Self::with_class(0, true, LOGIC_BOMB);
+        let session = Self::with_class(0, true, kind);
         session.store.update(|world| {
             let target = world.units_mut().get_mut(session.ids[1]).unwrap();
             target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.as_handle(), ..Default::default() }));
@@ -540,7 +548,7 @@ impl Session {
 #[test]
 fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at_expiry() {
     for target in [TARGET, PART] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         session.issue(target, true);
         session.check_bomb(Some(target), None);
         session.advance_casts(2.);
@@ -559,7 +567,7 @@ fn logic_bomb_disables_the_living_parent_at_the_second_threshold_and_restores_at
 #[test]
 fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
     for reason in [0x1a, 0x1c] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         session.store.update(|world| {
             let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
             target.mIsDisabled = true;
@@ -577,7 +585,7 @@ fn protected_parent_rejects_logic_bomb_start_after_successful_admission() {
 #[test]
 fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
     for elapsed in [1., 5.] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         session.issue(PART, true);
         session.advance_casts(elapsed);
         session.check_bomb(Some(PART), (elapsed >= 5.).then_some(0x1c));
@@ -594,7 +602,7 @@ fn logic_bomb_retires_on_parent_death_before_or_after_disable() {
 #[test]
 fn restored_bomb_disables_once_and_does_not_replay_a_saved_disable() {
     for fired in [false, true] {
-        let session = Session::with_logic_bomb();
+        let session = Session::with_queued_target(LOGIC_BOMB);
         // An intervening action has cleared the original disable. Only a
         // pending bomb should apply it on crossing the five-second threshold.
         let age = if fired { 6. } else { 4. };
@@ -881,5 +889,150 @@ fn restored_teleport_after_arrival_skips_hold_and_damage_until_expiry() {
         let caster = world.units().get(session.ids[0]).unwrap();
         assert_eq!((caster.rts.mTileX, caster.rts.mTileY), (3, 4));
         assert!(world.player(PlayerId::new(1).unwrap()).unwrap().lists.as_ref().unwrap().off_map.is_empty());
+    });
+}
+
+impl Session {
+    fn with_time_warp() -> Self {
+        let session = Self::with_queued_target(TIME_WARP);
+        session.store.update(|world| {
+            let target = world.units_mut().get_mut(session.ids[1]).unwrap();
+            target.complex.mIsBuilt = true;
+            target.rts.mTileX = 3;
+            target.rts.mTileY = 4;
+            target.rts.mTile = Some(ee_sim::ids::TilePos::new(3, 4));
+            target.physical_model.location.m[0][3] = 3.25;
+            target.physical_model.location.m[1][3] = 4.75;
+            let unit = target.as_handle();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+        });
+        session
+    }
+
+    fn check_warp(&self, active: bool, disabled: Option<u32>, tinted: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            assert_eq!(db.is_active(TIME_WARP), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, if active { [2, 1, 2] } else { [1; 3] });
+            let [caster, target, part] = self.ids.map(|id| &world.units().get(id).unwrap().complex);
+            assert!(!caster.mIsDisabled && !part.mIsDisabled);
+            assert_eq!(target.mIsDisabled, disabled.is_some());
+            assert_eq!(target.mDisabledReason, disabled.unwrap_or_default());
+            assert_eq!(target.mIsTinted, tinted);
+        });
+    }
+}
+
+#[test]
+fn time_warp_tints_the_linked_parent_on_schedule_and_clears_it_on_stop() {
+    let session = Session::with_time_warp();
+    session.issue(PART, true);
+    session.check_warp(true, Some(0xf), false);
+    session.advance_casts(1.);
+    session.check_warp(true, Some(0xf), false);
+    session.advance_casts(1.);
+    session.check_warp(true, Some(0xf), true);
+    let color = || {
+        session.store.inspect(|world| {
+            let color = world.units().get(session.ids[1]).unwrap().complex.mColor;
+            [color.red, color.green, color.blue]
+        })
+    };
+    assert_eq!(color(), [0.484375, 0., 0.734375]);
+    session.advance_casts(1.);
+    assert_eq!(color(), [0.; 3]);
+    session.store.shared().environment.calamities.destroy_orders(&session.store);
+    session.check_warp(false, None, false);
+}
+
+#[test]
+fn time_warp_accepts_protected_targets_and_preserves_the_existing_reason_until_stop() {
+    for reason in [0x1a, 0x1c] {
+        let session = Session::with_time_warp();
+        session.store.update(|world| {
+            let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+            target.mIsDisabled = true;
+            target.mDisabledReason = reason;
+            target.mIsTinted = true;
+        });
+        session.issue(PART, true);
+        session.check_warp(true, Some(reason), true);
+        session.store.shared().environment.calamities.destroy_orders(&session.store);
+        session.check_warp(false, None, false);
+    }
+}
+
+#[test]
+fn time_warp_releases_dead_targets_without_reenabling_them() {
+    for dead_at_start in [true, false] {
+        let session = Session::with_time_warp();
+        let kill_parent = || {
+            session.store.update(|world| {
+                world.units_mut().get_mut(session.ids[1]).unwrap().unit.mHitPoints = 0;
+                world.units_mut().get_mut(session.ids[2]).unwrap().unit.mHitPoints = 1;
+            })
+        };
+        if dead_at_start {
+            kill_parent();
+        }
+        session.issue(PART, true);
+        if dead_at_start {
+            session.check_warp(false, None, false);
+        } else {
+            session.check_warp(true, Some(0xf), false);
+            kill_parent();
+            session.advance_casts(1.);
+            session.check_warp(false, Some(0xf), false);
+        }
+    }
+}
+
+#[test]
+fn restored_time_warp_skips_both_crossed_thresholds_and_releases_at_expiry() {
+    let session = Session::with_time_warp();
+    session.store.update(|world| {
+        let target = &mut world.units_mut().get_mut(session.ids[1]).unwrap().complex;
+        target.mIsDisabled = true;
+        target.mDisabledReason = 0xf;
+        target.mIsTinted = true;
+    });
+    restore_cast(&session, 0, 10., [true, true]);
+    session.advance_casts(3.);
+    session.check_warp(true, Some(0xf), true);
+    session.advance_casts(1.);
+    session.check_warp(false, None, false);
+    session.store.inspect(|world| {
+        let target = world.units().get(session.ids[1]).unwrap();
+        assert_eq!((target.rts.mTileX, target.rts.mTileY), (3, 4));
+        assert_eq!(target.unit.mHitPoints, 1);
+    });
+}
+
+#[test]
+fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
+    let session = Session::with_time_warp();
+    session.issue(PART, true);
+    session.advance_casts(5.);
+    session.store.update(|world| {
+        let player = world.player(PlayerId::new(1).unwrap()).unwrap();
+        let records = &player.lists.as_ref().unwrap().off_map;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].mReason, 3);
+        assert_eq!(records[0].mLocation, [3, 4]);
+        assert_eq!(records[0].mUnit.raw() as u64, world.units().handle_of(session.ids[1]).unwrap());
+        let target = world.units_mut().get_mut(session.ids[1]).unwrap();
+        assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
+        assert!(!target.complex.mIsTinted);
+        target.unit.mHitPoints = 0;
+    });
+    session.advance_casts(4.);
+    session.store.inspect(|world| {
+        assert_eq!(world.shared.environment.calamities.active_count(), 0);
+        assert_eq!(world.units().holders(session.ids[0]), Some(1));
+        assert_eq!(world.units().holders(session.ids[2]), Some(1));
+        let target = world.units().get(session.ids[1]).unwrap();
+        assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
     });
 }
