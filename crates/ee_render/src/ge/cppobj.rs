@@ -85,15 +85,8 @@ impl CppCounted {
     }
 }
 
-/// The GX for a release whose caller has none in reach yet (the system's, locked per call), until the frame hands
-/// one down (the graphics-system plan's step (c)). Never inside a call that already holds the system. Under
-/// `cargo test`, a recorder (no game surface is made there).
-#[cfg(not(test))]
-pub fn outer_gx() -> crate::dx7::gx::RawGx {
-    crate::dx7::gx::RawGx
-}
-
-/// The GX for a release whose caller has none in reach yet: under `cargo test`, a recorder.
+/// The unit tests' GX: a recorder (no game surface is made under `cargo test`). The game's calls take theirs from
+/// the caller.
 #[cfg(test)]
 pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
     crate::dx7::api::test_recorder::Recorder::default()
