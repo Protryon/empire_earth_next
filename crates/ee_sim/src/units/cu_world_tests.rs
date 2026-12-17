@@ -1046,14 +1046,22 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     let key = ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.mIsMelee = true;
+    class.fields.mTileSize = 2;
     world.unit_classes_mut().insert(key, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
+    unit.rts.mTileX = 0;
+    unit.rts.mTileY = 0;
     unit.physical_model.location.m[0][3] = 3.;
     unit.physical_model.location.m[1][3] = 4.;
     let (_, unit) = world.units_mut().insert(unit, true);
     let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-    assert_eq!(TileReach::read(&actor.resolve(&world), [0, 0]), TileReach::Melee);
+    for at in [[0, 0], [2, 1], [2, 2]] {
+        assert_eq!(TileReach::read(&actor.resolve(&world), at), TileReach::Melee(true));
+    }
+    for at in [[3, 1], [1_i64 << 32, 0]] {
+        assert_eq!(TileReach::read(&actor.resolve(&world), at), TileReach::Melee(false));
+    }
     world.class_mut(key).unwrap().fields.mIsMelee = false;
     assert_eq!(TileReach::read(&actor.resolve(&world), [0, 0]), TileReach::Ranged { range: 0., distance_squared: 25. });
     let mut map = Box::new(crate::world::Map::new(1.));

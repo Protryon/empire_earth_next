@@ -1363,3 +1363,36 @@ fn completion_only_requests_camouflage_for_the_first_vital_building() {
     }
     assert_eq!(world.player_by_handle(player).unwrap().saved.mNumVitalBuildings, 2);
 }
+
+#[test]
+fn stranded_cleanup_queues_before_release_and_resumes_at_the_previous_live_slot() {
+    use crate::units::player_lists::PlayerList;
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.lists = Some(Box::default());
+    let player = world.register_unplaced_player(pl);
+    let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (_, first) = insert();
+    let (_, last) = insert();
+    let (key, other) = insert();
+    world.units_mut().add_holder(key);
+    let list = &mut world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Stranded];
+    list.extend([first, 0, last]);
+    let mut cleanup = StrandedCleanup::new(player);
+    assert!(matches!(cleanup.advance(&mut world), Some(StrandedAction::Kill(target)) if target.handle == last));
+    assert!(!world.units().get_by_handle(last).unwrap().rts.mIsQueuedForDelete);
+    let Some(StrandedAction::Release(release)) = cleanup.advance(&mut world) else { panic!("last reference") };
+    assert_eq!(release.unit, last);
+    assert!(world.units().get_by_handle(last).unwrap().rts.mIsQueuedForDelete);
+    let lists = world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap();
+    assert_eq!(lists[PlayerList::Killed], [last]);
+    // During destruction the first slot changes and an entry is appended.
+    lists[PlayerList::Stranded][0] = other;
+    lists[PlayerList::Stranded].push(first);
+    assert!(matches!(cleanup.advance(&mut world), Some(StrandedAction::Kill(target)) if target.handle == other));
+    assert!(cleanup.advance(&mut world).is_none());
+    assert_eq!(world.units().holders(key), Some(1));
+    let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[PlayerList::Killed], [last, other]);
+    assert!(lists[PlayerList::Stranded].is_empty());
+}

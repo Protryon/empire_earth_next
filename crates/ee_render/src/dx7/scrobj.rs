@@ -295,15 +295,15 @@ impl<D: DxObjects> EeDx7Screen<D> {
 pub trait WindowCalls {
     /// `PlatWindowGetDisplayLogicalSize(NULL)` (the sizes stay 0 when it fails).
     fn display_size(&mut self) -> (i32, i32);
-    /// `PlatWindowCreateAt` (`at`) or `PlatWindowCreate`.
-    fn create(&mut self, params: &screen::WindowParams) -> H;
+    /// `PlatWindowCreateAt` (`at`) or `PlatWindowCreate`: the window, none when the platform refuses.
+    fn create(&mut self, params: &screen::WindowParams) -> Option<GameWindow>;
     /// The failure's debug line (`CreateAWindow: ` and the platform's error), `ESRecordNativeError(PlatGetLastError())`,
     /// `ESGetNativeError()`.
     fn failed(&mut self);
     /// `PlatCursorShow(0); TSThread::DispatchWindowEvents()`.
     fn shown(&mut self);
     /// `new GEWindow(window, width, height, style, true)`.
-    fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H;
+    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> H;
 }
 
 /// `DX7Screen::CreateAWindow`: the platform window at the origin (or centred, or full screen: [`screen::window_params`])
@@ -322,11 +322,10 @@ pub fn create_window<C: WindowCalls>(
     let (display_width, display_height) = c.display_size();
     let params =
         screen::window_params(sim, style as u32, width as i32, height as i32, display_width, display_height, x, y);
-    let window = c.create(&params);
-    if window.is_null() {
+    let Some(window) = c.create(&params) else {
         c.failed();
         return 1;
-    }
+    };
     c.shown();
     *out_window = c.new_window(window, width, height, style);
     0
@@ -356,15 +355,11 @@ mod platform {
         fn display_size(&mut self) -> (i32, i32) {
             plat::primary_display_logical_size().unwrap_or_default()
         }
-        fn create(&mut self, p: &WindowParams) -> H {
+        fn create(&mut self, p: &WindowParams) -> Option<GameWindow> {
             let position = p.create_at.then_some((p.x, p.y));
-            match GameWindow::create(self.title, position, (p.width, p.height), p.options) {
-                Ok(window) => core::ptr::without_provenance_mut(window.to_raw()),
-                Err(error) => {
-                    self.last_error = error.to_string();
-                    core::ptr::null_mut()
-                }
-            }
+            GameWindow::create(self.title, position, (p.width, p.height), p.options)
+                .inspect_err(|error| self.last_error = error.to_string())
+                .ok()
         }
         fn failed(&mut self) {
             (self.error)(&std::mem::take(&mut self.last_error));
@@ -379,8 +374,8 @@ mod platform {
             plat::show_cursor(false);
             ee_base::ts::dispatch_window_events();
         }
-        fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {
-            (self.new_window)(window, width, height, style)
+        fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> H {
+            (self.new_window)(core::ptr::without_provenance_mut(window.to_raw()), width, height, style)
         }
     }
 

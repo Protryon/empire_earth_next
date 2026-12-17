@@ -186,11 +186,10 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     add_to_tiles(&mut world, actor);
     assert_eq!(world.units().holders(id), Some(5));
     assert_eq!(world.units_mut().release_holder(id), Some(4));
-    let TileWork::Release { unit: released, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None)
-    else {
+    let TileWork::Release { last, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None) else {
         panic!("expected teardown")
     };
-    assert_eq!(released, unit);
+    assert_eq!(last.unit, unit);
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(remaining.next(), Some([1, 2]));
     for x in 0..2 {
@@ -243,6 +242,21 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     assert_eq!(fixed_map, Some(crate::units::rec::MapSource::Published.select(&world).map_or(0, |m| m.as_handle())));
     assert_eq!(remaining.next(), Some([0, 1]));
     capture.unwrap().finish(&world);
+}
+
+#[test]
+fn region_removal_follows_the_live_placement_after_tile_release() {
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    assert_eq!(remaining_region(&world, unit), None);
+    world.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    assert_eq!(remaining_region(&world, unit), Some(0));
+    let class = crate::ids::ClassId::new(1);
+    let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
+    assert_eq!(remaining_region(&world, unit), Some(handle));
+    world.units_mut().remove(key);
+    assert_eq!(remaining_region(&world, unit), None);
 }
 
 #[test]

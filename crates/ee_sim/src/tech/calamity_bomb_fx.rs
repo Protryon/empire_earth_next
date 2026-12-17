@@ -35,36 +35,45 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
 
 /// Launch and mark never retain a handle. Let the effect manager assign it
 /// after setup so a child created during setup still precedes its parent.
-pub(super) fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<Ge3DPoint> {
-    let graphic_effect = class.effects[0];
-    let unit = links.mCasterUnit as u64;
-    let target = StepUnit::Handle(links.mTargetUnit as u64);
-    let (at, capture) = UnitStep::for_owner(owner, target, |step| {
+pub(super) struct Launch {
+    at: Ge3DPoint,
+    observed: Option<(u64, EffectRequest<'static>)>,
+}
+
+impl Launch {
+    pub(super) fn prepare(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<Self> {
+        let target = links.mTargetUnit as u64;
         // Protection is a gameplay check even without launch media.
-        if super::calamity_bomb::protected(step.world, step.handle) {
+        if super::calamity_bomb::protected(world, target) {
             return None;
         }
+        let graphic_effect = class.effects[0];
+        let unit = links.mCasterUnit as u64;
         if graphic_effect == 0 || unit == 0 {
-            return Some((Ge3DPoint::default(), None));
+            return Some(Self { at: Ge3DPoint::default(), observed: None });
         }
         let point = links.mTargetLocation;
-        let height = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| radius(step.world, u));
+        let height = rec::unit_in(world, target).and_then(|u| radius(world, u));
         let at = height.map_or(point, |height| Ge3DPoint { z: height + point.z, ..point });
         let place = EffectPlace::UnitToPoint { unit, at, goal_index: 0 };
         let request = EffectRequest { graphic_effect, place };
-        if step.capture {
-            Some((at, Some(request)))
+        let observed = if world.shared.recording.active() {
+            Some((unit, request))
         } else {
-            step.world.emit_effect(request);
-            Some((at, None))
-        }
-    })?;
-    // The capture is synchronous and must be visible before effect creation.
-    if let Some(request) = capture {
-        OrderObservation::StartPoint(at).emit(owner);
-        UnitStep::for_owner(owner, unit, |step| step.world.emit_effect(request));
+            world.emit_effect(request);
+            None
+        };
+        Some(Self { at, observed })
     }
-    Some(at)
+
+    pub(super) fn finish(self, owner: &dyn GameWorld) -> Ge3DPoint {
+        // The capture is synchronous and must be visible before effect creation.
+        if let Some((unit, request)) = self.observed {
+            OrderObservation::StartPoint(self.at).emit(owner);
+            UnitStep::for_owner(owner, unit, |step| step.world.emit_effect(request));
+        }
+        self.at
+    }
 }
 
 pub(super) fn mark(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) {
@@ -113,6 +122,10 @@ mod tests {
         view_tests::FakeWorld,
         Map, WorldView,
     };
+
+    fn launch(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<Ge3DPoint> {
+        owner.update(|world| Launch::prepare(world, links, class)).map(|launch| launch.finish(owner))
+    }
 
     #[test]
     fn only_disable_reserves_a_handle_and_follows_the_complex_part() {

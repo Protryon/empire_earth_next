@@ -1,10 +1,8 @@
 //! What the effects share around `effect_state.rs`: the effects' file over the game's (`EeGfxEffectFile`), the
 //! terrain the particles bounce off, the weather storms' tiles and moves, the damage controller's lists, Load and
-//! Save, and the smoke generators.
+//! Save.
 
 use ee_base::fs::FileHandle;
-use std::ffi::c_void;
-
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::effect_state::{
@@ -58,14 +56,6 @@ impl EffectFile for File<'_> {
     fn write_bool(&mut self, v: bool) -> i32 {
         (self.0.write_bool)(self.0.context, v)
     }
-}
-
-/// The world a smoke generator calls into (`context`: the effect).
-pub struct EeGfxSmokeHost {
-    pub context: *mut c_void,
-    pub tag_point: fn(context: *mut c_void, index: u32, point: *mut Ge3DPoint),
-    pub place: fn(context: *mut c_void, point: *const Ge3DPoint) -> i32,
-    pub line: fn(context: *mut c_void, start: *const Ge3DPoint, direction: *const Ge3DPoint),
 }
 
 /// The damage controller's lists taken out of the record for `f` (empty when it has none yet), then put back (made
@@ -151,12 +141,6 @@ pub fn load_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, major: u3
 /// `EEEDamagedEffect::Save`'s own writes (`has_linked2`: the graphic effect's linked effect 2 is set).
 pub fn save_damaged(r: &mut EeGfxEffectRecord, file: &EeGfxEffectFile, has_linked2: bool) -> i32 {
     with_lists(r, |finished, lists| effect_state::save_damaged(*finished, lists, &mut File(file), has_linked2))
-}
-
-/// The emitter's line effects (`context`: the effect).
-pub struct EeGfxEmitterHost {
-    pub context: *mut c_void,
-    pub line: fn(context: *mut c_void, start: *const Ge3DPoint, direction: *const Ge3DPoint) -> i32,
 }
 
 // ---- the weather storms (effect_storm.rs)

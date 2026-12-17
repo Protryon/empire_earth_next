@@ -163,6 +163,11 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
                 group_path_state: plan.i[3] as u8,
             })
         }
+        (GOAL_ATTACK_UNIT, GoalAction::NewAttack { convert }, None) => {
+            GoalSeed::Attack { attacker: plan.a, target: plan.b, convert }
+        }
+        (GOAL_HEAL_UNIT, GoalAction::NewHeal, None) => GoalSeed::Heal(plan.a),
+        (GOAL_GATHER, GoalAction::NewGather, None) => GoalSeed::Gather { resource: plan.a, storage: plan.b },
         (GOAL_ATTACK_GROUND, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),
         (GOAL_PATROL, GoalAction::PatrolNewEmpty, None) => GoalSeed::Patrol,
         (GOAL_PATROL, GoalAction::NewPatrol, None) => GoalSeed::PatrolRoute { group: plan.a, target: plan.b },
