@@ -3036,6 +3036,14 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (live, player, actor) = citizen_with_micro(12, false, Some(order));
     let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
     let (first, bytes) = live.update(|world| {
+        // Match RTSMap::Create. Leaving the half-height at zero makes
+        // x == y an impassable edge through the middle of the map.
+        let map = world.map_mut().unwrap();
+        let [left, height, right, _] = map.terrain.edges();
+        map.rts.mL195608 = left;
+        map.rts.mL19560C = right;
+        map.rts.mL195610 = height;
+        map.rts.mL195614 = map.rts.mSize - height;
         let graph = graph::install(world, 12);
         (graph, TerrainArchive::save(world).unwrap())
     });
