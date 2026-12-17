@@ -262,8 +262,12 @@ impl TechHost for World {
         }
         self.log.push(format!("ui {}", i32::from(change == TechRefresh::CurrentEpoch)))
     }
-    fn on_researched(&mut self, id: i32) {
-        self.log.push(format!("researched {id}"))
+    fn finish_research(&mut self, id: i32, node: Option<TechNodeId>) {
+        self.refresh(if node.is_some() { TechRefresh::Group } else { TechRefresh::CurrentEpoch });
+        self.log.push(format!("researched {id}"));
+        if let Some(node) = node {
+            self.update_node(node, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay));
+        }
     }
     fn progress(&mut self, change: EpochProgress) -> bool {
         if !self.update_tree(|f| change.apply(f)) {
@@ -1420,4 +1424,45 @@ fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the
         world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = false;
     });
     assert!(!walk.unload_obsolete_media(node));
+}
+
+#[test]
+fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the_edit() {
+    use crate::world::{
+        game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        store: WorldStore,
+        node: TechNodeId,
+        edits: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            self.edits.fetch_add(1, Ordering::SeqCst);
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            assert_eq!(batch.into_records(), [Output::Researched(1000)]);
+            self.store.update(|w| {
+                let f = w.tech_mut().fields_mut(self.node);
+                assert_eq!(f.mResearchDelay, 2);
+                f.mResearchDelay = 8;
+            });
+        }
+    }
+    let mut world = crate::World::new();
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.prepare_epoch(tree, 0);
+    let node = store.prepare_node(epoch);
+    store.fields_mut(node).mResearchDelay = 2;
+    let bound = BoundTree::resolve(&world, tree).unwrap();
+    let owner = Probe { store: WorldStore::new(world), node, edits: Default::default() };
+    bound.walk_in(&owner).finish_research(1000, Some(node));
+    assert_eq!(owner.edits.load(Ordering::SeqCst), 2);
+    assert_eq!(owner.store.inspect(|w| w.tech().fields(node).mResearchDelay), 7);
 }

@@ -317,7 +317,9 @@ pub trait TechHost: TreeRecords {
     fn capture_research(&mut self, epoch: i32, walk: EpochWalk);
     fn commit_node<R>(&mut self, change: impl FnOnce(&mut store::TechStore) -> (R, NodeNotice)) -> R;
     fn refresh(&mut self, change: TechRefresh);
-    fn on_researched(&mut self, id: i32);
+    /// Refresh the interface, notify the player, then count down the
+    /// technology's live delay after any reentrant notifications.
+    fn finish_research(&mut self, id: i32, node: Option<TechNodeId>);
     fn progress(&mut self, change: EpochProgress) -> bool;
     fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool;
 }
@@ -493,10 +495,7 @@ pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: Optio
         ((decision.result, Some(node.id)), NodeNotice::Event { event, id: node.id, unit })
     });
     if let Some(id) = researched {
-        h.refresh(TechRefresh::Group);
-        h.on_researched(id);
-        // The event can set a new delay. Read that value after all notifications.
-        h.update_node(n, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay));
+        h.finish_research(id, Some(n));
     }
     result
 }
@@ -901,8 +900,7 @@ pub fn epoch_research<H: TechHost + ?Sized>(
     });
     h.update_tree(|f| f.mCurrentEpoch = id);
     tree_obsolete_outdated(h, t);
-    h.refresh(TechRefresh::CurrentEpoch);
-    h.on_researched(id);
+    h.finish_research(id, None);
     tree::RESULT_RESEARCHED
 }
 
@@ -1841,7 +1839,7 @@ impl<'a> TreeMutation<'a> {
     /// Computer players must receive the epoch callback before the stat
     /// changes. Other players can finish the update in this borrow.
     #[cfg(not(test))]
-    fn research_recipient(self, id: i32) -> Option<crate::cp::player_game::EpochReached> {
+    fn research_recipient(&mut self, id: i32) -> Option<crate::cp::player_game::EpochReached> {
         let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id);
         if player == 0 {
             return None;
@@ -1854,7 +1852,7 @@ impl<'a> TreeMutation<'a> {
     }
 
     #[cfg(not(test))]
-    fn record_research(self, player: u64) {
+    fn record_research(&mut self, player: u64) {
         crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
     }
 
@@ -2007,18 +2005,55 @@ impl TechHost for TreeWalk<'_> {
     fn refresh(&mut self, change: TechRefresh) {
         store::edit_in(self.owner, |edit| edit.tree(self.t.0).refresh(change));
     }
-    fn on_researched(&mut self, id: i32) {
+    fn finish_research(&mut self, id: i32, node: Option<TechNodeId>) {
+        enum Pause {
+            Outputs,
+            #[cfg(not(test))]
+            Enter(crate::cp::player_game::EpochReached),
+        }
+        let mut refresh = Some(if node.is_some() { TechRefresh::Group } else { TechRefresh::CurrentEpoch });
+        let mut recipient = Some(id);
         #[cfg(not(test))]
-        if let Some(event) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).research_recipient(id)) {
-            let event = event.enter(self.owner);
-            store::edit_in(self.owner, |edit| {
-                let tree = edit.tree(self.t.0);
+        let mut completed: Option<crate::cp::player_game::EpochComplete> = None;
+        while let Some(pause) = store::edit_in(self.owner, |edit| {
+            let tree = &mut edit.tree(self.t.0);
+            if let Some(change) = refresh.take() {
+                change.apply(tree.world, tree.id);
+                if tree.world.has_outputs() {
+                    return Some(Pause::Outputs);
+                }
+            }
+            if let Some(id) = recipient.take() {
+                #[cfg(not(test))]
+                if let Some(event) = tree.research_recipient(id) {
+                    return Some(Pause::Enter(event));
+                }
+                #[cfg(test)]
+                tree.world.researched(id);
+                if node.is_some() && tree.world.has_outputs() {
+                    return Some(Pause::Outputs);
+                }
+            }
+            #[cfg(not(test))]
+            if let Some(event) = completed.take() {
                 let player = event.finish(tree.world);
                 tree.record_research(player);
-            });
+                if node.is_some() && tree.world.has_outputs() {
+                    return Some(Pause::Outputs);
+                }
+            }
+            if let Some(node) = node {
+                let f = tree.world.tech_mut().fields_mut(node);
+                f.mResearchDelay = tree::research_delay_after(f.mResearchDelay);
+            }
+            None
+        }) {
+            match pause {
+                Pause::Outputs => {}
+                #[cfg(not(test))]
+                Pause::Enter(event) => completed = Some(event.enter(self.owner)),
+            }
         }
-        #[cfg(test)]
-        self.owner.update(|world| world.researched(id));
     }
     fn progress(&mut self, change: EpochProgress) -> bool {
         store::edit_in(self.owner, |edit| edit.tree(self.t.0).progress(change))
