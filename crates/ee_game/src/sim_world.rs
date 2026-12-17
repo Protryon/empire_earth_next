@@ -575,34 +575,8 @@ impl WorldCell {
     }
 }
 
-/// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
-fn format_result(format: &[u8], text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(format.len() + text.len());
-    let mut i = 0;
-    while i < format.len() {
-        match (format[i], format.get(i + 1)) {
-            (b'%', Some(b's')) => {
-                out.extend_from_slice(text);
-                i += 2;
-            }
-            (b'%', Some(b'%')) => {
-                out.push(b'%');
-                i += 2;
-            }
-            (c, _) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
-#[test]
-fn result_format_preserves_the_name_and_escaped_percent() {
-    let line = format_result(b"Player '%s' is victorious! 100%%", b"Rome - (Ann)");
-    assert_eq!(line, b"Player 'Rome - (Ann)' is victorious! 100%");
-}
+#[path = "simulation_chat.rs"]
+mod chat;
 
 struct PendingOutputs {
     outputs: Vec<ee_sim::world::outputs::Output>,
@@ -661,23 +635,6 @@ impl WorldCell {
         }
     }
 
-    pub(crate) fn announce_result(&self, won: bool, name: &[u8]) {
-        const GAME: u16 = 31813;
-        const DEFEATED: u16 = 31814;
-        const VICTORIOUS: u16 = 31815;
-        let resource = |id| {
-            let mut text = ee_base::util::strings::resource_string_for_get(id).unwrap_or_default();
-            text.pop();
-            text
-        };
-        let reason = resource(if won { VICTORIOUS } else { DEFEATED });
-        let title = resource(GAME);
-        let line = format_result(&reason, name);
-        let shared = self.shared();
-        let message = ee_sim::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
-        shared.ui.post_chat(message);
-    }
-
     fn dispatch_outputs(&self, batch: PendingOutputs) {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
@@ -723,6 +680,8 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
+                Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
+                Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::OrderMedia(request) => crate::gamecpp::calamity_objects::present_order(self, request),
                 Output::ObserveOrder(observation) => crate::gamecpp::calamity_capture::observe_order(self, observation),

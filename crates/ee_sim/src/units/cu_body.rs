@@ -729,7 +729,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     #[cfg(test)]
-    fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]) {
+    fn insurance_notice(&mut self, unit: u64, player: u64, _resource: i64, _shown: i64) {
         use crate::units::cu_records::Trace;
         self.record(Trace::SInsuranceChatLine, unit, player, 0, 0, &mut [0.0; 4]);
         let sound = self.record(Trace::InsuranceSound, unit, 0, 0, 0, &mut [0.0; 4]) as u64;
@@ -2078,9 +2078,7 @@ struct RefundNotice {
 impl RefundNotice {
     fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         if let Some(colour) = self.colour {
-            let text = super::cu_small::insurance_text(self.index as i64 + 2, i64::from(self.shown));
-            let text = text.strip_suffix(&[0]).unwrap_or(&text);
-            self.assets.ui.post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+            crate::world::outputs::MediaRequest::insurance(colour, self.index as i64 + 2, self.shown).submit(owner);
         }
         let catalog = &self.assets.sounds;
         let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
@@ -2186,7 +2184,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         #[cfg(not(test))]
         notice.deliver(h.world_owner());
         #[cfg(test)]
-        super::cu_small::insurance_chat(h, unit, player, notice.index as i64 + 2, i64::from(notice.shown));
+        h.insurance_notice(unit, player, notice.index as i64 + 2, i64::from(notice.shown));
     }
 }
 

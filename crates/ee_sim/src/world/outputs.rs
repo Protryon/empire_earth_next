@@ -42,8 +42,26 @@ pub enum ContagionEvent {
     Cure { id: u32 },
 }
 
+/// Numeric localization inputs captured before granting a civilization upgrade.
+#[derive(Debug, PartialEq)]
+pub enum Acquired {
+    Power(u32),
+    Upgrade { value: f32, category: i32, attribute: i32, power: bool },
+    Unknown,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Output {
+    Adaptation {
+        colour: [f32; 3],
+        name: Vec<u8>,
+        acquired: Acquired,
+    },
+    Insurance {
+        colour: [f32; 3],
+        resource: i64,
+        shown: i32,
+    },
     Audio(crate::units::audio::Audio),
     Llm(crate::ai::llm::LlmRequest),
     PlayerAlert(PlayerAlert),
@@ -117,6 +135,11 @@ impl Output {
 pub(crate) struct MediaRequest(Output);
 
 impl MediaRequest {
+    #[cfg(not(test))]
+    pub(crate) fn insurance(colour: [f32; 3], resource: i64, shown: i32) -> Self {
+        Self(Output::Insurance { colour, resource, shown })
+    }
+
     #[cfg(test)]
     pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
         Self(Output::UpgradeMedia(request))
@@ -153,6 +176,11 @@ impl MediaRequest {
 }
 
 impl crate::World {
+    #[cfg(not(test))]
+    pub(crate) fn announce_adaptation(&mut self, colour: [f32; 3], name: Vec<u8>, acquired: Acquired) {
+        self.outputs.push(Output::Adaptation { colour, name, acquired });
+    }
+
     pub(crate) fn announce_result(&mut self, won: bool, name: Vec<u8>) {
         self.outputs.push(Output::ResultAnnouncement { won, name });
     }
