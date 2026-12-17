@@ -3034,14 +3034,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (live, player, actor) = citizen_with_micro(12, false, Some(order));
     let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
     let (first, bytes) = live.update(|world| {
-        // Match RTSMap::Create. Leaving the half-height at zero makes
-        // x == y an impassable edge through the middle of the map.
         let map = world.map_mut().unwrap();
-        let [left, height, right, _] = map.terrain.edges();
-        map.rts.mL195608 = left;
-        map.rts.mL19560C = right;
-        map.rts.mL195610 = height;
-        map.rts.mL195614 = map.rts.mSize - height;
+        map.configure_dimensions(6, 6, map.rts.mU19561C);
         let graph = graph::install(world, 12);
         (graph, TerrainArchive::save(world).unwrap())
     });
@@ -3063,6 +3057,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         trigger: u32,
         waypoints: Vec<[f32; 3]>,
         goals: usize,
+        destination: Option<[f32; 3]>,
     }
     let observe = |store: &WorldStore, handle, terrain: &EeAStarCmRecord| {
         store.inspect(|world| {
@@ -3073,6 +3068,13 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
             let sub = if point.y < 6 { 1 } else { 2 };
             assert_eq!(terrain.find_sub_sector_in(world, point), terrain.sub_sector_of_id(sub));
             let cx = &actor.complex;
+            let goals = &actor.owned_goal_queue(0).unwrap().goals;
+            let destination = goals.first().map(|&key| {
+                let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(key).unwrap().state else {
+                    panic!("expected a move goal")
+                };
+                location.location
+            });
             Walk {
                 sub,
                 tile: point,
@@ -3082,7 +3084,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
                 action: script::registered_command(world, cx.mCommand),
                 trigger: cx.mNextTriggerTime,
                 waypoints: actor.waypoints.as_ref().unwrap().locations(),
-                goals: actor.owned_goal_queue(0).unwrap().goals.len(),
+                goals: goals.len(),
+                destination,
             }
         })
     };
@@ -3094,7 +3097,6 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (mut a, mut b) = (ReplyReplay::default(), ReplyReplay::default());
     let mut visited = Vec::new();
     let mut routed = false;
-    let mut progress = Vec::new();
     for tick in 1..=150 {
         play(&live, tick, &mut a);
         play(&resumed, tick, &mut b);
@@ -3104,25 +3106,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         if visited.last() != Some(&sample.sub) {
             visited.push(sample.sub);
         }
-        let destination = live.inspect(|world| {
-            let unit = world.units().get_by_handle(actor).unwrap();
-            let goal = unit.owned_goal_queue(0)?.goals.first()?;
-            let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(*goal)?.state else {
-                return None;
-            };
-            Some(location.location)
-        });
-        let step = (
-            sample.tile,
-            sample.action,
-            sample.requests,
-            sample.goals,
-            destination,
-            sample.waypoints.first().copied(),
-            sample.waypoints.last().copied(),
-        );
-        if progress.last() != Some(&step) {
-            progress.push(step);
+        if tick == 1 {
+            assert_eq!(sample.destination, Some([5.5, 9.5, 2.]));
         }
         routed |= sample.requests > 0 && !sample.waypoints.is_empty() && sample.goals > 0;
     }
@@ -3132,8 +3117,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
         assert!(values.contains(&(OwnedKey::Str(b"issued".to_vec()), Value::Bool(true))), "{values:?}");
     }
-    assert_eq!(visited, [1, 2], "{progress:?}");
-    assert!(routed, "{progress:?}");
+    assert_eq!(visited, [1, 2]);
+    assert!(routed);
     let Walk { tile, speed, action, waypoints, goals, .. } = observe(&resumed, copy, &second);
     assert_eq!(tile, TilePoint { x: 5, y: 9 });
     assert_eq!(speed, 0.);
