@@ -412,7 +412,7 @@ mod tests {
         });
         let m = PathManager::default();
         let bytes = recorded(|recording| {
-            let services = PathServices { owner, recording: recording.clone(), closest_tile: None };
+            let services = PathServices { owner, recording: recording.clone() };
             let call = PathCall::CompletePath { unit };
             let scope = services.owner.update(|world| open_call(world, &m, &services, &call)).unwrap();
             close(scope, &m, Some((&call, &PathReply::Done)));
@@ -449,20 +449,14 @@ mod tests {
         let m = PathManager::default();
         let mut inner = Vec::new();
         let bytes = recorded(|owner| {
-            let services = PathServices {
-                owner: &crate::world::game_hooks::TestOwner::default(),
-                recording: owner.clone(),
-                closest_tile: None,
-            };
+            let services =
+                PathServices { owner: &crate::world::game_hooks::TestOwner::default(), recording: owner.clone() };
             assert!(services.owner.update(|world| open_call(world, &m, &services, &PathCall::Clear)).is_none());
             let scope = services.owner.update(|world| open_call(world, &m, &services, &PathCall::Reset)).unwrap();
             assert!(services.owner.update(|world| open_call(world, &m, &services, &PathCall::Reset)).is_none());
             inner = recorded_as("path", |other| {
-                let nested = PathServices {
-                    owner: &crate::world::game_hooks::TestOwner::default(),
-                    recording: other.clone(),
-                    closest_tile: None,
-                };
+                let nested =
+                    PathServices { owner: &crate::world::game_hooks::TestOwner::default(), recording: other.clone() };
                 let own = nested.owner.update(|world| open_call(world, &m, &nested, &PathCall::Reset)).unwrap();
                 close(own, &m, Some((&PathCall::Reset, &PathReply::Done)));
             });

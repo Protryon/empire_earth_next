@@ -191,8 +191,6 @@ pub mod preload_media;
 pub mod campaign;
 #[cfg(not(test))]
 pub(crate) mod campaign_host;
-// the path manager's host (was EEPathManager.cpp; player/tech round 8)
-pub mod path_host;
 // game-side ownership of the simulation World (Phase 3 WP0)
 pub mod sim_world;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)

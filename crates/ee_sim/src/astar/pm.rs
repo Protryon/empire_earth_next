@@ -1812,13 +1812,9 @@ impl PathManager {
 
 // ---- the game's manager
 
-/// Only alternate terrain maps need a game callback.
-pub type ClosestTile = fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32);
-
 /// Borrow the active session only while processing this operation.
 pub struct PathServices<'a> {
     pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub closest_tile: Option<ClosestTile>,
     pub(super) recording: Arc<crate::app::capture::Recording>,
 }
 
@@ -1833,30 +1829,29 @@ impl Endpoints {
     }
 }
 
-fn endpoints_with(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    map: u64,
-    tiles: [(i32, i32); 2],
-    closest_tile: impl Fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
-) -> Endpoints {
-    // An alternate map's callback may reenter the simulation.
-    if let Some(current) = crate::units::rec::MapSource::Active(map).read(owner, |_, m| Endpoints::on_map(m, tiles)) {
-        return current;
-    }
-    if map == 0 {
-        return Endpoints { map, tiles };
-    }
-    Endpoints { map, tiles: tiles.map(|tile| closest_tile(map, crate::astar::pm_apply::tile_center(tile))) }
-}
-
 impl PathHost for PathServices<'_> {
     fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
         request::release_then(self.owner, Some(spares), retire_requests(nodes), |_| ());
     }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        endpoints_with(self.owner, map, tiles, |foreign, point| {
-            self.closest_tile.expect("standalone paths require the installed map")(foreign, point)
-        })
+        use crate::units::rec::MapSource;
+        let source = if map == 0 { MapSource::Active(0) } else { MapSource::Installed(map) };
+        source
+            .read(self.owner, |world, selected| {
+                if world.map().is_some_and(|active| std::ptr::eq(active, selected)) {
+                    return Endpoints::on_map(selected, tiles);
+                }
+                // An inactive editor map uses terrain planes even when the
+                // corresponding tile exists in the simulation grid.
+                Endpoints {
+                    map,
+                    tiles: tiles.map(|tile| selected.terrain.closest_tile_to_point(super::pm_apply::tile_center(tile))),
+                }
+            })
+            .unwrap_or_else(|| {
+                assert_eq!(map, 0, "path map does not belong to this session");
+                Endpoints { map, tiles }
+            })
     }
 }
 /// World owns both the queues and their availability. Only the operation
@@ -1869,7 +1864,6 @@ pub(crate) struct Installed {
     manager: Option<PathManager>,
     pub(super) terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
     recording: Arc<crate::app::capture::Recording>,
-    closest_tile: Option<ClosestTile>,
 }
 
 impl Installed {
@@ -1992,14 +1986,12 @@ pub(crate) fn replay_graph(owner: &crate::world::game_hooks::WorldStore, request
     .unwrap_or(false)
 }
 
-/// Keep the first host registered for this world.
-pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
-    install_paths(world, Some(closest_tile), None);
+/// Keep the existing queues when this world is already initialized.
+pub fn install(world: &mut crate::World) {
+    install_paths(world, None);
 }
 
 /// Install the path queues and the continent tables belonging to this map.
-/// Standalone searches operate on the installed map only. Unlike the editor,
-/// they cannot delegate requests for another map to an external owner.
 pub fn install_standalone(
     world: &mut crate::World,
     mut terrain: super::cm::EeAStarCmRecord,
@@ -2009,20 +2001,15 @@ pub fn install_standalone(
     assert_eq!((terrain.width, terrain.height), (size, size));
     terrain.tables_mut().recording = Some(world.shared.recording.clone());
     let terrain = Arc::new(terrain);
-    install_paths(world, None, Some(terrain.clone()));
+    install_paths(world, Some(terrain.clone()));
     terrain
 }
 
-fn install_paths(
-    world: &mut crate::World,
-    closest_tile: Option<ClosestTile>,
-    terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
-) {
+fn install_paths(world: &mut crate::World, terrain: Option<Arc<super::cm::EeAStarCmRecord>>) {
     world.path_manager.get_or_insert_with(|| {
         let generation = Arc::new(());
         Installed {
             terrain,
-            closest_tile,
             recording: world.shared.recording.clone(),
             manager: Some(PathManager { installation: Some(Arc::downgrade(&generation)), ..Default::default() }),
             reserved: Weak::new(),
@@ -2696,7 +2683,7 @@ fn open_path<'a, B, I, T>(
         let Some(installed) = world.path_manager.as_mut() else {
             return Continue((input, None));
         };
-        let host = PathServices { owner, closest_tile: installed.closest_tile, recording: installed.recording.clone() };
+        let host = PathServices { owner, recording: installed.recording.clone() };
         let reservation = match resume {
             Some(previous) => previous.owns(installed).then(|| previous.clone()),
             None => installed.reserve(),

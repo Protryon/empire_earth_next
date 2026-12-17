@@ -115,7 +115,7 @@ impl Fake {
             if reinstall {
                 session.update(|world| {
                     world.path_manager = None;
-                    install(world, unexpected_tile);
+                    install(world);
                 });
                 // A new arena can hand out exactly the same first machine ID.
                 self.next = 0x100;
@@ -463,7 +463,7 @@ fn stranded_report_uses_the_controller_installed_after_cancellation() {
     let mut obj = Box::new(crate::world::Unit::new(true));
     obj.rts.mUnitID = 56;
     let (id, unit) = w.units_mut().insert(obj, false);
-    install(&mut w, unexpected_tile);
+    install(&mut w);
     let running = w.path_manager.as_mut().unwrap().reserve().unwrap();
     let mut pending = None;
     let report = PathMutation::Schedule(PathBatch {
@@ -728,7 +728,7 @@ fn sector_completion_cannot_finalize_a_replacement_installation() {
     let finish = owner.update(|world| repair.advance(world)).unwrap().commit().unwrap();
     owner.update(|world| {
         world.path_manager = None;
-        install(world, unexpected_tile);
+        install(world);
         world.path_manager.as_mut().unwrap().queues_mut().unwrap().updating_regions = true;
         assert!(finish.advance(world).is_none());
         assert!(world.path_manager.as_ref().unwrap().queues().unwrap().updating_regions);
@@ -753,7 +753,7 @@ fn dump_lines() {
     search.m.found = true;
     let n = m.paths[0];
     m.node_mut(n).path_machine = world.tile_searches.insert(search);
-    install(&mut world, unexpected_tile);
+    install(&mut world);
     let cell = TestOwner(Mutex::new(world));
     with_manager(&cell, |manager, _| *manager = m).unwrap();
     let owner: &dyn GameWorld = &cell;
@@ -914,7 +914,7 @@ fn graph_restore_leaves_waiters_in_place_until_a_manager_is_available() {
         }),
     );
     assert!(owner.update(prepare_graph_restore).is_none());
-    owner.update(|world| install(world, unexpected_tile));
+    owner.update(|world| install(world));
     with_manager(owner, |_, _| assert!(owner.update(prepare_graph_restore).is_none())).unwrap();
     let next = owner.update(prepare_graph_restore).unwrap();
     assert!(!*called.lock().unwrap());
@@ -931,7 +931,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     let owner: &dyn GameWorld = &a;
     let other: &dyn GameWorld = &b;
     for session in [owner, other] {
-        session.update(|w| install(w, unexpected_tile));
+        session.update(|w| install(w));
     }
     let handle = other.update(|w| {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -1143,12 +1143,9 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
     .unwrap();
 }
 
-fn unexpected_tile(_: u64, _: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
-    panic!("unexpected tile lookup")
-}
 fn install_for_test() -> Arc<TestOwner> {
     let mut world = crate::World::new();
-    install(&mut world, unexpected_tile);
+    install(&mut world);
     Arc::new(TestOwner(Mutex::new(world)))
 }
 
@@ -1156,10 +1153,10 @@ fn install_for_test() -> Arc<TestOwner> {
 fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    install(&mut first, unexpected_tile);
+    install(&mut first);
     first.path_manager.as_mut().unwrap().queues_mut().unwrap().lcc = 751;
-    install(&mut first, unexpected_tile);
-    install(&mut second, unexpected_tile);
+    install(&mut first);
+    install(&mut second);
     let a = first.path_manager.as_ref().unwrap();
     let b = second.path_manager.as_ref().unwrap();
     assert_eq!(a.queues().unwrap().lcc, 751);
@@ -1169,11 +1166,7 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
 }
 
 fn test_services(owner: &dyn GameWorld) -> PathServices<'_> {
-    PathServices {
-        owner,
-        recording: owner.inspect(|w| w.shared.recording.clone()),
-        closest_tile: Some(unexpected_tile),
-    }
+    PathServices { owner, recording: owner.inspect(|w| w.shared.recording.clone()) }
 }
 
 #[test]
@@ -1185,7 +1178,7 @@ fn cancelling_still_releases_the_request_when_the_manager_is_missing_or_busy() {
         assert_eq!(request::references(owner, handle), None);
     };
     cancel();
-    owner.update(|world| install(world, unexpected_tile));
+    owner.update(|world| install(world));
     with_manager(owner, |_, _| cancel()).unwrap();
     cancel();
 }
@@ -1465,7 +1458,7 @@ fn stale_capture_does_not_release_a_reused_request_in_a_new_session() {
     assert_eq!(request::references(owner, request), Some(3));
     owner.update(|world| {
         *world = crate::World::new();
-        install(world, unexpected_tile);
+        install(world);
     });
     let replacement = request::new(owner, 5, 1, [1, 2], [2, 1], &[false; 17]);
     assert_eq!(replacement, request);
@@ -1544,7 +1537,7 @@ fn order_edits_survive_absent_and_busy_queues() {
     issue();
     owner.update(|w| {
         assert_eq!(w.goals().get(goal).unwrap().path_attempts, 1);
-        install(w, unexpected_tile);
+        install(w);
     });
     let queues = prepare_path(owner, |_, _, _| ()).unwrap();
     issue();
@@ -1595,21 +1588,30 @@ fn bounded_searches_use_the_manager_session_recording() {
 }
 
 #[test]
-fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
+fn alternate_map_endpoints_use_the_owning_world_and_the_requested_mesh() {
     let owner: &dyn GameWorld = &TestOwner::default();
-    let endpoints = endpoints_with(owner, 0x7000, [(-2, 4), (7, 8)], |map, point| {
-        assert_eq!(map, 0x7000);
-        let second = owner.inspect(|world| world.reported_missing_path_unit);
-        assert_eq!((point.x, point.y, point.z), if second { (7.5, 8.5, 0.0) } else { (-1.5, 4.5, 0.0) });
-        owner.update(|world| world.reported_missing_path_unit = true);
-        if second {
-            (4, 5)
-        } else {
-            (-7, 9)
-        }
+    let services = test_services(owner);
+    let tiles = [(-2, 4), (30, 35)];
+    let (editor, expected) = owner.update(|world| {
+        let mut alternate = Box::new(crate::world::Map::new(1.0));
+        alternate.terrain.create_flat_mesh(6, 6);
+        let expected = tiles.map(|p| alternate.terrain.closest_tile_to_point(crate::astar::pm_apply::tile_center(p)));
+        let editor = world.install_map(alternate);
+        let mut current = Box::new(crate::world::Map::new(1.0));
+        current.terrain.create_flat_mesh(12, 12);
+        world.install_map(current);
+        (editor, expected)
     });
-    assert_eq!(endpoints, Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
-    assert!(owner.inspect(|world| world.reported_missing_path_unit));
+    assert_eq!(services.endpoints(editor, tiles), Endpoints { map: editor, tiles: expected });
+    assert_ne!(services.endpoints(0, tiles).tiles, expected);
+}
+
+#[test]
+#[should_panic(expected = "path map does not belong to this session")]
+fn foreign_map_is_rejected_without_dereferencing_its_handle() {
+    let mut other = crate::World::new();
+    let foreign = other.install_map(Box::new(crate::world::Map::new(1.0)));
+    test_services(&TestOwner::default()).endpoints(foreign, [(0, 0); 2]);
 }
 
 #[test]

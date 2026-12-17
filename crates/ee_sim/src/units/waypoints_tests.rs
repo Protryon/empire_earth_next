@@ -454,7 +454,7 @@ fn uncaptured_waypoint_checks_only_yield_for_real_completions() {
     use crate::units::cls_condition::WaypointCheck;
     use WaypointResult::{Answer, Last, Wait};
     let mut world = crate::World::new();
-    crate::astar::pm::install(&mut world, |_, _| panic!("no map lookup"));
+    crate::astar::pm::install(&mut world);
     let mut member = Box::new(crate::world::Unit::new(true));
     member.rts.mUnitID = 13;
     member.waypoints = Some(Box::default());
