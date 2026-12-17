@@ -13,6 +13,8 @@ use crate::units::uu_body::Replacement;
 
 #[path = "unit_commands.rs"]
 mod unit_commands;
+#[cfg(not(test))]
+pub(super) use unit_commands::Replaced;
 #[path = "unit_walk.rs"]
 mod unit_walk;
 
@@ -29,18 +31,37 @@ pub enum GameMessage {
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnitCommand {
-    Refund(DeleteRefund),
     Kill,
-    Disband { player: u64, source: DisbandSource, fraction: f32 },
+    Disband {
+        player: u64,
+        source: DisbandSource,
+        fraction: f32,
+    },
     Halt,
+    #[cfg(test)]
     GoFanatic,
     Jit,
     JitToggle,
-    RemoveResearch { technology: i64 },
-    HomeBase { base: u64, keep: bool },
-    Scramble { x: i64, y: i64 },
-    Pack { class: u64, player_id: i64 },
-    Unpack { class: u64, player_id: i64, owner: u64 },
+    RemoveResearch {
+        technology: i64,
+    },
+    HomeBase {
+        base: u64,
+        keep: bool,
+    },
+    Scramble {
+        x: i64,
+        y: i64,
+    },
+    Pack {
+        class: u64,
+        player_id: i64,
+    },
+    Unpack {
+        class: u64,
+        player_id: i64,
+        owner: u64,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerCommand {
@@ -363,6 +384,8 @@ pub trait MsgHost {
     fn sound(&mut self, sound: MessageSound);
     fn game_message(&mut self, message: u64, body: GameMessage);
     #[cfg(test)]
+    fn refund(&mut self, quote: DeleteRefund);
+    #[cfg(test)]
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
@@ -478,7 +501,7 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn unit_command(&mut self, unit: u64, command: UnitCommand) {
         #[cfg(not(test))]
-        command.apply(self.owner, unit);
+        let _ = command.apply(self.owner, unit);
         #[cfg(test)]
         self.h.unit_command(unit, command);
     }
@@ -494,9 +517,6 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     }
     fn current(&mut self) -> u64 {
         self.h.current()
-    }
-    fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
-        self.h.decision(kind, values);
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         self.h.chat_text(text, unless_empty);
@@ -563,7 +583,7 @@ pub fn execute<'r>(
         return None;
     }
     let order = players(&mut b, message_type)?;
-    Some(AcceptedEdit::Player(PlayerEdit { order, record: b.m }))
+    Some(AcceptedEdit::Player(PlayerEdit::Record(PlayerRecord { order, record: b.m })))
 }
 
 /// Resolve the same immediate edits for the live queue and standalone
@@ -588,10 +608,10 @@ fn accepted_edit<'r>(
         return Some(AcceptedEdit::Speed(speed));
     }
     if message_type == t::INCREMENT_EPIC {
-        return Some(AcceptedEdit::Epoch(AcceptedEpoch { slot }));
+        return Some(AcceptedEdit::Player(PlayerEdit::Epoch(AcceptedEpoch { slot })));
     }
     if message_type == t::SET_DIPLOMATIC_STANCE {
-        return Some(AcceptedEdit::Stance(AcceptedStance::from_record(slot, record)));
+        return Some(AcceptedEdit::Player(PlayerEdit::Stance(AcceptedStance::from_record(slot, record))));
     }
     if message_type == t::REPLANT_FARMS {
         return Some(AcceptedEdit::Replant(AcceptedReplant::new(slot, record.u32(1))));
@@ -606,7 +626,7 @@ fn accepted_edit<'r>(
         return Some(AcceptedEdit::Selection(input));
     }
     if let Some(input) = AcceptedImprovement::decode(record) {
-        return Some(AcceptedEdit::Improve(input));
+        return Some(AcceptedEdit::Player(PlayerEdit::Improve(input)));
     }
     None
 }
@@ -795,7 +815,7 @@ pub mod replay;
 #[path = "improvement.rs"]
 mod improvement;
 pub use improvement::AcceptedImprovement;
-pub(crate) use improvement::Improvement;
+pub use improvement::Improvement;
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn selection(&mut self) -> (u64, u64) {
@@ -1179,12 +1199,9 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
 /// Finish this edit and any resulting callbacks before consuming the next one.
 pub enum AcceptedEdit<'r> {
     Player(PlayerEdit<'r>),
-    Stance(AcceptedStance),
     Replant(AcceptedReplant),
     Unload(AcceptedUnload),
     Selection(AcceptedSelection),
-    Improve(AcceptedImprovement),
-    Epoch(AcceptedEpoch),
     Speed(GameSpeed),
     Daylight(DaylightCommand),
     Resign(AcceptedResignation),
@@ -1266,15 +1283,11 @@ pub struct AcceptedEpoch {
 }
 
 impl AcceptedEpoch {
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    fn prepare(self, world: &crate::World) -> Option<crate::tech::nodes::EpochAdvance> {
         use crate::units::player::PlayerQuery;
-        let tree = owner.inspect(|world| {
-            let sender = accepted::sender(world, self.slot)?;
-            crate::tech::nodes::ActiveTree.read(world, sender.as_handle())
-        });
-        if let Some(tree) = tree {
-            tree.walk_in(owner).advance_epoch();
-        }
+        let sender = accepted::sender(world, self.slot)?;
+        let tree = crate::tech::nodes::ActiveTree.read(world, sender.as_handle())?;
+        Some(tree.prepare_advance(world))
     }
 }
 
@@ -1288,7 +1301,37 @@ pub use replant::AcceptedReplant;
 #[cfg(not(test))]
 pub(super) use replant::ReplantOrders;
 
-pub struct PlayerEdit<'r> {
+/// These orders start under the same edit that resolves the player.
+/// Only payment, research, visibility callbacks and local notices escape.
+pub enum PlayerEdit<'r> {
+    Record(PlayerRecord<'r>),
+    Stance(AcceptedStance),
+    Epoch(AcceptedEpoch),
+    Improve(AcceptedImprovement),
+}
+
+#[cfg(not(test))]
+#[must_use]
+pub enum PlayerStep {
+    Notice(PlayerNotice),
+    Stance(crate::units::player_diplomacy::PendingStance),
+    Epoch(crate::tech::nodes::EpochAdvance),
+    Improve(Improvement),
+}
+
+#[cfg(not(test))]
+impl PlayerEdit<'_> {
+    pub fn apply_in(self, world: &mut crate::World) -> Option<PlayerStep> {
+        match self {
+            Self::Record(edit) => edit.apply_in(world).map(PlayerStep::Notice),
+            Self::Stance(input) => input.begin(world).map(PlayerStep::Stance),
+            Self::Epoch(input) => input.prepare(world).map(PlayerStep::Epoch),
+            Self::Improve(input) => input.begin(world).map(PlayerStep::Improve),
+        }
+    }
+}
+
+pub struct PlayerRecord<'r> {
     order: PlayerOrder,
     record: Record<'r>,
 }
@@ -1300,7 +1343,7 @@ pub enum PlayerNotice {
     Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7] },
 }
 
-impl PlayerEdit<'_> {
+impl PlayerRecord<'_> {
     #[must_use = "deliver player notifications after releasing the world"]
     pub fn apply_in(self, world: &mut crate::World) -> Option<PlayerNotice> {
         self.order.apply_in(world, &self.record)
@@ -1794,6 +1837,7 @@ mod tests {
         commands: Vec<(u64, UnitCommand)>,
         player_commands: Vec<(u64, PlayerCommand)>,
         killed: Vec<u64>,
+        after_kill: Vec<(Question, i64)>,
         quote: Option<DeleteRefund>,
         refunds: Vec<(DeleteRefund, usize)>,
         deletable: Vec<u64>,
@@ -1974,10 +2018,15 @@ mod tests {
             self.sounds.push(sound);
         }
         fn game_message(&mut self, _message: u64, _body: GameMessage) {}
+        fn refund(&mut self, quote: DeleteRefund) {
+            self.refunds.push((quote, self.killed.len()));
+        }
         fn unit_command(&mut self, unit: u64, command: UnitCommand) {
             match command {
-                UnitCommand::Refund(quote) => self.refunds.push((quote, self.killed.len())),
-                UnitCommand::Kill => self.killed.push(unit),
+                UnitCommand::Kill => {
+                    self.killed.push(unit);
+                    self.answers.append(&mut self.after_kill);
+                }
                 UnitCommand::Disband { player, fraction, .. } => self.disbands.push((player, unit, fraction)),
                 _ => self.commands.push((unit, command)),
             }
@@ -2013,7 +2062,7 @@ mod tests {
     }
 
     fn run(h: &mut Script, message_type: u8, r: &mut [u8; EE_NETMSG_RECORD_BYTES], list: &[u8]) {
-        if let Some(AcceptedEdit::Player(edit)) = execute(h, 0x1000, message_type, 3, r, list) {
+        if let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) = execute(h, 0x1000, message_type, 3, r, list) {
             if let Some(notice) = h.simulation_owner().update(|world| edit.apply_in(world)) {
                 notice.deliver(h);
             }
@@ -2264,7 +2313,9 @@ mod tests {
                 (6, &[2]),
             ],
         );
-        let AcceptedEdit::Player(edit) = execute(&mut h, 0x1000, t::PAY_TRIBUTE, 3, &mut r, &[]).unwrap() else {
+        let AcceptedEdit::Player(PlayerEdit::Record(edit)) =
+            execute(&mut h, 0x1000, t::PAY_TRIBUTE, 3, &mut r, &[]).unwrap()
+        else {
             panic!("player edit")
         };
         let notice = h.simulation_owner().update(|world| edit.apply_in(world)).unwrap();
@@ -2397,7 +2448,9 @@ mod tests {
     fn increment_epic_researches_the_senders_next_epoch_and_stops_at_the_end() {
         let mut host = Script::default();
         let mut record = record(t::INCREMENT_EPIC, &[]);
-        let Some(AcceptedEdit::Epoch(order)) = execute(&mut host, 1, t::INCREMENT_EPIC, 7, &mut record, &[]) else {
+        let Some(AcceptedEdit::Player(PlayerEdit::Epoch(order))) =
+            execute(&mut host, 1, t::INCREMENT_EPIC, 7, &mut record, &[])
+        else {
             panic!("expected increment epic")
         };
         let owner = host.simulation_owner();
@@ -2419,11 +2472,16 @@ mod tests {
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
             (tree, next)
         });
-        AcceptedEpoch { slot: 6 }.apply(owner);
+        let advance = |order: AcceptedEpoch| {
+            if let Some(epoch) = owner.inspect(|world| order.prepare(world)) {
+                epoch.finish(owner);
+            }
+        };
+        advance(AcceptedEpoch { slot: 6 });
         assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 0);
-        order.apply(owner);
+        advance(order);
         assert!(owner.inspect(|world| world.tech().fields(next).mIsResearched));
-        AcceptedEpoch { slot: 7 }.apply(owner);
+        advance(AcceptedEpoch { slot: 7 });
         assert_eq!(owner.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch), 1);
     }
 
@@ -2487,13 +2545,25 @@ mod tests {
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
         let mut h = Script::default();
-        let Some(AcceptedEdit::Improve(input)) = execute(&mut h, 1, t::IMPROVE_UNIT, 7, &mut bytes, &[]) else {
+        let Some(AcceptedEdit::Player(PlayerEdit::Improve(input))) =
+            execute(&mut h, 1, t::IMPROVE_UNIT, 7, &mut bytes, &[])
+        else {
             panic!("expected an accepted improvement");
         };
         assert_eq!(h.inspections, 0);
         assert_eq!(input.resolve(&world), Some(Improvement { buyer, ty: 55, kind: 4, local: true }));
         world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
         assert_eq!(input.resolve(&world), None);
+    }
+
+    #[test]
+    fn deletion_resumes_at_the_next_live_slot_but_keeps_the_initial_count() {
+        let mut h = selected_pair();
+        h.deletable.extend([0x11, 0x22, 0x33, 0x44]);
+        h.after_kill.extend([(Question::Count, 3), (Question::At(1), 0x33), (Question::At(2), 0x44)]);
+        run(&mut h, t::KILL_UNIT, &mut record(t::KILL_UNIT, &[(1, &[1])]), &[]);
+        assert_eq!(h.killed, [0x11, 0x33]);
+        assert_eq!(h.inspections, 2);
     }
 
     #[test]
@@ -2548,7 +2618,7 @@ mod tests {
         });
         h.answers.push((Question::Current, players[1] as i64));
         let mut r = record(kind, &[(1, &[0])]);
-        let Some(AcceptedEdit::Player(edit)) = execute(&mut h, 1, kind, 0, &mut r, &[]) else {
+        let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) = execute(&mut h, 1, kind, 0, &mut r, &[]) else {
             panic!("expected civilization expiry");
         };
         assert_eq!(h.world, [WorldCommand::TimerExpired]);
@@ -2621,7 +2691,8 @@ mod tests {
             run(&mut h, kind, &mut record(kind, &[]), &[]);
         }
         let mut jit = record(t::JIT_MANUFACTURING, &[]);
-        let AcceptedEdit::Player(edit) = execute(&mut h, 0x1000, t::JIT_MANUFACTURING, 3, &mut jit, &[]).unwrap()
+        let AcceptedEdit::Player(PlayerEdit::Record(edit)) =
+            execute(&mut h, 0x1000, t::JIT_MANUFACTURING, 3, &mut jit, &[]).unwrap()
         else {
             panic!("player edit")
         };
@@ -2781,7 +2852,7 @@ mod tests {
         let kind = t::SET_DIPLOMATIC_STANCE;
         let mut r = record(kind, &[(1, &2i32.to_le_bytes()), (2, &(-1i32).to_le_bytes())]);
         let mut h = Script::default();
-        let Some(AcceptedEdit::Stance(input)) = execute(&mut h, 1, kind, 7, &mut r, &[]) else {
+        let Some(AcceptedEdit::Player(PlayerEdit::Stance(input))) = execute(&mut h, 1, kind, 7, &mut r, &[]) else {
             panic!("missing accepted stance")
         };
         let mut wire = [0; crate::netmsg::records::EE_NETMSG_RECORD_BYTES];

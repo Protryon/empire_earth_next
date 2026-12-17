@@ -95,6 +95,11 @@ pub struct GraphicRow {
 }
 
 impl GraphicRow {
+    /// Mounts are immutable for this row even if the active catalog changes.
+    pub(crate) fn turret_mounts(&self) -> &[TurretPart] {
+        self.geometry.layout.mounts()
+    }
+
     pub fn default_point(&self) -> ee_base::math::types::Ge3DPoint {
         self.targets.default
     }
@@ -316,7 +321,7 @@ impl GraphicLibrary {
     }
 
     pub fn turret_count(&self, handle: u64) -> usize {
-        self.lookup(handle as usize).map_or(0, |row| row.geometry.layout.mounts().len())
+        self.lookup(handle as usize).map_or(0, |row| row.turret_mounts().len())
     }
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
@@ -324,7 +329,7 @@ impl GraphicLibrary {
         let storage = row.storage.lock().unwrap();
         let parts = &storage.parts;
         crate::units::cu_life::GraphicComponents {
-            turrets: row.geometry.layout.mounts().len(),
+            turrets: row.turret_mounts().len(),
             orbitals: parts
                 .orbitals
                 .iter()
@@ -340,7 +345,7 @@ impl GraphicLibrary {
 
     pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
         let row = self.lookup(handle as usize)?;
-        row.geometry.layout.mounts().get(index).copied()
+        row.turret_mounts().get(index).copied()
     }
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
@@ -446,10 +451,10 @@ mod tests {
         let (mut model, shared) = model_info::tests::sample();
         let mut child = model.sub_models[0].clone();
         child.name = b"turret_inner".to_vec();
-        child.frames[0].transform[7] = 3.;
+        child.frames[0].transform.m[1][3] = 3.;
         let outer = &mut model.sub_models[0];
         outer.name = b"turret_base".to_vec();
-        outer.frames[0].transform[7] = 2.;
+        outer.frames[0].transform.m[1][3] = 2.;
         outer.counts.as_mut().unwrap().sub_model = 1;
         outer.sub_models.push(child.clone());
         // The refused second child leaves a hole. A mixed-case prefix

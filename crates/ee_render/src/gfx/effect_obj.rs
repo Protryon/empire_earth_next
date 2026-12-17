@@ -2235,13 +2235,13 @@ pub fn queues_draw(pass: u32) {
     let raster = world().raster;
     for (texture, effects) in entries {
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
+            crate::gfx::effect_batch::begin(resolve_texture(AnimatedTextureId::from_raw(texture)));
         }
         for queued in &effects {
             draw_queued_effect(queued, op, raster);
         }
         if pass != 3 {
-            crate::gfx::ffi::ee_gfx_effect_batches_flush(raster);
+            crate::gfx::effect_batch::BatchRecorder::new(raster).flush_all();
         }
     }
 }

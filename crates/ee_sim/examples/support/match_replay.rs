@@ -1,8 +1,10 @@
-//! A fixed two-seat match. Static roster and rules are fixture data.
-//! Persist the changing ledger alongside the production manager bytes.
+//! A two-seat match with a portable roster, turn and scenario. The fixture
+//! supplies class definitions, external fire targets and the AI script.
 use super::{climate::Climate, opponent::Opponent, Driver};
 use ee_sim::netmsg::bodies::replay::Cursor;
-use ee_sim::units::tick_driver::offline::{Inputs, Server};
+use ee_sim::units::tick_driver::offline::{
+    ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, UnitArchive,
+};
 pub(super) const END: u32 = 4096;
 
 pub(super) struct Match {
@@ -29,16 +31,14 @@ impl Match {
     }
 }
 use ee_sim::{
-    app::teams_ffi,
-    ids::PlayerId,
-    save_versions::LoadSource,
+    ids::{PlayerId, SavedUnitId},
     scenario::{
         lists::ScenarioElementKind::{Conditions, Effects, Triggers},
         round::OfflineRound,
-        stream::{manager_load_bytes, manager_save_bytes, new_offline_manager},
+        stream::new_offline_manager,
     },
-    units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
-    world::{view::WorldView, Player},
+    units::game_over::OfflineVictory,
+    world::view::WorldView,
 };
 use std::io;
 
@@ -46,41 +46,59 @@ fn opponent() -> PlayerId {
     PlayerId::new(2).unwrap()
 }
 
-pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Result<Match> {
-    fn section(bytes: &[u8]) -> io::Result<(&[u8], &[u8])> {
-        let (len, rest) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
-        rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or(io::ErrorKind::InvalidData.into())
-    }
-    let (saved, ai, restored) = if let Some((bytes, server)) = saved {
-        let (scenario, ai) = section(bytes)?;
+pub(super) fn setup(driver: &Driver, saved: Option<(MatchArchive<'_>, Server)>) -> io::Result<Match> {
+    let (saved, restored) = if let Some((archive, server)) = saved {
         if driver.time_of_day.to_bits() != server.time_of_day.to_bits() || driver.yaw.to_bits() != server.yaw.to_bits()
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        (Some(scenario), Some(ai), Some(server))
+        (Some(archive), Some(server))
     } else {
         driver.store.shared().clock.retire();
-        (None, None, None)
+        (None, None)
     };
     let round = driver.store.update(|world| -> io::Result<OfflineRound> {
-        let mut second = Box::new(Player::new_computer());
-        second.lists = Some(Box::default());
-        world.set_player(opponent(), second);
-        world.initialize_player_groups(opponent());
-        for (team, slot) in [1u8, 2].into_iter().enumerate() {
-            let player = world.player_mut(PlayerId::new(slot).unwrap()).unwrap();
-            player.rts.mPlayerID = slot.into();
-            player.rts.mSlot = slot;
-            player.kind.mKind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
-            player.saved.mEndOfGameCount = 1;
-            teams_ffi::set_team_in(world, team, &[slot.into()]);
+        if let Some(archive) = &saved {
+            let units = UnitArchive::capture_roster(world).map_err(io::Error::other)?;
+            if archive.units.as_ref() != Some(&units) {
+                return Err(io::Error::other("unit state changed on fresh installation"));
+            }
+            return archive.restore_round(world).map_err(io::Error::other)?.ok_or(io::ErrorKind::InvalidData.into());
         }
-        let manager = if let Some(bytes) = saved {
-            let (wood, payload) = bytes.split_first_chunk::<4>().ok_or(io::ErrorKind::InvalidData)?;
-            world.player_mut(opponent()).unwrap().saved.mResourceCaps[3] = i32::from_le_bytes(*wood);
-            manager_load_bytes(world.scenario_mut(), payload, LoadSource::SavedGame)
-                .map_err(|_| io::ErrorKind::InvalidData)?
-        } else {
+        // The arena allocation and player roster each held a reference.
+        // Leave only the roster and any live step-list references, exactly
+        // as the child gets from fresh installation.
+        for raw in super::physics::AMBIENT {
+            let key = world
+                .units()
+                .id_by_saved(SavedUnitId::new(raw))
+                .ok_or_else(|| io::Error::other("missing registered actor"))?;
+            if world.units_mut().release_holder(key).is_none_or(|n| n == 0) {
+                return Err(io::Error::other("missing ambient roster hold"));
+            }
+        }
+        let id = PlayerId::new(1).unwrap();
+        let mut first = Seat::human(id);
+        let player = world.player(id).unwrap();
+        first.saved = player.saved;
+        first.next_unit = player.rts.mNextUniqueID;
+        first.heals_units = true;
+        first.saved.mEndOfGameCount = 1;
+        let mut second = Seat::computer(
+            opponent(),
+            ComputerSeat {
+                difficulty: 0,
+                active: true,
+                started: true,
+                population_cap: 31,
+                next_population_time: i32::MAX,
+            },
+        );
+        second.saved.mEndOfGameCount = 1;
+        second.saved.mResourceCaps[5] = 1_000_000;
+        let roster = Roster { seats: vec![first, second], teams: vec![vec![id], vec![opponent()]] };
+        roster.install_with_human(world, id).map_err(io::Error::other)?;
+        let manager = {
             let store = world.scenario_mut();
             let id = new_offline_manager(store);
             let trigger = store.new_element(Triggers);
@@ -131,40 +149,52 @@ pub(super) fn setup(driver: &Driver, saved: Option<(&[u8], Server)>) -> io::Resu
     } else {
         (Climate::install(&driver.store, None)?, Cursor::default())
     };
+    let ai = saved.map(|archive| archive.ai.ok_or(io::ErrorKind::InvalidData)).transpose()?;
     let opponent = Opponent::install(&driver.store, ai)?;
     Ok(Match { round, opponent, climate, cursor })
 }
 
 pub(super) fn save(driver: &Driver, state: &Match) -> io::Result<Vec<u8>> {
-    let round = &state.round;
-    let scenario = driver.store.update(|world| {
-        let mut bytes = world.player(opponent()).unwrap().saved.mResourceCaps[3].to_le_bytes().to_vec();
-        bytes.extend(manager_save_bytes(world.scenario_mut(), round.victory.manager).unwrap());
-        bytes
-    });
     let server = Server {
         cursor: state.cursor.clone(),
         weather: Some(state.climate.manager()),
         time_of_day: driver.time_of_day,
         yaw: driver.yaw,
     };
-    let turn = server.checkpoint_turn(&driver.store).map_err(io::Error::other)?;
-    let mut payload = (turn.len() as u32).to_le_bytes().to_vec();
-    payload.extend(turn);
-    payload.extend((scenario.len() as u32).to_le_bytes());
-    payload.extend(scenario);
-    payload.extend(state.opponent.save()?);
-    Ok(payload)
+    let sections = MatchSections { terrain: true, units: MatchUnits::Roster, round: Some(&state.round), ai: true };
+    MatchArchive::save(&driver.store, &server, sections).map_err(io::Error::other)
 }
 
-pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32)) {
+pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'static str, u32)) {
     let round = &state.round;
-    emit(state.cursor.selection[1].into());
-    emit(state.cursor.pending_daylight.len() as u32);
-    state.opponent.observe(&mut emit);
-    state.climate.observe(&driver.store, &mut emit);
+    let mut block = |name, bytes: &[u8]| {
+        sample(name, bytes.len() as u32);
+        for chunk in bytes.chunks(4) {
+            let mut word = [0; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            sample(name, u32::from_le_bytes(word));
+        }
+    };
+    block("commands", &state.cursor.checkpoint().expect("admitted commands"));
+    driver.store.inspect(|world| {
+        let roster = Roster::capture(world).expect("installed seats");
+        block("roster", &roster.encode().expect("player ledger"));
+        let units = UnitArchive::capture_roster(world).expect("both player unit lists");
+        block("units", &units.encode().expect("roster unit state"));
+    });
+    state.opponent.observe(|word| sample("AI", word));
+    state.climate.observe(&driver.store, |word| sample("weather", word));
     driver.store.inspect(|world| {
         assert!(WorldView::from_world(world).is_none());
+        let mut emit = |word| sample("scenario", word);
+        emit(round.time_of_day.to_bits());
+        emit(round.speed.to_bits());
+        emit(round.difficulty as u32);
+        emit(round.victory.wonders);
+        emit(round.victory.enabled.into());
+        emit(round.victory.cinematic.into());
+        emit(round.victory.scenario.into());
+        emit(round.victory.local.map_or(u32::MAX, |id| id.raw().into()));
         let manager = world.scenario().manager(round.victory.manager).unwrap();
         emit(manager.fields.mTime.to_bits());
         emit(manager.fields.mTriggerTimer.to_bits());
@@ -179,9 +209,6 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut emit: impl FnMut(u32))
             emit(player.rts.mPlayerID);
             emit(player.saved.mGameResult);
             emit(player.statistics.mEndTime);
-            for amount in player.saved.mResourceCaps {
-                emit(amount as u32);
-            }
         }
     });
 }

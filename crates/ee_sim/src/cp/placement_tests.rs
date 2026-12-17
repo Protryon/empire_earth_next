@@ -102,7 +102,7 @@ impl Fake {
 }
 
 impl PlaceHost for Fake {
-    fn scope_open(&mut self, method: u32) -> u64 {
+    fn scope_open(&mut self, method: u32, _unit: Option<u64>) -> u64 {
         u64::from(method == super::lists::EE_CP_PLCE_CENTER_LOAD)
     }
     fn scope_on(&mut self, scope: u64) -> bool {

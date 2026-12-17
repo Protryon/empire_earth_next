@@ -66,7 +66,7 @@ impl<'a> Plce<'a> {
         me: CpHandle,
         method: u32,
     ) -> Self {
-        let scope = crate::cp::place_capture::scope_begin_in(owner, recording, me.0, method, false);
+        let scope = crate::cp::place_capture::scope_begin_in(owner, recording, me.0, method, false, None);
         Self { owner, scope: std::cell::RefCell::new(scope) }
     }
     fn i(&self, w: i64) -> &Self {

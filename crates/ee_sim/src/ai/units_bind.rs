@@ -1951,7 +1951,7 @@ fn admit(g: &Seat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32>
                 }
                 continue;
             };
-            if (matches!(test, Test::Builder)
+            if (matches!(test, Test::Builder | Test::Mobile)
                 && g.t.view().is_none()
                 && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
                 || c.complex_fields().mIsDisabled
@@ -2066,10 +2066,49 @@ fn done(l: LuaCtx<'_>, g: &Seat<'_>, s: StateRef, verb: &str, a: i32, b: i32) ->
     result(l, OK, n, 0)
 }
 
+fn begin_selection<'a, 't>(
+    l: LuaCtx<'a>,
+    input: BindingWorld<'t>,
+    test: Test,
+    verb: &str,
+) -> Result<(Seat<'t>, StateRef<'a>), i32> {
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        return Err(result(l, BAD_ARGUMENT, 0, 0));
+    };
+    let state = begin(l, &g, false, test, verb)?;
+    Ok((g, state))
+}
+
+fn order_tiles(g: &Seat<'_>, s: StateRef<'_>, tiles: &[(i32, i32)]) -> bool {
+    s.read(|world, _| {
+        let map = match g.t.view() {
+            Some(view) => view.map(),
+            None => crate::units::rec::MapSource::Order.select(world).map(crate::world::MapView::from_map),
+        };
+        map.is_some_and(|map| tiles.iter().copied().all(|(x, y)| map.tile(i64::from(x), i64::from(y)).is_some()))
+    })
+}
+
 /// `ai.move(ids, x, y, {queue, forced, formation})`
 fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "move");
-    let Some((x, y)) = xy_arg(l, &g, 2) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "move") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
+    if !is_int(l, 2) || !is_int(l, 3) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let (x, y) = (int_at(l, 2), int_at(l, 3));
+    if x < 0 || y < 0 || !order_tiles(&g, s, &[(x, y)]) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    // A valid tile alone cannot service a route. Reject before changing
+    // the selection or taking ownership of any installed actor.
+    if g.t.view().is_none() && s.read(|world, _| world.path_manager.is_none()) {
+        trace_cmd(&g, s, "move", CANNOT_DO, 0, x, y);
+        return result(l, CANNOT_DO, 0, 0);
+    }
     let queue = opt_bool(l, 4, c"queue", false);
     let forced = opt_bool(l, 4, c"forced", false);
     let formation = opt_bool(l, 4, c"formation", false);
@@ -2092,12 +2131,8 @@ fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.attack(ids, target, {queue})`: the target seen now, or a building the player remembers
 fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return result(l, BAD_ARGUMENT, 0, 0);
-    };
-    let s = match begin(l, &g, false, Test::CanAttack, "attack") {
-        Ok(state) => state,
+    let (g, s) = match begin_selection(l, input, Test::CanAttack, "attack") {
+        Ok(pair) => pair,
         Err(n) => return n,
     };
     let id = forwarded_arg(l, s, 2);
@@ -2180,15 +2215,6 @@ fn lua_gather(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     done(l, &g, s, "gather", id, 0)
 }
 
-fn builders<'a, 't>(l: LuaCtx<'a>, input: BindingWorld<'t>, verb: &str) -> Result<(Seat<'t>, StateRef<'a>), i32> {
-    let Some(g) = input.command_seat(l) else {
-        StateRef::of(l, input.player);
-        return Err(result(l, BAD_ARGUMENT, 0, 0));
-    };
-    let state = begin(l, &g, false, Test::Builder, verb)?;
-    Ok((g, state))
-}
-
 /// `EECPUnitsNewBuilding`: the newest own building of a class whose tile is (x, y), else the first such pending
 /// foundation (0: none)
 fn new_building(g: &Seat<'_>, state: StateRef, unit_type: i32, x: i32, y: i32, above: i32) -> i32 {
@@ -2227,7 +2253,7 @@ fn class_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 /// `ai.build(ids, type, x, y, {queue})` -> ..., the foundation's id: the citizens build it (it is the script's)
 fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match builders(l, input, "build") {
+    let (g, s) = match begin_selection(l, input, Test::Builder, "build") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2527,7 +2553,10 @@ fn lua_cancel(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.formation(ids, kind)`
 fn lua_formation(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    command!(l, input, g, s, false, Test::Mobile, "formation");
+    let (g, s) = match begin_selection(l, input, Test::Mobile, "formation") {
+        Ok(pair) => pair,
+        Err(n) => return n,
+    };
     if !is_int(l, 2) || !(0..=16).contains(&l.to_integer(2)) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
@@ -2695,7 +2724,7 @@ const NOT_IN_EPOCH: i32 = 10;
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match builders(l, input, "wall") {
+    let (g, s) = match begin_selection(l, input, Test::Builder, "wall") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
@@ -2705,15 +2734,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let tech = s.read(|world, _| class_at(world, unit_type).filter(|c| c.wall()).map(|c| c.technology()));
     let Some(tech) = tech.filter(|_| (3..=6).all(|i| is_int(l, i))) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x1, y1, x2, y2) = (int_at(l, 3), int_at(l, 4), int_at(l, 5), int_at(l, 6));
-    let valid = s.read(|world, _| {
-        let map = match g.t.view() {
-            Some(view) => view.map(),
-            None => crate::units::rec::MapSource::Order.select(world).map(crate::world::MapView::from_map),
-        };
-        map.is_some_and(|map| {
-            [(x1, y1), (x2, y2)].into_iter().all(|(x, y)| map.tile(i64::from(x), i64::from(y)).is_some())
-        })
-    });
+    let valid = order_tiles(&g, s, &[(x1, y1), (x2, y2)]);
     if !valid {
         return result(l, BAD_ARGUMENT, 0, 0);
     }

@@ -266,7 +266,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
             trilinear: p.mTrilinearFilter,
             host: &GOBJ_HOST,
         });
-        edit_graphic(object, |view, parts| gobj_media::ee_gfx_gobj_load(view, parts, &load))
+        edit_graphic(object, |view, parts| view.load_media(parts, &load))
     }
     #[cfg(test)]
     {
@@ -277,7 +277,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
 
 fn graphic_unload_step(object: &GraphicRow) -> bool {
     edit_graphic(object, |view, parts| {
-        gobj_media::ee_gfx_gobj_unload(view, &GOBJ_HOST);
+        view.unload_media(&GOBJ_HOST);
         *parts = GraphicParts::default();
     });
     true
@@ -600,13 +600,6 @@ impl Sound {
             m.register_one_shot(sample, handle);
         }
         0
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn play_default(sound: usize) {
-    if let Some(row) = sound_obj(sound) {
-        row.play(row.sample(), [row.fields().mVolume, 0., 1.], false);
     }
 }
 

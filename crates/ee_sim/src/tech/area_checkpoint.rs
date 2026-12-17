@@ -12,7 +12,7 @@ use crate::world::{
 };
 use crate::World;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, FsWrite, MemoryBuffer};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Effect {
@@ -39,6 +39,24 @@ pub struct AreaCheckpoint {
     effects: Vec<Effect>,
     units: BTreeMap<SavedUnitId, Links>,
     active: Vec<u32>,
+}
+
+/// Template loads in restored effect order. Deliver after releasing the world
+/// so media observers can inspect the complete holder graph.
+#[derive(Debug)]
+#[must_use = "deliver restored template loads before the first area tick"]
+pub struct AreaLoads {
+    records: Arc<super::AreaRecords>,
+    media: Vec<AreaMedia>,
+}
+
+impl AreaLoads {
+    pub fn deliver(self, store: &WorldStore) {
+        assert!(Arc::ptr_eq(&self.records, &store.shared().areas), "area loads belong to another session");
+        for asset in self.media {
+            asset.apply(store, &self.records);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,17 +194,8 @@ impl AreaCheckpoint {
     /// Use after restoring the unit arena and matching template catalog.
     /// Validate every destination before installing the first holder. Deliver
     /// media loads after releasing the borrow so later retirement is balanced.
-    pub fn restore(&self, store: &WorldStore) -> Result<(), Error> {
+    pub fn restore(&self, world: &mut World) -> Result<AreaLoads, Error> {
         let refs = self.references()?;
-        let media = store.update(|world| self.install(world, refs))?;
-        let records = store.shared().areas.clone();
-        for asset in media {
-            asset.apply(store, &records);
-        }
-        Ok(())
-    }
-
-    fn install(&self, world: &mut World, refs: Vec<u32>) -> Result<Vec<AreaMedia>, Error> {
         if !world.shared.fixups.is_empty() {
             return Err(Error::PendingRepair);
         }
@@ -256,7 +265,7 @@ impl AreaCheckpoint {
         }
         records.manager.lock().unwrap().mEffects.items = bind(&self.active);
         world.shared.clock.update(|c| c.mAreaEffectsClock = self.elapsed_ms);
-        Ok(media)
+        Ok(AreaLoads { records, media })
     }
 }
 

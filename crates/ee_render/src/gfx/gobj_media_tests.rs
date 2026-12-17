@@ -168,11 +168,11 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         sounds: [&a, &b],
     };
     obj.texture_names[3] = b"own";
-    assert_eq!(ee_gfx_gobj_load(&mut obj, &mut Found::default(), &load), 0);
+    assert_eq!(obj.load_media(&mut Found::default(), &load), 0);
     assert!(obj.tags.is_some());
     assert_eq!(obj.textures[3].unwrap().to_raw(), 3);
     assert_eq!(obj.textures[4].unwrap().to_raw(), 1);
-    ee_gfx_gobj_unload(&mut obj, &host);
+    obj.unload_media(&host);
     assert!(obj.tags.is_none());
     assert!(obj.textures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);

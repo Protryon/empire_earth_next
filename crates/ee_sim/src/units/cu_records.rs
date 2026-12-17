@@ -1209,7 +1209,6 @@ mod recording {
         SetModelXY,
         SetModelXYZ,
         SetTileScale,
-        StartFanaticism,
 
         ApplyOf,
         ApplyTransformation,
@@ -1319,7 +1318,6 @@ mod recording {
         TakeOffMap,
         SetAnimationState,
         UpdateWaterStateOff,
-        SetHitPoints,
         ClearGatheredResource,
         ClearGoalQueue,
         PayInsurance,
@@ -1421,7 +1419,6 @@ mod recording {
         PostLoadTechnology,
         ContinentCategory,
         ContinentById,
-        FanaticismCost,
         ReloadRange,
         UnloadFailedText,
         CaptureIgnore,

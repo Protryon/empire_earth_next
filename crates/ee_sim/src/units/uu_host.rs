@@ -370,12 +370,4 @@ impl UuWorld for Session<'_> {
     ) -> u64 {
         uu_world_ops::make_wall_piece(&mut super::uu_cases::OwnedOps(self.0), class, player, x, y, corner, placement)
     }
-
-    type DepositTarget = super::uu_cases::Attachment;
-    fn deposit_effect(&mut self, target: Self::DepositTarget) {
-        target.emit(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
-    }
-    fn credit_deposit(&mut self, container: u64, unit: u64, credit: super::uu_world::DepositCredit) {
-        super::host_fwd::deposit_resource(self.0, container, unit, credit);
-    }
 }

@@ -163,7 +163,7 @@ impl AreaLaunch {
             Self::Reserved(result) => Some(result),
             Self::Observed { unit, graphic, at } => {
                 OrderObservation::StartPoint(at).emit(owner);
-                Some(reserve(owner, graphic, at, Some(unit)))
+                Some(owner.update(|world| place(world, graphic, at, Some(unit))))
             }
         }
     }
@@ -180,20 +180,17 @@ fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Opti
     (at, effect)
 }
 
-fn reserve(owner: &dyn GameWorld, graphic: u64, at: Ge3DPoint, unit: Option<u64>) -> Placement {
-    owner.update(|world| place(world, graphic, at, unit))
+pub(super) fn impact_in(world: &mut World, step: &InfectionStep<'_>) -> Option<Placement> {
+    let graphic = step.class.effects[1];
+    (graphic != 0).then(|| place(world, graphic, step.links.mTargetLocation, None))
 }
 
-pub(super) fn impact(step: &InfectionStep<'_>) -> Option<Placement> {
-    let graphic = step.class.effects[1];
-    if graphic == 0 {
-        return None;
-    }
-    let (at, effect) = reserve(step.owner, graphic, step.links.mTargetLocation, None);
+pub(super) fn publish_impact(step: &mut InfectionStep<'_>, (at, effect): Placement) {
     if step.capture {
         OrderObservation::PlacedEffect { effect, at }.emit(step.owner);
     }
-    Some((at, effect))
+    step.links.mEffectHandle.mValue = effect;
+    step.commit();
 }
 
 #[cfg(test)]
@@ -294,7 +291,10 @@ mod tests {
         assert_eq!(launch(&step), Some((Ge3DPoint { z: 0., ..target }, 1)));
         step.class = &staged;
         assert_eq!(launch(&step), Some((target, 2)));
-        assert_eq!(impact(&step), Some((Ge3DPoint { z: 4.05, ..target }, 3)));
+        let impact = step.owner.update(|world| impact_in(world, &step)).unwrap();
+        assert_eq!(impact, (Ge3DPoint { z: 4.05, ..target }, 3));
+        publish_impact(&mut step, impact);
+        assert_eq!(step.links.mEffectHandle.mValue, 3);
         let sea = Ge3DPoint { z: 0., ..target };
         let ground = Ge3DPoint { z: 4.05, ..target };
         let shot = |at, handle| Output::Effect {

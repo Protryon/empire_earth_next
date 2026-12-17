@@ -42,6 +42,8 @@ pub struct World {
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
     #[cfg(not(test))]
+    pub(super) queued_endpoints: Vec<super::effect_store::offline::QueuedEndpoints>,
+    #[cfg(not(test))]
     pub(super) offline_projectiles: Option<Box<super::effect_store::offline::Projectiles>>,
     /// A player may be constructed before receiving a slot. Keep identities
     /// unique across game resets for the lifetime of this session.
@@ -238,6 +240,8 @@ impl World {
             executing_local_selection: false,
             outputs: Vec::new(),
             #[cfg(not(test))]
+            queued_endpoints: Vec::new(),
+            #[cfg(not(test))]
             offline_projectiles: None,
             last_alert_channel: 0,
             voices: Default::default(),
@@ -353,6 +357,7 @@ impl World {
         self.shared.environment.calamities.discard_orders();
         #[cfg(not(test))]
         {
+            self.queued_endpoints.clear();
             self.offline_projectiles = None;
         }
         let _ = self.units.drain_all();

@@ -5,8 +5,6 @@ use super::{
     area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY, area_records::Search, calamity_class::ClassSnapshot,
     calamity_record::InfectionStep, calamity_update::kind,
 };
-#[cfg(not(test))]
-use super::{calamity_infection, calamity_record::OrderObservation};
 use crate::units::{cu_world, player_units::Roster, rec::MapSource, UnitMembership};
 use crate::World;
 use ee_base::math::{types::Ge2DPoint, um::floor};
@@ -82,7 +80,7 @@ fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<
     None
 }
 
-enum Spread {
+pub(super) enum Spread {
     Immunity,
     Infect { unit: u64, active: super::contagion_store::ActiveHelper },
 }
@@ -106,43 +104,20 @@ fn admit(world: &mut World, step: &InfectionStep<'_>, units: &mut Vec<u64>) -> O
     None
 }
 
+/// The first admission scans tiles before collecting units. Later admissions
+/// retain that snapshot and check current ownership and immunity afresh.
 #[cfg(not(test))]
-pub(super) fn apply(step: &mut InfectionStep<'_>) {
-    let owner = step.owner;
-    let basic = step.class.kind == kind::AREA_EFFECT;
-    if step.capture {
-        if basic {
-            // The create observation sees the old ID. Publish it before
-            // the apply observation, which can itself alter candidates.
-            let id = calamity_infection::create(step, 0);
-            OrderObservation::CreateHelper(id).emit(owner);
-            step.fields.mIntPlaceHolder1 = id;
-            step.commit();
-        }
-        OrderObservation::ApplyEffect.emit(owner);
-    }
-    let mut candidates = None;
-    let mut returning: Option<super::contagion_store::ActiveHelper> = None;
-    while let Some(action) = owner.update(|world| {
-        if let Some(active) = returning.take() {
-            active.finish(&mut world.contagions);
-        }
-        let units = candidates.get_or_insert_with(|| {
-            if basic && !step.capture {
-                step.fields.mIntPlaceHolder1 = calamity_infection::install_empty(world, step);
-                step.commit();
-            }
-            drop(tiles(world, step));
-            let at = step.links.mTargetLocation;
-            crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], step.class.radius_tiles as f32)
-        });
-        admit(world, step, units)
-    }) {
-        if let Spread::Infect { unit, active } = action {
-            calamity_infection::infect(step, &active, unit);
-            returning = Some(active);
-        }
-    }
+pub(super) fn apply_in(
+    world: &mut World,
+    step: &InfectionStep<'_>,
+    candidates: &mut Option<Vec<u64>>,
+) -> Option<Spread> {
+    let units = candidates.get_or_insert_with(|| {
+        drop(tiles(world, step));
+        let at = step.links.mTargetLocation;
+        crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], step.class.radius_tiles as f32)
+    });
+    admit(world, step, units)
 }
 
 #[cfg(test)]

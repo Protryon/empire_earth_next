@@ -393,8 +393,8 @@ pub(super) enum GroupTask {
 }
 
 impl GroupTask {
-    /// Resolve saved IDs and allocate together. A pending target constructor
-    /// runs before installation, outside this borrow.
+    /// Resolve saved IDs and allocate together. Attack and patrol return the
+    /// staged goal to the caller for installation after this borrow.
     pub(super) fn install(
         self,
         world: &mut crate::World,
@@ -743,14 +743,16 @@ mod tests {
         assert_eq!(install(GroupTask::Patrol, Action::kActionMoveToNextPatrolPoint, &mut world), existing);
 
         world.groups_mut().get_raw_mut(task).unwrap().units.push(unit);
-        let (goal, attack) = GroupTask::Attack(saved).install(&mut world, &mut state).unwrap();
-        let attack = attack.unwrap();
-        assert_eq!((attack.a, attack.b), (unit, unit));
-        assert_eq!(attack.op, crate::units::rust_goal::GoalAction::NewAttack { convert: false });
+        let holders = world.units().holders(id).unwrap();
+        let (goal, deferred) = GroupTask::Attack(saved).install(&mut world, &mut state).unwrap();
+        assert!(deferred.is_none());
+        let attack = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
+        assert_eq!((attack.attacker, attack.target, attack.convert), (unit, unit, 0));
+        assert_eq!(world.units().holders(id), Some(holders + 1));
         assert_ne!(goal, existing);
         assert_eq!(world.groups().get_raw(task).unwrap().goal, existing);
         // Patrol construction retains both references before the previous
-        // group goal is cleared. Unlike attack, this needs no deferred call.
+        // group goal is cleared.
         let route = world.patrol_groups_mut().alloc(Default::default());
         world.units_mut().get_mut(id).unwrap().complex.mPatrolGroup = Some(route);
         let holders = world.units().holders(id).unwrap();

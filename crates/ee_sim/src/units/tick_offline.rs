@@ -127,3 +127,22 @@ pub use batch::RestoredBatch;
 mod checkpoint;
 #[path = "offline_sections.rs"]
 mod sections;
+
+#[path = "offline_roster.rs"]
+mod roster;
+pub use roster::{ComputerSeat, Roster, Seat};
+
+#[path = "offline_ai_checkpoint.rs"]
+mod ai_checkpoint;
+pub use ai_checkpoint::AiCheckpoint;
+#[path = "offline_units.rs"]
+mod ordinary;
+pub use ordinary::UnitArchive;
+
+#[path = "offline_match.rs"]
+mod archive;
+pub use archive::{MatchArchive, MatchSections, MatchUnits};
+
+#[path = "offline_terrain.rs"]
+mod terrain;
+pub use terrain::TerrainArchive;

@@ -136,13 +136,25 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     reference.cursor.selection[1] = 19;
     reference.cursor.processed = 14;
     reference.cursor.pending_daylight.push(DaylightCommand::Snap);
+    let settings = ee_sim::units::tick::CollisionSettings::from_saved(51, 6).unwrap();
+    live.update(|w| w.restore_collision(settings, std::num::NonZeroU32::new(7).unwrap()));
     let bytes = reference.checkpoint_turn(&live).unwrap();
+    let legacy = [b"EETR\x01".as_slice(), &bytes[17..]].concat();
+    let old = WorldStore::default();
+    Server::restore_turn(&old, &legacy, None).unwrap();
+    old.inspect(|w| assert_eq!(w.collision_settings, Default::default()));
+    for (at, bad) in [(9, 16_u32), (13, 0)] {
+        let mut invalid = bytes.clone();
+        invalid[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+        assert!(Server::restore_turn(&WorldStore::default(), &invalid, None).is_err());
+    }
     let restored = Arc::new(WorldStore::default());
     for cut in 0..bytes.len() {
         assert!(Server::restore_turn(&restored, &bytes[..cut], None).is_err());
     }
     assert!(Server::restore_turn(&restored, &bytes, Some((1, 4))).is_err());
     let mut resumed = Server::restore_turn(&restored, &bytes, None).unwrap();
+    restored.inspect(|w| assert_eq!((w.collision_settings, w.collision_period()), (settings, 7)));
     assert_eq!(resumed.checkpoint_turn(&restored).unwrap(), bytes);
     for (driver, store) in [(&mut reference, &live), (&mut resumed, &restored)] {
         let step = driver.step(store, None, Turn::default());

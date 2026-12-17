@@ -172,7 +172,7 @@ impl<'a> Route<'a> {
         (count, (count != 0 && (self.unit_domains & MV_MOVEMENT_SEA == 0 || count >= 3)).then(|| self.point(0)))
     }
 
-    fn bounded_index(&self, count: i32) -> i32 {
+    pub(super) fn bounded_index(&self, count: i32) -> i32 {
         if self.domains & (MV_MOVEMENT_AIR | MV_MOVEMENT_SEA) == 0 {
             return (count - 1).min(7);
         }
@@ -282,7 +282,11 @@ pub trait MoveHost {
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: u64) -> u64;
-    fn blocking_unit(&mut self, unit: u64) -> (Option<Obstacle>, crate::units::uu_line::CombatCapture);
+    fn detour(
+        &mut self,
+        dispatch: (u64, u64),
+        count: i32,
+    ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture);
     fn last_attacker(&mut self, unit: u64) -> u64;
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
@@ -304,9 +308,6 @@ pub trait MoveHost {
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64);
     fn drop_path(&mut self, unit: u64);
     fn install_route(&mut self, unit: u64, route: RouteEdit);
-    /// `mBoundedPathTiles.clear()` / `push_back`
-    fn clear_bounded_tiles(&mut self, unit: u64);
-    fn push_bounded_tile(&mut self, unit: u64, tile: Tile);
     /// `gPathManager.FindBoundedPath(unit, map, kind, unit tile, to, out, 50, true, &reached)`'s path;
     /// `EEPathManager::MergeWaypoints(path, unit->mWaypoints, 0)`
     fn find_bounded_path(&mut self, unit: u64, to: Tile) -> Vec<Ge3DPoint>;
@@ -355,6 +356,10 @@ fn side_count<H: MoveHost + ?Sized>(h: &mut H, obj: u64, at: Tile, count: &mut i
     Some(false)
 }
 
+fn bounded_tile([x, y]: Tile) -> crate::world::unit_fields::EeUnitsTilePoint {
+    crate::world::unit_fields::EeUnitsTilePoint { mX: x, mY: y }
+}
+
 /// `EEUnitClass::FindPath(unit)` (`class` the `this`).
 pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let PathInput { goal, attack, position, .. } = h.path_input(unit);
@@ -386,25 +391,30 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         h.path_input(unit).position
     };
     let mut tile = floor_tile(goal_point);
-    if h.motion(unit, |motion| motion.arrive(tile)).unwrap_or(tile == [0, 0]) {
+    if h.motion(unit, |motion| {
+        if motion.tile != tile {
+            motion.cx.mBoundedPathTiles.clear();
+        }
+        motion.arrive(tile)
+    })
+    .unwrap_or(tile == [0, 0])
+    {
         h.set_blocking_unit(unit, 0);
         set_collision_state(h, unit, 8);
         return;
     }
-    h.clear_bounded_tiles(unit);
     // Destination and arrival can change the path. Keep only the original count.
-    let index = h.route(class, unit, |route| route.bounded_index(count));
-    let (obstacle, capture) = h.blocking_unit(unit);
-    match obstacle {
-        Some(Obstacle::Footprint(carrier)) => {
-            for t in h.unit_tiles(carrier, 0.) {
-                h.push_bounded_tile(unit, t);
-            }
+    let (index, obstacle, capture) = h.detour((class, unit), count);
+    // Footprint enumeration may reenter. Append to the current list afterwards.
+    let footprint =
+        if let Some(Obstacle::Footprint(carrier)) = obstacle { h.unit_tiles(carrier, 0.) } else { Vec::new() };
+    h.edit_cx(unit, |cx| {
+        if let Some(Obstacle::One(point)) = obstacle {
+            cx.mBoundedPathTiles.push(bounded_tile(point));
         }
-        Some(Obstacle::One(tile)) => h.push_bounded_tile(unit, tile),
-        None => {}
-    }
-    h.edit_cx(unit, |cx| cx.mCollisionResolutionCount = 0.0);
+        cx.mBoundedPathTiles.extend(footprint.into_iter().map(bounded_tile));
+        cx.mCollisionResolutionCount = 0.;
+    });
     h.set_blocking_unit(unit, 0);
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
@@ -421,11 +431,9 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     });
     goal_point = selected.unwrap_or_else(|| h.path_input(unit).position);
     tile = floor_tile(goal_point);
-    for t in line {
-        if t[0] != tile[0] || t[1] != tile[1] {
-            h.push_bounded_tile(unit, t);
-        }
-    }
+    h.edit_cx(unit, |cx| {
+        cx.mBoundedPathTiles.extend(line.into_iter().filter(|t| *t != tile).map(bounded_tile));
+    });
     let mut path = h.find_bounded_path(unit, tile);
     if path.len() > 1 {
         let last = *path.last().expect("a path");
@@ -662,7 +670,7 @@ fn detour_points(path: Vec<Ge3DPoint>, previous: &[[f32; 3]], trim: bool, tile: 
 }
 
 impl RouteEdit {
-    pub(super) fn install(self, mut step: super::step::UnitStep<'_>) {
+    pub(super) fn install(self, step: &mut super::step::UnitStep<'_>) {
         match self {
             Self::Detour { path, trim } => {
                 let Some(u) = step.world.units().get_by_handle(step.handle) else {
@@ -748,8 +756,8 @@ fn set_first_contact(cx: &mut EeUnitsComplexUnitFields, location: &GeTransformat
     true
 }
 
-/// Only computer players run an avoidance callback. It can change the unit
-/// or recycle the goal, so defer both the tile read and attempt until it returns.
+/// For computer players the avoidance decision and its capture precede
+/// the path-attempt counter and origin tile read.
 #[derive(Debug, PartialEq)]
 pub(super) enum PathOrigin {
     Ready((i32, i32)),
@@ -759,7 +767,7 @@ pub(super) enum PathOrigin {
 impl crate::units::step::UnitStep<'_> {
     /// Use the originally requested goal even if destination callbacks have
     /// changed the current queue. Never follow a recycled slot.
-    pub(super) fn begin_path_request(self, goal: u64, location: &GeTransformation) -> (PathOrigin, PathOptions) {
+    pub(super) fn begin_path_request(&mut self, goal: u64, location: &GeTransformation) -> (PathOrigin, PathOptions) {
         let owner = self.key.and_then(|key| self.world.units_mut().get_mut(key)).and_then(|unit| {
             set_first_contact(&mut unit.complex, location);
             unit.rts.mPlayer
@@ -789,7 +797,7 @@ impl crate::units::step::UnitStep<'_> {
         (origin, options)
     }
 
-    pub(super) fn finish_path_request(self, goal: u64) -> (i32, i32) {
+    pub(super) fn finish_path_request(&mut self, goal: u64) -> (i32, i32) {
         crate::units::goal_obj::goal_add_path_attempts_in(self.world, goal, 1);
         self.key.and_then(|id| self.world.units().get(id)).map_or((0, 0), |unit| (unit.rts.mTileX, unit.rts.mTileY))
     }

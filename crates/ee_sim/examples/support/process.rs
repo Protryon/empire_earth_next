@@ -5,7 +5,7 @@ use super::{frame_words, inputs, match_replay, Archive, CollisionCommand, Driver
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const HEADER: &[u8; 8] = b"EEPHYS\0\x05";
+const HEADER: &[u8; 8] = b"EEPHYS\0\x0c";
 const MAX_TICKS: u32 = 4096;
 
 fn read_word(source: &mut impl Read) -> io::Result<u32> {
@@ -62,18 +62,18 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     let (mut driver, mut round) = if snapshot.is_empty() {
         (Driver::restore(archive), None)
     } else {
-        let (length, rest) = snapshot.split_first_chunk::<4>().ok_or_else(invalid)?;
-        let (turn, state) = rest.split_at_checked(u32::from_le_bytes(*length) as usize).ok_or_else(invalid)?;
-        let driver = Driver::new(1);
-        driver.store.shared().clock.retire();
-        // The fixture has no shots or casts attached to the opponent.
-        // All other units and terrain must be installed before turn restore.
-        driver.store.update(super::climate::install_map);
-        super::climate::install_terrain(&driver.store);
+        let mut state =
+            ee_sim::units::tick_driver::offline::MatchArchive::decode(&snapshot).map_err(io::Error::other)?;
+        // Only fixture deadlines, reservations and
+        // fire presentation remain in the auxiliary stream.
+        if length != 8 || state.units.as_ref().is_none_or(|units| units.player().is_some()) {
+            return Err(invalid());
+        }
+        // Install every target identity before restoring live casts and shots.
+        let driver = Driver::build(0, 0, Some(&mut state)).map_err(io::Error::other)?;
         let weather = (super::climate::MANAGER, ee_sim::app::storm::StormSchedule::default().max_storms);
-        let server = ee_sim::units::tick_driver::offline::Server::restore_turn(&driver.store, turn, Some(weather))
-            .map_err(io::Error::other)?;
-        let driver = driver.restore_state(archive);
+        let server = state.restore_turn(&driver.store, Some(weather)).map_err(io::Error::other)?;
+        let driver = driver.restore_state(archive, Some(&server));
         let round = match_replay::setup(&driver, Some((state, server)))?;
         (driver, Some(round))
     };
@@ -82,7 +82,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     }
     let mut bytes = Vec::new();
     let mut commands = Vec::new();
-    for _ in start + 1..=end {
+    for tick in start + 1..=end {
         let count = read_word(&mut source)? as usize;
         let mut payload = Vec::new();
         commands.clear();
@@ -109,9 +109,16 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         bytes.clear();
         frame_words(&frame, |word| bytes.extend(word.to_le_bytes()));
         if let Some(r) = &round {
-            match_replay::observe(&driver, r, |word| bytes.extend(word.to_le_bytes()));
+            match_replay::observe(&driver, r, |_, word| bytes.extend(word.to_le_bytes()));
         }
         output.write_all(&bytes)?;
+        if tick == end && tick < match_replay::END {
+            if let Some(state) = &round {
+                // A restored session must itself produce the next save,
+                // even for fields outside the per-tick observations.
+                output.write_all(&match_replay::save(&driver, state)?)?;
+            }
+        }
     }
     if source.read(&mut [0])? != 0 {
         return Err(invalid());
@@ -139,26 +146,40 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
         }
         if tick > checkpoints[0] {
             let mut index = 0;
-            let mut check = |word| {
-                let got = read_word(&mut remaining).expect("missing restored frame");
-                assert_eq!(got, word, "fresh process tick {tick}, word {index}, seed {:08x}", frame.seed);
+            let mut check = |phase, word| {
+                let got = read_word(&mut remaining)
+                    .unwrap_or_else(|_| panic!("missing restored {phase} at tick {tick}, word {index}"));
+                assert_eq!(got, word, "fresh process tick {tick}, {phase} word {index}, seed {:08x}", frame.seed);
                 index += 1;
             };
-            frame_words(&frame, &mut check);
+            frame_words(&frame, |word| check("physics", word));
             if let Some(r) = &round {
                 match_replay::observe(&reference, r, check);
             }
         }
         if let Some(index) = checkpoints.iter().position(|&point| point == tick) {
-            assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let end = checkpoints.get(index + 1).copied().unwrap_or(ticks);
             let mut snapshot = Vec::new();
             let archive = if let Some(state) = &round {
-                snapshot = match_replay::save(&reference, state)?;
-                reference.checkpoint_state(&frame, Archive { words: Default::default(), seed: 0 })
+                let expected = match_replay::save(&reference, state)?;
+                if index == 0 {
+                    snapshot = expected;
+                } else {
+                    assert_eq!(remaining.len(), expected.len(), "checkpoint length at tick {tick}");
+                    if let Some(at) = remaining.iter().zip(&expected).position(|(a, b)| a != b) {
+                        panic!(
+                            "checkpoint tick {tick}, byte {at}, restored {} != reference {}",
+                            remaining[at], expected[at]
+                        );
+                    }
+                    snapshot = remaining.to_vec();
+                    remaining = &[];
+                }
+                reference.checkpoint_state(&frame, None)
             } else {
                 reference.checkpoint(&frame)
             };
+            assert!(remaining.is_empty(), "trailing frame data at tick {tick}");
             let request = encode(archive, tick, end, &snapshot);
             let mut child = Command::new(std::env::current_exe()?)
                 .arg("--resume-fixture")
@@ -184,4 +205,26 @@ fn truncated_input_and_unknown_version_are_rejected() {
     assert!(run(&bytes[..bytes.len() - 1], io::sink()).is_err());
     bytes[7] += 1;
     assert!(run(bytes.as_slice(), io::sink()).is_err());
+}
+
+#[test]
+fn fresh_rosters_resume_at_the_tick_nine_reactivation() {
+    let mut reference = Driver::with_ticks(123, match_replay::END);
+    let mut state = match_replay::setup(&reference, None).unwrap();
+    for tick in 1..8 {
+        reference.step_round(false, inputs(tick), Some(state.inputs()), None);
+    }
+    let frame = reference.step_round(false, inputs(8), Some(state.inputs()), None);
+    let snapshot = match_replay::save(&reference, &state).unwrap();
+    let request = encode(reference.checkpoint_state(&frame, None), 8, 9, &snapshot);
+    let mut actual = Vec::new();
+    run(request.as_slice(), &mut actual).unwrap();
+
+    let frame = reference.step_round(false, inputs(9), Some(state.inputs()), None);
+    let mut expected = Vec::new();
+    frame_words(&frame, |word| expected.extend(word.to_le_bytes()));
+    match_replay::observe(&reference, &state, |_, word| expected.extend(word.to_le_bytes()));
+    expected.extend(match_replay::save(&reference, &state).unwrap());
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(actual.iter().zip(&expected).position(|(a, b)| a != b), None);
 }
