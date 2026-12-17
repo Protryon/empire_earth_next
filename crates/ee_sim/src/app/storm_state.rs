@@ -1,7 +1,10 @@
 //! The ordered route and clipped footprint are gameplay data. The renderer
 //! mirrors them for drawing and for the legacy save's effect section.
 use super::{EeAppStormFields, StormRoute};
-use crate::app::capture::Recording;
+use crate::app::{
+    capture::Recording,
+    capture_record::{tag, Payload},
+};
 use crate::astar::{request, world_view::published_map};
 use crate::world::{
     environment::{StormArea, StormRect},
@@ -10,7 +13,7 @@ use crate::world::{
 };
 use ee_base::random::RandomStream;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct StormState {
     pub fields: EeAppStormFields,
     /// Last tile first.
@@ -22,7 +25,25 @@ pub struct StormState {
     pub center: [i32; 2],
 }
 
-#[derive(Default)]
+// A snapshot must retain its own bounds after the live storm moves.
+// Cloning StormArea directly would keep sharing the published rectangle.
+impl Clone for StormState {
+    fn clone(&self) -> Self {
+        let area = StormArea::default();
+        area.set(self.area.bounds());
+        Self {
+            fields: self.fields,
+            path: self.path.clone(),
+            route: self.route,
+            area,
+            request: self.request,
+            tiles: self.tiles.clone(),
+            center: self.center,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct StormOutput {
     pub end_effect: bool,
     pub reset_color: bool,
@@ -42,6 +63,32 @@ fn later(owner: &dyn GameWorld, time: u32, delay: f32) -> u32 {
 }
 
 impl StormState {
+    /// STRM records creation as phase zero and each tick as phase one,
+    /// including a tick at time zero. Preserve the stored path's reverse order.
+    pub fn capture(&self, recording: &Recording, tick: Option<u32>) {
+        if !recording.active() {
+            return;
+        }
+        let fields = &self.fields;
+        let mut record = Payload::default();
+        record.u32(u32::from(tick.is_some())).u32(tick.unwrap_or_default());
+        record.i32(fields.mType).i32(fields.mState);
+        record.f32(fields.mTargetIntensity).f32(fields.mIntensity).f32(fields.mStep);
+        record.u32(fields.mNextMoveTime).u32(fields.mEndTime).u32(u32::from(fields.mIsSevere));
+        for [x, y] in [self.route.start, self.route.goal] {
+            record.i32(x).i32(y);
+        }
+        let bounds = self.area.bounds();
+        record.i32(bounds.top).i32(bounds.left).i32(bounds.bottom).i32(bounds.right);
+        record.u32(self.path.len() as u32);
+        for &[x, y] in &self.path {
+            record.i32(x).i32(y);
+        }
+        record.u32(u32::from(self.request != 0));
+        record.i32(self.center[0]).i32(self.center[1]).u32(self.tiles.len() as u32);
+        recording.commit(tag(b"STRM"), &record.0);
+    }
+
     pub fn begin(&mut self, owner: &dyn GameWorld, tiles: Vec<[i32; 2]>) {
         self.tiles = tiles;
         if let Some(&last) = self.tiles.last() {
@@ -204,5 +251,77 @@ impl StormState {
             output.intensity = Some(fields.mIntensity);
         }
         output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{
+        capture::tests::recorded,
+        storm::{new_fields, STORM_BLIZZARD},
+    };
+
+    #[test]
+    fn capture_keeps_legacy_field_order_and_distinguishes_the_first_tick_from_creation() {
+        let storm = StormState {
+            fields: EeAppStormFields {
+                mTargetIntensity: 0.25,
+                mIntensity: 0.5,
+                mNextMoveTime: 123,
+                ..new_fields(STORM_BLIZZARD)
+            },
+            path: vec![[9, -10], [11, 12]],
+            route: StormRoute { start: [1, -2], goal: [3, 4] },
+            request: 1u64 << 40,
+            tiles: vec![[3, 5]; 15],
+            center: [13, 14],
+            ..Default::default()
+        };
+        storm.area.set(StormRect { top: 5, left: 6, bottom: 7, right: 8 });
+        let snapshot = storm.clone();
+        storm.area.set(StormRect::default());
+        let bytes = recorded(|recording| {
+            snapshot.capture(recording, None);
+            snapshot.capture(recording, Some(0));
+            snapshot.capture(recording, Some(999));
+        });
+        let mut expected = Vec::new();
+        for (phase, time) in [(0, 0), (1, 0), (1, 999)] {
+            expected.extend_from_slice(b"STRM");
+            let words: [u32; 28] = [
+                108,
+                phase,
+                time,
+                4,
+                1,
+                0.25f32.to_bits(),
+                0.5f32.to_bits(),
+                0.02f32.to_bits(),
+                123,
+                u32::MAX,
+                1,
+                1,
+                (-2i32) as u32,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                2,
+                9,
+                (-10i32) as u32,
+                11,
+                12,
+                1,
+                13,
+                14,
+                15,
+            ];
+            expected.extend(words.into_iter().flat_map(u32::to_le_bytes));
+        }
+        assert_eq!(bytes, expected);
+        assert_eq!(storm.area.bounds(), StormRect::default());
     }
 }
