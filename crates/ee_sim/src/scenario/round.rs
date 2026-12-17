@@ -99,6 +99,7 @@ pub enum RoundError {
     Effect(super::effect::EffectError),
 }
 
+#[cfg(not(test))]
 impl OfflineRound {
     /// Run one unpaused tick without a published world header. Earlier work
     /// stays committed on failure. A rejected effect remains queued and the
