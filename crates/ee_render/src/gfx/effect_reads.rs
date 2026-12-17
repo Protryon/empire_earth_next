@@ -414,7 +414,7 @@ impl Ask<'_> {
         Gobj(self.head(|h| h.unit_model) as usize)
     }
     fn target(&self) -> EffectUnit<'_> {
-        let (handle, id) = self.head(|h| (h.target, h.target_id));
+        let (handle, id) = self.head(|h| (h.target.handle(), h.target.id()));
         EffectUnit { handle, id, ..self.unit }
     }
     /// `((EEUnit*)unit)->GetModel()`
@@ -452,14 +452,14 @@ impl Ask<'_> {
     }
     /// A marching line's end unit's id for a save (-1: none)
     pub fn march_unit_id(&self, which: u32) -> i32 {
-        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }) {
+        match self.head(|h| if which == 0 { h.from_unit } else { h.to_unit }.handle()) {
             0 => -1,
             u => self.unit.with_views(|v| v.unit(u).id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
-        let (a, b) = self.head(|h| (h.from_unit, h.to_unit));
+        let (a, b) = self.head(|h| (h.from_unit.handle(), h.to_unit.handle()));
         if a == 0 && b == 0 {
             return [*from, *to];
         }
