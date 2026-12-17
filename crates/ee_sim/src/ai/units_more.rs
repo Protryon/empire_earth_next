@@ -1549,42 +1549,11 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     // A bounded copy survives Lua allocation errors without owning heap
     // storage or retaining the world's scratch buffer across Lua calls.
     let mut sites = [(0, 0); 512];
-    let mut count = 0;
-    // the shore tiles and the tiles round them, once each (their order goes: the sites are sorted below)
-    s.scan(|world, st| {
-        let n = st.tiles.len();
-        for k in 0..n {
-            let (sx, sy) = st.tiles[k];
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    st.tiles.push((sx + dx, sy + dy));
-                }
-            }
-        }
-        st.tiles.drain(..n);
-        st.tiles.sort();
-        st.tiles.dedup();
-        st.sites.clear();
-        let Some(handle) = scout_map_handle(world, input, standalone) else { return };
-        let Some(map) = crate::world::MapView::from_world_handle(world, handle) else { return };
-        let Some(cm) = crate::astar::world_view::search_terrain(world) else { return };
-        let (w, h) = (cm.width as i32, cm.height as i32);
-        for &(tx, ty) in &st.tiles {
-            if tx < 0 || ty < 0 || tx >= w || ty >= h {
-                continue;
-            }
-            let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
-            // explored, deep or shallow water
-            if !(tile.visibility(player) > 0 || sees_all) || !matches!(tile.terrain_type(), 1 | 10) {
-                continue;
-            }
-            st.sites.push((d2(tx, ty, x, y), ty, tx));
-        }
-        st.sites.sort(); // the distance, then the tile: the same order on every machine
-        for &(_, ty, tx) in st.sites.iter().take(max as usize) {
-            sites[count] = (tx, ty);
-            count += 1;
-        }
+    let count = s.scan(|world, st| {
+        let Some(handle) = scout_map_handle(world, input, standalone) else { return 0 };
+        let Some(map) = crate::world::MapView::from_world_handle(world, handle) else { return 0 };
+        let Some(areas) = Areas::in_world(world) else { return 0 };
+        areas.water_sites(map, [x, y], player, sees_all, st, &mut sites[..max as usize])
     });
     for (i, &(tx, ty)) in sites[..count].iter().enumerate() {
         l.create_table(2, 0);
