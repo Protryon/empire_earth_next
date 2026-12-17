@@ -49,6 +49,7 @@ use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::se
 
 struct Game<'a> {
     cp: &'a Cp<'a>,
+    random: &'a ee_base::random::RandomStream,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
     #[allow(clippy::vec_box)]
     pending_centers: Vec<Box<lists::CpCenter>>,
@@ -411,7 +412,7 @@ impl PlaceHost for Game<'_> {
         self.cp.select(pw::Grid, |_, grid| grid.houses(bounds, self.cp.me(), filter == RectFilter::LiveHouse, units));
     }
     fn random(&mut self, max: i32) -> i32 {
-        self.cp.session().shared.random.generate_int(0, max)
+        self.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
         self.cp
@@ -600,7 +601,7 @@ impl Game<'_> {
 
 /// Searches and nested centre callbacks use the same player and world.
 fn game_in<'a>(cp: &'a Cp<'a>) -> Game<'a> {
-    Game { cp, scopes: Vec::new(), pending_centers: Vec::new() }
+    Game { cp, random: &cp.session().shared.random, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
 /// Build replacement site lists without retaining a player borrow during
@@ -675,8 +676,13 @@ impl SiteSearch {
         Some(Self { placement, area })
     }
 
-    pub(crate) fn run(self, cp: &Cp<'_>, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
-        pl::next_place_search(&mut game_in(cp), &self.placement.rust, request, &self.area)
+    pub(crate) fn run(
+        self,
+        cp: &Cp<'_>,
+        request: pl::SiteRequest<'_>,
+        random: &ee_base::random::RandomStream,
+    ) -> EeCpPlaceResult {
+        pl::next_place_search(&mut Game { random, ..game_in(cp) }, &self.placement.rust, request, &self.area)
     }
 }
 

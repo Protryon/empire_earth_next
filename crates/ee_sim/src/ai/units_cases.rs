@@ -86,12 +86,9 @@ impl PlayerMutation for &mut Command<'_, '_> {
 pub(super) fn exec(g: &Seat<'_>, state: StateRef, m: &EeAiUnitsMessage, selection: Option<CommandSelection>) {
     // No Lua API may run until this program returns. Keep the store
     // alive across selection, draws and slot restoration, never a borrow.
-    let command = g.t.script_command(state.owner);
-    let owner: &dyn crate::world::game_hooks::GameWorld = match &command {
-        Some(command) => command,
-        None => state.owner,
-    };
-    let state = StateRef { owner, ctx: state.ctx };
+    let command = state.command(g.t);
+    let state = command.state();
+    let owner = state.owner;
     if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup) {
         return;
     }
