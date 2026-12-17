@@ -1823,35 +1823,45 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
 #[test]
 fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
     use ee_sim::{units::group_obj, world::GoalKind};
-    let (store, player, worker, carrier) = boarding_fixture(
-        r#"
-        memory.invalid = ai.unload({0x01000002},1,1) == "refused"
-        memory.order = ai.unload({0x01000002},6,6) == "ok"
-    "#,
-        false,
-    );
-    store.update(|world| {
-        let passenger = world.units().id_of_handle(worker);
-        let container = world.units().id_of_handle(carrier);
-        let cargo = world.units_mut().get_by_handle_mut(worker).unwrap();
-        cargo.complex.mContainer = container;
-        cargo.rts.mTile = None;
-        cargo.rts.mTileNode = None;
-        let hold = &mut world.units_mut().get_by_handle_mut(carrier).unwrap().complex;
-        hold.mCargo.push(passenger);
-        hold.mCargoRoom = 7;
-    });
-    run_order_probe(&store, player, true);
-    store.inspect(|world| {
-        let owner = world.player_by_handle(player).unwrap();
-        let groups = owner.group_lists.as_ref().unwrap();
-        let group = *groups.pending.iter().chain(&groups.running).next().unwrap();
-        let goal = group_obj::goal_of(world, group);
-        let kind = world.goals().kind_state(goal).unwrap();
-        assert!(matches!(kind, GoalKind::Unload(_)), "{kind:?}");
-        assert_eq!(world.units().get_by_handle(carrier).unwrap().complex.mCargo, [world.units().id_of_handle(worker)]);
-    });
-    retire(&store, player);
+    // The synthetic map has zero diagonal bounds. An edge request falls back to movement.
+    for y in [6, 7] {
+        let script = format!(
+            r#"
+        memory.invalid = ai.unload({{0x01000002}},1,1) == "refused"
+        memory.order = ai.unload({{0x01000002}},6,{y}) == "ok"
+    "#
+        );
+        let (store, player, worker, carrier) = boarding_fixture(&script, false);
+        store.update(|world| {
+            let passenger = world.units().id_of_handle(worker);
+            let container = world.units().id_of_handle(carrier);
+            let cargo = world.units_mut().get_by_handle_mut(worker).unwrap();
+            cargo.complex.mContainer = container;
+            cargo.rts.mTile = None;
+            cargo.rts.mTileNode = None;
+            let hold = &mut world.units_mut().get_by_handle_mut(carrier).unwrap().complex;
+            hold.mCargo.push(passenger);
+            hold.mCargoRoom = 7;
+        });
+        run_order_probe(&store, player, true);
+        store.inspect(|world| {
+            let owner = world.player_by_handle(player).unwrap();
+            let groups = owner.group_lists.as_ref().unwrap();
+            let group = *groups.pending.iter().chain(&groups.running).next().unwrap();
+            let goal = group_obj::goal_of(world, group);
+            let kind = world.goals().kind_state(goal).unwrap();
+            if y == 6 {
+                assert!(matches!(kind, GoalKind::Location(_)), "{kind:?}");
+            } else {
+                assert!(matches!(kind, GoalKind::Unload(_)), "{kind:?}");
+            }
+            assert_eq!(
+                world.units().get_by_handle(carrier).unwrap().complex.mCargo,
+                [world.units().id_of_handle(worker)]
+            );
+        });
+        retire(&store, player);
+    }
 }
 
 #[test]
