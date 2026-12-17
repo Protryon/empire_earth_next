@@ -129,7 +129,11 @@ fn messages_for(tick: u32, commands: &[CollisionCommand]) -> Vec<Message<'static
     messages
 }
 
-pub(super) fn checkpoint_batch(tick: u32, commands: &[CollisionCommand]) -> Vec<u8> {
+pub(super) fn checkpoint_batch(
+    tick: u32,
+    commands: &[CollisionCommand],
+    dialog: Option<ee_sim::scenario::round::DialogCompletion>,
+) -> Vec<u8> {
     let mut messages = messages_for(tick, commands);
     let batch = offline::Batch {
         header: tick_header(messages.len()),
@@ -137,7 +141,7 @@ pub(super) fn checkpoint_batch(tick: u32, commands: &[CollisionCommand]) -> Vec<
         ticks_per_second: 1,
         cheats_enabled: false,
     };
-    let turn = offline::Turn { local: PlayerId::new(1), scenario_game: true, ..Default::default() };
+    let turn = offline::Turn { dialog, local: PlayerId::new(1), scenario_game: true, ..Default::default() };
     batch.checkpoint(&turn).expect("fixture batch")
 }
 
