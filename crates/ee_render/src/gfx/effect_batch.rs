@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::geval::vertarr::{float_to_long, rgba};
+use crate::geval::vertarr::{pack_argb, unit_to_byte};
 use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
 use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
@@ -72,11 +72,10 @@ fn with(which: u32, f: impl FnOnce(&mut Batch)) {
 /// coordinate, opacity, index)`: the colour and that corner's opacity packed into one ARGB word, each times 255
 /// rounded to even; the normal unused by the batches' prelit and white-lit draws).
 pub fn quad_vertices(q: &EeGfxEffectQuad) -> [EffectVertex; 4] {
-    let byte = |v: f32| float_to_long(v * 255.0);
-    let (r, g, b) = (byte(q.color.red), byte(q.color.green), byte(q.color.blue));
+    let [r, g, b] = [q.color.red, q.color.green, q.color.blue].map(unit_to_byte);
     std::array::from_fn(|i| EffectVertex {
         position: [q.points[i].x, q.points[i].y, q.points[i].z],
-        color: rgba(r, g, b, byte(q.opacities[i])),
+        color: pack_argb(r, g, b, unit_to_byte(q.opacities[i])),
         uv: [q.coords[i].u, q.coords[i].v],
     })
 }
@@ -547,10 +546,14 @@ mod tests {
         };
         let mut array = crate::geval::vertarr::StdColorVertexArray::new(4);
         for i in 0..4 {
-            let c = [quad.color.red, quad.color.green, quad.color.blue];
-            let p = [quad.points[i].x, quad.points[i].y, quad.points[i].z];
-            let uv = [quad.coords[i].u, quad.coords[i].v];
-            array.set_vertex(c, p, [0.0; 3], uv, quad.opacities[i], i as u32);
+            let vertex = crate::geval::vertarr::Vertex {
+                point: [quad.points[i].x, quad.points[i].y, quad.points[i].z],
+                normal: [0.0; 3],
+                uv: [quad.coords[i].u, quad.coords[i].v],
+                color: [quad.color.red, quad.color.green, quad.color.blue],
+                opacity: quad.opacities[i],
+            };
+            array.set_vertex(i, vertex);
         }
         let ours = quad_vertices(&quad);
         for (v, a) in ours.iter().zip(array.vertices()) {

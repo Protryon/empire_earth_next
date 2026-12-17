@@ -16,7 +16,7 @@ use ee_base::math::types::GeTransformation;
 use crate::dx7::api::*;
 use crate::dx7::screen::VideoMode;
 use crate::dx7::state::ScreenState;
-use crate::dx7::vertex::float_to_long;
+use crate::dx7::vertex::round_to_int;
 
 pub(crate) const GXSCAPS_VIDEOMEMORY: u32 = 0x0000_4000;
 pub(crate) const GXDEVCAPS_HWTRANSFORMANDLIGHT: u32 = 0x0001_0000;
@@ -139,7 +139,7 @@ pub fn is_screen_valid<G: Gx>(gx: &mut G, host: &mut impl Host, dd: GxDisplay, f
 
 /// `UMFloor`: `lrintf`, then down when the rounded value is above the input (`(long)` compared as float).
 fn um_floor(value: f32) -> i32 {
-    let mut result = float_to_long(value);
+    let mut result = round_to_int(value);
     if (result as f32) > value {
         result = result.wrapping_sub(1);
     }
@@ -148,7 +148,7 @@ fn um_floor(value: f32) -> i32 {
 
 /// `UMFloorUnsigned`.
 fn um_floor_unsigned(value: f32) -> u32 {
-    let mut result = float_to_long(value) as u32;
+    let mut result = round_to_int(value) as u32;
     if (result as f32) > value {
         result = result.wrapping_sub(1);
     }
@@ -344,8 +344,8 @@ pub fn show_scene<G: Gx>(
         return flip();
     }
     let source = IRect { left: 0, top: 0, right: secondary_width as i32, bottom: secondary_height as i32 };
-    let left = float_to_long(origin[0]);
-    let top = float_to_long(origin[1]);
+    let left = round_to_int(origin[0]);
+    let top = round_to_int(origin[1]);
     let destination =
         IRect { left, top, right: left.wrapping_add(source.right), bottom: top.wrapping_add(source.bottom) };
     let back = secondary.expect("a windowed screen's secondary surface");

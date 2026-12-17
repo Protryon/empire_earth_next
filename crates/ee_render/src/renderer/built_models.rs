@@ -18,7 +18,7 @@ use ee_sim::geom::collision::CollisionModelId;
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::ge::model_geom;
-use crate::geval::vertarr::{float_to_long, rgb_make};
+use crate::geval::vertarr::{unit_to_byte, with_alpha, with_rgb};
 use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
     EE_GFX_MESH_POINT,
@@ -280,16 +280,11 @@ impl BuiltModels {
                 out.uv = [v.coord.u, v.coord.v];
             }
             if colored && v.set & EE_GFX_MESH_COLOR != 0 {
-                let c = v.color;
-                let rgb = rgb_make(
-                    float_to_long(c.red * 255.0),
-                    float_to_long(c.green * 255.0),
-                    float_to_long(c.blue * 255.0),
-                );
-                out.color = (out.color & 0xff00_0000) | rgb;
+                let [r, g, b] = [v.color.red, v.color.green, v.color.blue].map(unit_to_byte);
+                out.color = with_rgb(out.color, r, g, b);
             }
             if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
-                out.color = ((float_to_long(v.opacity * 255.0) as u32) << 24) | (out.color & 0x00ff_ffff);
+                out.color = with_alpha(out.color, unit_to_byte(v.opacity));
             }
         }
         for (t, out) in triangles.iter().zip(m.indices.as_chunks_mut::<3>().0) {
