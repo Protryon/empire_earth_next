@@ -48,7 +48,6 @@ use crate::gfx::effect_volcano::{volcano, volcano_file, EE_GFX_EFFECT_KIND_VOLCA
 use crate::gfx::effect_wall::{wall, wall_file, EE_GFX_EFFECT_KIND_ENERGY_WALL};
 use crate::gfx::effect_weather::{is_weather, weather, weather_file};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::ffi_mesh::EeGfxFarmTerrain;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
 
@@ -196,7 +195,7 @@ pub struct EeGfxEffect3DHost<'a> {
         heights: &mut [f32],
     ) -> i32,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
-    pub farm_terrain: fn(context: *mut c_void) -> EeGfxFarmTerrain,
+    pub farm_terrain: &'static (dyn crate::gfx::farm::FarmTerrain + Sync),
     /// the tile of the farm's first drop site (`EEGetFarmDropSites`); false when it has none
     pub farm_drop_site: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool,
     /// the farm unit's crop variant stored (`mCloaked`)
@@ -395,8 +394,8 @@ pub trait Effect3DHost {
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         EeGfxFarmUnit::default()
     }
-    fn farm_terrain(&mut self) -> EeGfxFarmTerrain {
-        crate::gfx::effect_farm::flat_terrain()
+    fn farm_terrain(&mut self) -> &'static dyn crate::gfx::farm::FarmTerrain {
+        &crate::gfx::effect_farm::FlatTerrain
     }
     fn farm_drop_site(&mut self, _x: &mut i32, _y: &mut i32) -> bool {
         false
@@ -673,8 +672,8 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit.with_views(|v| effect_views::farm_unit(v.world, v.source()))
     }
-    fn farm_terrain(&mut self) -> EeGfxFarmTerrain {
-        (self.farm_terrain)(self.context)
+    fn farm_terrain(&mut self) -> &'static dyn crate::gfx::farm::FarmTerrain {
+        self.farm_terrain
     }
     fn farm_drop_site(&mut self, x: &mut i32, y: &mut i32) -> bool {
         (self.farm_drop_site)(self.call, x, y)

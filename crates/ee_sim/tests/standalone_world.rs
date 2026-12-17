@@ -5,13 +5,7 @@ use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
 fn restore_simulation(owner: &dyn GameWorld, queue: &ee_sim::world::game_hooks::LoadQueue) {
-    for task in queue.tasks() {
-        let ee_sim::world::game_hooks::RestoreTask::Edit(mut edit) = task else { panic!("unexpected host record") };
-        while let Some(action) = owner.update(|w| edit.apply(w)) {
-            let Some(resume) = action.run(owner) else { break };
-            edit = resume;
-        }
-    }
+    assert!(queue.records_for(owner).next().is_none(), "unexpected host record");
 }
 
 #[test]

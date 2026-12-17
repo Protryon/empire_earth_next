@@ -54,7 +54,7 @@ impl RuleNumber {
     /// `EERuleFloat` (ee/EERulesWorld.h): the constant, or the loaded dbworld value (an L value as the original's
     /// float reads of GetLongValue converted it).
     pub fn as_float(&self) -> f32 {
-        self.resolve_float(crate::tables::ee_data_world_entry)
+        self.resolve_float(crate::tables::world_entry_or_default)
     }
 
     pub(crate) fn resolve_float(&self, get: impl FnOnce(u32) -> crate::tables::EeDataWorldEntry) -> f32 {

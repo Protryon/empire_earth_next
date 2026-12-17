@@ -12,8 +12,9 @@ use crate::gfx::effect_obj::tests::{setup, take, unused};
 
 static CURRENT: AtomicPtr<EeGfxEffectManager> = AtomicPtr::new(std::ptr::null_mut());
 
-fn current_manager() -> *mut EeGfxEffectManager {
-    CURRENT.load(Ordering::Relaxed)
+fn current_manager() -> Option<&'static EeGfxEffectManager> {
+    // SAFETY: the test's manager, cleared before it is freed
+    unsafe { CURRENT.load(Ordering::Relaxed).as_ref() }
 }
 fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld) -> u32 {
     0
@@ -66,39 +67,35 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let session = ee_sim::world::game_hooks::test_shared();
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
-    let m = ee_gfx_manager_new(&obj::tests::MockUnits, std::sync::Arc::clone(&session));
-    assert!(std::sync::Arc::ptr_eq(&session, &super::session(m)));
-    CURRENT.store(m, Ordering::Relaxed);
+    let m = Box::new(EeGfxEffectManager::new(&obj::tests::MockUnits, std::sync::Arc::clone(&session)));
+    assert!(std::sync::Arc::ptr_eq(&session, &m.session()));
+    CURRENT.store(std::ptr::from_ref(&*m).cast_mut(), Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made
     token.graphic(g.0).set_kind(0x50);
     let args = EeGfxEffectArgs { graphic_effect: g.0 as u64, ..EeGfxEffectArgs::default() };
-    let mut handle = 0u32;
-    assert_eq!(create(token, m, &args, &mut handle, None), 10);
-    assert_eq!((handle, ee_gfx_manager_count(m, false)), (0, 0));
+    assert_eq!(m.create_in(token, &args, None), (10, None));
+    assert_eq!(m.count(false), 0);
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
     token.graphic(g.0).set_kind(4);
-    assert_eq!(create(token, m, &args, &mut handle, None), 0);
-    assert_eq!(handle, 1);
-    assert_eq!(create(token, m, &args, &mut handle, None), 0);
-    assert_eq!(handle, 2);
-    let (first, second) = (ee_gfx_manager_find(m, 1).unwrap(), ee_gfx_manager_find(m, 2).unwrap());
+    assert_eq!(m.create_in(token, &args, None), (0, Some(1)));
+    assert_eq!(m.create_in(token, &args, None), (0, Some(2)));
+    let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());
     assert_ne!(first, second);
-    assert_eq!((ee_gfx_manager_first(m), ee_gfx_manager_next(m, second)), (Some(second), Some(first)));
+    assert_eq!((m.first(), m.next(second)), (Some(second), Some(first)));
     let refs = crate::gfx::effect_arena::with(first, |fx| (fx.head.references, fx.record.handle));
     assert_eq!(refs, (2, 1), "the store's reference");
-    ee_gfx_manager_destroy(m, 1);
-    assert_eq!(ee_gfx_manager_count(m, true), 1);
+    m.destroy(1);
+    assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    ee_gfx_manager_update(token.world, m, (obj::world().tick)());
-    assert_eq!((ee_gfx_manager_count(m, false), ee_gfx_manager_count(m, true)), (0, 0));
-    assert!(ee_gfx_manager_find(m, 1).is_none() && ee_gfx_manager_find(m, 2).is_none());
-    assert_eq!(create(token, m, &args, &mut handle, None), 0);
-    assert_eq!((handle, ee_gfx_manager_count(m, false)), (3, 1));
-    ee_gfx_manager_clear(token.world, m);
-    assert_eq!(ee_gfx_manager_count(m, false), 0);
+    m.update(token.world, (obj::world().tick)());
+    assert_eq!((m.count(false), m.count(true)), (0, 0));
+    assert!(m.find(1).is_none() && m.find(2).is_none());
+    assert_eq!(m.create_in(token, &args, None), (0, Some(3)));
+    assert_eq!(m.count(false), 1);
+    m.clear(token.world);
+    assert_eq!(m.count(false), 0);
     CURRENT.store(std::ptr::null_mut(), Ordering::Relaxed);
-    // SAFETY: the manager, not used again
-    unsafe { ee_gfx_manager_free(token.world, m) };
+    m.free(token.world);
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     take();
 }

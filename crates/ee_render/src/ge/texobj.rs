@@ -238,6 +238,11 @@ mod game_host {
         shell(texture).get()
     }
 
+    fn lock<'a>(lock: usize) -> &'a ReentrantMutex {
+        // SAFETY: a lock `lock_create` made and `lock_destroy` has not freed (the trait's contract)
+        unsafe { &*(lock as *const ReentrantMutex) }
+    }
+
     impl ManagerHost for GameManagerHost {
         type Path = SharedPath;
         type DumpFile = FileHandle;
@@ -251,10 +256,10 @@ mod game_host {
             }
         }
         fn lock_enter(&self, lock: usize) {
-            unsafe { (*(lock as *const ReentrantMutex)).enter() }
+            self::lock(lock).enter()
         }
         fn lock_leave(&self, lock: usize) {
-            unsafe { (*(lock as *const ReentrantMutex)).leave() }
+            self::lock(lock).leave()
         }
         fn dump_text(&self, file: FileHandle, text: &[u8]) {
             managers::write_dump(file, text)
@@ -274,7 +279,8 @@ mod game_host {
         }
         fn texture_new_on_surface(&self, manager: usize, surface: usize) -> usize {
             // SAFETY: the manager passes a live surface of its screen
-            unsafe { cppobj::made::texture_make_on_surface(surface as *mut c_void, manager as *mut c_void) as usize }
+            let surface = unsafe { cppobj::SurfaceShell::from_handle(surface) }.expect("a surface");
+            cppobj::made::texture_make_on_surface(surface, manager as *mut c_void) as usize
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
             shell(texture).shared().count()

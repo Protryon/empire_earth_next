@@ -201,8 +201,8 @@ fn base_dereference(t: usize) {
     if gone {
         emit(format!("destroy {}", name(t)));
         with(|w| w.side += 1);
-        // SAFETY: a live texture of the world
-        unsafe { EeGeTexture::destroy(tex(t)) };
+        // SAFETY: a live texture of the world, from `EeGeTexture::new`, at its last reference
+        unsafe { Box::from_raw(tex(t)) }.destroy();
         with(|w| {
             let o = w.objects.get_mut(&t).unwrap();
             o.alive = false;
@@ -482,8 +482,8 @@ fn act(line: &str) {
         }
         "Dereference" => {
             emit(line.to_string());
-            // SAFETY: a live texture, not borrowed
-            unsafe { EeGeTexture::dereference(tex(t)) };
+            // SAFETY: a live texture, not borrowed; the borrow ends with the read
+            unsafe { (*tex(t)).handles() }.dereference();
         }
         "Reference" => {
             emit(line.to_string());
@@ -573,8 +573,8 @@ fn act(line: &str) {
         }
         "Promote" => {
             emit(line.to_string());
-            // SAFETY: a live texture, not borrowed
-            let r = code(unsafe { EeGeTexture::promote(tex(t)) });
+            // SAFETY: a live texture, not borrowed; the borrow ends with the read
+            let r = code(unsafe { (*tex(t)).handles() }.promote());
             emit(format!("= {r}"));
         }
         "Demote" => emit(line.to_string()),

@@ -14,6 +14,22 @@ use ee_sim::World;
 use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
 
 #[test]
+fn first_tick_consumes_only_its_own_pending_seed_before_any_random_draw() {
+    let mut reference = Driver::new(123);
+    let mut restored = Driver::new(123);
+    let mut other = Driver::new(123);
+    let tick = reference.store.shared().clock.saved().mCurrentTick;
+    restored.store.shared().random.set_seed(456);
+    restored.store.shared().fixups.restore_tick(tick, 123);
+    other.store.shared().fixups.restore_tick(tick, 789);
+    let expected = reference.step(false);
+    assert_eq!(restored.step(false), expected);
+    assert_eq!(other.store.shared().random.seed(), 123);
+    assert_ne!(other.step(false).seed, expected.seed);
+    assert_eq!(restored.step(false), reference.step(false));
+}
+
+#[test]
 fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     let mut connected = Driver::new(123);
     let mut standalone = Driver::new(123);

@@ -117,12 +117,12 @@ impl DxObjects for GameObjects {
     }
     fn probe_window(&self) -> (i32, H) {
         let mut window = NULL;
-        // SAFETY: `window` is a local the call writes
-        let result = unsafe { crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window) };
+        let result = crate::ge::game_hosts::create_game_window(0.0, 0.0, 16, 16, "", 2, &mut window);
         (result, window)
     }
     unsafe fn window_os(&self, window: H) -> H {
-        (*crate::ge::cppobj::plain::<crate::ge::smallobj::EeGeWin>(window.expose_provenance())).os_window()
+        use crate::ge::cppobj::{Slot, WindowShell};
+        WindowShell::from_handle(window.expose_provenance()).and_then(Slot::get).expect("a window").os_window()
     }
     unsafe fn window_delete(&self, window: H) {
         crate::ge::game_hosts::delete_game_window(window);

@@ -298,12 +298,10 @@ pub fn ee_gamecpp_state_repair_restorables(
     while let Some(r) = shared.restorables.at(i) {
         match r {
             Restorable::Effects(m) => {
-                // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
-                let rust =
-                    *super::records::at_head_mut::<*mut ee_render::gfx::manager_obj::EeGfxEffectManager>(m as usize, 0);
-                crate::sim_world::WorldScope::with_current(|scope| {
-                    ee_render::gfx::manager_obj::ee_gfx_manager_repair(scope.token(), rust)
-                });
+                // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
+                if let Some(rust) = super::fx_world::manager_in(m as usize) {
+                    crate::sim_world::WorldScope::with_current(|scope| rust.repair(scope.token()));
+                }
             }
             Restorable::Environment(m) => {
                 super::weather::ee_gamecpp_env_repair(owner, m as *mut c_void);
@@ -555,8 +553,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             }
         }
         super::set_player_color(pl, slot_fields(l.slot.0).mColor as usize);
-        let civ_points = (opts(opt).mLoadType == 0 && !prts(pl).mObserverMode)
-            .then(|| ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32);
+        let civ_points = (opts(opt).mLoadType == 0 && !prts(pl).mObserverMode).then(|| {
+            ee_data::tables::world_entry_or_default(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32
+        });
         let level = opts(opt).mResources as i64 as i32 as usize;
         let initial = StartingResources {
             citizens: slot_fields(l.slot.0).mStartingCitizens as i32,
@@ -611,7 +610,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         if n.world_row < 0 {
             n.float
         } else {
-            let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
+            let e = ee_data::tables::world_entry_or_default(n.world_row as u32);
             if n.world_value == 0 {
                 e.mFloatValue
             } else {

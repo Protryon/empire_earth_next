@@ -188,7 +188,7 @@ mod imp {
     use std::ffi::c_void;
 
     use ee_base::math::types::{Ge3DPoint, GeTransformation};
-    use ee_render::gfx::manager_obj::{ee_gfx_manager_find, EeGfxEffectManager};
+    use ee_render::gfx::manager_obj::EeGfxEffectManager;
 
     use super::super::records as rec;
     use super::super::{map, P};
@@ -259,8 +259,8 @@ mod imp {
     }
 
     /// `gWorld.mEffectManager->mRust`.
-    fn effects() -> *mut EeGfxEffectManager {
-        *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as P, 0)
+    fn effects() -> Option<&'static EeGfxEffectManager> {
+        super::super::fx_world::current()
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
@@ -533,7 +533,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn eff_get(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_gfx_manager_find(effects(), a[0] as u32).map_or(0, |e| e.key() as i64)
+        effects().and_then(|m| m.find(a[0] as u32)).map_or(0, |e| e.key() as i64)
     }
 
     /// `SoundObjectGet`.

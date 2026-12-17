@@ -2260,8 +2260,8 @@ Done:
 - `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
   each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
   and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
-  per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
-  header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
+  per-call casts. (At 2966a255b9, `CppCounted` and `CppSurface` kept `repr(C)` because ee_base's refcount
+  `release` read their header; on rust the header is an `Arc`, and round 3 dropped both.) The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
   `CppArray`, `vertices` and the vertex-array make/free are gone.
 - Deleted wrappers, whose callers use methods now (caller edits committed apart):
   - `ee_ge_light_set_*`, `ee_ge_win_size`;
@@ -2616,3 +2616,116 @@ Base: round 2's tip `ce013e50ad` merged with `origin/rust` (`e3ca04faf5`, then `
   null cases spelled out first; the window and texture-manager handles (`GEWindow`, the record's `window` and
   `texture`, `join_texture_manager`) wait for r4-ge's shells; `EeDx7Surface::attached` / `owner` / `parent` and
   the `DxObjects` handles are `H` (the trait's methods are `unsafe` for that); the terrain handles (above).
+
+### R4 idiomatic gfx lane, round 3: goal markers, farm terrain, graphic records, the effect manager (`r4-gfx`, 2026-12-16)
+
+- Goal markers: the effect manager owns its `EeGfxGoalMarkers` by value and runs them by `&mut` (`update_in`,
+  `clear_in`). `ee_gfx_goals_new/free/update` are deleted. A goal step's target is a `UnitId`, not a
+  `*mut c_void`. The host's `target` and `ground` are typed functions (`effect_host::goal_target`, `goal_ground`).
+  The goal location answers an `Option<Ge3DPoint>`.
+- Farm terrain: `EeGfxFarmTerrain` (a context plus fn pointers) is deleted. The farm, rising and object effects
+  take a `&dyn FarmTerrain`: `FarmWorldTerrain` in the game, `FlatTerrain` in the tests.
+- Graphic objects: `EeGfxObjectLayout`'s `gobj_*` offsets are gone.
+  - `Gobj` reads the typed `EeGameGraphicObject` record its handle names: models, textures, shadow, points, tags
+    and fields. `group_color` reads the record's tags.
+  - These are typed record reads, not locked row reads. The render queue and the closure-context hosts that read
+    them have no library session to lock a row through, and passing one to the ~45 call sites was out of
+    proportion.
+- Batch recorder: the test build's thread-local `SceneState` in `raster_direct::scene` is gone. The recorder's test
+  log carries its own scene state, and the test build's `scene` is unreachable, like `with_live`.
+- Effect manager:
+  - `EeGfxEffectManager` keeps its store and markers in `RefCell`s, because effects create and destroy effects
+    while the manager runs them. Every call takes `&self`.
+  - The raw-pointer `ee_gfx_manager_*` calls (new, free, create, find, destroy, first/next, count, clear, repair,
+    load, save, update, replace_unit, elevation_changed) are methods.
+  - The game's slot is a typed `Option<Box<EeGfxEffectManager>>` behind one accessor, `fx_world::manager_in`.
+  - The manager world's `current` returns an `Option<&EeGfxEffectManager>`.
+  - `fx_world`'s one-variant command dispatcher is gone.
+- Remaining:
+  - The effects themselves are still `EffectPtr` raw pointers with `ee_gfx_effect_*` calls (effect_obj.rs,
+    ffi_effect.rs).
+  - The gameops `Eff*` entries still pass handles as `*mut u32`.
+- Merged onto rust's effects arena (2026-12-16): rust's `EffectId` arena, `effect_common`/`manager_obj` names,
+  storm ownership and `register_*_world` setters are the base (this lane's `set_world` is dropped). This lane's
+  manager by `&self`, typed manager slot, goal markers by value, `FarmTerrain` object, typed `Gobj` records and the
+  recorder's own test scene state are re-applied on top. The effects area stays with this lane (the other machine
+  left render).
+
+
+### R4 lane r4-ge, round 3: the sim's geometry by its own name, one counted type, typed slots (2026-12-16)
+
+Base: origin/rust, merged as it moved, last at bcb3b103fa.
+
+Done:
+- `ge::physical` and `ge::model_store` were re-exports of `ee_sim::geom::{visibility, model_store}`. Their callers
+  name ee_sim directly and both re-exports are deleted. The callers are render_object, eemodel_gate, model_cache,
+  openformats find/import, and renderer gltf_mesh/model_tests.
+- The visible-terrain golden (`ge/golden_visible.{rs,txt}`) is now `renderer/terrain_visible_golden.{rs,txt}`, with
+  the CRLF golden byte-identical. It stays in ee_render because most of its cases test `renderer::terrain_visible`,
+  and ee_sim cannot reach that.
+- `placed_pixel_size`/`volumes_pixel_size` (and their projection helpers) moved from `ge/rastobj.rs` to
+  `ee_sim::geom::visibility`. They are pure geometry over ee_sim's `ModelInfo` and viewport, and siblings of
+  `frame_visible`/`model_visible`/`volumes_visible`. The move is small and self-contained. The picker calls them
+  there.
+- `cppobj`: `CppCounted` is one `Arc`-held object, without `repr(C)`. It holds a kind (borrowed, texture, surface),
+  the Rust object and the surface's logical shift, and drops by kind. `CppSurface` is gone, and so are the free
+  `counted`/`kind_of`/`reference`/`release`/`reference_count`. Their callers use `Shared`, `TextureShell` and
+  `SurfaceShell` methods.
+- `cppobj::plain` is gone. A generic `Slot<T>` reads a `T*` slot; `WindowShell` (the GE window) and `ManagerShell`
+  (the texture manager) are aliases of it. The callers are dx7 rastobj/surfobj, gfxops_direct, app_direct_ops,
+  scenario_host and texobj_tex. `gamecpp` reads `gGameWindow` through one `game_window()`.
+- Merged with r4-dx7 round 3 (f134e28225): its `DxObjects` trait and typed shells sit on the one counted type.
+  `SurfaceShell::handle` is the `Shared` handle; `logical_members` is `(0, 0, shift)` (nothing sets a logical width or
+  height); `surface_make` stays safe, adopting the new surface into the counted object; dx7's `window_os`,
+  `join_texture_manager` and `window_origin` read the `WindowShell`/`ManagerShell` slots.
+- Paths: the texture manager host takes rust's `SharedPath` (304ceff780). This round's own path handle was dropped
+  in the merge.
+
+Census over the lane's files, origin/rust bcb3b103fa -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 63 | 62 |
+| `unsafe fn` | 39 | 34 |
+| raw-pointer uses | 188 | 182 |
+| `fn ee_` | 29 | 29 |
+| `repr(C)` | 10 | 8 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS.
+
+### R4 lane r4-ge, round 4: GE's `unsafe fn`s (2026-12-17)
+
+Base: r4-ge round 3 (8b64240dc2), merged with origin/rust d217ddc91e. The `CppScreen` alias was already gone on rust.
+
+Done:
+- The rasterizer owns its name as a `UString`. Before, its host copied and freed a `UString*` (`name_new`/`name_delete`).
+  With that gone, `gamecpp`'s `ustring_bytes` and every cppobj string helper had no caller left, and are deleted:
+  `owned::*`, `str_*`, `wstr_*`, `USTRING_SIZE` and the tests' string makers.
+- Textures:
+  - `EeGeTexture::destroy` takes the texture by value.
+  - `Promote` and `Dereference` run on `TextureHandles`, the handles and flags copied out of the texture
+    (`EeGeTexture::handles`). The manager may write or free the texture, so no borrow of it is held across the call.
+- `CppCounted::make(kind, rust)` builds the `Arc`, hands its handle to the Rust object's maker, and returns a `Shared`.
+  `adopt` is gone. The texture maker keeps its typed shell, so `texture_make_on_surface` (now taking a `SurfaceShell`)
+  needs no `from_handle`.
+- Two makers and a wrapper:
+  - `create_game_window` takes its out slot by reference and is safe.
+  - `probe_new_window` is a safe fn; it coerces to the DX7 screen's `unsafe fn` callback type.
+  - `game_hosts::new_dx7_rasterizer` is gone: the T&L record calls `EeDx7Rasterizer::create`.
+
+Left, with reasons:
+- The five `from_handle`s (`Shared`, `TextureShell`, `SurfaceShell`, `Slot`, `ScreenShell`) are the audited entry
+  from an address.
+- `made::screen_free` and `game_hosts::delete_game_window` free an object named by a copyable handle.
+- `dx7_window_error` reads a C string. It would go if dx7's `EeDx7WindowErrorFn` took a `&str` (r4-dx7's file).
+
+Census over the lane's files, round 3's tip -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 64 | 56 |
+| `unsafe fn` | 31 | 8 |
+| raw-pointer uses | 159 | 144 |
+| lines | 10530 | 10199 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS.

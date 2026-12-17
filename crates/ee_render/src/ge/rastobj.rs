@@ -8,14 +8,13 @@
 //! pins the layout). The viewport inside it is `GeViewport`, `GEViewport`'s mirror, so `GetViewport` still returns a
 //! reference.
 
+use ee_base::ustring::UString;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::ge::cppobj::{ScreenShell, SurfaceShell};
 use crate::ge::viewport::GeViewport;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::world::unit::ModelVolumes;
 
 /// `GEColor`: red, green, blue.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,10 +135,6 @@ impl EeGeRastScreen {
 
 /// The calls a rasterizer makes on the objects around it (its name, drawing lock, plug-in and screens' resources).
 pub trait RasterizerHost: Sync {
-    /// `new UString(name)`: the rasterizer's copy of the `UString*` `name`.
-    fn name_new(&self, name: usize) -> usize;
-    /// `delete name`.
-    fn name_delete(&self, name: usize);
     /// `TSScheduler::CreateCriticalSection` (always `kErrorOK`): the drawing lock.
     fn lock_create(&self) -> usize;
     /// `TSScheduler::DestroyCriticalSection(lock)`.
@@ -169,20 +164,12 @@ pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
 #[cfg(test)]
 pub type RecordDx7 = c_void;
 
-/// The game's objects: the name a `UString`, the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
+/// The game's objects: the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
 pub struct GameRasterizerHost;
 
 #[cfg(not(test))]
 impl RasterizerHost for GameRasterizerHost {
-    fn name_new(&self, name: usize) -> usize {
-        // SAFETY: the constructor's `UString*`
-        unsafe { crate::ge::cppobj::owned::str_new_copy(name) }
-    }
-    fn name_delete(&self, name: usize) {
-        // SAFETY: the copy `name_new` made
-        unsafe { crate::ge::cppobj::owned::str_delete(name) }
-    }
     fn lock_create(&self) -> usize {
         Box::into_raw(Box::new(ee_base::ts::ReentrantMutex::new())) as usize
     }
@@ -259,8 +246,8 @@ pub struct EeGeRasterizer {
     culling: u32,
     is_poly_area_profiling: bool,
     is_activated: bool,
-    /// `mName`, a C++ `UString`.
-    name: usize,
+    /// `mName`.
+    name: UString,
     screen_id: u32,
 }
 
@@ -269,88 +256,11 @@ static RASTERIZERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `GERasterizer::sActiveRasterizer`.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
-/// `GEViewport::NormalizePerspectiveCameraPoint`'s x and w.
-fn perspective_x(v: &GeViewport, p: Ge3DPoint) -> (f32, f32) {
-    (p.x * v.perspective_scale, p.y)
-}
-
-/// `GEViewport::NormalizeOrthographicCameraPoint`'s x.
-fn orthographic_x(v: &GeViewport, p: Ge3DPoint) -> f32 {
-    p.x * v.orthographic_scale
-}
-
-/// A placed model's transformation: its location times its frame's internal transform, scaled about its location.
-fn placed_transformation(location: &GeTransformation, internal: &GeTransformation, scale: f32) -> GeTransformation {
-    let mut t = location.compose(internal);
-    if scale != 1.0 {
-        t.scale(scale, scale, scale);
-        t.m[0][3] = location.m[0][3];
-        t.m[1][3] = location.m[1][3];
-        t.m[2][3] = location.m[2][3];
-    }
-    t
-}
-
-/// `GetPixelSize(placed model, viewport, orthographic)` of a loaded model: its location times its frame's internal
-/// transform, scaled about its location, its record's centre through that and the camera, and its frame's radius.
-pub fn placed_pixel_size(
-    location: &GeTransformation,
-    scale: f32,
-    frame: usize,
-    model: &crate::openformats::model_info::ModelInfo,
-    v: &GeViewport,
-    orthographic: bool,
-) -> f32 {
-    let internal = model.internal(frame).unwrap_or(GeTransformation::IDENTITY);
-    let t = placed_transformation(location, &internal, scale);
-    let camera = v.camera_inverse.apply_point(t.apply_point(model.center));
-    let radius = model.radius(frame).unwrap_or_default() * scale;
-    pixel_width(v, camera, radius, orthographic)
-}
-
-/// `GetPixelSize(placed model, viewport, orthographic)` of a built model a unit's physical model keeps as its
-/// bounding volumes (the farm's ground; its internal transform the identity).
-pub fn volumes_pixel_size(
-    location: &GeTransformation,
-    scale: f32,
-    volumes: &ModelVolumes,
-    v: &GeViewport,
-    orthographic: bool,
-) -> f32 {
-    let t = placed_transformation(location, &GeTransformation::IDENTITY, scale);
-    let camera = v.camera_inverse.apply_point(t.apply_point(volumes.center));
-    pixel_width(v, camera, volumes.radius * scale, orthographic)
-}
-
-/// The width in pixels of a sphere of `radius` around the camera point `camera` (the end of both `GetPixelSize`s).
-fn pixel_width(v: &GeViewport, mut camera: Ge3DPoint, radius: f32, orthographic: bool) -> f32 {
-    let x = camera.x;
-    camera.x = x - radius;
-    let mut width;
-    if !orthographic {
-        let (px, w) = perspective_x(v, camera);
-        let left = if w != 0.0 { px / w } else { 0.0 };
-        camera.x = x + radius;
-        let (px, w) = perspective_x(v, camera);
-        width = if w != 0.0 { px / w - left } else { 0.0 };
-    } else {
-        let left = orthographic_x(v, camera);
-        camera.x = x + radius;
-        width = orthographic_x(v, camera) - left;
-    }
-    if width >= 0.0 {
-        width *= v.half_width;
-    } else {
-        width = v.half_width * 2.0;
-    }
-    width
-}
-
 impl EeGeRasterizer {
     /// `GERasterizer(inName)`: the name and drawing lock, initially inactive, culling counter-clockwise, screen 1;
-    /// `owner` is its `GERasterizer*`, `name` a `UString*`.
-    pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: usize) -> Box<Self> {
-        let name = host.name_new(name);
+    /// `owner` is its `GERasterizer*`.
+    pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: &str) -> Box<Self> {
+        let name = UString::from_str_bytes(name);
         let drawing_access = host.lock_create();
         Box::new(EeGeRasterizer {
             host,
@@ -421,9 +331,9 @@ impl EeGeRasterizer {
         self.is_activated
     }
 
-    /// `GetName()`: the rasterizer's `UString*`.
-    pub fn name(&self) -> usize {
-        self.name
+    /// `GetName()`.
+    pub fn name(&self) -> &UString {
+        &self.name
     }
 
     /// The number of screen records (`mScreenStates.size()`).
@@ -458,11 +368,10 @@ impl EeGeRasterizer {
 }
 
 impl Drop for EeGeRasterizer {
-    /// `~GERasterizer()`: the drawing lock released, then the name. The screen records are freed without releasing
-    /// their surfaces (the original's vector freed only its array).
+    /// `~GERasterizer()`: the drawing lock released (the name drops after it). The screen records are freed without
+    /// releasing their surfaces (the original's vector freed only its array).
     fn drop(&mut self) {
         self.host.lock_destroy(self.drawing_access);
-        self.host.name_delete(self.name);
     }
 }
 

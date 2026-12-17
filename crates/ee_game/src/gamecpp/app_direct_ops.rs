@@ -139,7 +139,7 @@ mod imp {
     }
 
     fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
-        super::super::cppobj_plain(g::get!(gGameWindow) as usize)
+        super::super::game_window().map_or(core::ptr::null_mut(), ee_render::ge::cppobj::Slot::object)
     }
 
     enum AppCmd<'a> {
@@ -278,29 +278,20 @@ mod imp {
                     0
                 }
                 AppCmd::StDeleteEffects(p) => {
-                    if p != 0 {
-                        let b = Box::from_raw(p as *mut *mut ee_render::gfx::manager_obj::EeGfxEffectManager);
-                        crate::sim_world::WorldScope::with_current(|scope| {
-                            ee_render::gfx::manager_obj::ee_gfx_manager_free(scope.token(), *b)
-                        });
-                    }
+                    crate::sim_world::WorldScope::with_current(|scope| {
+                        crate::gamecpp::fx_world::free_slot(scope.token(), p)
+                    });
                     0
                 }
                 AppCmd::WSetEffectManager(w, mgr) => {
-                    let old = rec::world(w).mEffectManager as *mut *mut ee_render::gfx::manager_obj::EeGfxEffectManager;
-                    if !old.is_null() {
-                        let b = Box::from_raw(old);
-                        crate::sim_world::WorldScope::with_current(|scope| {
-                            ee_render::gfx::manager_obj::ee_gfx_manager_free(scope.token(), *b)
-                        });
-                    }
+                    let old = rec::world(w).mEffectManager as P;
+                    crate::sim_world::WorldScope::with_current(|scope| {
+                        crate::gamecpp::fx_world::free_slot(scope.token(), old)
+                    });
                     rec::world(w).mEffectManager = ptr(mgr);
-                    if mgr != 0 {
-                        // SAFETY: the state transfers its unique, live manager slot here.
-                        let manager: *mut ee_render::gfx::manager_obj::EeGfxEffectManager = *rec::at_head_mut(mgr, 0);
-                        if let Some(active) = manager.as_mut() {
-                            active.activate();
-                        }
+                    // the state transfers its unique, live manager slot here
+                    if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
+                        active.activate();
                     }
                     0
                 }
