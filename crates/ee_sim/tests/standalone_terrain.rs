@@ -137,3 +137,117 @@ fn incomplete_or_occupied_terrain_never_replaces_a_destination() {
     assert!(TerrainArchive::save(&target).is_err());
     target.map_mut().unwrap().tile_mut(0, 0).unwrap().take_units();
 }
+
+fn add_seat(world: &mut World) -> PlayerId {
+    let slot = PlayerId::new(2).unwrap();
+    let mut seat = Box::new(ee_sim::world::Player::new());
+    seat.rts.mPlayerID = 2;
+    world.set_player(slot, seat);
+    slot
+}
+
+fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
+    use ee_sim::{
+        ids::{SavedUnitId, TileNodeHandle, TilePos},
+        units::{
+            kinds::EE_OBJECT_UNIT,
+            placement::{link_in, HEAD},
+            player_objects::UnitPtrHandle,
+        },
+        world::Unit,
+    };
+    let slot = add_seat(world);
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    unit.rts.mUnitID = SavedUnitId::from_parts(slot, 1).raw();
+    unit.rts.mPlayer = Some(slot);
+    unit.rts.mIsValid = true;
+    unit.rts.mTile = Some(TilePos::new(11, 2));
+    unit.rts.mTileX = 11;
+    unit.rts.mTileY = 2;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let u = world.units_mut().get_mut(key).unwrap();
+    u.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+    u.tile_node = Some(Default::default());
+    link_in(world, handle, HEAD);
+    world.units_mut().add_holder(key);
+    let seat = world.player_mut(slot).unwrap();
+    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    seat.objects.mLastUnit = seat.objects.mFirstUnit;
+    seat.rts.mUnitCount = 1;
+    seat.buckets[1].first = handle as usize;
+    seat.buckets[1].count = 1;
+    let map = world.map_mut().unwrap();
+    map.tile_mut(11, 2).unwrap().add_unit_raw(handle);
+    if size != 0 {
+        map.init_unit_regions(12u32.div_ceil(size), size as i32);
+        // Ordinary units contribute the no-complex-unit sentinel.
+        map.unit_regions_mut().unwrap().add(11 / size, 2 / size, 0);
+    }
+    key
+}
+
+#[test]
+fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first() {
+    use offline::UnitArchive;
+    for size in [0, 4, 5] {
+        let source = generated();
+        let empty = source.inspect(TerrainArchive::save).unwrap();
+        let key = source.update(|w| place_unit(w, size));
+        let units = source.inspect(UnitArchive::capture).unwrap();
+        let bytes = source.inspect(|world| {
+            assert!(TerrainArchive::save(world).is_err());
+            let seat = UnitArchive::capture_player(world, PlayerId::new(2).unwrap()).unwrap();
+            assert!(TerrainArchive::save_with_units(world, &seat).is_err());
+            let bytes = TerrainArchive::save_with_units(world, &units).unwrap();
+            assert!(TerrainArchive::decode_with_units(&bytes, &seat).is_err());
+            bytes
+        });
+        source.update(|world| world.units_mut().get_mut(key).unwrap().unit.mHitPoints += 1);
+        assert!(source.inspect(|world| TerrainArchive::save_with_units(world, &units)).is_err());
+
+        let saved = UnitArchive::decode(&units.encode().unwrap()).unwrap();
+        assert!(TerrainArchive::decode_with_units(&empty, &saved).is_err());
+        assert!(TerrainArchive::decode(&bytes).is_err());
+        let mut wrong = bytes.clone();
+        wrong[5..9].copy_from_slice(&3i32.to_le_bytes());
+        assert!(TerrainArchive::decode_with_units(&wrong, &saved).is_err());
+
+        let mut target = World::new();
+        add_seat(&mut target);
+        TerrainArchive::decode_with_units(&bytes, &saved).unwrap().install(&mut target).unwrap();
+        let map = target.map().unwrap();
+        assert!(map.tile(11, 2).unwrap().is_units_empty());
+        if size == 0 {
+            assert!(map.unit_regions_ref().is_none());
+        } else {
+            let table = map.unit_regions_ref().unwrap();
+            assert_eq!(table.size(), size as i32);
+            assert_eq!(table.count(), 12usize.div_ceil(size as usize).pow(2));
+            assert!(table.region(11 / size, 2 / size).unwrap().is_empty());
+        }
+        saved.install(&mut target).unwrap();
+        let handle = target.units().first_placed().unwrap().as_handle();
+        let map = target.map().unwrap();
+        assert_eq!(map.tile(11, 2).unwrap().units(), &[handle]);
+        if size != 0 {
+            assert_eq!(map.unit_regions_ref().unwrap().region(11 / size, 2 / size).unwrap().as_slice(), &[0]);
+        }
+        assert_eq!(TerrainArchive::save_with_units(&target, &saved).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn empty_combat_regions_survive_terrain_only_but_orphan_entries_are_rejected() {
+    let source = generated();
+    source.update(|world| world.map_mut().unwrap().init_unit_regions(3, 5));
+    let bytes = source.inspect(TerrainArchive::save).unwrap();
+    let mut target = World::new();
+    TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+    let grid = target.map().unwrap().unit_regions_ref().unwrap();
+    assert_eq!((grid.count(), grid.size()), (9, 5));
+    target.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, 0);
+    assert!(TerrainArchive::save(&target).is_err());
+    target.map_mut().unwrap().init_unit_regions(2, 5);
+    assert!(TerrainArchive::save(&target).is_err());
+}

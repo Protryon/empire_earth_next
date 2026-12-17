@@ -212,6 +212,11 @@ impl Placement {
 }
 
 impl UnitArchive {
+    /// Tiles per map side and tiles per combat region (zero for no grid).
+    pub(crate) fn placement_dimensions(&self) -> Option<(usize, usize)> {
+        self.placement.as_ref().map(|order| (order.side, order.region_size))
+    }
+
     pub(super) fn new_placement(&self, world: &World, current: &Self) -> Result<Option<&Placement>, &'static str> {
         match (&self.placement, &current.placement) {
             (Some(order), None) => {
