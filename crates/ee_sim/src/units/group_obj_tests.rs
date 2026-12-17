@@ -1056,9 +1056,8 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert!(world.units().get_by_handle(second).is_some());
         // The first pending owner needs no pause. The second one must
         // displace an earlier waiter before publishing this group.
-        request::register(world, 113, request::Attach::Group { group: 901, key: 7 });
-        let Some(RestorePause::Displaced(request::Attach::Group { group: 901, key: 7 })) = restore.advance(world)
-        else {
+        request::register(world, 113, request::Attach::Observe(Box::new(|_, _| {})));
+        let Some(RestorePause::Observe(_, 0)) = restore.advance(world) else {
             panic!("expected the previous owner of 113")
         };
         let mut waiting = request::begin_resolve(world);
@@ -1177,7 +1176,7 @@ fn active_groups_save_load_and_restore() {
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
         let rebuilt = w.store_path(99, false, vec![]);
         let before = w.inspect(|world, _| references(world, r));
-        path_resolved(&mut w, r, 41, rebuilt);
+        assert!(w.update_world(|world| path_resolved(world, r, 41, rebuilt)).is_none());
         assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, rebuilt);
         assert_eq!(w.path_refs(loaded), 0);
         assert_eq!(w.inspect(|world, _| references(world, r)), before - 1);
