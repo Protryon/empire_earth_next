@@ -231,6 +231,17 @@ impl NativePlayers {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
             }
         }
+        // Each new seat opens an alert channel for the connected UI. There is
+        // no display during private setup. Preserve the channel IDs for events.
+        use crate::world::outputs::{Output, PlayerAlert};
+        if world
+            .take_outputs()
+            .unwrap_or_default()
+            .iter()
+            .any(|event| !matches!(event, Output::PlayerAlert(PlayerAlert::Open(_))))
+        {
+            return Err("unexpected native player construction output");
+        }
         crate::units::player_diplomacy::restore_shared_sight(&mut world, &seats);
         Ok(NativeSetup {
             world,
