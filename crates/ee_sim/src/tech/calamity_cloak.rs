@@ -219,10 +219,13 @@ mod tests {
         ));
         stop(owner, caster, 7);
         assert_eq!(state(), (2, 0, vec![second]));
-        records.effects.retain(second.raw());
+        owner.update(|world| world.area_effects.effects.retain(second.raw()));
         stop(owner, caster, 8);
         assert_eq!(state(), (2, 0, vec![]));
-        assert_eq!(records.effects.read(second.raw(), |e| e.count.mReferenceCount), 1);
+        assert_eq!(
+            owner.inspect(|world| world.area_effects.effects.read(second.raw(), |e| e.count.mReferenceCount)),
+            1
+        );
         records.release(owner, second);
         assert_eq!(state(), (1, 0, vec![]));
     }

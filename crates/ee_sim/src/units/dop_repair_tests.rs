@@ -200,7 +200,7 @@ fn only_trailing_auto_waypoints_are_popped() {
 fn repair_does_not_replace_the_expired_list_until_its_last_destructor_returns() {
     use crate::units::cu_world::EffectWork;
     let mut world = crate::World::new();
-    let effect = world.shared.areas.fixture_healing(1);
+    let effect = world.area_effects.fixture_healing(1);
     let mut record = Box::new(Unit::new(true));
     record.unit.mHitPoints = 0;
     record.complex.mNumAreaEffects = 4;

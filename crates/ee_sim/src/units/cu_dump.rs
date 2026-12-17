@@ -367,7 +367,7 @@ mod tests {
     fn the_dump_reloads_goals_after_reentrant_callbacks_and_writes_them_twice() {
         use crate::world::game_hooks::GameWorld;
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-        let (id, unit, a, b, areas) = owner.update(|w| {
+        let (id, unit, a, b, effect) = owner.update(|w| {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
             w.goals_mut().set_kind_state(
@@ -385,15 +385,15 @@ mod tests {
             }));
             u.push_owned_goal_queue(Box::default());
             let (id, unit) = w.units_mut().insert(u, false);
-            (id, unit, a, b, w.shared.areas.clone())
-        });
-        let effect = areas.effects.insert(crate::world::heads::AreaEffectHead {
-            template: None,
-            count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
-            fields: crate::tech::area_effect::EeAreaEffectFields {
-                mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
-                ..Default::default()
-            },
+            let effect = w.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
+                template: None,
+                count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+                fields: crate::tech::area_effect::EeAreaEffectFields {
+                    mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                    ..Default::default()
+                },
+            });
+            (id, unit, a, b, effect)
         });
         let report = UnitDump {
             id,

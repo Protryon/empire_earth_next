@@ -486,7 +486,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
             EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
             EeAreaEffectTemplateLinks { mGraphicEffect: AreaGraphicHandle::from_raw(77), ..Default::default() },
         );
-        let effect = records.effects.insert(AreaEffectHead {
+        let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
             count: Default::default(),
             fields: EeAreaEffectFields::default(),
