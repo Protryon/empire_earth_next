@@ -39,12 +39,9 @@ const FX_TERRAIN_DEEP_WATER: i64 = 1;
 const FX_TERRAIN_SHALLOW_WATER: i64 = 10;
 /// `kUnitCategoryGate`.
 const FX_CATEGORY_GATE: u32 = 0x19;
-/// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeResGiraffe`,
-/// `kUnitTypeResHorse`.
+/// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
 const FX_TYPE_WALL_SPACE: u32 = 0x2fe;
 const FX_TYPE_GATE_SPACE: u32 = 0x2ff;
-const FX_TYPE_TOWN_CENTER: u32 = 0x23;
-const FX_TYPE_CAPITOL: u32 = 0x29;
 /// `kGoalLocation`, `kGoalAttackUnit`, `kGoalUnloadTransport`, `kGoalLoadGarrison`.
 const FX_GOAL_LOCATION: i64 = 1;
 const FX_GOAL_ATTACK_UNIT: i64 = 2;
@@ -497,28 +494,6 @@ pub fn ee_gamecpp_fx_part_sound(ask: &EeGfxEffectAsk, at: Ge3DPoint, frame: u32,
     let object = if part0 { e.part_object(0) as P } else { head(e).graphic_object as P };
     let node = play_animation_sound(&at, object, head(e).sound, frame, changed);
     keep_sound(e, node);
-}
-
-/// Project only surviving icons. The simulation already owns retirement.
-pub fn ee_gamecpp_fx_icons_visible(ask: &EeGfxEffectAsk) -> bool {
-    fn selected(world: &ee_sim::World, complex: &ee_sim::world::Unit) -> Option<bool> {
-        let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
-        let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
-        let group = world.groups().get_raw(group as u64)?;
-        let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
-        Some(has(kind) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29))))
-    }
-
-    let source = head(ask).unit;
-    read_unit_in(ask.owner, super::records::UnitKey::Handle(source as P), |world, unit| {
-        let complex = world.units().get(unit.unit.mComplexUnit?)?;
-        let viewer = ee_sim::world::WorldView::from_world(world).and_then(|view| view.current_player_in(world));
-        let source = ee_sim::world::UnitView::from_world_handle(world, source);
-        let visible = ee_render::gfx::effect_views::icons_owner(world, source, viewer)
-            && (selected(world, complex).unwrap_or(false) || ee_sim::app::ghosts::count_in(world) != 0);
-        Some(visible)
-    })
-    .unwrap_or(false)
 }
 
 /// The ground point under `at` when its tile is on the map.

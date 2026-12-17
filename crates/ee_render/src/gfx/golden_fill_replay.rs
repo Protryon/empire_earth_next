@@ -934,7 +934,11 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!(effect_views::unit_location(sw, u).m, c.transform);
                     let color = effect_views::player_color(sw, u);
                     assert_eq!([color.red, color.green, color.blue], owner.color);
-                    assert_eq!(effect_views::icons_owner(sw, u, p), k.player == f.current && c.built);
+                    let complex = u.unwrap().complex_unit_in(sw).unwrap();
+                    assert_eq!(
+                        ee_sim::world::effect_store::IconFrame::owned_by(sw, complex, p),
+                        k.player == f.current && c.built
+                    );
                     let vent = effect_views::vent_unit(sw, u);
                     assert_eq!((vent.dead, vent.max_hit_points), (c.command == 6003, stats.max as f32));
                     let farm = effect_views::farm_unit(sw, u);
