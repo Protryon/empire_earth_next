@@ -749,19 +749,17 @@ pub mod game {
         fn target_continent(&mut self, target: u64) -> u64 {
             let world = self.0;
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-            crate::astar::world_view::RegisteredManager::in_world(world)
-                .record()
-                .expect("registered continent manager")
-                .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
+            crate::units::rec::order_terrain(world)
+                .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
             let world = self.0;
             use crate::units::rec::MapSource;
-            let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+            let Some(manager) = crate::units::rec::order_terrain(world) else {
                 return 0;
             };
-            let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-            let map = MapSource::Active(published).select(world);
+            let selected = MapSource::Order.select(world).map_or(0, |m| m.as_handle());
+            let map = MapSource::Active(selected).select(world);
             let candidates = tiles.into_iter().rev().map(|[x, y]| {
                 let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
