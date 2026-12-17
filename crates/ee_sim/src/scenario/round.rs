@@ -126,13 +126,7 @@ impl OfflineRound {
     /// A paused session consumes the completion but waits to show another
     /// message. Ignore stale IDs, including messages from a replaced manager.
     pub fn complete_dialog(&self, world: &mut crate::World, dialog: DialogId, paused: bool) -> bool {
-        if !dialog.complete(world, self.victory.manager) {
-            return false;
-        }
-        if !paused {
-            offline_dialog(world, self.victory.manager, self.victory.cinematic);
-        }
-        true
+        DialogCompletion { id: dialog, paused }.apply(world, self.victory)
     }
 
     /// Request an immediate end. Move timers and drop cinematic messages
@@ -481,7 +475,64 @@ pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usiz
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DialogId(pub(super) u64);
 
+// The retail manager archive stores queued messages, but the displayed
+// message has already left the queue. Keep its logical receipt separately.
+#[cfg(not(test))]
+impl super::store::ScenarioStore {
+    pub(crate) fn dialog_checkpoint(&self, manager: crate::ids::ScenarioManagerId) -> Option<[u64; 2]> {
+        let active = self.manager(manager)?.fields.mShowingDialog.map_or(0, |id| id.0);
+        Some([self.dialog_serial, active])
+    }
+
+    pub(crate) fn restore_round_manager(
+        &mut self,
+        payload: &[u8],
+        [serial, active]: [u64; 2],
+    ) -> Result<crate::ids::ScenarioManagerId, &'static str> {
+        // Reusing a serial in a running session could acknowledge a different
+        // message. Reject a conflicting sequence before allocating any slots.
+        if self.dialog_serial != 0 || active > serial || serial == u64::MAX {
+            return Err("invalid round dialog sequence");
+        }
+        let manager = super::stream::manager_load_bytes(self, payload, crate::save_versions::LoadSource::SavedGame)
+            .map_err(|_| "invalid round manager")?;
+        self.manager_mut(manager).expect("restored manager").fields.mShowingDialog = DialogId::from_serial(active);
+        self.dialog_serial = serial;
+        Ok(manager)
+    }
+}
+
+/// Logical input captured at the presentation boundary before the next
+/// command batch. A pause consumes the receipt without opening another line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DialogCompletion {
+    pub id: DialogId,
+    pub paused: bool,
+}
+
+impl DialogCompletion {
+    pub(crate) fn apply(self, world: &mut crate::World, victory: crate::units::game_over::OfflineVictory) -> bool {
+        if !self.id.complete(world, victory.manager) {
+            return false;
+        }
+        if !self.paused {
+            offline_dialog(world, victory.manager, victory.cinematic);
+        }
+        true
+    }
+}
+
 impl DialogId {
+    #[cfg(not(test))]
+    pub(crate) fn serial(self) -> u64 {
+        self.0
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn from_serial(serial: u64) -> Option<Self> {
+        (serial != 0 && serial != u64::MAX).then_some(Self(serial))
+    }
+
     /// Accept once, before the pause check. A paused game leaves the next
     /// message queued until a later round can present it.
     pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
@@ -499,10 +550,15 @@ fn finish_dialog(manager: &mut ScenarioManager, index: usize, id: DialogId) {
     manager.fields.mShowingDialog = Some(id);
 }
 
-fn commit_dialog(store: &mut super::store::ScenarioStore, manager: crate::ids::ScenarioManagerId, index: usize) {
+fn commit_dialog(
+    store: &mut super::store::ScenarioStore,
+    manager: crate::ids::ScenarioManagerId,
+    index: usize,
+) -> DialogId {
     store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
     let id = DialogId(store.dialog_serial);
     finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
+    id
 }
 
 /// With no presenter there is no callback between choosing the message
@@ -512,7 +568,9 @@ fn offline_dialog(world: &mut crate::World, manager: crate::ids::ScenarioManager
     let Some(m) = store.manager(manager) else { return };
     if m.fields.mShowingDialog.is_none() {
         if let Some((index, _)) = dialog(m, cinematic) {
-            commit_dialog(store, manager, index);
+            let message = m.messages.items[index].clone_of();
+            let id = commit_dialog(store, manager, index);
+            world.scenario_dialog(id, message);
         }
     }
 }

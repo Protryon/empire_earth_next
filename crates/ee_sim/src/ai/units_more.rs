@@ -28,23 +28,6 @@ pub struct EeAiUnitsImproveCost {
     pub max: i32,
 }
 
-/// Building placement request and result.
-#[derive(Clone, Copy, Debug)]
-pub struct EeAiUnitsPlace<'a> {
-    pub unit_type: i32,
-    pub mode: PlacementMode,
-    pub x: i32,
-    pub y: i32,
-    pub first: i32,
-    pub last: i32,
-    /// the site's index (the script's, less one)
-    pub site: i32,
-    pub units: &'a [i32],
-    pub out_x: i32,
-    pub out_y: i32,
-    pub out_gap: i32,
-}
-
 /// What `ai.tuning` reads beyond the computer player's record: the game's options,
 /// the map, the continents, the manifest's switches, the cheats, the personality and the experiments, the
 /// behaviour table's values.
@@ -1415,46 +1398,39 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
     opt_int(l, 3, c"first", &mut first);
     opt_int(l, 3, c"last", &mut last);
     opt_int(l, 3, c"site", &mut site);
-    s.with_mut(|st| st.ids.clear());
+    // Keep only plain stack storage across Lua calls, including the budget check.
+    let mut ids = [0; MAX_IDS];
+    let mut count = 0;
     if l.type_of(3) == LUA_TTABLE {
         l.get_field(3, c"units");
         if l.type_of(-1) == LUA_TTABLE {
-            let top = l.get_top();
-            read_ids(l, top, s);
+            count = units_lua::read_ids(l, l.get_top(), &mut ids).0;
         }
         l.pop(1);
     }
+    let units = &ids[..count];
+    s.with_mut(|st| {
+        st.ids.clear();
+        st.ids.extend_from_slice(units);
+        st.used = true;
+    });
     let first = first.max(0);
     let last = last.min(30);
     let Some(mode) = mode.filter(|_| unit_type >= 0) else {
-        charge(l, s, COST_CALL);
+        l.charge(COST_CALL);
         return 0;
     };
     let rings = mode.charged_rings(last);
-    let ids_len = s.with(|st| st.ids.len() as i64);
-    charge(l, s, COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + ids_len * 50);
-    let units = s.with(|st| st.ids.clone());
-    let mut p = EeAiUnitsPlace {
-        unit_type,
-        mode,
-        x,
-        y,
-        first,
-        last,
-        site: site - 1,
-        units: &units,
-        out_x: 0,
-        out_y: 0,
-        out_gap: 0,
-    };
-    let Some((out_x, out_y, out_gap)) =
-        world_ops::place(l.owner(), me_ptr, &mut p).then_some((p.out_x, p.out_y, p.out_gap))
-    else {
+    l.charge(COST_CALL + (2 * rings + 1) * (2 * rings + 1) * 6 + count as i64 * 50);
+    let request =
+        crate::cp::placement::SiteRequest { class: unit_type, mode, at: [x, y], first, last, site: site - 1, units };
+    let found = world_ops::place(l.owner(), me_ptr, request);
+    if found.found == 0 {
         return 0;
-    };
-    l.push_integer(out_x as i64);
-    l.push_integer(out_y as i64);
-    l.push_integer(out_gap as i64);
+    }
+    l.push_integer(found.x as i64);
+    l.push_integer(found.y as i64);
+    l.push_integer(found.gap as i64);
     3
 }
 

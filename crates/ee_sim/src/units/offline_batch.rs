@@ -7,8 +7,12 @@ use crate::netmsg::{
     batch::TickHeader,
     bodies::replay::{Message, Supplement},
 };
+use crate::scenario::round::{DialogCompletion, DialogId};
 
 const MAGIC: &[u8] = b"EEIB\x01";
+// Version two prefixes a logical completion. The actual UI key and
+// manager index belong to the original process and never enter the tape.
+const WITH_DIALOG: &[u8] = b"EEIB\x02";
 const RECORD_SIZE: usize = 64;
 const NO_PLAYER: u8 = 0xff;
 
@@ -21,7 +25,14 @@ impl Batch<'_, '_> {
         if self.header.inputs as usize != self.messages.len() || turn.message_fields.len() > self.messages.len() {
             return Err("inconsistent command count");
         }
-        let mut out = MAGIC.to_vec();
+        let mut out = if let Some(dialog) = turn.dialog {
+            let mut out = WITH_DIALOG.to_vec();
+            out.extend(dialog.id.serial().to_le_bytes());
+            out.push(dialog.paused.into());
+            out
+        } else {
+            MAGIC.to_vec()
+        };
         out.extend(self.header.inputs.to_le_bytes());
         out.extend([self.header.ticks, self.header.speed_divisor]);
         out.extend(self.ticks_per_second.to_le_bytes());
@@ -85,6 +96,7 @@ impl<'a> Reader<'a> {
 /// saved section so their lengths never drive a second allocation.
 pub struct RestoredBatch<'a> {
     header: TickHeader,
+    dialog: Option<DialogCompletion>,
     messages: Vec<Message<'a>>,
     ticks_per_second: u32,
     cheats_enabled: bool,
@@ -97,7 +109,18 @@ impl<'a> RestoredBatch<'a> {
     /// Decode one complete section from an already admitted input stream.
     /// The network layer must validate commands before admission.
     pub fn restore(bytes: &'a [u8]) -> Result<Self, &'static str> {
-        let mut input = Reader(bytes.strip_prefix(MAGIC).ok_or("unknown command batch version")?);
+        let (mut input, dialog) = if let Some(body) = bytes.strip_prefix(WITH_DIALOG) {
+            let mut input = Reader(body);
+            let id = DialogId::from_serial(u64::from_le_bytes(input.read()?)).ok_or("invalid dialog id")?;
+            let paused = match input.read::<1>()? {
+                [0] => false,
+                [1] => true,
+                _ => return Err("invalid dialog pause flag"),
+            };
+            (input, Some(DialogCompletion { id, paused }))
+        } else {
+            (Reader(bytes.strip_prefix(MAGIC).ok_or("unknown command batch version")?), None)
+        };
         let inputs = u32::from_le_bytes(input.read()?);
         let [ticks, speed_divisor] = input.read::<2>()?;
         let ticks_per_second = u32::from_le_bytes(input.read()?);
@@ -125,6 +148,7 @@ impl<'a> RestoredBatch<'a> {
         }
         Ok(Self {
             header: TickHeader { inputs, ticks, speed_divisor },
+            dialog,
             messages,
             ticks_per_second,
             cheats_enabled,
@@ -143,7 +167,13 @@ impl<'a> RestoredBatch<'a> {
             ticks_per_second: self.ticks_per_second,
             cheats_enabled: self.cheats_enabled,
         };
-        let turn = Turn { local: self.local, scenario_game: self.scenario_game, message_fields: &self.fields, ..turn };
+        let turn = Turn {
+            dialog: self.dialog,
+            local: self.local,
+            scenario_game: self.scenario_game,
+            message_fields: &self.fields,
+            ..turn
+        };
         (batch, turn)
     }
 }

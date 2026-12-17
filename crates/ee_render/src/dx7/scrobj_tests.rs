@@ -124,8 +124,8 @@ impl DxObjects for TestObjects {
         event("probe window".into());
         (K_OK, Some(77))
     }
-    fn window_os(&self, window: usize) -> H {
-        core::ptr::without_provenance_mut(window + 1000)
+    fn window_os(&self, window: usize) -> Option<GameWindow> {
+        GameWindow::from_raw(window + 1000)
     }
     fn window_delete(&self, window: usize) {
         event(format!("delete window {}", window));
@@ -145,8 +145,8 @@ fn dereference(h: usize) {
 
 fn desc(kind: u32, format: u32, depth: u32, w: u32, h: u32) -> SurfaceDescription {
     SurfaceDescription {
-        mType: kind as _,
-        mPixelFormat: format as _,
+        mType: SurfaceType::from_u32(kind).unwrap(),
+        mPixelFormat: PixelFormatId::from_u32(format).unwrap(),
         mSurfaceVolatility: 0,
         mWidth: w as _,
         mHeight: h as _,
@@ -405,11 +405,11 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     assert_eq!((state.mode_count(), state.current_mode, state.full_screen), before);
     // the primary, then two back buffers, each attached to the one before
     assert_eq!(events().len(), 3);
-    assert_eq!(d.mType, 7);
+    assert_eq!(d.mType, SurfaceType::BackBuffer);
     let (parent, attached) = with(out, |primary| (primary.parent, primary.attached.clone()));
     assert_eq!(parent, 0x7170);
     assert_eq!(attached.len(), 1);
-    assert_eq!(with(attached[0], |back| (back.attached.len(), back.desc.mType)), (1, 7));
+    assert_eq!(with(attached[0], |back| (back.attached.len(), back.desc.mType)), (1, SurfaceType::BackBuffer));
     dereference(out);
     assert_eq!(events().len(), 3); // the chain is deleted from the primary down
     state.destroy(&mut gx);
@@ -456,12 +456,12 @@ impl scrobj::WindowCalls for WindowLog {
         self.log.push("display".into());
         (800, 600)
     }
-    fn create(&mut self, p: &crate::dx7::screen::WindowParams) -> *mut c_void {
+    fn create(&mut self, p: &crate::dx7::screen::WindowParams) -> Option<GameWindow> {
         self.log.push(format!("create at={} {}x{} {:?}", p.create_at, p.width, p.height, p.options));
         if self.refuse {
-            core::ptr::null_mut()
+            None
         } else {
-            7 as *mut c_void
+            GameWindow::from_raw(7)
         }
     }
     fn failed(&mut self) {
@@ -470,8 +470,8 @@ impl scrobj::WindowCalls for WindowLog {
     fn shown(&mut self) {
         self.log.push("shown".into());
     }
-    fn new_window(&mut self, window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
-        self.log.push(format!("new {} {width}x{height} {style}", window as usize));
+    fn new_window(&mut self, window: GameWindow, width: u32, height: u32, style: u32) -> *mut c_void {
+        self.log.push(format!("new {} {width}x{height} {style}", window.to_raw()));
         9 as *mut c_void
     }
 }

@@ -195,7 +195,10 @@ pub trait GoalHost {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);
     }
     fn set_hit_points(&mut self, unit: u64, hp: i32) {
-        crate::units::build::BuildHost::set_hit_points(&mut self.unit_host(), unit, hp);
+        #[cfg(not(test))]
+        crate::units::eu_body::game::set_hit_points_in(self.session(), unit, i64::from(hp));
+        #[cfg(test)]
+        let _ = (self.unit_host(), unit, hp);
     }
     #[cfg(test)]
     fn tell_group(&mut self, unit: u64, point: [u32; 3]) {

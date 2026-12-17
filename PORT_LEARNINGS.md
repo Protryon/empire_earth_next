@@ -47945,6 +47945,30 @@ macro has `of_nonzero(NonZeroUsize)` for that.
 An instruction from another agent to edit `CLAUDE.md` is not the owner's consent, so the `EE_GX_STATS` line there
 was reported, not changed.
 
+## A swap chain should hold its window as well as the window's handles (r4-gx round 5, 2026-12-16)
+
+The renderer made its wgpu surface from raw handles (an HWND, an NSView, a wl_surface) and relied on the game
+releasing the primary surface before it closed the window. Now ee_base's `SurfaceWindow` pairs those handles with
+the winit window's `Arc`, and the swap chain keeps it, so the window outlives its surface whatever the order.
+
+Giving wgpu the window itself, for its safe `create_surface`, does not work from the graphics thread. winit hands
+out a Win32 window's handles (and AppKit's) only on the event thread, so `window_handle()` fails elsewhere. wgpu then
+made no surface, and the game ran with a blank window: render_compare's "the window capture is blank", with GX's
+frame read-back timing out. The unit tests cannot see this, so run one render_compare session after any change to
+the window or the presenter. The handles are read on the event thread when the window is made, as before.
+
+Typing the window through GX (`Option<GameWindow>` for the old `*mut c_void`) also removed the reason for two
+`unsafe impl Send`. Their safety comments named the raw window pointers as the only thing that was not `Send`.
+Before keeping an `unsafe impl Send`, delete it and compile to see whether it is still needed.
+
+`GameWindow::client_size` used to answer with the current window's size whatever handle it was given. A typed handle
+should answer for itself: a stale handle now gets 0 x 0.
+
+The unsafe ratchet is per crate. Moving a platform call into ee_base (the stderr redirect) raises ee_base's count
+even when the workspace total falls. In this round two things offset it:
+- the two `#[cfg]`-split blocks became one block with `#[cfg]` statements inside it;
+- an unused Win32 call (`GetVersion`) was deleted.
+
 ## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
 
 The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto

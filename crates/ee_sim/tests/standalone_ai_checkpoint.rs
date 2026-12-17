@@ -24,10 +24,12 @@ fn id(slot: u8) -> PlayerId {
 }
 
 const SCRIPT: &[u8] = br#"
+local module_draw = ai.random(1000000)
 return {
   step = function(view,memory) return {} end,
   micro = function(info,memory)
     memory.me=ai.me()
+    memory.module_draw=module_draw
     memory.draw=ai.random(10000)
     if memory.me == 2 then
       local allies = ai.players()[2].allies
@@ -143,8 +145,40 @@ fn retire(store: &WorldStore) {
 }
 
 #[test]
+fn fresh_roster_opens_the_due_engine_without_advancing_a_later_seat() {
+    use ee_sim::units::player_econ::PopulationRules;
+    let seats = [2, 3].map(|slot| Seat::computer(id(slot), ComputerSeat { active: true, ..Default::default() }));
+    let store = install_roster(Roster { seats: seats.into(), teams: vec![] });
+    let [first, second] = store.update(|world| {
+        world.standalone_options = Some(Default::default());
+        world.population_rules =
+            Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
+        schedule::start_installed_players(world).unwrap();
+        [2, 3].map(|slot| CpHandle::from(world.player_handle(id(slot))))
+    });
+    next_game::next_state_set_ai(store.as_ref(), first, b"first");
+    next_game::next_state_set_ai(store.as_ref(), second, b"missing");
+    let saved = |player| {
+        let mut bytes = vec![];
+        assert!(next_game::next_save(store.as_ref(), player, &mut bytes));
+        next_save::decode(&bytes, 0).unwrap()
+    };
+    assert!(tick(&store, ReplyReplay::default()).is_empty());
+    assert_eq!(saved(first).script, b"probe");
+    assert!(!saved(first).failed);
+    assert!(saved(second).script.is_empty());
+    assert!(!saved(second).failed);
+    // The second engine only fails when its deadline actually arrives.
+    assert!(tick(&store, ReplyReplay::default()).is_empty());
+    assert!(saved(second).failed);
+    assert!(!saved(first).failed);
+    retire(&store);
+}
+
+#[test]
 fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     let live = install(&[2, 3]);
+    live.update(|world| world.set_ai_seed(0xf123_4567));
     start(&live);
     let requests = tick(&live, ReplyReplay::default());
     assert_eq!(requests.len(), 1);
@@ -178,6 +212,29 @@ fn two_engines_restore_one_pending_request_and_resume_independent_memories() {
     assert!(after.windows(b"acknowledged".len()).any(|v| v == b"acknowledged"));
     retire(&live);
     retire(&restored);
+}
+
+#[test]
+fn legacy_checkpoints_keep_the_supplied_seed_and_explicit_zero_replaces_it() {
+    let live = install(&[2, 3]);
+    start(&live);
+    assert_eq!(tick(&live, ReplyReplay::default()).len(), 1);
+    let bytes = AiCheckpoint::save(&live).unwrap();
+    let mut legacy = bytes[..bytes.len() - 4].to_vec();
+    legacy[4] = 1;
+    assert!(AiCheckpoint::decode(&bytes[..bytes.len() - 4]).is_err());
+    for (checkpoint, expected) in [(&bytes, 0_u32), (&legacy, 97)] {
+        let restored = install(&[2, 3]);
+        restored.update(|world| world.set_ai_seed(97));
+        restored.shared().clock.update(|clock| *clock = live.shared().clock.saved());
+        restored.shared().random.set_seed(live.shared().random.seed());
+        AiCheckpoint::decode(checkpoint).unwrap().restore(&restored, Some(config())).unwrap();
+        let current = AiCheckpoint::save(&restored).unwrap();
+        assert_eq!(&current[..current.len() - 4], &bytes[..bytes.len() - 4]);
+        assert!(current.ends_with(&expected.to_le_bytes()));
+        retire(&restored);
+    }
+    retire(&live);
 }
 
 #[test]

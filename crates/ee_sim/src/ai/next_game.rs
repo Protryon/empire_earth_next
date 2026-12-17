@@ -215,22 +215,6 @@ impl PlayerMutation for AssignAi<'_> {
     }
 }
 
-struct StartScript<'a> {
-    player: CpHandle,
-    session: &'a Session,
-    catalog: &'a [crate::ai::manifest::Entry],
-}
-
-impl PlayerMutation for StartScript<'_> {
-    type Output = (u32, LiveNext, ScriptPlan);
-
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let (id, mut state) = LiveNext::for_player(world, self.player);
-        let plan = state.record().plan_script(self.session, id, world.ai_game_seed, self.catalog);
-        (id, state, plan)
-    }
-}
-
 impl Cp<'_, CpHandle> {
     fn resume_vm(&self) -> LiveNext {
         self.notify(ResumeScript(self.ctx))
@@ -2222,49 +2206,60 @@ fn open(session: &Arc<Session>, me: CpHandle, seed: u64, scripts: ScriptInputs<'
     true
 }
 
-/// `EECPNextPrepare`: the next engine's start: resolves the script and loads it -> false when it cannot (logged).
-pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
-    let saved = scope(session, "next");
-    let ok = prepare(session, me, scripts);
-    scope(session, saved);
-    ok
+/// A borrowed scan decides which interpreter to open. Only owned script
+/// bytes or a diagnostic cross the boundary to Lua and engine logging.
+enum ScriptStart {
+    Missing(String),
+    Open { id: u32, script: Vec<u8>, seed: u64 },
 }
 
-fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
-    let seat = Cp { owner: scripts.owner, ctx: me };
-    let (id, state, plan) = seat.notify(StartScript { player: me, session, catalog: scripts.catalog });
-    let (script, seed) = match plan {
-        ScriptPlan::Missing => {
-            state.apply(|s| {
-                engine_log(
-                    session,
-                    &format!(
-                        "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
-                        String::from_utf8_lossy(&s.ai)
-                    ),
-                );
-                s.failed = true;
-            });
-            return false;
+impl ScriptStart {
+    fn plan(
+        world: &crate::World,
+        state: &mut NextState,
+        id: u32,
+        catalog: &[crate::ai::manifest::Entry],
+    ) -> Option<Self> {
+        match state.plan_script(world.ai_session(), id, world.ai_game_seed, catalog) {
+            ScriptPlan::Missing => {
+                state.failed = true;
+                Some(Self::Missing(format!(
+                    "p{id}: the AI '{}' is not in Data/ai/ais.json: the seat stands idle",
+                    String::from_utf8_lossy(&state.ai)
+                )))
+            }
+            ScriptPlan::Ready | ScriptPlan::Failed => None,
+            ScriptPlan::Open { script, seed } => Some(Self::Open { id, script, seed }),
         }
-        ScriptPlan::Ready | ScriptPlan::Failed => return true,
-        ScriptPlan::Open { script, seed } => (script, seed),
-    };
-    if !open(session, me, seed, scripts, &script) {
-        seat.resume_vm().apply(|s| {
-            engine_log(
-                session,
-                &format!(
-                    "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
-                    String::from_utf8_lossy(&s.ai),
-                    String::from_utf8_lossy(&s.script)
-                ),
-            );
-            s.failed = true;
-        });
-        return false;
     }
-    true
+
+    fn issue(self, session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
+        let saved = scope(session, "next");
+        let ok = match self {
+            Self::Missing(text) => {
+                engine_log(session, &text);
+                false
+            }
+            Self::Open { id, script, seed } => {
+                let loaded = open(session, me, seed, scripts, &script);
+                if !loaded {
+                    let seat = Cp { owner: scripts.owner, ctx: me };
+                    let message = seat.resume_vm().apply(|s| {
+                        s.failed = true;
+                        format!(
+                            "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
+                            String::from_utf8_lossy(&s.ai),
+                            String::from_utf8_lossy(&s.script)
+                        )
+                    });
+                    engine_log(session, &message);
+                }
+                loaded
+            }
+        };
+        scope(session, saved);
+        ok
+    }
 }
 
 fn value_text(v: &Value) -> Vec<u8> {
@@ -2704,12 +2699,19 @@ impl MicroError {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-/// Placement uses the player's publication even during reload.
+/// A staged game seat still waits for publication. An admitted standalone
+/// seat uses its own threat and tower history, just like the Lua site query.
 pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [i32; 2]) -> bool {
-    let (_, state) = LiveNext::for_player(world, me);
-    let player = PlayerView::from_world_handle(world, me.0);
-    let published = crate::world::view::WorldPublication::for_player(player).read();
-    published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
+    let (slot, state) = LiveNext::for_player(world, me);
+    let Some(roster) = crate::ai::MatchRoster::current(world) else { return false };
+    let admitted = match roster {
+        crate::ai::MatchRoster::Published(_) => {
+            let player = PlayerView::from_world_handle(world, me.0);
+            crate::world::view::WorldPublication::for_player(player).read().view().is_some()
+        }
+        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.handle() == me.0),
+    };
+    admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }
 
 pub(super) enum SiteTarget {

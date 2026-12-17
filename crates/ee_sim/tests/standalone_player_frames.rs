@@ -153,7 +153,8 @@ fn civilization_approval_commits_only_the_recorded_response_to_the_named_seat() 
     let approval = Message { kind: EEMessageID::kMessageCivUpgradesPurchased as u8, ..request };
     let grant =
         |resource, name: &'static [u8]| Supplement::Civilization { name, resource, can_buy: true, allow_custom: true };
-    let local = LocalInputs { player: Some(player(1)), fields: &[Supplement::None, grant(41, b"Wrong")] };
+    let local =
+        LocalInputs { player: Some(player(1)), fields: &[Supplement::None, grant(41, b"Wrong")], ..Default::default() };
     assert_eq!(
         cursor.play_with_local(&store, RULES, header(2), &mut [request, approval], local),
         Err(Error::Unsupported { index: 1, kind: approval.kind })

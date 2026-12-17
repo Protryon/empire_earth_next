@@ -1,11 +1,9 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
-use super::calamity_class::ClassSnapshot;
 use crate::{
     ids::AreaEffectHandle,
     units::{
         commands::{EE_ACTION_CALAMITY_PRE_CAST, EE_UNIT_TYPE_CAPITOL},
-        goal_calls,
-        goals::{self, QueueEntry},
+        goals::{CombatOrder, PendingCombatOrder},
         kinds::EE_OBJECT_COMPLEX_UNIT,
         rust_goal::{EeUnitsGoalHost, GoalHost, OpHost, GOAL_CAST_CALAMITY},
         step::UnitStep,
@@ -16,70 +14,115 @@ use crate::{
 
 const CLOAK_TECHNOLOGY: i32 = 0x43d;
 
-pub(super) struct Capitol {
-    caster: u64,
-    area: AreaEffectHandle,
-    candidates: Vec<u64>,
+/// Collect the original roster once. A utility observer can change the
+/// area before the overlap scan, and each queued cast can change later
+/// members (including a second visit to the same capitol).
+pub(super) enum Propagation {
+    Start,
     #[cfg(not(test))]
-    search: crate::units::uu_ffi::PlayerUnits,
+    Observed(Vec<u64>),
+    Members(std::iter::Skip<std::vec::IntoIter<u64>>),
 }
 
-impl Capitol {
-    pub(super) fn collect(world: &World, caster: u64, player: u32, area: AreaEffectHandle) -> Self {
-        #[cfg(not(test))]
-        {
-            let mut candidates = Vec::new();
-            let search =
-                crate::units::uu_ffi::PlayerUnits::collect(world, EE_UNIT_TYPE_CAPITOL, player as i32, &mut candidates);
-            Self { caster, area, candidates, search }
-        }
-        #[cfg(test)]
-        {
-            let candidates = crate::ids::PlayerId::from_index(player as usize)
-                .and_then(|id| crate::world::PlayerView::from_world(world, id))
-                .into_iter()
-                .flat_map(|p| p.units_in(world))
-                .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
-                .map(|u| u.handle())
-                .collect();
-            Self { caster, area, candidates }
+pub(super) enum Event {
+    #[cfg(not(test))]
+    Search(crate::units::uu_ffi::PlayerUnits),
+    Order(u64, PendingCombatOrder),
+}
+
+impl Event {
+    pub(super) fn deliver(self, owner: &dyn GameWorld) {
+        match self {
+            #[cfg(not(test))]
+            Self::Search(search) => {
+                search.record();
+            }
+            Self::Order(member, order) => {
+                order.finish(owner);
+                let table = EeUnitsGoalHost::default();
+                OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into());
+            }
         }
     }
+}
 
-    pub(super) fn apply(self, owner: &dyn GameWorld, class: &ClassSnapshot, visual: EffectRequest<'static>) {
-        // Keep the utility capture before the area lookup and the first order.
-        let Self {
-            caster,
-            area,
-            candidates,
-            #[cfg(not(test))]
-            search,
-        } = self;
-        #[cfg(not(test))]
-        search.record();
-        let mut members = None;
-        while let Some((member, tile)) = owner.update(|world| {
-            let remaining = members.get_or_insert_with(|| {
-                let range = world.shared.areas.radius_in(world, area) * 2.0;
-                group(world, caster, &candidates, range).into_iter().skip(1)
-            });
-            // A previous order can change a member, especially on a duplicate visit.
-            for member in remaining.by_ref() {
-                let Some(id) = world.units().id_of_handle(member) else { continue };
-                if let Some(tile) = prepare(UnitStep::retained(world, id), class.cost) {
-                    return Some((member, tile));
+impl Propagation {
+    pub(super) fn advance(
+        &mut self,
+        step: UnitStep<'_>,
+        area: AreaEffectHandle,
+        cost: i32,
+        visual: EffectRequest<'static>,
+    ) -> Option<Event> {
+        let world = step.world;
+        let caster = step.handle;
+        let candidates = match self {
+            Self::Start => {
+                let unit = world.units_mut().get_mut(step.key?)?;
+                unit.complex.mCloaked = 1;
+                let player = unit.rts.mPlayer;
+                let class = unit.unit.mUnitClass;
+                let capitol = class
+                    .and_then(|id| world.class(id))
+                    .is_some_and(|c| c.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
+                let Some(player) = player.filter(|_| capitol).and_then(|id| world.player(id)).map(|p| p.raw_id())
+                else {
+                    world.emit_effect(visual);
+                    return None;
+                };
+                #[cfg(not(test))]
+                {
+                    let mut candidates = Vec::new();
+                    let search = crate::units::uu_ffi::PlayerUnits::collect(
+                        world,
+                        EE_UNIT_TYPE_CAPITOL,
+                        player as i32,
+                        &mut candidates,
+                    );
+                    if step.capture {
+                        *self = Self::Observed(candidates);
+                        return Some(Event::Search(search));
+                    }
+                    candidates
+                }
+                #[cfg(test)]
+                {
+                    crate::ids::PlayerId::from_index(player as usize)
+                        .and_then(|id| crate::world::PlayerView::from_world(world, id))
+                        .into_iter()
+                        .flat_map(|p| p.units_in(world))
+                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
+                        .map(|u| u.handle())
+                        .collect::<Vec<_>>()
                 }
             }
-            // Emit on the original caster only after the final order has returned.
-            world.emit_effect(visual);
-            None
-        }) {
-            let goal = goal_calls::calamity_in(owner, true, (member, 0), tile, CLOAK_TECHNOLOGY);
-            goals::unit_set_goal_in(owner, member, QueueEntry { index: 0, goal }, false);
-            let table = EeUnitsGoalHost::default();
-            OpHost::with_owner(&table, owner).start_action(member, EE_ACTION_CALAMITY_PRE_CAST.into());
+            #[cfg(not(test))]
+            Self::Observed(candidates) => std::mem::take(candidates),
+            Self::Members(members) => return next_order(world, members, cost, visual),
+        };
+        let range = world.shared.areas.radius_in(world, area) * 2.;
+        let mut members = group(world, caster, &candidates, range).into_iter().skip(1);
+        let event = next_order(world, &mut members, cost, visual);
+        *self = Self::Members(members);
+        event
+    }
+}
+
+fn next_order(
+    world: &mut World,
+    members: &mut impl Iterator<Item = u64>,
+    cost: i32,
+    visual: EffectRequest<'static>,
+) -> Option<Event> {
+    for member in members {
+        let Some(id) = world.units().id_of_handle(member) else { continue };
+        if let Some(tile) = prepare(UnitStep::retained(world, id), cost) {
+            let order = CombatOrder::Cast { target: 0, tile, technology: CLOAK_TECHNOLOGY };
+            return Some(Event::Order(member, order.begin(world, member)));
         }
     }
+    world.emit_effect(visual);
+    None
 }
 
 fn group(world: &World, caster: u64, candidates: &[u64], range: f32) -> Vec<u64> {
@@ -173,5 +216,40 @@ mod tests {
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 9), Some([7, 8]));
         assert_eq!(prepare(UnitStep::retained(&mut world, id), 5), Some([7, 8]));
         assert_eq!(world.units().get(id).unwrap().complex.mPower, 9);
+    }
+
+    #[test]
+    fn propagation_rechecks_duplicate_and_dead_members_before_publishing_the_visual() {
+        use crate::world::{effects::EffectPlace, game_hooks::TestOwner, outputs::Output, GoalKind};
+        let mut world = World::new();
+        world.goals_mut().enable_fixture_orders();
+        let caster = capitol(&mut world, [0, 0]);
+        let member = capitol(&mut world, [4, 7]);
+        let second = capitol(&mut world, [5, 7]);
+        for handle in [member, second] {
+            let id = world.units().id_of_handle(handle).unwrap();
+            crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
+        }
+        let visual = EffectRequest {
+            graphic_effect: 39,
+            place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let mut members = [member, member, second].into_iter();
+        let Event::Order(issued, order) = owner.update(|world| next_order(world, &mut members, 9, visual)).unwrap();
+        assert_eq!(issued, member);
+        let goal = order.finish(owner);
+        owner.update(|world| {
+            assert!(!world.has_outputs());
+            let u = world.units().get_by_handle(member).unwrap();
+            assert_eq!(u.complex.mPower, 9);
+            assert_eq!(u.complex.mGoalState.unwrap().to_raw(), goal);
+            assert!(matches!(world.goals().kind_state(goal), Some(GoalKind::Calamity(_))));
+            let id = world.units().id_of_handle(second).unwrap();
+            world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+            assert!(next_order(world, &mut members, 15, visual).is_none());
+            assert_eq!(world.units().get_by_handle(member).unwrap().complex.mPower, 9);
+            assert_eq!(world.take_outputs().unwrap(), [Output::Effect { request: visual, reserved: None }]);
+        });
     }
 }

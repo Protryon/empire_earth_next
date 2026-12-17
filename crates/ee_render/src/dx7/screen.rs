@@ -12,24 +12,6 @@ use crate::dx7::api::*;
 use crate::dx7::vertex::round_to_int;
 use ee_base::plat_winit::WindowOptions;
 
-// kPixelFormat* (rust/render/gestate.h)
-const PIXEL_FORMAT_Z32: u32 = 9;
-const PIXEL_FORMAT_Z24: u32 = 10;
-const PIXEL_FORMAT_Z16: u32 = 11;
-const PIXEL_FORMAT_Z_PREFER16: u32 = 12;
-const PIXEL_FORMAT_Z_PREFER32: u32 = 13;
-const PIXEL_FORMAT_UNKNOWN: u32 = 14;
-const PIXEL_FORMAT_A8R8G8B8: u32 = 0;
-
-// kSurface*
-const SURFACE_PRIMARY: u32 = 0;
-const SURFACE_OFFSCREEN: u32 = 1;
-const SURFACE_FLIPPING_PRIMARY: u32 = 2;
-const SURFACE_Z_BUFFER: u32 = 3;
-const SURFACE_TEXTURE: u32 = 5;
-const SURFACE_MIPMAPPED_TEXTURE: u32 = 6;
-const SURFACE_BACK_BUFFER: u32 = 7;
-
 const GXSD_CAPS: u32 = 0x0000_0001;
 const GXSD_HEIGHT: u32 = 0x0000_0002;
 const GXSD_WIDTH: u32 = 0x0000_0004;
@@ -83,7 +65,7 @@ pub struct VideoMode {
     pub mHeight: u32,
     pub mRefreshRate: u32,
     pub mBitCount: u32,
-    pub mPixelFormat: u32,
+    pub mPixelFormat: PixelFormatId,
 }
 
 /// `gPixelFormats`: the GXPIXELFORMAT fields (after `dwSize`) of each GE pixel format.
@@ -117,7 +99,7 @@ pub static PIXEL_FORMATS: [PixelFormat; 12] = [
 /// `EnumVideoModeCallback`: the mode and its GE pixel format, `kPixelFormatUnknown` when none matches.
 pub fn video_mode_of(desc: &SurfaceDesc) -> VideoMode {
     let bits = desc.format.dwRGBBitCount;
-    let mut format = PIXEL_FORMAT_UNKNOWN;
+    let mut format = PixelFormatId::Unknown;
     for (i, p) in PIXEL_FORMATS.iter().enumerate() {
         if p.dwRGBBitCount == bits
             && p.dwRBitMask == desc.format.dwRBitMask
@@ -125,7 +107,7 @@ pub fn video_mode_of(desc: &SurfaceDesc) -> VideoMode {
             && p.dwBBitMask == desc.format.dwBBitMask
             && p.dwRGBAlphaBitMask == desc.format.dwRGBAlphaBitMask
         {
-            format = i as u32;
+            format = PixelFormatId::ALL[i];
             break;
         }
     }
@@ -134,7 +116,7 @@ pub fn video_mode_of(desc: &SurfaceDesc) -> VideoMode {
         mHeight: desc.dwHeight as u32,
         mRefreshRate: desc.dwRefreshRate as u32,
         mBitCount: bits as u32,
-        mPixelFormat: format as u32,
+        mPixelFormat: format,
     }
 }
 
@@ -149,30 +131,29 @@ pub fn is_argb8888(f: &PixelFormat) -> bool {
 
 /// The GXSURFACEDESC of a CreateSurface request, the switch on `mType` in `DX7Screen::CreateSurface`.
 pub fn surface_desc_for(d: &SurfaceDescription) -> SurfaceDesc {
-    let (ty, format) = (d.mType as u32, d.mPixelFormat as u32);
+    let (ty, format) = (d.mType, d.mPixelFormat);
     let key = if d.mIsTransparencyEnabled { GXSD_CKSRCBLT } else { 0 };
     let r3d = d.mIs3DRenderable;
     let color = (key | GXSD_CAPS | GXSD_HEIGHT | GXSD_WIDTH | GXSD_PIXELFORMAT, r3d);
     let (flags, caps, caps2, bbc, mips) = match ty {
-        SURFACE_PRIMARY => {
+        SurfaceType::Primary => {
             let c = GXSCAPS_PRIMARYSURFACE | GXSCAPS_VIDEOMEMORY | GXSCAPS_LOCALVIDMEM;
             (key | GXSD_CAPS, if r3d { c | GXSCAPS_3DDEVICE } else { c }, 0, 0, 0)
         }
-        SURFACE_OFFSCREEN => {
+        SurfaceType::Offscreen => {
             let c = GXSCAPS_OFFSCREENPLAIN | GXSCAPS_VIDEOMEMORY | GXSCAPS_LOCALVIDMEM;
             (color.0, if r3d { c | GXSCAPS_3DDEVICE } else { c }, 0, 0, 0)
         }
-        SURFACE_FLIPPING_PRIMARY => {
+        SurfaceType::FlippingPrimary => {
             let c = GXSCAPS_PRIMARYSURFACE | GXSCAPS_FLIP | GXSCAPS_COMPLEX | GXSCAPS_VIDEOMEMORY | GXSCAPS_LOCALVIDMEM;
             (key | GXSD_CAPS | GXSD_BACKBUFFERCOUNT, if r3d { c | GXSCAPS_3DDEVICE } else { c }, 0, d.m14 as u32, 0)
         }
-        SURFACE_Z_BUFFER => (color.0, GXSCAPS_ZBUFFER | GXSCAPS_VIDEOMEMORY | GXSCAPS_LOCALVIDMEM, 0, 0, 0),
-        4 => {
-            // kSurfaceSystemMemory
+        SurfaceType::ZBuffer => (color.0, GXSCAPS_ZBUFFER | GXSCAPS_VIDEOMEMORY | GXSCAPS_LOCALVIDMEM, 0, 0, 0),
+        SurfaceType::SystemMemory => {
             let c = GXSCAPS_OFFSCREENPLAIN | GXSCAPS_SYSTEMMEMORY;
             (color.0, if r3d { c | GXSCAPS_3DDEVICE } else { c }, 0, 0, 0)
         }
-        SURFACE_TEXTURE => {
+        SurfaceType::Texture => {
             if r3d {
                 let c = GXSCAPS_TEXTURE | GXSCAPS_3DDEVICE | GXSCAPS_VIDEOMEMORY | GXSCAPS_LOCALVIDMEM;
                 let c2 = if d.mSurfaceVolatility != 0 { GXSCAPS2_HINTSTATIC } else { GXSCAPS2_HINTDYNAMIC };
@@ -183,13 +164,13 @@ pub fn surface_desc_for(d: &SurfaceDescription) -> SurfaceDesc {
                 (color.0, GXSCAPS_TEXTURE, c2, 0, 0)
             }
         }
-        SURFACE_MIPMAPPED_TEXTURE => {
+        SurfaceType::MipMappedTexture => {
             let c = GXSCAPS_TEXTURE | GXSCAPS_COMPLEX | GXSCAPS_MIPMAP;
             let c2 = GXSCAPS2_TEXTUREMANAGE
                 | if d.mSurfaceVolatility != 0 { GXSCAPS2_HINTSTATIC } else { GXSCAPS2_HINTDYNAMIC };
             (color.0 | GXSD_MIPMAPCOUNT, if r3d { c | GXSCAPS_3DDEVICE } else { c }, c2, 0, d.mMipLevelCount as u32)
         }
-        _ => (0, 0, 0, 0, 0),
+        SurfaceType::BackBuffer => (0, 0, 0, 0, 0),
     };
     let format = PIXEL_FORMATS.get(format as usize).copied().unwrap_or_default();
     SurfaceDesc {
@@ -279,7 +260,7 @@ pub fn capture<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
     dd: GxDisplay,
-    window: H,
+    window: Option<GameWindow>,
     to_clipboard: bool,
     attached: bool,
     state: &mut CaptureState,
@@ -330,7 +311,7 @@ pub fn release<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
     dd: GxDisplay,
-    window: H,
+    window: Option<GameWindow>,
     state: &mut CaptureState,
     full_screen: &mut bool,
 ) -> i32 {
@@ -401,16 +382,16 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
     let mut local = *description; // the C++ copy taken before the preference rewrites
     *out = None;
     let mut result = K_OK;
-    if description.mType as u32 == SURFACE_Z_BUFFER {
-        let format = description.mPixelFormat as u32;
-        if format == PIXEL_FORMAT_Z_PREFER16 || format == PIXEL_FORMAT_Z_PREFER32 {
-            let order: [(u32, u32); 3] = if format == PIXEL_FORMAT_Z_PREFER16 {
-                [(PIXEL_FORMAT_Z16, 16), (PIXEL_FORMAT_Z24, 24), (PIXEL_FORMAT_Z32, 32)]
+    if description.mType == SurfaceType::ZBuffer {
+        let format = description.mPixelFormat;
+        if format == PixelFormatId::ZPrefer16 || format == PixelFormatId::ZPrefer32 {
+            let order: [(PixelFormatId, u32); 3] = if format == PixelFormatId::ZPrefer16 {
+                [(PixelFormatId::Z16, 16), (PixelFormatId::Z24, 24), (PixelFormatId::Z32, 32)]
             } else {
-                [(PIXEL_FORMAT_Z32, 32), (PIXEL_FORMAT_Z24, 24), (PIXEL_FORMAT_Z16, 16)]
+                [(PixelFormatId::Z32, 32), (PixelFormatId::Z24, 24), (PixelFormatId::Z16, 16)]
             };
             for (i, (f, depth)) in order.iter().enumerate() {
-                description.mPixelFormat = *f as u32;
+                description.mPixelFormat = *f;
                 result = create_surface(gx, host, screen, dd, description, out);
                 if result == K_OK || i == 2 {
                     description.mPixelDepth = *depth;
@@ -432,8 +413,8 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
     if let Ok(surface) = created {
         let surface_handle = screen.new_surface(surface, description);
         *out = Some(surface_handle);
-        if description.mType as u32 == SURFACE_FLIPPING_PRIMARY {
-            description.mType = SURFACE_BACK_BUFFER as u32;
+        if description.mType == SurfaceType::FlippingPrimary {
+            description.mType = SurfaceType::BackBuffer;
             let mut parent_gx = surface;
             let mut parent = surface_handle;
             for _ in 0..description.m14 as u32 {
@@ -443,7 +424,7 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
                 parent = child;
                 parent_gx = attached;
             }
-        } else if description.mType as u32 == SURFACE_MIPMAPPED_TEXTURE {
+        } else if description.mType == SurfaceType::MipMappedTexture {
             let mut parent_gx = surface;
             let mut parent = surface_handle;
             let levels = description.mMipLevelCount as i64 - 1;
@@ -485,7 +466,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
             }
             let mode = screen.mode(i); // as the C++: an out-of-range index when no 800x600x16 mode exists
             let mut description = SurfaceDescription {
-                mType: SURFACE_OFFSCREEN as u32,
+                mType: SurfaceType::Offscreen,
                 mPixelFormat: mode.mPixelFormat,
                 mSurfaceVolatility: 0,
                 mWidth: 2,
@@ -519,8 +500,8 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                         });
                         if texture32 {
                             let mut texture_desc = SurfaceDescription {
-                                mType: SURFACE_TEXTURE as u32,
-                                mPixelFormat: PIXEL_FORMAT_A8R8G8B8 as u32,
+                                mType: SurfaceType::Texture,
+                                mPixelFormat: PixelFormatId::A8R8G8B8,
                                 mSurfaceVolatility: 1,
                                 mWidth: 16,
                                 mHeight: 16,
@@ -685,7 +666,16 @@ mod tests {
         fn capture_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
             let mut state = self.captured;
             let mut full = self.full;
-            let r = capture(gx, host, DD, window, false, self.attached, &mut state, &mut full);
+            let r = capture(
+                gx,
+                host,
+                DD,
+                GameWindow::from_raw(window as usize),
+                false,
+                self.attached,
+                &mut state,
+                &mut full,
+            );
             self.captured = state;
             self.full = full;
             r
@@ -693,7 +683,7 @@ mod tests {
         fn release_window<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, window: H) -> i32 {
             let mut state = self.captured;
             let mut full = self.full;
-            let r = release(gx, host, DD, window, &mut state, &mut full);
+            let r = release(gx, host, DD, GameWindow::from_raw(window as usize), &mut state, &mut full);
             self.captured = state;
             self.full = full;
             r
@@ -822,8 +812,8 @@ mod tests {
         key: bool,
     ) -> SurfaceDescription {
         SurfaceDescription {
-            mType: ty as u32,
-            mPixelFormat: fmt as u32,
+            mType: SurfaceType::from_u32(ty).unwrap(),
+            mPixelFormat: PixelFormatId::from_u32(fmt).unwrap(),
             mSurfaceVolatility: vol as u32,
             mWidth: w as u32,
             mHeight: h as u32,
@@ -893,7 +883,7 @@ mod tests {
                 let err = name == "release_err";
                 let mut state = CaptureState { captured: if err { 1 } else { 2 }, first_attached: false };
                 let mut full = !err;
-                let r = release(gx, h, DD, 44 as H, &mut state, &mut full);
+                let r = release(gx, h, DD, GameWindow::from_raw(44), &mut state, &mut full);
                 extra.push(format!("rel captured={} full={}", state.captured, full as i32));
                 r
             }
@@ -922,7 +912,7 @@ mod tests {
                     mHeight: m.1 as u32,
                     mRefreshRate: m.2 as u32,
                     mBitCount: 16,
-                    mPixelFormat: formats as u32,
+                    mPixelFormat: PixelFormatId::from_u32(formats).unwrap(),
                 };
                 let (r, update) = set_mode(gx, h, DD, full, &vm);
                 let current = if update { index } else { 1 };
@@ -966,8 +956,8 @@ mod tests {
                 assert_eq!(r, section.result, "{}", section.name);
                 got_extra = vec![format!(
                     "desc type={} fmt={} depth={} surf={}",
-                    d.mType,
-                    d.mPixelFormat,
+                    d.mType as u32,
+                    d.mPixelFormat as u32,
                     d.mPixelDepth,
                     if out.is_none_or(|s| s.is_null()) { "0000000000000000" } else { "0000000000000001" }
                 )];
@@ -975,7 +965,8 @@ mod tests {
                 gx.queue("coop", &coop);
                 let mut state = CaptureState { captured, first_attached: first };
                 let mut is_full = full;
-                let r = capture(&mut gx, &mut host, DD, 44 as H, clip, attached, &mut state, &mut is_full);
+                let r =
+                    capture(&mut gx, &mut host, DD, GameWindow::from_raw(44), clip, attached, &mut state, &mut is_full);
                 assert_eq!(r, section.result, "{}", section.name);
                 got_extra = vec![format!(
                     "cap captured={} first={} full={}",
@@ -991,7 +982,7 @@ mod tests {
                         .map(|m| {
                             format!(
                                 "mode {} {} {} {} {}",
-                                m.mWidth, m.mHeight, m.mRefreshRate, m.mBitCount, m.mPixelFormat
+                                m.mWidth, m.mHeight, m.mRefreshRate, m.mBitCount, m.mPixelFormat as u32
                             )
                         })
                         .collect();

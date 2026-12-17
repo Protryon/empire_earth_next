@@ -1388,6 +1388,10 @@ pub(crate) struct ScheduledPlayer {
 }
 
 impl ScheduledPlayer {
+    pub(crate) fn starts_script(&self) -> bool {
+        self.starting && !self.observer
+    }
+
     pub(crate) fn active_in(world: &crate::World, player: u64) -> Option<Self> {
         if player == 0 {
             return None;
@@ -1421,14 +1425,11 @@ pub(crate) enum TurnPause {
 
 impl<'t> Update<'t> {
     pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
-        let ScheduledPlayer { mut ctx, starting, observer } = seat;
+        let ScheduledPlayer { mut ctx, starting, .. } = seat;
         ctx.capture = ctx.session.shared.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
         let saved = trace_manager(&cp, "cp");
         pc::ee_cp_capture_thread(&cp.ctx.session.shared.recording);
-        if starting && !observer {
-            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
-        }
         Self {
             cp,
             saved,

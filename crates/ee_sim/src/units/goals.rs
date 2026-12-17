@@ -797,6 +797,7 @@ impl QueuePass {
 /// An impact replaces the projectile's order. A defender keeps its
 /// previous order behind the response, including a pursuit to a location.
 pub(crate) enum CombatOrder {
+    Cast { target: u64, tile: [i32; 2], technology: i32 },
     Launch { target: u64, point: [f32; 3] },
     Ground { point: [f32; 3], flag: bool },
     Impact(u64),
@@ -837,6 +838,9 @@ impl CombatOrder {
         let attack = |target| GoalSeed::Attack { attacker: unit, target, convert: false };
         let keep = matches!(self, Self::Retaliate { .. });
         let (seed, flag) = match self {
+            Self::Cast { target, tile, technology } => {
+                (GoalSeed::Cast(super::calamity::Cast::new((unit, target), tile, technology)), true)
+            }
             Self::Launch { target: 0, point } => (GoalSeed::Ground(point), false),
             Self::Ground { point, flag } => (GoalSeed::Ground(point), flag),
             Self::Retaliate { location: Some(location), .. } => {

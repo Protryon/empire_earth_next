@@ -851,42 +851,17 @@ fn invalid_route_descriptors_leave_the_session_available_for_installation() {
 
 /// A directed chain takes more than one graph budget. The two storm
 /// requests rotate in the queue at a different rate from the weather list.
+#[path = "support/route.rs"]
+mod route;
+
 fn extended_route(changed: bool) -> Session {
-    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
-    use ee_sim::astar::continent_grid::TilePoint;
     let session = Session::new();
-    let links: Vec<_> = (2u16..=145).map(|next| [next]).collect();
-    let sectors: Vec<_> = links
-        .iter()
-        .enumerate()
-        .map(|(index, next)| {
-            let point = [(index / 12) as i32, (index % 12) as i32];
-            StormSector {
-                center: point,
-                location: point,
-                kind: if changed && index == 12 { 2 } else { 1 },
-                neighbors: if index == 143 { &[] } else { next },
-            }
-        })
-        .collect();
-    let input = StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 11, y: 11 }] }],
-        sectors: &sectors,
-        grid: &(1..=144).collect::<Vec<_>>(),
-    };
-    session.store.update(|world| input.install(world)).unwrap();
+    route::install(&session.store, changed);
     session
 }
 
 fn advance_paths(session: &Session) {
-    use ee_sim::astar::pm::{PathPhase, PathUpdate};
-    let mut paths = PathUpdate::begin(&session.store).unwrap();
-    while let Some(phase) = paths.run() {
-        let PathPhase::Read(schedule) = phase else {
-            panic!("an isolated storm cannot repair sectors or strand units")
-        };
-        session.store.inspect(|world| schedule.prepare(world));
-    }
+    route::advance(&session.store)
 }
 
 #[test]

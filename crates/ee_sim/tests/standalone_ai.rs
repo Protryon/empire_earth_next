@@ -118,6 +118,12 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 local enemies = ai.memory({})
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
+                if memory.width == 14 then
+                    local x, y, gap = ai.place(33, "adjacent", {x=7, y=7, last=1, units={ids[1], 0x01000002, ids[1]}})
+                    memory.adjacent = x == 6 and y == 6 and gap == 3
+                    memory.ring = ai.place(33, "ring", {x=7, y=7, last=0}) == 7
+                    memory.refused = x == nil
+                end
                 if memory.width == 12 and memory.moved == nil then
                     local first, row = ai.unexplored(2, 2, {grid = 4})
                     local sx, sy = ai.unexplored(2, 2, {grid = 4, skip = {{2, 2}}})
@@ -1036,6 +1042,50 @@ fn installed_enemy_near_respects_script_permission_diplomacy_and_search_timer() 
             assert!(
                 values.contains(&(OwnedKey::Str(b"near".to_vec()), Value::Bool(near))),
                 "sees_all {sees_all} ms {ms}: {values:?}"
+            );
+        }
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
+    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
+    use ee_sim::astar::continent_grid::TilePoint;
+    use ee_sim::cp::placement::EeCpPlacementObj;
+    for (terrain, threatened) in [(false, false), (true, false), (true, true)] {
+        let (store, player, worker) = citizen_session(14, false);
+        store.update(|world| {
+            let p = world.player_by_handle_mut(player).unwrap();
+            let mut sites = EeCpPlacementObj::new(player);
+            sites.town = [7, 7];
+            p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.mTile = Some(ee_sim::ids::TilePos::new(2, 2));
+            if terrain {
+                StormTerrain {
+                    continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
+                    sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+                    grid: &[1; 14 * 14],
+                }
+                .install(world)
+                .unwrap();
+            }
+        });
+        if threatened {
+            let mut save = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+            save.threats.push(next_save::EeAiNextSpot { player: 2, x: 7, y: 7, time: 0, unit: 0x0200_0001 });
+            save.threats_time = 0;
+            assert!(next_game::next_load(store.as_ref(), CpHandle::from(player), &next_save::encode(&save)));
+        }
+        play(&store, 1, &mut ReplyReplay::default());
+        let state = next_save::decode(&script_save(&store, player).strategy, 0).unwrap();
+        let mut at = 13;
+        let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+        let safe = terrain && !threatened;
+        for (key, expected) in [("adjacent", safe), ("ring", safe), ("refused", !safe)] {
+            assert!(
+                values.contains(&(OwnedKey::Str(key.as_bytes().to_vec()), Value::Bool(expected))),
+                "terrain {terrain}, threat {threatened}: {values:?}"
             );
         }
         retire(&store, player);

@@ -3,8 +3,6 @@
 
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
-
 pub type GxResult = i32;
 
 // the DirectX 7 constants: C++ has them as include/gx/GX.h's macros and enums, so they stay out of the generated header
@@ -83,7 +81,7 @@ pub struct GxColorKey {
     pub dwColorSpaceHighValue: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct GxSurfaceDesc {
     pub dwSize: u32,
     pub dwFlags: u32,
@@ -93,29 +91,9 @@ pub struct GxSurfaceDesc {
     pub dwBackBufferCount: u32,
     pub dwMipMapCount: u32,
     pub dwRefreshRate: u32,
-    pub lpSurface: *mut c_void,
     pub ddckCKSrcBlt: GxColorKey,
     pub ddpfPixelFormat: GxPixelFormat,
     pub ddsCaps: GxSCaps,
-}
-
-impl Default for GxSurfaceDesc {
-    fn default() -> Self {
-        GxSurfaceDesc {
-            dwSize: 0,
-            dwFlags: 0,
-            dwHeight: 0,
-            dwWidth: 0,
-            lPitch: 0,
-            dwBackBufferCount: 0,
-            dwMipMapCount: 0,
-            dwRefreshRate: 0,
-            lpSurface: std::ptr::null_mut(),
-            ddckCKSrcBlt: GxColorKey::default(),
-            ddpfPixelFormat: GxPixelFormat::default(),
-            ddsCaps: GxSCaps::default(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -149,8 +127,6 @@ pub struct GxRect {
     pub y2: i32,
 }
 
-pub use ee_base::plat_ui::window::{NativeKind, NativeWindow};
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,7 +153,6 @@ mod tests {
     fn surface_desc_defaults_to_zero() {
         let d = GxSurfaceDesc::default();
         assert_eq!(d.dwSize, 0);
-        assert!(d.lpSurface.is_null());
     }
 
     #[test]

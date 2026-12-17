@@ -121,7 +121,8 @@ fn check_installed(
 }
 
 enum Work {
-    Restore(MicroDeadline),
+    Restore(MicroDeadline, ScriptStart),
+    Start(ScriptStart),
     Run(CpHandle, LuaHost),
     Release(LuaHost),
     Error(MicroError),
@@ -143,7 +144,7 @@ struct Micro {
 }
 
 impl Micro {
-    fn advance_in(&mut self, w: &mut crate::World, time: u32) -> Option<Work> {
+    fn advance_in(&mut self, w: &mut crate::World, time: u32, catalog: &[Entry]) -> Option<Work> {
         let live = |w: &mut crate::World, cp: CpHandle| {
             let player = w.player_by_handle_mut(cp.0).expect("registered player");
             LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects)
@@ -164,10 +165,15 @@ impl Micro {
             }
         }
         while let Some(deadline) = self.scan.next(w, time as i32, self.installed) {
-            let state = live(w, deadline.player);
-            match state.apply(|s| micro_vm(s, deadline.due)) {
+            let (id, mut live_state) = LiveNext::for_player(w, deadline.player);
+            let state = live_state.record();
+            match micro_vm(state, deadline.due) {
                 MicroVm::Wait => continue,
-                MicroVm::Restore => return Some(Work::Restore(deadline)),
+                MicroVm::Restore => {
+                    // Restore is only selected for a due, nonfailed seat with no VM.
+                    let start = ScriptStart::plan(w, state, id, catalog).expect("pending script restore");
+                    return Some(Work::Restore(deadline, start));
+                }
                 MicroVm::Ready => {
                     if let Some(cp) = deadline.apply(w) {
                         let lua = live(w, cp).apply(|s| s.lua.take()).expect("ready micro VM");
@@ -299,6 +305,7 @@ impl Tick {
         let installed = matches!(scripts.source, VmSource::Standalone(_)) && scripts.world.view().is_none();
         Run {
             tick: self,
+            scripts,
             pending: None,
             player: CpHandle::default(),
             profiling: false,
@@ -329,11 +336,7 @@ pub enum Request {
 enum Phase<'a> {
     Micro(Micro),
     Prepare(Option<ScheduledPlayer>),
-    Active {
-        turn: Box<crate::cp::player_game::Update<'a>>,
-        scripts: ScriptInputs<'a>,
-        activity_scope: Option<&'static str>,
-    },
+    Active { turn: Box<crate::cp::player_game::Update<'a>>, start_script: bool, activity_scope: Option<&'static str> },
     Report,
     Commit,
     Done,
@@ -352,6 +355,7 @@ pub(crate) enum Advance {
 #[must_use]
 pub(crate) struct Run<'a> {
     tick: Tick,
+    scripts: ScriptInputs<'a>,
     pending: Option<Work>,
     player: CpHandle,
     profiling: bool,
@@ -395,8 +399,16 @@ impl<'a> Run<'a> {
     fn step_in(&mut self, world: &mut crate::World) -> Option<Work> {
         let time = self.tick.time;
         match &mut self.phase {
-            Phase::Micro(micro) => micro.advance_in(world, time),
-            Phase::Active { turn, scripts, activity_scope } => {
+            Phase::Micro(micro) => micro.advance_in(world, time, self.scripts.catalog),
+            Phase::Active { turn, start_script, activity_scope } => {
+                // Sample after the profiling pause, before reveal and grants.
+                // Ready scripts need no extra dispatch or player lookup.
+                if std::mem::take(start_script) {
+                    let (id, mut state) = LiveNext::for_player(world, self.player);
+                    if let Some(start) = ScriptStart::plan(world, state.record(), id, self.scripts.catalog) {
+                        return Some(Work::Start(start));
+                    }
+                }
                 // Lua can replace the roster. Resolve the seat again before
                 // reading its kill queue, and only yield if a report is due.
                 if let Some(saved) = *activity_scope {
@@ -414,7 +426,7 @@ impl<'a> Run<'a> {
                 }
                 let s = &world.ai_schedule;
                 let (cursor, seats, interval) = (s.cursor, s.players.len(), s.interval);
-                if let Some(action) = turn.advance_in(world, time, *scripts) {
+                if let Some(action) = turn.advance_in(world, time, self.scripts) {
                     return Some(Work::Player(action));
                 }
                 let p = world.player_by_handle_mut(self.player.0).expect("registered player");
@@ -434,15 +446,19 @@ impl<'a> Run<'a> {
 
     /// Deliver the last edit's work before requesting another World borrow.
     /// Lua, profiling and civilization selection can all re-enter the game.
-    pub fn dispatch(&mut self, scripts: ScriptInputs<'a>) -> std::ops::ControlFlow<Option<Request>> {
+    pub fn dispatch(&mut self) -> std::ops::ControlFlow<Option<Request>> {
         use std::ops::ControlFlow::{Break, Continue};
         let time = self.tick.time;
         let session = &self.tick.session;
+        let scripts = self.scripts;
         if let Some(work) = self.pending.take() {
             match work {
-                Work::Restore(deadline) => {
+                Work::Start(start) => {
+                    start.issue(session, self.player, scripts);
+                }
+                Work::Restore(deadline, start) => {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
-                    micro.pending = ee_ai_next_prepare(session, deadline.player, scripts).then_some(deadline);
+                    micro.pending = start.issue(session, deadline.player, scripts).then_some(deadline);
                 }
                 Work::Run(player, lua) => {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
@@ -464,8 +480,8 @@ impl<'a> Run<'a> {
                     }
                 }
                 Work::Player(action) => {
-                    let Phase::Active { turn, scripts, activity_scope } = &mut self.phase else { unreachable!() };
-                    match turn.dispatch(action, *scripts) {
+                    let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
+                    match turn.dispatch(action, scripts) {
                         Some(TurnPause::Civilization(path)) => {
                             return Break(Some(Request::Civilization { player: self.player.0, path }))
                         }
@@ -474,7 +490,7 @@ impl<'a> Run<'a> {
                     }
                 }
                 Work::Activity(report) => {
-                    let Phase::Active { turn, scripts, activity_scope } = &mut self.phase else { unreachable!() };
+                    let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
                     let previous = scope(session, "cp");
                     report.write_losses(session, self.player);
                     let population =
@@ -498,8 +514,10 @@ impl<'a> Run<'a> {
             }
         }
         if let Phase::Prepare(seat) = &mut self.phase {
-            let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
-            self.phase = Phase::Active { turn: Box::new(turn), scripts, activity_scope: None };
+            let seat = seat.take().expect("pending seat");
+            let start_script = seat.starts_script();
+            let turn = crate::cp::player_game::Update::prepare(seat, scripts);
+            self.phase = Phase::Active { turn: Box::new(turn), start_script, activity_scope: None };
         }
         match &mut self.phase {
             Phase::Report => return Break(Some(Request::EndProfile)),

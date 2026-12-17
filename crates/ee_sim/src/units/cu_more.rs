@@ -185,7 +185,7 @@ impl super::step::UnitStep<'_> {
         if let Some(c) = class {
             let f = &c.fields;
             super::uck_dispatch::project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, &mut point, |x, y| {
-                super::rec::MapSource::Published.select(self.world).expect("terrain map").terrain.mesh_z(x, y)
+                super::rec::MapSource::Order.select(self.world).expect("terrain map").terrain.mesh_z(x, y)
             });
         }
         let geometry = Geometry { transform, point, ..Geometry::default() };

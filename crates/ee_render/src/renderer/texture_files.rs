@@ -9,8 +9,6 @@
 //! had it: the pack decides the file's frame count and the load (a pack file always gets a MIP chain), as the GE
 //! texture's facts did when the renderer read them.
 
-use std::sync::Mutex;
-
 use super::textures::TextureLoad;
 
 /// `GETextureStem`: the length of a texture's cache name within its name. The name as given, or without its last
@@ -115,14 +113,6 @@ impl TexturePack {
     }
 }
 
-static PACK: Mutex<TexturePack> =
-    Mutex::new(TexturePack { directory: Vec::new(), enabled: false, scale_shift: 0, mip_levels_to_drop: 0 });
-
-/// The game's one texture pack (`GETextureManager`'s statics).
-pub fn with_pack<R>(f: impl FnOnce(&mut TexturePack) -> R) -> R {
-    let mut pack = PACK.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut pack)
-}
 /// What a loader asks of a texture: the fields of `GETextureDescription` the texture manager's decisions read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextureRequest {

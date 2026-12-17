@@ -696,6 +696,7 @@ impl WorldCell {
                 }
                 #[cfg(test)]
                 Output::ScenarioFade { .. }
+                | Output::ScenarioDialog { .. }
                 | Output::ScenarioGraphic(_)
                 | Output::ScenarioCamera(_)
                 | Output::ScenarioEffectTrace(_)
@@ -710,6 +711,11 @@ impl WorldCell {
                 Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
                 #[cfg(not(test))]
                 Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
+                #[cfg(not(test))]
+                Output::ScenarioDialog { id, message } => {
+                    let key = crate::screens::ui_objects::post_dialog(self, *message);
+                    self.route_dialog(key, id);
+                }
                 #[cfg(not(test))]
                 Output::ScenarioGraphic(action) => crate::gamecpp::scenario_host::present_graphic(action),
                 #[cfg(not(test))]
