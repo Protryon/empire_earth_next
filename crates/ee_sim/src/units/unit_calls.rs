@@ -41,9 +41,52 @@ impl LifecycleUnit {
     }
 }
 
+/// The virtual free may start at the live kind, or continue a complex
+/// release which already removed its parts during the final holder edit.
+pub(super) enum NodeEdit {
+    Begin,
+    Cleared(super::cu_life::PendingModelRelease, super::cu_small::ModelPlacement),
+    Verified(crate::ids::UnitId),
+}
+
+impl NodeEdit {
+    #[cfg(not(test))]
+    fn clear(model: super::cu_life::PendingModelRelease) -> Self {
+        let cleared = model.clear_model();
+        Self::Cleared(model, cleared)
+    }
+
+    pub(super) fn apply(self, mut step: super::step::UnitStep<'_>, last: bool, retire_base: bool) -> NodeRelease {
+        let unit = step.handle;
+        let key = match self {
+            Self::Begin => return NodeRelease::begin(step, retire_base),
+            Self::Cleared(model, cleared) => {
+                let key = model.key;
+                match model.finish_free_node(&mut step, cleared, last) {
+                    Ok(true) => key,
+                    Ok(false) => return NodeRelease::Replaced,
+                    Err(id) => return NodeRelease::Verify(id),
+                }
+            }
+            Self::Verified(key) => {
+                if !super::eu_more::release_verified(step.world, unit, key, last) {
+                    return NodeRelease::Replaced;
+                }
+                key
+            }
+        };
+        if retire_base {
+            NodeRelease::Base(super::eu_more::BaseDestruction::begin(step.world, key))
+        } else {
+            NodeRelease::Done
+        }
+    }
+}
+
 /// Resolve the dynamic kind just before FreeNode. Only the last simple
 /// reference can go straight from unlinking its node to the base destructor.
 pub(super) enum NodeRelease {
+    Replaced,
     Model(super::cu_life::PendingModelRelease),
     Verify(crate::ids::UnitId),
     Base(super::eu_more::BaseDestruction),
@@ -129,28 +172,37 @@ pub mod game {
             cu_small::clear(&mut Complex::for_owner(owner), unit);
         }
     }
-    pub(crate) fn free_node(owner: &dyn GameWorld, unit: u64, last: bool) {
-        let pending = crate::units::step::UnitStep::for_owner(owner, unit, |step| NodeRelease::begin(step, last));
-        let mut lifecycle = eu_more::Game::for_owner(owner);
-        let key = match pending {
-            NodeRelease::Model(model) => {
-                let key = model.key;
-                if !model.free(owner, unit, last) {
-                    return;
-                }
-                key
+    pub(in crate::units) enum FreeNode {
+        Destructor,
+        LastSimple,
+        LastComplex(cu_life::PendingModelRelease),
+    }
+
+    impl FreeNode {
+        pub(crate) fn run(self, owner: &dyn GameWorld, unit: u64) -> bool {
+            let last = !matches!(self, Self::Destructor);
+            let retire_base = matches!(self, Self::LastSimple);
+            let mut edit = match self {
+                Self::LastComplex(model) => NodeEdit::clear(model),
+                Self::Destructor | Self::LastSimple => NodeEdit::Begin,
+            };
+            loop {
+                let pending =
+                    crate::units::step::UnitStep::for_owner(owner, unit, |step| edit.apply(step, last, retire_base));
+                edit = match pending {
+                    NodeRelease::Model(model) => NodeEdit::clear(model),
+                    NodeRelease::Verify(key) => {
+                        eu_more::verify_invalid_node();
+                        NodeEdit::Verified(key)
+                    }
+                    NodeRelease::Base(base) => {
+                        base.retire(&mut eu_more::Game::for_owner(owner));
+                        return true;
+                    }
+                    NodeRelease::Done => return true,
+                    NodeRelease::Replaced => return false,
+                };
             }
-            NodeRelease::Verify(key) => {
-                if !eu_more::verify_release(&mut lifecycle, unit, key, last) {
-                    return;
-                }
-                key
-            }
-            NodeRelease::Base(base) => return base.retire(&mut lifecycle),
-            NodeRelease::Done => return,
-        };
-        if last {
-            eu_more::retire_unit(&mut lifecycle, key);
         }
     }
     pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64) -> bool {
