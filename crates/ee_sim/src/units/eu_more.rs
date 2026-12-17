@@ -20,6 +20,7 @@ impl UnitRecords for crate::World {
 }
 
 pub(super) trait Lifecycle: UnitRecords {
+    #[cfg(test)]
     fn reset_complex(&mut self, unit: u64);
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
@@ -160,6 +161,7 @@ fn publish(
     (id, unit)
 }
 
+#[cfg(test)]
 fn finish_complex(h: &mut impl Lifecycle, unit: u64) {
     h.reset_complex(unit);
     h.records(|w| zero_holders(w, unit));
@@ -372,19 +374,15 @@ fn new_record(complex: bool) -> Box<crate::world::Unit> {
     unit.rts.mIsNodeFreed = true;
     unit
 }
-pub(super) fn allocate_unit(#[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld, complex: bool) -> u64 {
-    let unit = new_record(complex);
-    // Bare simulation tests allocate the same arena storage without live resets.
-    #[cfg(not(test))]
-    let mut records = Game::for_owner(owner);
-    #[cfg(test)]
-    let mut records = Game;
-    let (_, handle) = records.records(|w| publish(w, unit, complex, !cfg!(test)));
-    #[cfg(not(test))]
-    if complex {
-        finish_complex(&mut records, handle);
-    }
-    handle
+/// Bare simulation tests allocate the same arena storage without live resets.
+#[cfg(test)]
+pub(super) fn allocate_unit(complex: bool) -> u64 {
+    Game.records(|w| publish(w, new_record(complex), complex, false).1)
+}
+
+/// A complex unit enters its first reset in the edit that publishes it.
+pub(super) fn publish_complex(world: &mut crate::World) -> u64 {
+    publish(world, new_record(true), true, true).1
 }
 
 pub(super) fn retire_unit(lifecycle: &mut impl UnitRecords, id: crate::ids::UnitId) {
@@ -436,9 +434,6 @@ pub mod game {
 
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
-        fn reset_complex(&mut self, unit: u64) {
-            crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit, 1, false)
-        }
         fn removal_media(&mut self, unit: u64, complex: bool) {
             let deferred = self.records(|world| {
                 let now = world.shared.clock.presentation_ms() as i32;
@@ -460,7 +455,7 @@ pub mod game {
         }
     }
     pub fn new_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
-        allocate_unit(owner, false)
+        Game::for_owner(owner).records(|world| publish(world, new_record(false), false, true).1)
     }
 }
 

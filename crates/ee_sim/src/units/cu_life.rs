@@ -704,6 +704,7 @@ use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
 /// The heading decision precedes the draw. Class and upgrade contents must
 /// be read afterwards because a recording callback may replace them.
 enum ResetStage {
+    Complete,
     Start { identity: Option<(u64, u64)> },
     Effects { released: Option<UnitEffectList> },
     Record { has_class: bool, has_stats: bool, heading: f32 },
@@ -725,6 +726,7 @@ impl ResetStage {
         let unit = step.handle;
         loop {
             self = match self {
+                Self::Complete => return None,
                 Self::Start { identity } => {
                     if let Some((class, player)) = identity {
                         super::eu_more::init_complex(step.world, unit, class, player);
@@ -791,39 +793,102 @@ impl ResetStage {
             };
         }
     }
+}
+
+/// Construction and clearing each have one final base edit. Pool creation
+/// also resets the freshly constructed unit a second time before returning it.
+pub(super) enum UnitReset {
+    Construct,
+    Create,
+    Reuse,
+    Clear,
+    Init(usize),
+}
+
+impl UnitReset {
+    fn advance(&mut self, world: &mut crate::World, unit: u64, stage: ResetStage) -> Option<ResetBoundary> {
+        use super::step::UnitStep;
+        let (queues, random) = match self {
+            Self::Init(queues) => (*queues, true),
+            _ => (1, false),
+        };
+        match stage.advance(UnitStep::for_tick(world, unit), queues, random) {
+            None | Some(ResetBoundary::Cleanup(_, QueueCleanup::Done)) => {}
+            pending => return pending,
+        }
+        match self {
+            Self::Construct | Self::Create => {
+                let key = world.units().id_of_handle(unit)?;
+                world.units_mut().set_holders(key, 0);
+                if matches!(self, Self::Create) {
+                    *self = Self::Reuse;
+                    super::eu_more::reset_base(world.units_mut().get_mut(key)?);
+                    return self.advance(world, unit, ResetStage::Start { identity: None });
+                }
+            }
+            Self::Clear => super::eu_more::clear(super::rec::unit_mut_in(world, unit).expect("live unit")),
+            Self::Init(_) | Self::Reuse => {}
+        }
+        None
+    }
 
     #[cfg(not(test))]
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, queues: usize, random: bool) {
-        use super::{goals::ScopedGoals, step::UnitStep};
+    pub(super) fn allocate(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        self.run(owner, None, None)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn clear(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        Self::Clear.run(owner, Some(unit), None);
+    }
+
+    #[cfg(not(test))]
+    fn run(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        mut handle: Option<u64>,
+        identity: Option<(u64, u64)>,
+    ) -> u64 {
+        use super::{eu_more::UnitRecords, goals::ScopedGoals};
+        let mut stage = ResetStage::Start { identity };
+        let mut records = super::eu_more::Game::for_owner(owner);
         loop {
-            let Some(boundary) = UnitStep::for_owner(owner, unit, |step| self.advance(step, queues, random)) else {
-                return;
-            };
-            self = match boundary {
+            let (unit, pending) = records.records(|world| {
+                let unit = *handle.get_or_insert_with(|| super::eu_more::publish_complex(world));
+                (unit, self.advance(world, unit, stage))
+            });
+            let Some(boundary) = pending else { return unit };
+            stage = match boundary {
                 ResetBoundary::Cleanup(key, cleanup) => match cleanup {
-                    QueueCleanup::Done => return,
+                    QueueCleanup::Done => return unit,
                     QueueCleanup::Removed(queues) => {
                         for mut queue in queues {
                             queue.clear_owned(&mut ScopedGoals(owner));
                         }
-                        Self::Effects { released: None }
+                        ResetStage::Effects { released: None }
                     }
                     QueueCleanup::Excess(mut queue, count) => {
                         queue.clear_owned(&mut ScopedGoals(owner));
-                        Self::Tail { key, count }
+                        ResetStage::Tail { key, count }
                     }
-                    QueueCleanup::Held(held) => return held.finish_reset(owner),
+                    QueueCleanup::Held(held) => {
+                        held.finish_reset(owner);
+                        if matches!(self, Self::Init(_) | Self::Reuse) {
+                            return unit;
+                        }
+                        ResetStage::Complete
+                    }
                 },
                 ResetBoundary::Release(list, links) => {
                     links.release(owner);
-                    Self::Effects { released: Some(list) }
+                    ResetStage::Effects { released: Some(list) }
                 }
                 ResetBoundary::Draw { has_class, has_stats, stream } => {
-                    Self::Record { has_class, has_stats, heading: stream.generate() * TWO_PI }
+                    ResetStage::Record { has_class, has_stats, heading: stream.generate() * TWO_PI }
                 }
                 ResetBoundary::Model(reset) => {
                     let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
-                    Self::Appearance(reset, cleared)
+                    ResetStage::Appearance(reset, cleared)
                 }
             };
         }
@@ -862,11 +927,6 @@ impl super::cu_records::RecordQuery for ResetHeading {
 
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
 /// unit_bulk.rs, the heading drawn when asked), `goal_queues` empty goal queues.
-#[cfg(not(test))]
-pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
-    ResetStage::Start { identity: None }.run(h.world_owner(), unit, goal_queues as usize, random_heading);
-}
-
 #[cfg(test)]
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
     let s = &mut S { h, unit };
@@ -912,7 +972,7 @@ pub fn init<H: CuHost + ?Sized>(
         reset(h, unit, goal_queues, true);
     }
     #[cfg(not(test))]
-    ResetStage::Start { identity: Some((class, player)) }.run(h.world_owner(), unit, goal_queues as usize, true);
+    UnitReset::Init(goal_queues as usize).run(h.world_owner(), Some(unit), Some((class, player)));
     #[cfg(not(test))]
     super::cu_world::install_effects(h, unit, Some(InitialPlacement { class, placement, player }));
     #[cfg(test)]
