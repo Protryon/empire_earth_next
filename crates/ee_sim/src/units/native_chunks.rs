@@ -82,8 +82,9 @@ impl NativeChunks {
         })
     }
 
-    /// Build a private candidate through owner-chain installation. No
-    /// gameplay tick is available before the remaining repair passes.
+    /// Build a private candidate through manager installation. Weather
+    /// display is an input because this setting is absent from the save.
+    /// No gameplay tick is available before the remaining repair passes.
     #[cfg(not(test))]
     pub fn stage(
         &self,
@@ -91,13 +92,21 @@ impl NativeChunks {
         objects: &super::NativeCatalog,
         tech: &super::NativeTechnologies,
         engines: &[crate::ai::manifest::Entry],
+        display_weather: bool,
     ) -> Result<super::NativeSetup, &'static str> {
         let players = super::NativePlayers::read(&self.players, &self.header, objects, tech, &self.roster, engines)?;
         let terrain = super::NativeTerrain::decode(&self.map, self.terrain_types()?)?;
-        players
+        let setup = players
             .stage(world, &self.header, &self.start, &self.physics)?
             .stage_terrain(terrain, &self.roster, &self.start)?
-            .stage_units(&self.roster)
+            .stage_units(&self.roster)?
+            .stage_projectiles(&self.effects)?;
+        // The weather manager consumes saved effect footprints. Rebuilding
+        // them must not make new storm rolls on the match's random stream.
+        let seed = setup.gameplay_seed();
+        let setup = setup.stage_weather(self, display_weather)?;
+        debug_assert_eq!(setup.gameplay_seed(), seed);
+        Ok(setup)
     }
 
     pub fn terrain_types(&self) -> Result<&[u8], &'static str> {
