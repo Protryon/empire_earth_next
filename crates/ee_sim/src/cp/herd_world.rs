@@ -556,14 +556,6 @@ pub(crate) fn stage_native(world: &mut crate::World, saved: &super::herd::EeHerd
 pub(crate) fn link_native(world: &mut crate::World, handle: u64) -> Result<(), &'static str> {
     let mut fields = std::mem::take(world.areas_mut().herd_fields_mut(handle).ok_or("missing native herd")?);
     restore_roster(world, handle, &mut fields);
-    if fields.mLeader == super::herd::NO_UNIT
-        && !fields.mLists.units.is_empty()
-        && world.data().animal_fields(fields.mAnimal).is_some_and(|a| a.mHasLeader)
-    {
-        // Native units still contain hit fractions. Picking a replacement
-        // leader here would compare those bit patterns as hit points.
-        return Err("native herd requires leader election");
-    }
     fields.mTarget = restore_link(world, fields.mTarget, None);
     fields.mNumYoung = fields
         .mLists
@@ -573,6 +565,31 @@ pub(crate) fn link_native(world: &mut crate::World, handle: u64) -> Result<(), &
         .filter(|u| u.complex.mGrowth < 1.0)
         .count() as i32;
     *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
+    Ok(())
+}
+
+/// Missing leaders can only be elected after FinishLoad converts each
+/// saved fraction using that member's upgraded maximum hit points.
+pub(crate) fn elect_native_leader(world: &mut crate::World, herd: u64) -> Result<(), &'static str> {
+    let fields = world.areas().herd_fields(herd).ok_or("missing native herd")?;
+    if fields.mLeader != super::herd::NO_UNIT
+        || !world.data().animal_fields(fields.mAnimal).is_some_and(|a| a.mHasLeader)
+    {
+        return Ok(());
+    }
+    let best = super::herd::leader_candidate(
+        fields
+            .mLists
+            .units
+            .iter()
+            .map(|&id| SavedMember(id).select_in(world).map(super::herd::Member::from).unwrap_or_default()),
+    );
+    if best != 0 {
+        let key = world.units().id_of_handle(best).ok_or("missing native herd leader")?;
+        let id = world.units().get(key).unwrap().rts.mUnitID;
+        world.units_mut().add_holder(key).ok_or("missing native herd leader")?;
+        world.areas_mut().herd_fields_mut(herd).unwrap().mLeader = id;
+    }
     Ok(())
 }
 
@@ -1716,6 +1733,36 @@ mod tests {
             }
             assert!(w.formations.is_empty());
         }
+    }
+
+    #[test]
+    fn native_missing_leader_uses_finished_hp_and_keeps_first_tie_and_saved_leader() {
+        let mut world = crate::World::new();
+        let mut data = ee_data::tables::SimulationData::default();
+        data.animals.push((ee_data::tables::EeDataAnimalFields { mHasLeader: true, ..Default::default() }, 0));
+        world.install_data(std::sync::Arc::new(data));
+        let (_, herd) = world.areas_mut().alloc_herd(AREA_KIND_HERD);
+        let fields = world.areas_mut().herd_fields_mut(herd).unwrap();
+        fields.mLeader = crate::cp::herd::NO_UNIT;
+        fields.mAnimal = 1;
+        fields.mLists.units = vec![31, 18, 9];
+        let [weak, first, tied] = [(31, 1.0f32, 10), (18, 0.5, 80), (9, 1.0, 40)].map(|(id, fraction, max)| {
+            let mut member = Box::new(crate::world::Unit::new(true));
+            member.rts.mUnitID = id;
+            member.unit.mHitPoints = fraction.to_bits() as i32;
+            crate::units::unit_load::finish_hit_points(&mut member.unit, max);
+            let (key, handle) = world.units_mut().insert(member, false);
+            world.unit_ids.register(id, handle as usize);
+            key
+        });
+        let before = world.units().holders(first).unwrap();
+        elect_native_leader(&mut world, herd).unwrap();
+        world.units_mut().get_mut(tied).unwrap().unit.mHitPoints = 100;
+        elect_native_leader(&mut world, herd).unwrap();
+        assert_eq!(world.areas().herd_fields(herd).unwrap().mLeader, 18);
+        assert_eq!(world.units().holders(first), Some(before + 1));
+        assert_eq!(world.units().holders(weak), Some(before));
+        assert_eq!(world.units().holders(tied), Some(before));
     }
 
     #[test]

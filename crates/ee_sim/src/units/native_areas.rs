@@ -41,19 +41,31 @@ pub(super) fn stage_areas(
 }
 
 impl NativePlayerState {
-    pub(super) fn link_herds(&self, world: &mut World) -> Result<(), &'static str> {
+    fn staged_herds(&self, world: &World) -> Result<Vec<u64>, &'static str> {
         let id = self.staged.player.player;
         let player = world.player(id).ok_or("missing native herd owner")?;
         let handles = &player.lists.as_deref().ok_or("missing native herd list")?[PlayerList::Herds];
         // A players-only candidate has no terrain or area serials yet.
-        if handles.is_empty() {
-            return Ok(());
-        }
-        if handles.len() != self.herds.len() {
+        if !handles.is_empty() && handles.len() != self.herds.len() {
             return Err("incomplete native herd list");
         }
-        for handle in handles.clone().into_iter().rev() {
+        Ok(handles.clone())
+    }
+
+    pub(super) fn link_herds(&self, world: &mut World) -> Result<(), &'static str> {
+        for handle in self.staged_herds(world)?.into_iter().rev() {
             herd_world::link_native(world, handle)?;
+        }
+        Ok(())
+    }
+}
+
+impl super::NativeSetup {
+    pub(super) fn elect_herd_leaders(&mut self) -> Result<(), &'static str> {
+        for (state, _) in &self.pending.players {
+            for handle in state.staged_herds(&self.world)?.into_iter().rev() {
+                herd_world::elect_native_leader(&mut self.world, handle)?;
+            }
         }
         Ok(())
     }
