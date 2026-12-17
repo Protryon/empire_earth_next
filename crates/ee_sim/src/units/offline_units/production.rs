@@ -40,6 +40,15 @@ impl Job {
         let player = world.player(owner).ok_or("missing producer seat")?;
         let tree = player.objects.mTechnologies.ok_or("missing production tree")?;
         let tech = world.tech();
+        // Unit installation precedes clock restoration. Check the two
+        // owner links directly, without requiring a running session.
+        // Otherwise the paid order can credit a different player's tree.
+        let fields = tech.tree(tree).ok_or("missing production tree")?;
+        if fields.mPlayerIndex != i32::from(owner.raw())
+            || (!fields.mPlayer.is_null() && fields.mPlayer.raw() as u64 != player.as_handle())
+        {
+            return Err("production owner mismatch");
+        }
         let id = tech.tree_get(tree, technology).ok_or("unknown production technology")?;
         let node = tech.node(id).ok_or("missing production node")?;
         let definition = tech.node_data(id).ok_or("missing production data")?;

@@ -290,6 +290,84 @@ fn research_completion_starts_the_following_paid_order_on_the_same_tick() {
 }
 
 #[test]
+fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
+    use std::sync::Arc;
+    let slot = PlayerId::new(1).unwrap();
+    let id = SavedUnitId::from_parts(slot, 7);
+    let configure = |world: &mut World| {
+        let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
+        let tech = world.tech_mut();
+        let next = tech.prepare_epoch(tree, 1);
+        tech.node_data_mut(next).unwrap().fields.mID = 1;
+        tech.fields_mut(next).mRequiredSOL = 2;
+        tech.fields_mut(next).mIsCountingSOL = true;
+        tech.finish_database(tree, 2);
+        for (technology, duration) in [(1132, 350), (1131, 230)] {
+            let node = tech.tree_get(tree, technology).unwrap();
+            let data = &mut tech.node_data_mut(node).unwrap().fields;
+            data.mBuildTime = duration;
+            data.mCountsTowardEpoch = true;
+        }
+        tree
+    };
+    let (source, handle) = training_session();
+    source.update(configure);
+    let mut host = Game::for_owner(source.as_ref());
+    queue_research(&mut host, handle, 1132, false);
+    start_production(&mut host, handle);
+    queue_research(&mut host, handle, 1131, false);
+    production_step(&source);
+    let (seats, units, clock) = source.inspect(|world| {
+        let cx = &world.units().get_by_saved(id).unwrap().complex;
+        assert_eq!((cx.mCurrentResearch, cx.mProductionTime), (1132, 250));
+        assert_eq!(cx.mBuildQueue[0].mTechnology, 1131);
+        (
+            Roster::capture(world).unwrap().encode().unwrap(),
+            UnitArchive::capture(world).unwrap().encode().unwrap(),
+            world.checkpoint_clock().unwrap(),
+        )
+    });
+    let (mut dest, nodes) = definitions(&Roster::decode(&seats).unwrap());
+    training_ground(&mut dest);
+    let tree = configure(&mut dest);
+    let archive = UnitArchive::decode(&units).unwrap();
+    dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 2;
+    assert_eq!(archive.install(&mut dest), Err("production owner mismatch"));
+    assert!(dest.units().id_by_saved(id).is_none());
+    assert!(nodes.iter().all(|&n| dest.tech().fields(n).mIsAllowed));
+    dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    archive.install(&mut dest).unwrap();
+    dest.restore_clock(&clock).unwrap();
+    let restored = Arc::new(WorldStore::new(dest));
+
+    // The tick finishing the first technology starts the next one, but
+    // cannot spend that tick's time a second time on the new order.
+    for (current, remaining, done) in
+        [(1132, 150, 0), (1132, 50, 0), (1131, 230, 1), (1131, 130, 1), (1131, 30, 1), (100000, 0, 2), (100000, 0, 2)]
+    {
+        let clocks = [&source, &restored].map(|session| {
+            production_step(session);
+            session.inspect(|world| {
+                let building = &world.units().get_by_saved(id).unwrap().complex;
+                assert_eq!((building.mCurrentResearch, building.mProductionTime), (current, remaining));
+                assert_eq!(building.mBuildQueue.len(), usize::from(done == 0));
+                let seat = world.player(slot).unwrap();
+                assert_eq!(seat.saved.mResourceCaps[3], 12);
+                assert_eq!(seat.stats_store.last(0x13), done as u32);
+                let tech = world.tech();
+                let tree = seat.objects.mTechnologies.unwrap();
+                let researched = [1132, 1131].map(|id| tech.fields(tech.tree_get(tree, id).unwrap()).mIsResearched);
+                assert_eq!(researched, [done >= 1, done == 2]);
+                let next = tech.fields(tech.tree_fields(tree).epoch(1).unwrap());
+                assert_eq!((next.mCurrentSOL, next.mIsAvailable), (done, done == 2));
+                world.checkpoint_clock().unwrap()
+            })
+        });
+        assert_eq!(clocks[0], clocks[1]);
+    }
+}
+
+#[test]
 fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
