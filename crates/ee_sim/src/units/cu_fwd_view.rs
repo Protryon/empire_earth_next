@@ -6,7 +6,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use crate::units::cu_small::game::release_checked;
@@ -152,20 +151,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
                 .is_some_and(crate::units::cls_dispatch::is_aircraft),
         })
     }
-    fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
-        capture_read_for(
-            self.world_owner(),
-            ReadCapture {
-                which: 1,
-                func: crate::combat::cg_query::EE_COMBAT_XR_CAN_REACH_UNIT,
-                unit,
-                target,
-                result: i32::from(result),
-                extra: [0; 3],
-            },
-        );
-    }
-
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
         sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);

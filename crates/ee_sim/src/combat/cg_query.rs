@@ -98,6 +98,7 @@ pub const EE_COMBAT_XA_AREA_DAMAGE: u32 = 4;
 
 /// Combat decisions and the reads recorded alongside them.
 pub trait Queries {
+    #[cfg(test)]
     fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>);
     fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool;
     fn attack_position(&mut self, firing: bool, attacker: u64, target: u64, point: &mut [f32; 3]);
@@ -115,6 +116,7 @@ pub trait Queries {
     fn path_attempts(&mut self, goal: u64) -> u32;
     /// `EECombatCaptureHostRead(func, unit, target, result, extra0, extra1)` (`which` 0) or `EECombatCaptureXRead`
     /// (1)
+    #[cfg(test)]
     fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]);
 }
 
@@ -309,13 +311,11 @@ pub(crate) fn still_reachable<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut 
 
 /// `EEIsAttackReachable(unit, target, outTile)` (EEFOFindNewTargetNearOldTarget.cpp): the world's attack-reachable
 /// test from the tile and into it, its CBXR record (the tile after).
+#[cfg(test)]
 pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u64, x: &mut i32, y: &mut i32) -> bool {
     let (reachable, tile) = q.attack_reachable(unit, target);
-    if let Some((tx, ty)) = tile {
-        *x = tx;
-        *y = ty;
-    }
-    q.capture_read(1, EE_COMBAT_XR_ATTACK_REACHABLE, unit, target, reachable, [*x as u32, *y as u32]);
+    let [x, y, _] = super::world::AttackRoute { target, reachable, tile }.write_tile(x, y);
+    q.capture_read(1, EE_COMBAT_XR_ATTACK_REACHABLE, unit, target, reachable, [x, y]);
     reachable
 }
 
@@ -432,7 +432,7 @@ impl Aim {
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::combat::cg_context::{with_context_for as with, with_stored_query_for};
+    use crate::combat::cg_context::with_context_for as with;
     use crate::world::game_hooks::GameWorld;
 
     pub struct Game<'a> {
@@ -446,12 +446,6 @@ mod game {
     }
 
     impl Queries for Game<'_> {
-        fn attack_reachable(&mut self, unit: u64, target: u64) -> (bool, Option<(i32, i32)>) {
-            let route = with_stored_query_for(self.world, unit, 0, |h| {
-                crate::combat::world::attack_reachable(h, unit, crate::combat::world::PathTarget::Unit(target))
-            });
-            (route.reachable, route.tile)
-        }
         fn compute_damage(&mut self, unit: u64, target: u64, class: u64, call: &mut EeCombatDamageCall) -> bool {
             with(self.world, (unit, 0), class, |h| {
                 crate::combat::damage::ee_combat_compute_damage(call, unit, target, h)
@@ -470,13 +464,6 @@ mod game {
         }
         fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool {
             with(self.world, (0, 0), 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
-        }
-        fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
-            use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
-            capture_read_for(
-                self.world,
-                ReadCapture { which, func, unit, target, result: i32::from(result), extra: [extra[0], extra[1], 0] },
-            );
         }
     }
 }
@@ -566,8 +553,9 @@ pub(crate) fn cgq_in_reach(
     })
 }
 
-/// Keep the original target across both reachability callbacks. They can
-/// change its complex unit, the attacker's ignore list and the goal counters.
+/// A path search can change the target's complex unit, the attacker's
+/// ignore list and the goal counters. Keep the original target for CBQR.
+#[derive(Clone, Copy)]
 pub(super) struct ReachCheck {
     unit: u64,
     goal: u64,
@@ -621,26 +609,90 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
     }
 }
 
+/// Direct checks stop at continent reachability. A candidate also
+/// returns an in/out tile. Goal checks additionally enforce the attempt
+/// budget and remember unreachable targets.
+#[cfg(not(test))]
+enum ReachRequest<'a> {
+    Direct,
+    Candidate(&'a mut i32, &'a mut i32),
+    Goal(ReachCheck),
+}
+
+#[cfg(not(test))]
+impl ReachRequest<'_> {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
+        use super::capture_units::game::{ReadCapture, ReadSample};
+        use crate::units::{goal_obj::GoalMutation, step::UnitStep};
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut completed = None;
+        loop {
+            let result = UnitStep::for_owner(owner, unit, |step| {
+                let world = step.world;
+                let record = |world: &crate::World, func, result: bool, extra| {
+                    if let Some(sample) = ReadSample::read(world, step.id, || ReadCapture {
+                        which: 1,
+                        func,
+                        unit,
+                        target,
+                        result: i32::from(result),
+                        extra,
+                    }) {
+                        sample.commit();
+                    }
+                };
+                let route = if let Some(route) = completed.take() {
+                    route
+                } else {
+                    if matches!(self, Self::Direct | Self::Goal(ReachCheck { melee: true, .. })) {
+                        let direct = super::world::can_reach_unit_in(world, unit, target);
+                        record(world, EE_COMBAT_XR_CAN_REACH_UNIT, direct, [0; 3]);
+                        if let Self::Goal(check) = &self {
+                            if !direct {
+                                return Break((*check, None).prepare_in(world));
+                            }
+                        } else {
+                            return Break(direct);
+                        }
+                    }
+                    let destination = if matches!(self, Self::Goal(_)) {
+                        super::reads::stored_complex(world, target)
+                            .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target))
+                    } else {
+                        target
+                    };
+                    match super::world::AttackRoute::prepare(world, unit, destination) {
+                        Break(route) => route,
+                        Continue(search) => return Continue(search),
+                    }
+                };
+                match &mut self {
+                    Self::Goal(check) => Break((*check, Some(route)).prepare_in(world)),
+                    Self::Candidate(x, y) => {
+                        record(world, EE_COMBAT_XR_ATTACK_REACHABLE, route.reachable, route.write_tile(x, y));
+                        Break(route.reachable)
+                    }
+                    Self::Direct => unreachable!(),
+                }
+            });
+            match result {
+                Break(reachable) => return reachable,
+                Continue(search) => completed = Some(search.run(owner)),
+            }
+        }
+    }
+}
+
 #[cfg(not(test))]
 impl ReachCheck {
     pub(super) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        use crate::units::goal_obj::GoalMutation;
-        let unit = self.unit;
-        let check = self;
-        let route = if !check.melee
-            || crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                unit,
-                check.target,
-            ) {
-            Some(super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
-                super::world::attack_reachable(h, unit, super::world::PathTarget::ComplexOf(check.target))
-            }))
-        } else {
-            None
-        };
-        (check, route).commit_for(owner)
+        ReachRequest::Goal(self).run(owner, self.unit, self.target)
     }
+}
+
+#[cfg(not(test))]
+pub(crate) fn can_reach_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
+    ReachRequest::Direct.run(owner, unit, target)
 }
 
 #[cfg(not(test))]
@@ -656,7 +708,7 @@ pub(crate) fn is_attack_reachable_for(
     target: u64,
     (x, y): (&mut i32, &mut i32),
 ) -> bool {
-    is_attack_reachable(&mut game::Game::for_owner(owner), unit, target, x, y)
+    ReachRequest::Candidate(x, y).run(owner, unit, target)
 }
 
 /// `EENearOldScreen`: a candidate of the old target's screen (`range` its `mDistanceSquared`) with its CBFS record
