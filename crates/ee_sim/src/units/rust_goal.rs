@@ -2595,6 +2595,7 @@ mod work_site_tests {
         };
         let mut world = crate::World::new();
         let mut farm = Box::new(Unit::new(true));
+        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let class = ClassId::new(42);
         let mut row = UnitClass::new();
         row.fields.mUnitType = 42;
@@ -2602,6 +2603,7 @@ mod work_site_tests {
         farm.unit.mUnitClass = Some(class);
         let (_, farm) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mTileX = 3;
         worker.rts.mTileY = 4;
         let (_, worker) = world.units_mut().insert(worker, false);
