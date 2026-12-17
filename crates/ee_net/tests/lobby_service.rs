@@ -267,7 +267,7 @@ fn a_shared_file_is_fetched_by_the_joiner_before_the_launch() {
         mode: GameMode::Scenario,
         name: "Island.scn".into(),
         data: FileData::new(bytes.clone()),
-        seats: Vec::new(),
+        seats: None,
     });
     // the host holds what it shared; the joiner fetches the file the game names, and the server counts it
     let mut fetching = false;
