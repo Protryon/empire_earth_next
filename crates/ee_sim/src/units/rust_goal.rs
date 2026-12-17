@@ -1830,18 +1830,6 @@ impl BuildHost for OpHost<'_> {
             super::world::site_free(records, target, player, target_type)
         })
     }
-    fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
-        super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
-            u.owned_goal_queue(0).is_some_and(|queue| {
-                queue.goals.iter().any(|&other| other != goal && !goals::auto_waypoint_in(world.goals(), other))
-            })
-        })
-        .unwrap_or(false)
-    }
-    fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
-        use super::goal_obj::GoalMutation;
-        super::build::NextWork(goal).commit_for(self.owner)
-    }
     fn assign_gather(&mut self, worker: u64, resource: u64, storage: u64) {
         goals::WorkerOrder::Gather { worker, resource, storage }.assign(self.owner);
     }
@@ -2472,11 +2460,11 @@ mod work_site_tests {
         let mut host = OpHost::with_owner(&table, &session);
         for (handle, queue, expected) in cases {
             assert_eq!(host.goal_queue_len(handle), queue.len() as i64);
-            assert_eq!(host.other_goal_queued(handle, current), expected);
-            assert_eq!(
-                crate::units::rec::with_unit_in(&session, handle, |u| u.owned_goal_queue(0).unwrap().goals.clone()),
-                Some(queue)
-            );
+            crate::units::rec::with_world_unit_in(&session, handle, |world, _, u| {
+                assert_eq!(crate::units::build::other_goal_queued(world, handle, current), expected);
+                assert_eq!(u.owned_goal_queue(0).unwrap().goals, queue);
+            })
+            .expect("queued worker");
         }
     }
 
