@@ -2778,3 +2778,22 @@ Census over the lane's files, round 3's tip -> this round:
   - `REGION_TABLES`: the natural owner is the map record in ee_sim. ee_sim cannot name the ee_render table type,
     so ownership there needs more than a field-type change: a type-erased slot, its accessors, and a downcast.
     The effect manager could own it instead, but the map makes its regions before the game's manager exists.
+
+### R4 idiomatic gfx lane, round 5 (more slices): typed graphic effects, the out-params (`r4-gfx`, 2026-12-17)
+
+- `GraphicEffectId(NonZeroUsize)` in `gfx::effect_reads` replaces the plain `usize` graphic-effect handles inside
+  the effects. It is used in the effect head, the decals' linked variants, the sweep and goal arguments, and the
+  damaged-tick hook. `None` is the original's 0. `from_handle` and `handle` sit only at the record and C edges.
+- The 13 out-params in gfx outside the effects are return values or methods now:
+  - The goal marker's `target` hook returns `(UnitId, Ge3DPoint)`.
+  - `PickModels::intersects` returns `Option<f32>`, the hit's distance.
+  - The mouse's smallest moves (`sMinXValue`, `sMinYValue`) are a `SmallestMove`. It goes into `update_move` and
+    `MouseSignals::move_by` and comes back updated in `EeGfxMouseMove::smallest`.
+  - `unit_opacity_from_facts` returns a `UnitOpacity { opacity, translucent }`.
+  - The sway clock is a `SwayClock` with a `tick(now)` method.
+  - The volcano's dropped colors are counted from the `Option` lookups.
+  - The effect manager capture hashes with a small `Fnv` value.
+- Remaining:
+  - Unit handles inside the effect arguments, head and hooks are still `u64`; they are to become ee_sim's
+    `UnitId`.
+  - ee_game's `unit_opacity` wrapper still writes into its caller's field.

@@ -48199,3 +48199,12 @@ reset came before the joiner's connection). The reset now empties each slot and 
   `'static` in tests).
 - `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
   `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.
+
+## R4 gfx lane round 5: out-params as returned state (r4-gfx, 2026-12-17)
+
+- An in-out pair of plain integers, such as the mouse's smallest moves, becomes a small `Copy` struct. Pass it in
+  by value and return it updated inside the result the function already returns. The caller stores it back. The
+  caller's static stays where it was, and the function stays pure.
+- A closure that counted misses through `&mut u32` could not simply capture the counter: other code in the loop
+  bumps the same counter. Return `Option` from the lookup, collect the four lookups into an array first, and count
+  the `None`s. The order of the increments does not matter for a count.
