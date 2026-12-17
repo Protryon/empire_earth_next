@@ -162,26 +162,15 @@ impl AcceptedSelection {
             Edit::Remove(id) => selection::remove_unit_from_selected(&mut groups, player, i64::from(id)),
             Edit::Select(id) => selection::select_unit(&mut groups, player, i64::from(id), true, true),
             Edit::Clear => player_body::unselect_all_units(&mut groups, player),
-            Edit::Explicit(ids) => {
-                group_obj::clear(&mut groups, active as G);
-                for id in ids {
-                    let complex = owner.inspect(|world| Some(View(world).complex(accepted::linked_unit(world, id)?)));
-                    if let Some(member) = complex {
-                        group_obj::add(&mut groups, active as G, member);
-                    }
-                }
-            }
-            Edit::AddSaved(_) => {
-                for index in 0.. {
-                    let next = owner.inspect(|w| {
-                        let member = *w.groups().get_raw(saved)?.units.get(index)?;
-                        Some((member != 0 && !View(w).group_contains(active, member)).then_some(member))
-                    });
-                    match next {
-                        Some(Some(member)) => group_obj::add(&mut groups, active as G, member),
-                        Some(None) => {}
-                        None => break,
-                    }
+            edit @ (Edit::Explicit(_) | Edit::AddSaved(_)) => {
+                let mut members = if let Edit::Explicit(ids) = edit {
+                    group_obj::clear(&mut groups, active as G);
+                    Members::Explicit(ids.into_iter())
+                } else {
+                    Members::Saved { saved, index: 0 }
+                };
+                while let Some(member) = owner.inspect(|world| members.next_in(world, active)) {
+                    group_obj::add(&mut groups, active as G, member);
                 }
             }
             Edit::ClearSaved(index) => player_body::clear_saved_group(&mut groups, player, i32::from(index)),
@@ -193,6 +182,36 @@ impl AcceptedSelection {
                         break;
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Scan past invalid IDs and duplicates in one borrow. Adding a unit can
+/// change the saved group, so only retain a cursor across notifications.
+#[cfg(not(test))]
+enum Members {
+    Explicit(std::vec::IntoIter<u32>),
+    Saved { saved: u64, index: usize },
+}
+
+#[cfg(not(test))]
+impl Members {
+    fn next_in(&mut self, world: &World, active: u64) -> Option<u64> {
+        match self {
+            Self::Explicit(ids) => ids.find_map(|id| {
+                let unit = accepted::linked_unit(world, id)?;
+                Some(View(world).complex(unit))
+            }),
+            Self::Saved { saved, index } => {
+                let members = &world.groups().get_raw(*saved)?.units;
+                while let Some(&member) = members.get(*index) {
+                    *index += 1;
+                    if member != 0 && !View(world).group_contains(active, member) {
+                        return Some(member);
+                    }
+                }
+                None
             }
         }
     }
