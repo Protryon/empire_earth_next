@@ -1288,11 +1288,9 @@ pub(crate) fn collect_matching(
         && crate::world::WorldView::from_world(world).is_none()
     {
         world.map()
-    } else if matches!(&filter, RegionFilter::All) {
-        // Contagion spread scans the same map used for spell placement.
-        super::rec::MapSource::Order.select(world)
     } else {
-        super::rec::MapSource::Published.select(world)
+        // Gate, radius and contagion queries use the same active order map.
+        super::rec::MapSource::Order.select(world)
     };
     let Some(map) = map else { return out.len() as i32 };
     let Some(regions) = map.unit_regions_ref() else { return out.len() as i32 };
