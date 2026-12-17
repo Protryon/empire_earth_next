@@ -7,8 +7,8 @@ use std::future::Future;
 
 use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
-    Account, ChatLine, ChatScope, GameChatText, GameSummary, Id, Launch, LobbySettings, Presence, ProblemCode, Room,
-    ServerInfo, Staging, UserSummary,
+    Account, ChatLine, ChatScope, GameChatText, GameSettings, GameSummary, Id, Launch, LobbySettings, Presence,
+    ProblemCode, Room, ServerInfo, Sha256, Staging, UserSummary,
 };
 use ee_lobby_client::client::{ClientError, EventItem, EventStream, LobbyClient};
 use time::OffsetDateTime;
@@ -16,7 +16,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use url::Url;
 
-use super::action::{ActionKind, LobbyAction, LobbyNotice, LobbyProblem};
+use super::action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem};
 use super::remember::RememberStore;
 use super::state::{ChatEntry, ChatPlace, Connection, LobbyState};
 use crate::runtime::NetHandle;
@@ -40,7 +40,15 @@ enum Outcome {
     Friends(Vec<UserSummary>),
     Games(Vec<GameSummary>),
     Staging(Box<Staging>),
+    /// Hosted or joined: the new game's staging.
+    Entered(Box<Staging>),
     LeftGame(Id),
+    /// A file held: shared (with the staging that names it) or fetched.
+    File {
+        sha256: Sha256,
+        data: FileData,
+        staging: Option<Box<Staging>>,
+    },
     /// A whisper was delivered: the sender's copy of the line.
     Whispered {
         to: Id,
@@ -211,6 +219,8 @@ pub struct LobbyService {
     state: LobbyState,
     notices: VecDeque<LobbyNotice>,
     live: Option<Live>,
+    /// The file last fetched (or being fetched) for the current game.
+    fetching: Option<Sha256>,
 }
 
 impl std::fmt::Debug for LobbyService {
@@ -257,7 +267,7 @@ impl LobbyService {
         if let Some(token) = live.remember.load(&live.server) {
             resume(&mut live, &mut state, token);
         }
-        Self { state, notices: VecDeque::new(), live: Some(live) }
+        Self { state, notices: VecDeque::new(), live: Some(live), fetching: None }
     }
 
     /// The service from `config.yaml`'s `lobby` block (see [`super::settings::read`]).
@@ -267,7 +277,7 @@ impl LobbyService {
 
     /// No Internet play.
     pub fn disabled() -> Self {
-        Self { state: LobbyState::new(Connection::Disabled), notices: VecDeque::new(), live: None }
+        Self { state: LobbyState::new(Connection::Disabled), notices: VecDeque::new(), live: None, fetching: None }
     }
 
     /// The lobby as the screens show it.
@@ -388,10 +398,10 @@ impl LobbyService {
                 live.run(kind, |client| async move { client.games(&query).await.map(Outcome::Games) })
             }
             LobbyAction::Host(request) => live.run(kind, |client| async move {
-                client.host_game(&request).await.map(|staging| Outcome::Staging(Box::new(staging)))
+                client.host_game(&request).await.map(|staging| Outcome::Entered(Box::new(staging)))
             }),
             LobbyAction::Join { game, request } => live.run(kind, |client| async move {
-                client.join_game(&game, &request).await.map(|staging| Outcome::Staging(Box::new(staging)))
+                client.join_game(&game, &request).await.map(|staging| Outcome::Entered(Box::new(staging)))
             }),
             other => {
                 let Some(game) = game else {
@@ -432,11 +442,40 @@ impl LobbyService {
                 let message = GameChatText { text, team_only };
                 client.send_game_message(&game, &message).await.map(|()| Outcome::Nothing)
             }),
+            LobbyAction::ShareFile { mode, name, data } => live.run(kind, |client| async move {
+                let sha256 = client.upload_file(&game, data.0.to_vec()).await?;
+                let patch = GameSettings {
+                    mode: Some(mode),
+                    file: Some(sha256.clone()),
+                    file_name: Some(name),
+                    ..GameSettings::default()
+                };
+                let staging = client.update_settings(&game, &patch).await?;
+                Ok(Outcome::File { sha256, data, staging: Some(Box::new(staging)) })
+            }),
             LobbyAction::Launch => {
                 live.run(kind, |client| async move { client.launch_game(&game).await.map(|()| Outcome::Nothing) })
             }
             _ => unreachable!("act handles the actions outside a game"),
         }
+    }
+
+    /// Fetches the file the current game names, once per file (a failed fetch is a notice; it is tried again only
+    /// when the game names another file).
+    fn fetch_needed_file(&mut self) {
+        let Some(live) = &self.live else { return };
+        let Some(sha256) = self.state.file_needed().cloned() else {
+            self.fetching = None;
+            return;
+        };
+        if self.fetching.as_ref() == Some(&sha256) {
+            return;
+        }
+        self.fetching = Some(sha256.clone());
+        live.run(ActionKind::FetchFile, |client| async move {
+            let data = client.download_file(&sha256).await?;
+            Ok(Outcome::File { sha256, data: FileData::new(data), staging: None })
+        });
     }
 
     /// Applies the finished actions and the pushed events to the state. Never blocks; call it once per UI frame.
@@ -464,6 +503,7 @@ impl LobbyService {
         for item in items {
             self.apply_item(item);
         }
+        self.fetch_needed_file();
         if let Some(live) = &mut self.live {
             if self.state.connection.account().is_some() {
                 live.keep_token();
@@ -524,7 +564,15 @@ impl LobbyService {
                 self.state.touch();
             }
             Outcome::Staging(staging) => self.state.set_staging(*staging),
+            Outcome::Entered(staging) => self.state.enter_game(*staging),
             Outcome::LeftGame(game) => self.state.leave_game(&game),
+            Outcome::File { sha256, data, staging } => {
+                self.state.files.insert(sha256, data);
+                if let Some(staging) = staging {
+                    self.state.set_staging(*staging);
+                }
+                self.state.touch();
+            }
             Outcome::Whispered { to, text } => {
                 if let Some(account) = self.state.connection.account() {
                     let from = UserSummary {

@@ -345,3 +345,46 @@ fn a_client_transfer_connect_waits_for_the_host() {
     assert_eq!(&buffer[..n as usize], b"early");
     assert_eq!(from, SockAddr::new(33334u16.to_be(), virtual_address(1)));
 }
+
+#[test]
+fn a_holding_host_admits_its_clients_only_when_asked() {
+    let rt = NetRuntime::new().expect("NetRuntime::new");
+    let relay = Relay::start(&rt);
+    let game = ids::new_id();
+    let host =
+        RelayHost::open(&rt.net_handle(), &relay.launch(&game, HOST_PEER), RelayOptions::default()).expect("host");
+    host.hold_peers();
+    let client = RelayHost::open(&rt.net_handle(), &relay.launch(&game, 1), RelayOptions::default()).expect("client");
+    let host_socket = host.open(ee_net_tcp::host::SOCK_DGRAM);
+    assert!(host.bind(host_socket, &SockAddr::new(33334u16.to_be(), 0)));
+    // an event: the socket does not block (the game's server reads it so)
+    let event = event_new(true);
+    assert!(host.select_event(host_socket, event, ee_net_tcp::host::EVENT_READ));
+
+    let game_socket = client.open(ee_net_tcp::host::SOCK_DGRAM);
+    assert!(client.bind(game_socket, &SockAddr::new(0, 0)));
+    let host_game = SockAddr::new(33334u16.to_be(), virtual_address(HOST_PEER));
+    assert_eq!(client.send_to(game_socket, b"request", &host_game), 7);
+
+    // made, but holding: the request waits (the game's own connection request goes first)
+    let mut buffer = [0u8; 16];
+    let mut from = SockAddr::default();
+    let until = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < until {
+        assert!(host.recv_from(host_socket, &mut buffer, &mut from) <= 0, "a held frame was read");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    host.admit_peers();
+    let deadline = Instant::now() + WAIT;
+    let n = loop {
+        let n = host.recv_from(host_socket, &mut buffer, &mut from);
+        if n > 0 {
+            break n;
+        }
+        assert!(Instant::now() < deadline, "no datagram at the host after the admission");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(&buffer[..n as usize], b"request");
+    assert_eq!(from, SockAddr::new(33334u16.to_be(), virtual_address(1)));
+    event_free(event);
+}

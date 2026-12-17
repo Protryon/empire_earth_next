@@ -203,13 +203,18 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
   - `--with-game` (off by default): `game-signin`, `game-chat`, `game-host`, `game-join`, `game-launch`, `game-play`
     (two ends as `lan_game.py`'s, `config.yaml` `lobby.server` = the local service and
     `lobby.allow_insecure_loopback: true`, 60 s of play, physics advancing on both). They pass (2026-12-16,
-    Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay.
+    Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay. Then
+    (unless `--no-return`) `game-return` (the joiner, then the host, leave through the pause menu and the post-game
+    summary: both back in the lobby, signed in, in the room, out of staging, `away 0`) and `game-again` (a second
+    game hosted, joined, launched, `--again-seconds` of play). `game-launch` fails when a player starts as an observer
+    (dropped at the start).
 
 **What the game stages need from the game's fixture** (`crates/ee_game/src/fixture/`, written as the screens are
 wired; `internet_game.py` already drives these names):
 - a snapshot line `lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n>
-  launched <0/1>` from the lobby client's model (`parse_lobbynet`): signed in, in a room, room chat lines received,
-  games in the list, humans in this player's staging, of them ready, the launch event received;
+  launched <n> away <n>` from the lobby client's model (`parse_lobbynet`): signed in, in a room, room chat lines
+  received, games in the list, humans in this player's staging, of them ready, the launch events received, the
+  room's members the server shows in a game (staging or playing);
 - `iclick`/`itype` on these iced keys (all on the WON screens): `won_tab_internet`, `won_login_username`,
   `won_login_password`, `won_login_submit`, `won_chat_input`, `won_chat_send`, `won_tab_game`, `won_game_refresh`,
   `won_game_host`, the create-game dialog's `won_create_name` / `won_create_ok`, a game list row `won_game_<i>`,
