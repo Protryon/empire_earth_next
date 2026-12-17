@@ -421,6 +421,7 @@ thread_local! {
     static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static OPTIONS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
+    static CALAMITIES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
 }
 
 /// gGamePreferences.mSettings' plain members.
@@ -432,6 +433,8 @@ static WORLD_FIELDS: RecordLock = RecordLock::new("gWorld's EEWorld record", &WO
 /// Every `EEGameOptions` record: gWorld's game and lobby options, each game state's, the settings' last options and
 /// the screens' copies (one lock: an edit of one inside an access to another panics as well).
 static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
+/// Every calamity record (`CalamityHead`) and calamity class record (`EeCalamityClassFields`).
+static CALAMITIES: RecordLock = RecordLock::new("the calamity records", &CALAMITIES_HELD);
 
 /// The plain members' place in gGamePreferences' storage (the storage's own provenance; offset 0 of the
 /// object at PREFS_SETTINGS, so as aligned as the storage).
@@ -526,42 +529,86 @@ pub fn world_fields() -> ee_sim::records::EeWorldFields {
     with_world_fields(|f| *f)
 }
 
+/// Read the calamity record at `c` (a `CalamityHead`, published by ee_sim or the game's staging).
+pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::CalamityHead) -> R) -> R {
+    read_record(&CALAMITIES, c, 0, f)
+}
+
+/// Change the calamity record at `c`.
+pub fn edit_calamity<R>(c: usize, f: impl FnOnce(&mut ee_sim::world::heads::CalamityHead) -> R) -> R {
+    edit_record(&CALAMITIES, c, 0, f)
+}
+
+/// A copy of the calamity's plain members.
+pub fn calamity_fields(c: usize) -> ee_sim::tech::calamity_record::EeCalamityFields {
+    with_calamity(c, |h| h.fields)
+}
+
+/// A copy of the calamity's links (units, class, sounds, effect handle, places).
+pub fn calamity_links(c: usize) -> ee_sim::tech::calamity_record::EeCalamityLinks {
+    with_calamity(c, |h| h.links)
+}
+
+/// A copy of the calamity class record at `kl`.
+pub fn calamity_class(kl: usize) -> ee_sim::tech::calamity_class::EeCalamityClassFields {
+    read_record(&CALAMITIES, kl, 0, |k: &ee_sim::tech::calamity_class::EeCalamityClassFields| *k)
+}
+
+/// Change the calamity class record at `kl`.
+pub fn edit_calamity_class<R>(
+    kl: usize,
+    f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
+) -> R {
+    edit_record(&CALAMITIES, kl, 0, f)
+}
+
 /// The settings allocation is fixed at startup. Limit this access to the
 /// options' scalar base, leaving strings and player slots untouched.
 fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     edit_options(settings_addr() + SET_OPTIONS, f)
 }
 
-// ---- the `EEGameOptions` records (the plain members at an options record's address, a slot's at a slot's). Their
-// owners are gWorld (game and lobby options), the game states, the settings and the screens' copies, each live
-// while its address is handed out; the OPTIONS lock separates the accesses. Later: gWorld's two are sim state
-// (ee_sim reads them through its WorldView), a candidate for World.
+// ---- records the game hands out by address: the `EEGameOptions` records (the plain members at an options record's
+// address, a slot's at a slot's) and the calamity and calamity class records. Their owners: gWorld (game and lobby
+// options), the game states, the settings and the screens' copies for the options; ee_sim's `Calamities` (the
+// active list's boxed records, the class rows) and the game's staged copies for the calamities. Each is live while
+// its address is handed out; one RecordLock per family separates the accesses. Later: gWorld's options and the
+// calamities are sim state (ee_sim reads them through its own views), candidates for World.
 
-/// A part of the options record (or slot) at `o`: `offset` into it.
-fn options_place<T>(o: usize, offset: usize) -> *mut T {
-    assert!(o != 0, "no game options record");
-    (o + offset) as *mut T
+/// A part of the record at `address`: `offset` into it.
+fn record_place<T>(address: usize, offset: usize) -> *mut T {
+    assert!(address != 0, "no record at address 0");
+    (address + offset) as *mut T
 }
 
-/// Read a part of the options record at `o` under the OPTIONS lock.
+/// Read a part of a handed-out record under its family's lock.
+fn read_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f: impl FnOnce(&T) -> R) -> R {
+    let _access = lock.shared();
+    // SAFETY: validity: `address` is a live record of the lock's family, handed out by its owner (see above) and
+    // initialized when made, and `offset`/`T` name one of its parts (the family's accessors below pair them), so
+    // aligned. Exclusivity: in ee_game only read_record and edit_record make references to these parts, each under
+    // the family's lock, and a writer holds the write lock and marks its thread, so no `&mut` is live while this `&`
+    // is. The closure keeps the reference inside the access. Outside the lock: ee_sim reads gWorld's options through
+    // its WorldView and steps the active calamities under its own list lock, and app::game_options' copy and default
+    // calls take options records by address; none of them runs while an ee_game writer is live (no game code runs
+    // under ee_sim's calamity locks, and these closures call nothing).
+    f(unsafe { &*record_place(address, offset) })
+}
+
+/// Change a part of a handed-out record under its family's lock (no access of the family inside `f`).
+fn edit_record<T, R>(lock: &'static RecordLock, address: usize, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
+    let _access = lock.exclusive();
+    // SAFETY: as in read_record; the write lock excludes every other thread's access, and the thread's mark (-1)
+    // panics any nested access on this one, so this is the only reference while it lives.
+    f(unsafe { &mut *record_place(address, offset) })
+}
+
 fn read_options_record<T, R>(o: usize, offset: usize, f: impl FnOnce(&T) -> R) -> R {
-    let _access = OPTIONS.shared();
-    // SAFETY: validity: `o` is a live `EEGameOptions` (or slot) handed out by its owner: gWorld's members (static),
-    // a game state's member, the settings' member or a screen's copy, each initialized when made, and `offset`/`T`
-    // name one of its parts (the callers below pair them), so aligned. Exclusivity: in ee_game only
-    // read_options_record and edit_options_record make references to these parts, each under the OPTIONS lock, and
-    // a writer holds the write lock and marks its thread, so no `&mut` is live while this `&` is. The closure keeps
-    // the reference inside the access. Outside the lock: ee_sim's WorldView reads gWorld's two by address, and the
-    // options copy and default calls (app::game_options) take the records by address; neither runs inside a writer.
-    f(unsafe { &*options_place(o, offset) })
+    read_record(&OPTIONS, o, offset, f)
 }
 
-/// Change a part of the options record at `o` under the OPTIONS lock (no options access inside `f`).
 fn edit_options_record<T, R>(o: usize, offset: usize, f: impl FnOnce(&mut T) -> R) -> R {
-    let _access = OPTIONS.exclusive();
-    // SAFETY: as in read_options_record; the write lock excludes every other thread's access, and the thread's
-    // mark (-1) panics any nested one on this thread, so this is the only reference while it lives.
-    f(unsafe { &mut *options_place(o, offset) })
+    edit_record(&OPTIONS, o, offset, f)
 }
 
 /// Read the plain members of the options record at `o`.
@@ -960,6 +1007,26 @@ mod tests {
         assert!(std::panic::catch_unwind(|| options(0)).is_err());
         OPTIONS_HELD.with(|held| assert_eq!(held.get(), 0));
         assert_eq!(record.mPlayers[3].base.mTeam, 2);
+    }
+
+    #[test]
+    fn calamity_records_are_borrowed_one_writer_at_a_time() {
+        use ee_sim::tech::calamity_class::EeCalamityClassFields;
+        let record = Box::new(ee_sim::world::heads::CalamityHead::empty());
+        let class = Box::new(EeCalamityClassFields::default());
+        let c = &*record as *const ee_sim::world::heads::CalamityHead as usize;
+        let kl = &*class as *const EeCalamityClassFields as usize;
+        edit_calamity(c, |h| h.links.mClass = kl as _);
+        edit_calamity_class(kl, |k| k.mClassFlags = 5);
+        assert_eq!(calamity_links(c).mClass as usize, kl);
+        assert_eq!(calamity_class(kl).mClassFlags, 5);
+        assert!(with_calamity(c, |a| with_calamity(c, |b| a.links.mClass == b.links.mClass)));
+        // one lock for the calamities and their classes: any access nested in a writer panics, a writer inside a reader too
+        assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| calamity_class(kl))).is_err());
+        assert!(std::panic::catch_unwind(|| with_calamity(c, |_| edit_calamity_class(kl, |_| ()))).is_err());
+        assert!(std::panic::catch_unwind(|| calamity_fields(0)).is_err());
+        CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
+        assert_eq!(class.mClassFlags, 5);
     }
 
     #[test]

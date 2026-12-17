@@ -599,7 +599,7 @@ fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) 
             continue;
         }
         let c = *gc::records::ref_of(gc::records::cal_fields(k));
-        let links = *gc::records::cal_links(k);
+        let links = crate::gamecpp::records::calamity_links(k);
         let target = links.mTargetLocation;
         let tile = gc::records::cal_tile(k);
         let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass as u64));

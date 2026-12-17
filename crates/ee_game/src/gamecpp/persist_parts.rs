@@ -16,7 +16,6 @@ use std::ffi::{c_void, CStr};
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{UString, UWideString};
-use ee_sim::tech::calamity_record::EeCalamityFields;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::P;
@@ -852,11 +851,6 @@ pub fn pmh_save(major: u32, minor: u32, file: Pf) -> i32 {
 
 // ---------------------------------------------------------------------------------------------- the calamities
 
-fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
-    // SAFETY: a live calamity's record, used before the next C++ call that changes it
-    crate::gamecpp::records::cal_mut(calamity)
-}
-
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
 pub fn pch_load(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -901,7 +895,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
         let class = record.links.mClass;
         let calamity = record.publish();
         let mut error = 0;
-        let caster_id = cal(calamity).mOriginatingUnitID;
+        let caster_id = crate::gamecpp::records::calamity_fields(calamity).mOriginatingUnitID;
         let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
         super::calamity_objects::calamity_set_unit(owner, calamity, caster, false);
         if caster == 0 {
@@ -923,9 +917,12 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
                 false,
             );
         }
-        if cal(calamity).mHasTargetUnit {
-            let target =
-                crate::gamecpp::gameops_direct::world_unit(0, &[cal(calamity).mTargetUnitID as i64], &[]) as usize;
+        if crate::gamecpp::records::calamity_fields(calamity).mHasTargetUnit {
+            let target = crate::gamecpp::gameops_direct::world_unit(
+                0,
+                &[crate::gamecpp::records::calamity_fields(calamity).mTargetUnitID as i64],
+                &[],
+            ) as usize;
             super::calamity_objects::calamity_set_unit(owner, calamity, target, true);
             if target == 0 {
                 error = 3;
@@ -958,20 +955,20 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     let list = active.active_handles();
     file.write_long(list.len() as i32);
     for &calamity in &list {
-        let found = active.class_index(super::records::cal_links(calamity).mClass as u64).is_some();
+        let found = active.class_index(crate::gamecpp::records::calamity_links(calamity).mClass as u64).is_some();
         verify(
             found,
             349,
             c"EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)",
         );
-        let target = super::records::cal_links(calamity).mTargetUnit;
+        let target = crate::gamecpp::records::calamity_links(calamity).mTargetUnit;
         let id = if target != 0 {
             // SAFETY: the target's record
             crate::gamecpp::records::with_unit(target, |rec| rec.rts.mUnitID)
         } else {
             u32::MAX
         };
-        cal(calamity).mTargetUnitID = id;
+        crate::gamecpp::records::edit_calamity(calamity, |r| r.fields.mTargetUnitID = id);
         // SAFETY: a live calamity and the open file (EECalamity::Save)
         super::calamity_io_call(active, calamity, file.0, false);
     }

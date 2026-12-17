@@ -19,23 +19,12 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData};
-use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 
 use super::P;
 use crate::gamecpp::calamity_capture as cap;
 
 // ---- the records
-
-pub(super) fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
-    // SAFETY: a live calamity's record, used before the next C++ call
-    crate::gamecpp::records::cal_mut(c)
-}
-
-fn klass<'a>(kl: P) -> &'a mut EeCalamityClassFields {
-    // SAFETY: a live class's record, as cal
-    super::records::kl_mut(kl)
-}
 
 pub(super) fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
     // SAFETY: a live functor (made by `functor_new`), used before the next C++ call
@@ -52,37 +41,44 @@ pub(crate) fn functor_effect(fu: P, i: usize) -> P {
 }
 
 fn target(c: P) -> P {
-    super::records::cal_links(c).mTargetUnit
+    crate::gamecpp::records::calamity_links(c).mTargetUnit
 }
 
 fn caster(c: P) -> P {
-    super::records::cal_links(c).mCasterUnit
+    crate::gamecpp::records::calamity_links(c).mCasterUnit
 }
 
 /// The calamity's sound node member (`mSecondarySound` or `mSound`).
-fn sound_slot<'a>(c: P, secondary: bool) -> &'a mut P {
-    let l = super::records::cal_links(c);
+fn sound_of(c: P, secondary: bool) -> P {
+    let l = super::records::calamity_links(c);
     if secondary {
-        &mut l.mSecondarySound
+        l.mSecondarySound
     } else {
-        &mut l.mSound
+        l.mSound
     }
 }
 
+/// Set the calamity's sound node member.
+fn set_sound_of(c: P, secondary: bool, node: P) {
+    super::records::edit_calamity(c, |h| {
+        *(if secondary { &mut h.links.mSecondarySound } else { &mut h.links.mSound }) = node
+    });
+}
+
 fn class_of(c: P) -> P {
-    super::records::cal_links(c).mClass
+    crate::gamecpp::records::calamity_links(c).mClass
 }
 
 fn target_location(c: P) -> Ge3DPoint {
-    super::records::cal_links(c).mTargetLocation
+    crate::gamecpp::records::calamity_links(c).mTargetLocation
 }
 
 fn effects(kl: P) -> [P; 4] {
     [
-        klass(kl).mGraphicEffect1 as P,
-        klass(kl).mGraphicEffect2 as P,
-        klass(kl).mGraphicEffect3 as P,
-        klass(kl).mGraphicEffect4 as P,
+        crate::gamecpp::records::calamity_class(kl).mGraphicEffect1 as P,
+        crate::gamecpp::records::calamity_class(kl).mGraphicEffect2 as P,
+        crate::gamecpp::records::calamity_class(kl).mGraphicEffect3 as P,
+        crate::gamecpp::records::calamity_class(kl).mGraphicEffect4 as P,
     ]
 }
 
@@ -105,7 +101,7 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
     }
     use ee_sim::tech::calamity_record::{Destruction, Release};
     let mut destruction = Destruction::default();
-    while let Some(step) = destruction.advance(cal(c), super::records::cal_links(c)) {
+    while let Some(step) = super::records::edit_calamity(c, |h| destruction.advance(&mut h.fields, &mut h.links)) {
         match step {
             Release::StopSounds => stop_sounds(c),
             Release::Media { class, caster } => unload_cast_media(session, class, caster),
@@ -134,7 +130,7 @@ fn unload_cast_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, class: P,
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
 pub fn calamity_stop_sound(c: P, secondary: bool) {
-    let node = *sound_slot(c, secondary);
+    let node = sound_of(c, secondary);
     if node != 0 {
         crate::gamecpp::gameops_direct::sound_stop(node, &[0], &[]);
         calamity_release_sound(c, secondary);
@@ -143,11 +139,11 @@ pub fn calamity_stop_sound(c: P, secondary: bool) {
 
 /// `ReleaseSound` and `ReleaseSecondarySound`: the sound released without stopping it.
 fn calamity_release_sound(c: P, secondary: bool) {
-    let node = *sound_slot(c, secondary);
+    let node = sound_of(c, secondary);
     if node != 0 {
         crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
     }
-    *sound_slot(c, secondary) = 0;
+    set_sound_of(c, secondary, 0);
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -157,10 +153,10 @@ fn f6(x: f32) -> String {
 
 /// `DumpOutOfSynch`: the calamity's state in the out-of-sync dump.
 pub fn calamity_dump(c: P, file: ee_base::fs::FileHandle) {
-    let f = *cal(c);
+    let f = crate::gamecpp::records::calamity_fields(c);
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
-    let class_enum = klass(class_of(c)).mClassEnum;
+    let class_enum = crate::gamecpp::records::calamity_class(class_of(c)).mClassEnum;
     let d = "OUT OF SYNCH DUMP:  Calamity";
     let b = |v: bool| (v == true) as i32;
     let mut s = format!("\n{d} Class is {class_enum}\n");
@@ -197,42 +193,40 @@ pub fn calamity_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: 
 /// `SetCasterUnit` (`target` false) and `SetTargetUnit`: the reference and the unit's id moved to it (-1 when
 /// cleared); a target also sets whether the calamity has one.
 pub fn calamity_set_unit(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P, is_target: bool) {
-    let slot = |c: P| {
-        let l = super::records::cal_links(c);
-        if is_target {
-            &mut l.mTargetUnit
-        } else {
-            &mut l.mCasterUnit
-        }
-    };
-    let old = *slot(c);
+    let links = super::records::calamity_links(c);
+    let old = if is_target { links.mTargetUnit } else { links.mCasterUnit };
     if old != 0 {
         super::unit_dereference(session, old);
         if is_target {
-            cal(c).mTargetUnitID = !0;
+            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mTargetUnitID = !0);
         } else {
-            cal(c).mOriginatingUnitID = !0;
+            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mOriginatingUnitID = !0);
         }
     }
-    *slot(c) = u;
+    super::records::edit_calamity(c, |h| {
+        *(if is_target { &mut h.links.mTargetUnit } else { &mut h.links.mCasterUnit }) = u
+    });
     if u != 0 {
         super::unit_reference(session, u);
         let id = session.inspect(|w| w.units().get_by_handle(u as u64).expect("referenced calamity unit").rts.mUnitID);
         if is_target {
-            cal(c).mTargetUnitID = id;
+            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mTargetUnitID = id);
         } else {
-            cal(c).mOriginatingUnitID = id;
+            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mOriginatingUnitID = id);
         }
     }
     if is_target {
-        cal(c).mHasTargetUnit = target(c) != 0;
+        {
+            let value = target(c) != 0;
+            crate::gamecpp::records::edit_calamity(c, |r| r.fields.mHasTargetUnit = value)
+        };
     }
 }
 
 /// `SetSound` (`secondary` false) and `SetSecondarySound`: the current one stopped, the new one kept referenced.
 pub fn calamity_set_sound(c: P, node: P, secondary: bool) {
     calamity_stop_sound(c, secondary);
-    *sound_slot(c, secondary) = node;
+    set_sound_of(c, secondary, node);
     if node != 0 {
         crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
     }
@@ -274,7 +268,7 @@ pub fn ee_gamecpp_calamity_class_of(index: &Calamities, class_enum: u32) -> *mut
 
 pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityClassFields> {
     let row = index.class(cc::ClassKey::Handle(kl))?;
-    Some(*klass(row.handle as P))
+    Some(crate::gamecpp::records::calamity_class(row.handle as P))
 }
 
 /// Stop every active order before releasing the unit references and media.
@@ -323,7 +317,11 @@ impl ClassResources {
     fn install(&self, db: &Calamities, rows: Vec<Option<GameClass>>) {
         let snapshots = rows
             .iter()
-            .map(|row| row.as_ref().map(|class| cc::ClassSnapshot::read(class.handle as u64, klass(class.handle))))
+            .map(|row| {
+                row.as_ref().map(|class| {
+                    cc::ClassSnapshot::read(class.handle as u64, &crate::gamecpp::records::calamity_class(class.handle))
+                })
+            })
             .collect();
         let old = {
             let mut resources = self.0.lock().unwrap();
@@ -358,13 +356,13 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
         WarpSound { handle, departing } => {
             // Departure may fall back to the secondary sample, but always
             // keeps its node in the primary slot. Arrival uses slot two.
-            let class = klass(class_of(handle));
+            let class = crate::gamecpp::records::calamity_class(class_of(handle));
             let primary = class.mSound as P;
             let sample = if departing && primary != 0 { primary } else { class.mSecondarySound as P };
             play_retained(handle, sample, [sample_volume(sample), 0., 1.], !departing);
         }
         UpdateWarpSounds { handle } => {
-            let sound = klass(class_of(handle)).mSecondarySound as P;
+            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
                 calamity_class_update_sound(owner, handle, sound, -1., true);
                 calamity_class_update_sound(owner, handle, sound, -1., false);
@@ -375,14 +373,22 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
             super::calamity::quake_camera(owner, handle, volume, minimum, falloff, shake);
         }
         QuakeSound { handle, volume } => {
-            let sound = klass(class_of(handle)).mSound as P;
+            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P;
             calamity_class_update_sound(owner, handle, sound, volume, true);
         }
-        PlayAtTarget { handle } => play_at_target(owner, handle, klass(class_of(handle)).mSound as P),
-        StartSound { handle } => play_primary(handle, klass(class_of(handle)).mSound as P, None),
-        StartAt { handle, at } => play_primary(handle, klass(class_of(handle)).mSound as P, Some((owner, at))),
+        PlayAtTarget { handle } => {
+            play_at_target(owner, handle, crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P)
+        }
+        StartSound { handle } => {
+            play_primary(handle, crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P, None)
+        }
+        StartAt { handle, at } => play_primary(
+            handle,
+            crate::gamecpp::records::calamity_class(class_of(handle)).mSound as P,
+            Some((owner, at)),
+        ),
         UpdateSound { handle, secondary } => {
-            let class = klass(class_of(handle));
+            let class = crate::gamecpp::records::calamity_class(class_of(handle));
             let sound = (if secondary { class.mSecondarySound } else { class.mSound }) as P;
             if sound != 0 {
                 // Morale uses the secondary sample's volume after the delay,
@@ -391,17 +397,17 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
             }
         }
         StartSecondary { handle } => {
-            let sound = klass(class_of(handle)).mSecondarySound as P;
+            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
             play_retained(handle, sound, [sample_volume(sound), 0.0, 1.0], true);
         }
         UpdateSecondary { handle } => {
-            let sound = klass(class_of(handle)).mSecondarySound as P;
+            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
                 calamity_class_update_sound(owner, handle, sound, -1.0, false);
             }
         }
         PlaySecondary { handle } => {
-            let sound = klass(class_of(handle)).mSecondarySound as P;
+            let sound = crate::gamecpp::records::calamity_class(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
                 let volume = sample_volume(sound);
                 super::gameops_direct::so_play(sound, &[], &[volume, 0.0, 1.0]);
@@ -436,7 +442,7 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
     let c = c as P;
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
-    ee_sim::tech::calamity_record::checksum(cal(c), [at.x, at.y, at.z], tile)
+    ee_sim::tech::calamity_record::checksum(&crate::gamecpp::records::calamity_fields(c), [at.x, at.y, at.z], tile)
 }
 
 /// Install every repaired record. Rejected file slots were left empty
@@ -506,7 +512,9 @@ fn pick_unit_at_mouse(_: &crate::sim_world::WorldCell) -> P {
 pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::WorldCell, kl: *mut c_void) -> i32 {
     let kl = kl as P;
     let mut id: i32 = -1;
-    if cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) != cc::EE_CALAMITY_TARGET_UNIT {
+    if cc::ee_calamity_class_target_kind(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32)
+        != cc::EE_CALAMITY_TARGET_UNIT
+    {
         return id;
     }
     let u = pick_unit_at_mouse(session);
@@ -519,7 +527,7 @@ pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::Worl
 
 pub fn load_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P, on_demand: bool) {
     use cc::ClassAsset::*;
-    for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
+    for asset in cc::ClassSnapshot::read(kl as u64, &crate::gamecpp::records::calamity_class(kl)).assets() {
         match asset {
             Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand),
             Sound(sound) => {
@@ -547,7 +555,7 @@ pub fn load_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P,
 
 fn unload_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P) {
     use cc::ClassAsset::*;
-    for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
+    for asset in cc::ClassSnapshot::read(kl as u64, &crate::gamecpp::records::calamity_class(kl)).assets() {
         match asset {
             Effect(effect) => crate::preload_media::effect_unload(effect as P),
             Sound(sound) => {
@@ -574,7 +582,7 @@ fn unload_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, p
 }
 
 fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) {
-    for resource in cc::ClassSnapshot::read(kl as u64, klass(kl)).releases() {
+    for resource in cc::ClassSnapshot::read(kl as u64, &crate::gamecpp::records::calamity_class(kl)).releases() {
         match resource {
             cc::Release::Effect(effect) => {
                 table.release(effect as P);
@@ -583,8 +591,11 @@ fn release_class_media(table: &ee_sim::world::graphic_effects::GraphicEffects, k
                 crate::gamecpp::gameops_direct::sound_unload_sample(sound as P, &[], &[]);
             }
             cc::Release::Functor => {
-                functor_delete(table, klass(kl).mFunctor as P);
-                klass(kl).mFunctor = std::ptr::null_mut();
+                functor_delete(table, crate::gamecpp::records::calamity_class(kl).mFunctor as P);
+                {
+                    let value = std::ptr::null_mut();
+                    crate::gamecpp::records::edit_calamity_class(kl, |r| r.mFunctor = value)
+                };
             }
         }
     }
@@ -603,10 +614,10 @@ fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) -> EeCal
         m.size[i] = fields.mSize;
         m.time1[i] = fields.mTime1 as u32;
     }
-    if klass(kl).mSound as P != 0 {
+    if crate::gamecpp::records::calamity_class(kl).mSound as P != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SOUND;
     }
-    if klass(kl).mSecondarySound as P != 0 {
+    if crate::gamecpp::records::calamity_class(kl).mSecondarySound as P != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SECONDARY_SOUND;
     }
     m
@@ -616,7 +627,7 @@ fn media(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P) -> EeCal
 /// contagion functor (ee_tech calamity_class.rs).
 fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, data: &EeCalamityData) {
     let d = *data;
-    cc::initialize_base(klass(kl), &d);
+    crate::gamecpp::records::edit_calamity_class(kl, |k| cc::initialize_base(k, &d));
     let ids = [
         d.mGraphicEffectID1,
         d.mGraphicEffectID2,
@@ -631,25 +642,33 @@ fn calamity_class_initialize(table: &ee_sim::world::graphic_effects::GraphicEffe
         }
         if i < 4 {
             let e = table.get(id as u32);
-            let k = klass(kl);
-            *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
-                e as *mut _;
+            crate::gamecpp::records::edit_calamity_class(kl, |k| {
+                *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
+                    e as *mut _
+            });
             if e != 0 {
                 table.retain(e);
             }
         } else if i == 4 {
-            klass(kl).mSound =
-                crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
+            {
+                let value = crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
+                crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSound = value)
+            };
         } else {
-            klass(kl).mSecondarySound =
-                crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
+            {
+                let value = crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
+                crate::gamecpp::records::edit_calamity_class(kl, |r| r.mSecondarySound = value)
+            };
         }
     }
     let m = media(table, kl);
-    cc::fill(klass(kl), &d, &m);
+    crate::gamecpp::records::edit_calamity_class(kl, |k| cc::fill(k, &d, &m));
     let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
-        klass(kl).mFunctor = functor_new(table, kl, kind) as *mut _;
+        {
+            let value = functor_new(table, kl, kind) as *mut _;
+            crate::gamecpp::records::edit_calamity_class(kl, |r| r.mFunctor = value)
+        };
     }
 }
 
@@ -684,7 +703,7 @@ pub fn calamity_class_update_sound(
     primary: bool,
 ) {
     let at = target_location(c);
-    let node = *sound_slot(c, !primary);
+    let node = sound_of(c, !primary);
     if node == 0 {
         return;
     }
@@ -714,7 +733,7 @@ pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_wo
 fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
     let node = if sound == 0 { 0 } else { super::gameops_direct::so_play_node(sound, &[], &params) as P };
     calamity_set_sound(handle, node, secondary);
-    let retained = *sound_slot(handle, secondary);
+    let retained = sound_of(handle, secondary);
     if retained != 0 {
         super::gameops_direct::node_dereference(retained, &[], &[]);
     }
@@ -723,8 +742,8 @@ fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
 /// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
 /// target (ee_tech calamity_class.rs sound_mode); nothing for the others.
 pub fn calamity_class_play_sound(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, c: P) {
-    let mode = cc::sound_mode(klass(kl).mClassEnum as i32);
-    let sound = klass(kl).mSound as P;
+    let mode = cc::sound_mode(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32);
+    let sound = crate::gamecpp::records::calamity_class(kl).mSound as P;
     if mode == cc::Playback::Node {
         play_primary(c, sound, None);
     } else if mode == cc::Playback::AtTarget {
@@ -745,8 +764,8 @@ fn play_at_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, handle: P, s
 /// `new EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
 /// effects each kind kept.
 fn functor_new(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, kind: u32) -> P {
-    let class = klass(kl);
-    let functor = ContagionFunctor::from_fields(class, EeContagionFunctorFields::new(class, kind));
+    let class = crate::gamecpp::records::calamity_class(kl);
+    let functor = ContagionFunctor::from_fields(&class, EeContagionFunctorFields::new(&class, kind));
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         table.retain(functor.effects[0]);
     }
@@ -769,7 +788,11 @@ pub(super) fn cast(c: P) -> Cast {
     if c == 0 {
         return Cast::default();
     }
-    Cast { caster: caster(c) as u64, player: cal(c).mPlayerNumber, target: target_location(c) }
+    Cast {
+        caster: caster(c) as u64,
+        player: crate::gamecpp::records::calamity_fields(c).mPlayerNumber,
+        target: target_location(c),
+    }
 }
 
 #[cfg(test)]
@@ -803,7 +826,7 @@ mod tests {
         });
         let c = db.active_handle(0).unwrap();
         assert_eq!(class_of(c), handle);
-        assert_eq!(cal(c).mPlayerNumber, 4);
+        assert_eq!(crate::gamecpp::records::calamity_fields(c).mPlayerNumber, 4);
         assert_eq!(target_location(c).x, 0.5);
         db.destroy_orders(&owner);
         assert_eq!(db.active_count(), 0);
@@ -837,8 +860,8 @@ mod tests {
             ReleaseSounds { handle },
         ] {
             present_order(&owner, request);
-            assert_eq!(*sound_slot(handle, false), 0);
-            assert_eq!(*sound_slot(handle, true), 0);
+            assert_eq!(sound_of(handle, false), 0);
+            assert_eq!(sound_of(handle, true), 0);
         }
     }
 

@@ -1218,7 +1218,7 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let kl = call.o.mCalamity as usize;
-    let unit_class = r::kl_mut(kl).mUnitClassIndex as i64;
+    let unit_class = crate::gamecpp::records::calamity_class(kl).mUnitClassIndex as i64;
     let pl = es_direct::current_player() as u64;
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),

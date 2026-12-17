@@ -49,21 +49,6 @@ pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields 
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
 }
 
-/// A calamity's last members (`EeCalamityTail`: the effect generations, the tile; game core round 25).
-pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTail {
-    at_head_mut(c, core::mem::offset_of!(CalamityHead, tail))
-}
-
-/// A calamity's plain members (`EeCalamityFields`).
-pub fn cal_mut<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityFields {
-    at_head_mut(c, core::mem::offset_of!(CalamityHead, fields))
-}
-
-/// A calamity class's record (`EeCalamityClassFields`).
-pub fn kl_mut<'a>(kl: P) -> &'a mut ee_sim::tech::calamity_class::EeCalamityClassFields {
-    at_head_mut(kl, 0)
-}
-
 /// The environment manager's numbers (`EeEnvironmentFields`).
 pub fn env_mut<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
     at_head_mut(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
@@ -74,6 +59,9 @@ pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
     at_head_mut(st, core::mem::offset_of!(GameStateHead, fields))
 }
 
+pub use super::global_objects::{
+    calamity_class, calamity_fields, calamity_links, edit_calamity, edit_calamity_class, with_calamity,
+};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
 
 /// A copy of the world's game options' plain members.
@@ -222,7 +210,7 @@ pub(crate) fn presented_player(pl: P) -> PresentedPlayer {
 
 /// A calamity's remembered tile (x, y).
 pub fn cal_tile(c: P) -> [u32; 2] {
-    let t = cal_tail(c).mTilePlaceHolder1;
+    let t = with_calamity(c, |h| h.tail.mTilePlaceHolder1);
     [t.mX, t.mY]
 }
 
@@ -855,11 +843,6 @@ pub fn world_player(w: P, i: usize) -> P {
 /// `w->GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]` (`w` is gWorld).
 pub fn world_current_player(w: P) -> P {
     world_player(w, world_fields().mCurrentPlayer as usize)
-}
-
-/// A calamity's pointer members and effect handle (`EeCalamityLinks`, after its `EeCalamityFields`).
-pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityLinks {
-    at_head_mut(c, core::mem::offset_of!(CalamityHead, links))
 }
 
 // ---- round 18, fork C: `gWorld`'s records (direct `WorldM` access)
