@@ -371,3 +371,35 @@ fn linked_parts_retain_both_generations_before_the_first_deactivation() {
     assert_eq!(world.units().holders(id), Some(3));
     assert_eq!(crate::app::active_ffi::active_list_in(&world, crate::app::active::StepList::Deactivate), [77]);
 }
+
+#[test]
+fn replacing_a_resource_keeps_the_link_through_the_last_release() {
+    use crate::units::step::UnitStep;
+    use crate::world::Unit;
+    for last in [false, true] {
+        let mut world = crate::World::new();
+        let (old, previous) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (new, next) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (worker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        UnitStep::new(&mut world, handle, false).acquire_resource(previous);
+        if last {
+            assert_eq!(world.units_mut().release_holder(old), Some(1));
+        }
+        let mut step = UnitStep::new(&mut world, handle, false);
+        assert_eq!(step.release_resource(), Some(0));
+        let release = step.detach_resource(next);
+        assert_eq!(release.is_some(), last);
+        assert_eq!(world.units_mut().resource_users(previous), 0);
+        if last {
+            assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(old));
+            assert_eq!(world.units().holders(new), Some(1));
+            world.units_mut().remove(old);
+            UnitStep::new(&mut world, handle, false).install_resource(next);
+        } else {
+            assert_eq!(world.units().holders(old), Some(1));
+        }
+        assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(new));
+        assert_eq!(world.units().holders(new), Some(2));
+        assert_eq!(world.units_mut().resource_users(next), 1);
+    }
+}

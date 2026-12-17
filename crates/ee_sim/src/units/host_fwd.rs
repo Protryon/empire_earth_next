@@ -403,58 +403,6 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
     include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
 }
 
-pub(super) fn deposit_resource(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    container: u64,
-    carrier: u64,
-    credit: super::uu_world::DepositCredit,
-) {
-    let traced = UnitStep::for_owner(owner, carrier, |step| {
-        let world = step.world;
-        let (player, res_type) = credit.credit(world, container, carrier);
-        let enabled = crate::units::player::with_player_in(world, player, |pl| {
-            pl.is_computer()
-                && crate::ai::personality::trace_on(pl.ai_session())
-                && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
-        })
-        .unwrap_or(false);
-        if !enabled {
-            credit.finish(world, container, carrier);
-            return None;
-        }
-        let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
-        let unit = target.unit();
-        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
-        let store = crate::units::rec::unit_in(world, container);
-        let now = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime);
-        Some((
-            player,
-            res_type,
-            unit.map_or(0, |u| u.rts.mUnitID),
-            class.map_or(0, |c| c.fields.mUnitType),
-            store.map_or(0, |u| u.rts.mUnitID),
-            now,
-        ))
-    });
-    if let Some((player, res_type, b_id, b_cls, a_id, now)) = traced {
-        let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
-        let msg = format!(
-            "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
-            b_id,
-            b_cls,
-            res_type,
-            carried,
-            amount,
-            f64::from(bonus),
-            a_id,
-            i64::from(now),
-        );
-        crate::ai::trace_line::trace_out(crate::ai::CpHandle::from_ptr(p(player)), None, b"deposit", msg.as_bytes());
-        // The AI trace samples stock before statistics and load clearing.
-        UnitStep::for_owner(owner, carrier, |step| credit.finish(step.world, container, carrier));
-    }
-}
-
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
@@ -571,9 +519,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             player,
             [path[0], path[1], path[2], path[3], radius],
         );
-    }
-    fn start_gathering(&mut self, unit: u64, resource: u64) {
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |worker| worker.acquire_resource(resource));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(
