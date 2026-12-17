@@ -388,6 +388,25 @@ fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
 }
 
 #[test]
+fn advancing_flight_clears_collision_state_before_the_next_probe() {
+    let mut world = crate::World::new();
+    let mut aircraft = Box::new(crate::world::Unit::new(true));
+    aircraft.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    aircraft.complex.mCollisionResolutionCount = 4.;
+    let mut path = Box::<EeUnitsWaypoints>::default();
+    path.add([1., 2., 3.], [0.; 3]);
+    path.add([4., 5., 6.], [0.; 3]);
+    aircraft.waypoints = Some(path);
+    let (key, unit) = world.units_mut().insert(aircraft, false);
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    step.next_flight_waypoint();
+    assert_eq!(step.flight_target(), Some([4., 5., 6.]));
+    assert_eq!(step.world.units().get(key).unwrap().complex.mCollisionResolutionCount, 0.);
+    step.next_flight_waypoint();
+    assert_eq!(step.flight_target(), None);
+}
+
+#[test]
 fn empty_paratrooper_bomber_skips_the_flight_target_until_loaded() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(4);

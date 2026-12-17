@@ -13,24 +13,61 @@ fn physics_order(value: u32) -> Write {
 const CLEAR_ARRIVED: Write = (PendingStore::Ready(UnitStore::ClearArrived), ActionNote::ClearArrived, 0);
 const CLEAR_F220: Write = (PendingStore::Ready(UnitStore::ClearF220), ActionNote::ClearF220, 0);
 
+fn motion_writes(action: u32) -> [Write; 4] {
+    [physics_action(action), physics_order(5), CLEAR_ARRIVED, CLEAR_F220]
+}
+
+#[derive(Clone, Copy)]
+enum FlightEdit {
+    Advance,
+    Check,
+}
+
+impl FlightEdit {
+    fn note(self) -> ActionNote {
+        match self {
+            Self::Advance => ActionNote::UnitNextWaypoint,
+            Self::Check => ActionNote::FlyCheckPath,
+        }
+    }
+}
+
 impl ActionReads<'_> {
     fn stores<const N: usize>(&mut self, writes: [Write; N]) {
+        self.stores_and_route(writes, []);
+    }
+
+    /// The next landing probe uses the route after advancing the waypoint,
+    /// with all earlier physics stores and their notes already committed.
+    fn stores_and_route<const N: usize, const M: usize>(&mut self, writes: [Write; N], route: [FlightEdit; M]) {
         #[cfg(not(test))]
         crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |mut step| {
             for (edit, tag, value) in writes {
                 edit.commit_action(&mut step, self.host.class, (tag as i32, value, 0));
             }
+            for edit in route {
+                self.note(edit.note(), 0, 0);
+                match edit {
+                    FlightEdit::Advance => step.next_flight_waypoint(),
+                    FlightEdit::Check => step.fly_check_path(),
+                }
+            }
         });
         #[cfg(test)]
-        for (_, tag, value) in writes {
-            self.note(tag, value, 0);
+        {
+            for (_, tag, value) in writes {
+                self.note(tag, value, 0);
+            }
+            for edit in route {
+                self.note(edit.note(), 0, 0);
+            }
         }
     }
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64) {
         self.stores([(edit, tag, value)]);
     }
     pub(super) fn moving(&mut self, action: u32) {
-        self.stores([physics_action(action), physics_order(5), CLEAR_ARRIVED, CLEAR_F220]);
+        self.stores(motion_writes(action));
     }
     pub(super) fn arrived_cleared(&mut self) {
         self.stores([CLEAR_ARRIVED, CLEAR_F220]);
@@ -125,23 +162,18 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         crate::units::waypoints::cancel_paths(self.owner, self.host.unit);
     }
-    pub(super) fn fly_check_path(&mut self) {
-        self.note(ActionNote::FlyCheckPath, 0, 0);
-        #[cfg(not(test))]
-        crate::units::waypoints::fly_check_path(self.owner, self.host.unit);
+    pub(super) fn continue_flying(&mut self) {
+        self.stores_and_route([physics_order(5)], [FlightEdit::Advance]);
     }
-    pub(super) fn unit_next_waypoint(&mut self) {
-        self.note(ActionNote::UnitNextWaypoint, 0, 0);
-        #[cfg(not(test))]
-        self.host.step(|step| {
-            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                u.complex.mCollisionResolutionCount = 0.;
-                if let Some(list) = u.waypoints.as_deref_mut() {
-                    list.pop_front();
-                }
-            }
-        });
+
+    pub(super) fn begin_flight_path(&mut self) {
+        self.stores_and_route(motion_writes(0), [FlightEdit::Check]);
     }
+
+    pub(super) fn continue_flight_path(&mut self) {
+        self.stores_and_route([physics_order(5)], [FlightEdit::Advance, FlightEdit::Check]);
+    }
+
     pub(super) fn death_effect(&mut self) {
         #[cfg(test)]
         if self.host.death_effect() {
