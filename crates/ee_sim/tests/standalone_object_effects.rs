@@ -2808,9 +2808,10 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     fn install_script(w: &mut World, class: ClassId) {
         use ee_sim::world::unit_class_fields::PhysicsModelHandle;
         let mut movement = Box::<script::Script>::default();
-        for (name, event, next) in [
-            (b"PrepareToMove".as_slice(), b"MovePreparationComplete".as_slice(), b"Advance".as_slice()),
-            (b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextPatrolPoint"),
+        for (name, event, next, otherwise) in [
+            (b"PrepareToMove".as_slice(), b"MovePreparationComplete".as_slice(), b"Advance".as_slice(), b"".as_slice()),
+            (b"Advance", b"ArrivedAtMoveWaypoint", b"GetNextMoveWaypoint", b""),
+            (b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"GetNextPatrolPoint"),
         ] {
             let id = script::action_id(name);
             let mut action = script::Action::new(id as u32);
@@ -2818,6 +2819,7 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
                 conditions: vec![i64::from(script::trigger_id(event))],
                 any_of: true,
                 true_id: script::action_id(next),
+                false_id: script::action_id(otherwise),
                 ..Default::default()
             });
             movement.actions.insert(id, Box::new(action));
@@ -2842,16 +2844,25 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         install_script(w, class);
         let fields = &mut w.class_mut(class).unwrap().fields;
         fields.mCanPatrol = true;
+        fields.mInnerCollisionSphere = 0.25;
         fields.mMaxVelocity = 1.;
         let model = *fields;
         let key = w.units().id_by_saved(mover).unwrap();
         let unit = w.units_mut().get_mut(key).unwrap();
         unit.complex.mIsLocked = false;
         unit.complex.mIsCommandable = true;
+        unit.complex.mCurrentPhysicsAction = 3;
+        unit.waypoints = Some(Box::default());
         ee_sim::units::goals::grow_unit_goal_queues(unit, 1);
         let upgrade = unit.unit.mStats.unwrap().raw_u64();
         let stats = &mut w.upgrade_mut(upgrade).unwrap().fields;
         stats.mMaxVelocity = 1.;
+        stats.mAcceleration = 2.;
+        stats.mInverseAcceleration = 0.5;
+        stats.mMaxAngularVelocity = 8.;
+        stats.mAngularAcceleration = 8.;
+        stats.mInverseAngularAcceleration = 0.125;
+        stats.mTerrainMask = 1;
         let stats = *stats;
         let store = w.scenario_mut();
         // The creation area caches its tiles until the next refresh.
@@ -3015,4 +3026,79 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
         advance(store, 1);
     }
     assert_eq!(s.owner.inspect(capture), returning.inspect(capture));
+    walk_patrol(s.owner, returning, mover);
+}
+
+#[path = "support/graph.rs"]
+mod graph;
+
+/// Both patrols have turned around at point zero. Run the next leg through
+/// the real path manager, command triggers and land physics.
+fn walk_patrol(source: WorldStore, resumed: WorldStore, mover: SavedUnitId) {
+    use ee_sim::units::{
+        goal_obj::invoke_in,
+        rust_goal::GoalAction,
+        script,
+        tick_driver::offline::{advance, Inputs},
+    };
+    use std::sync::Arc;
+    let stores = [Arc::new(source), Arc::new(resumed)];
+    for store in &stores {
+        store.shared().clock.set_standalone_rate(10, 1.);
+        store.shared().random.set_seed(37);
+        store.update(|w| {
+            let map = w.map_mut().unwrap();
+            map.configure_dimensions(4, 4, map.rts.mU19561C);
+            graph::install(w, 8);
+        });
+    }
+    #[derive(Debug, PartialEq)]
+    struct Sample {
+        tile: (i32, i32),
+        pose: [[f32; 4]; 4],
+        speed: f32,
+        command: Option<u32>,
+        requests: i32,
+        points: Vec<[f32; 3]>,
+        target: u32,
+    }
+    let tick = |store: &Arc<WorldStore>| {
+        store.shared().clock.update(|c| c.mTicksToProcess = 1);
+        assert!(advance(store, Inputs::default()).unwrap().is_some());
+        let goal = store.inspect(|w| {
+            w.units().get_by_saved(mover).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("live patrol")
+        });
+        let target = invoke_in(store.as_ref(), goal, GoalAction::PatrolTarget, (0, 0)) as u64;
+        store.inspect(|w| {
+            let unit = w.units().get_by_saved(mover).unwrap();
+            let tile = (unit.rts.mTileX, unit.rts.mTileY);
+            assert!(w.map().unwrap().tile(tile.0.into(), tile.1.into()).unwrap().has_unit(unit.as_handle()));
+            Sample {
+                tile,
+                pose: unit.physical_model.location.m,
+                speed: unit.complex.mVelocity,
+                command: script::registered_command(w, unit.complex.mCommand),
+                requests: unit.complex.mNumPathRequests,
+                points: unit.waypoints.as_ref().unwrap().locations(),
+                target: w.units().get_by_handle(target).unwrap().rts.mUnitID,
+            }
+        })
+    };
+    let mut routed = false;
+    let mut moved = false;
+    let mut last = None;
+    for n in 1..=90 {
+        let sample = tick(&stores[0]);
+        assert_eq!(sample, tick(&stores[1]), "patrol tick {n}");
+        assert_eq!(stores[0].shared().random.seed(), stores[1].shared().random.seed());
+        routed |= sample.requests > 0 && !sample.points.is_empty();
+        moved |= sample.speed > 0. && sample.tile.1 == 3;
+        if sample.target == mover.raw() + 3 {
+            assert_eq!(sample.tile, (3, 2));
+            assert!(routed && moved, "routed={routed}, moved={moved}");
+            return;
+        }
+        last = Some(sample);
+    }
+    panic!("patrol did not reach its middle marker: {last:?}, routed={routed}, moved={moved}");
 }
