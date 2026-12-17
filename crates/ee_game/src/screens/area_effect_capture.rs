@@ -193,14 +193,19 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
         }
     }
     r.u32(units);
-    let manager = c.aem_manager();
-    let n = c.aem_effects_count(manager);
-    r.u32(n as u32);
-    for i in 0..n {
-        let effect = c.aem_effects_at(manager, i);
-        reference(c, &mut r, effect);
-    }
-    let state = world.inspect(std::panic::Location::caller(), |world| c.records().running(world));
+    // Capture and save share the same active list, including duplicates and
+    // the last matching index in each owner's generated list.
+    let state = world.inspect(std::panic::Location::caller(), |world| {
+        let records = &world.shared.areas;
+        let state = records.running(world);
+        r.u32(state.active.len() as u32);
+        for (&handle, saved) in world.active_area_effects.items().iter().zip(&state.active) {
+            r.u32(saved.mOwner);
+            r.i32(i64::from(saved.mIndex));
+            r.i32(i64::from(records.affecting_template(handle).0));
+        }
+        state
+    });
     let mut file = ee_base::fs::field_io::FileFieldIo(ee_base::fs::MemoryBuffer::new(256, true, 1));
     state.save_to(&mut file);
     let bytes = file.0.contents();
@@ -240,6 +245,40 @@ mod tests {
     }
 
     #[test]
+    fn active_capture_and_save_use_the_same_duplicate_references() {
+        use crate::screens::area_effect_store::fixture;
+        use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle, AreaTemplateHandle};
+        use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
+        let world = crate::sim_world::WorldCell::isolated();
+        let records = world.shared().areas.clone();
+        let template = fixture::template(&records, EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
+        let (key, unit) = world.update(std::panic::Location::caller(), |w| {
+            let mut u = Box::new(ee_sim::world::Unit::new(true));
+            u.rts.mUnitID = 77;
+            w.units_mut().insert(u, false)
+        });
+        let effect = fixture::effect(
+            &records,
+            EeAreaEffectFields {
+                mTemplate: AreaTemplateHandle::from_raw(template.id),
+                mUnit: AreaOwnerHandle::from_u64(unit),
+                ..Default::default()
+            },
+        );
+        let handle = AreaEffectHandle::from_raw(effect.id).unwrap();
+        world.update(std::panic::Location::caller(), |w| {
+            w.units_mut().get_mut(key).unwrap().complex.mAreaEffects.items.extend([handle, handle]);
+            w.active_area_effects.items.extend([handle, handle]);
+        });
+        let mut fake = Fake { areas: records, ..Default::default() };
+        let mut frames = Vec::new();
+        tick(&world, &mut fake, 1., AreaTick::EffectsOnly, &mut |tag, bytes| frames.push((tag, bytes.to_vec())));
+        let words = [1f32.to_bits(), 0, 2, 77, 1, 3, 77, 1, 3, 24, 0, 2, 77, 1, 77, 1];
+        let expected: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(frames, [(tag(b"AEFX"), expected)]);
+    }
+
+    #[test]
     fn the_indexes_of_media() {
         let mut fake = Fake::default();
         fake.answer("aec_media_count", &[2, 2, 2, 2, 2, 2]);
@@ -253,12 +292,11 @@ mod tests {
     fn an_empty_world_records_its_counts_and_the_save() {
         let mut fake = Fake::default();
         fake.answer("cbh_num_players", &[2, 0]).answer("civh_first_unit", &[0]);
-        fake.answer("aem_manager", &[9, 9]);
         let mut records = Vec::new();
         tick(&crate::sim_world::WorldCell::isolated(), &mut fake, 2000.0, AreaTick::EffectsOnly, &mut |t, p: &[u8]| {
             records.push((t, p.to_vec()))
         });
-        assert_eq!(fake.calls(), "cbh_num_players()\ncivh_first_unit(1)\naem_manager()\naem_effects_count(9)");
+        assert_eq!(fake.calls(), "cbh_num_players()\ncivh_first_unit(1)");
         let mut want = 2000.0f32.to_le_bytes().to_vec();
         want.extend_from_slice(&[0; 8]);
         want.extend_from_slice(&8u32.to_le_bytes());

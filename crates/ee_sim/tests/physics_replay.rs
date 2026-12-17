@@ -388,7 +388,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
             .effects
             .insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields: Default::default() });
         areas.effects.retain(id);
-        areas.manager.lock().unwrap().mEffects.items.push(AreaEffectHandle::from_raw(id).unwrap());
+        store.update(|world| world.active_area_effects.items.push(AreaEffectHandle::from_raw(id).unwrap()));
         (store, id)
     }
 
@@ -403,7 +403,7 @@ fn area_rebuild_releases_only_the_due_sessions_previous_list() {
         let area = paths.after_weather();
         assert_eq!(area.area_due, expected);
         let shared = store.shared();
-        assert_eq!(shared.areas.manager.lock().unwrap().mEffects.is_empty(), expected);
+        assert_eq!(store.inspect(|w| w.active_area_effects.is_empty()), expected);
         assert_eq!(shared.areas.effects.read(*id, |effect| effect.count.mReferenceCount), if expected { 1 } else { 2 });
     }
 }

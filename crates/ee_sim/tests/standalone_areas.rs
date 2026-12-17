@@ -79,7 +79,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         for effect in [morale, heal, morale, heal, morale] {
             areas.effects.retain(effect.raw());
         }
-        areas.manager.lock().unwrap().mEffects.items.extend([morale, heal, morale]);
+        world.active_area_effects.items.extend([morale, heal, morale]);
         world.units_mut().get_mut(key).unwrap().complex.mAffectingAreaEffects.items.extend([heal, morale]);
         let saved = world.shared.areas.running(world);
         assert_eq!(saved.units.len(), 1);
@@ -107,7 +107,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
         assert_eq!(encode(&target).state().contents(), file.state().contents());
         let record = areas.fields(new_morale.raw());
         assert_eq!((record.mDirty, record.mCount, record.mLocation.x, record.mLocation.y), (true, 4, 1.5, -2.));
-        assert_eq!(areas.manager.lock().unwrap().mEffects.items, [new_morale, new_heal, new_morale]);
+        target.inspect(|w| assert_eq!(w.active_area_effects.items, [new_morale, new_heal, new_morale]));
         for effect in [new_morale, new_heal] {
             assert_eq!(areas.effects.read(effect.raw(), |e| e.count.mReferenceCount), 4);
         }

@@ -2093,8 +2093,6 @@ shims! {
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
-    fn aem_effects_count(manager: usize) -> usize = [records] ae_direct::aem_effects_count;
-    fn aem_effects_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_effects_at;
     fn aes_unit_complex(unit: usize) -> usize = civ_direct::aes_unit_complex;
     fn aes_own_count(unit: usize) -> usize = [owner] ae_direct::aes_own_count;
     fn aes_own_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_own_at;
@@ -2103,11 +2101,9 @@ shims! {
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
     fn aes_effect_x(effect: usize) -> f32 = [records] civ_direct::aes_effect_x;
     fn aes_effect_y(effect: usize) -> f32 = [records] civ_direct::aes_effect_y;
-    fn aem_manager() -> usize = [records] ae_direct::aem_manager;
     fn ae_template(effect: usize) -> usize = [records] civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = [records] ae_direct::ae_template_dereference;
     fn aem_effects_release(manager: usize) = [owner, records] ae_direct::aem_effects_release;
-    fn aem_effects_erase(manager: usize) = [records] ae_direct::aem_effects_erase;
     fn aem_templates_count(manager: usize) -> usize = [records] ae_direct::aem_templates_count;
     fn aem_template_at(manager: usize, index: usize) -> usize = [records] ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = [records] ae_direct::aem_templates_clear;
