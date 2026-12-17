@@ -289,7 +289,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
         let Some(EffectAction::Step(1, tick)) = update.advance(&mut store) else { panic!("shot") };
         assert_eq!(tick.linked_impact.map(|i| i.graphic), (result == 7).then_some(0x77));
         if let Some(impact) = tick.linked_impact {
-            assert_eq!(impact.position(&crate::gfx::effect_obj::tests::MockUnits), Some(Ge3DPoint::new(1., 12., 3.)));
+            assert_eq!(impact.fixed_position(), Some(Ge3DPoint::new(1., 12., 3.)));
         }
         let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
         assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, result);
