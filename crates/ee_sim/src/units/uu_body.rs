@@ -585,8 +585,8 @@ impl SiteData for crate::World {
     }
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
-        let (player, purchases, class) =
-            ConversionSource(unit).query_in(self, crate::units::player_units::Roster::Slot(index as usize));
+        let target = super::rec::order_player(self, index as usize).map_or(0, |p| p.handle());
+        let (player, purchases, class) = ConversionSource(unit).read(self, target);
         (player, purchases.unwrap_or_default(), class)
     }
     fn purchases(&self, player: u64) -> Purchases {
@@ -743,32 +743,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         if settlement {
             class = r.class_at(UNIT_TYPE_SETTLEMENT);
         }
-        if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
-            let plain = match class.kind {
-                UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
-                UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
-                UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
-                _ => None,
-            };
-            if let Some(t) = plain {
-                class = r.class_at(t);
-            }
-        }
-        if !purchases.has(CIV_POWER_CRUSADERS) {
-            let plain = match class.kind {
-                UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
-                UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
-                UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
-                UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
-                _ => None,
-            };
-            if let Some(t) = plain {
-                class = r.class_at(t);
-            }
-        }
-        if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
-            class = r.class_at(UNIT_TYPE_PRIEST);
-        }
+        class = transferred_class(r, &purchases, class);
         (r.health(unit).fraction(), r.placement(unit))
     });
     h.deselect(selection);
@@ -824,6 +799,47 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         note.i(result.id).i(result.kind);
     }
     new
+}
+
+fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassSummary) -> ClassSummary {
+    if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
+        let plain = match class.kind {
+            UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
+            UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
+            UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
+            _ => None,
+        };
+        if let Some(t) = plain {
+            class = r.class_at(t);
+        }
+    }
+    if !purchases.has(CIV_POWER_CRUSADERS) {
+        let plain = match class.kind {
+            UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
+            UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
+            UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
+            UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
+            _ => None,
+        };
+        if let Some(t) = plain {
+            class = r.class_at(t);
+        }
+    }
+    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
+        class = r.class_at(UNIT_TYPE_PRIEST);
+    }
+
+    class
+}
+
+#[cfg(not(test))]
+pub(crate) fn keeps_land_class(
+    world: &crate::World,
+    player: &crate::world::Player,
+    class: &crate::world::UnitClass,
+) -> bool {
+    let purchases = Purchases::copy_from(world, &player.civilization);
+    transferred_class(world, &purchases, ClassSummary::read(class)).handle == class.as_handle()
 }
 
 /// Removal can change ownership. Resolve its final owner and series only

@@ -293,7 +293,14 @@ impl TickLog<'_> {
 
 impl TickCompletion<'_> {
     pub fn finish(self, end_ms: u32) {
-        active::flush_world(self.0.owner);
+        self.finish_round(end_ms, None);
+    }
+
+    fn finish_round(self, end_ms: u32, manager: Option<crate::ids::ScenarioManagerId>) {
+        match manager {
+            Some(manager) => active::flush_scenario(self.0.owner, manager),
+            None => active::flush_world(self.0.owner),
+        }
         self.0.timing.finish(end_ms);
     }
 }

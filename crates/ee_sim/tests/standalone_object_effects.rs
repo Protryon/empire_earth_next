@@ -668,7 +668,7 @@ fn placement_registers_land_specialists_and_stationary_campaign_markers() {
     }
 }
 
-fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) {
+fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> Session {
     use ee_sim::{
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
@@ -788,5 +788,66 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) {
         let player = world.player(slot).unwrap();
         let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
         assert!(unit.complex.mIsLocked);
+    });
+    s
+}
+
+#[test]
+fn conversion_retargets_the_installed_scenario_at_physics_flush() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        unit_ids::EEUnitCategory,
+        units::player_units::player_unit_in,
+        world::UnitClassUpgrade,
+    };
+    let mut s = assert_created_unit(31, EEUnitCategory::kUnitCategoryLand);
+    let target = PlayerId::new(2).unwrap();
+    let saved = SavedUnitId::from_parts(PlayerId::new(1).unwrap(), 6).raw();
+    let convert = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 9, mNewOwner: 8, ..Default::default() });
+    let run = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, convert, false, &mut 0.);
+    assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
+    let other = s.owner.update(|world| {
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let other = store.new_element(Objects);
+        store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(other);
+        store.element_mut(other).unwrap().as_object_mut().unwrap().mUnits.items.push(saved);
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 2;
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        player.lists = Some(Box::default());
+        player.rts.mNextUniqueID = 15;
+        let tree = world.tech_mut().new_tree();
+        player.objects.mTechnologies = Some(tree);
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let citizen = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, citizen);
+        let mut stats = UnitClassUpgrade::new(Some(ClassId::new(31)));
+        stats.fields.mMaxHitPoints = 70;
+        stats.fields.mScale = 1.;
+        player.objects.upgrades.resize(32, 0);
+        player.objects.upgrades[31] = world.register_upgrade(stats);
+        world.set_player(target, player);
+        world.initialize_player_groups(target);
+        other
+    });
+    run(&mut s).unwrap();
+    s.owner.inspect(|world| {
+        assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
+    });
+    ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager);
+    s.owner.inspect(|world| {
+        let replacement = SavedUnitId::from_parts(target, 15).raw();
+        assert_eq!(world.scenario().element(other).unwrap().as_object().unwrap().mUnits.items, [saved]);
+        assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [replacement]);
+        let owner = world.player(target).unwrap();
+        let unit = player_unit_in(world, owner.as_handle(), replacement).unwrap();
+        assert_eq!(unit.rts.mPlayer, Some(target));
+        assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
+        assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
+        assert!(unit.unit.mHitPoints > 0);
+        assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
     });
 }
