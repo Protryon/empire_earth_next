@@ -255,7 +255,9 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 #[cfg(not(test))]
 pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], selector: u32) -> bool {
     use crate::unit_ids::{
-        EEUnitCategory as Category, EEUnitFamily::kUnitFamilyAmbient, EEUnitMovementFlag::kMovementLand,
+        EEUnitCategory as Category,
+        EEUnitFamily::kUnitFamilyAmbient,
+        EEUnitMovementFlag::{kMovementLand, kMovementSea},
     };
     if !crate::units::rec::standalone_orders(world) {
         return false;
@@ -315,15 +317,21 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             ]
             .iter()
             .any(|category| *category as u32 == c.mCategory);
+        // Surface ships occupy their own tile and copy their water-plane
+        // pose. Submerged vessels need a separate seabed search.
+        let ship = c.mDomains == kMovementSea as u8
+            && (c.mCategory == Category::kUnitCategoryNaval as u32
+                || c.mCategory == Category::kUnitCategoryNavalTransport as u32);
         // Copy scales health by the two player upgrades. The conversion
         // damage calculation also needs the current unit's linked stats.
-        if !(land || flare)
+        if !(land || flare || ship)
             || c.mTileSize != 1
             || c.mIsComplex != 1
             || class.id().index() != c.mUnitType as usize
             || unit.rts.mTileX != i32::from(tile.x)
             || unit.rts.mTileY != i32::from(tile.y)
             || !map.terrain.is_valid_tile(tile.x.into(), tile.y.into())
+            || (ship && !map.terrain.is_water_tile(tile.x.into(), tile.y.into()))
             || !map.tile(tile.x.into(), tile.y.into()).is_some_and(|t| t.has_unit(source.handle))
             || !installed_roster(world, slot, from, 0)
             || !installed_class(world, from, class)

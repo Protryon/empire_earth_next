@@ -1134,6 +1134,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         c.mTransportCapacity = match id {
             111 => 12,
             113 => 14,
+            313 => 10,
             215 => 4,
             756 => 30,
             _ => 0,
@@ -1327,6 +1328,17 @@ fn conversion_keeps_campaign_land_specialists_and_their_scenario_variables() {
     }
 }
 
+#[test]
+fn conversion_keeps_surface_fleets_and_empty_transports_on_water() {
+    use ee_sim::unit_ids::EEUnitCategory::*;
+    for id in [123, 241, 324] {
+        assert_transfer(id, kUnitCategoryNaval, false);
+    }
+    for id in [111, 313] {
+        assert_transfer(id, kUnitCategoryNavalTransport, false);
+    }
+}
+
 fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild: bool) {
     use ee_sim::{
         ids::{ClassId, TilePos},
@@ -1336,6 +1348,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
     };
     let mut s = assert_created_unit(id, category);
     let class = ClassId::new(id);
+    let ship = matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalTransport);
     let target = PlayerId::new(2).unwrap();
     let saved = SavedUnitId::from_parts(PlayerId::new(1).unwrap(), 6).raw();
     let convert = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 9, mNewOwner: 8, ..Default::default() });
@@ -1361,6 +1374,9 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.mMaxHitPoints = 100;
+        if ship {
+            stats.fields.mTerrainMask = 1 << ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize;
+        }
         stats.fields.mScale = 1.;
         player.objects.upgrades.resize(class.index() + 1, 0);
         player.objects.upgrades[class.index()] = world.register_upgrade(stats);
@@ -1400,6 +1416,15 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
             world.class_mut(class).unwrap().fields.mBlocksTile = false;
         });
     }
+    if ship {
+        s.owner.update(|world| world.map_mut().unwrap().terrain.set_is_water(3, 4, false));
+        assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            assert_eq!(world.player(target).unwrap().rts.mNextUniqueID, 15);
+            world.map_mut().unwrap().terrain.set_is_water(3, 4, true);
+        });
+    }
     run(&mut s).unwrap();
     s.owner.inspect(|world| {
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
@@ -1415,6 +1440,13 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         assert_eq!(unit.unit.mUnitClass, Some(class));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
         assert_eq!(unit.unit.mHitPoints, 50);
+        if ship {
+            let pose = &unit.physical_model.location.m;
+            assert_eq!(world.map().unwrap().terrain.mesh_z(pose[0][3], pose[1][3]), -2.);
+            assert_eq!(pose[2][3], 0.);
+            assert!(unit.complex.mCargo.is_empty());
+            assert_eq!(unit.complex.mCargoRoom, world.class(class).unwrap().fields.mTransportCapacity);
+        }
         assert_eq!(unit.complex.mUnitVariables, [3, 9, 12]);
         assert!(world.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
     });
