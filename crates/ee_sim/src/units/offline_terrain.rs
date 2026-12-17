@@ -346,6 +346,9 @@ fn routes(world: &World, terrain: &EeAStarCmRecord) -> Result<()> {
     }
     let areas = world.areas();
     let parents = sector_parents(world, terrain, map.rts.mSize)?;
+    if !crate::astar::pm::land::valid_sector_queue(world, terrain) {
+        return Err("invalid pending sector tiles");
+    }
     let known = |h| areas.sub(h).is_some_and(|n| subs.get(usize::from(n.id)) == Some(&h));
     for (id, &handle) in subs.iter().enumerate().skip(1) {
         if handle == 0 {

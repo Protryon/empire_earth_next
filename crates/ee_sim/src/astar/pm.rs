@@ -2114,9 +2114,8 @@ impl Installed {
     ) -> Option<Vec<Node>> {
         let m = self.queues()?;
         if !m.active.is_empty()
-            || (!land_saved && !m.paths.is_empty())
+            || (!land_saved && (!m.paths.is_empty() || m.updating_regions))
             || !m.pending.is_empty()
-            || m.updating_regions
             || m.loaded_running.is_some()
             || !m.loaded_graphs.is_empty()
             || !m.loaded_searches.is_empty()
