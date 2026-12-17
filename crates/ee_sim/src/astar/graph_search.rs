@@ -482,6 +482,46 @@ impl GraphSearch {
         out
     }
 
+    fn initialize(
+        &mut self,
+        world: &mut crate::World,
+        args: GraphStart,
+        ends: [GraphEnd; 2],
+        requested: i64,
+    ) -> ([Tile; 2], GraphBudget) {
+        debug_assert_eq!(self.goal.unit, 0);
+        self.reset();
+        self.bind(world, args.target.unit);
+        let tiles = self.start(args, ends);
+        let budget = self.start_budget(world, tiles, args.target.request, requested);
+        (tiles, budget)
+    }
+
+    /// The initial expansion has a fixed limit. Unlike a queued resume it
+    /// does not grow the budget until the next pass. A writer must see
+    /// the search out of the pool until the queues are reclaimed.
+    pub(super) fn launch(
+        world: &mut crate::World,
+        h: u64,
+        args: GraphStart,
+        requested: i64,
+        history: &PathRecord,
+    ) -> Option<FirstRun> {
+        let (_, mut search) = world.graph_searches.take(h)?;
+        let ends = super::pm_host::graph_ends(world, args.tiles);
+        let ([_, to], budget) = search.initialize(world, args, ends, requested);
+        search.goal_mut().max_revs = budget.limit(to, history);
+        let mut capture = CaptureRun::begin(&search.notes);
+        let running = search.expand(world, &mut capture);
+        let trace = if capture.on() {
+            Some(GraphTrace { search: Box::new(search), capture })
+        } else {
+            world.graph_searches.restore(h, search);
+            None
+        };
+        Some(FirstRun { to, running, trace })
+    }
+
     fn start_budget(&mut self, world: &crate::World, tiles: [Tile; 2], request: u64, requested: i64) -> GraphBudget {
         if request != 0 {
             let request = super::request::get_in(world, request).expect("live path request handle");
@@ -769,7 +809,26 @@ impl GraphBudget {
     }
 }
 
+pub(super) struct FirstRun {
+    pub to: Tile,
+    pub running: bool,
+    pub trace: Option<GraphTrace>,
+}
+
+pub(super) struct GraphTrace {
+    search: Box<GraphSearch>,
+    capture: CaptureRun,
+}
+
+impl GraphTrace {
+    pub(super) fn emit(self) -> Box<GraphSearch> {
+        self.search.emit(self.capture);
+        self.search
+    }
+}
+
 pub enum GraphRun {
+    #[cfg(test)]
     Start(i32),
     Resume,
     Complete,
@@ -801,6 +860,7 @@ pub trait GraphMachines {
     fn grow_graph_limit(&mut self, h: u64);
     fn reset_graph(&mut self, h: u64);
     fn release_graph(&mut self, h: u64);
+    #[cfg(test)]
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget);
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool;
     fn save_graph(&mut self, node: &Node) -> Option<SavedGraph>;
@@ -861,6 +921,7 @@ impl<T: GraphWorld> GraphMachines for T {
             |world| world.graph_searches.take(h),
             |world, search| {
                 match run {
+                    #[cfg(test)]
                     GraphRun::Start(limit) => search.goal_mut().max_revs = limit,
                     GraphRun::Complete => search.goal_mut().rev_limit = -1,
                     GraphRun::Resume => {}
@@ -882,20 +943,11 @@ impl<T: GraphWorld> GraphMachines for T {
     fn release_graph(&mut self, h: u64) {
         reset_search(self, h, |_, _, s| s.m.found = false);
     }
+    #[cfg(test)]
     fn start_graph(&mut self, h: u64, args: GraphStart, requested: i64) -> ([Tile; 2], GraphBudget) {
-        // Only a freshly claimed machine can start. The previous search
-        // relinquished its walker before the machine became a spare.
         configure(self.session(), h, |world, search| {
-            debug_assert_eq!(search.goal.unit, 0);
-            search.reset();
-            #[cfg(not(test))]
-            let ends = super::pm_host::graph_ends(world, args.tiles);
-            #[cfg(test)]
             let ends = self.fixture_ends(world, args.tiles);
-            search.bind(world, args.target.unit);
-            let tiles = search.start(args, ends);
-            let budget = search.start_budget(world, tiles, args.target.request, requested);
-            (tiles, budget)
+            search.initialize(world, args, ends, requested)
         })
         .unwrap_or((args.tiles, GraphBudget::Fixed(0)))
     }

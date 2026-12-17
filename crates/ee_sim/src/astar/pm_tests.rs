@@ -578,6 +578,76 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
 }
 
 #[test]
+fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement() {
+    use crate::astar::{
+        graph_search::{GraphMachines, GraphSearch},
+        search_note::TAG_GRAPH_RUN,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        owner: Arc<TestOwner>,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, edit);
+        }
+    }
+    struct Writer {
+        owner: Weak<TestOwner>,
+        replace: bool,
+    }
+    impl std::io::Write for Writer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_GRAPH_RUN);
+            let owner = self.owner.upgrade().unwrap();
+            let mut world = owner.0.try_lock().expect("ASGR outside World");
+            assert!(world.path_manager.as_ref().unwrap().queues().is_some());
+            assert!(world.graph_searches.get(1).is_none());
+            if self.replace {
+                world.path_manager = None;
+                install(&mut world);
+                world.graph_searches = Default::default();
+                assert_eq!(world.graph_searches.insert(GraphSearch::new(77, 5)), 1);
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    for (capture, replace, expected) in [(false, false, 1), (true, false, 2), (true, true, 2)] {
+        let owner = install_for_test();
+        let probe = Probe { owner: owner.clone(), writes: AtomicUsize::new(0) };
+        if capture {
+            let recording = (owner.as_ref() as &dyn GameWorld).inspect(|w| w.shared.recording.clone());
+            recording.attach(Writer { owner: Arc::downgrade(&owner), replace }, &[]).unwrap();
+        }
+        let result = with_manager(&probe, |m, host| {
+            let machine = host.new_graph(1, 5);
+            let start = GraphStart {
+                target: GraphTarget { unit: 0, request: 0 },
+                modifier: None,
+                tiles: [(1, 2), (3, 4)],
+                player: 1,
+                unlimited: false,
+            };
+            probe.writes.store(0, Ordering::Relaxed);
+            let result = m.launch_graph(host, machine, start, 24);
+            assert_eq!(probe.writes.load(Ordering::Relaxed), expected);
+            assert_eq!(result.is_some(), !replace);
+        });
+        assert_eq!(result.is_some(), !replace);
+        let info = crate::astar::graph_search::graph_search_info(owner.as_ref(), 1);
+        assert_eq!(info.machine_type, if replace { 77 } else { 1 });
+        if !replace {
+            assert_eq!(info.max_revs, 24);
+        }
+    }
+}
+
+#[test]
 fn completed_group_route_is_delivered_and_recycled_in_the_borrowed_pass() {
     let mut world = crate::World::new();
     let machine = crate::astar::graph_search::tests::group_search(&mut world);
