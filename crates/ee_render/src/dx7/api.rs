@@ -261,6 +261,8 @@ pub trait Gx {
     /// A device of kind `iid` (`IID_*_DEVICE`) rendering into `target`.
     fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError>;
     fn release_device(&mut self, d: GxDevice);
+    /// GE's `RemoveAllLights` on the device's lights: the renderer's scene lights cleared.
+    fn remove_all_lights(&mut self, d: GxDevice);
     fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
     fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
     fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError>;
@@ -544,6 +546,9 @@ pub(crate) mod test_recorder {
         }
         fn release_device(&mut self, d: GxDevice) {
             self.line(format!("device_release {}", d.get()));
+        }
+        fn remove_all_lights(&mut self, d: GxDevice) {
+            self.line(format!("device_remove_all_lights {}", d.get()));
         }
         fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
             self.line(format!("device_begin_scene {}", d.get()));

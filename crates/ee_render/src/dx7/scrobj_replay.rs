@@ -245,6 +245,9 @@ impl Gx for ReplayGx {
     fn release_device(&mut self, d: GxDevice) {
         trace(format!("gx device release {}", d.get()));
     }
+    fn remove_all_lights(&mut self, _d: GxDevice) {
+        unreachable!()
+    }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         unreachable!()
     }

@@ -189,6 +189,9 @@ impl<A: SystemAccess> Gx for A {
     fn release_device(&mut self, d: GxDevice) {
         self.system(|g| g.display.device_release(device(d)));
     }
+    fn remove_all_lights(&mut self, _d: GxDevice) {
+        self.system(|g| g.renderer.scene_lights_mut().clear());
+    }
     fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
         GxError::check(self.system(|g| g.device_begin_scene()))
     }

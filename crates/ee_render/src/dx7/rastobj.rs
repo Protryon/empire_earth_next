@@ -225,8 +225,7 @@ impl EeDx7Rasterizer {
     pub fn deactivate(&mut self) {
         for state in &mut self.screens {
             if let Some(device) = state.device.take() {
-                // the device's lights (`RemoveAllLights`): the renderer's scene lights
-                crate::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
+                RawGx.remove_all_lights(device);
                 RawGx.release_device(device);
             }
             if let Some(direct3d) = state.direct3d.take() {
