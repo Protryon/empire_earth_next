@@ -257,6 +257,19 @@ impl goal_obj::GoalMutation for (u32, QueueCommand) {
     }
 }
 
+/// EEMIncrementRallyTimer only starts or extends timers on occupied queues.
+pub(crate) fn extend_rally_timer(world: &mut crate::World, airport: u64, index: usize) {
+    let now = game_time(world);
+    let queue = world
+        .units_mut()
+        .get_by_handle_mut(airport)
+        .and_then(|u| u.owned_goal_queue_mut(index))
+        .expect("live unit goal queue");
+    if !queue.is_empty() {
+        queue.add_time(60_000, now);
+    }
+}
+
 pub fn change_timer_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl UnitAddress,
