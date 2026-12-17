@@ -109,6 +109,31 @@ The test adapter observes order dispatch with a script. Production uses
 the simulation directly. Moving the dispatch does not remove every owner
 borrow inside the order.
 
+### First tick after load
+
+Start at [run_after_load](../../crates/ee_game/src/physics.rs) and
+[LoadQueue](../../crates/ee_sim/src/world/load_queue.rs). The two queue
+locks are per session. They protect pending work and are released before
+each task runs. The game currently drives each edit and its resumptions.
+Keep the ordering when giving a standalone session the same ability.
+
+1. Detach the restore phase. Complete each edit and its outside work before
+   the next task. Detach resolution only after restoration finishes. A
+   resolution enqueued during restore belongs to this tick. An edit added
+   to an already detached phase waits for the next tick.
+2. Separate the four [record handlers](../../crates/ee_game/src/gamecpp/persist_world.rs).
+   Restore world links against the destination roster, apply terrain to
+   its installed map and reconstruct area gameplay from saved fields.
+   Leave the diagnostic dump path and file writes in the game.
+3. Restore the same save into two fresh sessions at different addresses.
+   Check RNG, clock, path queues, AI, area membership and command order
+   before the first tick and again after advancing. Abandon one load
+   before its first tick and check that the other session is unchanged.
+
+The [physics fixture](../../crates/ee_sim/examples/support/physics.rs)
+already checks its own archive. That archive does not implement this
+complete match test.
+
 ## Why the boundary matters
 
 At rust revision `59593393fe`, the dependency direction is correct. The
