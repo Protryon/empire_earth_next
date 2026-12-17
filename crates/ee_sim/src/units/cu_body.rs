@@ -174,7 +174,6 @@ pub trait UnitProperties {
     fn set_animation_state(&mut self, unit: u64, animation: i64);
     #[cfg(test)]
     fn update_water_state_off(&mut self, unit: u64);
-    fn set_hit_points(&mut self, unit: u64, hit_points: i64);
     fn clear_gathered_resource(&mut self, unit: u64);
     fn clear_goal_queue(&mut self, unit: u64, index: usize);
     fn pay_insurance(&mut self, unit: u64, amount: f32);
@@ -394,8 +393,6 @@ pub trait UnitActions {
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     #[cfg(test)]
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
-    /// Set the expiry and return the hit point cost from the same world entry.
-    fn start_fanaticism(&mut self, unit: u64) -> f32;
     #[cfg(test)]
     fn initialize_collision(&mut self, unit: u64, class: u64);
 

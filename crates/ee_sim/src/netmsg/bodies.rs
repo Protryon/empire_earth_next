@@ -32,16 +32,36 @@ pub enum GameMessage {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnitCommand {
     Kill,
-    Disband { player: u64, source: DisbandSource, fraction: f32 },
+    Disband {
+        player: u64,
+        source: DisbandSource,
+        fraction: f32,
+    },
     Halt,
+    #[cfg(test)]
     GoFanatic,
     Jit,
     JitToggle,
-    RemoveResearch { technology: i64 },
-    HomeBase { base: u64, keep: bool },
-    Scramble { x: i64, y: i64 },
-    Pack { class: u64, player_id: i64 },
-    Unpack { class: u64, player_id: i64, owner: u64 },
+    RemoveResearch {
+        technology: i64,
+    },
+    HomeBase {
+        base: u64,
+        keep: bool,
+    },
+    Scramble {
+        x: i64,
+        y: i64,
+    },
+    Pack {
+        class: u64,
+        player_id: i64,
+    },
+    Unpack {
+        class: u64,
+        player_id: i64,
+        owner: u64,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerCommand {

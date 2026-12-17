@@ -422,16 +422,30 @@ fn the_build_queue_pops_past_invalid_units() {
 }
 
 #[test]
-fn fanaticism_costs_hit_points_but_leaves_one() {
-    let mut h =
-        Mock::default().answer(Trace::FanaticismCost, 0, 0, bits(0.99)).answer(Trace::Read(Query::HitPoints), 0, 0, 50);
-    go_fanatic(&mut h, U);
-    assert!(h.asked(Trace::SetHitPoints, 0, 1));
-    let mut h =
-        Mock::default().answer(Trace::FanaticismCost, 0, 0, bits(0.5)).answer(Trace::Read(Query::HitPoints), 0, 0, 50);
-    go_fanatic(&mut h, U);
-    assert!(h.asked(Trace::SetHitPoints, 0, 25));
-    assert!(h.asked(Trace::SetTinted, 0, 1));
+fn fanaticism_costs_hit_points_but_leaves_one_and_cannot_stack() {
+    use ee_data::{tables::SimulationData, world_constants::EEWorldConstant};
+    for (cost, remaining) in [(0.99, 1), (0.5, 25)] {
+        let mut world = crate::World::new();
+        let row = EEWorldConstant::kWorldFanaticism as usize;
+        let mut data = SimulationData::default();
+        data.world_entries.resize(row + 1, Default::default());
+        data.world_entries[row].mFloatValue = cost;
+        data.world_entries[row].mLongValue = 600;
+        world.install_data(std::sync::Arc::new(data));
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mHitPoints = 50;
+        let (key, handle) = world.units_mut().insert(unit, true);
+        assert!(go_fanatic(&mut world, handle).is_none());
+        let unit = world.units_mut().get_mut(key).unwrap();
+        assert!(unit.complex.mIsTinted);
+        assert_eq!(unit.complex.mCloaked, 600);
+        assert_eq!(unit.unit.mHitPoints, remaining);
+        unit.complex.mIsTinted = false;
+        assert!(go_fanatic(&mut world, handle).is_none());
+        let unit = world.units().get(key).unwrap();
+        assert!(!unit.complex.mIsTinted);
+        assert_eq!(unit.unit.mHitPoints, remaining);
+    }
 }
 
 #[test]

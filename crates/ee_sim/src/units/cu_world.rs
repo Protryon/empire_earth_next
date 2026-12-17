@@ -839,19 +839,27 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// `GoFanatic()`: the unit fanatic for a while, for a share of its hit points (at least 1 left), tinted.
-pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::HasCloakTime) != 0 {
-        return;
+/// Spend health and start the fanaticism timer during member admission.
+/// If the selected unit needs an icon refresh, tint it after that callback.
+pub(crate) fn go_fanatic(
+    world: &mut crate::World,
+    unit: u64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    use ee_data::world_constants::EEWorldConstant;
+    let key = world.units().id_of_handle(unit)?;
+    if world.units().get(key)?.complex.mCloaked != 0 {
+        return None;
     }
-    let cost = s.h.start_fanaticism(unit);
-    let mut hit_points = ((1.0 - cost) * s.h.read_record(s.unit, Query::HitPoints) as i32 as f32) as i32 as i64;
-    if hit_points < 1 {
-        hit_points = 1;
+    let rule = world.data.entry(EEWorldConstant::kWorldFanaticism as u32);
+    let time = world.shared.clock.simulation_snapshot().map_or(0, |p| p.mGameTime as u32);
+    let record = world.units_mut().get_mut(key)?;
+    record.complex.mCloaked = time.wrapping_add(rule.mLongValue as u32);
+    let points = ((1.0 - rule.mFloatValue) * record.unit.mHitPoints as f32) as i32;
+    if let Some(ui) = super::eu_body::set_points_in(world, unit, i64::from(points.max(1))) {
+        return Some(ui);
     }
-    s.h.set_hit_points(s.unit, hit_points);
-    s.h.write_record(s.unit, Change::Field(Field::Tinted(true)));
+    super::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
+    None
 }
 
 /// `CanDelete()`: whether the unit may be deleted (a built unit of the citizen tech's types not with one capitol).
