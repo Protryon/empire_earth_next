@@ -346,13 +346,30 @@ pub fn goal_new_for(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8, a
 /// Constructors with no external callbacks initialize the arena record at
 /// allocation. The others need an address before they can acquire references.
 pub(crate) enum GoalSeed {
-    Gather { resource: u64, storage: u64 },
+    Attack {
+        attacker: u64,
+        target: u64,
+        convert: bool,
+    },
+    /// A dropped part's owner change can retire or rebind its launcher.
+    AttackFromPart {
+        part: crate::ids::UnitId,
+        target: u64,
+    },
+    Heal(u64),
+    Gather {
+        resource: u64,
+        storage: u64,
+    },
     Bare(u8),
     Ground([f32; 3]),
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
-    PatrolRoute { group: u64, target: u64 },
+    PatrolRoute {
+        group: u64,
+        target: u64,
+    },
     TownPatrol(u64),
     CopyPatrol(super::patrol::Patrol),
     Saved(u8),
@@ -365,6 +382,29 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::AttackFromPart { part, target } => {
+                let launcher = world.units().get(part)?.unit.mComplexUnit?;
+                let attacker = world.units().handle_of(launcher)?;
+                return Self::Attack { attacker, target, convert: false }.insert_in(world, arg);
+            }
+            Self::Attack { attacker, target, convert } => {
+                let goal = Self::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                crate::combat::goal_attack::create_in(world, goal, attacker, target, convert);
+                return Some(goal);
+            }
+            Self::Heal(patient) => {
+                let goal = Self::Bare(crate::combat::goal_heal::GOAL_HEAL_UNIT).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                crate::combat::goal_heal::create_in(world, goal, patient);
+                return Some(goal);
+            }
             Self::TownPatrol(group) => {
                 let target = world.patrol_groups().get_raw(group).and_then(|r| r.points().last().copied()).unwrap_or(0);
                 return Self::PatrolRoute { group, target }.insert_in(world, arg);
@@ -441,7 +481,7 @@ impl GoalMutation for (GoalSeed, bool) {
     }
 }
 impl GoalSeed {
-    pub(super) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
+    pub(crate) fn allocate_for(self, owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> Option<u64> {
         (self, arg).commit_for(owner)
     }
 }
