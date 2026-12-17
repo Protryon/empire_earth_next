@@ -103,8 +103,7 @@ fn renewing_forests(areas: &AreaTable, handles: &[u64]) -> Vec<crate::units::wor
 
 #[cfg(not(test))]
 pub fn saved_timers(world: &crate::World) -> crate::units::world_save::SavedTimers {
-    let manager = super::world_view::RegisteredManager::in_world(world);
-    let handles = manager.record().map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
+    let handles = super::world_view::search_terrain(world).map_or(&[][..], |r| r.table(EeAStarCmTable::Forests));
     crate::units::world_save::SavedTimers {
         forests: renewing_forests(world.areas(), handles),
         schedule: crate::ai::next_game::schedule::snapshot(world),

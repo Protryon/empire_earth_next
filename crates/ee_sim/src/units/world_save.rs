@@ -1116,7 +1116,7 @@ impl Pending {
             }
             Self::Forests(forests) => {
                 let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
-                if !restore_forests(world, manager, &forests) {
+                if !restore_forests(world, manager, &forests, ForestLayout::Rebuilt) {
                     warnings.push_str(
                         "EEPWorldHelper: a rebuilt forest is not the saved one: its renewal is the saved forest's\n",
                     );
@@ -1154,18 +1154,36 @@ impl Pending {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForestLayout {
+    // Live loading may rebuild a different forest partition. Apply the
+    // timer to each surviving piece and keep the existing size warning.
+    Rebuilt,
+    // A native candidate carries the actual saved continent tables.
+    Saved,
+}
+
 fn restore_forests(
     world: &mut crate::World,
     manager: Option<&crate::astar::cm::EeAStarCmRecord>,
     forests: &[ForestRenewal],
+    layout: ForestLayout,
 ) -> bool {
     use crate::astar::{cm_io, cm_queries::CmArea, continent_grid::TilePoint};
     let Some(manager) = manager else { return forests.is_empty() };
     let mut same = true;
     for (renewal, tiles) in forests {
+        let exact = layout == ForestLayout::Saved;
+        if exact && (*renewal == 0 || tiles.is_empty()) {
+            return false;
+        }
+        let mut seen = std::collections::BTreeSet::new();
         let mut done = Vec::new();
         for &(x, y) in tiles {
             let forest = manager.area_at_in(world, CmArea::Forest, TilePoint { x, y });
+            if exact && (forest == 0 || !seen.insert((x, y)) || done.first().is_some_and(|&first| first != forest)) {
+                return false;
+            }
             if forest == 0 || done.contains(&forest) {
                 continue;
             }
