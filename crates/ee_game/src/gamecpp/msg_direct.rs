@@ -179,13 +179,12 @@ pub(crate) fn physics_set_slow_playback(session: &ee_sim::world::game_hooks::Sha
         return;
     }
     let worker = records::physics_obj(physics);
-    if !admit_playback(worker, session, slow) {
-        return;
-    }
-    #[cfg(not(test))]
-    {
-        let (owner, interval) = (worker.owner, worker.rts.mSpeed);
-        crate::physics::set_frame_rate(physics, owner, session, interval);
+    if admit_playback(worker, session, slow) {
+        #[cfg(not(test))]
+        {
+            let (owner, interval) = (worker.owner, worker.rts.mSpeed);
+            crate::physics::set_frame_rate(physics, owner, session, interval);
+        }
     }
 }
 
