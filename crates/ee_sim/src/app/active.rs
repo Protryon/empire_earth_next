@@ -771,7 +771,9 @@ mod swap_tests {
         let [a, b, c] = [1, 2, 3].map(|id| install(&mut world, id, 2));
         let [first, last, next] = [a, b, c].map(|id| world.units().handle_of(id).unwrap());
         world.active_lists.placements = vec![(first, 0), (last, 0), (last, first), (next, 0)];
+        assert!(world.active_lists.has_pending_handles());
         let mut batch = crate::units::placement::take_queued(&mut world).into_iter();
+        assert!(!world.active_lists.has_pending_handles());
         let DrainStep::Destroy(held) = release_placements(&mut world, &mut batch) else {
             panic!("missing final release")
         };
