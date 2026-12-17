@@ -59,7 +59,7 @@ pub trait CitizenRecords {
     fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>);
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit;
-    fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>);
+    fn map_size(&mut self) -> (u32, u32);
     fn tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_units(&mut self, tile: u64) -> Vec<u64>;
     fn tile_terrain(&mut self, tile: u64) -> i32;
@@ -94,7 +94,7 @@ pub trait WoodSite: CitizenRecords {
 #[cfg(test)]
 pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: u64, unit_type: i32) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
-    let (s, (w, hgt, _)) = (h.unit(u), h.map_size());
+    let (s, (w, hgt)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
         for t in h.square_ring_tiles(s.tile_x, s.tile_y, radius) {
             if (t[0] as u32) >= w || (t[1] as u32) >= hgt {
@@ -144,7 +144,6 @@ pub(super) struct ResourceSearch<'a> {
     land: bool,
     wanted: Option<EeUnitsCzUnit>,
     bounds: [u32; 2],
-    random: std::sync::Arc<ee_base::random::RandomStream>,
     center_xy: [f32; 2],
     corner: CzTile,
     size: i32,
@@ -170,13 +169,12 @@ impl<'a> ResourceSearch<'a> {
     pub(super) fn start(r: &mut impl CitizenRecords, request: ResourceRequest<'a>) -> Self {
         let c = r.unit(request.center);
         let wanted = (request.wanted != 0).then(|| r.unit(request.wanted));
-        let (width, height, random) = r.map_size();
+        let (width, height) = r.map_size();
         let size = c.tile_size;
         Self {
             land: request.category == CATEGORY_LAND_CITIZEN,
             wanted,
             bounds: [width, height],
-            random,
             center_xy: [size as f32 * 0.5 + c.tile_x as f32, size as f32 * 0.5 + c.tile_y as f32],
             corner: [c.tile_x, c.tile_y],
             size,
@@ -206,8 +204,8 @@ impl<'a> ResourceSearch<'a> {
     }
 
     /// Random traces may reenter, so the caller releases the map first.
-    pub(super) fn shuffle(&mut self) {
-        super::uu_direct::ai_random_shuffle(&mut self.tiles, |lo, hi| self.random.generate_int(lo, hi));
+    pub(super) fn tiles_for_shuffle(&mut self) -> &mut [CzTile] {
+        &mut self.tiles
     }
 
     /// Gather checks use the scanned tile. Reachability uses the resource's

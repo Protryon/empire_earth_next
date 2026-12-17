@@ -46,11 +46,10 @@ pub trait GatherWorldHost: WorldHost {
     fn start_only(&mut self, unit: u64, action: i64);
     /// Select a farm before issuing any goal or class calls.
     fn choose_farm(&mut self, search: FarmChoice) -> Option<u64>;
-    fn find_mine(&mut self, search: &MineSearch, taken: &[u64]) -> u64;
+    /// Return a candidate, or the first rejected mine in shuffle order on exhaustion.
+    fn find_mine(&mut self, search: &MineSearch, taken: &[u64]) -> (u64, Option<u64>);
     /// Check capacity before replacing the worker's front order.
     fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool;
-    /// `EEAIRandomShuffle` of the units
-    fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream);
     /// `complex->DistanceSquaredToUnit(other)`
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32;
     /// `EEGetResourceSpots(resource, tiles)`
@@ -265,19 +264,18 @@ pub(crate) fn workers_and_type(world: &mut crate::World, resource: u64) -> (i32,
     super::step::UnitStep::for_tick(world, resource).workers_and_type()
 }
 
-/// The first search can change ownership. Retain the player and random
-/// stream sampled immediately afterwards for retries and the final shuffle.
+/// The first search can change ownership. Retain that player for retries.
 pub struct MineSearch {
     pub(super) worker: u64,
     pub(super) storage: u64,
-    owner: Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>,
+    owner: Option<u64>,
 }
 
 impl MineSearch {
     pub(super) fn try_resource(&mut self, mut step: super::step::UnitStep<'_>) -> Option<u64> {
-        let (player, _) = self.owner.get_or_insert_with(|| {
+        let player = self.owner.get_or_insert_with(|| {
             let worker = crate::world::UnitView::from_world_handle(step.world, self.worker).expect("a unit handle");
-            (worker.player_in(step.world).map_or(0, |p| p.handle()), step.world.shared.random.clone())
+            worker.player_in(step.world).map_or(0, |p| p.handle())
         });
         if step.handle == 0 || step.mine_full(*player) {
             return None;
@@ -287,15 +285,27 @@ impl MineSearch {
     }
 }
 
+/// Only slot zero is consumed after the shuffle. Each new slot is still
+/// untouched when it swaps into zero, so we can leave the rejection list intact.
+pub(super) fn rejected_mine(taken: &[u64], mut draw: impl FnMut(i32, i32) -> i32) -> Option<u64> {
+    let mut first = taken.first().copied()?;
+    for (at, &mine) in taken.iter().enumerate().skip(1) {
+        if draw(0, at as i32) == 0 {
+            first = mine;
+        }
+    }
+    Some(first)
+}
+
 /// 0x61ed5e `EEGatherNearBuilding`: the unit gathers a mine near a drop site, passing over mines at the player's
 /// worker limit (then a random one of those). The original repeats the identical first search when it finds none:
 /// both searches are kept.
 pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
     let mut rejected = Vec::new();
     let mut search = MineSearch { worker: unit, storage: target, owner: None };
-    let mut resource = h.find_mine(&search, &rejected);
+    let mut resource = h.find_mine(&search, &rejected).0;
     if resource == 0 {
-        resource = h.find_mine(&search, &rejected);
+        resource = h.find_mine(&search, &rejected).0;
     }
     loop {
         if h.assign_mine(&mut search, resource) {
@@ -305,11 +315,10 @@ pub fn gather_near_building(h: &mut dyn GatherWorldHost, unit: u64, target: u64)
             return;
         }
         rejected.push(resource);
-        resource = h.find_mine(&search, &rejected);
-        if resource == 0 {
-            let (_, random) = search.owner.expect("checked a full mine");
-            h.shuffle_units(&mut rejected, &random);
-            h.assign_gather(unit, rejected[0], target);
+        let (candidate, fallback) = h.find_mine(&search, &rejected);
+        resource = candidate;
+        if let Some(mine) = fallback {
+            h.assign_gather(unit, mine, target);
             break;
         }
     }
@@ -413,21 +422,21 @@ mod tests {
         fn choose_farm(&mut self, search: FarmChoice) -> Option<u64> {
             search.select(self)
         }
-        fn find_mine(&mut self, _: &MineSearch, taken: &[u64]) -> u64 {
+        fn find_mine(&mut self, _: &MineSearch, taken: &[u64]) -> (u64, Option<u64>) {
             self.log.push(format!("search {NEAR_BUILDING_RANGE} {NEAR_BUILDING_KIND} {}", taken.len()));
-            self.footprint_units.iter().copied().find(|r| !taken.contains(r)).unwrap_or(0)
+            match self.footprint_units.iter().copied().find(|r| !taken.contains(r)) {
+                Some(found) => (found, None),
+                None => (0, taken.last().copied()),
+            }
         }
         fn assign_mine(&mut self, search: &mut MineSearch, resource: u64) -> bool {
             use crate::units::build::BuildHost;
-            search.owner.get_or_insert_with(|| (self.build_unit(search.worker).player, Default::default()));
+            search.owner.get_or_insert_with(|| self.build_unit(search.worker).player);
             if resource == 0 || (self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3) {
                 return false;
             }
             self.assign_gather(search.worker, resource, search.storage);
             true
-        }
-        fn shuffle_units(&mut self, units: &mut [u64], _: &ee_base::random::RandomStream) {
-            units.reverse();
         }
         fn squared_distance_to_unit(&mut self, _c: u64, _o: u64) -> f32 {
             9.0
@@ -438,6 +447,19 @@ mod tests {
         fn place_on_tile(&mut self, _u: u64, _c: u64, x: i32, y: i32) -> bool {
             self.log.push(format!("place {x},{y}"));
             true
+        }
+    }
+
+    #[test]
+    fn rejected_mine_uses_the_same_draws_as_a_full_shuffle() {
+        let mut actual = ee_base::random::LcgRandom::default();
+        let mut expected = ee_base::random::LcgRandom::default();
+        for count in 0..32u64 {
+            let mut mines: Vec<_> = (1..=count).collect();
+            let first = rejected_mine(&mines, |lo, hi| actual.generate_int(lo, hi));
+            crate::units::uu_direct::ai_random_shuffle(&mut mines, |lo, hi| expected.generate_int(lo, hi));
+            assert_eq!(first, mines.first().copied());
+            assert_eq!(actual.seed, expected.seed);
         }
     }
 

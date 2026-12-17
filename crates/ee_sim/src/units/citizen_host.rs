@@ -39,11 +39,10 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
     }
-    fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>) {
+    fn map_size(&mut self) -> (u32, u32) {
         // `gMapWidth`, `gMapHeight` (units round 20: the C++ cases of the continent manager went)
         let map = crate::astar::world_view::search_map_in(&self.0);
-        let (w, h) = map.dimensions.expect("the continent manager is registered");
-        (w, h, map.random)
+        map.dimensions.expect("the continent manager is registered")
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         self.0.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())

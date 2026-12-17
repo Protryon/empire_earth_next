@@ -1261,6 +1261,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         {
             ResourceSearch { unit, resource: fish, kind: kind as u32, taken: &[], farms: true }
                 .around(self.owner, fish, range)
+                .0
         }
         #[cfg(test)]
         {
@@ -2389,7 +2390,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         notes.publish();
         target
     }
-    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> u64 {
+    fn find_mine(&mut self, search: &super::gather_world::MineSearch, taken: &[u64]) -> (u64, Option<u64>) {
         #[cfg(not(test))]
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
@@ -2399,14 +2400,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         #[cfg(test)]
         {
             let _ = (search, taken);
-            0
+            (0, taken.first().copied())
         }
     }
     fn assign_mine(&mut self, search: &mut super::gather_world::MineSearch, resource: u64) -> bool {
         goals::WorkerOrder::Mine { search, resource }.assign(self.owner)
-    }
-    fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream) {
-        crate::units::uu_direct::ai_random_shuffle(units, |lo, hi| random.generate_int(lo, hi));
     }
     fn squared_distance_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of_for(self.owner, complex, other)
