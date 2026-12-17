@@ -1389,7 +1389,7 @@ mod tests {
             search.apply_in(w).break_value().unwrap().0
         };
         assert_eq!(hunt(&mut world, 1), Targets::Keep);
-        world.shared.clock.set_standalone_rate(2, 1.);
+        world.set_standalone_rate(2, 1.);
         assert_eq!(hunt(&mut world, 1), Targets::Ships(vec![ships[0]]));
         assert_eq!(hunt(&mut world, 2), Targets::Ships(vec![ships[1]]));
         assert_eq!(destination(&world, [1, 1], 1), Some(4));

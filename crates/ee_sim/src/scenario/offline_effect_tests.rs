@@ -179,12 +179,14 @@ fn population_updates_copy_the_source_for_each_seat_and_use_the_installed_limit(
 fn tribute_and_statistics_share_the_session_timeline() {
     let (owner, mut victory, id) =
         fixture(EeScenarioEffectFields { mType: 2, mPlayer: 7, mPlayerAction: 4, ..Default::default() });
-    owner.shared().clock.set_standalone_rate(16, 1.);
+    owner.update(|world| world.set_standalone_rate(16, 1.));
     for (attribute, mode, amount, time) in
         [(21, 0, 50, 200), (22, 1, 12, 300), (21, 2, 7, 400), (60, 0, 28, 500), (60, 1, 7, 600)]
     {
         owner.update(|world| {
-            world.shared.clock.update(|clock| clock.mGameTime = time);
+            let mut saved = world.physics_snapshot(None);
+            saved.mGameTime = time;
+            world.install_legacy_physics(saved);
             let e = &mut world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields;
             e.mPlayerAttribute = attribute;
             e.mPlayerAttributeMode = mode;
@@ -207,7 +209,11 @@ fn tribute_and_statistics_share_the_session_timeline() {
 fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
     let (owner, mut victory, id) = fixture(EeScenarioEffectFields { mType: 5, mGameAction: 1, ..Default::default() });
     let mut phase = 0.25;
-    owner.shared().clock.update(|clock| clock.mTimeOfDayStep = 0.125);
+    owner.update(|world| {
+        let mut saved = world.physics_snapshot(None);
+        saved.mTimeOfDayStep = 0.125;
+        world.install_legacy_physics(saved);
+    });
     for cycle in [3, 0, 1] {
         owner.update(|world| {
             world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mCycleTime = cycle
