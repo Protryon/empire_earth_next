@@ -23,6 +23,7 @@ pub enum ScenarioRead {
     Tribute(i32, i32),
     Statistic(i32, i32),
     MiningLimit(i32),
+    #[cfg(test)]
     Condition(i32),
     ClassCount,
     ClassExists(i32),
@@ -234,12 +235,8 @@ impl Host for EeScenarioHost<'_> {
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
-        let ctx = self.ctx.host();
         if let Some(value) = super::world_views::read_from(self.scene, op) {
             return value;
-        }
-        if let ScenarioRead::Condition(index) = op {
-            return super::entry::evaluate_condition(self.scene, index as u32, ctx.difficulty).map_or(-1, i64::from);
         }
         super::host_native::read(self.scene, op)
     }

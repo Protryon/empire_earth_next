@@ -1,6 +1,7 @@
 //! Typed trigger editing and evaluation over the scenario store.
 //! All arena borrows end before condition callbacks or timed effects run.
 
+#[cfg(test)]
 use super::host::Host;
 use super::store::{self, ScenarioStore};
 use super::stream::EeScenarioEntry;
@@ -189,6 +190,7 @@ impl Evaluation {
         Self { state, conditions, effects }
     }
 
+    #[cfg(test)]
     pub(super) fn evaluate(mut self, host: &mut impl Host, time: f32, cinematic: bool) -> Outcome {
         let mut timed = Vec::new();
         trigger::evaluate(host, &mut self.state, cinematic, &self.conditions, &self.effects, time, &mut timed);
@@ -356,83 +358,100 @@ impl OfflineTrigger {
         let id = *lists.list(Triggers).get(index).ok_or(TriggerError::MissingTrigger)?;
         lists.trigger(index).ok_or(TriggerError::MissingTrigger)?;
         let input = Evaluation::read(store, id);
-        let chain = trigger::Chain::start(&input.state, self.cinematic);
         Ok(OfflineCheck {
             trigger: self,
             index,
             id,
-            time,
-            input,
-            chain,
-            fired: false,
-            chosen: 0,
+            check: TriggerCheck::new(input, time, self.cinematic),
             shared: world.shared.clone(),
         })
     }
 }
 
-/// Retain the original wrappers and clock across callbacks. Conditions are
-/// prepared only when reached, using the then-current manager lists.
 #[cfg(not(test))]
 pub(super) struct OfflineCheck {
     trigger: OfflineTrigger,
     index: usize,
     id: ScenarioElementId,
-    time: f32,
-    input: Evaluation,
-    chain: Option<trigger::Chain>,
-    fired: bool,
-    chosen: i32,
+    check: TriggerCheck,
     shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
 }
 
-#[cfg(not(test))]
+#[derive(Debug, PartialEq)]
 pub(super) enum TriggerCall {
     Condition { id: ScenarioElementId, seed: Option<u32>, check: super::condition::Evaluation },
     Draw(i32),
 }
 
-#[cfg(not(test))]
-impl OfflineCheck {
+/// Keep the selected wrappers and timestamp across callbacks. Both schedulers
+/// resolve the next condition against the current manager after a callback.
+pub(super) struct TriggerCheck {
+    time: f32,
+    input: Evaluation,
+    chain: Option<trigger::Chain>,
+    fired: bool,
+    chosen: i32,
+}
+
+impl TriggerCheck {
+    pub(super) fn new(input: Evaluation, time: f32, cinematic: bool) -> Self {
+        let chain = trigger::Chain::start(&input.state, cinematic);
+        Self { time, input, chain, fired: false, chosen: 0 }
+    }
+
     pub(super) fn advance(
         &mut self,
-        world: &mut crate::World,
-        inputs: super::round::OfflineInputs<'_>,
-    ) -> Result<std::ops::ControlFlow<bool, TriggerCall>, TriggerError> {
-        use super::condition::{Evaluation as Condition, EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE};
-        use super::lists::ScenarioElementKind::Triggers;
+        world: &crate::World,
+        scene: super::world_views::ScenarioContext<'_>,
+        difficulty: i32,
+    ) -> Result<std::ops::ControlFlow<Outcome, TriggerCall>, TriggerError> {
+        use super::condition::Evaluation as Condition;
         use std::ops::ControlFlow::{Break, Continue};
 
         if let Some(mut chain) = self.chain.take() {
-            let records = super::world_views::ScenarioRecords::installed(world, self.trigger);
-            let lists = records.current_lists();
+            let lists = match scene.offline {
+                Some(trigger) => store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
+                None => store::ScenarioLists::current(world),
+            };
             while let Some(index) = chain.next(&self.input.conditions) {
-                lists.manager().ok_or(TriggerError::MissingManager)?;
+                if scene.offline.is_some() && lists.manager().is_none() {
+                    return Err(TriggerError::MissingManager);
+                }
                 let Some((id, test)) = lists.condition_test(index as usize) else {
                     // Missing conditions read as -1 in the game, before negation.
                     chain.answer(&self.input.conditions, false);
                     continue;
                 };
-                let check = Condition::prepare(&lists, id, test, self.trigger.time_of_day, self.trigger.difficulty);
-                let unsupported = match &check {
-                    // The base population limit comes from the game options header.
-                    Condition::Players(c) if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
-                        (c.attribute == 8 && !records.supports_population(c.player, inputs.population))
-                            || (c.uses_player_attribute
-                                && c.other_attribute == 8
-                                && !records.supports_population(c.other_player, inputs.population))
-                    }
-                    Condition::Object(object) => {
-                        let mut geography = records.geography();
-                        geography.continents = inputs.continents;
-                        !supported_object(&lists, &geography, *object)
-                    }
-                    _ => false,
+                let seed = scene.capturing().then(|| scene.seed());
+                let day = if test.kind == super::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour {
+                    scene.time_of_day()
+                } else {
+                    0.
                 };
-                if unsupported {
-                    return Err(TriggerError::UnsupportedCondition { index, kind: test.kind });
+                let check = Condition::prepare(&lists, id, test, day, difficulty);
+                #[cfg(not(test))]
+                if let Some(trigger) = scene.offline {
+                    use super::condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+                    let records = super::world_views::ScenarioRecords::installed(world, trigger);
+                    let unsupported = match &check {
+                        // The base population limit comes from the game options header.
+                        Condition::Players(c) if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
+                            (c.attribute == 8 && !records.supports_population(c.player, scene.inputs.population))
+                                || (c.uses_player_attribute
+                                    && c.other_attribute == 8
+                                    && !records.supports_population(c.other_player, scene.inputs.population))
+                        }
+                        Condition::Object(object) => {
+                            let mut geography = records.geography();
+                            geography.continents = scene.inputs.continents;
+                            !supported_object(&lists, &geography, *object)
+                        }
+                        _ => false,
+                    };
+                    if unsupported {
+                        return Err(TriggerError::UnsupportedCondition { index, kind: test.kind });
+                    }
                 }
-                let seed = self.shared.recording.active().then(|| self.shared.random.seed());
                 let value = match check {
                     Condition::Ready(result) if seed.is_none() => result,
                     Condition::Chat { needle, message } if seed.is_none() => {
@@ -453,6 +472,62 @@ impl OfflineCheck {
                 }
             }
         }
+        let mut outcome = Outcome { state: self.input.state, timed: Vec::new() };
+        if self.fired {
+            trigger::schedule(&self.input.effects, self.time, &mut outcome.timed, self.chosen);
+        }
+        Ok(Break(outcome))
+    }
+
+    pub(super) fn answer(&mut self, result: bool) {
+        self.chain.as_mut().expect("pending condition").answer(&self.input.conditions, result);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn resume(
+        &mut self,
+        scene: super::world_views::ScenarioContext<'_>,
+        difficulty: i32,
+        call: TriggerCall,
+    ) {
+        match call {
+            TriggerCall::Condition { id, seed, check } => {
+                self.answer(super::entry::game::resolve_condition(scene, difficulty, id, seed, check));
+            }
+            TriggerCall::Draw(last) => self.chosen = scene.draw(0, last),
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl OfflineCheck {
+    fn scene<'a>(
+        trigger: OfflineTrigger,
+        shared: &'a crate::world::game_hooks::SharedWorld,
+        inputs: super::round::OfflineInputs<'a>,
+    ) -> super::world_views::ScenarioContext<'a> {
+        super::world_views::ScenarioContext {
+            inputs,
+            offline: Some(trigger),
+            shared: Some(shared),
+            random: Some(&shared.random),
+            recording: Some(&shared.recording),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        inputs: super::round::OfflineInputs<'_>,
+    ) -> Result<std::ops::ControlFlow<bool, TriggerCall>, TriggerError> {
+        use super::lists::ScenarioElementKind::Triggers;
+        use std::ops::ControlFlow::{Break, Continue};
+        let scene = Self::scene(self.trigger, &self.shared, inputs);
+        let outcome = match self.check.advance(world, scene, self.trigger.difficulty)? {
+            Continue(call) => return Ok(Continue(call)),
+            Break(outcome) => outcome,
+        };
         // A draw can replace the trigger. Commit only to the original generation.
         let store = world.scenario_mut();
         let manager = store.manager(self.trigger.manager).ok_or(TriggerError::MissingManager)?;
@@ -461,12 +536,8 @@ impl OfflineCheck {
         {
             return Err(TriggerError::MissingTrigger);
         }
-        let mut outcome = Outcome { state: self.input.state, timed: Vec::new() };
-        if self.fired {
-            trigger::schedule(&self.input.effects, self.time, &mut outcome.timed, self.chosen);
-        }
         outcome.commit(store, self.id, Some(self.trigger.manager));
-        Ok(Break(self.fired))
+        Ok(Break(self.check.fired))
     }
 
     pub(super) fn resume(
@@ -475,24 +546,9 @@ impl OfflineCheck {
         inputs: super::round::OfflineInputs<'_>,
         call: TriggerCall,
     ) {
-        use super::entry::game::resolve_condition;
-        let shared = &self.shared;
-        let scene = super::world_views::ScenarioContext {
-            inputs,
-            offline: Some(self.trigger),
-            owner: Some(owner),
-            shared: Some(shared),
-            random: Some(&shared.random),
-            recording: Some(&shared.recording),
-            ..Default::default()
-        };
-        match call {
-            TriggerCall::Condition { id, seed, check } => {
-                let result = resolve_condition(scene, self.trigger.difficulty, id, seed, check);
-                self.chain.as_mut().unwrap().answer(&self.input.conditions, result);
-            }
-            TriggerCall::Draw(last) => self.chosen = scene.draw(0, last),
-        }
+        let mut scene = Self::scene(self.trigger, &self.shared, inputs);
+        scene.owner = Some(owner);
+        self.check.resume(scene, self.trigger.difficulty, call);
     }
 }
 
