@@ -453,6 +453,54 @@ fn play(store: &Arc<WorldStore>, tick: u32, replies: &mut ReplyReplay) -> Vec<Ll
 }
 
 #[test]
+fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
+    use ee_sim::units::{player_kind::EeUnitsPlayerKindTag, player_objects::HumanPlayerHandle};
+    let script = r#"
+        local seats = ai.players()
+        for i = 1, #seats do
+            local other = seats[i]
+            if not other.me and other.human then
+                ai.tribute(other.id, {food=7})
+            end
+        end
+    "#;
+    for published in [false, true] {
+        let mut header = Box::<Header>::default();
+        let (store, player, _) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
+        let slots = [1, 2, 3].map(|slot| PlayerId::new(slot).unwrap());
+        store.update(|world| {
+            world.player_mut(slots[0]).unwrap().saved.mResourceCaps[2] = 20;
+            for id in &slots[1..] {
+                let mut p = Box::new(Player::new());
+                p.rts.mPlayerID = u32::from(id.raw());
+                p.lists = Some(Box::default());
+                p.saved.mResourceCaps[2] = 0;
+                // A staged controller may have only the typed kind or only
+                // the legacy link. The active source selects exactly one.
+                if *id == slots[1] {
+                    p.kind.mKind = EeUnitsPlayerKindTag::Human;
+                } else {
+                    p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(p.as_handle() as usize);
+                }
+                if published {
+                    header.rts.mNumPlayers = 4;
+                    header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).cast();
+                }
+                world.set_player(*id, p);
+                world.initialize_player_groups(*id);
+            }
+        });
+        let (end, ai) = turn(&store, 500);
+        let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        end.finish(501);
+        let food = store.inspect(|world| slots.map(|id| world.player(id).unwrap().saved.mResourceCaps[2]));
+        assert_eq!(food, if published { [13, 0, 7] } else { [13, 7, 0] });
+        retire(&store, player);
+    }
+}
+
+#[test]
 fn installed_lua_delivers_help_and_tribute_in_order_across_an_empty_slot() {
     check_diplomacy(true, true, None);
     check_diplomacy(false, true, None);

@@ -273,6 +273,16 @@ impl<'t> Seat<'t> {
         UnitView::of(self.t, handle)
     }
 
+    /// Published games can expose a staged seat whose controller link
+    /// differs from its kind. Installed matches own the controller kind.
+    pub(super) fn human_controller(&self, player: &PlayerView<'_>) -> bool {
+        if self.t.view().is_some() {
+            !player.player().objects.mHumanPlayer.is_null()
+        } else {
+            player.player().is_human()
+        }
+    }
+
     /// `EEPlayer::IsAlly`: itself, or no war declared on it
     pub(super) fn is_ally(&self, other: &PlayerView<'_>) -> bool {
         allied(&self.me, other)
@@ -902,7 +912,12 @@ fn lua_time(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.players()`
 fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    actor!(l, input, me);
+    let Some(g) = input.command_seat(l) else {
+        StateRef::of(l, input.player);
+        l.push_nil();
+        return 1;
+    };
+    let me = g.me;
     let s = StateRef::charged(l, input.player, COST_CALL + 16 * COST_RECORD / 10);
     l.new_table();
     let mut n: i64 = 0;
@@ -945,7 +960,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", alive);
-        set_bool(l, c"human", !other.player().objects.mHumanPlayer.is_null());
+        set_bool(l, c"human", g.human_controller(&other));
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
         let name = other.player().names.mName.bytes();
         l.push_bytes(if name.contains(&0) { b"" } else { name });
