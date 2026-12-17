@@ -533,3 +533,29 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     assert_eq!(cursor.play(&session.store, rules, header(3), &bad), Err(Error::Unsupported { index: 1, kind: 0xff }));
     assert_eq!((cursor.processed, session.collision_unit()), (10, 19));
 }
+
+#[test]
+fn cursor_rejects_partial_or_unknown_state_and_preserves_pending_order() {
+    use ee_sim::netmsg::bodies::{
+        replay::Cursor,
+        DaylightCommand::{Snap, Toggle},
+    };
+    let cursor = Cursor {
+        processed: i32::MIN,
+        selection: std::array::from_fn(|i| 255 - i as u8),
+        pending_daylight: vec![Toggle, Snap, Toggle, Toggle],
+    };
+    let mut bytes = cursor.checkpoint().unwrap();
+    assert_eq!(Cursor::restore(&bytes).unwrap(), cursor);
+    for end in 0..bytes.len() {
+        assert!(Cursor::restore(&bytes[..end]).is_err());
+    }
+    bytes.push(0);
+    assert!(Cursor::restore(&bytes).is_err());
+    bytes.pop();
+    *bytes.last_mut().unwrap() = 2;
+    assert!(Cursor::restore(&bytes).is_err());
+    *bytes.last_mut().unwrap() = 0;
+    bytes[4] += 1;
+    assert!(Cursor::restore(&bytes).is_err());
+}

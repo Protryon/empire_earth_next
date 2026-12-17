@@ -1,6 +1,8 @@
 //! Authoritative remote inputs after packet validation. There is no local
 //! preview or competing queue writer. Run pending restore work before play.
 //! Keep the cursor with the save and start each new session with its own.
+#[path = "replay_checkpoint.rs"]
+mod checkpoint;
 use super::DaylightCommand;
 use super::{accepted_edit, command_sender, AcceptedCommand, AcceptedEdit, Record};
 use crate::netmsg::{
