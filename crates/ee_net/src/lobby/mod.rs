@@ -10,7 +10,8 @@
 //!   settings); every other player's service fetches the file the game names by itself ([`LobbyState::file_needed`],
 //!   checked against its hash, its progress in [`LobbyState::download`]), which the server counts as the player
 //!   having the files (a player is ready only with them); the game reads the bytes with [`LobbyState::game_file`]. A
-//!   saved game's share carries the seat patches that keep its players' seats (`ee_lobby_rooms`' reserved seats).
+//!   saved game's share carries the seat patches that keep its players' seats (`ee_lobby_rooms`' reserved seats,
+//!   planned by [`seats`]).
 //! - [`RememberStore`]: "remember me" keeps only the refresh token, in the player's profile folder; the service
 //!   resumes with it at start-up.
 //! - [`discovery`]: LAN games over UDP for the pocket lobby (docs/progress/lan-on-lobby-protocol-plan.md L3).
@@ -21,6 +22,7 @@ mod action;
 pub mod discovery;
 pub mod lan;
 mod remember;
+pub mod seats;
 mod service;
 pub mod settings;
 mod state;
