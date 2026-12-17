@@ -1709,7 +1709,9 @@ remain outstanding.
 ignored. Windows x64 cross-target Clippy, source checks and three 4,096-tick
 replay comparisons passed. At `d1ef4a2c9b` the next path
 revision passed the Linux tour, two-AI game, LAN, editor, all 28 scenarios,
-eight save/load comparisons and path continuation.
+eight save/load comparisons and path continuation. All 12 seed-2 profiles passed, matching 662 C++
+golden digests. All 451 unbaselined streams shared with round 159
+across 12 profiles matched its recorded rows. No golden changed.
 
 **Rounds 215–216 evidence.** The Linux Rust gate passed 9,603 tests
 with eight ignored. The simulation suite passed 5,234 with one ignored.
