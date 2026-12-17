@@ -356,7 +356,7 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     assert_eq!(screen.set_mode(&mut gx, &mut h, 1), K_NATIVE);
     assert_eq!(screen.current_mode, 1);
     state.destroy(&mut gx);
-    assert!(!(0..scrobj::screen_count()).any(|i| scrobj::screen_at(i) == owner));
+    assert!(!(0..scrobj::screen_count()).any(|i| scrobj::screen_at(i) == owner.addr()));
     assert_eq!(gx.log.borrow().last().map(String::as_str), Some("dd_release 3"));
     PROBE_FAILS.with(|f| *f.borrow_mut() = false);
     events();

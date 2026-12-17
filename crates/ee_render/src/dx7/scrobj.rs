@@ -58,10 +58,10 @@ pub(crate) fn list_screen(owner: usize, listed: bool) {
 #[cfg(test)]
 static TEST_CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
 
-/// `sScreens[index]` (NULL past the list).
+/// `sScreens[index]`'s owner number (0 past the list).
 #[cfg(test)]
-pub fn screen_at(index: usize) -> H {
-    SCREENS.lock().unwrap().get(index).map_or(NULL, |s| core::ptr::without_provenance_mut(*s))
+pub fn screen_at(index: usize) -> usize {
+    SCREENS.lock().unwrap().get(index).copied().unwrap_or(0)
 }
 
 /// `sScreens.size()`.
