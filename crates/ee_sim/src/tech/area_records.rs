@@ -675,6 +675,19 @@ impl AreaRecords {
         });
     }
 
+    /// A shared area can be detached while its owner is borrowed. Leave
+    /// the last reference intact for release after leaving that borrow.
+    pub(super) fn release_if_shared(&self, effect: AreaEffectHandle) -> bool {
+        self.effects.update(effect.raw(), |record| {
+            let count = &mut record.count.mReferenceCount;
+            if *count <= 1 {
+                return false;
+            }
+            *count -= 1;
+            true
+        })
+    }
+
     pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
         self.destroy(
             effect,
