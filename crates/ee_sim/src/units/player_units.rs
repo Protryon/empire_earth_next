@@ -1160,8 +1160,13 @@ fn count_placed(f: &mut EeUnitsPlayerFields, u: EeUnitsPlayerUnit) {
 fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
     use super::player::PlayerQuery;
     let state = super::player::CurrentPlay.read(step.world, player);
-    if state.loading || !state.game_screen {
+    if state.loading {
         return None;
+    }
+    if !state.game_screen {
+        // No town, herd or UI work on a headerless map. The installed
+        // graph still needs the placement callback for blocking units.
+        return crate::astar::cm_unit::installed_sectors(step.world).then_some((0, false));
     }
     let u = step.roster_info();
     let foundation = step
@@ -1587,7 +1592,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         #[cfg(test)]
-        let state = {
+        let (state, installed) = {
             let tech = self.unit(c).technology;
             let node = self.h.node(tech);
             if self.is_wonder_node(node) {
@@ -1608,10 +1613,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if self.unit(c).wall {
                 self.h.changes().remove_site(owner, c);
             }
-            self.h.play_state()
+            (self.h.play_state(), false)
         };
         #[cfg(not(test))]
-        let state = {
+        let (state, installed) = {
             use super::player::PlayerQuery;
             use super::player_rest::game::{BuildingClearance, Displacement};
             use std::ops::ControlFlow::{Break, Continue};
@@ -1657,7 +1662,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             }
                         }
                     }
-                    Break(super::player::CurrentPlay.read(step.world, player))
+                    let state = super::player::CurrentPlay.read(step.world, player);
+                    Break((state, !state.game_screen && crate::astar::cm_unit::installed_sectors(step.world)))
                 });
                 match next {
                     Continue(Callback::Power(call)) => phase = Completion::Register(Some(call.resume(owner))),
@@ -1670,14 +1676,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     }
                     Continue(Callback::Move(movement)) => movement.run(owner),
                     Continue(Callback::Release(last)) => last.finish(owner),
-                    Break(state) => break state,
+                    Break(result) => break result,
                 }
             }
         };
-        if state.loading || !state.game_screen {
+        if state.loading || !(state.game_screen || installed) {
             return;
         }
-        self.h.changes().join_town(owner, c);
+        if state.game_screen {
+            self.h.changes().join_town(owner, c);
+        }
         #[cfg(not(test))]
         crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed);
         #[cfg(test)]

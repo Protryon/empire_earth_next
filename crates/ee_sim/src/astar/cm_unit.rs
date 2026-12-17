@@ -29,7 +29,7 @@ pub struct Reach {
 }
 
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::world_view::RegisteredManager;
+use crate::units::rec::order_terrain;
 
 /// Only assigning a missing planet or recording a footprint requires
 /// leaving the initial World read. All other routes finish in that read.
@@ -69,7 +69,7 @@ struct ReachInput {
 impl ReachInput {
     fn decide(&self, world: &crate::World, to: (i32, i32)) -> ReachDecision {
         use ReachDecision::{AssignPlanet, Done, Footprint};
-        let Some(manager) = RegisteredManager::in_world(world).record() else { return Done(false) };
+        let Some(manager) = order_terrain(world) else { return Done(false) };
         let on = |(x, y): (i32, i32)| (x as u32) < manager.width && (y as u32) < manager.height;
         if !on(self.tile) || !on(to) {
             return Done(false);
@@ -160,7 +160,7 @@ pub(crate) struct RegionGrid<'w> {
 
 impl<'w> RegionGrid<'w> {
     pub(crate) fn in_world(world: &'w crate::World) -> Option<Self> {
-        Some(Self { world, manager: RegisteredManager::in_world(world).record()? })
+        Some(Self { world, manager: order_terrain(world)? })
     }
 
     pub(crate) fn dimensions(&self) -> (u32, u32) {
@@ -194,6 +194,58 @@ fn assign_and_check(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool
         .and_then(|id| crate::units::uu_cloak::assign_planet(world, id))
         .expect("live aircraft");
     region_matches(world, planet, to, PATH_NON_SPACE)
+}
+
+/// A standalone map may have just a terrain grid. Only an installed
+/// sector graph needs the game's deferred wall-update pass.
+pub(crate) fn installed_sectors(world: &crate::World) -> bool {
+    crate::units::rec::standalone_orders(world)
+        && world
+            .path_manager
+            .as_ref()
+            .and_then(|paths| paths.terrain.as_deref())
+            .is_some_and(|grid| grid.sector_size > 0 && !grid.clearing && !grid.tables().areas.is_empty())
+}
+
+/// Reject partial area archives before placement draws a tile or assigns
+/// an ID. Sector repair writes the entire subsector grid for each sector.
+pub(crate) fn supports_blocking_buildings(world: &crate::World) -> bool {
+    use super::cm::EeAStarCmTable;
+    let Some(grid) = super::world_view::search_terrain(world) else { return true };
+    let paths = grid.table(EeAStarCmTable::PathAreas);
+    if !paths.iter().any(|&a| a != 0) {
+        return grid.tables().areas.is_empty()
+            && grid.table(EeAStarCmTable::PathSectors).iter().all(|&sector| sector == 0)
+            && grid.table(EeAStarCmTable::PathSubSectors).iter().all(|&sub| sub == 0);
+    }
+    let size = grid.width as i32;
+    let cells = grid.width as usize * grid.height as usize;
+    if !installed_sectors(world)
+        || size <= 0
+        || grid.next_path_area_id == 0
+        || grid.width != grid.height
+        || world.map().is_none_or(|m| m.rts.mSize != size)
+        || grid.sub_sector_ids.as_ref().is_none_or(|ids| ids.len() != cells)
+        || grid.continent_ids.as_ref().is_none_or(|ids| ids.len() != cells)
+    {
+        return false;
+    }
+    let side = super::sectors::sectors_per_side(size, grid.sector_size);
+    if grid.sectors_x != side || grid.sectors_y != side {
+        return false;
+    }
+    (0..side).all(|x| {
+        (0..side).all(|y| {
+            let id = (x * side + y + 1) as usize;
+            let handle = grid.table_at(EeAStarCmTable::PathSectors, id);
+            let rect = super::sectors::sector_rect(x, y, grid.sector_size, size);
+            world.areas().sector(handle).is_some_and(|s| {
+                usize::from(s.id) == id
+                    && (s.bounds.left, s.bounds.top, s.bounds.right, s.bounds.bottom)
+                        == (rect.left, rect.top, rect.right, rect.bottom)
+            })
+        })
+    })
 }
 
 #[cfg(not(test))]
@@ -246,9 +298,7 @@ mod game {
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
             let ready = world.map().is_some()
-                && RegisteredManager::in_world(world)
-                    .record()
-                    .is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
+                && order_terrain(world).is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
             let blocks = u.is_some_and(|u| {
                 !(u.is_complex() && u.complex_fields().mIsFoundation)
                     && u.class_in(world)
@@ -259,7 +309,7 @@ mod game {
             q.i(now as i64);
             if !ready || !blocks {
                 if q.on() {
-                    if let Some(r) = RegisteredManager::in_world(world).record() {
+                    if let Some(r) = order_terrain(world) {
                         q.state_in(world, r);
                     }
                 }
@@ -283,7 +333,7 @@ mod game {
                 owner,
                 |_| (update, ()),
                 |world, _| {
-                    if let Some(r) = RegisteredManager::in_world(world).record() {
+                    if let Some(r) = order_terrain(world) {
                         q.state_in(world, r);
                     }
                 },
