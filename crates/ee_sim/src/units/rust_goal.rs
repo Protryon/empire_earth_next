@@ -1019,8 +1019,22 @@ impl ExploreHost for OpHost<'_> {
             GoalUpdate::Explore { state, reset_attempts: true }.apply_for(self.owner, goal);
         }
     }
-    fn rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<super::explore::RingSearch> {
-        read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
+    fn scan_rings(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::RingOutcome {
+        let Some((rings, recording, random)) = read_unit_for(self.owner, unit, |w, u| {
+            Some((search.rings_in(w, u)?, w.shared.recording.clone(), w.shared.random.clone()))
+        }) else {
+            return super::explore::RingOutcome::Fallback;
+        };
+        rings.scan(self, unit, search, |_, (x, y), ring| {
+            // Capture the ring before shuffling. Later rings retain the initial
+            // session even if a path check or draw observer reenters.
+            let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
+                .into_iter()
+                .map(|t| (t[0], t[1]))
+                .collect();
+            crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
+            tiles
+        })
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> Option<(i32, i32)> {
         use super::explore::Fallback;
@@ -1041,21 +1055,6 @@ impl ExploreHost for OpHost<'_> {
             }
             Fallback::OffMap { limits } => Some(super::explore::off_map(limits, |lo, hi| random.generate_int(lo, hi))),
         }
-    }
-    fn ring_tiles(
-        &mut self,
-        (x, y): (i32, i32),
-        ring: i32,
-        random: &ee_base::random::RandomStream,
-        recording: &crate::app::capture::Recording,
-    ) -> Vec<(i32, i32)> {
-        // EEGetSquareRingTiles (noted), then EEAIRandomShuffle over the physics' draws
-        let mut tiles: Vec<(i32, i32)> = crate::units::uu_direct::square_ring_tiles(recording, x, y, ring)
-            .into_iter()
-            .map(|t| (t[0], t[1]))
-            .collect();
-        crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
-        tiles
     }
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
