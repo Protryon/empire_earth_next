@@ -269,6 +269,7 @@ impl EeGfxEffectRecord {
     /// `EEEffect::Init`'s part (the C++ clears the unit and graphic effect pointers).
     pub fn init(&mut self) {
         self.particle_view = None;
+        self.marching.lists = None;
         self.handle = 0;
         self.tile_x = -1;
         self.tile_y = -1;
@@ -806,14 +807,21 @@ pub const EE_GFX_EFFECT_KIND_PARTICLE_2D: i32 = 0x2e;
 /// The 3D particle (a model).
 pub const EE_GFX_EFFECT_KIND_PARTICLE_3D: i32 = particle::MODEL.0;
 
+/// Render placement can depend on queue frequency (particles) or viewer selection
+/// (marching icons). Neither may change the effect's saved coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct DisplayPlacement {
+    pub position: Ge3DPoint,
+    pub region: (i32, i32),
+}
+
 /// The queue integrates motion from the previous visible position. Only
 /// the display region follows it. The saved origin and velocity stay as
 /// they would in a session with no rendered frames.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ParticleView {
     pub motion: EeGfxEffectParticle,
-    pub position: Ge3DPoint,
-    pub region: (i32, i32),
+    pub placement: DisplayPlacement,
 }
 
 impl EeGfxEffectRecord {
@@ -821,12 +829,26 @@ impl EeGfxEffectRecord {
         self.particle_view.as_ref().map_or(self.particle, |v| v.motion)
     }
 
+    fn display_placement(&self) -> Option<&DisplayPlacement> {
+        self.particle_view.as_ref().map(|v| &v.placement).or_else(|| self.marching.lists.as_ref().map(|v| &v.placement))
+    }
+
     pub(super) fn display_position(&self, origin: Ge3DPoint) -> Ge3DPoint {
-        self.particle_view.as_ref().map_or(origin, |v| v.position)
+        self.display_placement().map_or(origin, |v| v.position)
     }
 
     pub(super) fn display_region(&self) -> (i32, i32) {
-        self.particle_view.as_ref().map_or((self.tile_x, self.tile_y), |v| v.region)
+        self.display_placement().map_or((self.tile_x, self.tile_y), |v| v.region)
+    }
+
+    pub(super) fn set_display_region(&mut self, region: (i32, i32)) {
+        if let Some(view) = &mut self.particle_view {
+            view.placement.region = region;
+        } else if let Some(view) = &mut self.marching.lists {
+            view.placement.region = region;
+        } else {
+            (self.tile_x, self.tile_y) = region;
+        }
     }
 }
 
@@ -850,7 +872,10 @@ pub trait ParticleGround {
 /// 2D particle also off the map).
 pub fn particle_update<G: ParticleGround>(r: &mut EeGfxEffectRecord, t: &EeGfxParticleTick, ground: &mut G) -> i32 {
     let view = r.particle_view.get_or_insert_with(|| {
-        Box::new(ParticleView { motion: r.particle, position: t.position, region: (r.tile_x, r.tile_y) })
+        Box::new(ParticleView {
+            motion: r.particle,
+            placement: DisplayPlacement { position: t.position, region: (r.tile_x, r.tile_y) },
+        })
     });
     let p = &mut view.motion;
     let contact = match p.update(GraphicKind(r.kind), t) {
@@ -884,8 +909,8 @@ pub(super) fn particle_step(r: &mut EeGfxEffectRecord, now: f32) -> Result<Optio
     if !std::mem::take(&mut view.motion.moved) {
         return Ok(None);
     }
-    view.position = view.motion.draw_position;
-    Ok(Some(view.position))
+    view.placement.position = view.motion.draw_position;
+    Ok(Some(view.placement.position))
 }
 
 /// `Clear`'s state (the C++ drops the graphic object).
