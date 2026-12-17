@@ -645,12 +645,13 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         head.fields.mBoolPlaceHolder1 = true;
         let saved = db.stage_restore(head, (0, 30)).unwrap();
         let (handle, _) = db.activate_order(Box::new(saved), &class);
-        let mut step = db.infection_step(&owner, &class, 0);
+        let mut step = db.unit_spell(&owner, &class, 0);
         assert_eq!(step.fields.mTimeAlive, 15.);
         assert_eq!(step.fields.mIntPlaceHolder1, 5);
         db.edit_order(0, handle, |head| {
             head.links.mSound = 77;
             head.links.mSecondarySound = 78;
+            head.links.mTargetLocation.x = 42.;
         });
         let extra = activate_fixture(&db, crate::tech::calamity_update::kind::VOLCANO, 300);
         step.fields.mDiscreteUpdateTime = 20.;
@@ -663,6 +664,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         assert_eq!(fields.mTimeElapsedSinceLastUpdate, 2.);
         assert_eq!(links.mEffectHandle.mValue, 11);
         assert_eq!((links.mSound, links.mSecondarySound), (77, 78));
+        assert_eq!(links.mTargetLocation.x, 42.);
         step.fields.mTimeAlive = 25.;
         step.commit();
         assert_eq!(db.order(0).unwrap().2.mTimeAlive, 25.);
@@ -1262,4 +1264,53 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
     assert_eq!(tick.slot, 4);
     assert_eq!(owner.0.lock().unwrap().1, 2);
     assert_eq!(db.order(3).unwrap().2.mTimeAlive, 10.);
+}
+
+#[test]
+fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::tech::calamity_update::kind;
+    use crate::world::{
+        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        outputs::Output,
+    };
+    struct Probe(WorldStore, Arc<Calamities>, std::sync::Mutex<Vec<f32>>);
+    impl GameWorld for Probe {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.0, sink: self }
+        }
+    }
+    impl OutputSink for Probe {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for record in batch.into_records() {
+                if let Output::ObserveOrder(OrderObservation::HelperUpdate { id, present }) = record {
+                    assert_eq!((id, present), (9, false));
+                    self.0.inspect(|w| assert!(w.contagions.helper(id).is_none()));
+                    self.2.lock().unwrap().push(self.1.order(0).unwrap().2.mTimeAlive);
+                }
+            }
+        }
+    }
+    let world = crate::World::new();
+    let db = world.shared.environment.calamities.clone();
+    let class = ClassSnapshot { kind: kind::PLAGUE, handle: 3, lifetime: 100., ..Default::default() };
+    db.replace_classes(vec![Some(class)]);
+    let mut head = Box::new(CalamityHead::empty());
+    head.links.mClass = 3;
+    head.fields.mIntPlaceHolder1 = -1;
+    let (handle, _) = db.activate_order(head, &class);
+    let owner = CountEdits(std::sync::Mutex::new((world, 0)));
+    for (id, age, edits) in [(-1, 10., 0), (9, 20., 1)] {
+        db.edit_order(0, handle, |head| head.fields.mIntPlaceHolder1 = id);
+        let completed = CalamityTick::begin(&db, 10.).update_units(&owner).unwrap();
+        assert_eq!(completed.fields.mTimeAlive, age);
+        assert_eq!(owner.0.lock().unwrap().1, edits);
+    }
+    let probe = Probe(WorldStore::new(owner.0.into_inner().unwrap().0), db.clone(), Default::default());
+    recorded_on("missing plague helper", db.recording.clone(), |_| {
+        let completed = CalamityTick::begin(&db, 10.).update_units(&probe).unwrap();
+        assert_eq!(completed.fields.mTimeAlive, 30.);
+    });
+    assert_eq!(*probe.2.lock().unwrap(), [20.]);
+    assert_eq!(db.order(0).unwrap().2.mTimeAlive, 30.);
 }

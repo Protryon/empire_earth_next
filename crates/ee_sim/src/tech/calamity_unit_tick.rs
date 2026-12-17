@@ -3,13 +3,19 @@
 use super::*;
 use crate::tech::{
     calamity_bomb::{self as bomb, Disable},
-    calamity_bomb_fx,
+    calamity_bomb_fx, calamity_disease as disease,
     calamity_orders::{Observation, OrderPhase, PreparedOrder},
     calamity_update::kind,
     calamity_warp as warp,
 };
 
+pub(super) fn supports(kind: i32) -> bool {
+    matches!(kind, kind::TIME_WARP | kind::LOGIC_BOMB | kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION)
+        || INFECTIONS.contains(&kind)
+}
+
 enum Phase {
+    Disease(disease::Disease),
     Warp(warp::Phase),
     Mark,
     Effect,
@@ -19,6 +25,7 @@ enum Phase {
 }
 
 enum Event {
+    Disease(disease::Event),
     Warp(warp::Event),
     Marked,
     Reserved(u32),
@@ -84,7 +91,8 @@ impl<'a> Update<'a> {
         let (handle, kind, mut fields, links) = db.order(slot)?;
         let timed = matches!(kind, kind::LOGIC_BOMB | kind::TIME_WARP);
         let special = OrderPhase::select(kind, cc::Phase::Update { elapsed });
-        if !timed && special.is_none() {
+        let infection = INFECTIONS.contains(&kind);
+        if !supports(kind) {
             return None;
         }
         let capture = db.recording.active();
@@ -94,7 +102,7 @@ impl<'a> Update<'a> {
             }
             OrderObservation::Updating { handle, elapsed }.emit(owner);
         }
-        let class = if timed || capture {
+        let class = if timed || infection || capture {
             db.class(ClassKey::Handle(links.mClass as u64)).expect("live order class")
         } else {
             ClassSnapshot::default()
@@ -105,7 +113,7 @@ impl<'a> Update<'a> {
             kind::LOGIC_BOMB if class.sounds[0] != 0 => Some(OrderMedia::UpdateSound { handle, secondary: false }),
             _ => None,
         };
-        if borrowed && sound.is_some() {
+        if borrowed && (sound.is_some() || infection && class.sounds[0] != 0) {
             return None;
         }
         let expired = if timed {
@@ -121,8 +129,8 @@ impl<'a> Update<'a> {
         }
         // Warp rereads the live cast after audio. A bomb or a special
         // order uses the original links sampled before Updating.
-        let mut step = if kind == kind::TIME_WARP {
-            db.warp_step(owner, &class, slot)
+        let mut step = if kind == kind::TIME_WARP || infection {
+            db.unit_spell(owner, &class, slot)
         } else {
             UnitSpell {
                 owner,
@@ -136,6 +144,7 @@ impl<'a> Update<'a> {
             }
         };
         let phase = match kind {
+            _ if infection => Phase::Disease(disease::Disease::begin(&mut step, elapsed)),
             kind::TIME_WARP => Phase::Warp(warp::Phase::Check),
             kind::LOGIC_BOMB => step.mark(!borrowed && db.recording.active()),
             _ => Phase::Special(special.expect("special order")),
@@ -148,6 +157,11 @@ impl<'a> Update<'a> {
         let links = &step.links;
         let target = links.mTargetUnit as u64;
         let action = match std::mem::replace(&mut self.phase, Phase::Check) {
+            Phase::Disease(mut cast) => {
+                let event = cast.advance_in(world, step);
+                self.phase = Phase::Disease(cast);
+                return Event::Disease(event);
+            }
             Phase::Warp(mut phase) => {
                 let event = phase.advance(world, step, elapsed);
                 self.phase = Phase::Warp(phase);
@@ -177,10 +191,16 @@ impl<'a> Update<'a> {
         }
     }
 
-    fn deliver(&mut self, event: Event) -> Option<i32> {
+    fn deliver(&mut self, event: Event, elapsed: f32) -> Option<i32> {
         let step = &mut self.step;
         let owner = step.owner;
         match event {
+            Event::Disease(event) => {
+                let Phase::Disease(cast) = &mut self.phase else { unreachable!() };
+                if !cast.deliver(step, elapsed, event) {
+                    return Some(cast.finish(step));
+                }
+            }
             Event::Warp(event) => event.deliver(step),
             Event::Marked => self.phase = step.trigger(step.active.expect("active bomb").0.recording.active()),
             Event::Reserved(effect) => {
@@ -211,22 +231,28 @@ impl CalamityTick {
         let elapsed = self.elapsed;
         let mut current = Update::begin(&db, owner, self.slot, elapsed, false)?;
         loop {
-            let event = owner.update(|world| loop {
-                let event = current.advance(world, elapsed);
-                if !matches!(event, Event::Done(false))
-                    || current.expired
-                    || current.capture
-                    || db.recording.active()
-                    || world.has_outputs()
-                {
-                    return Some(event);
-                }
-                let active = self.current().expect("active unit spell");
-                assert_eq!(active.handle, current.step.handle);
-                assert!(active.updated(current.before, &current.step.fields, current.step.class.lifetime, 0).is_none());
-                current = Update::begin(&db, owner, self.slot, elapsed, true)?;
-            })?;
-            if let Some(result) = current.deliver(event) {
+            let event = if matches!(&current.phase, Phase::Disease(cast) if !cast.needs_world()) {
+                Event::Disease(disease::Event::Done)
+            } else {
+                owner.update(|world| loop {
+                    let event = current.advance(world, elapsed);
+                    if !matches!(event, Event::Done(false))
+                        || current.expired
+                        || current.capture
+                        || db.recording.active()
+                        || world.has_outputs()
+                    {
+                        return Some(event);
+                    }
+                    let active = self.current().expect("active unit spell");
+                    assert_eq!(active.handle, current.step.handle);
+                    assert!(active
+                        .updated(current.before, &current.step.fields, current.step.class.lifetime, 0)
+                        .is_none());
+                    current = Update::begin(&db, owner, self.slot, elapsed, true)?;
+                })?
+            };
+            if let Some(result) = current.deliver(event, elapsed) {
                 return Some(Completed {
                     handle: current.step.handle,
                     before: current.before,
