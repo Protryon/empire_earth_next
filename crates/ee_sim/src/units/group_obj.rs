@@ -529,7 +529,20 @@ impl MemberSource {
                 complex
             }
         };
-        let member = records.snapshot(unit);
+        self.prepare_resolved(world, records, g, unit, records.snapshot(unit))
+    }
+
+    /// Native loading can resolve the unit before its stored HP fraction
+    /// has been converted. Use the projected record for the same Add rules.
+    pub(super) fn prepare_resolved(
+        self,
+        world: &World,
+        records: &impl GroupRecords,
+        g: G,
+        unit: u64,
+        member: GroupUnit,
+    ) -> Result<Addition, AddedMember> {
+        use AddedMember::Done;
         if matches!(self, Self::Selected { .. }) && member.active_group != 0 {
             return Err(AddedMember::RemoveForFill { unit, old: member.active_group });
         }
