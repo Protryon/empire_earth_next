@@ -105,7 +105,8 @@ mod objects {
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
     pub(super) unsafe fn join_texture_manager(screen: H, manager: H) {
         game_screen(screen).texture_manager = manager;
-        (*cppobj::plain::<crate::ge::texobj::EeGeTextureManager>(manager as usize)).set_screen(screen as usize);
+        let manager = cppobj::ManagerShell::from_handle(manager.expose_provenance()).and_then(cppobj::Slot::get);
+        manager.expect("a texture manager").set_screen(screen.expose_provenance());
     }
 
     /// # Safety
@@ -153,7 +154,8 @@ mod objects {
 
     /// `window->GetClientOrigin()`.
     pub(super) unsafe fn window_origin(window: H) -> [f32; 2] {
-        let origin = *(*cppobj::plain::<crate::ge::smallobj::EeGeWin>(window as usize)).origin();
+        let window = cppobj::WindowShell::from_handle(window.expose_provenance()).and_then(cppobj::Slot::get);
+        let origin = *window.expect("a window").origin();
         [origin.x, origin.y]
     }
 }
