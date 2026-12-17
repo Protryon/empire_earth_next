@@ -752,15 +752,9 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
     });
 }
 
-#[test]
-fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
+fn land_session() -> (Session, u64) {
     use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
-    use ee_sim::astar::{
-        cm::EeAStarCmRecord,
-        pm::{call, install_standalone, PathCall, PathReply},
-    };
-    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
-
+    use ee_sim::astar::{cm::EeAStarCmRecord, pm::install_standalone};
     let session = Session::new();
     let store = &session.store;
     store.shared().clock.set_standalone_rate(2, 1.);
@@ -790,8 +784,7 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
     });
     let unit = register_citizen(store);
     let from = (8, 32);
-    let to = (54, 32);
-    let holders = store.update(|world| {
+    store.update(|world| {
         // Keep the unit out of the class/AI sweep so only path delivery
         // can change its waypoint deque during this test.
         active_set_list_in(world, StepList::Activate, &[]);
@@ -805,8 +798,14 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         let row = world.unit_classes_mut().get_mut(class).unwrap();
         row.fields.mTerrainTypes[0] = true;
         row.fields.mDomains = 2;
-        world.units().holders(world.units().id_of_handle(unit).unwrap())
     });
+    (session, unit)
+}
+
+fn queue_land(store: &WorldStore, unit: u64) {
+    use ee_sim::astar::pm::{call, PathCall, PathReply};
+    let from = (8, 32);
+    let to = (54, 32);
     call(
         store,
         PathCall::RequestUnitPath {
@@ -821,6 +820,11 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         },
     );
     assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some(to)));
+}
+
+fn advance_land(store: &WorldStore, unit: u64) {
+    use ee_sim::astar::pm::{call, PathCall};
+    use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
     store.shared().clock.update(|clock| clock.mTicksToProcess = 8);
     for n in 0..8 {
         let tick = TickDriver::begin(store, n).unwrap();
@@ -837,6 +841,16 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         }
     }
     assert!(call(store, PathCall::IsPathDone { unit }).flag());
+}
+
+#[test]
+fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
+    let (session, unit) = land_session();
+    let store = &session.store;
+    let holders = store.inspect(|w| w.units().holders(w.units().id_of_handle(unit).unwrap()));
+    queue_land(store, unit);
+    advance_land(store, unit);
+    let to = (54, 32);
     store.inspect(|world| {
         let walker = world.units().get_by_handle(unit).unwrap();
         assert_eq!(world.units().holders(world.units().id_of_handle(unit).unwrap()), holders);
@@ -845,4 +859,38 @@ fn standalone_ticks_complete_a_queued_land_route_and_release_the_walker() {
         let last = walker.waypoints.as_ref().unwrap().back().expect("delivered route");
         assert_eq!((last.location[0] as i32, last.location[1] as i32), to);
     });
+}
+
+#[test]
+fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
+    use ee_sim::astar::pm::{call, land, PathCall, PathReply};
+    let (a, first) = land_session();
+    let (b, second) = land_session();
+    assert_ne!(first, second);
+    queue_land(&a.store, first);
+    let pending = a.store.inspect(land::checkpoint).unwrap();
+    let mut bad = pending.clone();
+    bad[17] ^= 1;
+    assert!(b.store.update(|world| land::restore(world, &bad)).is_err());
+    assert_eq!(call(&b.store, PathCall::PathGoal { unit: second }), PathReply::Goal(None));
+    b.store.update(|world| land::restore(world, &pending)).unwrap();
+    assert_eq!(b.store.inspect(land::checkpoint).unwrap(), pending);
+    assert!(b.store.update(|world| land::restore(world, &pending)).is_err());
+    for (store, unit) in [(&a.store, first), (&b.store, second)] {
+        assert_eq!(call(store, PathCall::PathGoal { unit }), PathReply::Goal(Some((54, 32))));
+        advance_land(store, unit);
+    }
+    let done = a.store.inspect(land::checkpoint).unwrap();
+    assert_eq!(b.store.inspect(land::checkpoint).unwrap(), done);
+    let (c, third) = land_session();
+    c.store.update(|world| land::restore(world, &done)).unwrap();
+    assert_eq!(c.store.inspect(land::checkpoint).unwrap(), done);
+    let waypoints = |store: &WorldStore, unit| {
+        store.inspect(|w| {
+            let walker = w.units().get_by_handle(unit).unwrap();
+            (walker.reference_count, walker.waypoints.as_ref().unwrap().locations())
+        })
+    };
+    assert_eq!(waypoints(&a.store, first), waypoints(&b.store, second));
+    assert_eq!(waypoints(&a.store, first), waypoints(&c.store, third));
 }
