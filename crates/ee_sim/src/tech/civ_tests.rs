@@ -414,11 +414,7 @@ impl World {
     }
 }
 
-impl CivHost for World {
-    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
-        assert_eq!(player, 1);
-        (1..5).contains(&unit).then(|| self.stats[unit as usize])
-    }
+impl World {
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
         assert_eq!(player, 1);
         let s = &mut self.stats[unit as usize];
@@ -438,29 +434,51 @@ impl CivHost for World {
             UpgradeChange::Cost(v) => s.up_cost_scale = v,
         }
     }
+}
+
+impl CivHost for World {
+    fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[ee_data::generated::rules_gen::CivApply]) {
+        for apply in changes {
+            let Some(stats) = self.class_stats(player, unit) else { break };
+            match stat_step(apply, stats, value) {
+                StatStep::Skip => {}
+                StatStep::Write(stat) => {
+                    self.write_stat(player, unit, stat);
+                    if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
+                        assert_eq!(player, 1);
+                        self.log.push(Event::AreaEffects);
+                    }
+                }
+                StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
+                StatStep::Population => population(self, player, apply.mode, value),
+                StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
+                StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
+            }
+        }
+    }
+
+    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
+        assert_eq!(player, 1);
+        (1..5).contains(&unit).then(|| self.stats[unit as usize])
+    }
     fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
         self.class_stats(player, unit).map(|_| 0.5)
-    }
-    fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::HitPoints(unit, value))
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
         assert_eq!(player, 1);
         self.log.push(Event::Sight(unit, enabled))
     }
-    fn update_conversion(&mut self, player: i32, change: impl FnOnce(f32) -> f32) {
+    fn change_player(&mut self, player: i32, change: PlayerChange) {
         assert_eq!(player, 1);
-        self.conversion = change(self.conversion);
-    }
-    fn update_high_ground(&mut self, player: i32, change: impl FnOnce(f32) -> f32) {
-        assert_eq!(player, 1);
-        self.high_ground = change(self.high_ground);
-    }
-    fn update_share_bonus(&mut self, player: i32, change: impl FnOnce(i32) -> i32) {
-        assert_eq!(player, 1);
+        let value = match change {
+            PlayerChange::MiningLimit(value) => return self.log.push(Event::Mining(value)),
+            PlayerChange::Technology { technology, allow } => {
+                return self.log.push(Event::Allow(i64::from(technology), allow))
+            }
+            PlayerChange::AddShare(add) => self.share_bonus.wrapping_add(add),
+            PlayerChange::ScaleShare { mode, value } => mode_long(self.share_bonus, mode, value),
+        };
         self.log.push(Event::ReadBonus);
-        let value = change(self.share_bonus);
         self.log.push(Event::SetBonus(value));
         self.share_bonus = value;
     }
@@ -468,10 +486,6 @@ impl CivHost for World {
         assert_eq!(player, 1);
         self.log.push(Event::Population);
         self.population
-    }
-    fn area_effects(&mut self, player: i32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::AreaEffects)
     }
     fn research(&mut self, player: i32, tech: i64) {
         assert_eq!(player, 1);
@@ -496,17 +510,9 @@ impl CivHost for World {
         assert_eq!(player, 1);
         self.log.push(Event::Pulse(unit, radius))
     }
-    fn mining_limit(&mut self, player: i32, value: i32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Mining(value))
-    }
     fn camouflage(&mut self, player: i32) {
         assert_eq!(player, 1);
         self.log.push(Event::Camouflage)
-    }
-    fn allow_tech(&mut self, player: i32, tech: i64, allow: bool) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Allow(tech, allow))
     }
 }
 fn apply_upgrade_level(h: &mut World, index: u32, unit_type: i64, value: f32, player: i32) {

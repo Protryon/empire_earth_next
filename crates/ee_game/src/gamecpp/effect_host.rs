@@ -9,7 +9,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use crate::gamecpp::pobj;
 use ee_sim::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
@@ -26,10 +25,12 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain, EeGfxVolcanoTerrain};
+use ee_render::gfx::ffi_mesh::EeGfxFarmTerrain;
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
+use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
+use ee_render::gfx::volcano::VolcanoTerrain;
 use ee_sim::units::uu_ffi::{can_stand_on_in, tile_direction, tile_in_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
@@ -77,11 +78,6 @@ use super::records::{complex_of_in, unit_class_in, unit_player_in};
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
     crate::gamecpp::records::uc(uc)
-}
-
-fn player_id(pl: P) -> u32 {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
 }
 
 /// `GetPosition` of a unit.
@@ -180,29 +176,33 @@ pub fn ee_gamecpp_fx_storm_step_toward(owner: &dyn GameWorld, from: [i32; 2], to
     tile_in_direction(&recording, from[0], from[1], direction, 1)
 }
 
-fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
-    crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
-}
+/// The world's terrain under a volcano (`gWorld.mMap`).
+struct MapVolcanoTerrain;
 
-fn volcano_color(_: *mut c_void, x: u32, y: u32) -> EeGfxColor {
-    let tc =
-        super::db_media::terrain_color(super::rast::world_terrain().tile(x as u32, y as u32).texture_set_id as i32);
-    EeGfxColor { red: tc.red, green: tc.green, blue: tc.blue }
-}
+impl VolcanoTerrain for MapVolcanoTerrain {
+    fn z(&mut self, x: u32, y: u32) -> f32 {
+        crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
+    }
 
-fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
-    crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
-}
+    fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
+        let tc = super::db_media::terrain_color(crate::gamecpp::map::world_terrain().tile(x, y).texture_set_id as i32);
+        EeGfxColor { red: tc.red, green: tc.green, blue: tc.blue }
+    }
 
-/// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left, 1
-/// bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
-    let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
-    let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
-    let idx = u32::from(super::rast::world_terrain().point(vx, vy).color_table_index);
-    let [red, green, blue] =
-        if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
-    EeGfxColor { red, green, blue }
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+        crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
+    }
+
+    /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left,
+    /// 1 bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
+    fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor {
+        let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
+        let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
+        let idx = u32::from(crate::gamecpp::map::world_terrain().point(vx, vy).color_table_index);
+        let [red, green, blue] =
+            if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
+        EeGfxColor { red, green, blue }
+    }
 }
 
 fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
@@ -210,7 +210,7 @@ fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
 }
 
 fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
-    let n = *super::rast::world_terrain().point(x as u32, y as u32).normal.expect("a quantized normal");
+    let n = *crate::gamecpp::map::world_terrain().point(x as u32, y as u32).normal.expect("a quantized normal");
     n
 }
 
@@ -249,30 +249,34 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool {
-    let world = ask.owner;
-    let cx = super::records::complex_of_in(world, head(ask.effect).unit as P);
-    let owner = player_id(unit_player_in(ask.owner, cx));
-    let mut found = false;
-    let (_, units) = ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]);
-    for &u in &units {
-        let other = super::complex_cast_in(world, u as P);
-        if other == 0
-            || player_id(unit_player_in(world, other)) != owner
-            || with_unit_in(world, other, |unit| unit.unit.mHitPoints) <= 0
-            || with_unit_in(world, other, |u| u.complex.mIsFoundation)
-        {
-            continue;
+    let source = head(ask.effect).unit as P;
+    let height = ask.owner.inspect(|world| {
+        let units = world.units();
+        let wall = units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
+        let owner = wall.and_then(|u| u.rts.mPlayer).and_then(|id| world.player(id)).map(|p| p.raw_id());
+        let mut height = None;
+        for handle in ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]) {
+            let Some(other) = units.get_by_handle(handle) else { continue };
+            if other.rts.mObjectKind.mValue != ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                || other.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.raw_id()) != owner
+                || other.unit.mHitPoints <= 0
+                || other.complex.mIsFoundation
+            {
+                continue;
+            }
+            let Some(class) = other.unit.mUnitClass.and_then(|id| world.class(id)) else { continue };
+            let kind = class.fields.mUnitType;
+            if kind == FX_TYPE_WALL_SPACE
+                || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part_in(world, other))
+            {
+                height = Some(other.physical_model.location.z());
+            }
         }
-        let kind = class_fields(unit_class_in(world, other)).mUnitType;
-        if kind == FX_TYPE_WALL_SPACE
-            || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part_in(world, other))
-        {
-            let at = unit_position(other);
-            *super::records::at_head_mut(z as P, 0) = at.z;
-            found = true;
-        }
-    }
-    found
+        height
+    });
+    let Some(height) = height else { return false };
+    *super::records::at_head_mut(z as P, 0) = height;
+    true
 }
 
 /// The volcano's model over the record's mesh lists (EEE3DVolcano::BuildModel, 0xfe79d): each tile of its area split
@@ -320,9 +324,9 @@ pub fn ee_gamecpp_fx_volcano_build(
     let pixels = super::surface_pixels(surface).unwrap_or_default();
     super::gfxops_direct::surface_lock(surface, false);
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
-    ee_gfx_volcano_image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
+    ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     super::release_counted(surface);
-    let table = super::ro_raster::ee_gamecpp_ro_raster();
+    let table = super::ro_raster::raster_table();
     let mut x = table.list(false);
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(
@@ -336,17 +340,16 @@ pub fn ee_gamecpp_fx_volcano_build(
     }
     x.model_reference(model);
     x.material_ranges(model, polygons, vertices);
-    let terrain = EeGfxVolcanoTerrain {
-        context: std::ptr::null_mut(),
-        z: volcano_z,
-        color: volcano_color,
-        valid_tile: volcano_valid_tile,
-        light: volcano_light,
-    };
     let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
-    let built =
-        ee_gfx_volcano_build(&area, &colors, terrain, points_slice, heights_slice, &mut vertices, &mut triangles);
+    let built = ee_render::gfx::volcano::build(
+        &area,
+        &colors,
+        &mut MapVolcanoTerrain,
+        points_slice,
+        heights_slice,
+        &mut Mesh::new(&mut vertices, &mut triangles),
+    );
     x.store_mesh(model, &vertices, &triangles);
     // SAFETY: the effect's record (no C++ call between)
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)
@@ -387,16 +390,18 @@ pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
 
 /// The farm's drop site: the first drop site's tile.
 pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool {
-    let world = ask.owner;
-    let cx = super::records::complex_of_in(world, head(ask.effect).unit as P);
-    let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites_in(world, cx as u64);
-    if !found {
-        return false;
-    }
-    let first = super::records::complex_of_in(world, units[0] as P);
-    let (tx, ty) = with_unit_in(world, first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
-    *super::records::at_head_mut::<i32>(x as P, 0) = tx as i32;
-    *super::records::at_head_mut::<i32>(y as P, 0) = ty as i32;
+    let source = head(ask.effect).unit as P;
+    let tile = ask.owner.inspect(|world| {
+        let units = world.units();
+        let farm = units.handle_of_opt(units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit));
+        let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm);
+        let first = units.get_by_handle(*sites.first()?)?;
+        let site = units.get(first.unit.mComplexUnit?)?;
+        Some((site.rts.mTileX, site.rts.mTileY))
+    });
+    let Some((tx, ty)) = tile else { return false };
+    *super::records::at_head_mut::<i32>(x as P, 0) = tx;
+    *super::records::at_head_mut::<i32>(y as P, 0) = ty;
     true
 }
 
@@ -497,38 +502,37 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
-    let cx = complex_of_in(ask.owner, unit);
-    if cx == 0 {
+    let selection = read_unit_in(ask.owner, super::records::UnitKey::Handle(unit), |world, source| {
+        let cx = world.units().get(source.unit.mComplexUnit?)?;
+        let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
+        let goal = queue.goals.last().copied().unwrap_or(0);
+        let location = world.goals().get_raw(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
+        let unloading = cx
+            .complex
+            .mActiveGoal
+            .and_then(|id| world.goals().get(id))
+            .is_some_and(|g| i64::from(g.kind) == FX_GOAL_UNLOAD_TRANSPORT);
+        Some((cx.as_handle(), location.then_some(goal), unloading))
+    });
+    let Some((cx, goal, unloading)) = selection else {
         return EeGfxConfirmGoal::NoUnit;
-    }
-    let goals = super::with_goal_queue(ask.owner, cx, queue as usize, |queue| queue.len()) as i64;
-    let goal = if goals == 0 {
-        0
-    } else {
-        super::goal_cast(
-            ask.owner,
-            super::with_goal_queue(ask.owner, cx, queue as usize, |queue| queue.goal((goals - 1) as usize).unwrap_or(0))
-                as P,
-            1,
-        )
     };
-    if goal != 0 {
+    if let Some(goal) = goal {
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
-        if !can_stand_on_in(ask.owner, [tx, ty], cx as u64)
+        if !can_stand_on_in(ask.owner, [tx, ty], cx)
             && tile != 0
             && super::map::tile_visible_to(tile, unit_player_in(ask.owner, unit))
         {
             return EeGfxConfirmGoal::Blocked;
         }
-        return if ee_sim::units::goal_calls::location_goal_of_for(ask.owner, goal as u64).forced_move {
+        // The placement query can reenter. Recheck the original goal generation.
+        return if ask.owner.inspect(|world| ee_sim::units::goal_calls::location_goal_of_in(world, goal).forced_move) {
             EeGfxConfirmGoal::Forced
         } else {
             EeGfxConfirmGoal::Move
         };
     }
-    let active =
-        with_unit_in(ask.owner, cx, |unit| unit.complex.mActiveGoal.map_or(0, ee_sim::ids::GoalId::to_raw) as usize);
-    if active != 0 && (super::goal_kind(ask.owner, active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
+    if unloading {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other
@@ -553,18 +557,19 @@ pub fn ee_gamecpp_fx_set_area_effects(ask: &EeGfxEffectAsk, count: i32) {
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
 pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
-    let owner = ask.owner;
-    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask.effect).unit as P);
-    let kind = class_fields(unit_class_in(owner, cx)).mUnitType;
-    let group = pobj(unit_player_in(ask.owner, cx)).mActiveGroup.raw();
-    if group == 0 {
-        return false;
-    }
-    use ee_sim::units::group_obj::GroupHost;
-    ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|w, _| {
-        let has = |ty| ee_sim::units::group_obj::has_unit_type(w, group as *mut _, ty);
-        has(kind as i64) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29)))
+    use super::records::{read_unit_in, UnitKey};
+    let key = UnitKey::Handle(head(ask.effect).unit as P);
+    read_unit_in(ask.owner, key, |world, unit| {
+        let complex = world.units().get(unit.unit.mComplexUnit?)?;
+        let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
+        let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
+        if group == 0 {
+            return None;
+        }
+        let has = |ty| ee_sim::units::group_obj::has_unit_type(world, group as *mut _, ty);
+        Some(has(kind as i64) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29))))
     })
+    .unwrap_or(false)
 }
 
 /// The ground point under `at` when its tile is on the map.
@@ -647,9 +652,17 @@ pub fn ee_gamecpp_fx_damaged_tick(
 
 // ---- the goal markers' questions
 
-fn goal_unit(owner: &dyn GameWorld, group: Option<ee_sim::ids::GroupId>, unit: u32) -> P {
-    owner.inspect(|w| {
-        group.and_then(|id| w.groups().get(id)).and_then(|g| g.units.get(unit as usize)).copied().unwrap_or(0) as P
+/// Resolve the selected member again for each question. A location
+/// callback can alter both its group membership and the queue.
+fn goal_unit<R>(
+    owner: &dyn GameWorld,
+    group: Option<ee_sim::ids::GroupId>,
+    unit: u32,
+    read: impl FnOnce(&ee_sim::World, &ee_sim::world::Unit) -> Option<R>,
+) -> Option<R> {
+    owner.inspect(|world| {
+        let handle = *world.groups().get(group?)?.units.get(unit as usize)?;
+        read(world, world.units().get_by_handle(handle)?)
     })
 }
 
@@ -679,8 +692,7 @@ pub fn ee_gamecpp_fx_goal_facts(
     group: Option<ee_sim::ids::GroupId>,
     unit: u32,
 ) -> EeGfxGoalUnit {
-    let cx = goal_unit(owner, group, unit);
-    read_unit_in(owner, super::records::UnitKey::Handle(cx), |world, unit| {
+    goal_unit(owner, group, unit, |world, unit| {
         let class = &world.class(unit.unit.mUnitClass?)?.fields;
         let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
         Some(EeGfxGoalUnit {
@@ -705,7 +717,8 @@ pub fn ee_gamecpp_fx_goal_count(
     unit: u32,
     queue: u32,
 ) -> u32 {
-    super::with_goal_queue(owner, goal_unit(owner, group, unit), queue as usize, |queue| queue.len()) as u32
+    goal_unit(owner, group, unit, |_, u| Some(u.owned_goal_queue(queue as usize)?.len() as u32))
+        .expect("live unit goal queue")
 }
 
 /// A goal's kind, automatic waypoint, garrison container or attack target, and location.
@@ -716,18 +729,16 @@ pub fn ee_gamecpp_fx_goal_step(
     queue: u32,
     goal: u32,
 ) -> EeGfxGoalStep {
-    let g = super::with_goal_queue(owner, goal_unit(owner, group, unit), queue as usize, |queue| {
-        queue.goal(goal as usize).unwrap_or(0)
-    }) as P;
-    let mut step = EeGfxGoalStep::default();
-    let kind = super::goal_kind(owner, g) as i64;
-    step.kind = kind as u32;
-    if kind == FX_GOAL_LOCATION {
-        step.auto_waypoint =
-            ee_sim::units::goal_calls::location_goal_of_for(owner, super::goal_cast(owner, g, 1) as u64).auto_waypoint;
-        if step.auto_waypoint {
-            return step;
-        }
+    let (g, kind, auto_waypoint) = goal_unit(owner, group, unit, |world, u| {
+        let g = u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0);
+        let kind = world.goals().get_raw(g).map_or(0, |r| i64::from(r.kind));
+        let auto = kind == FX_GOAL_LOCATION && ee_sim::units::goal_calls::location_goal_of_in(world, g).auto_waypoint;
+        Some((g as P, kind, auto))
+    })
+    .expect("live unit goal queue");
+    let mut step = EeGfxGoalStep { kind: kind as u32, auto_waypoint, ..Default::default() };
+    if auto_waypoint {
+        return step;
     }
     let to = super::goal_location(owner, g);
     step.to = to;
@@ -762,9 +773,10 @@ pub fn ee_gamecpp_fx_goal_location(
     goal: u32,
     out: *mut Ge3DPoint,
 ) -> bool {
-    let previous = super::with_goal_queue(owner, goal_unit(owner, group, unit), queue as usize, |queue| {
-        queue.goal(goal as usize).unwrap_or(0)
-    }) as P;
+    let previous = goal_unit(owner, group, unit, |_, u| {
+        Some(u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0) as P)
+    })
+    .expect("live unit goal queue");
     if previous == 0 {
         return false;
     }
@@ -780,8 +792,7 @@ pub fn ee_gamecpp_fx_goal_unit_location(
     unit: u32,
     on_tile: bool,
 ) -> Ge3DPoint {
-    let cx = goal_unit(owner, group, unit);
-    read_unit_in(owner, super::records::UnitKey::Handle(cx), |world, unit| {
+    goal_unit(owner, group, unit, |world, unit| {
         let at = if on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
         Some(position(&at.physical_model.location))
     })
@@ -858,14 +869,19 @@ pub fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
 
 /// The current player's doppelganger of the unit (or its complex unit) on the tile at (x, y).
 pub fn ee_gamecpp_fx_doppelganger(owner: &dyn GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool {
-    let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
-    let u = if complex { complex_of_in(owner, unit as P) } else { unit as P };
-    ee_sim::units::dm_body::has_doppelganger_of(
-        &mut ee_sim::units::dm_body::game::Game::for_owner(owner),
-        tile as u64,
-        u as u64,
-        super::records::g_fields().mCurrentPlayer as i64,
-    )
+    use ee_sim::units::dm_body::has_doppelganger_of;
+    owner.inspect(|world| {
+        let Some(view) = ee_sim::world::WorldView::from_world(world) else { return false };
+        let Some(tile) = view.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))) else {
+            return false;
+        };
+        let source = if complex {
+            ee_sim::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.complex_unit_handle_in(world))
+        } else {
+            unit
+        };
+        has_doppelganger_of(world, tile.handle(), source, view.current_player_index())
+    })
 }
 
 /// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation
@@ -894,7 +910,7 @@ pub fn ee_gamecpp_fx_weapon_point(
 
 /// The initialized contents before the effects capture rewinds or frees its file.
 pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
-    super::with_mem_bytes(file as P, <[u8]>::to_vec)
+    super::with_mem_bytes(super::fx_world::handle(file), <[u8]>::to_vec)
 }
 
 #[cfg(test)]

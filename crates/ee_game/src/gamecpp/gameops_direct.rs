@@ -149,15 +149,6 @@ mod stubs {
         unreachable!("CxSetIsDeletable: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_add(
-        _: &crate::sim_world::WorldCell,
-        _: &ee_sim::tech::area_records::AreaRecords,
-        _: P,
-        _: ee_sim::ids::AreaEffectHandle,
-    ) {
-        unreachable!("CxAreaEffectsAdd: no C++ in the tests")
-    }
-
     pub(crate) fn cx_area_effects_remove(
         _: &crate::sim_world::WorldCell,
         _: &ee_sim::tech::area_records::AreaRecords,
@@ -275,11 +266,11 @@ mod stubs {
         unreachable!("SoPlayNode: no C++ in the tests")
     }
 
-    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn so_play(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
         unreachable!("SoPlay: no C++ in the tests")
     }
 
-    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn so_play_once(_: P, _: &[i64], _: &[f32]) -> Option<u32> {
         unreachable!("SoPlayOnce: no C++ in the tests")
     }
 
@@ -319,24 +310,8 @@ mod stubs {
         unreachable!("CxSetColor: no C++ in the tests")
     }
 
-    pub(crate) fn file_open_read(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileOpenRead: no C++ in the tests")
-    }
-
-    pub(crate) fn file_close(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileClose: no C++ in the tests")
-    }
-
-    pub(crate) fn file_read_u_long(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("FileReadULong: no C++ in the tests")
-    }
-
     pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("CxMaxVelocity: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_height_at_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("UcHeightAt: no C++ in the tests")
     }
 
     pub(crate) fn tile_height_f(_: P, _: &[i64], _: &[f32]) -> f64 {
@@ -377,22 +352,17 @@ mod imp {
     use ee_render::gfx::effect_reads::{model_radius, Gobj};
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
-    use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
+    use crate::screens::area_effect_ffi::ee_screens_ae_radius;
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
 
     use super::super::records as rec;
     use super::super::{map, rast, P};
 
-    use ee_base::fs::{CppFile, FsFile};
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
 
-    use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
     use ee_sim::units::uu_ffi::compute_sound_in;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
-
-    /// `kFileAccessRead` (rust/base/lle_enums.h)
-    const FILE_ACCESS_READ: u32 = 1;
 
     fn v(p: P) -> *mut c_void {
         p as *mut c_void
@@ -574,7 +544,7 @@ mod imp {
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
     pub(crate) fn pw_gather_goal(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> P {
-        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(owner, goal) == 6 {
+        if goal != 0 && crate::gamecpp::goal_kind(owner, goal) == 6 {
             goal
         } else {
             0
@@ -834,16 +804,6 @@ mod imp {
         }
     }
 
-    /// `CxAreaEffectsAdd`.
-    pub(crate) fn cx_area_effects_add(
-        owner: &crate::sim_world::WorldCell,
-        records: &ee_sim::tech::area_records::AreaRecords,
-        p: P,
-        effect: ee_sim::ids::AreaEffectHandle,
-    ) {
-        ee_screens_ael_add(owner, records, p, effect)
-    }
-
     /// `CxAreaEffectsRemove`.
     pub(crate) fn cx_area_effects_remove(
         owner: &crate::sim_world::WorldCell,
@@ -1036,21 +996,21 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_valid_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rast::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
+        crate::gamecpp::map::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
     }
 
     /// `MeshIsSpaceMap`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rast::world_terrain().is_space_map() as i64
+        crate::gamecpp::map::world_terrain().is_space_map() as i64
     }
 
     /// `ViewportInverseApply`.
     #[allow(unused_variables)]
     pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let inverse = rast::game_viewport_ref().camera_inverse;
+        let inverse = rast::game_viewport().camera_inverse;
         *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
         0
     }
@@ -1179,19 +1139,19 @@ mod imp {
             .map_or(0, |n| n.0 as i64)
     }
 
-    fn play_sample(p: P, f: &[f32], once: bool) -> i64 {
-        let Some(row) = crate::preload_media::sound_obj(p) else { return i64::from(u32::MAX) };
+    /// The playing instance's id (`None`: no such sound object, no sound manager or no instance).
+    fn play_sample(p: P, f: &[f32], once: bool) -> Option<u32> {
+        let row = crate::preload_media::sound_obj(p)?;
         let (_, f) = pad(&[], f);
-        // (none: u32::MAX, as the C++ answered)
         let looping = !once && row.fields().mLooping;
-        i64::from(sound_manager().and_then(|m| m.play(row.sample(), f[0], f[1], f[2], looping)).unwrap_or(u32::MAX))
+        sound_manager()?.play(row.sample(), f[0], f[1], f[2], looping)
     }
 
-    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
         play_sample(p, f, false)
     }
 
-    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> Option<u32> {
         play_sample(p, f, true)
     }
 
@@ -1280,30 +1240,6 @@ mod imp {
         }
     }
 
-    /// `FileOpenRead`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        unsafe { CppFile::from_raw(v(p)) }.open(FILE_ACCESS_READ);
-        0
-    }
-
-    /// `FileClose`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        unsafe { CppFile::from_raw(v(p)) }.close();
-        0
-    }
-
-    /// `FileReadULong`.
-    #[allow(unused_variables)]
-    pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live out value the caller passed
-        unsafe { CppFile::from_raw(v(p)) }.read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
-    }
-
     /// `CxMaxVelocity`.
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
@@ -1320,18 +1256,6 @@ mod imp {
         .expect("live unit velocity")
     }
 
-    /// `UcHeightAt`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_height_at_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let t = *at::<Ge3DPoint>(a[1]);
-                f64::from(ee_units_ucn_height_at_in(crate::sim_world::cell(), p as u64, a[0] as u64, t.x, t.y, t.z))
-            }
-        }
-    }
-
     /// `TileHeight`.
     #[allow(unused_variables)]
     pub(crate) fn tile_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
@@ -1343,14 +1267,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::world_terrain().mesh_z(f[0], f[1]))
+        f64::from(crate::gamecpp::map::world_terrain().mesh_z(f[0], f[1]))
     }
 
     /// `MeshGetZ`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
+        f64::from(crate::gamecpp::map::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
     }
 
     /// `AeRadius`.

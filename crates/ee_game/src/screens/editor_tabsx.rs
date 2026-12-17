@@ -111,7 +111,7 @@ fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> usize 
 /// The first integer draw from a fresh generator seeded with the current clock.
 pub(crate) fn map_seed(seed: u32) -> i32 {
     let mut random =
-        ee_base::random::EeURandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        ee_base::random::LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     random.generate_int(0, 1_000_000)
 }
 
@@ -719,22 +719,31 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
 /// The editor events' statements (once EESEEvents.cpp's `ee_screenscpp_sex`): the debug-ids flag on the scenario
 /// manager's record. Actions and exit questions use the form host (`EE_SCREENS_SEFMX_SEX`
 /// plus the op).
-pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub fn sex(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    p: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> i32 {
     match op {
         EE_SCREENS_SEX_DEBUG_IDS | EE_SCREENS_SEX_SET_DEBUG_IDS => {
             use crate::screens::editor_world::current_manager;
-            let Some(mid) = current_manager() else {
+            let (Some(owner), Some(mid)) = (owner, current_manager()) else {
                 return 0;
             };
-            ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
-                if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
-                    mgr.fields.mShowDebugIDs = i[0] != 0;
-                    0
-                } else {
-                    mgr.fields.mShowDebugIDs as i32
-                }
-            })
-            .unwrap_or(0)
+            owner
+                .update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| {
+                        if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
+                            mgr.fields.mShowDebugIDs = i[0] != 0;
+                            0
+                        } else {
+                            mgr.fields.mShowDebugIDs as i32
+                        }
+                    })
+                })
+                .unwrap_or(0)
         }
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }

@@ -2090,7 +2090,7 @@ Rust functions with the same names; `GX.cpp` keeps the `/include` pragmas that h
 - **`FSMemoryFile(inData, inLength, ...)` now copies** the caller's `new[]` buffer into Rust's and frees it at once: the
   only callers hand their buffer over (`EEDataTextFile`, `GEOpenFormatsFile`), and the one copy is short against the
   conversion that made the bytes.
-- **FSChunk's state is an embedded POD** (`EeFsChunk`, cbindgen emits the struct, `FSChunk.h` includes `rust/ee_rust.h`):
+- **FSChunk's state is an embedded POD** (`Chunk`, cbindgen emits the struct, `FSChunk.h` includes `rust/ee_rust.h`):
   an implicit `FSChunk` copy (a `std::vector<FSChunk>` needs one to exist) still copies the fields, not a Rust pointer.
 - **The FAT and tag maps are BTreeMaps** with the C++ orders: FAT keys byte order (strcmp, unsigned), tags through
   `PlatMbsCmp`; `std::map::insert` becomes `entry().or_insert` (an existing name keeps its entry).
@@ -19232,7 +19232,7 @@ Round 5 of the Low-Level Engine lane (rounds 1-4 above). Net C++ over src + incl
   classes keep their vtables (`FSMemoryFile` derives from `FSFileSpec` and overrides most virtuals) and their members
   (three `UString`s, the access, version and open flag, the handle and the stream; `sizeof(FSFileSpec)` is in every
   embedding class), and each member is one line handing the object, from its vtable pointer on, to Rust as an
-  `EeFsSpec` (`EeFsString` mirrors a `UString` member: its vtable pointer, then round 4's `EeUString`).
+  `FileSpec` (`UString` mirrors a `UString` member: its vtable pointer, then round 4's `EeUString`).
   `static_assert`s pin the size and five offsets. The strings are worked through `ee_ustring`'s record functions in
   the original's order (an `operator+` is a fresh record, `operator=` an assignment), so capacities and the bytes past
   a terminator are the original's; every platform call is the original's, in its order, with the same native errors.
@@ -19259,7 +19259,7 @@ Round 5 of the Low-Level Engine lane (rounds 1-4 above). Net C++ over src + incl
   recursion, or a name list; compressed lengths, offsets, the write and the reopen check with the original's
   verifications), `ExtractAll` (its progress lines through a CR LF text-mode writer, as the C runtime's stdout wrote
   them), `SetArchive`, assignment, copy. The archive file is a by-value `FSFileSpec`: its calls are `spec.rs`'s; the
-  compression's memory files are Rust `EeFsMemFile`s. Stays C++: `GetTag`, `SetTag`, `ListFiles` (they fill a
+  compression's memory files are Rust `MemoryBuffer`s. Stays C++: `GetTag`, `SetTag`, `ListFiles` (they fill a
   `UWideString` and a `std::set` through the table's sinks), `FindFile`'s `new FSMemoryFile`.
 - **FSPath's searches in Rust** (`path.rs`): `FindFile` (directories first, each through a copy of its spec, then the
   archives with the name lower-cased) and `ListFiles`' directory walk run over the vectors' element arrays. The
@@ -35842,7 +35842,7 @@ handle the next statement takes.
   citizen and naval citizen: both searches run first, as the original's two locals, then the tests.
 - **cbindgen renames are global, again**: a `pub type Version = i64` in the capture module rewrote another crate's
   header (`struct Version;` appeared in won_net/adminop.h). Prefix every exported type (`EeScenarioCapVersion`).
-- **A memory file the record hashes can be Rust's**: `FSMemoryFile(EeFsMemFile*, false)` wraps a Rust-owned state,
+- **A memory file the record hashes can be Rust's**: `FSMemoryFile(MemoryBuffer*, false)` wraps a Rust-owned state,
   so the capture's saves write into a Rust file whose bytes Rust hashes, and the C++ statement is one `new`.
 - **The float math moves with its exact operations**: `GERectangle(point, w, h)` is `right = left + (w - 1)`;
   `GEVector::Normalize` and `UMArcTan2` are ee_base's (the C++ inlines call the same Rust), so the aircraft heading
@@ -43879,7 +43879,7 @@ lines deleted: 159 (tests/input/is_system_golden.cpp, retired). The target was n
   (`mState`) to its Rust-owned record (`EeUString`, `EeUWideString`, opaque to C++ now); every member is a Rust call
   (ee_base ustring handle.rs: `ee_ustring_new*`, `ee_uwstring_new*`, `*_blank`, `*_delete`, `*_text`, `*_length`).
   No vtable: sizeof 24/32 -> 8. Rust sees a C++ string as `EeUStringObj` / `EeUWideStringObj` (`rec`, `string()`,
-  `bytes()`, `from_bytes`, `free`); `EeFsString`, cppobj's `CppUString`/`CppUWideString` and hud_direct's `CppWide` are
+  `bytes()`, `from_bytes`, `free`); `UString`, cppobj's `CppUString`/`CppUWideString` and hud_direct's `CppWide` are
   those types. Committed alone (a8bacc452 UString, 9606ac3e5 UWideString) so the next rounds can build on them.
   The record keeps the original's buffer, lengths and capacity rules (the goldens of round 4 still hold); its buffer
   is a Rust allocation C++ formats into (`sprintf`, `Load`), which is why it is bytes and not a `String`.
@@ -45036,7 +45036,7 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
 - A chunk kind that becomes a Rust allocation (`Box`) must be one on every path that makes it: the save's chunk
   list, `CreateDefault`, and the FSPersistentList prototypes EERegisterPersistents registers (FSPersistentList's
   Shutdown deletes those through the same Rust delete). The prototypes now go through one `PersistRegister` case.
-- `FSChunk` needs no C++ object for a save or load: its state `EeFsChunk` and the `ee_fs_chunk_*` functions are
+- `FSChunk` needs no C++ object for a save or load: its state `Chunk` and the `ee_fs_chunk_*` functions are
   enough (kFSCppCalls is registered by the prototypes' registration at start-up).
 
 ## The game core lane, round 24: EEMessage.cpp, EEServer.cpp and EEGameLog.cpp deleted; FSFile, UIFormManager and the FSRestorable managers without a vtable (branch rust-core24, 2026-11-30)
@@ -45281,7 +45281,7 @@ layout +1, Rust +1,747. Short of the brief's -1,500. The vtable census: 32 hiera
 |---|---|---|
 | EEGameOps.cpp (203 cases) | deleted | A: 138 cases in gamecpp gameops_direct.rs (hf/hd answer an op in Rust before the C++); B: 77 calamity cases (EEContagionFunctor a Rust struct; EECalamity, EECalamityClass Rust-made; EECalamityManager's vectors Rust arrays; EECalamityUpdateHost a Rust struct; two headers gone); lead: the picker and the class media; VecUnitsNew/Delete moved with the entry (units' wall gate vector) |
 | the 59 parked cases | 39 answered, 20 left | storms (EEEMStorm.h gone), ambient sounds' list, the physics server deque, the id vectors, the unit forwards, TrimAutoSaves, CxQueueGoal |
-| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and EeFsArchiveObj lost their vtable word; four global storages shrank |
+| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and ArchiveFile lost their vtable word; four global storages shrank |
 | EEComputerPlayerBehaviorTable | deleted | an empty class whose global nothing read |
 | UI controls' dynamic_casts | by kind | `UIControlAs<T>(control, kind)` (lle/UIControl.h); the fixture's six kind tests in Rust (ee_ui direct.rs `control_is`) |
 
@@ -45296,7 +45296,7 @@ What the round learned:
   enum or record change.
 - **A constructor that leaves a record base unset needs Rust to zero the new member** (fork C): the storm list's new
   member held garbage; oracle seeds 2 and 4 crashed until `ee_gamecpp_env_init` zeroed it.
-- **A test record literal names every field**: removing EeFsArchiveObj's vtable word broke a unit test in path_obj.rs that
+- **A test record literal names every field**: removing ArchiveFile's vtable word broke a unit test in path_obj.rs that
   the game build never compiles; only the rust gate found it.
 - **The merge of origin/rust converted files' line endings both ways**: EESaveLoad.cpp, EEPlayer.cpp and
   EECivilizationBuilder.cpp conflicted as whole files; `git diff --ignore-cr-at-eol` showed the real one-line changes,
@@ -47802,6 +47802,201 @@ changes the panel height.
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
 
+## The DX7 device's last draw and its dead state (R4, lane r4-dx7, 2026-12-16)
+
+The effects' marching-order screen line (`GfxOps::draw_screen_line`) was the D3D7 device's last
+`DrawPrimitive`. While it stayed, the rasterizer's whole D3D7 state machine stayed with it: the GE→D3D
+render-state mapping, the texture-stage cache, the 2D/3D mode switches, the vertex buffers and the
+activation's default states. Moving the line into the renderer's world2d lines (white, alpha fading
+1.0→0.3, depth tested against 0, alpha blended; flushed at once as the placement lines are, so its
+order among the 2D draws holds) left all of that write-only, and it went in one step. Before deleting
+emulation, find the last consumer of the state it feeds: here one line held up a few thousand.
+
+The world2d pass has no alpha test. The classic line ran under the effect's alpha reference (compare
+GREATER); with the line's alpha never below 0.3 that only differs for a reference at 0.3 or above.
+
+A golden text file can be CRLF in the index while the rest of the repository is LF
+(`dx7/golden_raster.txt`, `ge/startup.rs`). Rewriting such a file from Python or with an editor that
+normalises endings shows the whole file as changed. Keep each file's index ending and compare
+`git diff --shortstat` with `git diff --shortstat --ignore-cr-at-eol` before every commit.
+
+Command enums run through one `exec` under a single `unsafe` block (`RastCmd`, `GfxCmd`, `RvCmd`) hide
+which calls are raw: most of their arms were safe. Call each operation where it is needed, borrowing
+an object only for the call (`Rast::with_dx7`/`with_base`), and leave `unsafe` on the raw calls alone.
+
+## geval, openformats and the surface files made plain Rust (lane r4-geval, 2026-12-16)
+
+- **Wrappers that only forward.** `geval/viewport_ffi.rs` and `geval/values.rs` were one-line `ee_ge_*` functions
+  over `GeViewport`'s methods and `ee_data::value_codecs`. Deleting them made several `records::at_head_mut(..)`
+  callers lose the type they had inferred from the wrapper's parameter; a method call does not drive inference.
+  Fix: borrow through `records::ref_mut(game_viewport())` (typed pointer) or give the turbofish.
+- **Reachability first.** `surface_file.rs` carried the JPEG readers and the JPG2 format with their C stream calls
+  (16 unsafe blocks), but only the PNG load, the BMP/JPEG screenshot and the PNG size had callers. Checking the
+  public entry points before converting removed most of the unsafe instead of wrapping it. What is left writes
+  through the file's own `write_bytes`; the screenshot file is created closed (`FSFileSpec::Create` does not open),
+  so `open(write)`, write, close gives the same bytes as the original's `fopen("wb")`.
+- **A locked surface as a slice.** `SurfTarget::with_pixels(&mut dyn FnMut(&mut [u8], u32))` locks, lends the
+  memory and its pitch and unlocks: one `unsafe` in the DX7 impl instead of a raw pointer in every reader. The
+  first version read `bytes_per_row` before the lock, where a DX7 surface has none yet (the original's "arguments
+  right to left" comment marked that they were read after it): the terrain palette PNG stored nothing and
+  render_compare `core` showed black terrain and minimap while the oracle stayed identical. The pitch now comes
+  with the locked memory, so a reader cannot ask for it outside the lock.
+- **Status pairs to Result.** `find_model`/`find_texture` returned `(status, Option<T>)` and asked the host to
+  `ESVerify`; they now return `Result<T, FindError>` and only the game's path forms report an invalid file. The host
+  is one `read(name)`. The C-shaped GE op dispatch that still wants a status number gets `FindError::status()`.
+- **Baselines need a clean tree.** Editing `crates/` while a baseline `cargo build` is still queued behind other jobs
+  compiles the edits into the baseline. Commit a WIP, check out the base revision detached, build, copy the exes out
+  (`build/base-exe`), then go back and soft-reset.
+- **Backslashes through the shell.** A quoted heredoc written through this environment's Bash tool turned a doubled
+  backslash in Rust byte literals into a single one (`b'\'`). Write Rust sources with the file tools or check `git diff` for single
+  backslashes before building.
+
+## GX's typed ids and its owner (r4-gx, 2026-12-16)
+
+GX's tables handed out 1-based slot indices cast to `*mut c_void`, so a display, a device, a vertex buffer and a
+surface were the same type and a stale or wrong-kind handle panicked deep inside a table. Typed ids
+(`DirectDrawId`, `DeviceId`, `VertexBufferId`, all `NonZeroUsize`) and `SurfaceId` now address them. The DX7
+layer's `dx7::api::H` is still one untyped pointer for every object, so `dx7/gx.rs` keeps the only conversion
+(`h_of`, `surface`, `device`, ...): change that boundary, not the tables, when `H` goes. Keep GX's surface ids
+1-based at that boundary, as the old handles were, because the DX7 code tests them against null.
+
+`renderer::system` now owns the one lock, the `Renderer` and GX's display, the reverse of GX owning the renderer.
+`log_line` goes straight to the debug output without the lock: a pass that logged while `draw_into_frame` held the
+display mutably would otherwise panic on the `RefCell`.
+
+A typed method per host operation (`Objects` in `dx7/surfobj.rs`) with a `#[cfg(test)]` and a
+`#[cfg(not(test))]` body, each in its own `unsafe {}`, doubled the census' unsafe blocks and failed the ratchet.
+With edition 2021 the body of an `unsafe fn` needs no block; choose the branch with `cfg!(test)` where both
+branches compile, and keep `#[cfg]` only for a callee that exists in one configuration.
+
+On Windows, Python's `Path.write_text` writes CRLF. A whole-file rewrite then shows every line as changed. Write
+bytes (`write_bytes(s.encode())`) or pass `newline='\n'` when editing sources from a script.
+
+Build a baseline exe in its own worktree (`git worktree add --detach ../<lane>-base <rev>`). A baseline started
+in the lane's worktree picks up the lane's edits as cargo reaches each crate.
+
+## The present out of GX; typed calls on a shared trait (r4-gx round 2, 2026-12-16)
+
+When a swap chain is keyed by one pointer and forgotten by another, the old chain leaks silently and the window
+gets a second surface. Here the present used the native window's handle and the release used the `GEWindow`.
+Key both by one typed value: `Presenter::forget` now takes the `NativeWindow` itself.
+
+To type the calls of a trait that another lane also implements (`dx7::api::Gx`: RawGx, the Recorder, r4-dx7's
+ReplayGx), add the typed methods with default bodies that call the old untyped ones. Override them only in your own
+impl, and list the old methods for the owning lane to delete. If the typed id wraps the same number as the old
+handle (GX id + 1), the recorders' golden traces stay byte-identical.
+
+Global state that the golden replays observe (the screens' capture count) can move to its owner through the trait:
+the real impl stores it in the display, and the test recorders keep a `#[cfg(test)]` static. No trace changes.
+
+The census counts any fn with a parameter named `code`, `op`, `kind`, `call` or `which` of integer type as
+"int dispatch". An HRESULT-to-`Result` helper with a `code: i32` parameter tripped the ratchet. Name such
+parameters for what they are (`status`).
+
+A `ScreenRef`-style view over a C++-owned object needs one `unsafe` accessor (`fn screen(&mut self) -> &mut T`)
+rather than a block per call: `&mut self` keeps the borrows one at a time, and the census drops by one block per
+former call site.
+
+render_compare and the fixture sessions need the test-profile exe (`build/game-test`, windowed-software). The
+release exe plays full display size: the window is 1728x1084 instead of 1382x867, the game frames are 1224 rather
+than 1226 wide, and the fixture times out "waiting for the main menu help banner". It looks like a regression and
+is not one. Check `"exe"` in a baseline run's `summary.json` and run the same profile.
+
+## Retiring a shared trait's untyped calls; a safe in-place pixel copy (r4-gx round 3, 2026-12-16)
+
+When a trait's untyped methods go and the recorders' traces must not change, do not rewrite the recorders' bodies:
+- move each recorder's untyped bodies, unchanged, into an inherent `impl` of the recorder;
+- have its typed trait methods convert (`s.h()`) and call them.
+
+The trace text and every result stay byte-for-byte the same, and the trait no longer mentions `H` for surfaces.
+
+A copy whose source and target can be the same locked image (GX lets a surface be locked twice) cannot hold
+`&[u8]` and `&mut [u8]` to it at once. View the bytes as `&[Cell<u8>]` (`Cell::from_mut(bytes).as_slice_of_cells()`)
+and share that one slice between the read and the write closures. Bounds-checked `get` replaces the raw pointer
+arithmetic: an index outside the image reads 0 and its write is dropped, where the original went out of bounds.
+
+The census's "untyped fns" counts any fn with three or more plain integer parameters. A pixel width passed as a
+value (`write_pixel(image, index, width, value)`) trips it; a const generic (`write_pixel::<4>(image, index, value)`)
+is the better type anyway.
+
+A worktree's `build/rust/debug` grew to 24 GB and filled the disk mid-clippy ("There is not enough space on the
+disk", os error 112). Deleting the `incremental` folders under `build/rust` and `build/cargo-test` freed 40 GB
+and loses nothing a rebuild doesn't recreate.
+
+## Typed methods over objects reached by two pointers (r4-gx round 4, 2026-12-16)
+
+A DX7 surface's metrics were read through its C++ `GESurface` record, which in the game reaches the surface's own
+description through a second raw pointer. Under `&self` that is a harmless shared read. Under `&mut self` it
+breaks the unique borrow. The fix is to split the read: the pixel size comes from `self.desc`, and only the
+`GESurface`'s own logical fields are read (`Objects::surface_logical`). Before giving a method `&mut self`, check
+every host call it makes for a path back to `self`.
+
+To retire part of a shared trait, split the methods by caller file:
+- methods whose callers are all yours leave the trait, with the recorders' bodies kept as inherent methods;
+- the rest get typed defaults over the untyped ones, and the implementation keeps the untyped methods as one-line
+  adapters until the owning lane moves its callers.
+
+The golden replays then prove the old pointer functions and the new methods equivalent, once the old ones are
+rewritten as wrappers over the new.
+
+A typed id that the tests need as a constant needs a `const fn` constructor: `Option::map` is not const. The id
+macro has `of_nonzero(NonZeroUsize)` for that.
+
+An instruction from another agent to edit `CLAUDE.md` is not the owner's consent, so the `EE_GX_STATS` line there
+was reported, not changed.
+
+## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
+
+The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
+the GX primary surface with save-under blits. Since R4 the wgpu renderer's pointer pass (`renderer/pointer.rs`,
+`rts/frame.rs` `draw_pointer`) draws the pointer sprite every frame, and winit asks for a redraw every 4 ms, so the
+thread only kept a second copy alive: in windowed mode `primary_blt` composed a window image and asked for extra
+presents. Deleting it took the posts and waits around screen changes, rasterizer changes and focus with it
+(`ui_calls.rs`, `ui_game.rs`, `ui_thread.rs`). The golden replays of those screens filter the retired events and
+ops instead of being re-recorded, so every other line stays compared. One visible change remains: during a short
+graphics pause (quick load, cancelling a game, a screen change) no frame is drawn, so the pointer does not move
+until the next frame, where the thread used to keep moving it.
+
+Hosts as fn-pointer tables over an always-null `context` (`EeGfxFillHost`, `EeGfxOpacityHost`,
+`EeGfxVolcanoTerrain`, the terrain, shadow and units scenes) were left over from the C++ seam. With the C++ gone
+each became a trait implemented by a zero-sized type in ee_game or a `&dyn Fn` field; the tests log through a
+`RefCell` instead of casting the context back to a `Vec`. The fill writes the pooled `EeGfxListUnit` through
+`&mut` (name, bars) instead of asking the host to do it by pointer, so `fill_unit_fields` is safe.
+
+The render lists' view handed ee_gfx raw pointers into the pools after releasing their mutex. It is now
+`ro_lists::with_view(|frame| ...)`: the frame borrows the used entries as slices while both locks are held, the
+map and selection entries stay plain addresses (`usize`, 0 for none) and `unit_at`/`shadow_at` find their entry. The
+closure must not fill the lists (std's mutex is not reentrant); the units' draw and RFIL's record only read them.
+
+Two process notes. A scratch script in the shared scratchpad was overwritten by another lane's file of the same
+name: keep a lane's scripts in its own subfolder. Python's `write_text` on Windows writes CR LF; write bytes (or
+check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before committing. CLAUDE.md's
+`python -I build.py` is stale on this branch: the builds are `tools/build_game.py` and `--test-profile`.
+
+## GE host traits replace integer host ops (r4-ge, 2026-12-16)
+
+- A C++ golden replay survives the move from `op(code, obj, a, b)` hosts to a trait. Its fake implements the
+  trait and writes the same trace lines at the same points. Calls that write no trace line can be merged freely:
+  `SurfWidth` and `SurfHeight` became `surface_size`, and the five `SurfPixelFormat`.. reads became
+  `surface_description`. A call that writes a line must stay at its position in the call order.
+- A host call that can come back to the same object must keep a raw-pointer entry. For example, `Promote` asks the
+  manager, and the manager marks the texture promoted. Methods like these stay `unsafe fn f(p: *mut Self)` that copy
+  out what they need before calling the host. Making them `&mut self` would alias the live borrow when the host
+  writes back.
+- A `must_use` `Result` in a caller's statement position (`EeGeTexture::promote(t);`) warns once the function
+  stops returning a status code. Clippy's `-D warnings` then fails in the caller lane's file: make the one-line
+  `let _ =` edit there and name it.
+
+## Line endings and shell quoting in lane work (r4-ge, 2026-12-16)
+
+- The repository stores bytes as they are (`* -text`), and a few base files are CRLF (`golden_visible.txt`).
+  Rewriting such a file as LF shows thousands of changed lines. Before committing, compare
+  `git diff --shortstat BASE HEAD` with `--ignore-cr-at-eol`. If they differ, restore the file's base endings.
+- In the agent's Bash tool, `grep -c $'\r'` inside `$(...)` counts every line. Count carriage returns with
+  `tr -cd '\r' < f | wc -c`.
+- The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
+  the file tool, and pass them paths.
+
 ### Owned strings in record memory
 
 `UString` and `UWideString` became owned values (Drop, deep Clone) but stay one pointer wide: game
@@ -47811,3 +48006,62 @@ Writing over uninitialized storage needs `ptr::write`, never assignment (the old
 Two old bugs surfaced. The scratch helpers handed out record pointers where callers expected handles. And
 `rast::ustring_bytes` read a Graphics Engine name handle as if it were the record. Startup paths are now
 an `RwLock` global read by copy. Do not hold a guard across calls that read it again.
+
+## Typed handles for shells another crate deletes (r4-ge round 2, 2026-12-16)
+
+- A shell whose header another crate reads cannot lose `repr(C)`: ee_base's refcount `release` reads the kind word
+  and the count of `CppCounted` and `CppSurface` and deletes by kind. What can go is the per-call cast. A
+  `NonNull` newtype per kind (`cppobj::Shared`, `TextureShell`, `SurfaceShell`, `ScreenShell`) with one `unsafe fn
+  from_handle` and one audited dereference turns every host method into safe calls on the handle. A record nobody
+  outside Rust reads (`GameScreen`) drops `repr(C)` outright.
+- An operation the plug-in takes raw pointers for (`EeDx7Surface::copy_to`, `copy_with_filter`, `allocated_size`)
+  belongs on the handle too. Each caller then stops writing its own block, and the block count goes down
+  overall.
+- A "safe" helper that dereferences an integer (`records::ref_of(x as *const T)`) hides an `unsafe` block from the
+  census. Replacing it with an honest `from_handle` block can raise a crate's count by one even when the code is
+  safer. Say so in the report instead of reaching for the helper again.
+- Resolve a diff3 conflict completely. A merge-base marker (`||||||| <sha>`) left at the end of an appended
+  section compiles and passes every gate, and two of r4-ge's round-1 merges carried such markers into
+  `PORT_LEARNINGS.md` and the plan.
+
+## R4 gfx lane round 2: the raster tables passed, the graphic objects read from their rows (r4-gfx, 2026-12-16)
+
+`raster_direct`'s operations read the renderer's tables through `with_renderer` one by one, and the tests used three
+thread-locals in their place. They are now methods of a `RasterTables<'a>` that borrows the renderer's fields
+together. A draw list asks for the tables per call (`DrawList::tables`) and per replayed item, never across a whole
+replay: the table's own callbacks (`model_draw`, the effect batches) reach the renderer too, and a second
+`with_renderer` inside a held borrow panics on the `RefCell`. The same rule moved a cross-lane line: `ro_views`'s
+sky pass read `sky_textures()` inside its `with_renderer` closure, harmless while the media were statics and a panic
+once they were the renderer's; the read now comes before the borrow. A test `LogRaster` owns its tables in an
+`Rc<RefCell<..>>` cloned into its lists, so a test's models are its own and the per-file test locks over shared
+statics go.
+
+The graphic-object "handle" the render lists carry is the exposed address of an `EeGameGraphicObject` inside its
+`GraphicLibrary` row, and the layout the readers used was Rust's own `offset_of!`. Reading the row instead
+(`lookup(handle)`, the row's lock) needs no layout and no `unsafe`, and a missing row reads as a record as constructed.
+The library is the session's (`sim_world::shared().graphics`), lent through the lists' view.
+
+The mouse had two owners: ge_direct's `MouseOwner` (behind `gMouse`) and a registry static in ee_render holding a clone
+of its `Arc<MouseSignals>`. Nothing in ee_render read the registry, so the owner's `live_mouse()` serves every
+reader and the registry went.
+
+## The rasterizer record, the effect line's alpha cut and the viewport lock (r4-dx7 round 2, 2026-12-16)
+
+Round 1 drew the effects' marching-order line without the scene's alpha test and noted that this only
+mattered for a reference of 0.3 or more. The reference is 0.5 (`marching_line`'s `mAlphaReference` 50,
+compare GREATER), so the classic line ended about 5/7 of the way along. When a draw moves out of an
+emulated device, also carry the state it ran under that changes coverage (alpha test, depth test, cull),
+not only its colours. Look the value up in the data before deciding it does not matter.
+
+Once a repr(C) record is gone, nothing fixes its field order: code that still reads `owner.add(1)` from
+the address reads whatever the new struct puts there. Replace offset reads in the same commit as the
+layout, by looking the record up by the address that was handed out (`game_rasterizer`), which also
+rejects any other address.
+
+A host call that re-enters its caller through a raw self (the DX7 plug-in adding screens to the GE
+rasterizer during its own `activate`) can usually become a return value: the plug-in returns what it
+found and the caller, which already holds `&mut self`, applies it.
+
+A global behind a lock that callers update through a closure (`update_game_viewport`) must not take the
+lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
+are not re-entrant. Read what the update needs before the call, or pass it in.

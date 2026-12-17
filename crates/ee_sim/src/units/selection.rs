@@ -8,22 +8,54 @@
 
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 
-/// The C++ the selection's bodies call beyond the groups'.
-pub trait SelectionHost: GroupHost {
-    /// the unit's class's `IsSelectable(unit)`
+/// Selection decisions use the same generation for the unit, fog of war and player.
+pub trait SelectionRecords: GroupRecords {
     fn selection_candidate(&self, unit: u64) -> Option<go::GroupUnit>;
-    /// `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player id)`
-    fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool;
-    /// Selection cues only advance during local selection. Acknowledgements are independent.
-    fn play_sound(&mut self, player: u64, unit: u64, cue: Sound);
-    /// the player's `mViewedUnit` and its store (no reference counted)
-    fn viewed_unit(&mut self, player: u64) -> u64;
+    fn has_doppelganger(&self, player: u64, unit: u64) -> bool;
+    fn viewed_unit(&self, player: u64) -> u64;
+    fn sees_all(&self, player: u64) -> bool;
+}
+
+/// Effects run only after releasing the selection records.
+pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
+    fn play_sound(&mut self, player: u64, speaker: Speaker, cue: Sound);
+    fn current_view(&self, player: u64) -> SelectionView {
+        self.inspect(|_, records| SelectionView {
+            group: records.selection_pair(player).active as G,
+            unit: records.viewed_unit(player),
+        })
+    }
+    /// Resolve the requested unit and append it together. Removal and
+    /// presentation can re-enter, so complete them after the edit.
+    fn edit_member(&mut self, player: u64, request: SelectionMember) -> Option<u64>
+    where
+        Self: Sized,
+    {
+        let (change, after) = self.update_world(|world| {
+            let change = request.resolve(world, world, player)?;
+            let after = match change {
+                MemberChange::Add(group, unit) => match go::MemberSource::Unit(unit).prepare(world, world, group) {
+                    Ok(add) => add.publish(world, group),
+                    Err(after) => after,
+                },
+                MemberChange::Remove(..) => go::AddedMember::Done,
+            };
+            Some((change, after))
+        })?;
+        match change {
+            MemberChange::Add(group, unit) => {
+                after.finish(self, group);
+                Some(unit)
+            }
+            MemberChange::Remove(group, unit) => {
+                go::remove_unit(self, group, unit);
+                None
+            }
+        }
+    }
+    /// Store and retain the new unit after the previous reference is released.
     fn set_viewed_unit(&mut self, player: u64, unit: u64);
-    /// the player's `mSeesAll`
-    fn sees_all(&mut self, player: u64) -> bool;
-    /// Test and store the acknowledgement in the same player edit.
-    fn try_acknowledge(&mut self, player: u64) -> bool;
-    /// `EESelectPick(player, ids)` and its USPK record (TEST ONLY)
+    /// Finish the USPK capture before adding any members.
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32>;
 }
 
@@ -37,122 +69,220 @@ pub enum Sound {
     Acknowledgement,
 }
 
-fn active<H: SelectionHost>(h: &mut H, player: u64) -> G {
-    h.player_selection(player).active as G
+pub struct SelectionView {
+    group: G,
+    pub(super) unit: u64,
 }
 
-fn first_selected<H: SelectionHost>(h: &mut H, player: u64) -> u64 {
-    h.inspect(|w, records| go::first_unit(w, records.selection_pair(player).active as G))
+pub enum SelectionMember {
+    Join(u64),
+    Pick { group: G, id: u32 },
+    Add { group: G, id: u32, toggle: bool },
+}
+
+pub(super) enum MemberChange {
+    Add(G, u64),
+    Remove(G, u64),
+}
+
+impl SelectionMember {
+    pub(super) fn resolve(
+        self,
+        world: &crate::World,
+        records: &impl GroupRecords,
+        player: u64,
+    ) -> Option<MemberChange> {
+        match self {
+            Self::Join(unit) => {
+                let g = records.selection_pair(player).active as G;
+                (!go::contains(world, g, unit)).then_some(MemberChange::Add(g, unit))
+            }
+            Self::Pick { group, id } => {
+                let unit = records.player_unit(player, id);
+                Some(MemberChange::Add(group, records.snapshot(unit).complex))
+            }
+            Self::Add { group, id, toggle } => {
+                let unit = records.player_unit(player, id);
+                if unit == 0 {
+                    return None;
+                }
+                let complex = records.snapshot(unit).complex;
+                let c = records.snapshot(complex);
+                if !go::contains(world, group, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
+                    Some(MemberChange::Add(group, complex))
+                } else {
+                    toggle.then_some(MemberChange::Remove(group, complex))
+                }
+            }
+        }
+    }
 }
 
 /// `UpdateSelection(unit, flag)`: a unit with the flag empties the selection first; the unit becomes the viewed one
 /// (the reference moves).
 pub fn update_selection<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) {
     if unit != 0 && flag {
-        let g = active(h, player);
-        go::clear(h, g);
+        go::clear_active_selection(h, player);
     }
-    let old = h.viewed_unit(player);
+    let old = h.current_view(player).unit;
+    replace_view(h, player, old, unit);
+}
+
+fn replace_view(h: &mut impl SelectionHost, player: u64, old: u64, unit: u64) {
     if old != 0 {
         h.dereference_unit(old);
     }
     h.set_viewed_unit(player, unit);
-    if unit != 0 {
-        h.reference_unit(unit);
-    }
 }
 
-/// `TrySelectUnit(unit, flag)`: an own unit on the map joins the selection; a foreign unit is only viewed (refused
-/// while own units are selected, with the flag).
-pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) -> bool {
-    let u = h.unit(unit);
-    let mut result = true;
-    if flag {
-        if u.player == player {
-            if u.has_tile_node {
-                update_selection(h, player, 0, true);
-                let g = active(h, player);
-                if !h.inspect(|w, _| go::contains(w, g, u.complex)) {
-                    go::add(h, g, u.complex);
-                }
+enum Selection {
+    Join { complex: u64, viewed: u64 },
+    View,
+    Unchanged(bool),
+}
+
+impl Selection {
+    fn decide(
+        world: &crate::World,
+        records: &impl SelectionRecords,
+        player: u64,
+        u: &go::GroupUnit,
+        flag: bool,
+    ) -> Self {
+        if flag && u.player != player {
+            let g = records.selection_pair(player).active as G;
+            if go::first_unit(world, g) != 0 {
+                return Self::Unchanged(false);
             }
-        } else if first_selected(h, player) != 0 {
-            result = false;
+            Self::View
+        } else if u.has_tile_node {
+            Self::Join { complex: u.complex, viewed: records.viewed_unit(player) }
+        } else if !flag && go::len(world, records.selection_pair(player).active as G) == 0 {
+            Self::View
         } else {
-            update_selection(h, player, unit, true);
-        }
-    } else if u.has_tile_node {
-        update_selection(h, player, 0, true);
-        let g = active(h, player);
-        if !h.inspect(|w, _| go::contains(w, g, u.complex)) {
-            go::add(h, g, u.complex);
-        }
-    } else {
-        let g = active(h, player);
-        if h.inspect(|world, _| go::len(world, g)) == 0 {
-            update_selection(h, player, unit, true);
+            Self::Unchanged(true)
         }
     }
-    result
+
+    fn apply(self, h: &mut impl SelectionHost, player: u64, unit: u64) -> bool {
+        match self {
+            Self::Join { complex, viewed } => {
+                replace_view(h, player, viewed, 0);
+                // Releasing a viewed unit can replace the active group.
+                h.edit_member(player, SelectionMember::Join(complex));
+            }
+            Self::View => update_selection(h, player, unit, true),
+            Self::Unchanged(result) => return result,
+        }
+        true
+    }
 }
 
-/// `SelectUnit(id, flag, new_group)`: a selectable unit selected (a path point always; a living unit the player may
-/// see, playing its sound for the local player's own; else a visible resource other than a farm); never a volcano.
+/// `TrySelectUnit(unit, flag)`: own units join the selection, foreign units can be viewed.
+pub fn try_select_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64, flag: bool) -> bool {
+    Attempt::Direct.select(h, player, unit, flag)
+}
+
+enum Attempt {
+    Direct,
+    Resource { selected_owner: Option<u64> },
+}
+
+impl Attempt {
+    fn select(self, h: &mut impl SelectionHost, player: u64, unit: u64, flag: bool) -> bool {
+        let choice = h.inspect(|world, records| {
+            // A previous selection may have changed ownership or fog of war.
+            match self {
+                Self::Resource { selected_owner }
+                    if selected_owner.is_some_and(|owner| records.player_id(owner) == 0)
+                        || records.has_doppelganger(player, unit) =>
+                {
+                    Selection::Unchanged(false)
+                }
+                _ => Selection::decide(world, records, player, &records.snapshot(unit), flag),
+            }
+        });
+        choice.apply(h, player, unit)
+    }
+}
+
+/// `SelectUnit(id, flag, new_group)`.
 pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool, new_group: bool) {
-    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
-    update_selection(h, player, 0, true);
+    select_id(h, player, id as u32, flag, GroupChoice::Explicit(new_group));
+}
+
+/// Adding a unit starts a new selection when its owner differs.
+pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
+    select_id(h, player, id as u32, flag, GroupChoice::ByOwner);
+}
+
+enum GroupChoice {
+    Explicit(bool),
+    ByOwner,
+}
+
+fn select_id(h: &mut impl SelectionHost, player: u64, id: u32, flag: bool, choice: GroupChoice) {
+    let Some((unit, viewed, new_group)) = h.inspect(|world, records| {
+        let unit = records.member_by_id(id);
+        let reset = match choice {
+            GroupChoice::Explicit(reset) => reset,
+            GroupChoice::ByOwner if unit == 0 => return None,
+            GroupChoice::ByOwner if flag => {
+                let owner = records.player_id(records.snapshot(unit).player);
+                let first = go::first_unit(world, records.selection_pair(player).active as G);
+                owner != records.player_id(player)
+                    || first == 0
+                    || records.player_id(records.snapshot(first).player) != owner
+            }
+            GroupChoice::ByOwner => false,
+        };
+        Some((unit, records.viewed_unit(player), reset))
+    }) else {
+        return;
+    };
+    // Releasing the old view can replace both the group and the candidate.
+    // Keep the original handle and check its eligibility after the release.
+    replace_view(h, player, viewed, 0);
     if new_group {
-        let g = active(h, player);
-        go::clear(h, g);
+        go::clear_active_selection(h, player);
     }
     if unit == 0 {
         return;
     }
-    let Some(u) = h.selection_candidate(unit) else {
-        return;
-    };
-    if u.unit_type == TYPE_PATH_POINT {
-        try_select_unit(h, player, unit, flag);
-    } else if u.unit_type != TYPE_VOLCANO {
-        if u.hit_points > 0
-            && (!flag || h.sees_all(player) || u.player == player || !h.has_doppelganger(player, unit))
-            && try_select_unit(h, player, unit, flag)
-        {
-            let owner = u.player;
-            if owner == player || h.inspect(|_, records| records.player_id(owner) == 0) {
-                if owner == player {
-                    h.play_sound(player, unit, Sound::Selection);
-                }
-                return;
-            }
-        }
-        if u.resource_amount > 0 && u.unit_type != TYPE_FARM && !h.has_doppelganger(player, unit) {
-            try_select_unit(h, player, unit, flag);
-        }
-    }
-}
-
-/// `AddUnitToSelectedGroup(id, flag)`: selected, a new selection when adding (flag) a unit of another player than
-/// the player's or the selection's.
-pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
-    let Some(new_group) = h.inspect(|world, records| {
-        let unit = records.member_by_id(id as u32);
-        if unit == 0 {
+    let Some((owner, first, resource)) = h.inspect(|world, records| {
+        let u = records.selection_candidate(unit)?;
+        if u.unit_type == TYPE_VOLCANO {
             return None;
         }
-        let owner_id = records.player_id(records.snapshot(unit).player);
-        Some(
-            flag && {
-                let first = go::first_unit(world, records.selection_pair(player).active as G);
-                owner_id != records.player_id(player)
-                    || first == 0
-                    || records.player_id(records.snapshot(first).player) != owner_id
-            },
-        )
+        let path = u.unit_type == TYPE_PATH_POINT;
+        let visible = path
+            || (u.hit_points > 0
+                && (!flag
+                    || records.sees_all(player)
+                    || u.player == player
+                    || !records.has_doppelganger(player, unit)));
+        let first = visible.then(|| Selection::decide(world, records, player, &u, flag));
+        let resource = !path && u.resource_amount > 0 && u.unit_type != TYPE_FARM;
+        Some(((!path).then_some(u.player), first, resource))
     }) else {
         return;
     };
-    select_unit(h, player, id, flag, new_group);
+    let selected_owner = if let Some(choice) = first {
+        let selected = choice.apply(h, player, unit);
+        let Some(owner) = owner else {
+            return;
+        };
+        if selected && owner == player {
+            h.play_sound(player, Speaker::Unit(unit), Sound::Selection);
+            return;
+        }
+        selected.then_some(owner)
+    } else {
+        None
+    };
+    if resource {
+        Attempt::Resource { selected_owner }.select(h, player, unit, flag);
+    }
 }
 
 /// `AddUnitsToSelectedGroup(ids)` (`toggle` false) and `AddAndRemoveUnitsFromSelectedGroup(ids)` (true): the
@@ -160,30 +290,15 @@ pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, f
 /// plays its sound during a local selection.
 pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: bool) {
     let mut last = 0;
-    let g = active(h, player);
-    update_selection(h, player, 0, true);
+    let SelectionView { group, unit } = h.current_view(player);
+    replace_view(h, player, unit, 0);
     for &id in ids {
-        let Some((complex, add)) = h.inspect(|world, records| {
-            let unit = records.player_unit(player, id as u32);
-            if unit == 0 {
-                return None;
-            }
-            let complex = records.snapshot(unit).complex;
-            let c = records.snapshot(complex);
-            let selected = world.groups().get_raw(g as u64).is_some_and(|gr| gr.units.contains(&complex));
-            Some((complex, !selected && c.built && c.unit_type != TYPE_PATH_POINT))
-        }) else {
-            continue;
-        };
-        if add {
-            go::add(h, g, complex);
+        if let Some(complex) = h.edit_member(player, SelectionMember::Add { group, id: id as u32, toggle }) {
             last = complex;
-        } else if toggle {
-            go::remove_unit(h, g, complex);
         }
     }
     if last != 0 {
-        h.play_sound(player, last, Sound::Selection);
+        h.play_sound(player, Speaker::Unit(last), Sound::Selection);
     }
 }
 
@@ -191,50 +306,125 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
 /// during a local selection.
 pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
     let mut last = 0;
-    let g = active(h, player);
-    update_selection(h, player, 0, true);
-    go::clear(h, g);
+    let SelectionView { group, unit } = h.current_view(player);
+    replace_view(h, player, unit, 0);
+    go::clear(h, group);
     let ids32: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
     for id in h.select_pick(player, &ids32) {
-        let complex = h.inspect(|_, records| records.snapshot(records.player_unit(player, id)).complex);
-        go::add(h, g, complex);
-        last = complex;
+        last = h.edit_member(player, SelectionMember::Pick { group, id }).unwrap_or(0);
     }
     if last != 0 {
-        h.play_sound(player, last, Sound::Selection);
+        h.play_sound(player, Speaker::Unit(last), Sound::Selection);
     }
 }
 
-/// `DeselectUnit(unit)`: out of both selections, or (the viewed unit, or one with no complex unit) no longer viewed.
+enum Deselect {
+    Remove(go::SelectionPair, u64),
+    ClearView(u64),
+}
+
+impl Deselect {
+    fn decide(records: &impl SelectionRecords, player: u64, unit: u64) -> Option<Self> {
+        let viewed = records.viewed_unit(player);
+        let complex = records.snapshot(unit).complex;
+        if unit != viewed && complex != 0 {
+            Some(Self::Remove(records.selection_pair(player), complex))
+        } else {
+            (viewed != 0).then_some(Self::ClearView(viewed))
+        }
+    }
+    fn apply(self, h: &mut impl SelectionHost, player: u64) {
+        match self {
+            Self::Remove(groups, complex) => {
+                go::remove_unit(h, groups.active as G, complex);
+                go::remove_unit(h, groups.selected as G, complex);
+            }
+            Self::ClearView(viewed) => {
+                h.dereference_unit(viewed);
+                h.set_viewed_unit(player, 0);
+            }
+        }
+    }
+}
+
+/// `DeselectUnit(unit)`: remove from both groups or release the viewed unit.
 pub fn deselect_unit<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
-    let viewed = h.viewed_unit(player);
-    let complex = h.unit(unit).complex;
-    if unit != viewed && complex != 0 {
-        let (a, s) = {
-            let groups = h.player_selection(player);
-            (groups.active, groups.selected)
+    deselect(h, player, DeselectTarget::Handle(unit));
+}
+
+pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64) {
+    deselect(h, player, DeselectTarget::Saved(id as u32));
+}
+
+enum DeselectTarget {
+    Handle(u64),
+    Saved(u32),
+}
+
+fn deselect(h: &mut impl SelectionHost, player: u64, target: DeselectTarget) {
+    let change = h.inspect(|_, records| {
+        let unit = match target {
+            DeselectTarget::Handle(unit) => unit,
+            DeselectTarget::Saved(id) => {
+                let unit = records.member_by_id(id);
+                if unit == 0 {
+                    return None;
+                }
+                unit
+            }
         };
-        go::remove_unit(h, a as G, complex);
-        go::remove_unit(h, s as G, complex);
-    } else if viewed != 0 {
-        h.dereference_unit(viewed);
-        h.set_viewed_unit(player, 0);
+        Deselect::decide(records, player, unit)
+    });
+    if let Some(change) = change {
+        change.apply(h, player);
     }
 }
 
-/// `RemoveUnitFromSelectedGroup(id)`.
-pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64) {
-    let unit = h.inspect(|_, records| records.member_by_id(id as u32));
-    if unit != 0 {
-        deselect_unit(h, player, unit);
+impl super::step::UnitStep<'_> {
+    pub(super) fn install_view(mut self, player: u64) {
+        let unit = self.handle;
+        super::player::with_player_mut_in(self.world, player, |p| {
+            p.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+        });
+        if unit != 0 {
+            self.retain();
+        }
+    }
+}
+
+/// Resolve a speaker after any random draw observer, in the edit that checks the delay.
+pub enum Speaker {
+    Unit(u64),
+    Live(u32),
+    Member { group: u64, index: usize },
+}
+
+impl Speaker {
+    pub(super) fn resolve(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Unit(unit) => unit,
+            Self::Live(id) => crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            Self::Member { group, index } => go::unit_at(world, group as G, index),
+        }
+    }
+
+    pub(super) fn play(self, h: &mut impl SelectionHost, player: u64) {
+        h.play_sound(player, self, Sound::Acknowledgement);
+    }
+}
+
+/// Draw exactly once for each nonempty group, even during the acknowledgement delay.
+pub(super) fn acknowledge_group(h: &mut impl SelectionHost, player: u64, group: u64) {
+    let (count, random) = h.inspect(|world, _| (go::len(world, group as G), world.shared.random.clone()));
+    if count != 0 {
+        let index = random.generate_int(0, (count - 1) as i32) as usize;
+        Speaker::Member { group, index }.play(h, player);
     }
 }
 
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.
 pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
-    if h.try_acknowledge(player) {
-        h.play_sound(player, unit, Sound::Acknowledgement);
-    }
+    Speaker::Unit(unit).play(h, player)
 }
 
 /// A changed selection always plays. The same selection must pass the
@@ -272,13 +462,33 @@ pub struct UpgradeValues {
     pub unit_type: i64,
 }
 
-/// The player calls of `RefreshUpgrades` beyond the selection's.
-pub trait UpgradesHost: SelectionHost {
+/// Read the roster in the edit that finishes the upgrade. Each member is
+/// checked again after previous members' hit-point and area-effect callbacks.
+pub struct UpgradeBatch {
+    before: UpgradeValues,
+    after: UpgradeValues,
+    units: Vec<u64>,
+}
+
+impl UpgradeBatch {
+    pub(super) fn prepare(
+        records: &impl GroupRecords,
+        player: u64,
+        before: UpgradeValues,
+        after: UpgradeValues,
+    ) -> Option<Self> {
+        if before.hit_points == after.hit_points && before.flight == after.flight && before.kind == after.kind {
+            return None;
+        }
+        Some(Self { before, after, units: records.player_units(player) })
+    }
+}
+
+pub trait UpgradesHost {
     /// the upgrade's `Init()`
-    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<(UpgradeValues, UpgradeValues)>;
-    /// the unit's `SetHitPoints(v)`, the complex unit's `SetFlightTime(v)` and `MakeAreaEffects()`
-    fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32);
+    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<UpgradeBatch>;
+    /// Return the complex unit after any hit point callback and flight adjustment.
+    fn upgrade_member(&mut self, unit: u64, before: UpgradeValues, after: UpgradeValues) -> Option<u64>;
     fn make_area_effects(&mut self, complex: u64);
 }
 
@@ -304,43 +514,59 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+pub(super) struct MemberUpgrade {
+    pub complex: u64,
+    pub hit_points: Option<i32>,
+}
+
+impl MemberUpgrade {
+    pub(super) fn plan(
+        records: &impl GroupRecords,
+        unit: u64,
+        before: UpgradeValues,
+        after: UpgradeValues,
+    ) -> Option<Self> {
+        let u = records.snapshot(unit);
+        if u.unit_type != after.unit_type {
+            return None;
+        }
+        let complex = u.complex;
+        let hit_points = (before.hit_points != after.hit_points && (complex == 0 || records.snapshot(complex).built))
+            .then(|| rescale(u.hit_points as i32, before.hit_points, after.hit_points))
+            .filter(|v| *v > 0);
+        Some(Self { complex, hit_points })
+    }
+}
+
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
 /// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
 /// one), before the game reapplies civilization upgrades.
 pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
     let mut cursor = UpgradeCursor::default();
-    while let Some((before, after)) = h.refresh_next(player, &mut cursor) {
-        let UpgradeValues { flight: old_flight, hit_points: old_hit_points, kind: old_kind, .. } = before;
-        let UpgradeValues { flight, hit_points, kind, unit_type } = after;
-        if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
-            continue;
-        }
-        for unit in h.inspect(|_, records| records.player_units(player)) {
-            let Some((u, built)) = h.inspect(|_, records| {
-                let u = records.snapshot(unit);
-                if u.unit_type != unit_type {
-                    return None;
+    while let Some(UpgradeBatch { before, after, units }) = h.refresh_next(player, &mut cursor) {
+        for unit in units {
+            if let Some(complex) = h.upgrade_member(unit, before, after) {
+                if before.kind != after.kind {
+                    h.make_area_effects(complex);
                 }
-                Some((u, u.complex != 0 && records.snapshot(u.complex).built))
-            }) else {
-                continue;
-            };
-            let complex = u.complex;
-            if old_hit_points != hit_points && (complex == 0 || built) {
-                let v = rescale(u.hit_points as i32, old_hit_points, hit_points);
-                if v > 0 {
-                    h.set_hit_points(unit, v);
-                }
-            }
-            if complex == 0 {
-                continue;
-            }
-            if old_flight != flight {
-                h.rescale_flight_time(complex, old_flight, flight);
-            }
-            if old_kind != kind {
-                h.make_area_effects(complex);
             }
         }
     }
+}
+
+#[test]
+fn installing_a_view_publishes_the_same_unit_it_retains() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let owner = Box::new(crate::world::Player::new());
+    let player = owner.as_handle();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let count = world.units().holders(id).unwrap();
+    UnitStep::for_tick(&mut world, handle).install_view(player);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw() as u64, handle);
+    assert_eq!(world.units().holders(id), Some(count + 1));
+    UnitStep::for_tick(&mut world, 0).install_view(player);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw(), 0);
+    assert_eq!(world.units().holders(id), Some(count + 1));
 }

@@ -89,7 +89,7 @@ fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
             return;
         }
         if cx != 0 {
-            if all || !super::message::group_contains(pobj(current).mActiveGroup.raw(), cx) {
+            if all || !super::message::group_contains(owner, pobj(current).mActiveGroup.raw(), cx) {
                 crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
             }
         } else {
@@ -107,7 +107,9 @@ fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
 /// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
 fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     let mut next = 0;
-    while let Some(slot) = ee_sim::units::player_upgrades::next_research_class(owner, pl as u64, next) {
+    while let Some(slot) =
+        owner.inspect(|world| ee_sim::units::player_upgrades::next_research_class(world, pl as u64, next))
+    {
         next = slot.index + 1;
         let i = slot.index as i32;
         let class = slot.class as P;
@@ -145,7 +147,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 // SAFETY: the player's record
                 crate::lle::nemsg::set_originating_slot(message, super::records::pl_rts_mut(pl).mSlot);
-                super::net::global().local_input(message, 0xff);
+                super::net::global().local_input(message, 0xff).ok();
             }
         }
         CheatAction::ResearchAll => research_all(owner, pl),
@@ -160,10 +162,13 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                     .and_then(|id| world.player(id))
                     .and_then(|player| player.objects.mTechnologies)
                     .expect("a live tech tree");
-                (epoch > tech.tree_fields(id).mCurrentEpoch).then_some(id)
+                if epoch <= tech.tree_fields(id).mCurrentEpoch {
+                    return None;
+                }
+                ee_sim::tech::nodes::BoundTree::resolve(world, id)
             });
             if let Some(tree) = tree {
-                ee_sim::tech::nodes::TreeWalk::in_owner(owner, tree).set_epoch(epoch);
+                tree.walk_in(owner).set_epoch(epoch);
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
@@ -203,14 +208,15 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
             let local = pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), if win { local } else { !local });
         }
-        CheatAction::AddResource(resource, amount) => {
-            // SAFETY: a live player
-            ee_sim::units::player_kind::add_resource(owner, pl as u64, resource as i32, amount as i32);
-        }
-        CheatAction::ClearResource(resource) => {
-            // SAFETY: the player's record
-            let f = crate::gamecpp::records::saved(pl);
-            f.mResourceCaps[resource as usize] = 0;
+        CheatAction::AddResource(resource, _) | CheatAction::ClearResource(resource) => {
+            owner.update(|world| {
+                if let CheatAction::AddResource(_, amount) = action {
+                    ee_sim::units::player_kind::add_resource_in(world, pl as u64, resource, amount);
+                } else {
+                    world.player_by_handle_mut(pl as u64).expect("live cheat player").saved.mResourceCaps
+                        [resource as usize] = 0;
+                }
+            });
         }
     }
 }
@@ -252,7 +258,7 @@ impl CheatHost for Host<'_> {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
         let map = super::map::world_map();
-        let (tx, ty) = if map != 0 { super::rast::terrain_of(map).closest_tile_to_point(point) } else { (0, 0) };
+        let (tx, ty) = if map != 0 { crate::rts::map::terrain(map).closest_tile_to_point(point) } else { (0, 0) };
         if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64) != 0 } {
             camera_to(tx as f32, ty as f32);
         }
@@ -310,8 +316,8 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
 struct SweepHost<'a>(&'a Recording, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl CheatSweepHost for SweepHost<'_> {
-    fn epoch(&self, tree: ee_sim::ids::TechTreeId) -> i32 {
-        self.1.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch)
+    fn append_players(&self, roster: ee_sim::world::WorldView<'_>, out: &mut ee_sim::app::capture_record::Payload) {
+        self.1.inspect(|world| crate::app::cheat_capture::append_players(world, roster, out));
     }
 
     fn recording_active(&self) -> bool {
@@ -341,22 +347,6 @@ impl CheatSweepHost for SweepHost<'_> {
 
     fn set_enabled(&mut self, on: bool) -> bool {
         std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
-    }
-
-    fn levels(&mut self, player: u64, index: u32) -> Option<Option<[i32; 16]>> {
-        let pl = player as P;
-        if index as i64 >= ee_sim::units::player_upgrades::slots(self.1, pl as u64) as i64 {
-            return None;
-        }
-        let upgrade = ee_sim::units::player_upgrades::at(self.1, pl as u64, index as usize) as P;
-        if upgrade == 0 {
-            return Some(None);
-        }
-        let mut out = [0i32; 16];
-        for (j, slot) in out.iter_mut().enumerate() {
-            *slot = upgrade_level(upgrade, j);
-        }
-        Some(Some(out))
     }
 
     fn camera(&mut self) -> [f32; 3] {

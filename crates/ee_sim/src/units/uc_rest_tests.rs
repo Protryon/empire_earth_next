@@ -19,17 +19,10 @@ use FlightRead::*;
 pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
-    applies: bool,
-    elevation_units: Vec<u64>,
-    elevation_rows: Vec<i64>,
-    captures: Vec<EeCombatElevationIn>,
-    audio: Option<([f32; 3], f32)>,
-    doppler: Option<(u64, usize)>,
 
     pub terrain: i32,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
-    storage: u64,
     reachable: u64,
     checked: Vec<u64>,
     continents: Vec<[i32; 2]>,
@@ -68,26 +61,19 @@ impl ContainerHost for Mock {
     fn target_continent(&mut self, _: u64) -> u64 {
         panic!("no target supplied")
     }
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
-        self.rest.continents.push(xy);
-        7
-    }
-    fn land_continent(&mut self, _: u64) -> bool {
-        self.rest.land.pop_front().unwrap()
+    fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
+        choose_approach(
+            target,
+            tiles.into_iter().rev().map(|xy| {
+                self.rest.continents.push(xy);
+                let tile = self.tile_at(xy);
+                (7, tile != 0 && self.rest.land.pop_front().unwrap() && self.rest.terrain != TERRAIN_CLIFF)
+            }),
+        )
     }
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
         self.log.push((-6, class, unit as i64, 0));
         vec![[4, 5], [6, 7], [8, 9]]
-    }
-}
-
-impl GatherStorage for Mock {
-    fn gathering_storage(&mut self, _: u64) -> u64 {
-        self.rest.storage
-    }
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-        assert_eq!((storage, unit), (30, 2));
-        true
     }
 }
 
@@ -99,6 +85,12 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
+    fn healing_area(&mut self, _: u64, range: HealingRange) -> Vec<u64> {
+        let HealingRange::Explicit(range) = range else { panic!("use a live unit for stats") };
+        let radius = if range == 0. { self.rest.sight } else { range };
+        self.log.push((-5, 0, radius as i64, 0));
+        vec![11, 12, 13]
+    }
     fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
         self.rest.checked.push(other);
         true
@@ -108,59 +100,6 @@ impl HealingSearch for Mock {
     }
 }
 impl UcRestRust for Mock {
-    fn elevation_input(
-        &mut self,
-        class: crate::units::rec::ClassRef,
-        unit: u64,
-        target: u64,
-    ) -> (EeCombatElevationIn, FormulaTrace) {
-        let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
-        let site = ElevationSite {
-            category: self.class_profile(class).category as u32,
-            target_category: 11,
-            launcher: (7, 6.),
-            high_bonus: 1.5,
-            ..Default::default()
-        };
-        let rules = ee_data::generated::rules_gen::CombatRules {
-            elevation_launchers: if self.rest.applies { vec![site.category as i32] } else { vec![] },
-            elevation_attackers: vec![7],
-            elevation_targets: vec![11],
-            ..Default::default()
-        };
-        self.rest.elevation_units.push(unit);
-        let input = site.input(target != 0, &rules, |row| {
-            self.rest.elevation_rows.push(row as i64);
-            row as u32 as f32
-        });
-        (input, Default::default())
-    }
-    fn capture_elevation(&mut self, _: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
-        self.rest.captures.push(*input);
-        1.25
-    }
-    fn sound_height(&mut self, _: u64) -> f32 {
-        0.5
-    }
-    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
-        (self.complex_handle(unit), Default::default())
-    }
-    fn sample_volume(&mut self, _: &crate::units::audio::Sounds, _: u64) -> f32 {
-        0.25
-    }
-    fn spatial_sound(&mut self, v: f32, p: [f32; 3]) -> [f32; 3] {
-        self.rest.audio = Some((p, v));
-        [0.1, 0.2, 0.3]
-    }
-    fn doppler_pitch(&mut self, u: u64, _: f32, pitch: &mut f32) {
-        self.rest.doppler = Some((u, self.seen_reads.len()));
-        *pitch = 0.625;
-    }
-
-    fn sight_range(&mut self, _: u64) -> f32 {
-        self.rest.sight
-    }
-
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -184,10 +123,6 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
-        self.log.push((-5, 0, radius as i64, 0));
-        vec![11, 12, 13]
-    }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
         self.rings.push((corners, ring, tiles.len(), append));
     }
@@ -221,15 +156,12 @@ fn a_new_helicopter_priest_takes_its_height() {
 
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
-    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_GATHER);
-    h.rest.storage = 30;
-    h.rest.sight = 2.5;
+    let origin = ResourceOrigin { storage: 30, range: lrintf(2.5 * 5.), ..Default::default() };
     let mut calls = Vec::new();
-    let found = find_next_resource(&mut h, 1, 2, |center, range| {
+    let found = origin.search(2, true, |center, range| {
         calls.push((center, range));
         if center == 30 {
-            let mut nested = Mock::default();
-            assert_eq!(find_next_resource(&mut nested, 1, 9, |u, _| u), 9);
+            assert_eq!(ResourceOrigin::default().search(9, false, |u, _| u), 9);
             0
         } else {
             44
@@ -241,33 +173,52 @@ fn the_next_resource_is_searched_around_the_storage_first() {
 
 #[test]
 fn the_elevation_factor_reads_the_launcher_and_heights() {
-    let mut h = Mock::default();
-    h.rest.applies = true;
-    assert_eq!(elevation_factor(&mut h, 1, 2, 3), 1.25);
-    assert_eq!(h.rest.elevation_units, [2]);
-    assert_eq!(h.rest.elevation_rows, [53, 54, 55, 56]);
-    assert_eq!(h.rest.captures[0].own_z, 6.);
-    assert_eq!(h.rest.captures[0].high_bonus, 1.5);
-    let mut h = Mock::default();
-    elevation_factor(&mut h, 1, 2, 3);
-    assert!(h.rest.elevation_rows.is_empty());
-    assert_eq!(h.rest.captures, [EeCombatElevationIn::default()]);
+    let site =
+        ElevationSite { category: 17, target_category: 11, launcher: (7, 6.), high_bonus: 1.5, ..Default::default() };
+    let mut rules = ee_data::generated::rules_gen::CombatRules {
+        elevation_launchers: vec![17],
+        elevation_attackers: vec![7],
+        elevation_targets: vec![11],
+        ..Default::default()
+    };
+    let mut rows = Vec::new();
+    let input = site.input(true, &rules, |row| {
+        rows.push(row as i64);
+        row as u32 as f32
+    });
+    assert_eq!(rows, [53, 54, 55, 56]);
+    assert_eq!(input.own_z, 6.);
+    assert_eq!(input.high_bonus, 1.5);
+    rules.elevation_launchers.clear();
+    assert_eq!(site.input(true, &rules, |_| panic!("no rows for an ineligible class")), EeCombatElevationIn::default());
 }
 
 #[test]
-fn a_simple_unit_sounds_at_its_tile_corner() {
-    let mut h = Mock::default().with_coords(4, 5);
-    let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
-    let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
-    base_sound(&mut h, 1, 2, 0, &mut outs);
-    assert_eq!((*outs.volume, *outs.pan, *outs.pitch), (0.1, 0.2, 0.3));
-    assert_eq!(h.rest.audio, Some(([4., 5., 0.5], 1.)));
-    let mut h = Mock::default().with_complex(8).placed();
-    helicopter_priest_sound(&mut h, 1, 2, 0, &mut outs);
-    assert_eq!(h.rest.doppler, Some((2, 0)));
-    assert_eq!(h.seen_reads.last().unwrap().1, 8);
-    assert_eq!(q, 0.625);
-    assert_eq!(v, 0.0);
+fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_storage() {
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 17;
+    let id = crate::ids::ClassId::new(1);
+    let handle = world.unit_classes_mut().insert(id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.unit.mUnitClass = Some(id);
+    let (key, unit) = world.units_mut().insert(actor, true);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
+    let origin = ResourceOrigin::read(&world, actor, class);
+    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (handle, 17, 0, 0));
+    assert_eq!(origin.search(unit, false, |center, _| center), unit);
+
+    use crate::units::{gather::Edit, rust_goal::Held};
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
+    Edit::Resource(Held::Object(30)).apply_in(world.goals_mut(), goal.to_raw());
+    Edit::Storage(Held::Object(40)).apply_in(world.goals_mut(), goal.to_raw());
+    crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
+    let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
+    let read = || ResourceOrigin::read(&world, actor, class);
+    assert_eq!(read().search(unit, true, |center, _| center), 30);
+    assert_eq!(read().search(unit, false, |center, _| center), unit);
 }
 
 #[test]
@@ -398,6 +349,23 @@ fn the_volcano_erupts_toward_a_random_point() {
 }
 
 #[test]
+fn healing_uses_base_sight_before_the_zero_range_fallback() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mLineOfSight = 4.;
+    let stats = world.register_upgrade(stats);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mSight = 1.5;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(HealingRange::FromStats.resolve(&world, handle), 4.);
+    assert_eq!(HealingRange::Explicit(0.).resolve(&world, handle), 5.5);
+    world.upgrade_mut(stats).unwrap().fields.mLineOfSight = 0.;
+    assert_eq!(HealingRange::FromStats.resolve(&world, handle), 1.5);
+}
+
+#[test]
 fn the_target_near_is_the_last_healable_reachable_unit() {
     let mut h = Mock::default();
     h.rest.sight = 6.;
@@ -503,15 +471,15 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         u.fields.mMaxHitPoints = 42;
     });
     let mut cursor = UpgradeCursor::default();
-    let (before, after) = refresh_upgrade(owner, player, &mut cursor, |handle, slot, value| {
-        // A media callback can reenter the world while resetting the upgrade.
-        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
-        media.push((handle.raw_u64(), slot as i64, value));
-    })
-    .unwrap();
-    assert_eq!(before.hit_points, 42);
+    let next = owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).unwrap();
+    assert_eq!(next.before.hit_points, 42);
+    for (slot, value) in next.media.unwrap() {
+        assert!(owner.inspect(|w| w.is_live_upgrade(next.handle.raw_u64())));
+        media.push((next.handle.raw_u64(), slot as i64, value as u64));
+    }
+    let after = owner.update(|world| next.finish(world));
     assert_eq!(after.hit_points, initial.mMaxHitPoints);
-    assert!(refresh_upgrade(owner, player, &mut cursor, |_, _, _| panic!("no upgrades left")).is_none());
+    assert!(owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player as usize)));
     assert_eq!(
         media,
@@ -670,4 +638,13 @@ fn gate_links_resolve_once_in_display_order_and_lock_only_the_doors() {
     assert_eq!(gate_parts(&world, gate), [0, 0, gate, 0, gate]);
     set_gate_lock(&mut world, gate, false);
     assert!(!world.units().get(links[0].0).unwrap().complex.mIsLocked);
+}
+
+#[test]
+fn approach_prefers_matching_land_and_keeps_the_first_tile_on_failure() {
+    let candidates = [(3, true), (5, false), (7, true), (11, false)];
+    assert_eq!(choose_approach(7, candidates.into_iter()), 7);
+    assert_eq!(choose_approach(5, candidates.into_iter()), 11);
+    assert_eq!(choose_approach(0, candidates.into_iter()), 3);
+    assert_eq!(choose_approach(0, std::iter::empty()), 0);
 }

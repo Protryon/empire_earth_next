@@ -1,223 +1,158 @@
-//! Direct reads and writes of simulation state for shared goal requests.
+//! Ordered goal effects. Resolve records together and release them before
+//! actions which can change the building, its class, or its player.
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
-use crate::units::rust_goal::*;
-use crate::units::uc_body::{EditTarget, UnitEdit};
-use crate::world::{UnitView, WorldView};
+use super::{audio::Cue, cu_records::RecordQuery, rec, step::UnitStep};
+use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
-use crate::units::{
-    cu_records::RecordQuery,
-    goal_split::{Deposit, GatherTime},
-};
+const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
+const TECH_WALL_SPACE: i32 = 15013;
+const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
-/// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
-pub(crate) fn goal_view_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    op: GoalOp,
-    a: u64,
-    b: u64,
-    io: &mut EeUnitsGoalIo,
-) -> Option<i64> {
-    // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world; the handles are
-    // the live objects the C++ dereferenced as such
+pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
+    UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
+        let sound = world.shared.sounds.handle(id as u32) as u64;
+        if sound != 0 {
+            let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
+            Cue::new(world, sound).queue_once(world, params);
+        }
+    });
+}
+
+pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64, u64), target_type: i32) {
+    super::cu_body::game::complete_researched(owner, (player, building), target_type);
+    // Wall creation can change the player and class. Audio can run the
+    // output sink, so refresh only after playback has returned.
+    #[derive(Clone, Copy)]
+    enum Phase {
+        Start,
+        AfterWall,
+        AfterAudio,
+    }
+    let mut phase = Phase::Start;
+    while let Some(next) = UnitStep::for_owner(owner, building, |step| {
+        let world = step.world;
+        if matches!(phase, Phase::Start)
+            && crate::world::UnitView::from_world_handle(world, building)
+                .and_then(|u| u.class_in(world))
+                .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
+            && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
+        {
+            return Some(Phase::AfterWall);
+        }
+        if !matches!(phase, Phase::AfterAudio) {
+            let current = crate::world::WorldView::from_world(world)
+                .and_then(|view| view.current_player())
+                .map_or(0, |p| p.handle());
+            if player == current {
+                let cue = super::audio::UnitCue::Creation.resolve(world, building);
+                if cue.handle != 0 {
+                    cue.queue(world, super::audio::Playback::DefaultVolume);
+                    return Some(Phase::AfterAudio);
+                }
+            }
+        }
+        world.refresh_group();
+        None
+    }) {
+        if matches!(next, Phase::AfterWall) {
+            super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
+        }
+        phase = next;
+    }
+}
+
+/// Keep pricing and the owner's optional computer modifier from the same
+/// world. Emit the cost trace outside the borrow, before applying the modifier.
+#[derive(Clone, Copy)]
+struct GoalCost(crate::ids::TechNodeId);
+
+impl RecordQuery for GoalCost {
+    type Value = (crate::tech::pricing::PreparedCost, Option<crate::cp::player::CostScale>);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let cost = crate::tech::pricing::PreparedCost::in_world(world, self.0, 0x20);
+        let scale = rec::unit_in(world, unit)
+            .and_then(|u| world.player_by_handle(rec::player_handle_in(world, u.rts.mPlayer)))
+            .and_then(|p| p.computer.as_deref())
+            .map(|cp| cp.fields.cost_scale());
+        (cost, scale)
+    }
+}
+
+pub(super) fn cancel_foundation(owner: &dyn GameWorld, (outer, worker): (u64, u64), node: u64) {
+    super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), outer, false, false, false);
+    // Keep one price trace per resource. The previous credit is visible to
+    // the next calculation, and the owner is looked up after each trace.
+    for resource in 2..7 {
+        let node = crate::tech::tree_objects::from_handle(node as i64).expect("a live tech node");
+        let (pricing, computer) = GoalCost(node).live_in(owner, worker);
+        let cost = pricing.resource(resource, 1.0);
+        let amount = computer.map_or(cost, |scale| scale.apply(cost));
+        UnitStep::for_owner(owner, worker, |step| {
+            let player =
+                rec::player_handle_in(step.world, rec::unit_in(step.world, worker).and_then(|u| u.rts.mPlayer));
+            super::player_kind::add_resource_in(step.world, player, resource, amount);
+        });
+    }
+}
+
+fn load_media(owner: &dyn GameWorld, unit: u64, target: u64, child: bool) {
+    UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
+        let kind = rec::unit_and_class_in(world, target).and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType as i32);
+        let player = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+        super::player_rest::media_check(world, player, kind, false);
+    });
+    super::unit_calls::game::load_media(owner, unit, false);
+    // Model callbacks may have replaced the class. The preload only posts
+    // a message, so a child can prepare its sight from this same record.
+    let source = super::unit_queries::UnitQueries { unit, class: 0 };
+    let (unload, sight) = source.inspect_target_for(owner, |t| {
+        let sight = if child { super::sight_host::PreparedSight::complex(t.world, unit, None) } else { None };
+        (super::tech_cases::UnitPreload::class(t.world, unit, false), sight)
+    });
+    unload.post();
+    if let Some((prepared, point)) = sight {
+        prepared.run(owner, point, true);
+    }
+}
+
+pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u64), node: u64) {
+    // Hit-point changes can alter the active technology before this phase.
+    UnitStep::for_owner(owner, outer, |step| {
+        let world = step.world;
+        let wonder =
+            crate::ids::TechNodeId::from_raw(node).is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
+        if !wonder {
+            return;
+        }
+
+        let current =
+            crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map_or(0, |p| p.handle());
+        let player = crate::world::UnitView::from_world_handle(world, outer)
+            .and_then(|u| u.player_in(world))
+            .map_or(0, |p| p.handle());
+        if player != current {
+            world.announce_wonder(outer, target);
+        }
+        let clock = world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32) as u64;
+        if clock != 0 {
+            Cue::new(world, clock).queue_once(world, [1., 0., 1.]);
+        }
+    });
+    load_media(owner, outer, target, false);
+    let mut part = outer;
+    let mut game = super::cu_body::game::Game::for_owner(owner);
+    while let Some(next) =
+        rec::with_world_unit_in(owner, part, |world, _, u| world.units().handle_of_opt(u.complex.mNextPart))
+            .filter(|&h| h != 0)
     {
-        if let Some(v) = crate::units::goal_fwd_view::goal_fwd(owner, op, a, b, io) {
-            return Some(v);
-        }
-        match op {
-            GoalOp::LineToUnitBlocked => {
-                return Some(i64::from(crate::units::uu_line::line_blocked_for(owner, a, b)));
-            }
-            // units round 16 (fork C): the one-call statements
-            GoalOp::Regrow => {
-                crate::units::eu_more::regrow_forest(&mut crate::units::eu_more::game::Game::for_owner(owner), a, b);
-                return Some(0);
-            }
-            _ => {}
-        }
-        let i0 = io.i[0];
-        Some(match op {
-            GoalOp::FindAction => Query::FindAction(i0 as i32).live_in(owner, a).unwrap_or(0),
-            GoalOp::SetWorkTimer => {
-                EditTarget::Direct(a)
-                    .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::WorkTimer(i0 as i32))?;
-                0
-            }
-            GoalOp::SetFireEffect => {
-                EditTarget::Direct(a)
-                    .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::FireEffect(b as u32))?;
-                0
-            }
-            GoalOp::UnitPlayer => Query::Player.live_in(owner, a)?,
-            GoalOp::CurrentPlayer => Query::CurrentPlayer.live_in(owner, a)?,
-            GoalOp::NextPart => Query::NextPart.live_in(owner, a)?,
-            GoalOp::HasCargo => Query::HasCargo(b).live_in(owner, a)?,
-            GoalOp::FireCargo => {
-                let class = Query::Class.live_in(owner, a)? as u64;
-                crate::units::ucn_noted::ee_units_ucn_fire_shot(owner, class, a);
-                0
-            }
-            GoalOp::ActionChanged => {
-                let class = Query::Class.live_in(owner, a)? as u64;
-                crate::units::uck_kinds::game::action_changed_in(owner, class, a);
-                0
-            }
-            GoalOp::FullHitPoints => set_hit_points(owner, a, Query::MaxHitPoints.live_in(owner, a)?),
-            // the one-call members
-            GoalOp::BeginAction => {
-                let action = i0 as u32 as i32 as i64;
-                crate::units::cu_body::start_action(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    a,
-                    action,
-                );
-                0
-            }
-            GoalOp::DropPath => {
-                crate::units::waypoints::drop_path(owner, a);
-                0
-            }
-            GoalOp::ClearGoals => {
-                crate::units::cu_life::clear_goals(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    a,
-                    long(b as i64),
-                );
-                0
-            }
-            GoalOp::LoadCargo => long(crate::units::cu_cargo::load_cargo(
-                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                a,
-                b as u64,
-                false,
-                false,
-            )),
-            GoalOp::GarrisonUnit => i64::from(crate::units::cu_cargo::garrison_unit(
-                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                a,
-                b as u64,
-            )),
-            GoalOp::PlayEffect => {
-                crate::units::cu_misc::play_effect(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    a,
-                    long(i0),
-                );
-                0
-            }
-            GoalOp::Kill => {
-                crate::units::cu_body::kill(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    a,
-                    false,
-                    false,
-                    false,
-                );
-                0
-            }
-            GoalOp::SetHitPoints => set_hit_points(owner, a, long(i0)),
-            GoalOp::FaceTarget => {
-                crate::units::cu_more::face_target(&mut crate::units::cu_body::game::Game::for_owner(owner), a, b);
-                0
-            }
-            GoalOp::PartFinished => {
-                crate::units::cu_small::part_finished(&mut crate::units::cu_body::game::Game::for_owner(owner), a);
-                0
-            }
-            GoalOp::SetGathered => {
-                crate::units::cu_misc::set_gathered_resource(
-                    &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    a,
-                    b as u64,
-                );
-                0
-            }
-            GoalOp::ReleaseFire => {
-                crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::for_owner(owner), a);
-                0
-            }
-            GoalOp::CreditGatherer => {
-                let change = crate::units::step::UnitStep::for_owner(owner, a, |step| step.credit_gatherer(b));
-                change.apply(&mut crate::units::cu_body::game::Game::for_owner(owner), a);
-                0
-            }
-            GoalOp::DepleteOne => {
-                crate::units::eu_body::game::deplete_resource_in(owner, a, 1);
-                0
-            }
-            _ => return None,
-        })
+        super::eu_body::game::set_hit_points_in(owner, next, 2);
+        load_media(owner, next, next, true);
+        super::cu_small::show_finished_part(&mut game, next);
+        part = next;
     }
-}
-
-fn long(v: i64) -> i64 {
-    v as i32 as i64
-}
-
-/// `SetHitPoints(value)` of the unit `unit`.
-fn set_hit_points(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: i64) -> i64 {
-    crate::units::eu_body::game::set_hit_points_in(owner, unit, value);
-    0
-}
-
-pub(super) fn class_has_action(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, action: i32) -> bool {
-    Query::ClassAction(class, action).live_in(owner, 0).unwrap_or(0) != 0
-}
-
-/// Read-only questions for the goal host.
-#[derive(Clone, Copy)]
-pub(super) enum Query {
-    ClassAction(u64, i32),
-    FindAction(i32),
-    Player,
-    CurrentPlayer,
-    NextPart,
-    HasCargo(u64),
-    Class,
-    MaxHitPoints,
-}
-
-impl RecordQuery for Query {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = || UnitView::from_world_handle(world, unit);
-        Some(match self {
-            Self::ClassAction(class, id) => {
-                crate::units::script::class_action(world, world.unit_classes().by_handle(class)?, id) as i64
-            }
-            Self::FindAction(id) => {
-                crate::units::script::class_action(world, u()?.class_in(world)?.unit_class(), id) as i64
-            }
-            Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
-            Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
-            Self::NextPart => world.units().handle_of_opt(u()?.next_part_id()) as i64,
-            Self::HasCargo(handle) => {
-                let u = u()?;
-                i64::from((0..u.cargo_len()).any(|i| world.units().handle_of_opt(u.cargo_id(i)) == handle))
-            }
-            Self::Class => u()?.class_in(world)?.handle() as i64,
-            Self::MaxHitPoints => u()?.stats()?.max_hit_points(),
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct DepositAt(pub u64);
-impl RecordQuery for DepositAt {
-    type Value = Option<Deposit>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        Deposit::read(world, unit, self.0)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct GatherFrom(pub u64);
-impl RecordQuery for GatherFrom {
-    type Value = GatherTime;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        GatherTime::read(world, unit, self.0)
-    }
+    super::cu_small::part_finished(&mut game, outer);
 }

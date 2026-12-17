@@ -29,14 +29,11 @@ mod live {
     use super::GameGroups;
     use super::{GroupWorld, OwnedGroups};
     #[cfg(not(test))]
-    use std::ffi::c_void;
-
-    #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
-    use crate::units::group_obj::{EeUnitsGroup, PathWaits, SavedPaths};
+    use crate::units::group_obj::SavedPaths;
+    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
@@ -90,28 +87,6 @@ mod live {
         u
     }
 
-    /// Runs `f` on a live player's group lists in `owner`.
-    pub(crate) fn with_lists_in<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R,
-    ) -> R {
-        owner
-            .update(|world| {
-                crate::units::player::with_player_mut_in(world, player, |pl| pl.group_lists.as_mut().map(f)).flatten()
-            })
-            .expect("live player for group lists")
-    }
-
-    /// Runs `f` on a live path request.
-    fn with_request<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        path: u64,
-        f: impl FnOnce(&request::PathRequest) -> R,
-    ) -> R {
-        request::with_request(owner, path, f).expect("live path request")
-    }
-
     impl go::GroupRecords for crate::World {
         fn player_id(&self, player: u64) -> u32 {
             self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
@@ -162,15 +137,6 @@ mod live {
             UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
         }
 
-        fn next_validation(
-            &self,
-            _: &crate::world::group::Groups,
-            pending: &[u64],
-            start: usize,
-        ) -> Option<(usize, go::Validation)> {
-            go::next_validation_in(self, pending, start)
-        }
-
         fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
             self.player_by_handle(player)
                 .map(|pl| go::PlayerGroupSlots {
@@ -208,23 +174,23 @@ mod live {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit);
             crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
-                .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::EePoint { x, y }))
+                .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
         }
         fn continent_at(&self, x: i64, y: i64) -> u16 {
-            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
                 .map_or(0, |r| r.region_id_in(self, point, 4))
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
-            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             let sub = crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
                 .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(self, point)));
             self.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
         }
         fn path_area_at(&self, x: i64, y: i64) -> u16 {
-            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             let area = crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
                 .map_or(0, |r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
@@ -269,66 +235,27 @@ mod live {
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
         }
-        fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
-            self.world_owner().update(|world| {
-                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
-                let member = go::GroupRecords::snapshot(step.world, unit);
-                let added = step.append_member(group, &member, sort);
-                if update_speeds {
-                    go::update_group_speeds(step.world, group);
-                }
-                added
-            })
-        }
         fn reference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
             #[cfg(test)]
-            self.world_owner().update(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
+            self.update_world(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
         }
         fn dereference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
             #[cfg(test)]
-            self.world_owner().update(|w| {
+            self.update_world(|w| {
                 let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
             });
-        }
-        fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-            self.world_owner().update(|world| {
-                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
-                let id = step.change_membership(change);
-                let go::Membership::Remove(group) = change else { return None };
-                go::update_group_speeds(step.world, group);
-                go::remove_path_member(step.world, group as G, id)
-            })
         }
         fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
             // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
             let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
-            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
+            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, None, false)
         }
         fn path_cancel(&mut self, path: u64) {
             request::cancel(self.world_owner(), path);
-        }
-        fn path_reference(&mut self, path: u64) {
-            // SAFETY: the group's live request
-            request::reference(self.world_owner(), path);
-        }
-        fn path_dereference(&mut self, path: u64) {
-            // SAFETY: the group's reference
-            request::dereference(self.world_owner(), path);
-        }
-        fn path_done(&mut self, path: u64) -> bool {
-            with_request(self.world_owner(), path, |r| r.r.done)
-        }
-        fn path_id(&mut self, path: u64) -> i64 {
-            with_request(self.world_owner(), path, |r| i64::from(r.r.id))
-        }
-        fn path_tiles(&mut self, path: u64) -> Vec<(i64, i64)> {
-            with_request(self.world_owner(), path, |r| {
-                r.path.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
-            })
         }
         fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)
@@ -358,24 +285,19 @@ mod live {
             }
         }
         fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
-            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).clear())
-        }
-        fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
-            with_lists_in(self.world_owner(), player, |l| l.erase_first(list, group))
+            self.update_world(|w| lists_mut(w, player).get_mut(list).clear())
         }
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
-            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
+            self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
         }
-        fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-            crate::units::goal_obj::invoke_io_in(
-                self.world_owner(),
-                goal,
-                crate::units::rust_goal::GoalAction::Location,
-                (0, 0),
-                &mut io,
-            );
-            [io.f[0], io.f[1], io.f[2]]
+        fn publish_finished(&mut self, group: G) {
+            self.update_world(|world| {
+                let player = go::finish_in(world, group);
+                lists_mut(world, player).finished.push(go::raw_of(group));
+            });
+        }
+        fn goal_location(&mut self, target: go::PathTarget) -> [f32; 3] {
+            target.0.point_for_owner(self.world_owner(), [0.; 3])
         }
         fn delete_goal(&mut self, goal: u64) {
             crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);
@@ -386,104 +308,102 @@ mod live {
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
         }
-        fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
-            use crate::units::rec::{MapSource, MapWrite};
-            self.update_world(|world| {
-                let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
-                    go::Outlines::Keep => return,
-                    go::Outlines::Clear => {
-                        MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
-                        return;
-                    }
-                    go::Outlines::Draw { areas, continents } => (areas, continents),
-                };
-                let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published).edit_in(world, |map| {
-                    (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs))
-                }) else {
-                    MapWrite::ShowOutlines(None).edit_in(world, |_| ());
-                    return;
-                };
-                crate::terrain::raise::selection_runs(
-                    &areas,
-                    &continents,
-                    space,
-                    &mut |x, y| {
-                        crate::astar::world_view::RegisteredManager::in_world(world)
-                            .record()
-                            .expect("the continent manager's record is registered")
-                            .region_id_in(world, crate::astar::continent_grid::EePoint { x, y }, 4)
-                    },
-                    &mut runs,
-                );
-                MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
-            });
+    }
+
+    pub(crate) fn refresh_outlines_in(world: &mut crate::World, group: G, changed: Option<u64>) {
+        use crate::units::rec::{MapSource, MapWrite};
+        let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
+            go::Outlines::Keep => return,
+            go::Outlines::Clear => {
+                MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
+                return;
+            }
+            go::Outlines::Draw { areas, continents } => (areas, continents),
+        };
+        let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
+            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+        else {
+            MapWrite::ShowOutlines(None).edit_in(world, |_| ());
+            return;
+        };
+        crate::terrain::raise::selection_runs(
+            &areas,
+            &continents,
+            space,
+            &mut |x, y| {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager's record is registered")
+                    .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
+            },
+            &mut runs,
+        );
+        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
+    }
+
+    #[cfg(not(test))]
+    impl crate::units::selection::SelectionRecords for crate::World {
+        fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
+            if let Some(class) = crate::units::rec::unit_in(self, unit).and_then(|u| self.class(u.unit.mUnitClass?)) {
+                let f = &class.fields;
+                if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
+                    return None;
+                }
+            }
+            Some(go::GroupRecords::snapshot(self, unit))
+        }
+        fn has_doppelganger(&self, player: u64, unit: u64) -> bool {
+            let position = self.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
+            let tile = crate::units::rec::tile_handle_in(self, position);
+            let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
+            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit, i64::from(id)).is_some()
+        }
+        fn viewed_unit(&self, player: u64) -> u64 {
+            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
+        }
+        fn sees_all(&self, player: u64) -> bool {
+            self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)
         }
     }
 
     #[cfg(not(test))]
     impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
-        fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
-            self.inspect(|world, records| {
-                if let Some(class) =
-                    crate::units::rec::unit_in(world, unit).and_then(|u| world.class(u.unit.mUnitClass?))
-                {
-                    let f = &class.fields;
-                    if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
-                        return None;
-                    }
-                }
-                Some(go::GroupRecords::snapshot(records, unit))
-            })
-        }
-        fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
-            self.inspect(|world, _| {
-                let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-                let tile = crate::units::rec::tile_handle_in(world, position);
-                let id = world.player_by_handle(player).map_or(0, |p| p.raw_id());
-                tile != 0 && crate::units::dm_body::get_doppelganger(world, tile, unit, i64::from(id)).is_some()
-            })
-        }
-        fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-            crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(), player);
-        }
-        fn viewed_unit(&mut self, player: u64) -> u64 {
-            self.inspect(|world, _| world.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64))
-        }
         fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-            self.world_owner().update(|world| {
-                crate::units::player::with_player_mut_in(world, player, |p| {
-                    p.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(unit as usize);
-                });
-            });
+            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.install_view(player));
         }
-        fn sees_all(&mut self, player: u64) -> bool {
-            self.inspect(|world, _| world.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll))
-        }
-        fn try_acknowledge(&mut self, player: u64) -> bool {
+        fn play_sound(
+            &mut self,
+            player: u64,
+            speaker: crate::units::selection::Speaker,
+            cue: crate::units::selection::Sound,
+        ) {
             use ee_data::world_constants::EEWorldConstant;
-            self.world_owner().update(|world| {
-                let (active, last) = crate::units::player::with_player_in(world, player, |p| {
-                    (
-                        p.objects.mActiveGroup.raw() as u64,
-                        (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
-                    )
-                })
-                .unwrap_or_default();
-                let change = go::change_time_of(world, active);
-                let now = world.shared.clock.presentation_ms();
-                let delay = if change == last.0 {
-                    world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
-                } else {
-                    0
-                };
-                if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
-                    return false;
+            self.update_world(|world| {
+                if cue == crate::units::selection::Sound::Acknowledgement {
+                    let (active, last) = crate::units::player::with_player_in(world, player, |p| {
+                        (
+                            p.objects.mActiveGroup.raw() as u64,
+                            (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
+                        )
+                    })
+                    .unwrap_or_default();
+                    let change = go::change_time_of(world, active);
+                    let now = world.shared.clock.presentation_ms();
+                    let delay = if change == last.0 {
+                        world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+                    } else {
+                        0
+                    };
+                    if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
+                        return;
+                    }
+                    crate::units::player::with_player_mut_in(world, player, |p| {
+                        p.fields.mLastAcknowledgedGroup = change;
+                        p.fields.mLastAcknowledgementTime = now as i32;
+                    });
                 }
-                crate::units::player::with_player_mut_in(world, player, |p| {
-                    p.fields.mLastAcknowledgedGroup = change;
-                    p.fields.mLastAcknowledgementTime = now as i32;
-                });
-                true
+                let unit = speaker.resolve(world);
+                crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
             })
         }
         fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
@@ -497,19 +417,51 @@ mod live {
             &mut self,
             player: u64,
             cursor: &mut crate::units::selection::UpgradeCursor,
-        ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-            let owner = self.world_owner();
-            crate::units::uc_rest::refresh_upgrade(owner, player, cursor, |handle, slot, value| {
-                crate::units::upgrade_media::game::set_slot(owner, handle, slot, value)
-            })
+        ) -> Option<crate::units::selection::UpgradeBatch> {
+            loop {
+                let next =
+                    self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
+                let before = next.before;
+                let Some(media) = next.media else {
+                    continue;
+                };
+                for (slot, value) in media {
+                    crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+                }
+                let batch = self.update_world(|world| {
+                    let after = next.finish(world);
+                    crate::units::selection::UpgradeBatch::prepare(world, player, before, after)
+                });
+                if batch.is_some() {
+                    return batch;
+                }
+            }
         }
-        fn set_hit_points(&mut self, unit: u64, value: i32) {
-            crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(value));
-        }
-        fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
-            self.world_owner().update(|world| {
-                crate::units::step::UnitStep::for_tick(world, complex).rescale_flight_time(old, new);
-            });
+        fn upgrade_member(
+            &mut self,
+            unit: u64,
+            before: crate::units::selection::UpgradeValues,
+            after: crate::units::selection::UpgradeValues,
+        ) -> Option<u64> {
+            use crate::units::{selection::MemberUpgrade, step::UnitStep};
+            // Without a hit-point callback the class match and flight update
+            // use the same unit generation.
+            let plan = self.update_world(|world| {
+                let plan = MemberUpgrade::plan(world, unit, before, after)?;
+                if plan.hit_points.is_none() && plan.complex != 0 && before.flight != after.flight {
+                    UnitStep::for_tick(world, plan.complex).rescale_flight_time(before.flight, after.flight);
+                }
+                Some(plan)
+            })?;
+            if let Some(hp) = plan.hit_points {
+                crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(hp));
+                if plan.complex != 0 && before.flight != after.flight {
+                    UnitStep::for_owner(self.world_owner(), plan.complex, |step| {
+                        step.rescale_flight_time(before.flight, after.flight)
+                    });
+                }
+            }
+            (plan.complex != 0).then_some(plan.complex)
         }
         fn make_area_effects(&mut self, complex: u64) {
             crate::units::cu_world::make_area_effects(
@@ -519,25 +471,8 @@ mod live {
         }
     }
 
-    #[cfg(not(test))]
-    impl PathWaits for OwnedGroups<'_> {
-        fn await_path(&mut self, request_id: i64, group: G, key: i64) {
-            // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
-            request::await_request(
-                self.world_owner(),
-                request_id as i32 as i64,
-                request::Attach { group: group as usize, key },
-            );
-        }
-    }
-
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
-
-    #[cfg(not(test))]
-    pub(crate) fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
-        owner.inspect(|world| go::GroupRecords::path_area_at(world, i64::from(x), i64::from(y)))
-    }
 
     #[cfg(not(test))]
     mod entry_points {
@@ -547,11 +482,11 @@ mod live {
         /// requests.
         struct SaveFile<'a> {
             owner: &'a dyn crate::world::game_hooks::GameWorld,
-            file: *mut c_void,
+            file: ee_base::fs::FileHandle,
         }
         impl SaveIo for SaveFile<'_> {
             fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-                crate::units::player_save::SaveCtx::from_ptr(self.file).transfer(field)
+                crate::units::player_save::SaveCtx::of(self.file).transfer(field)
             }
         }
 
@@ -599,11 +534,8 @@ mod live {
         }
 
         impl SavedPaths for SaveFile<'_> {
-            fn save_path(&mut self, path: u64) {
-                // `EESaveAutoPathRequest`: every field (save 0.277)
-                // SAFETY: the group's live request
-                let rr = { request::record(self.owner, path) };
-                rr.write(self);
+            fn save_path(&mut self, path: &RequestRecord) {
+                path.write(self);
             }
             fn load_path(&mut self) -> (i32, u64) {
                 // `EELoadAutoPathRequest`: a new request (one reference, the caller's), none on an error
@@ -616,109 +548,30 @@ mod live {
 
         // ---- the entry points (the C++ names' members; `g` the group)
 
-        /// `GetNumUnits()`.
-        ///
-        /// # Safety
-        /// `g` is a live group (as for every entry point below).
-        pub fn ee_units_group_len(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> u32 {
-            owner.inspect(|world| go::len(world, g)) as u32
-        }
-
-        /// `GetUnit(i)`.
-        ///
-        /// # Safety
-        /// As [`ee_units_group_reference`].
-        pub fn ee_units_group_unit(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            i: i32,
-        ) -> *mut c_void {
-            owner.inspect(|world| go::unit_at(world, g, i as usize)) as usize as *mut c_void
-        }
-
-        /// `Contains(unit)`.
-        ///
-        /// # Safety
-        /// As [`ee_units_group_reference`].
-        pub fn ee_units_group_contains(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            unit: *mut c_void,
-        ) -> bool {
-            owner.inspect(|world| go::contains(world, g, unit as u64))
-        }
-
-        /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
-        pub fn ee_units_group_bounds(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            out: &mut [f32; 4],
-        ) {
-            go::bounds(&mut GameGroups::for_owner(owner), g, out)
-        }
-
-        /// `GetFlags()`'s 17 flags.
-        pub fn ee_units_group_flags(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> [u8; 17] {
-            go::flags(&mut GameGroups::for_owner(owner), g)
-        }
-
-        /// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) using the active save file.
-        pub fn ee_units_group_file(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            save: bool,
-            file: *mut c_void,
-        ) -> i32 {
-            let mut s = SaveFile { owner, file };
-            if save {
-                go::save(&mut GameGroups::for_owner(owner), g, &mut s)
-            } else {
-                go::load(&GameGroups::for_owner(owner), g, &mut s)
-            }
-        }
-
-        /// `SetGoal(goal, queued)`.
-        pub fn ee_units_group_set_goal(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            goal: u64,
-            queued: bool,
-        ) {
-            go::set_goal(&mut GameGroups::for_owner(owner), g, goal, queued)
-        }
-
         /// Record a reserved destination only while the unit belongs to an active group.
         pub fn notify_group(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) {
             crate::units::step::UnitStep::for_owner(owner, unit, |step| step.reserve_destination(point));
         }
 
         /// `EESaveActiveGroups(file)` using the active save file.
-        ///
-        /// # Safety
-        /// `file` the primitive's open file.
-        pub fn ee_units_groups_save_active(owner: &dyn crate::world::game_hooks::GameWorld, file: *mut c_void) {
+        pub fn ee_units_groups_save_active(
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            file: ee_base::fs::FileHandle,
+        ) {
             go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file })
         }
 
         /// `EELoadActiveGroups(file)`: the first read error; the groups come back at the loaded game's first tick.
-        ///
-        /// # Safety
-        /// As [`ee_units_groups_save_active`].
         pub fn ee_units_groups_load_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
-            file: *mut c_void,
+            file: ee_base::fs::FileHandle,
             fixups: &crate::world::game_hooks::LoadQueue,
         ) -> i32 {
             match go::load_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file }) {
                 Err(e) => e as i32,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-                    fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |_| {
-                        Some(Box::new(move |owner| {
-                            go::restore_all(&mut GameGroups::for_owner(owner), &mut { lists });
-                            None
-                        }))
-                    })));
+                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));
                     0
                 }
             }
@@ -729,8 +582,8 @@ mod live {
     pub use entry_points::*;
 }
 
-#[cfg(not(test))]
-pub(crate) use live::path_area_id_at_in;
+#[cfg(test)]
+pub(super) use live::refresh_outlines_in;
 #[cfg(not(test))]
 pub use live::*;
 
@@ -768,6 +621,56 @@ mod tests {
                 Err(std::sync::TryLockError::WouldBlock) => panic!("no nested group_host world borrow"),
             }
         }
+    }
+
+    #[test]
+    fn split_admission_creates_before_validation_and_releases_the_previous_group() {
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (parent, unit, id) = owner.update(|world| {
+            let class = ClassId::new(1);
+            let mut cls = UnitClass::new();
+            cls.fields.mUnitType = 10;
+            world.unit_classes_mut().insert(class, cls);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mIsValid = true;
+            unit.unit.mHitPoints = 0;
+            unit.unit.mUnitClass = Some(class);
+            let (id, unit) = world.units_mut().insert(unit, true);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            let parent = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            (parent, unit, id)
+        });
+        let join = |split| {
+            let (group, pending) = owner.update(|world| group_obj::join_split(world, (parent as u64, split), unit));
+            group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending);
+            group
+        };
+        let split = join(0);
+        owner.update(|world| {
+            assert!(world.groups().get_raw(split).unwrap().units.is_empty());
+            world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 10;
+            crate::units::step::UnitStep::for_tick(world, unit)
+                .change_membership(group_obj::Membership::Join(parent as u64));
+        });
+        assert_eq!(join(split), split);
+        owner.inspect(|world| {
+            assert_eq!(group_obj::references(world, parent), 1);
+            let group = world.groups().get_raw(split).unwrap();
+            assert_eq!(group.references, 2);
+            assert_eq!(group.units, [unit]);
+            assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, GroupId::from_raw(split));
+        });
+        // Repeating AddMember appends and retains the unit, but must not
+        // take another reference to a group it already belongs to.
+        group_obj::add_member(&mut GameGroups::for_owner(owner), split as group_obj::G, unit, false);
+        owner.inspect(|world| {
+            let group = world.groups().get_raw(split).unwrap();
+            assert_eq!(group.references, 2);
+            assert_eq!(group.units, [unit, unit]);
+            assert_eq!(world.units().holders(id), Some(3));
+        });
     }
 
     #[test]
@@ -849,6 +752,16 @@ mod tests {
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
         assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a as usize as u64)), 0x4);
         assert_eq!(owner_b.inspect(|w| group_obj::kind_flags_of(w, sel_b as usize as u64)), 0x8);
+
+        let holders = || owner_a.inspect(|world| world.units().holders(id1_a).unwrap());
+        let before = holders();
+        let copy = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
+        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(holders(), before + 1);
+        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(holders(), before + 1);
+        group_obj::dereference(&mut host_a, copy);
+        assert_eq!(holders(), before);
 
         group_obj::add(&mut host_a, act_a, u1_a);
         group_obj::add(&mut host_a, act_a, u2_a);

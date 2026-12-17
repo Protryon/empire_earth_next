@@ -14,10 +14,9 @@ use crate::screens::ui_thread::{
     EE_SCREENS_UI_EV_CENTER_MOUSE, EE_SCREENS_UI_EV_FULL_SCREEN, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_KEYBOARD,
     EE_SCREENS_UI_EV_LOBBY_OPEN, EE_SCREENS_UI_EV_LOBBY_SHOWN, EE_SCREENS_UI_EV_LOBBY_SHUTDOWN,
     EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_EV_MINIMIZE, EE_SCREENS_UI_EV_MOUSE, EE_SCREENS_UI_EV_MUSIC_VOLUME,
-    EE_SCREENS_UI_EV_MUTE, EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND, EE_SCREENS_UI_EV_POINTER_POST,
-    EE_SCREENS_UI_EV_POINTER_SHOWN, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, EE_SCREENS_UI_EV_SET_MUSIC_VOLUME,
-    EE_SCREENS_UI_GLOBAL_CONDUCTOR, EE_SCREENS_UI_GLOBAL_KEYBOARD, EE_SCREENS_UI_GLOBAL_MOUSE,
-    EE_SCREENS_UI_GLOBAL_POINTER, EE_SCREENS_UI_GLOBAL_SOUND, EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE,
+    EE_SCREENS_UI_EV_MUTE, EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND, EE_SCREENS_UI_EV_SET_MASTER_VOLUME,
+    EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, EE_SCREENS_UI_GLOBAL_CONDUCTOR, EE_SCREENS_UI_GLOBAL_KEYBOARD,
+    EE_SCREENS_UI_GLOBAL_MOUSE, EE_SCREENS_UI_GLOBAL_SOUND, EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE,
     EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_QUICK_LOAD,
     EE_SCREENS_UI_OP_UNLOCK,
 };
@@ -30,10 +29,6 @@ const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
 /// cbindgen:ignore
 const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 const FORM_CIV_BUILDER: u32 = 7;
-/// The mouse pointer thread's hide and show messages.
-const POINTER_HIDE: u32 = 0x402;
-const POINTER_SHOW: u32 = 0x404;
-const POINTER_SURFACE: i64 = 0x405;
 /// The civilization builder's menu music while the builder runs (`EE_SCREENS_UG_OP_CB_MUSIC`'s static).
 static BUILDER_MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
@@ -48,22 +43,11 @@ pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
 /// `EEUserInterface::ResizeGameScreen`: the game screen resized (unless the size is unchanged and not forced), the
 /// forms laid out again and the mini map redrawn.
 pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(c: &mut C, width: u32, height: u32, force: bool, flag: bool) {
-    let was_shown = c.pointer_shown();
     if width == c.game_window_width() && height == c.game_window_height() && !force {
         return;
     }
-    c.pointer_post(POINTER_HIDE);
-    while c.pointer_shown() {
-        c.sleep(1);
-    }
-    while c.pointer_shown() {
-        c.sleep(1);
-    }
     c.change_game_screen(width, height, flag);
     c.manager_relayout_all();
-    if was_shown {
-        c.pointer_post(POINTER_SHOW);
-    }
     if !c.mini_map() {
         return;
     }
@@ -76,10 +60,6 @@ pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(c: &mut C, width: u32, height:
 /// the game screen at the menus' size.
 pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, rasterizer: i32, screen: i32) {
     c.game_window_client_origin();
-    c.pointer_post(POINTER_HIDE);
-    while c.pointer_shown() {
-        c.sleep(1);
-    }
     let mut i = 0;
     while i < c.rasterizer_screen_count() {
         c.rasterizer_release_screen(i);
@@ -185,14 +165,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             c.select_default_scenario(Text::of(&name));
             0
         }
-        EE_SCREENS_UG_OP_LOAD_HEADER => {
-            let header = c.header_new();
-            c.header_set_major(header);
-            c.header_set_minor(header);
-            let ok = c.header_load_file(header, a as usize) == 0;
-            c.header_delete(header);
-            ok as i64
-        }
         EE_SCREENS_UG_OP_NEW_SERVER => {
             c.delete_communications();
             c.new_local_server();
@@ -206,11 +178,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             c.server_set_game_state(2);
             c.server_set_humans(1);
             c.server_set_multiplayer(false);
-            0
-        }
-        EE_SCREENS_UG_OP_LOAD_OPTIONS => {
-            c.options_set_load_type(b as i32);
-            c.options_map_type_from_file(a as usize);
             0
         }
         EE_SCREENS_UG_OP_INVALID_SAVE => {
@@ -235,14 +202,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT => {
             // the UI's render object to the graphics thread
             c.gfx_push_ui_render_object();
-            0
-        }
-        EE_SCREENS_UG_OP_POINTER_POST => {
-            if a == POINTER_SURFACE {
-                c.pointer_post_surface(a as u32);
-            } else {
-                c.pointer_post(a as u32);
-            }
             0
         }
         EE_SCREENS_UG_OP_GRAPHICS_START => {
@@ -381,7 +340,7 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i6
             v.to_bits() as i64
         }
         EE_SCREENS_UI_EV_MASTER_VOLUME => {
-            let v = if c.sound_manager() != 0 { c.master_volume() } else { 0.0 };
+            let v = if c.sound_manager().is_some() { c.master_volume() } else { 0.0 };
             v.to_bits() as i64
         }
         EE_SCREENS_UI_EV_KEYBOARD => {
@@ -404,11 +363,10 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i6
         EE_SCREENS_UI_EV_HAS => {
             (match a {
                 EE_SCREENS_UI_GLOBAL_CONDUCTOR => c.conductor() != 0,
-                EE_SCREENS_UI_GLOBAL_SOUND => c.sound_manager() != 0,
+                EE_SCREENS_UI_GLOBAL_SOUND => c.sound_manager().is_some(),
                 EE_SCREENS_UI_GLOBAL_KEYBOARD => c.ui_has_keyboard(),
                 EE_SCREENS_UI_GLOBAL_MOUSE => c.ui_has_mouse(),
                 EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE => c.ui_has_window_and_mouse(),
-                EE_SCREENS_UI_GLOBAL_POINTER => c.ui_has_pointer(),
                 _ => c.ui_has_window(),
             }) as i64
         }
@@ -434,11 +392,6 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i6
             c.ui_center_mouse();
             0
         }
-        EE_SCREENS_UI_EV_POINTER_POST => {
-            c.ui_pointer_post(a as u32);
-            0
-        }
-        EE_SCREENS_UI_EV_POINTER_SHOWN => c.ui_pointer_shown() as i64,
         EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND => c.ui_mute_in_background() as i64,
         EE_SCREENS_UI_EV_FULL_SCREEN => c.ui_full_screen() as i64,
         EE_SCREENS_UI_EV_MINIMIZE => {

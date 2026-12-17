@@ -657,17 +657,12 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
-pub fn gate_is_side_part_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, gate: P) -> bool {
-    read_unit_in(owner, UnitKey::Handle(gate), |world, gate| {
-        let part = &gate.complex;
-        Some(
-            part.mPreviousPart.is_some()
-                && part
-                    .mNextPart
-                    .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none()),
-        )
-    })
-    .expect("live gate")
+pub fn gate_is_side_part_in(world: &ee_sim::World, gate: &Unit) -> bool {
+    let part = &gate.complex;
+    part.mPreviousPart.is_some()
+        && part
+            .mNextPart
+            .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none())
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
@@ -688,11 +683,6 @@ pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
 /// An `EEUnitClassUpgrade`'s plain record (a unit's `mStats`).
 pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
     &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).fields
-}
-
-/// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
-pub fn player_upgrade(owner: &crate::sim_world::WorldCell, player: P, unit_type: u32) -> P {
-    ee_sim::units::player_upgrades::at(owner, player as u64, unit_type as usize) as P
 }
 
 /// An `EEUnitClassUpgrade`'s pointer members.

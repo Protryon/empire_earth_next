@@ -82,21 +82,58 @@ pub(super) fn initialize(rec: &mut EeAppCameraFields, targets: &CameraTargets) {
     targets.set_unit(EE_APP_CAMERA_UNIT_B, EE_APP_CAMERA_NO_UNIT);
 }
 
+mod scenario;
+
+#[cfg(not(test))]
+pub(super) struct ScenarioCamera<'a> {
+    session: ee_sim::scenario::entry::ScenarioSession<'a>,
+}
+
 /// The camera is unavailable until its game record has been constructed.
 #[cfg(not(test))]
-pub(super) fn scenario_controls() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+pub(super) fn scenario_controls(session: ee_sim::scenario::entry::ScenarioSession<'_>) -> Option<ScenarioCamera<'_>> {
     if fields().is_null() {
         return None;
     }
-    Some(ee_sim::scenario::world_views::ScenarioCamera {
-        session: crate::sim_world::shared(),
-        command: scenario_camera,
-        mode: |targets| edit_target_fields(targets, |f| f.mMode),
-        path_progress: |targets| {
-            let count = keys().len() as u32;
-            (count, edit_target_fields(targets, |f| f.mPathIndex as u32))
-        },
-    })
+    Some(ScenarioCamera { session })
+}
+
+#[cfg(not(test))]
+impl ScenarioCamera<'_> {
+    fn apply(&self, command: scenario::Command<'_>) {
+        scenario_camera(self.session, command);
+    }
+
+    pub(super) fn save_camera(&self, manager: ee_sim::ids::ScenarioManagerId) {
+        scenario::Cinematic { owner: self.session.owner, manager }.save(|command| self.apply(command));
+    }
+    pub(super) fn restore_camera(&self, manager: ee_sim::ids::ScenarioManagerId) {
+        scenario::Cinematic { owner: self.session.owner, manager }.restore(|command| self.apply(command));
+    }
+    pub(super) fn clear_dialog_camera(&self) {
+        self.apply(scenario::Command::ClearA);
+        self.apply(scenario::Command::ClearB);
+        self.apply(scenario::Command::SetMode(0));
+    }
+    pub(super) fn zoom(&self) -> f32 {
+        self.session.shared.camera.zoom()
+    }
+    pub(super) fn path_progress(&self) -> (u32, u32) {
+        let count = keys().len() as u32;
+        (count, edit_target_fields(&self.session.shared.camera, |f| f.mPathIndex as u32))
+    }
+    pub(super) fn reset_path(&self) {
+        self.apply(scenario::Command::ResetPath);
+    }
+    pub(super) fn reset_turn(&self) {
+        self.apply(scenario::Command::TurnReset);
+    }
+    pub(super) fn cinematic_mode(&self, zoom: Option<f32>) {
+        self.apply(scenario::Command::SetMode(3));
+        if let Some(level) = zoom {
+            self.apply(scenario::Command::SetZoom(level));
+        }
+    }
 }
 
 /// Individual UI commands enter here. Physics and multi-stage updates
@@ -109,18 +146,18 @@ fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_
 
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
-fn scenario_camera(
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    command: ee_sim::scenario::world_views::ScenarioCameraCommand<'_>,
-) {
-    use ee_sim::scenario::world_views::ScenarioCameraCommand as Cmd;
-    let owner = crate::sim_world::cell();
+fn scenario_camera(scope: ee_sim::scenario::entry::ScenarioSession<'_>, command: scenario::Command<'_>) {
+    use scenario::Command as Cmd;
+    let owner = scope.owner;
+    let session = scope.shared;
     let mut host = CameraIoHost::new(owner, &session.camera);
     match command {
         Cmd::SetOffset(pt) => host.apply(|c, h| camera::set_offset(c, h, *pt, true)),
         Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false)),
         Cmd::SetViewTurn(t) => host.apply(|c, h| camera::set_view_turn(c, h, t, true)),
         Cmd::SetOffsetTurn(t) => host.apply(|c, h| camera::set_offset_turn(c, h, t, true)),
+        Cmd::GetMode(out) => *out = edit_target_fields(&session.camera, |f| f.mMode),
+        Cmd::GetZoom(out) => *out = session.camera.zoom(),
         Cmd::GetOffset(pt) => *pt = host.edit(|c| camera::offset(c, c.mFraction)),
         Cmd::GetLocation(pt) => *pt = host.edit(|c| camera::location(c, c.mFraction)),
         Cmd::GetViewTurn(t) => *t = host.edit(|c| camera::view_turn(c, c.mFraction)),
@@ -554,7 +591,7 @@ impl CameraHost for CameraIoHost<'_> {
     }
     fn edge_planes(&mut self) -> EeGfxEdgePlanes {
         // the world's terrain's four edge planes (GetFrontPlane .. GetRightPlane)
-        let t = super::rast::world_terrain();
+        let t = crate::gamecpp::map::world_terrain();
         let [front, back, left, right] = *t.planes();
         EeGfxEdgePlanes { front, back, left, right }
     }
@@ -575,23 +612,25 @@ impl CameraHost for CameraIoHost<'_> {
         hit.then_some(point)
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
-        let x = super::rast::game_viewport_ref().x_center;
-        let y = super::rast::game_viewport_ref().y_center;
-        let z = super::rast::game_viewport_ref().half_height;
+        let x = super::rast::game_viewport().x_center;
+        let y = super::rast::game_viewport().y_center;
+        let z = super::rast::game_viewport().half_height;
         (x, y, z)
     }
     fn viewport_camera(&mut self) -> Ge3DPoint {
-        let camera = super::rast::game_viewport_ref().camera.m;
+        let camera = super::rast::game_viewport().camera.m;
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
-        super::rast::game_viewport_ref().front_clipping_distance
+        super::rast::game_viewport().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
-        ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
-        ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
-        self.targets.set_projection(*viewport, super::orthographic());
+        let viewport = super::rast::update_game_viewport(|viewport| {
+            viewport.set_front_clipping_distance(front);
+            viewport.set_rear_clipping_distance(rear);
+            *viewport
+        });
+        self.targets.set_projection(viewport, super::orthographic());
     }
 }
 
@@ -614,7 +653,7 @@ pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::E
 /// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
 pub(crate) fn mesh_valid(x: f32, y: f32, tile: bool) -> bool {
     let (tx, ty) = (ee_base::math::um::floor_unsigned(x) as u32, ee_base::math::um::floor_unsigned(y) as u32);
-    let terrain = super::rast::world_terrain();
+    let terrain = crate::gamecpp::map::world_terrain();
     if tile {
         terrain.is_valid_tile(tx, ty)
     } else {

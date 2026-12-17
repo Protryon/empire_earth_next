@@ -5,9 +5,9 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use super::place_host::{distance_squared, Rect, SiteShore, Tile};
+use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 
 /// Keep both continent queries and the connectivity record in their
@@ -20,15 +20,15 @@ pub(super) fn citizen_connected(
     target: super::place_host::CitizenTarget,
 ) -> bool {
     use super::place_host::CitizenTarget;
-    let start = cm.continent_at_in(world, EePoint { x: from[0], y: from[1] });
+    let start = cm.continent_at_in(world, TilePoint { x: from[0], y: from[1] });
     let end = match target {
         CitizenTarget::Site { tile: [x, y], land_mass } if start == 0 => {
-            return cm.region_id_in(world, EePoint { x, y }, 2) == land_mass
+            return cm.region_id_in(world, TilePoint { x, y }, 2) == land_mass
         }
-        CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => EePoint { x, y },
+        CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
         CitizenTarget::Unit(unit) => {
             let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-            EePoint { x, y }
+            TilePoint { x, y }
         }
     };
     let to = cm.continent_at_in(world, end);
@@ -41,7 +41,7 @@ pub(super) fn citizen_connected(
 pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
     let kind_id = cm.largest_continent_in(world, kind) as u16;
     let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
-    let land = cm.continent_at_in(world, EePoint { x, y });
+    let land = cm.continent_at_in(world, TilePoint { x, y });
     if land == 0 {
         return SiteShore::MissingTown;
     }
@@ -87,7 +87,7 @@ pub(super) fn tower_chokes_in(
     player: &crate::world::Player,
     town: Tile,
 ) -> Vec<u64> {
-    let at = cm.continent_at_in(world, EePoint { x: town[0], y: town[1] });
+    let at = cm.continent_at_in(world, TilePoint { x: town[0], y: town[1] });
     let id = objects::inspect_continent_in(world, at, |c| c.id).unwrap_or(0);
     let mut handles = Vec::new();
     cm_queries::choke_points(world, cm, id, true, &mut handles);
@@ -289,6 +289,21 @@ impl super::Selection for Grid {
     }
 }
 
+/// These facts are stable until the next callback. Sample them together,
+/// including when the player is staged and has no placement object yet.
+pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> Layout {
+    let grid = Terrain::from_world(world);
+    let cp = player.computer().expect("computer player");
+    Layout {
+        epoch: player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i32),
+        drop_off_distance: cp.fields.mDropOffDistance as i32,
+        tower_spacing: cp.fields.mTowerSpacing,
+        center: cp.objects.placement.as_ref().map(|p| p.town),
+        map_flags: grid.map.map(|m| m.fields.mMapCharacteristics),
+        class_count: grid.classes.len() as u32,
+    }
+}
+
 pub(super) struct SiteClass(pub i32);
 
 impl super::Selection for SiteClass {
@@ -311,6 +326,11 @@ pub(crate) struct Terrain<'w> {
 impl<'w> Terrain<'w> {
     pub fn from_world(world: &'w crate::World) -> Self {
         Self { world, classes: world.unit_classes(), map: world.map() }
+    }
+
+    pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
+        let terrain = tile_in(self.map?, tile)?.terrain_type();
+        (terrain >= 0).then_some(terrain)
     }
 
     pub(super) fn shore_tiles(self, continent: u64) -> Vec<Tile> {
@@ -342,7 +362,7 @@ impl<'w> Terrain<'w> {
     pub(super) fn path_region(self, tiles: &[Tile]) -> u16 {
         let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(self.world).record() else { return 0 };
         super::events::dominant_region(tiles.iter().map(|&[x, y]| {
-            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, EePoint { x, y });
+            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, TilePoint { x, y });
             objects::inspect_path_area_in(self.world, area, |a| a.id).unwrap_or(0)
         }))
     }
@@ -382,11 +402,6 @@ mod game {
     use super::*;
 
     impl<'w> Terrain<'w> {
-        pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
-            let terrain = tile_in(self.map?, tile)?.terrain_type();
-            (terrain >= 0).then_some(terrain)
-        }
-
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
             let class = super::SiteClass(index).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
@@ -497,7 +512,7 @@ mod tests {
             objects::with_area_in(&mut w, handle, |area, _| area.hull_center.x = x).unwrap();
         }
         assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [11, 33]);
-        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[EePoint { x: 4, y: 6 }])).unwrap();
+        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
         let mut units = Vec::new();
         assert_eq!(open_choke_tiles_in(&w, &player, 33, 4, &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);
@@ -638,6 +653,26 @@ mod tests {
         assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
         assert!(scan[0].complex && scan[0].land_building && scan[0].wall);
         assert!(!scan[1].complex);
+    }
+
+    #[test]
+    fn placement_layout_observes_staged_player_changes_at_phase_boundaries() {
+        let world = crate::World::new();
+        let mut player = crate::world::Player::new_computer();
+        let fields = &mut player.computer_mut().unwrap().fields;
+        fields.mDropOffDistance = 9;
+        fields.mTowerSpacing = 0.5;
+        let first = layout_in(&world, &player);
+        let mut placement = super::super::placement::EeCpPlacementObj::new(player.as_handle());
+        placement.town = [13, 17];
+        let computer = player.computer_mut().unwrap();
+        computer.objects.placement = Some(placement.into());
+        computer.fields.mDropOffDistance = 12;
+        let second = layout_in(&world, &player);
+        assert_eq!(first.center, None);
+        assert_eq!(first.map_flags, None);
+        assert_eq!((first.drop_off_distance, first.tower_spacing), (9, 0.5));
+        assert_eq!((second.town(), second.drop_off_distance), ([13, 17], 12));
     }
 
     #[test]

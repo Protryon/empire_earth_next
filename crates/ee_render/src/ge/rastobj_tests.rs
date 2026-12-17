@@ -1,6 +1,6 @@
 //! Unit tests for `EeGeRasterizer` (`rastobj.rs`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Mutex;
 
@@ -9,138 +9,154 @@ use super::*;
 /// The statics are process-wide: the tests that touch them take this lock.
 static STATICS: Mutex<()> = Mutex::new(());
 
-thread_local! {
-    static LOG: RefCell<Vec<(EeGeRastOp, isize, isize)>> = const { RefCell::new(Vec::new()) };
+/// A call the rasterizer made on its host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Call {
+    NameNew,
+    NameDelete,
+    LockCreate,
+    LockDestroy,
+    Activate,
+    SurfaceRelease,
+    TextureDereference,
 }
 
-unsafe fn log_host(_owner: *mut c_void, op: EeGeRastOp, _obj: *mut c_void, a: isize, b: isize) -> isize {
-    LOG.with(|l| l.borrow_mut().push((op, a, b)));
-    match op {
-        EeGeRastOp::NameNew => 0x300,
-        _ => 0,
+thread_local! {
+    static LOG: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
+    /// The plug-in's activation status.
+    static ACTIVATION: Cell<isize> = const { Cell::new(0) };
+}
+
+/// A host that records each call.
+struct Log;
+
+static LOG_HOST: Log = Log;
+
+fn log(call: Call) {
+    LOG.with(|l| l.borrow_mut().push(call));
+}
+
+impl RasterizerHost for Log {
+    fn name_new(&self, _name: usize) -> usize {
+        log(Call::NameNew);
+        0x300
+    }
+    fn name_delete(&self, _name: usize) {
+        log(Call::NameDelete);
+    }
+    fn lock_create(&self) -> usize {
+        log(Call::LockCreate);
+        0x400
+    }
+    fn lock_destroy(&self, _lock: usize) {
+        log(Call::LockDestroy);
+    }
+    fn activate(&self, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+        log(Call::Activate);
+        (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(0x50 as *mut c_void)])
+    }
+    fn surface_release(&self, _surface: usize) {
+        log(Call::SurfaceRelease);
+    }
+    fn texture_dereference(&self, _texture: usize) {
+        log(Call::TextureDereference);
     }
 }
 
-fn ops() -> Vec<(EeGeRastOp, isize, isize)> {
+fn calls() -> Vec<Call> {
     LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+fn rasterizer(owner: usize) -> Box<EeGeRasterizer> {
+    EeGeRasterizer::new(&LOG_HOST, owner, 0x20)
 }
 
 #[test]
 fn rasterizer_releases_drawing_lock_before_its_name() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the mock host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        let made: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
-        use EeGeRastOp::*;
-        assert_eq!(made, [NameNew, LockCreate, Verify]);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::Culling), 2);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenId), 1);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
-        assert_eq!((*p).ambient_color, WHITE);
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
-        let gone: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
-        assert_eq!(gone, [LockDestroy, NameDelete]);
-    }
+    calls();
+    let r = rasterizer(0x10);
+    assert_eq!(calls(), [Call::NameNew, Call::LockCreate]);
+    assert_eq!((r.culling(), r.screen_id(), r.is_activated()), (2, 1, false));
+    assert_eq!((r.name(), r.drawing_access()), (0x300, 0x400));
+    drop(r);
+    assert_eq!(calls(), [Call::LockDestroy, Call::NameDelete]);
 }
 
 #[test]
 fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the mock host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        (*p).add_screen(0x40 as *mut c_void);
-        let first = std::ptr::from_ref((*p).screen(0));
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenCount), 1);
-        for _ in 0..16 {
-            (*p).add_screen(0x41 as *mut c_void);
-        }
-        assert_eq!(std::ptr::from_ref((*p).screen(0)), first);
-        (*p).screen_mut(1).set_state(EeGeRastState::WaitForVSync, 0);
-        assert!(!(*p).screen(1).wait_for_vsync);
-        let s = (*p).screen_mut(0);
-        assert_eq!(s.screen as usize, 0x40);
-        assert!(s.wait_for_vsync && !s.is_screen_activated && !s.has_texture);
-        assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (1.0, 0.0, 1.0, 1.0));
-        assert_eq!(s.viewport, GeViewport::default());
-        s.primary_surface = 0x51 as *mut c_void;
-        s.texture = 0x52 as *mut c_void;
-        ops();
-        crate::ge::rastobj::EeGeRasterizer::deactivate(p);
-        let released: Vec<(EeGeRastOp, isize, isize)> = ops();
-        assert_eq!(released.len(), 2);
-        assert_eq!(released[0].0, EeGeRastOp::SurfaceDereference);
-        assert_eq!(released[1].0, EeGeRastOp::TextureDereference);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenCount), 0);
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
+    let mut r = rasterizer(0x10);
+    r.screens.push(Box::new(EeGeRastScreen::new(0x40 as *mut c_void)));
+    let first = std::ptr::from_ref(r.screen(0));
+    assert_eq!(r.screen_count(), 1);
+    for _ in 0..16 {
+        r.screens.push(Box::new(EeGeRastScreen::new(0x41 as *mut c_void)));
     }
+    assert_eq!(std::ptr::from_ref(r.screen(0)), first);
+    r.screen_mut(1).set_state(EeGeRastState::WaitForVSync, 0);
+    assert!(!r.screen(1).wait_for_vsync);
+    let s = r.screen_mut(0);
+    assert_eq!(s.screen as usize, 0x40);
+    assert!(s.wait_for_vsync && !s.is_screen_activated && !s.has_texture);
+    assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (1.0, 0.0, 1.0, 1.0));
+    assert_eq!(s.viewport, GeViewport::default());
+    s.primary_surface = 0x51 as *mut c_void;
+    s.texture = 0x52 as *mut c_void;
+    calls();
+    r.deactivate();
+    assert_eq!(calls(), [Call::SurfaceRelease, Call::TextureDereference]);
+    assert_eq!(r.screen_count(), 0);
 }
 
 #[test]
 fn the_setters_record_each_state_and_the_fog_range_its_scale() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the mock host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        (*p).add_screen(0x40 as *mut c_void);
-        (*p).screen_mut(0).set_state(EeGeRastState::ZCompare, 7);
-        (*p).screen_mut(0).set_state(EeGeRastState::FogDensity, 0.25f32.to_bits() as isize);
-        (*p).screen_mut(0).set_state(EeGeRastState::WaitForVSync, 0);
-        (*p).screen_mut(0).set_blending(5, 6);
-        (*p).screen_mut(0).set_fog_range(2.0, 6.0);
-        let s = (*p).screen(0);
-        assert_eq!((s.z_compare, s.blend_source, s.blend_destination), (7, 5, 6));
-        assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (0.25, 2.0, 6.0, 0.25));
-        assert!(!s.wait_for_vsync);
-        (*p).set_ambient(Some(EeGeRastColor { red: 1.0, green: 0.5, blue: 0.25 }), 0.0);
-        (*p).set_ambient(None, 2.0);
-        assert_eq!((*p).computed_ambient_color, EeGeRastColor { red: 2.0, green: 1.0, blue: 0.5 });
-        (*p).set_ambient(Some(EeGeRastColor { red: 0.5, green: 0.5, blue: 0.5 }), 0.0);
-        assert_eq!((*p).computed_ambient_color, EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 });
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
-    }
+    let mut r = rasterizer(0x10);
+    r.screens.push(Box::new(EeGeRastScreen::new(0x40 as *mut c_void)));
+    r.screen_mut(0).set_state(EeGeRastState::ZCompare, 7);
+    r.screen_mut(0).set_state(EeGeRastState::FogDensity, 0.25f32.to_bits() as isize);
+    r.screen_mut(0).set_state(EeGeRastState::WaitForVSync, 0);
+    r.screen_mut(0).set_blending(5, 6);
+    r.screen_mut(0).set_fog_range(2.0, 6.0);
+    let s = r.screen(0);
+    assert_eq!((s.z_compare, s.blend_source, s.blend_destination), (7, 5, 6));
+    assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (0.25, 2.0, 6.0, 0.25));
+    assert!(!s.wait_for_vsync);
 }
 
 #[test]
 fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    unsafe fn failing(_o: *mut c_void, op: EeGeRastOp, _x: *mut c_void, _a: isize, _b: isize) -> isize {
-        if op == EeGeRastOp::ActivateRasterizer {
-            9
-        } else {
-            0
-        }
-    }
-    // SAFETY: the host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(failing, 0x10 as *mut c_void, 0x20 as *const c_void);
-        ee_ge_rast_set_active(0x99 as *mut c_void);
-        assert_eq!(crate::ge::rastobj::EeGeRasterizer::activate(p), 9);
-        assert!(ee_ge_rast_active().is_null());
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
-        let q = ee_ge_rast_new(log_host, 0x11 as *mut c_void, 0x20 as *const c_void);
-        assert_eq!(crate::ge::rastobj::EeGeRasterizer::activate(q), 0);
-        assert_eq!(ee_ge_rast_active() as usize, 0x11);
-        crate::ge::rastobj::EeGeRasterizer::deactivate(q);
-        assert!(ee_ge_rast_active().is_null());
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
-        crate::ge::rastobj::EeGeRasterizer::destroy(q);
-        ops();
-    }
+    let mut p = rasterizer(0x10);
+    let mut q = rasterizer(0x11);
+    set_active(0x99 as *mut c_void);
+    ACTIVATION.with(|a| a.set(9));
+    assert_eq!(p.activate(), 9);
+    assert!(active().is_null());
+    assert!(!p.is_activated());
+    ACTIVATION.with(|a| a.set(0));
+    assert_eq!(q.activate(), 0);
+    assert_eq!(active() as usize, 0x11);
+    // the screens the plug-in found valid are the rasterizer's
+    assert_eq!((q.screen_count(), q.screen(0).screen as usize), (1, 0x50));
+    q.deactivate();
+    assert!(active().is_null());
+    drop((p, q));
+    calls();
 }
 
 #[test]
 fn the_rasterizer_list_appends_answers_and_clears() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    ee_ge_rast_list(0, std::ptr::null_mut(), 0);
-    ee_ge_rast_list(1, 0x10 as *mut c_void, 0);
-    ee_ge_rast_list(1, 0x20 as *mut c_void, 0);
-    assert_eq!(ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize, 2);
-    assert_eq!(ee_ge_rast_list(3, std::ptr::null_mut(), 1) as usize, 0x20);
-    assert!(ee_ge_rast_list(3, std::ptr::null_mut(), 2).is_null());
-    ee_ge_rast_list(0, std::ptr::null_mut(), 0);
-    assert_eq!(ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize, 0);
+    list::clear();
+    list::add(0x10);
+    list::add(0x20);
+    assert_eq!(list::count(), 2);
+    assert_eq!(list::get(1), Some(0x20));
+    assert_eq!(list::get(2), None);
+    list::clear();
+    assert_eq!(list::count(), 0);
 }
 
 #[test]

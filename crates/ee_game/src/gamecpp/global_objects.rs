@@ -25,7 +25,6 @@ pub const EE_GAME_SIZE_gSavedGameExtension: usize = 8;
 pub const EE_GAME_SIZE_gScenarioExtension: usize = 8;
 pub const EE_GAME_SIZE_gU530B88: usize = 8;
 pub const EE_GAME_SIZE_gCampaignExtension: usize = 8;
-pub const EE_GAME_SIZE_gViewport: usize = 648;
 pub const EE_GAME_SIZE_gGamePreferences: usize = 2096;
 pub const EE_GAME_SIZE_gWorld: usize = 3712;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
@@ -41,7 +40,6 @@ pub const EE_GAME_SIZE_gCampaignEELearning: usize = 8;
 pub const EE_GAME_SIZE_gU52A280: usize = 8;
 pub const EE_GAME_SIZE_gGraphicsThreadName: usize = 8;
 pub const EE_GAME_SIZE_gDataPreLoadingThreadName: usize = 8;
-pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 8;
 
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
 /// bytes or more: clang's movaps on gWorld's members).
@@ -83,7 +81,6 @@ ee_objects! {
     gScenarioExtension: EE_GAME_SIZE_gScenarioExtension;
     gU530B88: EE_GAME_SIZE_gU530B88;
     gCampaignExtension: EE_GAME_SIZE_gCampaignExtension;
-    gViewport: EE_GAME_SIZE_gViewport;
     gGamePreferences: EE_GAME_SIZE_gGamePreferences;
     gWorld: EE_GAME_SIZE_gWorld;
     gTechTree: EE_GAME_SIZE_gTechTree;
@@ -100,7 +97,6 @@ ee_objects! {
     gU52A280: EE_GAME_SIZE_gU52A280;
     gGraphicsThreadName: EE_GAME_SIZE_gGraphicsThreadName;
     gDataPreLoadingThreadName: EE_GAME_SIZE_gDataPreLoadingThreadName;
-    gMousePointerThreadName: EE_GAME_SIZE_gMousePointerThreadName;
     // "2002.8.17.v1.00" (was Empire Earth.cpp's UWideString gGameVersion)
     gGameVersion: EE_GAME_SIZE_gU530BC8;
 }
@@ -703,11 +699,7 @@ pub(crate) unsafe fn init_globals(
     ] {
         slot.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(text.as_bytes()));
     }
-    for (slot, text) in [
-        (&gGraphicsThreadName, "Graphics"),
-        (&gDataPreLoadingThreadName, "DataPreLd"),
-        (&gMousePointerThreadName, "MousePtr"),
-    ] {
+    for (slot, text) in [(&gGraphicsThreadName, "Graphics"), (&gDataPreLoadingThreadName, "DataPreLd")] {
         slot.as_mut_ptr().cast::<UString>().write(UString::from_bytes(text.as_bytes()));
     }
 }
@@ -720,7 +712,6 @@ fn class_of(object: &str) -> &'static str {
         "gPathManager" => "EEPathManager",
         "gContinentManager" => "EEAIContinentManager",
         "gGameState" => "EEGameState",
-        "gViewport" => "GEViewport",
         "gWorld" => "EEWorld",
         "gTechTree" => "EETechTree",
         "gAmbientSoundManager" => "EEAmbientSoundManager",
@@ -798,7 +789,7 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 23);
+        assert_eq!(OBJECTS.len(), 21);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
         assert_eq!(REFS.len(), 20);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));

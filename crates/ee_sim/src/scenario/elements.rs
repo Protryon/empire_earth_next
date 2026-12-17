@@ -95,6 +95,21 @@ pub struct EESMArea {
 }
 
 impl EESMArea {
+    pub fn set_anchor(&mut self, x: i32, y: i32) {
+        self.mFields.set_anchor(x, y);
+        self.mTiles.clear();
+    }
+
+    pub fn set_rectangle(&mut self, [left, top, right, bottom]: [f32; 4]) {
+        self.mFields.set_rectangle(crate::scenario::area_fields::EeScenarioAreaRect {
+            mBottom: bottom,
+            mLeft: left,
+            mRight: right,
+            mTop: top,
+        });
+        self.mTiles.clear();
+    }
+
     /// The constructor's: an unnamed rectangle-mode area with no rectangle or anchor and no cached centre tile.
     pub fn new() -> Self {
         EESMArea { mFields: EeScenarioAreaFields::defaults(), mName: wide(), mText: wide(), mTiles: empty_tiles() }
@@ -328,18 +343,6 @@ impl Default for EESMDialogMessage {
     }
 }
 
-/// Clones `m` into [`crate::scenario::store`] (the UI's posted copy, freed by [`ee_scenario_message_free`]).
-pub fn ee_scenario_message_clone(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> u64 {
-    crate::scenario::store::clone_message(owner, m).to_raw()
-}
-
-/// Frees a message [`ee_scenario_message_clone`] stored in [`crate::scenario::store`] (0: nothing).
-pub fn ee_scenario_message_free(owner: &dyn crate::world::game_hooks::GameWorld, m: usize) {
-    if let Some(id) = crate::ids::ScenarioMessageId::from_raw(m as u64) {
-        crate::scenario::store::remove_message(owner, id);
-    }
-}
-
 /// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
 /// Rust-owned array (zeroed by the manager's constructor, freed by [`ee_scenario_messages_free`]).
 #[derive(Debug)]
@@ -535,16 +538,16 @@ impl Default for EESMMediaStrings {
 mod tests {
     use super::*;
     use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
-    use crate::scenario::store::{self, ScenarioElement};
+    use crate::scenario::store::{ScenarioElement, ScenarioStore};
 
     fn with_new(list: ScenarioElementKind, set_id: Option<u32>, f: impl FnOnce(&mut ScenarioElement)) {
-        let owner = &crate::scenario::world_views::TestOwner::new();
-        let id = store::new_element(owner, list);
+        let mut store = ScenarioStore::new();
+        let id = store.new_element(list);
         if let Some(v) = set_id {
-            store::set_element_id(owner, id, v);
+            *store.element_mut(id).unwrap().id_mut() = v;
         }
-        store::with_element_mut(owner, id, f).expect("live element");
-        store::remove_element(owner, id);
+        f(store.element_mut(id).expect("live element"));
+        store.remove_element(id);
     }
 
     #[test]
@@ -565,6 +568,12 @@ mod tests {
             assert_eq!(a.mFields, EeScenarioAreaFields::defaults());
             a.mTiles.push(EeScenarioAreaPoint { mX: 3, mY: 4 });
             assert_eq!(a.mTiles.as_slice(), [EeScenarioAreaPoint { mX: 3, mY: 4 }]);
+            a.set_anchor(3, 4);
+            assert!(a.mTiles.as_slice().is_empty());
+            a.mTiles.push(EeScenarioAreaPoint { mX: 5, mY: 6 });
+            a.set_rectangle([1., 2., 3., 4.]);
+            assert!(a.mTiles.as_slice().is_empty());
+            assert_eq!(a.mFields.mRect.mBottom, 4.);
         });
     }
 
@@ -583,9 +592,10 @@ mod tests {
 
     #[test]
     fn an_effect_resets_copies_and_frees() {
-        let owner = &crate::scenario::world_views::TestOwner::new();
-        let e_id = store::new_element(owner, ScenarioElementKind::Effects);
-        store::with_effect_mut(owner, e_id, |e| {
+        let mut store = ScenarioStore::new();
+        let e_id = store.new_element(ScenarioElementKind::Effects);
+        {
+            let e = store.element_mut(e_id).unwrap().as_effect_mut().unwrap();
             assert_eq!(e.mFields, effect_defaults());
             assert!(e.mName.bytes_vec().is_empty() && e.mObjects.is_empty());
             let mut boom = WideText::from_bytes(b"boom.wav");
@@ -593,22 +603,20 @@ mod tests {
             free_wide(&mut boom);
             e.mFields.mObject = 3;
             e.mObjects.push(4);
-        })
-        .unwrap();
-        let c_id = store::new_element(owner, ScenarioElementKind::Pending);
-        store::set_element_id(owner, c_id, 6);
-        store::with_two_elements(owner, c_id, e_id, |dst, src| {
-            dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
-        });
-        store::with_effect_mut(owner, c_id, |c| {
+        }
+        let c_id = store.new_element(ScenarioElementKind::Pending);
+        *store.element_mut(c_id).unwrap().id_mut() = 6;
+        let (dst, src) = store.get2_mut(c_id, e_id).unwrap();
+        dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+        {
+            let c = store.element_mut(c_id).unwrap().as_effect_mut().unwrap();
             assert_eq!((c.mFileName.bytes_vec().as_slice(), c.mFields.mObject), (&b"boom.wav"[..], 3));
             assert_eq!(c.mObjects.as_slice(), [4_u32]);
             c.mFields.mID = 6;
             assert_eq!(c.mFields.mID, 6);
-        })
-        .unwrap();
-        store::remove_element(owner, c_id);
-        store::remove_element(owner, e_id);
+        }
+        store.remove_element(c_id);
+        store.remove_element(e_id);
     }
 
     #[test]

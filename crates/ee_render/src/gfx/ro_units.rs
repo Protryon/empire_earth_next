@@ -7,15 +7,13 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
-use std::sync::Mutex;
-
 use crate::ge::viewport::GeViewport;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{
@@ -23,10 +21,11 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA,
-    BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
-    ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA,
+    BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE,
+    ZBUFFER_TEST_ONLY,
 };
+use crate::gfx::ro_media::{self, RoMedia};
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
     screen_point, selection_ring, unit_bar, unit_bar_point, EeGfxBarRects, EeGfxBarSizes, EeGfxPlacementLine,
@@ -78,7 +77,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub tint_color: EeGfxColor,
     /// `mSource` (`EEGraphicObject*`), its model and texture of `mAnimation`, that model's centre, its bar tag,
     /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
-    pub object: EeGfxObject,
+    pub object: Option<Gobj>,
     pub model: EeGfxModel,
     pub texture: EeGfxTexture,
     pub center: Ge3DPoint,
@@ -86,8 +85,8 @@ pub struct EeGfxRenderUnit<'a> {
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
-    /// `mSource2` (null: none), its `mModel`, `mTexture`, `mIsDrawn`
-    pub object2: EeGfxObject,
+    /// `mSource2` (None: none), its `mModel`, `mTexture`, `mIsDrawn`
+    pub object2: Option<Gobj>,
     pub model2: EeGfxModel,
     pub texture2: EeGfxTexture,
     pub drawn2: bool,
@@ -164,7 +163,6 @@ pub struct EeGfxRenderObject {
 
 /// The frame's lists (indices into `units` and `objects`) and settings.
 pub struct EeGfxUnitsScene<'a> {
-    pub context: *mut c_void,
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range
     pub viewport: &'a ee_sim::world::camera_targets::FrameViewport,
     /// `gOrthographicView`, `gRenderSnapshot.mInCinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
@@ -201,7 +199,7 @@ pub struct EeGfxUnitsScene<'a> {
     pub debug_unit: i32,
     pub debug_text: &'a [u8],
     /// the effects of render queue 3, batched per texture (`DrawPass5`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(),
     /// the models' block begins (true) or ends (false): the wgpu renderer records the models drawn in between and
     /// draws them at its end
     pub models: fn(on: bool),
@@ -216,33 +214,24 @@ const SELECTION_TEXTURE: usize = 4;
 const AREA_TEXTURE: usize = 5;
 const RING_MODEL: usize = 0;
 const SELECTION0: usize = 1;
-static TEXTURES: Mutex<[EeGfxTexture; 6]> = Mutex::new([EeGfxTexture::NONE; 6]);
-static MODELS: [BuiltSlot; 4] = [BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new(), BuiltSlot::new()];
-
-fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 6]> {
-    TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
+fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
+    x.media(|m| m.units_textures[i] = t);
 }
-fn texture(i: usize) -> EeGfxTexture {
-    textures()[i]
+fn get(x: &DrawList, i: usize) -> EeGfxModel {
+    x.media(|m| ro_media::model(m.units_models[i]))
 }
-fn set_texture(i: usize, t: EeGfxTexture) {
-    textures()[i] = t;
-}
-fn get(i: usize) -> EeGfxModel {
-    MODELS[i].get()
-}
-fn set(i: usize, m: EeGfxModel) {
-    MODELS[i].set(m)
+fn set(x: &DrawList, i: usize, model: EeGfxModel) {
+    x.media(|m| m.units_models[i] = ro_media::keep(model));
 }
 
-/// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`).
+/// One of the command confirmation textures (0 unit, 1 path, 2 click; `sTexture4E0`..`sTexture4E8`) in `media`.
+pub(crate) fn command_texture_in(media: &RoMedia, i: u32) -> EeGfxTexture {
+    media.units_textures[COMMAND0 + (i as usize).min(2)]
+}
+
+/// One of the renderer's command confirmation textures.
 pub fn command_texture(i: u32) -> EeGfxTexture {
-    texture(COMMAND0 + (i as usize).min(2))
-}
-
-/// The placement lines' texture (`sDottedLineTexture`).
-pub fn line_texture() -> EeGfxTexture {
-    texture(LINE_TEXTURE)
+    ro_media::live(|m| command_texture_in(m, i))
 }
 
 fn vertex(set: u32) -> EeGfxMeshVertex {
@@ -261,15 +250,19 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
         mip_bias: 0.0,
         ..EeGfxTextureLoad::effect(ADDRESSING_WRAP)
     };
-    set_texture(LINE_TEXTURE, x.load_texture("textures\\DottedLine", &dotted));
+    let texture = x.load_texture("textures\\DottedLine", &dotted);
+    set_texture(x, LINE_TEXTURE, texture);
     let load = EeGfxTextureLoad::effect(ADDRESSING_WRAP);
-    set_texture(COMMAND0, x.load_texture("textures\\UnitCommandConfirmation", &load));
-    set_texture(COMMAND1, x.load_texture("textures\\PathCommandConfirmation", &load));
-    set_texture(COMMAND2, x.load_texture("textures\\ClickCommandConfirmation", &load));
+    let texture = x.load_texture("textures\\UnitCommandConfirmation", &load);
+    set_texture(x, COMMAND0, texture);
+    let texture = x.load_texture("textures\\PathCommandConfirmation", &load);
+    set_texture(x, COMMAND1, texture);
+    let texture = x.load_texture("textures\\ClickCommandConfirmation", &load);
+    set_texture(x, COMMAND2, texture);
     let selection = x.load_texture("textures\\UnitSelection", &load);
     let area = x.load_texture("textures\\UnitAreaEffectCircle", &load);
-    set_texture(SELECTION_TEXTURE, selection);
-    set_texture(AREA_TEXTURE, area);
+    set_texture(x, SELECTION_TEXTURE, selection);
+    set_texture(x, AREA_TEXTURE, area);
     debug_assert_eq!(load.alpha_mode, STAGE_OP_MODULATE);
     let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a, sub_models: 0 }, "area effect", 1);
     let r = area_effect_ring();
@@ -288,7 +281,7 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     x.model_texture(ring, area);
     x.model_normals(ring);
     x.model_bounds(ring);
-    set(RING_MODEL, ring);
+    set(x, RING_MODEL, ring);
     let segments = selection_segments(detail);
     let colors = [SELECTION_LIGHT, SELECTION_MIDDLE, SELECTION_DARK];
     for k in 0..3 {
@@ -315,16 +308,18 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
         x.model_texture(model, selection);
         x.model_normals(model);
         x.model_bounds(model);
-        set(SELECTION0 + k, model);
+        set(x, SELECTION0 + k, model);
     }
 }
 
 /// `ReleaseMedia` (0x5185b5) but the rhombi and the line batch. (The textures are the renderer's, kept by it: the
 /// original's texture dereferences have nothing to drop.)
 pub fn release_media(x: &mut DrawList) {
-    *textures() = [EeGfxTexture::NONE; 6];
-    for i in [RING_MODEL, SELECTION0, SELECTION0 + 1, SELECTION0 + 2] {
-        let m = MODELS[i].take();
+    let models = x.media(|m| {
+        m.units_textures = Default::default();
+        std::mem::take(&mut m.units_models)
+    });
+    for m in models.into_iter().map(ro_media::model) {
         if !m.is_null() {
             x.model_dereference(m);
         }
@@ -393,7 +388,7 @@ fn draw_selection_rings(x: &mut DrawList, l: &Lists) {
         if !(u.selection_size > 0.0) || !u.air {
             continue;
         }
-        draw_ring(x, get(SELECTION0), &u.transformation, u.selection_size);
+        draw_ring(x, get(x, SELECTION0), &u.transformation, u.selection_size);
     }
 }
 
@@ -404,7 +399,7 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
     x.set_culling(CULL_NONE);
     x.lighting(EeGfxLighting::White);
     let mut t = turned(camera_yaw, 0.0);
-    let ring = get(RING_MODEL);
+    let ring = get(x, RING_MODEL);
     for &i in l.units0 {
         let u = &l.units[i as usize];
         if u.area_effect_strength > 0 && u.selection_size > 0.0 {
@@ -435,7 +430,7 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
             continue;
         }
         let r = selection_ring(u.selection_size);
-        draw_ring(x, get(SELECTION0 + r.model as usize), &u.transformation, r.scale);
+        draw_ring(x, get(x, SELECTION0 + r.model as usize), &u.transformation, r.scale);
     }
     if !spheres {
         return;
@@ -448,7 +443,7 @@ fn draw_selection(x: &mut DrawList, l: &Lists, spheres: bool) {
         if !(u.inner_collision_sphere > 0.0) {
             continue;
         }
-        draw_ring(x, get(SELECTION0), &u.transformation, u.inner_collision_sphere);
+        draw_ring(x, get(x, SELECTION0), &u.transformation, u.inner_collision_sphere);
     }
 }
 
@@ -464,7 +459,7 @@ fn draw_object_selection(x: &mut DrawList, l: &Lists) {
         t.m[1][3] = o.location.y;
         t.m[2][3] = o.location.z;
         if o.selection_size > 0.0 {
-            draw_ring(x, get(SELECTION0), &t, o.selection_size);
+            draw_ring(x, get(x, SELECTION0), &t, o.selection_size);
         }
     }
 }
@@ -576,7 +571,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
         _ => 1.0,
     };
     x.model_draw(model, opacity);
-    if u.object2.is_null() || !u.drawn2 || u.model2.is_null() {
+    if u.object2.is_none() || !u.drawn2 || u.model2.is_null() {
         return;
     }
     let model2 = u.model2;
@@ -831,7 +826,7 @@ pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dy
         }
         d.set_culling(CULL_NONE);
     });
-    (s.draw_effects)(s.context);
+    (s.draw_effects)();
     drawn(false, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
@@ -858,16 +853,6 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
         };
         x.label(label, point.x, point.y, color, clip.font, &clip.view, &clip.strip, clip.bottom);
     }
-}
-
-/// `EEROUnits::LoadMedia`'s textures and models.
-pub fn ee_gfx_ro_units_load(raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
-    raster.drawn(false, |l| load_media(l, detail))
-}
-
-/// `EEROUnits::ReleaseMedia`'s textures and models.
-pub fn ee_gfx_ro_units_release(raster: &crate::gfx::raster::EeGfxRaster) {
-    raster.drawn(false, release_media)
 }
 
 #[cfg(test)]

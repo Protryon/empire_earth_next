@@ -562,10 +562,6 @@ pub const EE_SCREENS_UI_EV_KEYBOARD: u32 = 11;
 pub const EE_SCREENS_UI_EV_MOUSE: u32 = 12;
 /// `gMouse->SetPosition` at the game window's centre.
 pub const EE_SCREENS_UI_EV_CENTER_MOUSE: u32 = 13;
-/// `gMousePointer->mThread->Post(a, NULL, NULL, true)`.
-pub const EE_SCREENS_UI_EV_POINTER_POST: u32 = 14;
-/// `gMousePointer->mIsShown`.
-pub const EE_SCREENS_UI_EV_POINTER_SHOWN: u32 = 15;
 /// `PlatSleep(1)`.
 pub const EE_SCREENS_UI_EV_SLEEP: u32 = 16;
 /// The "Mute in Background" setting.
@@ -595,8 +591,6 @@ pub const EE_SCREENS_UI_GLOBAL_KEYBOARD: i64 = 4;
 pub const EE_SCREENS_UI_GLOBAL_MOUSE: i64 = 5;
 /// `gGameWindow != NULL && gMouse != NULL`.
 pub const EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE: i64 = 6;
-/// `gMousePointer`.
-pub const EE_SCREENS_UI_GLOBAL_POINTER: i64 = 7;
 /// `gGameWindow`.
 pub const EE_SCREENS_UI_GLOBAL_WINDOW: i64 = 8;
 
@@ -616,6 +610,21 @@ const SCREENS_UI_EVENT_KEY_UP: u32 = 10;
 const SCREENS_UI_EVENT_TEXT: u32 = 11;
 #[cfg(test)]
 const SCREENS_UI_EVENT_TEXT_EDITING: u32 = 12;
+
+/// A window event's number in the replays' numbering (`PlatInputEventType`); 0 for an event [`handle_event`]
+/// ignores past its first-call set-up.
+pub fn event_kind(event: &ee_base::plat_ui::event::Event) -> u32 {
+    use ee_base::plat_ui::event::Event;
+    match event {
+        Event::Close => SCREENS_UI_EVENT_CLOSE,
+        Event::Resized { .. } => SCREENS_UI_EVENT_RESIZED,
+        Event::FocusGained => SCREENS_UI_EVENT_FOCUS_GAINED,
+        Event::FocusLost => SCREENS_UI_EVENT_FOCUS_LOST,
+        Event::Minimized => SCREENS_UI_EVENT_MINIMIZED,
+        Event::Restored => SCREENS_UI_EVENT_RESTORED,
+        _ => 0,
+    }
+}
 
 /// The window events' state (the original's statics), each read and written where the original did: a host call
 /// may come back here (no lock is held across one).
@@ -767,9 +776,6 @@ pub fn handle_event(
             if h.has(EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE) {
                 h.o(EE_SCREENS_UI_EV_CENTER_MOUSE);
             }
-            if h.has(EE_SCREENS_UI_GLOBAL_POINTER) {
-                h.a(EE_SCREENS_UI_EV_POINTER_POST, 0x404);
-            }
         }
         SCREENS_UI_EVENT_FOCUS_LOST => {
             if h.o(EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND) != 0 {
@@ -791,12 +797,6 @@ pub fn handle_event(
             }
             if h.has(EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE) {
                 h.o(EE_SCREENS_UI_EV_CENTER_MOUSE);
-            }
-            if h.has(EE_SCREENS_UI_GLOBAL_POINTER) {
-                h.a(EE_SCREENS_UI_EV_POINTER_POST, 0x402);
-                while h.o(EE_SCREENS_UI_EV_POINTER_SHOWN) != 0 {
-                    h.o(EE_SCREENS_UI_EV_SLEEP);
-                }
             }
         }
         // Control, and AltGr (Control + Alt: the one Alt WM_KEYDOWN sees)

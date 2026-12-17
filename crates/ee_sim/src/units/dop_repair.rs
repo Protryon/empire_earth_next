@@ -3,7 +3,7 @@
 
 use crate::ids::{BehaviorId, UnitId};
 use crate::unit_ids::EEUnitGoalKind as Goal;
-use crate::units::dop_records::UnitEdit;
+use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
 use crate::world::Unit;
 
@@ -17,6 +17,55 @@ const PHYSICS_ACTION_REPAIRED: u32 = 3;
 struct Version {
     major: u32,
     minor: u32,
+}
+
+pub(super) struct BeginRepair(pub (u32, u32));
+
+pub struct PendingRepair {
+    pub(super) unit: u64,
+    version: Version,
+    phase: RepairPhase,
+}
+
+enum RepairPhase {
+    StartIdle,
+    Classless,
+    Goals,
+}
+
+impl RecordUpdate for BeginRepair {
+    type Output = Option<PendingRepair>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let record = super::rec::unit_in(world, unit)?;
+        if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let phase = if record.complex.mCommand.is_none() && record.unit.mUnitClass.is_some() {
+            RepairPhase::StartIdle
+        } else {
+            RestoreLinks.apply(world, unit)
+        };
+        let (major, minor) = self.0;
+        Some(PendingRepair { unit, version: Version { major, minor }, phase })
+    }
+}
+
+/// Starting an idle action can change the unit. Recheck its class and
+/// resolve saved citizens and cargo only after that action returns.
+struct RestoreLinks;
+impl RecordUpdate for RestoreLinks {
+    type Output = RepairPhase;
+    fn apply(self, world: &mut crate::World, unit: u64) -> RepairPhase {
+        let Some(record) = super::rec::unit_mut_in(world, unit) else { return RepairPhase::Classless };
+        if record.unit.mUnitClass.is_none() {
+            UnitEdit::ClearClassless.apply(record);
+            RepairPhase::Classless
+        } else {
+            links::CitizensAndCargo.apply(world, unit);
+            RepairPhase::Goals
+        }
+    }
 }
 
 pub(super) fn clear_classless(u: &mut Unit) {
@@ -51,11 +100,31 @@ fn repair_build_queue(
     queue
 }
 
+/// The saved resource slots contain no live holders to release. Restore
+/// gathering before resolving the attacker, which may need a ghost constructor.
+struct AfterGoals {
+    status: i32,
+    allow_ghosts: bool,
+}
+
+impl RecordUpdate for AfterGoals {
+    type Output = (bool, std::ops::ControlFlow<super::world_save::GhostInit, bool>);
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        super::dop_records::RestorePatrol(self.status).apply(world, unit);
+        let missing_transport = links::Parts.apply(world, unit);
+        RepairResearch.apply(world, unit);
+        links::Resource::Gathered.apply(world, unit);
+        let references = links::References { allow_ghosts: self.allow_ghosts }.apply(world, unit);
+        (missing_transport, references)
+    }
+}
+
 /// The current task, its class and the queue refer to one player's
 /// technology tree. No media or action callback runs until repair ends.
 struct RepairResearch;
 
-impl super::dop_records::RecordUpdate for RepairResearch {
+impl RecordUpdate for RepairResearch {
     type Output = ();
 
     fn apply(self, world: &mut crate::World, unit: u64) {
@@ -82,7 +151,6 @@ impl super::dop_records::RecordUpdate for RepairResearch {
 
 #[test]
 fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
-    use super::dop_records::RecordUpdate;
     fn setup() -> (crate::World, u64) {
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
@@ -135,54 +203,172 @@ fn behavior(
     restored.or(class).or_else(|| lookup(5))
 }
 
-/// Every queue lookup is made again after dispatch: a goal can change its
-/// queue as part of repair. Return the last status, even after an earlier failure.
-trait GoalRepair {
-    fn queues(&self) -> usize;
-    fn goal(&self, queue: usize, index: usize) -> Option<u64>;
-    fn repair(&mut self, goal: u64) -> i32;
-    fn kind(&self, goal: u64) -> u8;
-    fn restore_attacker(&mut self, goal: u64);
-    fn repatrol(&mut self);
-    fn auto(&self, goal: u64) -> bool;
-    fn resume_build(&mut self, goal: u64);
-    fn clear(&mut self, queue: usize);
-    fn idle_after_failure(&mut self);
+/// Repair may replace a goal in place or change its kind. Inspect the
+/// resulting record only after the dispatch returns. None of these link
+/// fixes invokes media, goal destruction, or unit callbacks.
+#[derive(Clone, Copy)]
+struct Repaired {
+    goal: u64,
+    version: Version,
+    classed: bool,
+    primary: bool,
+    success: bool,
 }
 
-fn repair_goals(host: &mut impl GoalRepair, version: Version, classed: bool) -> (i32, bool) {
-    let (mut result, mut auto) = (0, false);
-    let mut queue = 0;
-    while queue < host.queues() {
-        let mut failed = false;
-        let mut index = 0;
-        while let Some(goal) = host.goal(queue, index) {
-            result = host.repair(goal);
-            failed |= result != 0;
-            if result == 0 {
-                if host.kind(goal) == Goal::kGoalAttackUnit as u8 && version.major == 0 && version.minor < 0xe0 {
-                    host.restore_attacker(goal);
-                }
-            } else if classed && host.kind(goal) == Goal::kGoalPatrol as u8 {
-                host.repatrol();
-            }
-            if classed {
-                auto = host.kind(goal) == Goal::kGoalLocation as u8 && host.auto(goal);
-                if result == 0 && queue == 0 && host.kind(goal) == Goal::kGoalBuildRepair as u8 {
-                    host.resume_build(goal);
-                }
-            }
-            index += 1;
+#[derive(Debug, PartialEq)]
+enum FollowUp {
+    RestoreAttacker,
+    Repatrol,
+    CheckWaypoint,
+    ResumeBuild,
+    None,
+}
+
+impl Repaired {
+    fn follow_up(self, kind: u8) -> FollowUp {
+        if self.success && kind == Goal::kGoalAttackUnit as u8 && self.version.major == 0 && self.version.minor < 0xe0 {
+            FollowUp::RestoreAttacker
+        } else if !self.classed {
+            FollowUp::None
+        } else if !self.success && kind == Goal::kGoalPatrol as u8 {
+            FollowUp::Repatrol
+        } else if kind == Goal::kGoalLocation as u8 {
+            FollowUp::CheckWaypoint
+        } else if self.success && self.primary && kind == Goal::kGoalBuildRepair as u8 {
+            FollowUp::ResumeBuild
+        } else {
+            FollowUp::None
         }
-        if failed {
-            host.clear(queue);
-            if classed && queue == 0 {
-                host.idle_after_failure();
-            }
-        }
-        queue += 1;
     }
-    (result, auto)
+}
+
+impl RecordUpdate for Repaired {
+    type Output = bool;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        use crate::world::GoalKind;
+        let goal = self.goal;
+        let Some(record) = world.goals().get_raw(goal) else {
+            return false;
+        };
+        match self.follow_up(record.kind) {
+            FollowUp::RestoreAttacker => {
+                let mut attack = match &record.state {
+                    GoalKind::AttackUnit(a) => *a,
+                    _ => Default::default(),
+                };
+                if attack.attacker != unit {
+                    attack.attacker = unit;
+                    world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));
+                }
+            }
+            FollowUp::Repatrol => super::player_rest::add_to_repatrol(world, unit),
+            FollowUp::CheckWaypoint => return super::goal_calls::location_goal_of_in(world, goal).auto_waypoint,
+            FollowUp::ResumeBuild => {
+                let tech = super::build::technology_in(world, goal);
+                if let Some(u) = super::rec::unit_mut_in(world, unit) {
+                    UnitEdit::CurrentResearch(tech).apply(u);
+                }
+            }
+            FollowUp::None => {}
+        }
+        false
+    }
+}
+
+/// The active queue can change during every goal callback. Keep only
+/// positions across calls, including the failure flag for the current queue.
+struct GoalRepairs {
+    version: Version,
+    phase: RepairPhase,
+    queue: usize,
+    index: usize,
+    failed: bool,
+    status: i32,
+    auto: bool,
+}
+
+impl GoalRepairs {
+    fn new(version: Version, phase: RepairPhase) -> Self {
+        Self { version, phase, queue: 0, index: 0, failed: false, status: 0, auto: false }
+    }
+}
+
+enum Returned {
+    Start,
+    Goal { goal: u64, status: i32 },
+    Cleared(usize),
+    Idled,
+}
+
+enum GoalWork {
+    Repair(u64, super::goal_obj::GoalCall),
+    Clear(usize),
+    Idle,
+    Classless,
+    Ready { missing_transport: bool, references: std::ops::ControlFlow<super::world_save::GhostInit, bool> },
+}
+
+impl RecordUpdate for (&mut GoalRepairs, Returned) {
+    type Output = GoalWork;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let (walk, returned) = self;
+        if matches!(walk.phase, RepairPhase::StartIdle) {
+            walk.phase = RestoreLinks.apply(world, unit);
+        }
+        let classed = matches!(walk.phase, RepairPhase::Goals);
+        match returned {
+            Returned::Goal { goal, status } => {
+                walk.status = status;
+                walk.failed |= status != 0;
+                walk.auto =
+                    Repaired { goal, version: walk.version, classed, primary: walk.queue == 0, success: status == 0 }
+                        .apply(world, unit);
+                walk.index += 1;
+            }
+            Returned::Cleared(0)
+                if classed
+                    && super::rec::unit_in(world, unit).is_some_and(|u| u.unit.mUnitClass.is_some())
+                    && crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type())
+                        != 6000 =>
+            {
+                return GoalWork::Idle;
+            }
+            Returned::Idled => {
+                if let Some(u) = super::rec::unit_mut_in(world, unit) {
+                    if u.complex.mCurrentPhysicsAction != PHYSICS_ACTION_REPAIRED {
+                        UnitEdit::PhysicsAction(PHYSICS_ACTION_REPAIRED).apply(u);
+                    }
+                }
+            }
+            Returned::Start | Returned::Cleared(_) => {}
+        }
+        // A removed queue still needs its failure cleanup. Check the queue
+        // count only at the boundary between queues, as in the save reader.
+        let record = super::rec::unit_in(world, unit);
+        while walk.index != 0 || record.is_some_and(|u| walk.queue < u.goal_queues().len()) {
+            if let Some(goal) = record.and_then(|u| u.owned_goal_queue(walk.queue)?.goal(walk.index)) {
+                let call = super::goal_obj::GoalCall::from_record(
+                    goal,
+                    super::rust_goal::GoalAction::Repair,
+                    world.goals().get_raw(goal),
+                );
+                return GoalWork::Repair(goal, call);
+            }
+            let queue = walk.queue;
+            walk.queue += 1;
+            walk.index = 0;
+            if std::mem::take(&mut walk.failed) {
+                return GoalWork::Clear(queue);
+            }
+        }
+        if !classed {
+            return GoalWork::Classless;
+        }
+        let allow_ghosts = crate::save_versions::EESaveHasGhosts(walk.version.major, walk.version.minor);
+        let (missing_transport, references) = AfterGoals { status: walk.status, allow_ghosts }.apply(world, unit);
+        GoalWork::Ready { missing_transport, references }
+    }
 }
 
 fn trim_waypoints(count: usize, mut pop_auto: impl FnMut() -> bool) {

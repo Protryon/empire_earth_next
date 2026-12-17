@@ -337,18 +337,18 @@ fn temporary_key_is_registered_with_its_form_and_binding() {
 #[test]
 fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     use super::hotkey::Event;
-    use ee_base::input::ffi::{ee_input_handle_event, ee_input_keyboard_refresh, ee_input_keyboard_resume};
-    use ee_base::plat_ui::event::{PLAT_EVENT_KEY_DOWN as KEY_DOWN, PLAT_EVENT_KEY_UP as KEY_UP};
+    use ee_base::input::DeviceEvent;
+    let key_event = |scan_code, down| system::handle_event(DeviceEvent::Key { scan_code, down });
 
-    assert_eq!(system::initialize_globals(false, false, 0, 250), 0);
+    system::initialize(false, None, 250);
     struct Shutdown;
     impl Drop for Shutdown {
         fn drop(&mut self) {
-            system::ee_input_shutdown(false);
+            system::shutdown();
         }
     }
     let _shutdown = Shutdown;
-    let k = system::system_keyboard();
+    let k = system::keyboard().unwrap();
     #[derive(Debug)]
     struct Events(Mutex<Vec<Event>>);
     impl HotKeyHost for Events {
@@ -365,26 +365,26 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     key.set_event(HotKeyEvent::Pressed, 18);
     key.set_event(HotKeyEvent::JustUnpressed, 19);
     assert_eq!(key.key_count(), 2);
-    ee_input_keyboard_resume(k, 0);
-    ee_input_handle_event(KEY_DOWN, 0x36, 0, 0, 0, 0.0);
-    ee_input_keyboard_refresh(k, 10);
+    k.resume_at(0);
+    key_event(0x36, true);
+    k.refresh_at(10);
     assert!(!key.fire_events());
-    ee_input_handle_event(KEY_DOWN, 0x1e, 0, 0, 0, 0.0);
-    ee_input_keyboard_refresh(k, 20);
+    key_event(0x1e, true);
+    k.refresh_at(20);
     assert_eq!(EVENTS.value(key.modifier(0)), 1);
     assert_eq!(EVENTS.value(key.key()), 1);
     assert_eq!(EVENTS.keyboard_state(), 1);
     assert!(key.fire_events());
-    ee_input_keyboard_refresh(k, 30);
+    k.refresh_at(30);
     assert!(key.fire_events());
     key.set_enabled(false);
-    ee_input_keyboard_refresh(k, 40);
+    k.refresh_at(40);
     assert!(!key.fire_events());
     key.set_enabled(true);
-    ee_input_handle_event(KEY_UP, 0x1e, 0, 0, 0, 0.0);
-    ee_input_keyboard_refresh(k, 50);
+    key_event(0x1e, false);
+    k.refresh_at(50);
     assert!(key.fire_events());
-    ee_input_keyboard_refresh(k, 60);
+    k.refresh_at(60);
     assert!(!key.fire_events());
     assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18, 19]);
     key.release();

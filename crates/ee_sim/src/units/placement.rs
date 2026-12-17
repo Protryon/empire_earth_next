@@ -310,11 +310,41 @@ pub fn queue_in(world: &mut crate::World, unit: u64, creator: u64) {
 pub fn link_in(world: &mut crate::World, unit: u64, after: usize) {
     Change::Link(after).apply_in(world, unit);
 }
-/// Capture the tile x before callbacks, and ignore an invalidated creator.
-#[cfg(not(test))]
-fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creator: u64) {
-    use super::uck_dispatch::game;
-    let Some((class, x, anchor)) = owner.inspect(|w| {
+
+/// Only the queue and physics roster bound are stable across callbacks.
+/// Resolve each unit and creator just before tile membership changes.
+pub(crate) struct PlacementBatch {
+    pending: std::vec::IntoIter<(u64, u64)>,
+    pub(crate) players: usize,
+}
+
+impl PlacementBatch {
+    pub(crate) fn start(world: &crate::World, physics: bool) -> Self {
+        let players = if physics {
+            let players = crate::app::active::player_limit(world);
+            check_list(world.units(), c"EEPhysics::FlushWorld (start)");
+            players
+        } else {
+            0
+        };
+        Self { pending: world.active_lists.placements.clone().into_iter(), players }
+    }
+
+    fn next(&mut self, world: &crate::World) -> Option<PlacementEntry> {
+        self.pending.find_map(|(unit, creator)| PlacementEntry::read(world, unit, creator))
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct PlacementEntry {
+    unit: u64,
+    class: u64,
+    x: i32,
+    anchor: usize,
+}
+
+impl PlacementEntry {
+    fn read(w: &crate::World, unit: u64, creator: u64) -> Option<Self> {
         let u = w.units().get_by_handle(unit)?;
         let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
         if !u.rts.mIsValid {
@@ -332,59 +362,88 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creat
                 0
             }
         });
-        Some((cls.map_or(0, |c| c.as_handle()), u.rts.mTileX, anchor))
-    }) else {
-        return;
-    };
-    game::tile_membership(owner, class, unit, true);
-    let Some((tx, ty)) = owner.inspect(|w| w.units().get_by_handle(unit).map(|u| (u.rts.mTileX, u.rts.mTileY))) else {
-        return;
-    };
-    crate::app::minimap::live::move_unit(owner, unit, crate::app::minimap::live::Movement::Place([tx, ty]));
-    let Some(region) = owner.inspect(|w| {
-        let u = w.units().get_by_handle(unit)?;
-        let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
-        u.rts.mTileNode?;
-        Some(u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| cls.map_or(0, |c| c.as_handle())))
-    }) else {
-        return;
-    };
-    if let Some(class) = region {
-        game::region_membership(owner, class, unit, true);
-        super::host_fwd::update_influence_in(owner, unit, crate::cp::influence::InfluenceChange::Place);
+        Some(Self { unit, class: cls.map_or(0, |c| c.as_handle()), x: u.rts.mTileX, anchor })
     }
-    // Publish chain and store membership before either contact callback.
-    let contacts = owner.update(|world| {
-        Change::Place { anchor, x }.apply_in(world, unit);
-        world.units().get_by_handle(unit).is_some_and(|u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0)
-    });
-    if contacts {
-        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
-        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
+}
+
+impl super::step::UnitStep<'_> {
+    /// Publish the chain before touching contacts. With no previous holders
+    /// the new links can be built immediately, otherwise releases run first.
+    pub(super) fn place_and_refresh(mut self, anchor: usize, x: i32) -> Option<super::cu_world::ContactDrain> {
+        Change::Place { anchor, x }.apply_in(self.world, self.handle);
+        let u = self.world.units().get(self.key?)?;
+        if u.unit.mHitPoints <= 0 || u.complex.mIsCollidable == 0 {
+            return None;
+        }
+        let drain = self.detach_contacts();
+        if drain.is_none() {
+            super::cu_body::find_contacts_in(self.world, self.handle);
+        }
+        drain
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) struct PlacedUnit {
+    entry: PlacementEntry,
+    dot: Option<crate::app::minimap::live::UnitDot>,
+    linked: bool,
+    region: Option<u64>,
+}
+
+#[cfg(not(test))]
+impl PlacementBatch {
+    /// Resolve the queued entry and link its tiles in one borrow. The dot
+    /// and region use the resulting tile, chain insertion the original x.
+    pub(crate) fn place_next(&mut self, w: &mut crate::World) -> Option<PlacedUnit> {
+        while let Some(entry) = self.next(w) {
+            let PlacementEntry { unit, class, .. } = entry;
+            super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
+            let Some(u) = w.units().get_by_handle(unit) else {
+                continue;
+            };
+            let region = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| class);
+            return Some(PlacedUnit {
+                entry,
+                dot: crate::app::minimap::live::UnitDot::read(w, u),
+                linked: u.rts.mTileNode.is_some(),
+                region,
+            });
+        }
+        None
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUnit) {
+    use super::uck_dispatch::game;
+    use crate::app::minimap::live::Movement;
+    let PlacedUnit { entry: PlacementEntry { unit, x, anchor, .. }, dot, linked, region } = placed;
+    if let Some(dot) = dot {
+        dot.apply(Movement::Show);
+    }
+    if !linked {
+        return;
+    }
+    if let Some(class) = region {
+        game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place);
+    }
+    use super::step::UnitStep;
+    let drain = UnitStep::for_owner(owner, unit, |step| step.place_and_refresh(anchor, x));
+    if drain.is_some() {
+        super::cu_world::ContactChange::Place.run(owner, unit, drain);
     }
 }
 
 #[cfg(not(test))]
 pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld) {
-    flush_with(owner, |_| {});
+    crate::app::active::flush_placements(owner);
 }
 
-/// Run the optional chain check at the start of the physics flush, before
-/// any queued placement can modify that chain.
-#[cfg(not(test))]
-pub fn flush_physics(owner: &dyn crate::world::game_hooks::GameWorld) {
-    flush_with(owner, |units| check_list(units, c"EEPhysics::FlushWorld (start)"));
-}
-
-#[cfg(not(test))]
-fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, check: impl FnOnce(&Units)) {
-    let lists = crate::app::active::Lists::Session(owner);
-    for (unit, creator) in lists.placements(check) {
-        place_entry(owner, unit, creator);
-    }
-    for (unit, _) in lists.take_placements() {
-        super::cu_fwd_view::release_unit_ref_in(owner, unit);
-    }
+/// Detach all held references, including placements queued during callbacks.
+/// Dereferencing a unit can itself queue a placement for the next flush.
+pub fn take_queued(world: &mut crate::World) -> Vec<(u64, u64)> {
+    std::mem::take(&mut world.active_lists.placements)
 }
 
 pub fn reset_in(world: &mut crate::World) {
@@ -420,6 +479,29 @@ mod tests {
     }
 
     #[test]
+    fn physics_batch_keeps_initial_slots_but_refreshes_each_unit() {
+        let mut w = crate::World::new();
+        w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::default());
+        let [(first, a), (second, b)] = [(); 2].map(|_| {
+            let mut u = crate::world::Unit::new(true);
+            u.rts.mIsValid = true;
+            w.units_mut().insert(Box::new(u), true)
+        });
+        queue_in(&mut w, a, 0);
+        queue_in(&mut w, b, a);
+        let mut batch = PlacementBatch::start(&w, true);
+        assert_eq!(batch.next(&w).unwrap().unit, a);
+        w.set_player(crate::ids::PlayerId::new(4).unwrap(), Box::default());
+        w.units_mut().get_mut(first).unwrap().rts.mIsValid = false;
+        w.units_mut().get_mut(second).unwrap().rts.mTileX = 73;
+        queue_in(&mut w, b, 0);
+        assert_eq!(batch.next(&w), Some(PlacementEntry { unit: b, class: 0, x: 73, anchor: 0 }));
+        assert_eq!(batch.next(&w), None);
+        assert_eq!(batch.players, 3);
+        assert_eq!(w.active_lists.placements.len(), 3);
+    }
+
+    #[test]
     fn the_queue_is_placed_released_and_emptied() {
         let mut w = crate::World::new();
         let [(id, a), (next, b)] = [(); 2].map(|_| {
@@ -433,10 +515,7 @@ mod tests {
         Change::Queue(a).apply_in(&mut w, b);
         assert_eq!(w.units().holders(id), Some(start + 1));
         assert_eq!(w.units().holders(next), Some(start + 1));
-        let snapshot = {
-            let cell = std::cell::RefCell::new(&mut w);
-            crate::app::active::Lists::InWorld(&cell).placements(|units| assert!(units.get_by_handle(a).is_some()))
-        };
+        let snapshot: Vec<_> = PlacementBatch::start(&w, false).pending.collect();
         assert_eq!(snapshot, [(a, 0), (b, a)]);
         for (unit, creator) in snapshot {
             Change::Place { anchor: creator as usize, x: 0 }.apply_in(&mut w, unit);
@@ -444,10 +523,8 @@ mod tests {
         assert_eq!(first_in(w.units()), a as usize);
         assert_eq!(link_pair(w.units(), b as usize), Some((0, a as usize)));
         Change::Queue(a).apply_in(&mut w, b);
-        let release = {
-            let cell = std::cell::RefCell::new(&mut w);
-            crate::app::active::Lists::InWorld(&cell).take_placements()
-        };
+        let release = take_queued(&mut w);
+        assert!(take_queued(&mut w).is_empty());
         assert_eq!(release, [(a, 0), (b, a), (b, a)]);
         for (unit, _) in release {
             let id = w.units().id_of_handle(unit).unwrap();

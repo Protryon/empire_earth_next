@@ -8,7 +8,7 @@
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
 use crate::astar::cm_query;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
 use crate::astar::objects;
@@ -24,7 +24,7 @@ pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
-pub fn forest_at_in(world: &crate::World, pt: EePoint) -> u64 {
+pub fn forest_at_in(world: &crate::World, pt: TilePoint) -> u64 {
     super::world_view::RegisteredManager::in_world(world)
         .record()
         .expect("the continent manager's record is registered")
@@ -72,8 +72,8 @@ pub fn in_same_continent(world: &crate::World, r: &EeAStarCmRecord, first: u64, 
     let ((a, ax, ay), (b, bx, by)) = (unit_facts_in(world, first), unit_facts_in(world, second));
     q.i(a);
     q.i(b);
-    let result =
-        r.continent_id_at_in(world, EePoint { x: ax, y: ay }) == r.continent_id_at_in(world, EePoint { x: bx, y: by });
+    let result = r.continent_id_at_in(world, TilePoint { x: ax, y: ay })
+        == r.continent_id_at_in(world, TilePoint { x: bx, y: by });
     q.i(result as i64);
     result
 }
@@ -117,7 +117,7 @@ pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: u64) -> u6
     let q = Query::new(r, cap::Kind::SubSectorAt);
 
     let (id, x, y) = unit_facts_in(world, unit);
-    let sid = r.sub_sector_id_at_in(world, EePoint { x, y });
+    let sid = r.sub_sector_id_at_in(world, TilePoint { x, y });
     let h = if sid == 0 {
         0
     } else {
@@ -138,7 +138,7 @@ pub fn tiles_next_to(
     x: i32,
     y: i32,
     id: u16,
-    out: &mut Vec<EePoint>,
+    out: &mut Vec<TilePoint>,
 ) -> bool {
     // the matrix's flags_width x flags_width entries
     let flags: &[bool] = r.tile_flags.as_deref().map_or(&[], |g| {
@@ -153,7 +153,7 @@ pub fn tiles_next_to(
         r.height as u32,
         flags,
         r.flags_width as i32,
-        &mut |tx, ty| r.continent_id_at_in(world, EePoint { x: tx as i32, y: ty as i32 }),
+        &mut |tx, ty| r.continent_id_at_in(world, TilePoint { x: tx as i32, y: ty as i32 }),
         out,
     );
     let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x as i32, p.y as i32)).collect();
@@ -174,13 +174,12 @@ pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, x: i32, y: i32
 }
 
 /// `RepairPathArea(tile)`.
-pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
+pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord, tile: TilePoint) -> Query {
     let q = Query::new(r, cap::Kind::RepairPathArea);
-    q.tile(x as i64, y as i64);
-    crate::astar::cm_repair::repair_path_area(session, r, x, y);
-    if q.on() {
-        session.inspect(|world| q.state_in(world, r));
-    }
+    q.tile(tile.x as i64, tile.y as i64);
+    crate::astar::cm_repair::repair_path_area(world, r, tile.x, tile.y);
+    q.state_in(world, r);
+    q
 }
 
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.
@@ -217,7 +216,13 @@ pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecor
 impl EeAStarCmRecord {
     /// The area lookups by a tile in `world` (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`),
     /// with their CNTQ records: the area's handle, 0 for none.
-    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: EePoint) -> u64 {
+    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> u64 {
+        self.area_query(world, area, pt).0
+    }
+
+    /// Return the completed query so a multi-tile pass can release its borrow
+    /// before committing the record and continue at the next tile.
+    pub(super) fn area_query(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> (u64, Query) {
         let q = Query::new(
             self,
             match area {
@@ -235,7 +240,7 @@ impl EeAStarCmRecord {
             CmArea::PathArea => cm_query::path_area_at_in(world, self, pt),
         };
         q.area_in(world, result);
-        result
+        (result, q)
     }
 
     /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
@@ -252,7 +257,7 @@ impl EeAStarCmRecord {
 
     /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
     /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
-    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
+    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[EeHullPoint]) -> Option<Vec<TilePoint>> {
         let q = Query::new(self, cap::Kind::ContinentTiles);
         q.i(id as i64);
         q.i(before.len() as i64);
@@ -279,7 +284,7 @@ impl EeAStarCmRecord {
     }
 
     /// `GetContinent(tile, region)` in `world`: the region id of the tile's path area.
-    pub fn region_id_in(&self, world: &crate::World, pt: EePoint, region: i32) -> u16 {
+    pub fn region_id_in(&self, world: &crate::World, pt: TilePoint, region: i32) -> u16 {
         let q = Query::new(self, cap::Kind::Continent);
         q.tile(pt.x as i64, pt.y as i64);
         q.i(region as i64);
@@ -288,38 +293,19 @@ impl EeAStarCmRecord {
         result
     }
 
-    /// `GetRandomArea(kind, random, continent)`.
-    pub fn random_area(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        kind: i32,
-        continent: u16,
-        random: &ee_base::random::RandomStream,
-    ) -> u64 {
+    /// The candidate list belongs to the current world. Leave the query
+    /// open until the RNG observer has run and the selected identity is read.
+    pub(super) fn random_area_in(&self, world: &crate::World, kind: i32, continent: u16) -> (Vec<u64>, Query) {
         let q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
-        let result = cm_query::random_area(owner, self, kind, continent, random);
-        if q.on() {
-            owner.inspect(|world| q.area_in(world, result));
-        }
-        result
+        (cm_query::matching_areas_in(world, self, kind, continent), q)
     }
 
-    /// `GetRandomContinent(kind, random)`.
-    pub fn random_continent(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        kind: i32,
-        random: &ee_base::random::RandomStream,
-    ) -> u64 {
+    pub(super) fn random_continent_in(&self, world: &crate::World, kind: i32) -> (Vec<u64>, Query) {
         let q = Query::new(self, cap::Kind::RandomContinent);
         q.i(kind as i64);
-        let result = cm_query::random_continent(owner, self, kind as u8, random);
-        if q.on() {
-            owner.inspect(|world| q.area_in(world, result));
-        }
-        result
+        (cm_query::matching_continents_in(world, self, kind as u8), q)
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
@@ -339,6 +325,40 @@ impl EeAStarCmRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_region_handles_survive_a_draw_that_deletes_the_source() {
+        use crate::astar::cm_inline::{sample_for_test, AreaSample, TerrainRegion};
+        use crate::cp::herd::EeHerdPoint;
+        use std::sync::Arc;
+        let cell = Arc::new(crate::world::game_hooks::TestOwner::default());
+        let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
+        let (handle, random) = owner.update(|world| {
+            let mut land = Box::<objects::EeAStarContinentObj>::default();
+            land.rec.category = 3;
+            land.base.area.area_type = 7;
+            land.base.tiles.set.create(&[TilePoint { x: 2, y: 4 }]);
+            let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
+            crate::astar::world_view::install_manager(world, |mut manager| {
+                manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+                manager.tables_mut().add_area(1, handle);
+                Box::into_raw(Box::new(manager))
+            });
+            (handle, world.shared.random.clone())
+        });
+        let draw = |region| sample_for_test(owner, AreaSample::terrain(region, &random));
+        assert_eq!(draw(TerrainRegion::Hill), Some(EeHerdPoint::new(2, 4)));
+        let other = cell.clone();
+        random.set_trace(Some(Arc::new(move |_, _| {
+            objects::free_object(other.as_ref(), handle);
+        })));
+        assert_eq!(draw(TerrainRegion::Cliff), Some(EeHerdPoint::new(0, 0)));
+        random.set_trace(None);
+        let before = random.seed();
+        assert_eq!(draw(TerrainRegion::Cliff), None);
+        assert_eq!(draw(TerrainRegion::Hill), None);
+        assert_eq!(random.seed(), before);
+    }
 
     #[test]
     fn same_continent_uses_the_supplied_unit_table_and_grid() {

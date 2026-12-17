@@ -77,14 +77,11 @@ pub(super) struct MiningTick {
     pub mine: Option<u64>,
 }
 
-/// One unit of a harvested resource for the owner at the time of the harvest.
-pub(super) struct Harvest {
-    pub player: u64,
-    pub resource: i32,
-}
-
 /// Reads and edits available during one World borrow. No callback can run here.
 pub(super) trait TickData {
+    type Heal;
+    fn prepare_heal(&mut self) -> Self::Heal;
+    fn production_pending(&mut self) -> bool;
     #[cfg(not(test))]
     fn record(&self) -> Option<EeUnitRecord>;
     fn animal_on_map(&self) -> bool;
@@ -116,7 +113,8 @@ pub(super) trait TickData {
     fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32);
     fn mining_tick(&self) -> MiningTick;
     fn mine_resource_type(&self) -> i32;
-    fn harvest(&self, resource: i32) -> Harvest;
+    fn harvest(&mut self, resource: i32);
+    fn record_farm_food(&mut self);
     fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
     fn clear_conversion_start(&mut self);
@@ -130,21 +128,19 @@ pub(super) trait TickData {
     fn heal_search_timer(&mut self);
     fn resources_rotting(&mut self);
     fn set_open_fraction(&mut self, fraction: f32);
+    fn opacity_chain(&mut self, opacity: f32);
 }
 
 /// Operations which can reenter the simulation run between borrowed phases.
 pub(super) trait UpdateSteps {
-    type Data<'w>: TickData;
-    fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
+    type Heal;
     fn calamity_camouflage(&self) -> bool;
-    fn saved_groups_reset(&mut self);
-    fn opacity_chain(&mut self, opacity: f32);
     fn goal_queues(&mut self);
     fn hide_conversion_effects(&mut self);
     fn release_conversion_effect(&mut self);
-    fn continue_production(&mut self);
+    fn start_production(&mut self);
     fn done(&mut self);
-    fn goal_work(&mut self);
+    fn goal_work(&mut self, heal: Self::Heal);
     fn regenerate_power(&mut self);
     fn refresh_sound(&mut self);
     fn turrets(&mut self);
@@ -165,7 +161,6 @@ pub(super) trait UpdateSteps {
     fn next_flight_state(&mut self) -> u32;
     fn update_armed(&mut self);
     fn deplete_mine(&mut self, mine: u64);
-    fn add_resource(&mut self, harvest: Harvest);
 }
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub(super) enum GatePart {
@@ -177,12 +172,6 @@ pub(super) fn open_gate(value: f32, mut set: impl FnMut(GatePart, f32)) {
     for part in [GatePart::Gate, GatePart::Carrier, GatePart::Linked] {
         set(part, value);
     }
-}
-
-struct UpdateReads<'a, H: UpdateSteps> {
-    host: &'a mut H,
-    #[cfg(test)]
-    record: &'a mut dyn FnMut() -> Option<EeUnitRecord>,
 }
 
 struct Tick<'a, T: TickData> {
@@ -277,93 +266,21 @@ impl<T: TickData> Tick<'_, T> {
         }
     }
 
-    /// the class has a physics model and the unit is on the map
-    fn can_step(&mut self) -> bool {
-        self.host.physics_model() && self.tile_x() != OFF_MAP
-    }
-}
-
-impl<H: UpdateSteps> UpdateReads<'_, H> {
-    fn phase<R>(&mut self, run: impl FnOnce(&mut Tick<'_, H::Data<'_>>) -> R) -> R {
-        self.host.phase(|host| {
-            run(&mut Tick {
-                host,
-                #[cfg(test)]
-                record: self.record,
-            })
-        })
-    }
-
-    fn begin_step(&mut self) -> bool {
-        self.phase(|tick| {
-            tick.host.last_hit_points();
-            tick.can_step()
-        })
-    }
-
-    fn step(&mut self, turrets: bool) {
-        if self.begin_step() {
-            self.host.physics_step();
-            if turrets {
-                self.host.turrets();
-            }
-        }
-    }
-
-    fn flight_step(&mut self) {
-        if self.phase(|t| t.can_step()) {
-            self.host.physics_step();
-        }
-    }
-    /// the reload, target search and camouflage timers
-    fn timers(&mut self) {
-        self.phase(|t| t.host.combat_timers());
-        self.host.camouflage_timer();
-    }
-    /// the animation (its result) and the sound
-    fn animate(&mut self) -> u32 {
-        let steps = self.host.animate();
-        self.host.refresh_sound();
-        steps
-    }
-    /// the command's attack frame (`face`: the face-location command fires too) or rotting countdown
-    fn attack_or_rot(&mut self, steps: u32, frame: u32, face: bool) {
-        let fire = self.phase(|t| match t.command() {
+    fn attack_frame(&mut self, face: bool) -> bool {
+        match self.command() {
             ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => true,
             ACTION_FACE_LOCATION => face,
             ACTION_UNIT_ROTTING => {
-                t.host.rotting();
+                self.host.rotting();
                 false
             }
             _ => false,
-        });
-        if fire {
-            self.host.fire_on_attack_frame(steps, frame);
         }
     }
-    fn rot(&mut self) {
-        self.phase(|t| {
-            if t.command() == ACTION_UNIT_ROTTING {
-                t.host.rotting();
-            }
-        });
-    }
-    fn regenerate(&mut self) {
-        if self.phase(|t| t.regenerates()) {
-            self.host.regenerate();
-        }
-    }
-    fn medic(&mut self) {
-        let work = self.phase(|t| {
-            if !t.host.medic() {
-                return false;
-            }
-            t.host.heal_search_timer();
-            t.goal_kind() == GOAL_HEAL_UNIT
-        });
-        if work {
-            self.host.goal_work();
-        }
+
+    /// the class has a physics model and the unit is on the map
+    fn can_step(&mut self) -> bool {
+        self.host.physics_model() && self.tile_x() != OFF_MAP
     }
 }
 
@@ -377,295 +294,95 @@ fn flight_left(time: i32, tick_ms: i32) -> i32 {
     }
 }
 
-/// `EEUCLandable::UpdateFlightState` (`landable`: the landable's, whose facing an enemy holds the state; the air
-/// animal's inline copy has no such test): the next flight state over the circling commands, state 5 and the second
-/// the flight time crossed.
-fn flight_state(u: &mut UpdateReads<'_, impl UpdateSteps>, landable: bool) {
-    let flight = u.phase(|t| {
-        let time = t.active_flight_time()?;
-        let left = flight_left(time, t.host.tick_ms());
-        if !t.host.cinematic() && (!landable || t.owner() != 0) {
-            t.host.set_flight_time(left);
+/// Resume only with a fresh unit view. Animation results and flight times
+/// deliberately survive callbacks, while records, commands and goals do not.
+pub(super) enum Read {
+    Begin,
+    Step,
+    FlightOrder { state: u32, next: u32, time: i32, left: i32 },
+    Timers,
+    Attack(u32),
+    Production,
+    Medic(u32),
+    Regeneration(u32),
+    PriestCommand(u32),
+    ClearConversion,
+    Building,
+    Capitol,
+    Farm,
+    Mine,
+    CreditMine,
+}
+
+/// Work to perform after releasing the arena, or a completed unit update.
+pub(super) enum Action<H> {
+    Done,
+    Animal,
+    Fish,
+    Teleporter,
+    Flight(Option<(u32, i32, i32)>),
+    FlightReady,
+    Move(bool),
+    Animate,
+    Attack { steps: u32, fire: bool },
+    Production(bool),
+    Heal { steps: u32, goal: Option<H> },
+    Regenerate { steps: u32, enabled: bool },
+    Convert,
+    ClearEffects,
+    Standing,
+    Unarmed { step: bool, capitol: bool },
+    Capitol(bool),
+    Armed,
+    Deplete(u64),
+}
+
+impl<T: TickData> Tick<'_, T> {
+    fn flight(&mut self, landable: bool) -> Option<(u32, i32, i32)> {
+        let time = self.active_flight_time()?;
+        let left = flight_left(time, self.host.tick_ms());
+        if !self.host.cinematic() && (!landable || self.owner() != 0) {
+            self.host.set_flight_time(left);
         }
-        match t.command() {
+        match self.command() {
             ACTION_CIRCLE | ACTION_WAIT_FOR_LANDING_CLEARANCE | ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER => None,
-            _ => Some((t.host.physics_order(), time, left)),
+            _ => Some((self.host.physics_order(), time, left)),
         }
-    });
-    let Some((state, time, left)) = flight else { return };
-    let next = u.host.next_flight_state();
-    if state == next {
-        return;
     }
-    u.phase(|t| {
-        if state == FLIGHT_STATE_5
-            || next == FLIGHT_STATE_5
-            || ((!landable || t.command() != ACTION_FACE_ENEMY_UNIT) && (time / 1000 > left / 1000 || left / 1000 == 0))
-        {
-            t.host.set_physics_order(next);
-        }
-    });
-}
 
-/// `EEUCLand::Update`: a herd member, nature's unit (player 0) or a map animal updates as an animal; else the
-/// physics step and turrets, the wheels, effects, the timers, the animation, sound, power, the fanaticism colour, the
-/// attack frame or the rotting, a medic's heal search and work, the regeneration, and the class's last call.
-fn land(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    if u.phase(|t| t.herd_or_nature() || t.host.animal_on_map()) {
-        u.host.animal();
-        return;
-    }
-    u.step(true);
-    u.host.wheels();
-    u.host.effects();
-    u.timers();
-    let steps = u.animate();
-    u.host.regenerate_power();
-    u.host.fanaticism_color();
-    u.attack_or_rot(steps, frame, true);
-    u.medic();
-    u.regenerate();
-    u.host.done();
-}
-
-/// `EEUCNaval::Update`: a fish updates as a resource; else the step and turrets, the orbitals, effects, the timers,
-/// the animation, sound, the attack frame or the rotting, and the class's last call.
-fn naval(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    if u.phase(|t| t.unit_type()) == UNIT_TYPE_RES_FISH {
-        u.host.resource_unit();
-        return;
-    }
-    u.step(true);
-    u.host.orbitals();
-    u.host.effects();
-    u.timers();
-    let steps = u.animate();
-    u.attack_or_rot(steps, frame, false);
-    u.host.done();
-}
-
-/// `EEUCLandCitizen::Update` (0x616c48): the step, effects, the timers, the animation, sound, the attack frame or the
-/// rotting, the production and the citizen's update.
-fn land_citizen(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    u.step(false);
-    u.host.effects();
-    u.timers();
-    let steps = u.animate();
-    u.attack_or_rot(steps, frame, false);
-    u.host.continue_production();
-    u.host.update_citizen();
-}
-
-/// `EEUCNavalCitizen::Update` (0x618767): the step, effects, the camouflage, the animation, sound, the rotting and
-/// the citizen's update.
-fn naval_citizen(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    u.step(false);
-    u.host.effects();
-    u.host.camouflage_timer();
-    u.animate();
-    u.rot();
-    u.host.update_citizen();
-}
-
-/// `EEUCBasicPriest::Update` (0x60df05): the step with the turrets and orbitals, effects, the timers, the animation,
-/// sound, a medic's heal, the regeneration, power; then the attack frame, the conversion (which ends the update), the
-/// resources' rotting (likewise) or the unit's; else the conversion's start time, effect and effects cleared.
-fn basic_priest(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    if u.begin_step() {
-        u.host.physics_step();
-        u.host.turrets();
-        u.host.orbitals();
-    }
-    u.host.effects();
-    u.timers();
-    let steps = u.animate();
-    u.medic();
-    u.regenerate();
-    u.host.done();
-    u.host.regenerate_power();
-    match u.phase(|t| t.command()) {
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-            u.host.fire_on_attack_frame(steps, frame);
-        }
-        ACTION_CONVERT_ENEMY_UNIT => {
-            u.host.update_conversion();
-            return;
-        }
-        ACTION_RESOURCES_ROTTING => return,
-        ACTION_UNIT_ROTTING => {
-            u.phase(|t| {
-                t.host.rotting();
-            });
-        }
-        _ => {}
-    }
-    u.phase(|t| {
-        if t.host.conversion_start() != 0 {
-            t.host.clear_conversion_start();
-        }
-    });
-    u.host.release_conversion_effect();
-    u.host.hide_conversion_effects();
-}
-
-/// `EEUCSpaceship::Update` (0x61a5dd): the step and turrets, the orbitals, the timers, the animation, sound, power,
-/// the attack frame or the rotting, the regeneration and the class's last call.
-fn spaceship(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    u.step(true);
-    u.host.orbitals();
-    u.timers();
-    let steps = u.animate();
-    u.host.regenerate_power();
-    u.attack_or_rot(steps, frame, false);
-    u.regenerate();
-    u.host.done();
-}
-
-/// `EEUCSubmergedNaval::Update` (0x61b085): the step, effects, the timers, the animation, sound, the attack frame or
-/// the rotting and the class's last call.
-fn submerged_naval(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    u.step(false);
-    u.host.effects();
-    u.timers();
-    let steps = u.animate();
-    u.attack_or_rot(steps, frame, false);
-    u.host.done();
-}
-
-/// `EEUCHelicopter::Update` (0x612deb): the step, the orbitals, the timers, the animation, sound, the attack frame or
-/// the rotting, the regeneration and the class's last call.
-fn helicopter(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    u.step(false);
-    u.host.orbitals();
-    u.timers();
-    let steps = u.animate();
-    u.attack_or_rot(steps, frame, false);
-    u.regenerate();
-    u.host.done();
-}
-
-/// `EEUCTransport::Update` (0x61c92c): the step, effects, the camouflage, the animation, sound, the rotting and the
-/// regeneration.
-fn transport(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    u.step(false);
-    u.host.effects();
-    u.host.camouflage_timer();
-    u.animate();
-    u.rot();
-    u.regenerate();
-}
-
-/// `EEUCLandable::Update` (0x616a11): the flight time down by the tick (not in a cinematic or for nature's units) and
-/// the flight state, unless idle; the goal queues; the step, the orbitals, effects, the timers, the animation, sound;
-/// the attack frame, the rotting or the fade out below the ground in space; the class's last call.
-fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
-    flight_state(u, true);
-    u.host.goal_queues();
-    u.flight_step();
-    u.host.orbitals();
-    u.host.effects();
-    u.timers();
-    let steps = u.animate();
-    enum FlightAction {
-        Fire,
-        Fade(f32),
-        Done,
-    }
-    let action = u.phase(|t| match t.command() {
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => FlightAction::Fire,
-        ACTION_UNIT_ROTTING => {
-            t.host.rotting();
-            FlightAction::Done
-        }
-        ACTION_FADING_OUT_IN_SPACE => FlightAction::Fade(t.host.position_z()),
-        _ => FlightAction::Done,
-    });
-    match action {
-        FlightAction::Fire => u.host.fire_on_attack_frame(steps, frame),
-        FlightAction::Fade(z) if z < 0.0 => u.host.opacity_chain(1.0f32 - z * -0.16666667f32),
-        _ => {}
-    }
-    u.host.done();
-}
-
-/// `EEUCAirAnimal::Update` (0x60aff5): the flight time down by the tick (not in a cinematic) and the flight state,
-/// unless idle; the step, the animation, sound; the resources' or the unit's rotting.
-fn air_animal(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    flight_state(u, false);
-    u.flight_step();
-    u.animate();
-    u.phase(|t| match t.command() {
-        ACTION_RESOURCES_ROTTING => t.host.resources_rotting(),
-        ACTION_UNIT_ROTTING => {
-            t.host.rotting();
-        }
-        _ => {}
-    });
-}
-
-/// `EEUCBuilding::Update` (0x60fd9d): a standing wall or house only runs its camouflage under the calamity 0x17; an
-/// unarmed building (or the missile base) steps while its physics action is 2, a capitol with power regenerates it,
-/// then the building's update; an armed one the armed update. A built robotic farm then harvests one food when its
-/// graze time has come, and the next in its gather time scaled by the work time factor.
-fn building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    enum BuildingAction {
-        Standing,
-        Unarmed { step: bool, capitol: bool },
-        Armed,
-    }
-    let action = u.phase(|t| {
-        let (unit_type, standing) = t.building_type_and_standing();
+    fn building(&mut self) -> Action<T::Heal> {
+        let (unit_type, standing) = self.building_type_and_standing();
         if standing {
-            BuildingAction::Standing
-        } else if (t.host.class_unarmed() && !t.host.is_priest()) || unit_type == UNIT_TYPE_CP_MISSILE_BASE {
-            BuildingAction::Unarmed {
-                step: t.host.physics_action() == 2 && t.can_step(),
+            Action::Standing
+        } else if (self.host.class_unarmed() && !self.host.is_priest()) || unit_type == UNIT_TYPE_CP_MISSILE_BASE {
+            Action::Unarmed {
+                step: self.host.physics_action() == 2 && self.can_step(),
                 capitol: unit_type == UNIT_TYPE_CAPITOL,
             }
         } else {
-            BuildingAction::Armed
+            Action::Armed
         }
-    });
-    match action {
-        BuildingAction::Standing => {
-            if u.host.calamity_camouflage() {
-                u.host.camouflage_timer();
-            }
-            return;
-        }
-        BuildingAction::Unarmed { step, capitol } => {
-            if step {
-                u.host.physics_step();
-            }
-            if capitol && u.phase(|t| t.stats_power() > 0) {
-                u.host.done();
-                u.host.regenerate_power();
-            }
-            u.host.update_building();
-        }
-        BuildingAction::Armed => u.host.update_armed(),
     }
-    let harvest = u.phase(|t| {
-        (t.unit_type() == UNIT_TYPE_ROBOTIC_FARM && t.host.game_time() >= t.host.graze_time() && t.built())
-            .then(|| t.host.harvest(RESOURCE_FOOD))
-    });
-    let Some(harvest) = harvest else { return };
-    u.host.add_resource(harvest);
-    u.host.saved_groups_reset();
-    u.phase(|t| {
-        let time = t.host.game_time();
-        let (delay, scale) = t.grazing_rate();
-        let graze = time.wrapping_add_signed(lrintf(scale * delay as f32));
-        t.host.set_graze_time(graze);
-    });
-}
 
-/// `EEUCGate::Update` (0x611dc9): a gate's first part with a next one opens or closes a step (clamped), on itself and
-/// its last linked carrier and part; then the building's update.
-fn gate(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    u.phase(|t| {
-        let command = t.command();
-        if let Some(mut open) = t.host.gate_opening().filter(|_| matches!(command, ACTION_OPENING | ACTION_CLOSING)) {
+    fn mine(&mut self) -> Action<T::Heal> {
+        if self.command() != ACTION_GATHER_RESOURCE {
+            return Action::Done;
+        }
+        let MiningTick { time, elapsed, mine } = self.host.mining_tick();
+        if time > 0 {
+            let elapsed = if elapsed == 0 { 1 } else { elapsed };
+            self.host.set_work_timer(time.wrapping_sub(elapsed).max(0));
+        }
+        if time == 0 {
+            return mine.map_or(Action::Done, Action::Deplete);
+        }
+        Action::Done
+    }
+
+    fn gate(&mut self) {
+        let command = self.command();
+        if let Some(mut open) = self.host.gate_opening().filter(|_| matches!(command, ACTION_OPENING | ACTION_CLOSING))
+        {
             if command == ACTION_OPENING {
                 open += GATE_STEP;
                 if GATE_OPEN < open {
@@ -677,112 +394,356 @@ fn gate(u: &mut UpdateReads<'_, impl UpdateSteps>) {
                     open = GATE_CLOSED;
                 }
             }
-            t.host.set_open_fraction(open);
+            self.host.set_open_fraction(open);
         }
-    });
-    building(u);
-}
-
-/// `EEUCMiningBuilding::Update` (0x6172a5): the building's update; then, while gathering, the work timer down by the
-/// tick (at least 1 ms, at least 0), and when it was 0 with a mine, one resource out of the mine into the player's and
-/// the timer again.
-fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    building(u);
-    let mine = u.phase(|t| {
-        if t.command() != ACTION_GATHER_RESOURCE {
-            return None;
-        }
-        let MiningTick { time, elapsed, mine } = t.host.mining_tick();
-        if time > 0 {
-            let elapsed = if elapsed == 0 { 1 } else { elapsed };
-            t.host.set_work_timer(time.wrapping_sub(elapsed).max(0));
-        }
-        if time == 0 {
-            mine
-        } else {
-            None
-        }
-    });
-    let Some(mine) = mine else { return };
-    u.host.deplete_mine(mine);
-    // Depletion can replace or remove the mine. Resolve its resource again.
-    let harvest = u.phase(|t| t.host.harvest(t.host.mine_resource_type()));
-    u.host.add_resource(harvest);
-    u.phase(|t| {
-        let gather = t.gather_time_2();
-        t.host.set_work_timer(gather);
-    });
-}
-
-/// `EEUCNavalBuilding::Update` (0x61845a) and `EEUCSpaceBuilding::Update` (0x61a1cb, `space`: with the
-/// regeneration): the step, sound, then the building's update.
-fn floating_building(u: &mut UpdateReads<'_, impl UpdateSteps>, space: bool) {
-    u.flight_step();
-    u.host.refresh_sound();
-    if space {
-        u.regenerate();
     }
-    building(u);
-}
 
-/// `EEUCAmbient::Update` (0x60bc8e): a rotting ambient unit counts down and hands the time to its next parts.
-fn ambient(u: &mut UpdateReads<'_, impl UpdateSteps>) {
-    u.phase(|t| {
-        if t.command() != ACTION_UNIT_ROTTING {
+    fn farm(&mut self) {
+        if self.unit_type() != UNIT_TYPE_ROBOTIC_FARM || self.host.game_time() < self.host.graze_time() || !self.built()
+        {
             return;
         }
-        let time = t.host.rotting();
-        t.host.set_parts_rotting(time);
-    });
+        self.host.harvest(RESOURCE_FOOD);
+        self.host.record_farm_food();
+        let time = self.host.game_time();
+        let (delay, scale) = self.grazing_rate();
+        let graze = time.wrapping_add_signed(lrintf(scale * delay as f32));
+        self.host.set_graze_time(graze);
+    }
+
+    fn start(&mut self, kind: UpdateSequence) -> Action<T::Heal> {
+        use UpdateSequence::*;
+        match kind {
+            Ambient => {
+                if self.command() == ACTION_UNIT_ROTTING {
+                    let time = self.host.rotting();
+                    self.host.set_parts_rotting(time);
+                }
+                Action::Done
+            }
+            Gate => {
+                self.gate();
+                self.building()
+            }
+            Building | MiningBuilding => self.building(),
+            Landable | AirAnimal => Action::Flight(self.flight(kind == Landable)),
+            Land if self.herd_or_nature() || self.host.animal_on_map() => Action::Animal,
+            Naval if self.unit_type() == UNIT_TYPE_RES_FISH => Action::Fish,
+            Fortress if self.unit_type() == UNIT_TYPE_TELEPORTER => Action::Teleporter,
+            _ => self.movement(kind),
+        }
+    }
+
+    fn movement(&mut self, kind: UpdateSequence) -> Action<T::Heal> {
+        use UpdateSequence::*;
+        if !matches!(kind, Landable | AirAnimal | NavalBuilding | SpaceBuilding) {
+            self.host.last_hit_points();
+        }
+        Action::Move(self.can_step())
+    }
+
+    fn attack(&mut self, kind: UpdateSequence, steps: u32) -> Action<T::Heal> {
+        use UpdateSequence::*;
+        match kind {
+            Landable => match self.command() {
+                ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
+                    return Action::Attack { steps, fire: true }
+                }
+                ACTION_UNIT_ROTTING => {
+                    self.host.rotting();
+                }
+                ACTION_FADING_OUT_IN_SPACE => {
+                    let z = self.host.position_z();
+                    if z < 0.0 {
+                        self.host.opacity_chain(1.0f32 - z * -0.16666667f32);
+                    }
+                }
+                _ => {}
+            },
+            AirAnimal => {
+                match self.command() {
+                    ACTION_RESOURCES_ROTTING => self.host.resources_rotting(),
+                    ACTION_UNIT_ROTTING => {
+                        self.host.rotting();
+                    }
+                    _ => {}
+                }
+                return Action::Done;
+            }
+            Transport | LandTransport | HelicopterTransport | Fortress | NavalCitizen => {
+                if self.command() == ACTION_UNIT_ROTTING {
+                    self.host.rotting();
+                }
+            }
+            _ => {
+                let fire = self.attack_frame(kind == Land);
+                if kind == LandCitizen && !fire {
+                    return Action::Production(self.host.production_pending());
+                }
+                return Action::Attack { steps, fire };
+            }
+        }
+        Action::Attack { steps, fire: false }
+    }
 }
 
-impl UpdateSequence {
-    pub(super) fn run(
+impl Read {
+    pub(super) fn prepare<T: TickData>(
         self,
-        frame: u32,
-        host: &mut impl UpdateSteps,
+        kind: UpdateSequence,
+        host: &mut T,
         #[cfg(test)] record: &mut dyn FnMut() -> Option<EeUnitRecord>,
-    ) {
-        let mut reads = UpdateReads {
+    ) -> Action<T::Heal> {
+        let mut tick = Tick {
             host,
             #[cfg(test)]
             record,
         };
-        let u = &mut reads;
+        let t = &mut tick;
         match self {
-            UpdateSequence::Land => land(u, frame),
-            UpdateSequence::Naval => naval(u, frame),
-            UpdateSequence::LandCitizen => land_citizen(u, frame),
-            UpdateSequence::NavalCitizen => naval_citizen(u),
-            UpdateSequence::BasicPriest => basic_priest(u, frame),
-            UpdateSequence::Spaceship => spaceship(u, frame),
-            UpdateSequence::SubmergedNaval => submerged_naval(u, frame),
-            UpdateSequence::Helicopter => helicopter(u, frame),
-            UpdateSequence::Transport => transport(u),
-            UpdateSequence::LandTransport => {
-                transport(u);
-                u.host.wheels();
-            }
-            UpdateSequence::HelicopterTransport => {
-                transport(u);
-                u.host.orbitals();
-            }
-            UpdateSequence::Fortress => {
-                // a fortress is a land transport, but its update is the transport's (no wheels)
-                if u.phase(|t| t.unit_type()) == UNIT_TYPE_TELEPORTER {
-                    u.host.regenerate_power();
+            Self::Begin => t.start(kind),
+            Self::Step => t.movement(kind),
+            Self::FlightOrder { state, next, time, left } => {
+                if state == FLIGHT_STATE_5
+                    || next == FLIGHT_STATE_5
+                    || ((kind != UpdateSequence::Landable || t.command() != ACTION_FACE_ENEMY_UNIT)
+                        && (time / 1000 > left / 1000 || left / 1000 == 0))
+                {
+                    t.host.set_physics_order(next);
                 }
-                transport(u);
+                Action::FlightReady
             }
-            UpdateSequence::Landable => landable(u, frame),
-            UpdateSequence::AirAnimal => air_animal(u),
-            UpdateSequence::Building => building(u),
-            UpdateSequence::Gate => gate(u),
-            UpdateSequence::MiningBuilding => mining_building(u),
-            UpdateSequence::NavalBuilding => floating_building(u, false),
-            UpdateSequence::SpaceBuilding => floating_building(u, true),
-            UpdateSequence::Ambient => ambient(u),
+            Self::Timers => {
+                t.host.combat_timers();
+                Action::Animate
+            }
+            Self::Attack(steps) => t.attack(kind, steps),
+            Self::Production => Action::Production(t.host.production_pending()),
+            Self::Medic(steps) => {
+                let goal = if t.host.medic() {
+                    t.host.heal_search_timer();
+                    (t.goal_kind() == GOAL_HEAL_UNIT).then(|| t.host.prepare_heal())
+                } else {
+                    None
+                };
+                Action::Heal { steps, goal }
+            }
+            Self::Regeneration(steps) => Action::Regenerate { steps, enabled: t.regenerates() },
+            Self::PriestCommand(steps) => {
+                match t.command() {
+                    ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
+                        return Action::Attack { steps, fire: true }
+                    }
+                    ACTION_CONVERT_ENEMY_UNIT => return Action::Convert,
+                    ACTION_RESOURCES_ROTTING => return Action::Done,
+                    ACTION_UNIT_ROTTING => {
+                        t.host.rotting();
+                    }
+                    _ => {}
+                }
+                t.clear_conversion()
+            }
+            Self::ClearConversion => t.clear_conversion(),
+            Self::Building => t.building(),
+            Self::Capitol => Action::Capitol(t.stats_power() > 0),
+            Self::Farm => {
+                t.farm();
+                if kind == UpdateSequence::MiningBuilding {
+                    t.mine()
+                } else {
+                    Action::Done
+                }
+            }
+            Self::Mine => t.mine(),
+            Self::CreditMine => {
+                let resource = t.host.mine_resource_type();
+                t.host.harvest(resource);
+                let gather = t.gather_time_2();
+                t.host.set_work_timer(gather);
+                Action::Done
+            }
         }
+    }
+}
+
+impl<T: TickData> Tick<'_, T> {
+    fn clear_conversion(&mut self) -> Action<T::Heal> {
+        if self.host.conversion_start() != 0 {
+            self.host.clear_conversion_start();
+        }
+        Action::ClearEffects
+    }
+}
+impl UpdateSequence {
+    fn moved(self, step: bool, host: &mut impl UpdateSteps) -> Read {
+        use UpdateSequence::*;
+        if step {
+            host.physics_step();
+            if matches!(self, Land | Naval | BasicPriest | Spaceship) {
+                host.turrets();
+            }
+            if self == BasicPriest {
+                host.orbitals();
+            }
+        }
+        match self {
+            SpaceBuilding | NavalBuilding => {
+                host.refresh_sound();
+                return if self == SpaceBuilding { Read::Regeneration(0) } else { Read::Building };
+            }
+            AirAnimal => {
+                host.animate();
+                host.refresh_sound();
+                return Read::Attack(0);
+            }
+            Land => host.wheels(),
+            Naval | Spaceship | Helicopter | Landable => host.orbitals(),
+            _ => {}
+        }
+        if !matches!(self, Helicopter | Spaceship) {
+            host.effects();
+        }
+        if matches!(self, Transport | LandTransport | HelicopterTransport | Fortress | NavalCitizen) {
+            self.animate(host)
+        } else {
+            Read::Timers
+        }
+    }
+
+    fn animate(self, host: &mut impl UpdateSteps) -> Read {
+        host.camouflage_timer();
+        let steps = host.animate();
+        host.refresh_sound();
+        if matches!(self, Self::Land | Self::Spaceship) {
+            host.regenerate_power();
+        }
+        if self == Self::Land {
+            host.fanaticism_color();
+        }
+        if self == Self::BasicPriest {
+            Read::Medic(steps)
+        } else {
+            Read::Attack(steps)
+        }
+    }
+}
+
+impl<H> Action<H> {
+    pub(super) fn run(self, kind: UpdateSequence, frame: u32, host: &mut impl UpdateSteps<Heal = H>) -> Option<Read> {
+        use UpdateSequence::*;
+        match self {
+            Self::Done => {}
+            Self::Animal => host.animal(),
+            Self::Fish => host.resource_unit(),
+            Self::Teleporter => {
+                host.regenerate_power();
+                return Some(Read::Step);
+            }
+            Self::Flight(flight) => {
+                if let Some((state, time, left)) = flight {
+                    let next = host.next_flight_state();
+                    if state != next {
+                        return Some(Read::FlightOrder { state, next, time, left });
+                    }
+                }
+                if kind == Landable {
+                    host.goal_queues();
+                }
+                return Some(Read::Step);
+            }
+            Self::FlightReady => {
+                if kind == Landable {
+                    host.goal_queues();
+                }
+                return Some(Read::Step);
+            }
+            Self::Move(step) => return Some(kind.moved(step, host)),
+            Self::Animate => return Some(kind.animate(host)),
+            Self::Attack { steps, fire } => {
+                if fire {
+                    host.fire_on_attack_frame(steps, frame);
+                }
+                match kind {
+                    Land => return Some(Read::Medic(steps)),
+                    LandCitizen => return Some(Read::Production),
+                    NavalCitizen => host.update_citizen(),
+                    BasicPriest => return Some(Read::ClearConversion),
+                    Spaceship | Helicopter | Transport | LandTransport | HelicopterTransport | Fortress => {
+                        return Some(Read::Regeneration(steps))
+                    }
+                    _ => host.done(),
+                }
+            }
+            Self::Production(pending) => {
+                if pending {
+                    host.start_production();
+                }
+                host.update_citizen();
+            }
+            Self::Heal { steps, goal } => {
+                if let Some(goal) = goal {
+                    host.goal_work(goal);
+                }
+                return Some(Read::Regeneration(steps));
+            }
+            Self::Regenerate { steps, enabled } => {
+                if enabled {
+                    host.regenerate();
+                }
+                match kind {
+                    BasicPriest => {
+                        host.done();
+                        host.regenerate_power();
+                        return Some(Read::PriestCommand(steps));
+                    }
+                    SpaceBuilding => return Some(Read::Building),
+                    LandTransport => host.wheels(),
+                    HelicopterTransport => host.orbitals(),
+                    Transport | Fortress => {}
+                    _ => host.done(),
+                }
+            }
+            Self::Convert => host.update_conversion(),
+            Self::ClearEffects => {
+                host.release_conversion_effect();
+                host.hide_conversion_effects();
+            }
+            Self::Standing => {
+                if host.calamity_camouflage() {
+                    host.camouflage_timer();
+                }
+                if kind == MiningBuilding {
+                    return Some(Read::Mine);
+                }
+            }
+            Self::Unarmed { step, capitol } => {
+                if step {
+                    host.physics_step();
+                }
+                if capitol {
+                    return Some(Read::Capitol);
+                }
+                host.update_building();
+                return Some(Read::Farm);
+            }
+            Self::Capitol(power) => {
+                if power {
+                    host.done();
+                    host.regenerate_power();
+                }
+                host.update_building();
+                return Some(Read::Farm);
+            }
+            Self::Armed => {
+                host.update_armed();
+                return Some(Read::Farm);
+            }
+            Self::Deplete(mine) => {
+                host.deplete_mine(mine);
+                return Some(Read::CreditMine);
+            }
+        }
+        None
     }
 }
 
@@ -829,6 +790,7 @@ mod tests {
         mine_resource_type: i32,
         after_depletion: Option<(u32, i32)>,
         after_credit: Option<i32>,
+        credited_owner: Option<u32>,
         first_part: bool,
         has_next_part: bool,
         open_fraction: f32,
@@ -836,6 +798,8 @@ mod tests {
         log: Vec<(i32, i64, i64)>,
         /// a command the animation switches to (the record's, read after it)
         after_animate: Option<u32>,
+        queued: bool,
+        started: bool,
         next_state: u32,
     }
 
@@ -882,6 +846,12 @@ mod tests {
     const TRACE_ADD_RESOURCE: i32 = 55;
     const TRACE_SET_OPEN_FRACTION: i32 = 58;
     impl TickData for Mock {
+        type Heal = ();
+        fn prepare_heal(&mut self) {}
+        fn production_pending(&mut self) -> bool {
+            self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
+            self.queued
+        }
         fn animal_on_map(&self) -> bool {
             self.animal_on_map
         }
@@ -966,8 +936,15 @@ mod tests {
         fn mining_tick(&self) -> MiningTick {
             MiningTick { time: self.work_timer, elapsed: self.tick_ms, mine: self.mine.then_some(101) }
         }
-        fn harvest(&self, resource: i32) -> Harvest {
-            Harvest { resource, player: u64::from(self.owner) }
+        fn harvest(&mut self, resource: i32) {
+            self.credited_owner = Some(self.owner);
+            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource), 1));
+            if let Some(delay) = self.after_credit {
+                self.gather_time_2 = delay;
+            }
+        }
+        fn record_farm_food(&mut self) {
+            self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
         }
         fn mine_resource_type(&self) -> i32 {
             self.mine_resource_type
@@ -1013,21 +990,14 @@ mod tests {
         fn set_open_fraction(&mut self, fraction: f32) {
             self.log.push((TRACE_SET_OPEN_FRACTION, i64::from(fraction.to_bits()), 0));
         }
-    }
-    impl UpdateSteps for Mock {
-        type Data<'w> = Self;
-        fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
-            self.phases += 1;
-            run(self)
-        }
-        fn calamity_camouflage(&self) -> bool {
-            self.calamity_camouflage
-        }
-        fn saved_groups_reset(&mut self) {
-            self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
-        }
         fn opacity_chain(&mut self, opacity: f32) {
             self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
+        }
+    }
+    impl UpdateSteps for Mock {
+        type Heal = ();
+        fn calamity_camouflage(&self) -> bool {
+            self.calamity_camouflage
         }
         fn goal_queues(&mut self) {
             self.log.push((TRACE_GOAL_QUEUES, 0, 0));
@@ -1038,13 +1008,13 @@ mod tests {
         fn release_conversion_effect(&mut self) {
             self.log.push((TRACE_RELEASE_CONVERSION_EFFECT, 0, 0));
         }
-        fn continue_production(&mut self) {
-            self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
+        fn start_production(&mut self) {
+            self.started = true;
         }
         fn done(&mut self) {
             self.log.push((TRACE_DONE, 0, 0));
         }
-        fn goal_work(&mut self) {
+        fn goal_work(&mut self, (): ()) {
             self.log.push((TRACE_GOAL_WORK, 0, 0));
         }
         fn regenerate_power(&mut self) {
@@ -1088,6 +1058,7 @@ mod tests {
             self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
         }
         fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
+            self.queued = true;
             self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(steps as i32), i64::from(frame)));
         }
         fn regenerate(&mut self) {
@@ -1117,13 +1088,6 @@ mod tests {
                 self.mine_resource_type = resource;
             }
         }
-        fn add_resource(&mut self, harvest: Harvest) {
-            assert_eq!(harvest.player, u64::from(self.owner));
-            self.log.push((TRACE_ADD_RESOURCE, i64::from(harvest.resource), 1));
-            if let Some(delay) = self.after_credit {
-                self.gather_time_2 = delay;
-            }
-        }
     }
     #[test]
     fn open_fraction_sets_the_unit_and_its_links() {
@@ -1134,6 +1098,16 @@ mod tests {
 
     fn ops(m: &Mock) -> Vec<i32> {
         m.log.iter().map(|l| l.0).collect()
+    }
+
+    impl UpdateSequence {
+        fn run(self, frame: u32, host: &mut Mock, record: &mut dyn FnMut() -> Option<EeUnitRecord>) {
+            let mut read = Some(Read::Begin);
+            while let Some(phase) = read {
+                host.phases += 1;
+                read = phase.prepare(self, host, record).run(self, frame, host);
+            }
+        }
     }
 
     fn run(kind: UpdateSequence, m: &mut Mock) {
@@ -1239,6 +1213,19 @@ mod tests {
     }
 
     #[test]
+    fn citizen_resamples_production_only_after_a_firing_callback() {
+        let mut idle = soldier();
+        idle.command = ACTION_UNIT_ROTTING;
+        run(UpdateSequence::LandCitizen, &mut idle);
+        assert!(!idle.started);
+        let mut firing = soldier();
+        firing.command = ACTION_ATTACK_LOCATION;
+        run(UpdateSequence::LandCitizen, &mut firing);
+        assert!(firing.started);
+        assert_eq!(firing.phases, idle.phases + 1);
+    }
+
+    #[test]
     fn citizens_and_transports() {
         let mut m = soldier();
         m.after_animate = Some(ACTION_ATTACK_LOCATION);
@@ -1311,6 +1298,23 @@ mod tests {
     }
 
     #[test]
+    fn a_priest_resolves_conversion_cleanup_only_after_firing() {
+        let mut host = soldier();
+        host.command = ACTION_ATTACK_LOCATION;
+        let kind = UpdateSequence::BasicPriest;
+        let fire = Read::PriestCommand(77).prepare(kind, &mut host, &mut || None);
+        assert!(host.log.is_empty());
+        let next = fire.run(kind, 9, &mut host).unwrap();
+        assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME]);
+        // The callback may have installed a conversion while the arena was free.
+        host.conversion_start = 3;
+        let cleanup = next.prepare(kind, &mut host, &mut || None);
+        assert_eq!(ops(&host), [TRACE_FIRE_ON_ATTACK_FRAME, TRACE_CLEAR_CONVERSION_START]);
+        assert!(cleanup.run(kind, 9, &mut host).is_none());
+        assert_eq!(&ops(&host)[2..], &[TRACE_RELEASE_CONVERSION_EFFECT, TRACE_HIDE_CONVERSION_EFFECTS]);
+    }
+
+    #[test]
     fn the_flight_time_and_state() {
         assert_eq!(flight_left(500, 30), 470);
         assert_eq!(flight_left(10, 30), 0);
@@ -1380,12 +1384,14 @@ mod tests {
             m.command = ACTION_FADING_OUT_IN_SPACE;
             m.position_z = z;
             run(UpdateSequence::Landable, &mut m);
-            m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32))
+            let opacity = m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32));
+            (opacity, m.phases)
         };
-        assert_eq!(fade(1.0), None);
-        assert_eq!(fade(0.0), None);
-        assert_eq!(fade(-3.0), Some(1.0f32 - -3.0f32 * -0.16666667f32));
-        assert_eq!(fade(-3.0).unwrap().to_bits(), 0.5f32.to_bits());
+        let (opacity, phases) = fade(-3.0);
+        assert_eq!(fade(1.0), (None, phases));
+        assert_eq!(fade(0.0), (None, phases));
+        assert_eq!(opacity, Some(1.0f32 - -3.0f32 * -0.16666667f32));
+        assert_eq!(opacity.unwrap().to_bits(), 0.5f32.to_bits());
     }
 
     fn building_mock() -> Mock {
@@ -1483,7 +1489,9 @@ mod tests {
                 (TRACE_SET_GRAZE_TIME, 11_500, 0)
             ]
         );
-        assert_eq!(farm(9_999, 10_000, true).log.len(), 1);
+        let early = farm(9_999, 10_000, true);
+        assert_eq!(m.phases, early.phases);
+        assert_eq!(early.log.len(), 1);
         assert_eq!(farm(10_000, 10_000, false).log.len(), 1);
         // the times compare unsigned
         assert_eq!(farm(u32::MAX, 10_000, true).log.last(), Some(&(TRACE_SET_GRAZE_TIME, 1499, 0)));
@@ -1521,6 +1529,7 @@ mod tests {
             ..building_mock()
         };
         run(UpdateSequence::MiningBuilding, &mut m);
+        assert_eq!(m.credited_owner, Some(7));
         assert_eq!(m.log[1..], [(TRACE_DEPLETE_MINE, 0, 0), (TRACE_ADD_RESOURCE, 4, 1), (TRACE_SET_WORK_TIMER, 73, 0)]);
     }
 

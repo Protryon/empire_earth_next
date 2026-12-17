@@ -6,53 +6,41 @@ use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 
 pub trait ClassEffects {
-    fn modify_class(&mut self, slot: i32, unit_type: u32, change: AttributeChange) -> bool;
-    fn queue_class_change(&mut self, slot: i32, unit_type: u32, change: AttributeChange);
-    fn capture_class_change(&mut self, slot: i32, unit_type: Option<u32>, change: AttributeChange, seed: u32);
+    fn change_class(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: Option<u32>);
 }
 
 #[cfg(test)]
-use super::effect_trace::Trace;
-#[cfg(test)]
 impl<T: super::host::Host> ClassEffects for T {
-    fn modify_class(&mut self, slot: i32, ty: u32, c: AttributeChange) -> bool {
-        self.record(
-            Trace::CaModify,
-            &[
+    fn change_class(&mut self, slot: i32, ty: Option<u32>, c: AttributeChange, seed: Option<u32>) {
+        use super::effect_trace::Trace;
+        let ty = ty.filter(|&ty| {
+            let args = [
                 i64::from(slot),
                 i64::from(ty),
                 i64::from(c.attribute),
                 i64::from(c.percent),
                 i64::from(c.amount),
                 i64::from(c.mode),
-            ],
-        ) != 0
-    }
-    fn queue_class_change(&mut self, slot: i32, ty: u32, c: AttributeChange) {
-        self.record(
-            Trace::CaPending,
-            &[
-                i64::from(slot),
-                i64::from(ty),
-                i64::from(c.attribute),
-                i64::from(c.percent),
-                i64::from(c.amount),
-                i64::from(c.mode),
-            ],
-        );
-    }
-    fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, c: AttributeChange, seed: u32) {
-        self.record(
-            Trace::CaCapture,
-            &[
-                i64::from(slot),
-                ty.map_or(-1, i64::from),
-                i64::from(c.attribute) | (i64::from(c.percent) << 32),
-                i64::from(c.amount),
-                i64::from(c.mode),
-                i64::from(seed),
-            ],
-        );
+            ];
+            if self.record(Trace::CaModify, &args) == 0 {
+                return false;
+            }
+            self.record(Trace::CaPending, &args);
+            true
+        });
+        if let Some(seed) = seed {
+            self.record(
+                Trace::CaCapture,
+                &[
+                    i64::from(slot),
+                    ty.map_or(-1, i64::from),
+                    i64::from(c.attribute) | (i64::from(c.percent) << 32),
+                    i64::from(c.amount),
+                    i64::from(c.mode),
+                    i64::from(seed),
+                ],
+            );
+        }
     }
 }
 
@@ -166,160 +154,185 @@ fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) ->
 
 /// The value is computed before any removal callbacks run. Keep only the
 /// list handles that need their sight reinstated after the upgrade changes.
-struct PendingSight {
-    value: f32,
+pub(super) struct SightChange {
+    upgrade: u64,
+    first: u64,
+    class: u64,
+    result: f32,
     nodes: Vec<u64>,
 }
 
-impl PendingSight {
-    /// Sight is removed via the complex owner but restored on the original
-    /// list node. Follow next only after the removal callback has returned.
-    fn remove(
-        value: f32,
-        mut node: u64,
-        mut matching_owner: impl FnMut(u64) -> Option<u64>,
-        mut next: impl FnMut(u64) -> u64,
-        mut sight: impl FnMut(u64, bool),
-    ) -> Self {
-        let mut units = Vec::new();
-        while node != 0 {
-            if let Some(owner) = matching_owner(node) {
-                sight(owner, false);
-                units.push(node);
+impl SightChange {
+    /// Scan past nonmatching units in one borrow. Resume from the previous
+    /// match's live next link only after the sight callback has returned.
+    fn next(&self, world: &crate::World, previous: Option<u64>) -> Option<(u64, u64)> {
+        use crate::world::UnitView;
+        let mut unit = match previous {
+            None => UnitView::from_world_handle(world, self.first)?,
+            Some(handle) => UnitView::from_world_handle(world, handle)?.next_in(world)?,
+        };
+        loop {
+            let owner = unit.complex_unit_handle_in(world);
+            if owner != 0 && unit.class_in(world).map_or(0, |c| c.handle()) == self.class {
+                return Some((unit.handle(), owner));
             }
-            node = next(node);
+            unit = unit.next_in(world)?;
         }
-        Self { value, nodes: units }
     }
-    fn restore(self, mut sight: impl FnMut(u64, bool)) {
-        for unit in self.nodes {
-            sight(unit, true)
+
+    fn advance(mut self, world: &mut crate::World) -> SightAction {
+        if let Some((node, owner)) = self.next(world, self.nodes.last().copied()) {
+            self.nodes.push(node);
+            return SightAction::Hide(owner, self);
         }
+        if let Some(upgrade) = world.upgrade_mut(self.upgrade) {
+            upgrade.fields.mLineOfSight = self.result;
+        }
+        SightAction::Restore(self.nodes)
+    }
+}
+
+#[derive(Default)]
+struct ClassTarget {
+    player: u64,
+    id: i32,
+    upgrade: u64,
+}
+
+impl ClassTarget {
+    fn resolve(world: &crate::World, player: Option<(u64, i32)>, ty: Option<u32>) -> Self {
+        let Some((player, id)) = player else { return Self::default() };
+        let upgrade = ty
+            .and_then(|ty| world.player_by_handle(player)?.objects.upgrades.get(ty as i32 as usize))
+            .copied()
+            .unwrap_or(0);
+        Self { player, id, upgrade }
+    }
+
+    fn start(&self, world: &mut crate::World, change: AttributeChange) -> Option<SightChange> {
+        if change.attribute == LINE_OF_SIGHT_PLUS {
+            let player = world.player_by_handle(self.player)?;
+            let u = world.upgrade(self.upgrade)?;
+            let class = u.class_id().and_then(|id| world.class(id));
+            return Some(SightChange {
+                upgrade: self.upgrade,
+                first: crate::world::PlayerView::from_player(player).first_unit_in(world).map_or(0, |u| u.handle()),
+                class: class.map_or(0, crate::world::UnitClass::as_handle),
+                result: adjustment(change).scalar(class.map_or(0., |c| c.fields.mLineOfSight), u.fields.mLineOfSight),
+                nodes: Vec::new(),
+            });
+        }
+        let updated = world.upgrade_and_class_table_mut(self.upgrade).map(|(u, classes)| {
+            let (class, projectile) = u.linked_classes(classes);
+            apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
+            (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
+        });
+        if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
+            let (ty, active) = updated.unwrap_or_default();
+            let animal = world.data.find_animal_id(ty as i32)?;
+            let player = world.player_by_handle(self.player)?;
+            let herds = crate::units::player_lists::matching_herds(world, player, animal as u32);
+            set_herd_activity(world, &herds, active);
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ClassRecord {
+    id: i32,
+    unit_type: Option<u32>,
+    fields: Option<Upgrade>,
+}
+
+pub(super) enum SightAction {
+    Hide(u64, SightChange),
+    Restore(Vec<u64>),
+}
+
+pub(super) enum Phase {
+    Start,
+    Removing(SightChange),
+    Restored,
+}
+
+impl SightAction {
+    fn resume(self, mut sight: impl FnMut(u64, bool)) -> Phase {
+        match self {
+            Self::Hide(unit, scan) => {
+                sight(unit, false);
+                Phase::Removing(scan)
+            }
+            Self::Restore(nodes) => {
+                for unit in nodes {
+                    sight(unit, true);
+                }
+                Phase::Restored
+            }
+        }
+    }
+}
+
+impl Phase {
+    /// Apply, queue and snapshot an ordinary change in one borrow. Sight callbacks
+    /// may edit the live list or replace the player's upgrade. The original upgrade
+    /// receives the computed value, while the queue and capture see the restored world.
+    pub(super) fn advance(
+        self,
+        world: &mut crate::World,
+        player: Option<(u64, i32)>,
+        manager: Option<crate::ids::ScenarioManagerId>,
+        ty: Option<u32>,
+        change: AttributeChange,
+        record: Option<&mut ClassRecord>,
+    ) -> Option<SightAction> {
+        let (target, queue) = match self {
+            Phase::Start => {
+                let target = ClassTarget::resolve(world, player, ty);
+                let queue = target.upgrade != 0;
+                if queue {
+                    if let Some(scan) = target.start(world, change) {
+                        return Some(scan.advance(world));
+                    }
+                }
+                (target, queue)
+            }
+            Phase::Removing(scan) => return Some(scan.advance(world)),
+            Phase::Restored => (ClassTarget::resolve(world, player, ty), true),
+        };
+        let unit_type =
+            world.upgrade(target.upgrade).and_then(|u| world.class(u.class_id()?)).map(|c| c.fields.mUnitType);
+        if queue {
+            if let Some(mid) = manager {
+                queue_change(world.scenario_mut(), mid, target.id, unit_type.unwrap_or(0), change);
+            }
+        }
+        if let Some(record) = record {
+            record.id = if target.player == 0 { -1 } else { target.id };
+            record.unit_type = unit_type;
+            record.fields = crate::ids::StatsHandle::from_u64(target.upgrade)
+                .map(|_| world.upgrade(target.upgrade).map_or_else(Upgrade::default, |u| u.fields));
+        }
+        None
     }
 }
 
 #[cfg(not(test))]
-mod live {
-    use super::*;
-    use crate::scenario::world_views::ScenarioContext;
-    use crate::world::game_hooks::GameWorld;
-    use crate::world::view::{PlayerView, UnitView};
-
-    #[derive(Default)]
-    struct Target {
-        player: u64,
-        upgrade: u64,
-        id: i32,
-        unit_type: Option<u32>,
-        sight: Option<SightChange>,
-    }
-    impl Target {
-        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>, sight: Option<AttributeChange>) -> Self {
-            let Some(owner) = scene.view.and_then(|view| view.player(slot as usize)) else {
-                return Self::default();
-            };
-            let mut target = Self { player: owner.handle(), id: owner.id() as i32, ..Self::default() };
-            if let Some(ty) = ty {
-                scene.owner().inspect(|world| {
-                    let Some(player) = world.player_by_handle(target.player) else { return };
-                    let Some(&upgrade) = player.objects.upgrades.get(ty as i32 as usize) else { return };
-                    target.upgrade = upgrade;
-                    let Some(u) = world.upgrade(upgrade) else { return };
-                    let class = u.class_id().and_then(|id| world.class(id));
-                    target.unit_type = class.map(|c| c.fields.mUnitType);
-                    target.sight = sight.map(|change| SightChange {
-                        first: PlayerView::from_player(player).first_unit_in(world).map_or(0, |u| u.handle()),
-                        class: class.map_or(0, crate::world::UnitClass::as_handle),
-                        result: adjustment(change)
-                            .scalar(class.map_or(0., |c| c.fields.mLineOfSight), u.fields.mLineOfSight),
-                    });
-                });
-            }
-            target
+impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
+    fn change_class(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: Option<u32>) {
+        let owner = self.scene.owner();
+        let mut record = seed.map(|_| ClassRecord::default());
+        let mut phase = Phase::Start;
+        while let Some(action) = self.scene.edit(|edit| edit.change_class(slot, ty, change, phase, record.as_mut())) {
+            phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on));
         }
-    }
-
-    struct SightChange {
-        first: u64,
-        class: u64,
-        result: f32,
-    }
-    impl SightChange {
-        fn remove(self, arena: &dyn GameWorld) -> PendingSight {
-            let Self { class, result, first } = self;
-            PendingSight::remove(
-                result,
-                first,
-                |node| {
-                    arena.inspect(|w| {
-                        let u = UnitView::from_world_handle(w, node)?;
-                        let owner = u.complex_unit_handle_in(w);
-                        (owner != 0 && u.class_in(w).map_or(0, |c| c.handle()) == class).then_some(owner)
-                    })
-                },
-                |node| {
-                    arena.inspect(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
-                },
-                |u, on| crate::units::unit_calls::game::sight_here_in(arena, u, on),
-            )
-        }
-    }
-
-    impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
-        fn modify_class(&mut self, slot: i32, ty: u32, change: AttributeChange) -> bool {
-            let sight_change = (change.attribute == LINE_OF_SIGHT_PLUS).then_some(change);
-            let target = Target::resolve(self.scene, slot, Some(ty), sight_change);
-            if target.upgrade == 0 {
-                return false;
-            }
-            if sight_change.is_some() && target.sight.is_none() {
-                return true;
-            }
-            let owner = self.scene.owner();
-            let sight = target.sight.map(|s| s.remove(owner));
-            let updated = owner.update(|world| {
-                let (u, classes) = world.upgrade_and_class_table_mut(target.upgrade)?;
-                let (class, projectile) = u.linked_classes(classes);
-                if let Some(pending) = &sight {
-                    u.fields.mLineOfSight = pending.value;
-                } else {
-                    apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
-                }
-                Some((class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized))
-            });
-            if let Some(pending) = sight {
-                pending.restore(|u, on| crate::units::unit_calls::game::sight_here_in(owner, u, on));
-            }
-            if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
-                let (ty, active) = updated.unwrap_or_default();
-                owner.update(|w| {
-                    let Some(animal) = w.data.find_animal_id(ty as i32) else { return };
-                    let Some(player) = w.player_by_handle(target.player) else { return };
-                    let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
-                    set_herd_activity(w, &herds, active);
-                });
-            }
-            true
-        }
-
-        fn queue_class_change(&mut self, slot: i32, ty: u32, change: AttributeChange) {
-            let target = Target::resolve(self.scene, slot, Some(ty), None);
-            let unit_type = target.unit_type.unwrap_or(0);
-            let id = target.id;
-            crate::scenario::entry::edit_current_scenario(self.scene, |s, manager| {
-                queue_change(s, manager, id, unit_type, change)
-            });
-        }
-
-        fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {
-            let target = Target::resolve(self.scene, slot, ty, None);
-            let id = if target.player == 0 { -1 } else { target.id };
-            let args = capture_args(change, id, target.unit_type);
+        if let Some((seed, record)) = seed.zip(record) {
+            let args = capture_args(change, record.id, record.unit_type);
             crate::scenario::entry::capture_class_change::<G>(
                 self.scene,
                 &args,
-                id,
-                crate::ids::StatsHandle::from_u64(target.upgrade),
+                record.id,
+                record.fields.as_ref(),
                 seed,
             );
         }
@@ -329,6 +342,7 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::lists::ScenarioElementKind::Pending;
     fn change(attribute: u32, percent: bool, amount: i32) -> AttributeChange {
         AttributeChange { attribute, percent, amount, mode: 0 }
     }
@@ -369,24 +383,103 @@ mod tests {
 
     #[test]
     fn sight_is_removed_from_owners_then_restored_on_matching_nodes() {
-        let log = std::cell::RefCell::new(Vec::new());
-        let value = std::cell::Cell::new(3.);
-        let c = change(LINE_OF_SIGHT_PLUS, false, 9);
-        let pending = PendingSight::remove(
-            adjustment(c).scalar(3., value.get()),
-            100,
-            |unit| match unit {
-                100 => Some(500),
-                103 => Some(103),
-                _ => None,
-            },
-            |unit| if unit == 103 { 0 } else { unit + 1 },
-            |unit, on| log.borrow_mut().push((unit, on, value.get())),
-        );
-        assert_eq!(*log.borrow(), [(500, false, 3.), (103, false, 3.)]);
-        value.set(pending.value);
-        pending.restore(|unit, on| log.borrow_mut().push((unit, on, value.get())));
-        assert_eq!(log.into_inner(), [(500, false, 3.), (103, false, 3.), (100, true, 12.), (103, true, 12.)]);
+        let f = crate::world::view_tests::fixture();
+        let arena = crate::scenario::world_views::fixture_scene(None).owner();
+        let class = crate::ids::ClassId::new(0);
+        let (soldier, cargo) = arena.update(|w| {
+            let soldier = w.units().handle_of(f.soldier_id).unwrap();
+            let cargo = w.units().handle_of(f.cargo_id).unwrap();
+            let u = w.units_mut().get_mut(f.cargo_id).unwrap();
+            u.unit.mUnitClass = Some(class);
+            u.unit.mComplexUnit = Some(f.soldier_id);
+            (soldier, cargo)
+        });
+        let player = f.player_addr as u64;
+        let (upgrade, replacement, manager) = arena.update(|world| {
+            let mut upgrade = crate::world::UnitClassUpgrade::new(Some(class));
+            upgrade.fields.mLineOfSight = 3.;
+            let upgrade = world.register_upgrade(upgrade);
+            let mut replacement = crate::world::UnitClassUpgrade::new(None);
+            replacement.fields.mLineOfSight = 24.;
+            let replacement = world.register_upgrade(replacement);
+            world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![upgrade];
+            (upgrade, replacement, world.scenario_mut().new_manager())
+        });
+        let mut log = Vec::new();
+        let mut record = ClassRecord::default();
+        let mut phase = Phase::Start;
+        while let Some(action) = arena.update(|world| {
+            phase.advance(
+                world,
+                Some((player, 1)),
+                Some(manager),
+                Some(0),
+                change(LINE_OF_SIGHT_PLUS, false, 9),
+                Some(&mut record),
+            )
+        }) {
+            phase = action.resume(|unit, on| {
+                arena.update(|world| {
+                    log.push((unit, on, world.upgrade(upgrade).unwrap().fields.mLineOfSight));
+                    assert!(world.scenario().manager(manager).unwrap().lists.list(Pending).is_empty());
+                    if log.len() == 1 {
+                        world.units_mut().get_mut(f.soldier_id).unwrap().rts.mNext = Some(f.cargo_id);
+                    }
+                    if on {
+                        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = replacement;
+                    }
+                });
+            });
+        }
+        assert_eq!(log, [(soldier, false, 3.), (soldier, false, 3.), (soldier, true, 12.), (cargo, true, 12.)]);
+        assert_eq!(record.unit_type, None);
+        assert_eq!(record.fields.unwrap().mLineOfSight, 24.);
+        arena.update(|world| {
+            let list = world.scenario().manager(manager).unwrap().lists.list(Pending);
+            assert_eq!(list.len(), 1);
+            assert_eq!(world.scenario().element(list[0]).unwrap().as_effect().unwrap().mFields.mAttributeUnitType, 0);
+            world.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
+            world.remove_upgrade(upgrade);
+            world.remove_upgrade(replacement);
+            world.scenario_mut().remove_manager(manager);
+        });
+    }
+
+    #[test]
+    fn ordinary_change_queues_and_captures_the_same_live_upgrade_in_one_borrow() {
+        let owner = crate::scenario::world_views::TestOwner::new();
+        let (player, manager) = owner.update(|world| {
+            let id = crate::ids::ClassId::new(0);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mUnitType = 21;
+            world.unit_classes_mut().insert(id, class);
+            let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
+            let mut p = Box::new(crate::world::Player::new());
+            p.objects.upgrades.push(upgrade);
+            let player = p.as_handle();
+            world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
+            (player, world.scenario_mut().new_manager())
+        });
+        let mut record = ClassRecord::default();
+        owner.update(|world| {
+            let action = Phase::Start.advance(
+                world,
+                Some((player, 1)),
+                Some(manager),
+                Some(0),
+                change(POWER_PLUS, false, 17),
+                Some(&mut record),
+            );
+            assert!(action.is_none());
+        });
+        assert_eq!((record.id, record.unit_type, record.fields.unwrap().mPower), (1, Some(21), 17));
+        owner.update(|world| {
+            let list = world.scenario().manager(manager).unwrap().lists.list(Pending);
+            assert_eq!(list.len(), 1);
+            let e = &world.scenario().element(list[0]).unwrap().as_effect().unwrap().mFields;
+            assert_eq!((e.mAttributeUnitType, e.mAttributeAmount), (21, 17));
+            world.scenario_mut().remove_manager(manager);
+        });
     }
 
     #[test]
@@ -407,7 +500,6 @@ mod tests {
 
     #[test]
     fn pending_snapshot_and_capture_keep_resolved_type_and_signed_amount() {
-        use crate::scenario::lists::ScenarioElementKind::Pending;
         let mut store = crate::scenario::store::ScenarioStore::new();
         let manager = store.new_manager();
         let change = AttributeChange { mode: 2, ..change(ATTACK_PLUS, true, -15) };

@@ -2,7 +2,7 @@
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
-use ee_render::gx::ffi::{draw_into_frame, log_line, with_renderer};
+use ee_render::renderer::system::{draw_into_frame, log_line, with_renderer};
 use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins.
@@ -39,7 +39,7 @@ pub fn run_pass(pass: Pass) {
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
 /// pointer (GX's back buffer until R4); false when nothing was presented yet. `draw` must not call GX.
 pub fn overlay(draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> bool {
-    ee_render::gx::ffi::draw_overlay(draw)
+    ee_render::renderer::system::draw_overlay(draw)
 }
 
 /// Flushes any recorded in-world 2D draws (`Pass::World2d`).
@@ -141,7 +141,7 @@ pub fn draw_pointer(mouse: usize) {
     if mouse == 0 {
         return;
     }
-    let Some((position, ptr_idx, ov_idx, shift_mode)) = ee_render::gfx::input_views::pointer_state() else {
+    let Some((position, ptr_idx, ov_idx, shift_mode)) = crate::rts::mouse::with(|m| m.pointer_state()) else {
         return;
     };
     let Some(ptr_name) = super::mouse::pointer_file(ptr_idx) else {
@@ -181,5 +181,5 @@ fn pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let name_no_ext = name.strip_suffix(".png").or_else(|| name.strip_suffix(".PNG")).unwrap_or(name);
     [name_no_ext, no_ext]
         .into_iter()
-        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).1)
+        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).ok())
 }

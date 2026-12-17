@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains, Animal};
@@ -26,16 +27,15 @@ use ee_data::tables::{
     ee_data_terrain_record_size, terrain_default, terrain_texture_file, EeDataAnimalMedia, EeDataButtonFields,
     EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::ge::cppobj::surface_logical_size;
+use ee_render::ge::cppobj::{SurfaceShell, TextureShell};
 use ee_render::ge::texobj::EeGeTextureDescription;
-use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
-use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
+use super::rast::{set_texture_stages, tex_reference, StageSetting};
 use super::P;
 
 /// `kErrorOK`.
@@ -45,7 +45,7 @@ const DB_NO_TEXTURE: i32 = 3;
 /// The texture stages' values (rust/render/gestate.h).
 const DB_STAGE_MODULATE: i64 = 2;
 const DB_ADDRESSING_CLAMP: i64 = 0;
-const DB_MIP_NONE: i64 = 0;
+const DB_MIP_NONE: u32 = 0;
 const DB_MIP_POINT: i64 = 1;
 const DB_MIP_LINEAR: i64 = 2;
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
@@ -133,7 +133,7 @@ fn copy_name(name: &mut UString, from: &EeDataName) {
 /// record `lead(index)` and `each(index, bytes)`; a failed read still hands the buffer on, and with `stop_on_error`
 /// the loop ends after that record. Returns the last read status.
 pub(super) fn read_records(
-    file: P,
+    file: FileHandle,
     size: usize,
     begin: &mut dyn FnMut(u32) -> bool,
     lead: &mut dyn FnMut(u32),
@@ -142,7 +142,7 @@ pub(super) fn read_records(
 ) -> i64 {
     let mut record = vec![0u8; size];
     let mut count: u32 = 0;
-    file_open_read(file);
+    let _ = file_open_read(file);
     let mut result = Pf(file).read_ulong(&mut count);
     if result == DB_OK && begin(count) {
         for i in 0..count {
@@ -155,7 +155,7 @@ pub(super) fn read_records(
             }
         }
     }
-    file_close(file);
+    let _ = file_close(file);
     result
 }
 
@@ -188,10 +188,9 @@ fn before_nul(bytes: &[u8]) -> &[u8] {
 }
 
 /// fprintf(file, "%s", text) on a media dump file (its stream).
-fn print(file: P, text: &[u8]) {
+fn print(file: FileHandle, text: &[u8]) {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    let stream = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
-    super::fwrite_bytes(stream as P, &text[..end]);
+    super::fwrite_bytes(file, &text[..end]);
 }
 
 fn use_count(usage: &EeDataMediaUse) -> u32 {
@@ -200,48 +199,15 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 
 // ---- the textures and surfaces (their C++ objects' Rust parts)
 
-enum DbGeCmd {
-    TexOp(P, Option<EeGeTexVal>, bool),
-    SurfaceSize(P, bool),
-}
-
-fn exec_ge(cmd: DbGeCmd) -> isize {
-    // SAFETY: live GE texture and surface objects managed by the database media tables
-    unsafe {
-        match cmd {
-            DbGeCmd::TexOp(texture, val, set_frame_zero) => {
-                let t = tex(texture);
-                if let Some(v) = val {
-                    ee_ge_tex_get(t, v)
-                } else if set_frame_zero {
-                    ee_ge_tex_set_frame(t, 0);
-                    0
-                } else {
-                    ee_render::ge::texobj_tex::ee_ge_tex_dereference(t);
-                    0
-                }
-            }
-            DbGeCmd::SurfaceSize(surface, height) => surface_logical_size(surface, height) as isize,
-        }
-    }
-}
-
-fn tex_op(texture: P, val: Option<EeGeTexVal>, set_frame_zero: bool) -> isize {
-    exec_ge(DbGeCmd::TexOp(texture, val, set_frame_zero))
-}
-
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
-    tex_op(texture, None, false);
-}
-
-/// A texture's Rust object.
-fn tex(texture: P) -> *mut EeGeTexture {
-    super::cppobj_counted::<EeGeTexture>(texture)
+    // SAFETY: a live GE texture held by the database media tables
+    unsafe { TextureShell::from_handle(texture) }.expect("a texture").dereference();
 }
 
 fn surface_size(surface: P, height: bool) -> u32 {
-    exec_ge(DbGeCmd::SurfaceSize(surface, height)) as u32
+    // SAFETY: a live GE surface
+    unsafe { SurfaceShell::from_handle(surface) }.expect("a surface").logical_size(height)
 }
 
 /// `gTexturePixelDepth`.
@@ -443,8 +409,7 @@ fn texture_at(t: P, i: i32) -> Option<AnimatedTextureId> {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
-    let file = file as P;
+pub fn ee_gamecpp_db_terrain_load(file: FileHandle) -> i32 {
     super::globals::set!(gDefaultTerrain, -1);
     let base = Cell::new(0 as i32);
     let terrain = Cell::new(0 as P);
@@ -462,7 +427,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             if m.mTextureName.is_allocated() {
-                m.mTextureName.load(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) });
+                let _ = m.mTextureName.load(&mut { file });
             }
         },
         &mut |i, record| {
@@ -506,8 +471,7 @@ pub fn ee_gamecpp_db_terrain_unload() {
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
-pub fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
-    let file = file as P;
+pub fn ee_gamecpp_db_terrain_dump(file: FileHandle) {
     print(file, b"\n\n**********Terrain Table*********\n\n");
     let count = terrains().len() as u32;
     for i in 0..count {
@@ -660,10 +624,10 @@ pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
-pub fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_cliff_load(file: FileHandle) -> i32 {
     let mut found = false;
     read_records(
-        file as P,
+        file,
         ee_data_cliff_terrain_record_size(),
         &mut |count| {
             cliff_terrains().resize(count as usize);
@@ -747,9 +711,9 @@ impl Drop for EeGameButton {
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
-pub fn ee_gamecpp_db_button_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_button_load(file: FileHandle) -> i32 {
     read_records(
-        file as P,
+        file,
         ee_data_button_record_size(),
         &mut |count| {
             buttons().reset(count as usize);
@@ -770,8 +734,7 @@ pub fn ee_gamecpp_db_button_unload() {
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
-pub fn ee_gamecpp_db_button_dump(file: *mut c_void) {
-    let file = file as P;
+pub fn ee_gamecpp_db_button_dump(file: FileHandle) {
     print(file, b"\n\n**********Button Database Table*********\n\n");
     for row in buttons().snapshot() {
         let count = row.count() as i32;
@@ -832,10 +795,15 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
         return DB_NO_TEXTURE;
     }
     tex_reference(texture);
-    tex_stage(texture, TexStage::MinFilterMode, 0);
-    tex_stage(texture, TexStage::MagFilterMode, 0);
-    tex_stage(texture, TexStage::MipFilterMode, DB_MIP_NONE);
-    tex_mip_bias(texture, 0.0);
+    set_texture_stages(
+        texture,
+        &[
+            StageSetting::MinFilterMode(0),
+            StageSetting::MagFilterMode(0),
+            StageSetting::MipFilterMode(DB_MIP_NONE),
+            StageSetting::MipMapBias(0.0),
+        ],
+    );
     DB_OK as i32
 }
 
@@ -874,10 +842,10 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
 // ---- the animal types
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
-pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_animal_load(file: FileHandle) -> i32 {
     ee_gamecpp_db_animal_unload();
     read_records(
-        file as P,
+        file,
         ee_data_animal_record_size(),
         &mut |_| true,
         &mut |_| {},

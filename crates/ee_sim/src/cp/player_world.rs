@@ -18,9 +18,6 @@ pub(crate) fn total_population(owner: &dyn crate::world::game_hooks::GameWorld, 
     i64::from(refs(owner, player).economy(|e| e.total_population(a, b)))
 }
 
-pub(crate) fn base_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    refs(owner, player).base_population_limit(owner)
-}
 pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
 }
@@ -32,10 +29,7 @@ pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit
         unit,
         action as i32 as i64,
     );
-    let class = super::LiveUnit(unit.into())
-        .read_for(owner, |w, u| u.class_in(w).map_or(0, |c| c.handle()))
-        .unwrap_or_default();
-    crate::units::uck_kinds::game::action_changed_in(owner, class, unit);
+    crate::units::uck_kinds::game::current_action(owner, unit, false);
 }
 
 use super::Owner;

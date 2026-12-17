@@ -1,8 +1,8 @@
-//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): draws all 3D passes (sky, terrain,
+//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): draws all 3D passes (sky, terrain,
 //! water, ground shadows, models, effects), in-world 2D, minimap GPU texture, and pointer sprite.
 //!
 //! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. It shares GX's
-//!   device (`gx::ffi::with_renderer`) until `iced` Phase 3 retires the old UI 2D back buffer.
+//!   device (the graphics [`system`] owns both) until `iced` Phase 3 retires the old UI 2D back buffer.
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
 //! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device (shared with GX's old-UI 2D
@@ -13,7 +13,7 @@
 //! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
 //! - [`ids`]: typed ids into the renderer's tables (textures, meshes, models), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
-//!   renderer (`gx::ffi::draw_overlay`).
+//!   renderer (`system::draw_overlay`).
 
 pub mod built_models;
 pub mod capture;
@@ -21,6 +21,7 @@ pub mod effect_pass;
 pub mod effects;
 pub mod frame;
 pub mod gltf_mesh;
+pub mod gpu;
 pub mod ids;
 pub mod lights;
 pub mod minimap;
@@ -29,11 +30,14 @@ pub mod model_store;
 pub mod models;
 pub mod plan;
 pub mod pointer;
+pub mod present;
 pub mod quad;
 pub mod scene_state;
 pub mod shadows;
 pub mod sky;
 pub mod stats;
+#[cfg(not(test))]
+pub mod system;
 pub mod targets;
 pub mod terrain;
 pub mod terrain_pass;
@@ -115,6 +119,8 @@ pub struct Renderer {
     model_store: model_store::ModelStore,
     /// the models built in Rust (the procedural models: R4.5b step 3), drawn through `model_store`
     built: built_models::BuiltModels,
+    /// the render objects' textures and built models (gfx ro_media.rs)
+    ro_media: crate::gfx::ro_media::RoMedia,
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
@@ -170,10 +176,16 @@ impl Renderer {
         &mut self.built
     }
 
-    /// [`built_models::BuiltModels::dereference`], the store entries of the models that went dropped.
-    pub fn dereference_built(&mut self, id: built_models::BuiltModelId) {
-        for model in self.built.dereference(id) {
-            self.model_store.remove(model);
+    /// The tables a draw list's model, material and texture operations act on (gfx's raster operations): the built
+    /// models, the animated textures, the 3D scene's draw state and the model store, borrowed together.
+    #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (raster_direct::TestTables)
+    pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
+        crate::gfx::raster_direct::RasterTables {
+            built: &mut self.built,
+            animated: &mut self.animated,
+            scene: &mut self.scene_state,
+            model_store: Some(&mut self.model_store),
+            media: &mut self.ro_media,
         }
     }
 

@@ -18,6 +18,10 @@ pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
 /// Bookkeeping record of unit `u` (the C++ read the class, then the unit, then its complex unit)
 pub(crate) fn unit_info(world: &crate::World, handle: u64) -> EeUnitsPlayerUnit {
     let Some(u) = UnitView::from_world_handle(world, handle) else { return EeUnitsPlayerUnit::default() };
+    unit_info_from(world, u)
+}
+
+pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPlayerUnit {
     let mut r = EeUnitsPlayerUnit::default();
     let x = u.complex_unit_in(world);
     r.complex = x.map_or(0, |c| c.handle());
@@ -50,7 +54,7 @@ pub(crate) fn unit_info(world: &crate::World, handle: u64) -> EeUnitsPlayerUnit 
 
 /// During reload the saved count and unit list belong to the supplied
 /// allocation. Pending units are resolved from the published slot.
-pub(super) struct TotalPopulation {
+pub(crate) struct TotalPopulation {
     pub pending: bool,
     pub garrisoned: bool,
 }

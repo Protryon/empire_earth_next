@@ -1,6 +1,7 @@
 //! Rasterizer base state, drawing lock, per-screen state, visibility tests and activation.
-//! Each rasterizer owns a name, a drawing lock and its per-screen records.
-//! Tests record host operations to check resource lifetime and activation order.
+//! Each rasterizer owns a name, a drawing lock and its per-screen records; what it makes and releases around it (the
+//! name, the lock, the plug-in's activation, the screens' surfaces and texture) are its [`RasterizerHost`]'s, which
+//! the tests record to check resource lifetime and activation order.
 //!
 //! A screen's record (`EeGeRastScreen`) is `GERScreenState`'s layout: the plug-in reads and writes its device-side
 //! fields through `GERasterizer::GetScreenState`, a pointer into the record, as it read the C++ struct (GERasterizer.cpp
@@ -87,7 +88,7 @@ pub struct EeGeRastScreen {
 impl EeGeRastScreen {
     /// `GERScreenState(inScreen)`: a default viewport and fog, no surfaces, zero statistics, waiting for the vertical
     /// sync. The render states and the alpha reference the original left unset are 0.
-    fn new(screen: *mut c_void) -> EeGeRastScreen {
+    pub(crate) fn new(screen: *mut c_void) -> EeGeRastScreen {
         EeGeRastScreen {
             viewport: GeViewport::default(),
             fog: EeGeRastFog { color: WHITE, kind: 0, density: 1.0, start: 0.0, end: 1.0, scale: 1.0 },
@@ -132,51 +133,82 @@ impl EeGeRastScreen {
     }
 }
 
-/// The calls the rasterizer makes on other objects. `obj` is the object called; `a`, `b` as each says.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeRastOp {
-    /// `new UString(*(const UString*)a)` (the name).
-    NameNew = 1,
-    /// `delete (UString*)obj`.
-    NameDelete,
-    /// `TSScheduler::CreateCriticalSection(*(TSCriticalSection**)a)`.
-    LockCreate,
-    /// `TSScheduler::DestroyCriticalSection((TSCriticalSection*)obj)`.
-    LockDestroy,
-    /// `ESVERIFY_AT(a != 0, b)`.
-    Verify,
-    /// The owner's `ActivateRasterizer()`.
-    ActivateRasterizer = 16,
-    /// `obj->Dereference()` (a surface).
-    SurfaceDereference,
-    /// `obj->Dereference()` (a texture: GETexture's own).
-    TextureDereference,
+/// The calls a rasterizer makes on the objects around it (its name, drawing lock, plug-in and screens' resources).
+pub trait RasterizerHost: Sync {
+    /// `new UString(name)`: the rasterizer's copy of the `UString*` `name`.
+    fn name_new(&self, name: usize) -> usize;
+    /// `delete name`.
+    fn name_delete(&self, name: usize);
+    /// `TSScheduler::CreateCriticalSection` (always `kErrorOK`): the drawing lock.
+    fn lock_create(&self) -> usize;
+    /// `TSScheduler::DestroyCriticalSection(lock)`.
+    fn lock_destroy(&self, lock: usize);
+    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status and the screens it found valid
+    /// (`AddValidScreen`'s), in their order, as fresh screen records.
+    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>);
+    /// `surface->Dereference()`.
+    fn surface_release(&self, surface: usize);
+    /// `texture->Dereference()` (GETexture's own).
+    fn texture_dereference(&self, texture: usize);
 }
 
-/// The host: `owner` is the C++ rasterizer of the object calling.
-pub type EeGeRastHostFn = unsafe fn(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+/// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
+/// (`startup::tnl_rasterizer`) and finds it again by its address (`startup::game_rasterizer`).
+#[derive(Debug)]
+pub struct RasterizerRecord {
+    /// `mRust`.
+    pub rust: *mut EeGeRasterizer,
+    /// `mDX7`.
+    pub dx7: *mut RecordDx7,
+}
 
-/// A field of the rasterizer (`ee_ge_rast_get`/`ee_ge_rast_set`). Floats cross as their bits.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeRastVal {
-    /// `mAmbientIntensity` (bits; read only: `SetAmbientIntensity` sets it).
-    AmbientIntensity = 1,
-    /// `mCulling` (read only: `SetCulling` sets it).
-    Culling,
-    /// `mIsPolyAreaProfiling`.
-    IsPolyAreaProfiling,
-    /// `mIsActivated` (read only).
-    IsActivated,
-    /// `mName`: the C++ `UString*` (read only).
-    Name,
-    /// `mScreenStates.size()` (read only).
-    ScreenCount,
-    /// `mScreenID`.
-    ScreenId,
-    /// `mDrawingAccess` (read only).
-    DrawingAccess,
+/// The record's plug-in (the DX7 plug-in is not in the unit tests' build).
+#[cfg(not(test))]
+pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
+#[cfg(test)]
+pub type RecordDx7 = c_void;
+
+/// The game's objects: the name a `UString`, the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
+#[cfg(not(test))]
+pub struct GameRasterizerHost;
+
+#[cfg(not(test))]
+impl RasterizerHost for GameRasterizerHost {
+    fn name_new(&self, name: usize) -> usize {
+        // SAFETY: the constructor's `UString*`
+        unsafe { crate::ge::cppobj::owned::str_new_copy(name) }
+    }
+    fn name_delete(&self, name: usize) {
+        // SAFETY: the copy `name_new` made
+        unsafe { crate::ge::cppobj::owned::str_delete(name) }
+    }
+    fn lock_create(&self) -> usize {
+        Box::into_raw(Box::new(ee_base::ts::ReentrantMutex::new())) as usize
+    }
+    fn lock_destroy(&self, lock: usize) {
+        // SAFETY: the lock `lock_create` made, at its last use
+        if lock != 0 {
+            drop(unsafe { Box::from_raw(lock as *mut ee_base::ts::ReentrantMutex) });
+        }
+    }
+    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+        let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
+            return (0, Vec::new());
+        };
+        // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
+        let (status, screens) = unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(game.dx7) };
+        (status, screens.into_iter().map(EeGeRastScreen::new).collect())
+    }
+    fn surface_release(&self, surface: usize) {
+        // SAFETY: a surface a screen record holds referenced
+        let shared = unsafe { crate::ge::cppobj::Shared::from_handle(surface) };
+        shared.expect("a surface").release();
+    }
+    fn texture_dereference(&self, texture: usize) {
+        // SAFETY: the texture a screen record holds referenced
+        let shell = unsafe { crate::ge::cppobj::TextureShell::from_handle(texture) };
+        shell.expect("a texture").dereference();
+    }
 }
 
 /// A render state of one screen (`EeGeRastScreen::set_state`): the base's setters.
@@ -215,11 +247,9 @@ const ERROR_OK: isize = 0;
 
 /// The rasterizer.
 pub struct EeGeRasterizer {
-    host: EeGeRastHostFn,
+    host: &'static dyn RasterizerHost,
     /// The C++ rasterizer (`this`).
     owner: usize,
-    ambient_color: EeGeRastColor,
-    computed_ambient_color: EeGeRastColor,
     /// `mScreenStates`: each record boxed, its address handed to the plug-in.
     #[allow(clippy::vec_box)] // the plug-in retains screen addresses across vector growth
     screens: Vec<Box<EeGeRastScreen>>,
@@ -237,12 +267,6 @@ pub struct EeGeRasterizer {
 static RASTERIZERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `GERasterizer::sActiveRasterizer`.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-
-/// # Safety
-/// `p` is a live object from `ee_ge_rast_new`.
-unsafe fn rs<'a>(p: *mut EeGeRasterizer) -> &'a mut EeGeRasterizer {
-    &mut *p
-}
 
 /// `GEViewport::NormalizePerspectiveCameraPoint`'s x and w.
 fn perspective_x(v: &GeViewport, p: Ge3DPoint) -> (f32, f32) {
@@ -321,160 +345,106 @@ fn pixel_width(v: &GeViewport, mut camera: Ge3DPoint, radius: f32, orthographic:
     width
 }
 
-/// Handle rasterizer operations directly in production. Tests supply a recording host.
-///
-/// # Safety
-/// The operation's objects and arguments are as `EeGeRastOp` describes.
-unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize) -> Option<isize> {
-    let _ = owner;
-    if cfg!(test) {
-        return None;
-    }
-    use crate::ge::cppobj;
-    Some(match op {
-        EeGeRastOp::NameNew => cppobj::owned::str_new_copy(a as usize) as isize,
-        EeGeRastOp::NameDelete => {
-            cppobj::owned::str_delete(obj);
-            0
-        }
-        EeGeRastOp::Verify => {
-            if a == 0 {
-                ee_base::error::verify("GERasterizer", b as u32, "a != 0");
-            }
-            0
-        }
-        EeGeRastOp::SurfaceDereference => {
-            cppobj::release(obj);
-            0
-        }
-        EeGeRastOp::TextureDereference => {
-            crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
-            0
-        }
-        EeGeRastOp::ActivateRasterizer => {
-            #[cfg(not(test))]
-            {
-                let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
-                if !dx7.is_null() {
-                    crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
-                } else {
-                    0
-                }
-            }
-            #[cfg(test)]
-            {
-                0
-            }
-        }
-        _ => return None,
-    })
-}
-
 impl EeGeRasterizer {
-    /// A host call made by this rasterizer.
-    ///
-    /// # Safety
-    /// The operation's arguments are as `EeGeRastOp` describes.
-    unsafe fn op(&self, op: EeGeRastOp, obj: usize, a: isize, b: isize) -> isize {
-        if let Some(r) = direct_op(self.owner, op, obj, a, b) {
-            return r;
-        }
-        // the drawing lock's creation and destruction end in ee_base (TSScheduler's one call each; the creation is
-        // always kErrorOK): made here (a test's fake host answers them instead)
-        if !cfg!(test) {
-            use ee_base::ts::ReentrantMutex;
-            match op {
-                EeGeRastOp::LockCreate => {
-                    *(a as *mut usize) = Box::into_raw(Box::new(ReentrantMutex::new())) as usize;
-                    return 0;
-                }
-                EeGeRastOp::LockDestroy => {
-                    if obj != 0 {
-                        drop(Box::from_raw(obj as *mut ReentrantMutex));
-                    }
-                    return 0;
-                }
-                _ => {}
-            }
-        }
-        (self.host)(self.owner as *mut c_void, op, obj as *mut c_void, a, b)
-    }
-
-    /// `GERasterizer(inName)`: the name and drawing lock, initially inactive,
-    /// culling counter-clockwise, screen 1.
-    ///
-    /// # Safety
-    /// `host` answers every operation for `owner`; `name` is a C++ `UString`.
-    pub unsafe fn create(host: EeGeRastHostFn, owner: usize, name: usize) -> *mut Self {
-        let mut r = Box::new(EeGeRasterizer {
+    /// `GERasterizer(inName)`: the name and drawing lock, initially inactive, culling counter-clockwise, screen 1;
+    /// `owner` is its `GERasterizer*`, `name` a `UString*`.
+    pub fn new(host: &'static dyn RasterizerHost, owner: usize, name: usize) -> Box<Self> {
+        let name = host.name_new(name);
+        let drawing_access = host.lock_create();
+        Box::new(EeGeRasterizer {
             host,
             owner,
-            ambient_color: WHITE,
-            computed_ambient_color: WHITE,
             screens: Vec::new(),
-            drawing_access: 0,
+            drawing_access,
             ambient_intensity: 0.0,
-            culling: 0,
+            culling: CULL_CCW,
             is_poly_area_profiling: false,
             is_activated: false,
-            name: 0,
-            screen_id: 0,
-        });
-        r.name = r.op(EeGeRastOp::NameNew, 0, name as isize, 0) as usize;
-        let mut lock: usize = 0;
-        let result = r.op(EeGeRastOp::LockCreate, 0, std::ptr::from_mut(&mut lock) as isize, 0);
-        r.drawing_access = lock;
-        r.op(EeGeRastOp::Verify, 0, (result == ERROR_OK) as isize, 41);
-        r.is_activated = false;
-        r.is_poly_area_profiling = false;
-        r.culling = CULL_CCW;
-        r.screen_id = 1;
-        Box::into_raw(r)
+            name,
+            screen_id: 1,
+        })
     }
 
-    /// `~GERasterizer()`: the drawing lock released, then the name. The screen records
-    /// are freed without releasing their surfaces (the original's vector freed only its array).
-    ///
-    /// # Safety
-    /// `p` is live; it is freed.
-    pub unsafe fn destroy(p: *mut Self) {
-        let b = Box::from_raw(p);
-        b.op(EeGeRastOp::LockDestroy, b.drawing_access, 0, 0);
-        b.op(EeGeRastOp::NameDelete, b.name, 0, 0);
-    }
-
-    /// `Activate()`: the plug-in's `ActivateRasterizer`, then activated (and the active rasterizer) on success.
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn activate(p: *mut Self) -> isize {
-        let result = (&*p).op(EeGeRastOp::ActivateRasterizer, 0, 0, 0);
+    /// `Activate()`: the plug-in's `ActivateRasterizer`, its valid screens added, then activated (and the active
+    /// rasterizer) on success.
+    pub fn activate(&mut self) -> isize {
+        let (result, screens) = self.host.activate(self.owner);
+        self.screens.extend(screens.into_iter().map(Box::new));
         let activated = result == ERROR_OK;
-        rs(p).is_activated = activated;
-        ACTIVE.store(if activated { rs(p).owner } else { 0 }, Ordering::SeqCst);
+        self.is_activated = activated;
+        ACTIVE.store(if activated { self.owner } else { 0 }, Ordering::SeqCst);
         result
     }
 
     /// `Deactivate()`: every screen's record deleted (releasing its surfaces and texture), no active rasterizer.
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn deactivate(p: *mut Self) {
-        let screens = std::mem::take(&mut rs(p).screens);
-        for state in screens {
-            for (op, obj) in [
-                (EeGeRastOp::SurfaceDereference, state.primary_surface),
-                (EeGeRastOp::SurfaceDereference, state.secondary_surface),
-                (EeGeRastOp::SurfaceDereference, state.render_target),
-                (EeGeRastOp::TextureDereference, state.texture),
-            ] {
-                if !obj.is_null() {
-                    (&*p).op(op, obj as usize, 0, 0);
+    pub fn deactivate(&mut self) {
+        for state in std::mem::take(&mut self.screens) {
+            for surface in [state.primary_surface, state.secondary_surface, state.render_target] {
+                if !surface.is_null() {
+                    self.host.surface_release(surface as usize);
                 }
+            }
+            if !state.texture.is_null() {
+                self.host.texture_dereference(state.texture as usize);
             }
         }
         ACTIVE.store(0, Ordering::SeqCst);
-        rs(p).is_activated = false;
+        self.is_activated = false;
+    }
+
+    /// `mAmbientIntensity`.
+    pub fn ambient_intensity(&self) -> f32 {
+        self.ambient_intensity
+    }
+
+    /// `GetCulling()`.
+    pub fn culling(&self) -> u32 {
+        self.culling
+    }
+
+    /// `SetCulling(culling)` (the base's).
+    pub fn set_culling(&mut self, culling: u32) {
+        self.culling = culling;
+    }
+
+    /// `IsPolyAreaProfiling()`.
+    pub fn is_poly_area_profiling(&self) -> bool {
+        self.is_poly_area_profiling
+    }
+
+    /// `SetPolyAreaProfiling(on)`.
+    pub fn set_poly_area_profiling(&mut self, on: bool) {
+        self.is_poly_area_profiling = on;
+    }
+
+    /// `IsActivated()`.
+    pub fn is_activated(&self) -> bool {
+        self.is_activated
+    }
+
+    /// `GetName()`: the rasterizer's `UString*`.
+    pub fn name(&self) -> usize {
+        self.name
+    }
+
+    /// The number of screen records (`mScreenStates.size()`).
+    pub fn screen_count(&self) -> usize {
+        self.screens.len()
+    }
+
+    /// `GetScreenID()`.
+    pub fn screen_id(&self) -> u32 {
+        self.screen_id
+    }
+
+    /// `SetScreenID(id)`.
+    pub fn set_screen_id(&mut self, id: u32) {
+        self.screen_id = id;
+    }
+
+    /// The drawing lock (`mDrawingAccess`).
+    pub fn drawing_access(&self) -> usize {
+        self.drawing_access
     }
 
     /// Borrow a screen for the current operation. The records remain at
@@ -486,60 +456,14 @@ impl EeGeRasterizer {
     pub fn screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
         &mut self.screens[screen as usize]
     }
-
-    pub(crate) fn add_screen(&mut self, screen: *mut c_void) {
-        self.screens.push(Box::new(EeGeRastScreen::new(screen)));
-    }
-
-    /// Change one ambient component and return the resulting device colour.
-    pub(crate) fn set_ambient(&mut self, color: Option<EeGeRastColor>, intensity: f32) -> EeGeRastColor {
-        match color {
-            Some(c) => self.ambient_color = c,
-            None => self.ambient_intensity = intensity,
-        }
-        let (c, i) = (self.ambient_color, self.ambient_intensity);
-        self.computed_ambient_color = EeGeRastColor { red: c.red * i, green: c.green * i, blue: c.blue * i };
-        self.computed_ambient_color
-    }
 }
 
-/// `GERasterizer(inName)`.
-///
-/// # Safety
-/// `host` answers every operation for `owner`; `name` is a C++ `UString`.
-pub unsafe fn ee_ge_rast_new(host: EeGeRastHostFn, owner: *mut c_void, name: *const c_void) -> *mut EeGeRasterizer {
-    EeGeRasterizer::create(host, owner as usize, name as usize)
-}
-
-/// A field read (the header's accessors).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isize {
-    let r = rs(p);
-    match field {
-        EeGeRastVal::AmbientIntensity => r.ambient_intensity.to_bits() as isize,
-        EeGeRastVal::Culling => r.culling as isize,
-        EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling as isize,
-        EeGeRastVal::IsActivated => r.is_activated as isize,
-        EeGeRastVal::Name => r.name as isize,
-        EeGeRastVal::ScreenCount => r.screens.len() as isize,
-        EeGeRastVal::ScreenId => r.screen_id as isize,
-        EeGeRastVal::DrawingAccess => r.drawing_access as isize,
-    }
-}
-
-/// A field write (`SetPolyAreaProfiling`, `SetScreenID`, the base's `SetCulling`); the read-only fields are ignored.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: isize) {
-    let r = rs(p);
-    match field {
-        EeGeRastVal::Culling => r.culling = value as u32,
-        EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling = value != 0,
-        EeGeRastVal::ScreenId => r.screen_id = value as u32,
-        _ => {}
+impl Drop for EeGeRasterizer {
+    /// `~GERasterizer()`: the drawing lock released, then the name. The screen records are freed without releasing
+    /// their surfaces (the original's vector freed only its array).
+    fn drop(&mut self) {
+        self.host.lock_destroy(self.drawing_access);
+        self.host.name_delete(self.name);
     }
 }
 
@@ -583,26 +507,48 @@ impl EeGeRastScreen {
 }
 
 /// `GERasterizer::GetActiveRasterizer()`.
-pub fn ee_ge_rast_active() -> *mut c_void {
+pub fn active() -> *mut c_void {
     ACTIVE.load(Ordering::SeqCst) as *mut c_void
 }
 
 /// `GERasterizer::SetActiveRasterizer(inRasterizer)` (the plug-in's activation).
-pub fn ee_ge_rast_set_active(rasterizer: *mut c_void) {
+pub fn set_active(rasterizer: *mut c_void) {
     ACTIVE.store(rasterizer as usize, Ordering::SeqCst);
 }
 
-/// The rasterizer list (`sRasterizers`): `op` 0 clears it, 1 appends `rasterizer`, 2 answers its length, 3 its
-/// entry `index` (NULL past the end).
-pub fn ee_ge_rast_list(op: u32, rasterizer: *mut c_void, index: usize) -> *mut c_void {
-    let mut list = RASTERIZERS.lock().unwrap_or_else(|e| e.into_inner());
-    match op {
-        0 => list.clear(),
-        1 => list.push(rasterizer as usize),
-        2 => return list.len() as *mut c_void,
-        _ => return list.get(index).copied().unwrap_or(0) as *mut c_void,
+/// `GERasterizer::sRasterizers`, the plug-ins' rasterizers in load order (their `GERasterizer*`s).
+pub mod list {
+    use super::RASTERIZERS;
+
+    fn locked() -> std::sync::MutexGuard<'static, Vec<usize>> {
+        RASTERIZERS.lock().unwrap_or_else(|e| e.into_inner())
     }
-    std::ptr::null_mut()
+
+    /// Forgets every rasterizer.
+    pub fn clear() {
+        locked().clear();
+    }
+
+    /// Adds `rasterizer` last.
+    pub fn add(rasterizer: usize) {
+        locked().push(rasterizer);
+    }
+
+    /// The number of rasterizers.
+    pub fn count() -> usize {
+        locked().len()
+    }
+
+    /// The rasterizer at `index`.
+    pub fn get(index: usize) -> Option<usize> {
+        locked().get(index).copied()
+    }
+
+    /// `GERasterizer::GetRasterizer(index)`: the rasterizer at `index` as the game's `GERasterizer*` (NULL past the
+    /// end).
+    pub fn rasterizer(index: usize) -> *mut std::ffi::c_void {
+        get(index).unwrap_or(0) as *mut std::ffi::c_void
+    }
 }
 
 #[cfg(test)]

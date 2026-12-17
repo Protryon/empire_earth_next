@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec;
+#[cfg(test)]
 use crate::units::rec::MapSource;
 
 /// The installed map can be distinct from the most recently created one when
@@ -19,25 +20,14 @@ pub(super) fn dimensions(m: &crate::world::Map) -> crate::app::map::EeAppMapDims
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub(super) struct TileSample {
-    pub terrain_type: i32,
-    pub height: f32,
-}
-
-pub(super) fn tile(world: &crate::World, map: usize, x: i64, y: i64) -> Option<TileSample> {
-    let tile = MapSource::Installed(map as u64).select(world)?.tile(x, y)?;
-    Some(TileSample { terrain_type: tile.terrain_type(), height: tile.height() })
+pub(super) fn tile(map: &crate::world::Map, x: i64, y: i64) -> Option<super::game::EeRmapGameTile> {
+    let tile = map.tile(x, y)?;
+    Some(super::game::EeRmapGameTile { terrain_type: tile.terrain_type(), height: tile.height() })
 }
 
 /// A specific player's tile centre, or the map centre for player zero.
 /// The centre is rounded differently when looking up its elevation.
-pub(super) fn start_location(
-    world: &mut crate::World,
-    map: usize,
-    position: Option<[f32; 2]>,
-    characteristics: Option<u32>,
-) -> [f32; 3] {
+pub(super) fn start_location(map: Option<&crate::world::Map>, position: Option<[f32; 2]>) -> [f32; 3] {
     let point = |size: i32| match position {
         Some([x, y]) => {
             let (x, y) = (x + 0.5, y + 0.5);
@@ -52,18 +42,7 @@ pub(super) fn start_location(
         let (x, y, i, j) = point(m.size() as i32);
         [x, y, m.tile(i, j).map_or(0.0, |tile| tile.height())]
     };
-    // Publish only a completed attempt. In the editor the active map
-    // receiving the flags may differ from the map used for elevation.
-    if let Some(flags) = characteristics {
-        let active = world.map_mut().map(|m| {
-            m.fields.mMapCharacteristics = flags;
-            (m.as_handle() == map as u64).then(|| locate(m))
-        });
-        if let Some(location) = active.flatten() {
-            return location;
-        }
-    }
-    MapSource::Installed(map as u64).select(world).map(locate).unwrap_or_else(|| {
+    map.map(locate).unwrap_or_else(|| {
         let (x, y, _, _) = point(0);
         [x, y, 0.0]
     })
@@ -125,16 +104,26 @@ pub(super) struct Occupant {
     pub complex: usize,
     pub player: usize,
     pub ai_kind: i32,
+    pub animation: i32,
 }
 
 /// An occupied tile is never a free wall site, even if the first unit has
 /// gone stale. Resolve owner and class without releasing the tile's world.
-pub(super) fn wall_site(world: &crate::World, map: usize, x: i64, y: i64) -> Option<(i32, Option<Occupant>)> {
-    let m = world.map_by_handle(map as u64)?;
-    let tile = m.tile(x, y)?;
+pub(super) fn wall_site(
+    world: &crate::World,
+    map: &crate::world::Map,
+    x: i64,
+    y: i64,
+) -> Option<(i32, Option<Occupant>)> {
+    let tile = map.tile(x, y)?;
     let occupied = tile.units().first().map(|&handle| {
         let Some(u) = world.units().get_by_handle(handle as u64) else { return Occupant::default() };
         Occupant {
+            animation: u
+                .unit
+                .mComplexUnit
+                .and_then(|id| world.units().get(id))
+                .map_or(0, |u| u.complex.mAnimation as i32),
             complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
             player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
             ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
@@ -154,24 +143,25 @@ mod tests {
         let map = f.map_addr;
         let mut names = Vec::new();
         let slots = crate::world::game_hooks::with_world_mut(|world| {
-            let dims = MapSource::Installed(map as u64).select(world).map(dimensions).unwrap();
+            let installed = MapSource::Installed(map as u64).select(world);
+            let grid = installed.unwrap();
+            let dims = dimensions(grid);
             assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
-            assert_eq!(tile(world, map, 1, 0), None);
-            assert_eq!(tile(world, map, -1, 0), None);
-            assert_eq!(tile(world, map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0 }));
-            assert_eq!(tile(world, map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0 }));
-            assert_eq!(start_location(world, map, None, None), [1.5, 1.5, 1.0]);
-            assert_eq!(start_location(world, map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
-            assert_eq!(start_location(world, map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
-            assert_eq!(tile(world, usize::MAX, 0, 0), None);
+            assert_eq!(tile(grid, 1, 0), None);
+            assert_eq!(tile(grid, -1, 0), None);
+            assert_eq!(tile(grid, 0, 0), Some(crate::rmap::game::EeRmapGameTile { terrain_type: 1, height: 0.0 }));
+            assert_eq!(tile(grid, 1, 1), Some(crate::rmap::game::EeRmapGameTile { terrain_type: 3, height: 1.0 }));
+            assert_eq!(start_location(installed, None), [1.5, 1.5, 1.0]);
+            assert_eq!(start_location(installed, Some([0.6, 0.6])), [1.1, 1.1, 1.0]);
+            assert_eq!(start_location(installed, Some([1.0, 0.0])), [1.5, 0.5, 0.0]);
             assert!(MapSource::Installed(u64::MAX).select(world).map(dimensions).is_none());
             assert_eq!(
                 crate::units::uc_create::ClassProfile::in_world(world, rec::ClassRef::at(0).unwrap()).unwrap().handle,
                 f.class_addr as u64
             );
-            let (_, tree_site) = wall_site(world, map, 0, 0).unwrap();
+            let (_, tree_site) = wall_site(world, grid, 0, 0).unwrap();
             assert!(tree_site.is_some());
-            assert_eq!(wall_site(world, map, 1, 1), Some((3, None)));
+            assert_eq!(wall_site(world, grid, 1, 1), Some((3, None)));
             let units = world.units();
             let soldier = units.get_by_handle(f.soldier_addr as u64).unwrap();
             assert_eq!(Placement::read(units, soldier).complex, f.soldier_addr);

@@ -12,30 +12,31 @@ use crate::ai::CpHandle;
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitView;
 
-/// The caller has validated the destination before charging any resource.
-/// Resolve it again for each transfer, since notifications may reenter the game.
-pub(super) fn tribute(g: &Game<'_>, other: i32, resource: u64, amount: i32) {
-    let receiver = g.world.player(other as usize);
-    let to = receiver.as_ref().map_or(0, |p| p.handle()) as usize;
-    let receiver_cp = receiver.as_ref().map_or(0, |p| p.computer_player_handle());
-    let sender = g.me.id() as i32;
-    let me = g.me_ptr;
-    let resource = resource as i32;
-    let transfer = crate::units::player_stats::Tribute { resource, amount };
-    crate::units::player_kind::take_resource(g.world_owner(), me.0, resource, amount);
-    transfer.record(g.world_owner(), me.0, false);
-    crate::units::player_kind::add_resource(g.world_owner(), to as u64, resource, amount);
-    transfer.record(g.world_owner(), to as u64, true);
-    if receiver_cp != 0 {
-        crate::ai::next_game::next_event_add_in(
-            g.world_owner(),
-            CpHandle(receiver_cp),
-            crate::ai::next_value::ViewEvent {
-                kind: crate::ai::names::EVENT_TRIBUTE as i32,
-                unit_type: sender,
-                count: amount,
-            },
-        );
+/// Lua reads and affordability checks are complete before the first debit.
+/// Preserve per-resource order through the lifetime totals and AI event.
+pub(super) struct GiveTribute {
+    pub from: CpHandle,
+    pub sender: i32,
+    pub to: u64,
+    pub receiver: CpHandle,
+    pub amounts: [i32; 5],
+}
+
+impl crate::units::player::PlayerMutation for GiveTribute {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        for (k, amount) in self.amounts.into_iter().enumerate() {
+            if amount <= 0 {
+                continue;
+            }
+            let resource = RESOURCE_FOOD as i32 + k as i32;
+            let transfer = crate::units::player_stats::Tribute { resource, amount };
+            crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
+            transfer.transfer_in(world, self.from.0, self.to);
+            if !self.receiver.is_null() {
+                crate::ai::next_game::record_tribute(world, self.receiver, self.sender, amount);
+            }
+        }
     }
 }
 
@@ -90,16 +91,23 @@ impl Drop for Plce<'_> {
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
     let scope = Plce::open(g.world_owner(), &g.me.player().ai_session().shared.recording, g.me_ptr, method);
-    let epoch = i64::from(g.me.epoch_for(g.world_owner()).unwrap_or(0));
-    let r = class(epoch as i32);
+    use crate::cp::Selection;
+    let epoch = g
+        .me_ptr
+        .read_for(g.world_owner(), |world, (player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
+        .flatten()
+        .unwrap_or(0);
+    let r = class(epoch);
     scope.i(i64::from(r));
     r
 }
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
 pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
-    let ctx = crate::cp::player_game::ctx_of_in(owner, me.0);
-    let scope = Plce::open(owner, &ctx.session.shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
+    let (cp, placement) = crate::cp::player_game::Cp::with_inputs(owner, me.0, |_, p| {
+        p.computer().expect("computer player").objects.placement.clone()
+    });
+    let scope = Plce::open(owner, &cp.session().shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
     let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
     scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
     scope.i(units.len() as i64);
@@ -108,8 +116,8 @@ pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnits
     }
     scope.i(p.site as i64);
     let found = crate::cp::place_game::next_place_search(
-        owner,
-        &ctx,
+        &cp,
+        placement.as_deref(),
         p.unit_type,
         p.mode,
         p.x,

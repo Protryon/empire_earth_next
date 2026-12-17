@@ -36,6 +36,7 @@ pub mod sim_host;
 pub mod sim_ops;
 /// cbindgen:ignore
 pub mod stdio;
+mod unit_sweep;
 
 #[cfg(test)]
 mod tests;

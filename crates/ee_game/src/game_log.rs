@@ -77,13 +77,27 @@ fn close(l: &mut Writer<'_>) {
     }
 }
 
-fn epoch_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> i64 {
-    i64::from(p.epoch_for(owner).unwrap_or(-1))
+/// Sample the roster once per observation. Slot zero is neutral and
+/// missing players and players without a technology tree report -1.
+pub(crate) fn player_epochs(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    view: &WorldView,
+    count: usize,
+) -> Vec<i32> {
+    let mut epochs = vec![-1; count];
+    if count > 1 {
+        owner.inspect(|world| {
+            for (i, epoch) in epochs.iter_mut().enumerate().skip(1) {
+                *epoch = view.player(i).and_then(|p| p.epoch_in(world)).unwrap_or(-1);
+            }
+        });
+    }
+    epochs
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).
 fn civ_name(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> String {
-    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(owner, pl as u64)).into_owned()
+    String::from_utf8_lossy(&crate::civilization::profile::Text::Civilization.read(owner, pl as u64)).into_owned()
 }
 
 fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> String {
@@ -234,8 +248,14 @@ pub fn count(
     }
 }
 
-fn sample(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView, time: u64) {
-    for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
+fn sample(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    l: &mut Writer<'_>,
+    world: &WorldView,
+    time: u64,
+    epochs: &[i32],
+) {
+    for (i, &epoch) in epochs.iter().enumerate().skip(1) {
         let Some(p) = world.player(i) else { continue };
         let civ = civilization(owner, &p);
         if civ != l.state.civ[i] {
@@ -265,7 +285,7 @@ fn sample(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, 
         l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
              buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{}\n",
-            epoch_of(owner, &p),
+            epoch,
             c.citizens,
             c.boats,
             c.idle,
@@ -321,8 +341,9 @@ pub fn ee_game_log_tick(
     if starting {
         write_header(owner, &mut l, world);
     }
-    for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
-        let e = world.player(i).map_or(-1, |p| epoch_of(owner, &p));
+    let epochs = player_epochs(owner, world, (world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS));
+    for (i, &epoch) in epochs.iter().enumerate().skip(1) {
+        let e = i64::from(epoch);
         if e > l.state.epoch[i] {
             if l.state.epoch[i] >= 0 {
                 l.write(&format!("EE-GAME {time} p{i} epoch to={e}\n"));
@@ -332,7 +353,7 @@ pub fn ee_game_log_tick(
     }
     if physics().1 && !l.state.ended {
         // the game's result: a last sample and the end line
-        sample(owner, &mut l, world, time);
+        sample(owner, &mut l, world, time, &epochs);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
         l.state.ended = true;
         return;
@@ -341,7 +362,7 @@ pub fn ee_game_log_tick(
         return;
     }
     if time >= l.state.next_sample {
-        sample(owner, &mut l, world, time);
+        sample(owner, &mut l, world, time, &epochs);
         l.state.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
     }
 }

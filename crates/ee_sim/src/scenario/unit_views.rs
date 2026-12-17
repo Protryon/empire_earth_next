@@ -1,8 +1,106 @@
-//! Resolve attribute sources from the same World, including the upgrade's original
+//! Resolve saved scenario units and attribute sources, including the original
 //! class when it differs from the current class.
 
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;
+
+#[cfg(not(test))]
+use super::world_views as views;
+
+/// A saved scenario unit is addressed by its player bucket. Retain the
+/// resolved handle and arena together only until the next game callback.
+pub(super) struct SavedUnit<'a> {
+    world: &'a crate::World,
+    pub(super) handle: u64,
+}
+
+impl<'a> SavedUnit<'a> {
+    pub(super) fn resolve(world: &'a crate::World, id: u32) -> Self {
+        Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
+    }
+
+    pub(super) fn selected_by(&self, player: u64) -> bool {
+        super::object_reads::selected_by(self.world, player, self.handle)
+    }
+
+    pub(super) fn attribute(&self, attribute: u32, percent: bool) -> i32 {
+        read_attribute(self.world, self.handle, attribute, percent)
+    }
+
+    pub(super) fn living_handle(&self) -> Option<u64> {
+        let unit = self.world.units().get_by_handle(self.handle)?;
+        (unit.unit.mHitPoints > 0).then_some(self.handle)
+    }
+
+    pub(super) fn complex_handle(&self) -> u64 {
+        crate::units::rec::complex_handle_in(self.world, self.handle)
+    }
+
+    pub(super) fn target_tile(&self) -> Option<(u64, [i32; 2])> {
+        let u = self.world.units().get_by_handle(self.handle)?;
+        Some((self.handle, [u.rts.mTileX, u.rts.mTileY]))
+    }
+
+    /// A graphic needs only the current part and whether it can originate a pair.
+    pub(super) fn graphic_source(&self) -> Option<(u64, bool)> {
+        let unit = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        Some((self.handle, unit.complex_unit_in(self.world).is_some()))
+    }
+
+    pub(super) fn can_gather(&self, worker: u64) -> bool {
+        let Some((unit, [x, y])) = self.target_tile() else { return false };
+        crate::units::eu_body::gather_class_in(self.world, (worker, unit), (i64::from(x), i64::from(y)), (true, false))
+            .is_some()
+    }
+
+    pub(super) fn prepare_transport(&self, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
+        let Self { world, handle } = *self;
+        if let Some(group) = world.groups().get_raw(group) {
+            load.extend(group.units.iter().copied().filter(|&unit| unit != handle));
+        }
+        let Some(unit) = world.units().get_by_handle(handle) else { return (0, 0) };
+        let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
+            crate::units::kinds::EE_UNIT_CLASS_KINDS
+                .get(c.fields.mCategory as usize)
+                .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
+        });
+        (class.map_or(0, crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
+    }
+}
+
+#[cfg(not(test))]
+impl SavedUnit<'_> {
+    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
+        super::unit_change::UnitIdentity::read(self.world, self.handle)
+    }
+    pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
+        let view = crate::world::WorldView::from_world(self.world)?;
+        views::effect_unit_in(self.world, &view, self.handle)
+    }
+    pub(super) fn transform(&self) -> Option<ee_base::math::types::GeTransformation> {
+        views::unit_transform(self.world, self.handle)
+    }
+    pub(super) fn unit_tile(&self) -> (i32, i32) {
+        views::unit_tile(self.world, self.handle)
+    }
+    pub(super) fn line_of_sight(&self) -> f32 {
+        views::line_of_sight(self.world, self.handle)
+    }
+    pub(super) fn object_unit(&self) -> Option<super::host::ObjectUnit> {
+        views::object_unit(self.world, self.handle)
+    }
+    pub(super) fn footprint_distance(&self, tile: (i32, i32)) -> f32 {
+        crate::units::uu_ffi::footprint_distance_in(self.world, self.handle, tile)
+    }
+    pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
+        let other = Self::resolve(self.world, other);
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
+        (x as i32, y as i32)
+    }
+    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, u64)> {
+        crate::units::player_body::nearest_patrol(self.world, self.complex_handle())
+    }
+}
 
 impl<'w> UnitParts<'w> {
     fn resolve(world: &'w crate::World, id: crate::ids::UnitId) -> Option<Self> {
@@ -20,19 +118,6 @@ pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, pe
     crate::scenario::world_views::unit_id_in(world, unit)
         .and_then(|id| UnitParts::resolve(world, id))
         .map_or(0, |parts| parts.attribute(attribute, percent))
-}
-
-/// Resolve class queries without a second host read.
-pub(super) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
-    // Unrelated requests (including recursive host reads) must not borrow the class table.
-    use ScenarioRead::*;
-    match op {
-        ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
-        | ClassAiKind(_) | ClassType(_) | ClassTileSize(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
-            scene.owner().inspect(|world| class_read(world, op))
-        }
-        _ => None,
-    }
 }
 
 /// Class filters only inspect the class table and unit sets. These reads can
@@ -84,7 +169,7 @@ mod tests {
             world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
         });
         use ScenarioRead::*;
-        let query = |op| read(owner.scene(), op);
+        let query = |op| owner.inspect(|world| class_read(world, op));
         assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));
@@ -95,10 +180,38 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        assert_eq!(query(ContextUnitCount), None);
+        assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
             assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);
+        });
+    }
+
+    #[test]
+    fn saved_target_keeps_part_tile_and_checks_liveness_separately() {
+        let owner = crate::scenario::world_views::TestOwner::new();
+        owner.scene().records(|records| {
+            let missing = records.saved(u32::MAX);
+            assert_eq!(missing.target_tile(), None);
+            assert!(!missing.can_gather(0));
+            assert_eq!(missing.prepare_transport(0, &mut Vec::new()), (0, 0));
+            assert_eq!(missing.attribute(33, true), 0);
+        });
+        let handle = owner.update(|world| {
+            let (complex, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let mut part = Box::new(crate::world::Unit::new(false));
+            part.rts.mTileX = 15;
+            part.rts.mTileY = 7;
+            part.unit.mHitPoints = 0;
+            part.unit.mComplexUnit = Some(complex);
+            world.units_mut().insert(part, false).1
+        });
+        owner.inspect(|world| {
+            let target = SavedUnit { world, handle };
+            assert_eq!(target.target_tile(), Some((handle, [15, 7])));
+            assert_eq!(target.living_handle(), None);
+            assert_ne!(target.complex_handle(), 0);
+            assert_eq!(target.prepare_transport(0, &mut Vec::new()), (0, target.complex_handle()));
         });
     }
 

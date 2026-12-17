@@ -11,9 +11,6 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use core::ffi::c_void;
-
 use crate::screens::editor_calls as calls;
 use crate::screens::editor_form::*;
 
@@ -245,35 +242,34 @@ fn view(x: &mut Sefmx) -> [f32; 4] {
     ]
 }
 
-/// The trigger-only save's file `ScenarioTriggers.scn` in the startup directory: made, named and opened for writing
-/// (`write`, created first) or reading -> the file and its open's result.
-pub(crate) fn triggers_file(x: &mut Sefmx, write: bool) -> (usize, i32) {
-    let file = mk(x, EE_SCREENS_SEFMX_FILE_NEW, [0; 3], [0; 4], [0.0; 4]);
-    on(x, EE_SCREENS_SEFMX_FILE_VOLUME, file, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_DIRECTORY, file, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_TRIGGERS, file, 0);
+/// The trigger-only save's file `ScenarioTriggers.scn` in the startup directory (the host's one file of the
+/// `_FILE_*` statements): made, named and opened for writing (`write`, created first) or reading -> its open's result.
+pub(crate) fn triggers_file(x: &mut Sefmx, write: bool) -> i32 {
+    on(x, EE_SCREENS_SEFMX_FILE_NEW, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_VOLUME, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_DIRECTORY, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_TRIGGERS, 0, 0);
     let open = if write {
-        on(x, EE_SCREENS_SEFMX_FILE_CREATE, file, 0);
+        on(x, EE_SCREENS_SEFMX_FILE_CREATE, 0, 0);
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE
     } else {
         EE_SCREENS_SEFMX_FILE_OPEN_READ
     };
-    (file, on(x, open, file, 0))
+    on(x, open, 0, 0)
 }
 
 /// The file's close and its end (the C++ local's destructor).
-pub(crate) fn file_done(x: &mut Sefmx, file: usize) {
-    on(x, EE_SCREENS_SEFMX_FILE_CLOSE, file, 0);
-    on(x, EE_SCREENS_SEFMX_FILE_DELETE, file, 0);
+pub(crate) fn file_done(x: &mut Sefmx) {
+    on(x, EE_SCREENS_SEFMX_FILE_CLOSE, 0, 0);
+    on(x, EE_SCREENS_SEFMX_FILE_DELETE, 0, 0);
 }
 
 /// `EESMLoadTriggers`: the trigger-only save loaded back into the scenario manager (`ScenarioTriggers.scn`).
 pub(crate) fn load_triggers(x: &mut Sefmx) {
-    let (file, r) = triggers_file(x, false);
-    if r == SEFMX_ERROR_OK {
-        on(x, EE_SCREENS_SEFMX_SM_LOAD, file, 0);
+    if triggers_file(x, false) == SEFMX_ERROR_OK {
+        on(x, EE_SCREENS_SEFMX_SM_LOAD, 0, 0);
     }
-    file_done(x, file);
+    file_done(x);
 }
 
 /// Open the editor viewport and return the view to restore on exit.
@@ -374,11 +370,14 @@ pub(crate) fn scenario_text(
     let which = if l == 0 && description { EE_SCREENS_SEFMX_SM_TRIGGER_TEXT } else { EE_SCREENS_SEFMX_SM_NAME + l };
     let raw = mk(x, which, [0; 3], [0, index, 0, 0], [0.0; 4]) as u64;
     let id = ee_sim::ids::ScenarioElementId::from_raw(raw)?;
-    if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
-        ee_sim::scenario::store::with_trigger(owner, id, |t| t.mText.bytes_vec())
-    } else {
-        Some(ee_sim::scenario::store::element_name_bytes(owner, id))
-    }
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let element = world.scenario().element(id);
+        if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
+            Some(element?.as_trigger()?.mText.bytes_vec())
+        } else {
+            Some(element.map(|e| e.name().bytes_vec()).unwrap_or_default())
+        }
+    })
 }
 
 #[cfg(test)]
@@ -577,11 +576,11 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             0
         }
         EE_SCREENS_SEFM_OP_REPORT_SAVE => {
-            let (file, r) = triggers_file(x, true);
+            let r = triggers_file(x, true);
             if r == SEFMX_ERROR_OK {
-                on(x, EE_SCREENS_SEFMX_SM_SAVE, file, 0);
+                on(x, EE_SCREENS_SEFMX_SM_SAVE, 0, 0);
             }
-            file_done(x, file);
+            file_done(x);
             r
         }
         _ => 0,
@@ -621,39 +620,35 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
             if let Some(mid) = current_manager() {
-                ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| mgr.fields.mIsMovingCamera = false);
+                owner.update(std::panic::Location::caller(), |world| {
+                    if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
+                        mgr.fields.mIsMovingCamera = false;
+                    }
+                });
             }
         }
         EE_SCREENS_SEFMX_CLEAR_RENDER => crate::rts::render_objects::post_clear(),
         EE_SCREENS_SEFMX_PUSH_BASE_RENDER => {
             crate::rts::render_objects::post_push(crate::rts::render_objects::USER_INTERFACE)
         }
-        EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(true),
+        EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => crate::gamecpp::render_object::post_render_objects(true),
         EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
         EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
-        // the manager saved to or loaded from the file p0 at the game's save version
+        // the manager saved to or loaded from the trigger-only save's file at the game's save version
         EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
-            use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
-            let (major, minor) = crate::tech_tree::objects::save_version();
-            let m = current_manager()
-                .map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize));
+            use ee_sim::scenario::entry::manager_save_for;
+            let version = crate::tech_tree::objects::save_version();
+            let manager = current_manager().expect("live scenario manager");
+            let file = crate::screens::editor_sefmx_direct::triggers_file();
             if op == EE_SCREENS_SEFMX_SM_SAVE {
-                // SAFETY: p0 is the open file the caller passed for the save.
-                ee_scenario_en_manager_save(
-                    owner,
-                    m,
-                    unsafe { ee_base::fs::CppFile::from_raw(p[0] as *mut c_void) },
-                    major,
-                    minor,
-                );
+                owner.update(std::panic::Location::caller(), |world| manager_save_for(world, manager, file, version));
             } else {
-                // SAFETY: p0 is the open file the caller passed for the load.
-                ee_scenario_en_manager_load(
+                crate::gamecpp::persistent::load_scenario_manager(
                     owner,
-                    m,
-                    unsafe { ee_base::fs::CppFile::from_raw(p[0] as *mut c_void) },
-                    major,
-                    minor,
+                    manager,
+                    file,
+                    version,
+                    ee_sim::save_versions::LoadSource::SavedGame,
                 );
             }
         }
@@ -670,7 +665,6 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
 #[cfg(not(test))]
 fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use ee_sim::scenario::lists::ScenarioElementKind;
-    use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
     const EXISTS_FIRST: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_CONDITIONS as u32;
@@ -696,7 +690,8 @@ fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> O
     ) {
         return None;
     }
-    store::current_lists(owner, |lists| {
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let lists = ee_sim::scenario::store::ScenarioLists::current(world);
         let index = i[1] as u32 as usize;
         let at = |l: u32| lists.list(ScenarioElementKind::from_slot(l)).get(index).copied();
         let k = i[2] as u32 as usize;

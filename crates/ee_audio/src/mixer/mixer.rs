@@ -77,7 +77,7 @@ impl SampleData {
     }
 
     #[cfg(test)]
-    fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
+    pub(crate) fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
         let pcm = (0..frames * channels).map(|i| (i64::from(i) * 7 % 200 - 100) as f32 / 128.0).collect::<Vec<f32>>();
         Arc::new(SampleData { pcm, frames, channels, rate, frame_bytes: channels * 2 })
     }

@@ -24,34 +24,17 @@ use crate::units::pm::*;
 /// complex unit: `with_tile`), the calamity's location (`calamity`: the helicopter's), the healed unit, else the
 /// goal's location; z 0. The second value: the attacked unit is a planet spaceship (the spaceship's test).
 pub(crate) fn step1_target(c: &mut Ctx, u: EeUnitsPmUnit, with_tile: bool, calamity: bool) -> (Ge3DPoint, bool) {
-    let mut target = Ge3DPoint::default();
-    let mut air = false;
-    let attack = c.h.attack_target(u.obj);
-    let complex = if attack != 0 { c.h.unit_complex(attack) } else { 0 };
-    if attack != 0 && (complex != 0 || with_tile) {
-        if complex != 0 {
-            air = c.h.class(complex).category == CATEGORY_PLANET_SPACESHIP;
-            let l = c.h.location(complex);
-            target.x = l.x();
-            target.y = l.y();
-        } else {
-            let (x, y) = c.h.unit_tile(attack);
-            target.x = x as f32 + 0.5;
-            target.y = y as f32 + 0.5;
-        }
-    } else if calamity && c.h.is_cast_goal(u.obj) {
-        target = c.h.calamity_target_location(u.obj);
-    } else {
-        let heal = c.h.heal_target(u.obj);
-        if heal != 0 {
-            let l = c.h.location(heal);
-            target.x = l.x();
-            target.y = l.y();
-        } else {
-            target = c.h.goal_location(u.obj);
-        }
+    let goal = c.h.motion_goal(u.obj);
+    let attack = goal.attack;
+    if attack.unit != 0 && (attack.complex || with_tile) {
+        return (attack.point, attack.planet);
     }
-    (target, air)
+    let target = if calamity && goal.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
+        c.h.calamity_target_location(u.obj)
+    } else {
+        goal.heal.unwrap_or_else(|| c.h.goal_location(u.obj))
+    };
+    (target, false)
 }
 
 /// The ground under the land unit's new point (its class's cruise altitude when it swims), the heading's
@@ -70,7 +53,6 @@ fn land_place(
     if c.h.is_swimming(u.obj) {
         ground.z = class.cruise_altitude;
     }
-    let (mut pitch, mut roll) = (0.0f32, 0.0f32);
     if class.pitches_with_terrain == 0 && class.rolls_with_terrain == 0 {
         if moved {
             t = new;
@@ -79,12 +61,7 @@ fn land_place(
         }
     } else {
         set_position(&mut new, ground);
-        if class.pitches_with_terrain != 0 {
-            pitch = c.h.terrain_pitch(&new);
-        }
-        if class.rolls_with_terrain != 0 {
-            roll = c.h.terrain_roll(&new);
-        }
+        let (pitch, roll) = c.h.terrain_slopes(&new, class.pitches_with_terrain != 0, class.rolls_with_terrain != 0);
         ypr(&mut t, yaw, pitch, roll);
     }
     set_position(&mut t, ground);
@@ -123,12 +100,7 @@ pub(crate) fn land_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, true, false);
     target.z = 0.0;
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, false);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     let new = rotation(yaw, 0.0, 0.0);
     // `kPMLandBrakeFactor * theStep`: 1.0f times the step is the step
@@ -189,11 +161,8 @@ fn brake_speed(c: &mut Ctx, u: EeUnitsPmUnit, step: f32) -> f32 {
 /// a moving one brakes first; nothing without a location goal.
 pub(crate) fn land_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
-    let mut goal_yaw = 0.0f32;
-    if !c.h.goal_facing(u.obj, &mut goal_yaw) {
-        return;
-    }
-    if rd!(c, u, mVelocity) != 0.0 {
+    let Some((goal_yaw, velocity)) = c.h.motion_goal(u.obj).facing else { return };
+    if velocity != 0.0 {
         step4(c, k, u);
         return;
     }
@@ -203,13 +172,7 @@ pub(crate) fn land_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     ypr(&mut t, yaw, 0.0, 0.0);
     let class = c.h.class(u.obj);
     if class.pitches_with_terrain != 0 || class.rolls_with_terrain != 0 {
-        let (mut pitch, mut roll) = (0.0f32, 0.0f32);
-        if class.pitches_with_terrain != 0 {
-            pitch = c.h.terrain_pitch(&t);
-        }
-        if class.rolls_with_terrain != 0 {
-            roll = c.h.terrain_roll(&t);
-        }
+        let (pitch, roll) = c.h.terrain_slopes(&t, class.pitches_with_terrain != 0, class.rolls_with_terrain != 0);
         ypr(&mut t, yaw, pitch, roll);
     }
     c.h.set_transformation(u.obj, &t);
@@ -488,12 +451,7 @@ pub(crate) fn naval_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, false, false);
     target.z = 0.0;
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, false);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     ypr(&mut t, yaw, 0.0, 0.0);
     let mut new = speed - step * brake;
@@ -760,11 +718,8 @@ pub(crate) fn spaceship_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// spaceship with its roll; both bobbed); a moving one brakes first; nothing without a location goal.
 fn ship_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
-    let mut goal_yaw = 0.0f32;
-    if !c.h.goal_facing(u.obj, &mut goal_yaw) {
-        return;
-    }
-    if rd!(c, u, mVelocity) != 0.0 {
+    let Some((goal_yaw, velocity)) = c.h.motion_goal(u.obj).facing else { return };
+    if velocity != 0.0 {
         step4(c, k, u);
         return;
     }
@@ -827,12 +782,7 @@ pub(crate) fn sub_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let step = c.t.tick_seconds;
     let (mut target, _) = step1_target(c, u, false, false);
     target.z = 0.0;
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, false);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     ypr(&mut t, yaw, 0.0, 0.0);
     let mut new = speed - step * brake;
@@ -907,20 +857,13 @@ pub(crate) fn sub_collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     'tiles: for i in min_x..=max_x {
         for j in min_y..=max_y {
             for unit in c.h.occupants(i, j) {
-                let other = c.h.unit_complex(unit);
-                let skip = unit == u.obj
-                    || other == 0
-                    || {
-                        let category = c.h.unit_category(unit);
-                        category != CATEGORY_SUBMERGED_NAVAL && category != CATEGORY_SEA_ANIMAL
-                    }
-                    || {
-                        let o = c.h.view(other);
-                        rd!(c, o, mIsCollidable) == 0 || !(hit_points(c, o) > 0)
-                    };
-                if !skip {
-                    let o = c.h.view(other);
-                    let hit = if c.h.class(other).inner_collision_sphere >= MINIMUM_SPEED && radius >= MINIMUM_SPEED {
+                if unit == u.obj {
+                    continue;
+                }
+                let Some(other) = c.h.collision_candidate(unit) else { continue };
+                if matches!(other.category, CATEGORY_SUBMERGED_NAVAL | CATEGORY_SEA_ANIMAL) {
+                    let o = c.h.view(other.body);
+                    let hit = if other.radius >= MINIMUM_SPEED && radius >= MINIMUM_SPEED {
                         push_moving(c, k, u, o)
                     } else {
                         push(c, u, o)
@@ -1103,7 +1046,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
         return result;
     }
     let location = c.h.location(u.obj);
-    let mut slope = c.h.terrain_pitch(&location) * 1.909_859_3;
+    let mut slope = c.h.terrain_slopes(&location, true, false).0 * 1.909_859_3;
     if slope < 0.0 {
         slope = 0.0;
     } else if slope > 1.0 {
@@ -1186,12 +1129,7 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     {
         air = false;
     }
-    let (yaw_rate, yaw) = if c.h.model_parts(u.obj) == 0 && !air {
-        let (_, r, y) = turn_toward(c, k, u, l, target, true);
-        (r, y)
-    } else {
-        spin_down(c, u)
-    };
+    let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, air);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     ypr(&mut t, yaw, 0.0, rd!(c, u, mRoll));
     let mut new = speed - step * brake;

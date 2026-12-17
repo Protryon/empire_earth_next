@@ -9,11 +9,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
+use ee_base::fs::{FileHandle, FsFile};
 
-use ee_base::fs::{CppFile, FsFile};
-
-#[cfg(not(test))]
 use ee_sim::units::dm_body;
 use ee_sim::units::dop_calls;
 use ee_sim::units::obj_fields::DoppelgangerView;
@@ -21,6 +18,7 @@ use ee_sim::world::game_hooks::GameWorld;
 
 use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
+use ee_base::fs::ResultCode as _;
 
 /// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
 #[cfg(not(test))]
@@ -70,29 +68,24 @@ pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
-pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
+pub fn tile_load(
+    owner: &crate::sim_world::WorldCell,
+    t: P,
+    version: (u32, u32),
+    mut file: FileHandle,
+    players: u32,
+) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
-    let result = unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(&mut count) as i32;
-    if result == 0 {
-        for _ in 0..count {
-            #[cfg(not(test))]
-            dm_body::load(
-                &mut dm_body::game::Game::for_owner(crate::sim_world::cell()),
-                file as u64,
-                major as i64,
-                minor as i64,
-                t as u64,
-            );
-            #[cfg(test)]
-            let _ = (major, minor);
-        }
+    let result = file.read_u32().store_in(&mut count);
+    if result == 0 && count != 0 {
+        owner.update(std::panic::Location::caller(), |world| dm_body::load_tile(world, file, version, t as u64, count));
     }
     result
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-pub fn tile_dump(owner: &dyn GameWorld, t: P, file: P, players: u32) {
+pub fn tile_dump(owner: &dyn GameWorld, t: P, file: FileHandle, players: u32) {
     for (i, id) in image_unit_ids(owner, t).into_iter().enumerate() {
         let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
         fwrite_bytes(file, s.as_bytes());
@@ -101,7 +94,7 @@ pub fn tile_dump(owner: &dyn GameWorld, t: P, file: P, players: u32) {
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, players: u32) -> i32 {
+pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, mut file: FileHandle, players: u32) -> i32 {
     let mut result = base(|c| rts_tile::save(c, t as usize, file, players));
     if result == 0 {
         let ids = images(t);
@@ -112,13 +105,12 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
                 ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
             })
         };
-        result = unsafe { CppFile::from_raw(file as *mut c_void) }.write_i32(kept.len() as u32 as i32) as i32;
+        result = ee_base::fs::FsWrite::write_i32(&mut file, kept.len() as u32 as i32).code();
         for image in kept {
             if result != 0 {
                 break;
             }
-            result = image.write_in(owner, unsafe { CppFile::from_raw(core::ptr::with_exposed_provenance_mut(file)) })
-                as i32;
+            result = image.write(file).code();
         }
     }
     result
@@ -128,7 +120,7 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
 /// deep, else shallow water unless three of its corners are dry.
 pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P) {
     let mut kind = kind;
-    let terrain = super::rast::terrain_of_mut(m);
+    let terrain = crate::rts::map::terrain_mut(m);
     terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
     let height = super::map::tile_height(t) as f64;
     if height < 0.0 {

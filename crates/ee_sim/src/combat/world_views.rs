@@ -1,11 +1,11 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
 use super::world::Obstruction;
 use crate::world::effects::{EffectPlace, EffectRequest};
-use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 use ee_base::math::types::Ge3DPoint;
 
 /// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
+#[cfg(not(test))]
 pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }
@@ -16,62 +16,16 @@ pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crat
     crate::world::view::StatsView::from_world_handle(w, h)
 }
 
-pub(crate) fn read_unit_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&crate::world::Unit) -> R,
-) -> Option<R> {
-    owner.inspect(|w| w.units().get_by_handle(handle).map(f))
-}
-
-pub(crate) fn write_unit_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&mut crate::world::Unit) -> R,
-) -> Option<R> {
-    owner.update(|w| w.units_mut().get_by_handle_mut(handle).map(f))
-}
-
-pub(crate) fn read_player_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&crate::world::Player) -> R,
-) -> Option<R> {
-    if handle == 0 {
-        return None;
+impl<'w> crate::units::step::UnitStep<'w> {
+    /// Only the generation resolved on entry may receive this change.
+    pub(super) fn combat_unit(self) -> Option<&'w mut crate::world::Unit> {
+        self.world.units_mut().get_mut(self.key?)
     }
-    owner.inspect(|w| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id)).map(f))
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
 #[cfg(not(test))]
-const XA_APPLY_HIT: u32 = 3;
-#[cfg(not(test))]
-pub(super) fn last_attacker(w: &crate::World, unit: u64) -> u64 {
-    UnitView::from_world_handle(w, unit)
-        .and_then(|u| u.last_attacker_id())
-        .and_then(|id| w.units().handle_of(id))
-        .unwrap_or(0)
-}
-#[cfg(not(test))]
-pub(super) fn release_attacker(owner: &dyn GameWorld, unit: u64) {
-    let previous = owner.inspect(|w| {
-        w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
-    });
-    if let Some(previous) = previous {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
-    }
-    owner.update(|world| {
-        if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-            u.complex.mLastAttacker = None;
-        }
-    });
-}
-#[cfg(not(test))]
-pub(super) fn capture_hit(owner: &dyn GameWorld, unit: u64, target: u64) {
-    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(owner, XActionCapture { func: XA_APPLY_HIT, unit, target, before: 0 });
-}
+pub(super) const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
 const XA_AREA_DAMAGE: u32 = 4;
 

@@ -137,7 +137,7 @@ const CONTINENT_SPACE: i64 = 4;
 pub type Point = (i32, i32);
 
 /// The live world and the simulation fixtures share these town operations.
-/// Point slices are consumed synchronously, with no World borrow across calls.
+/// Geometry uses a single borrowed World. Patrol commands own their point lists.
 pub trait TownHost {
     fn unit(&self, unit: u64) -> EeTownUnit;
     fn is_town_unit(&self, unit: u64) -> bool;

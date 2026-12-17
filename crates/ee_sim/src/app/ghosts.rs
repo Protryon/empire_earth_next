@@ -7,9 +7,7 @@
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::{GameWorld, SharedWorld};
-#[cfg(test)]
-use std::panic::Location;
+use crate::world::game_hooks::SharedWorld;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -36,18 +34,20 @@ pub fn count_in(w: &crate::World) -> usize {
     w.app_ghosts.len()
 }
 
-/// The draw pass fixes the upper bound before any media callbacks. Resolve
-/// the first slot with that bound, then sample subsequent slots lazily as
-/// a callback may have replaced or removed a pending placement.
-pub fn draw_records<'a>(world: &'a dyn GameWorld, preview: &GhostPreview) -> impl Iterator<Item = GhostSnapshot> + 'a {
-    let (end, first) = if preview.visible() {
-        inspect(world, GhostKey::Index(0), |list| (list.count, list.snapshot()))
-    } else {
-        (0, None)
-    };
-    first
-        .into_iter()
-        .chain((1..end).filter_map(move |index| inspect(world, GhostKey::Index(index), |list| list.snapshot())))
+/// Freeze the slot count before the first media callback. A later callback
+/// may replace or remove any remaining placement, so retain only indices.
+pub struct DrawCursor(std::ops::Range<usize>);
+
+impl GhostPreview {
+    pub fn draw_cursor(&self, world: &crate::World) -> DrawCursor {
+        DrawCursor(0..if self.visible() { count_in(world) } else { 0 })
+    }
+}
+
+impl DrawCursor {
+    pub fn next_in(&mut self, world: &crate::World) -> Option<GhostSnapshot> {
+        self.0.find_map(|index| window_in(world, GhostKey::Index(index), |list| list.snapshot()))
+    }
 }
 
 /// The ordered suffix for indexed placement, or a single handle for an
@@ -66,8 +66,32 @@ impl Window<'_> {
         self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
     }
     #[cfg(not(test))]
-    pub(crate) fn pose_source(&self) -> Option<(Placement, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
-        Some((self.placement()?, self.world.shared.graphics.clone()))
+    pub(crate) fn pose_source(
+        &self,
+        turn: impl FnOnce(&crate::World, &mut ee_base::math::types::GeTransformation) -> i32,
+    ) -> Option<(Placement, i32, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
+        let mut placement = self.placement()?;
+        let index = turn(self.world, &mut placement.transformation);
+        Some((placement, index, self.world.shared.graphics.clone()))
+    }
+    pub(crate) fn mining_site(&self) -> (Placement, bool) {
+        let Some(id) = self.slots.first() else { return Default::default() };
+        let Some(p) = self.placement() else { return Default::default() };
+        let [x, y] = p.tile.map(|coord| i64::from(coord.wrapping_sub(1)));
+        let can = self.world.map().and_then(|m| m.tile(x, y)).is_some_and(|tile| {
+            let set = self.world.ghost(*id).map_or(0, |o| o.fields.mUnitSet) as u32 as usize;
+            tile.units().iter().any(|&unit| {
+                crate::units::rec::unit_in(self.world, unit)
+                    .and_then(|u| self.world.class(u.unit.mUnitClass?))
+                    .is_some_and(|c| crate::app::unit_sets::contains_in(self.world, set, c.fields.mUnitType))
+            })
+        });
+        (p, can)
+    }
+    pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(u64, u64, i32)> {
+        let p = self.placement().filter(|p| p.class.handle != 0)?;
+        let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
+        Some((p.player, tile, p.class.kind as i32))
     }
     #[cfg(not(test))]
     pub(crate) fn volcano_blocked(&self, [x, y]: [i32; 2]) -> bool {
@@ -96,6 +120,14 @@ pub fn locate(world: &mut crate::World, id: GhostId, position: [f32; 3]) -> Opti
     Some(tile)
 }
 
+/// The active map can have a hole at a valid projected coordinate.
+pub(crate) fn finish_location(world: &mut crate::World, id: GhostId, position: [f32; 3]) {
+    let Some([x, y]) = locate(world, id, position) else { return };
+    if world.map().and_then(|map| map.tile(x.into(), y.into())).is_none() {
+        world.ghost_mut(id).expect("just located").fields.mCanPlace = false;
+    }
+}
+
 fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Option<[i32; 2]> {
     use crate::units::{kinds::class_kinds_of, ucg_sea::Projection};
     let fields = &world.ghost(id)?.fields;
@@ -116,23 +148,21 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
     }))
 }
 
-pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl Fn(Window<'_>) -> R) -> R {
-    owner.inspect(|world| {
-        let handle;
-        let slots = match key {
-            GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
-            GhostKey::Handle(raw) => {
-                handle = GhostId::from_raw(raw);
-                handle.as_slice()
-            }
-        };
-        read(Window { world, count: count_in(world), slots })
-    })
+pub(crate) fn window_in<R>(world: &crate::World, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
+    let handle;
+    let slots = match key {
+        GhostKey::Index(start) => world.app_ghosts.get(start..).unwrap_or_default(),
+        GhostKey::Handle(raw) => {
+            handle = GhostId::from_raw(raw);
+            handle.as_slice()
+        }
+    };
+    read(Window { world, count: count_in(world), slots })
 }
 
 /// A gate needs three parts, ordinary placements need one.
-pub(crate) fn parts<const N: usize>(world: &dyn GameWorld, index: usize) -> (usize, [Option<GhostId>; N]) {
-    inspect(world, GhostKey::Index(index), |list| {
+pub(crate) fn parts<const N: usize>(world: &crate::World, index: usize) -> (usize, [Option<GhostId>; N]) {
+    window_in(world, GhostKey::Index(index), |list| {
         (list.count, std::array::from_fn(|offset| list.slots.get(offset).copied()))
     })
 }
@@ -155,21 +185,21 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 /// A ghost is registered before its first media callback and removed after
 /// its last one. Both boundaries need the current player, class and camera.
 #[derive(Clone, Copy)]
-pub(crate) enum MediaStep {
+pub enum MediaStep {
     Create { kind: usize, player: u64 },
     DestroyNext { finished: Option<GhostId> },
 }
 
 /// A callback may reenter the game. Keep the queue belonging to the same
 /// world that supplied the player and class without retaining a world borrow.
-pub(crate) struct GhostMedia {
+pub struct GhostMedia {
     pub id: GhostId,
-    pub placement: Placement,
-    pub owner: Arc<SharedWorld>,
+    pub(crate) placement: Placement,
+    pub(crate) owner: Arc<SharedWorld>,
 }
 
 impl MediaStep {
-    fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
+    pub fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
         let mut id = match self {
             Self::Create { kind, player } => {
                 let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
@@ -193,6 +223,14 @@ impl MediaStep {
                 continue;
             }
             if let Some(p) = Placement::read(w, id.to_raw()) {
+                // The preload check only appends warnings to the player. Run it
+                // during registration, before handing off to reentrant media.
+                #[cfg(not(test))]
+                if let Self::Create { kind, player } = self {
+                    if p.free_camera {
+                        crate::units::player_rest::media_check(w, player, kind as i32, false);
+                    }
+                }
                 return Some(GhostMedia { id, placement: p, owner: Arc::clone(&w.shared) });
             }
             if matches!(self, Self::Create { .. }) {
@@ -201,36 +239,21 @@ impl MediaStep {
             id = pop_in(w)?;
         }
     }
-
-    pub(crate) fn begin(self, world: &dyn GameWorld) -> Option<GhostMedia> {
-        world.update(|w| self.prepare(w))
-    }
-}
-
-/// Clear placement ghosts in reverse order. The count check precedes the
-/// recursive lock, and each removal releases its world borrow before callbacks.
-/// Borrowed fixture records leave the list without media callbacks or deletion.
-pub fn clear(world: &dyn GameWorld) {
-    let Some(section) = world.inspect(|w| (count_in(w) != 0).then(|| w.shared.ghost_units.section.clone())) else {
-        return;
-    };
-    let _guard = section.lock();
-    let mut destroyed = None;
-    while let Some(GhostMedia { id, placement, owner }) =
-        (MediaStep::DestroyNext { finished: destroyed.take() }).begin(world)
-    {
-        #[cfg(not(test))]
-        crate::units::ghost_more::destroy(world, placement, &owner);
-        #[cfg(test)]
-        let _ = (placement, owner);
-        destroyed = Some(id);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::game_hooks::{with_world, with_world_mut};
+
+    fn clear() {
+        let preview = with_world(|w| w.shared.ghost_units.clone());
+        let _guard = preview.section.lock();
+        let mut finished = None;
+        while let Some(media) = with_world_mut(|w| MediaStep::DestroyNext { finished }.prepare(w)) {
+            finished = Some(media.id);
+        }
+    }
 
     fn count() -> usize {
         with_world(count_in)
@@ -239,15 +262,6 @@ mod tests {
         with_world(|w| at_in(w, index))
     }
 
-    struct Fixture;
-    impl GameWorld for Fixture {
-        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            with_world(f);
-        }
-        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            with_world_mut(f);
-        }
-    }
     use crate::units::obj_fields::{GhostEdit, GhostObj};
 
     fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
@@ -264,26 +278,31 @@ mod tests {
         };
         add(1);
         let b = add(2);
-        assert!(draw_records(&Fixture, &preview).next().is_none());
+        assert!(with_world(|w| preview.draw_cursor(w).next_in(w)).is_none());
         preview.set_visible(true);
-        let mut records = draw_records(&Fixture, &preview);
-        assert_eq!(records.next().unwrap().fields.mTileX, 1);
+        let mut records = with_world(|w| preview.draw_cursor(w));
+        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 1);
         with_ghost_mut(b.to_raw(), |g| {
             g.fields.mTileX = 7;
             g.fields.mCanPlace = true;
         });
-        assert!(inspect(&Fixture, GhostKey::Index(1), |list| list.placeable()));
-        assert_eq!(inspect(&Fixture, GhostKey::Handle(b.to_raw()), |list| list.placement()).unwrap().tile[0], 7);
+        assert!(with_world(|w| window_in(w, GhostKey::Index(1), |list| list.placeable())));
+        assert_eq!(
+            with_world(|w| window_in(w, GhostKey::Handle(b.to_raw()), |list| list.placement())).unwrap().tile[0],
+            7
+        );
         add(3);
-        assert_eq!(records.next().unwrap().fields.mTileX, 7);
-        assert!(records.next().is_none());
+        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 7);
+        assert!(with_world(|w| records.next_in(w)).is_none());
         with_world_mut(|w| {
             let first = at_in(w, 0).unwrap();
             w.remove_ghost(first).unwrap();
         });
-        assert_eq!(draw_records(&Fixture, &preview).map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        let mut records = with_world(|w| preview.draw_cursor(w));
+        let draws = std::iter::from_fn(|| with_world(|w| records.next_in(w)));
+        assert_eq!(draws.map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
         preview.set_visible(false);
-        clear(&Fixture);
+        clear();
     }
 
     #[test]
@@ -302,6 +321,52 @@ mod tests {
     }
 
     #[test]
+    fn placement_borrows_only_its_own_map_and_checks_the_ghost_generation() {
+        use crate::ids::ClassId;
+        let mut world = crate::World::new();
+        let class = ClassId::new(1);
+        let mut fields = crate::world::UnitClass::new();
+        fields.fields.mUnitType = 1;
+        world.unit_classes_mut().insert(class, fields);
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = world.units_mut().insert(unit, false);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(1);
+        map.reset_grid(4);
+        let (index, tile) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        map.tile_mut(0, 0).unwrap().add_unit_raw(handle);
+        world.install_map(map);
+        let mut set = [0u8; 184];
+        set[0x68] = 1;
+        crate::app::unit_sets::load_record_in(&mut world, &set);
+        let id = world.register_ghost(Default::default());
+        let ghost = world.ghost_mut(id).unwrap();
+        ghost.tile(1, 1);
+        ghost.fields.mUnitClass = Some(class);
+        ghost.fields.mCanPlace = true;
+        let slots = [id];
+        let list = Window { world: &world, count: 1, slots: &slots };
+        assert!(list.mining_site().1);
+        assert_eq!(list.blocking_inputs([0, 0]), Some((0, tile, 1)));
+        assert_eq!(list.blocking_inputs([0, 1]), Some((0, 0, 1)));
+        assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(handle));
+        world.ghost_mut(id).unwrap().fields.mUnitClass = None;
+        finish_location(&mut world, id, [0.; 3]);
+        assert!(!world.ghost(id).unwrap().fields.mCanPlace);
+        world.remove_ghost(id).unwrap();
+        let replacement = world.register_ghost(Default::default());
+        world.ghost_mut(replacement).unwrap().fields.mCanPlace = true;
+        finish_location(&mut world, id, [0.; 3]);
+        assert!(world.ghost(replacement).unwrap().fields.mCanPlace);
+        let list = Window { world: &world, count: 1, slots: &slots };
+        assert!(!list.mining_site().1);
+        assert_eq!(list.blocking_inputs([0, 0]), None);
+    }
+
+    #[test]
     fn placement_publishes_the_final_tile_and_never_edits_a_reused_slot() {
         let id = with_world_mut(|w| w.register_ghost(Default::default()));
         let publish = GhostEdit::Publish(id.to_raw());
@@ -313,7 +378,7 @@ mod tests {
         });
         assert_eq!(with_ghost_mut(publish, |_| panic!("stale handle")), None::<()>);
         assert_eq!(at(1), Some(id));
-        clear(&Fixture);
+        clear();
         with_world_mut(|w| {
             assert!(w.remove_ghost(replacement).is_some());
         });
@@ -331,7 +396,7 @@ mod tests {
         first.ghost_units.set_visible(false);
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
         with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
-        clear(&Fixture);
+        clear();
         assert_eq!(count(), 0);
     }
 
@@ -344,7 +409,7 @@ mod tests {
             push_in(world, borrowed);
             (owned, borrowed)
         });
-        clear(&Fixture);
+        clear();
         with_world_mut(|world| {
             assert_eq!(count_in(world), 0);
             assert!(world.ghost(owned).is_none());
@@ -418,13 +483,13 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(b));
         assert_eq!(pop_in(&mut w), Some(a));
         preview.set_visible(true);
-        let (count_at_gate, gate) = parts::<3>(&Fixture, 0);
+        let (count_at_gate, gate) = with_world(|w| parts::<3>(w, 0));
         assert_eq!(count_at_gate, 2);
         assert_eq!(gate, [Some(a), Some(b), None]);
-        assert_eq!(parts::<3>(&Fixture, 1).1, [Some(b), None, None]);
-        assert_eq!(parts::<3>(&Fixture, usize::MAX).1, [None; 3]);
+        assert_eq!(with_world(|w| parts::<3>(w, 1)).1, [Some(b), None, None]);
+        assert_eq!(with_world(|w| parts::<3>(w, usize::MAX)).1, [None; 3]);
         assert_eq!((count(), preview.visible()), (2, true));
-        clear(&Fixture);
+        clear();
         assert_eq!((count(), preview.visible()), (0, true));
         preview.set_visible(false);
         assert_eq!(count(), 0);

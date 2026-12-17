@@ -7,9 +7,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
-use std::sync::Mutex;
-
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
@@ -19,6 +16,7 @@ use crate::gfx::raster::{
     EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
     COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
+use crate::gfx::ro_media;
 use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
 use crate::renderer::textures::TextureId;
@@ -83,21 +81,16 @@ const CLOUD_TEXTURE: usize = 0;
 const STAR_TEXTURE: usize = 1;
 const AREA_EFFECT: usize = 2;
 const CIRCLE_AREA_EFFECT: usize = 3;
-static TEXTURES: Mutex<[EeGfxTexture; 4]> = Mutex::new([EeGfxTexture::NONE; 4]);
-
-fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 4]> {
-    TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
-}
-fn texture(i: usize) -> EeGfxTexture {
-    textures()[i]
+fn texture(x: &DrawList, i: usize) -> EeGfxTexture {
+    x.media(|m| m.terrain_textures[i])
 }
 
-/// The sky's cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
+/// The renderer's sky cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
 pub fn sky_textures() -> (EeGfxTexture, EeGfxTexture) {
-    (texture(CLOUD_TEXTURE), texture(STAR_TEXTURE))
+    ro_media::live(|m| (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE]))
 }
-fn set_texture(i: usize, t: EeGfxTexture) {
-    textures()[i] = t;
+fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
+    x.media(|m| m.terrain_textures[i] = t);
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
@@ -140,14 +133,14 @@ fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGf
 fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
-    set_texture(STAR_TEXTURE, texture);
+    set_texture(x, STAR_TEXTURE, texture);
 }
 
 /// `CreateCloudModel` (0x512bc4)'s cloud texture.
 fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
-    set_texture(CLOUD_TEXTURE, texture);
+    set_texture(x, CLOUD_TEXTURE, texture);
 }
 
 /// An area-effect texture's load: 16 bits, no alpha, no MIP maps, point filtered, wrapped, the stage operation `op`.
@@ -179,15 +172,19 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
     }
     let area = x.load_texture("textures\\AreaEffect", &area_texture(STAGE_OP_TEXTURE));
     let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(STAGE_OP_MODULATE));
-    set_texture(AREA_EFFECT, area);
-    set_texture(CIRCLE_AREA_EFFECT, circle);
+    set_texture(x, AREA_EFFECT, area);
+    set_texture(x, CIRCLE_AREA_EFFECT, circle);
     EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }
 }
 
 /// `ReleaseSkyModels` (0x5138d2): the textures forgotten (the renderer's, kept by it: the original's texture
 /// dereferences have nothing to drop).
 pub fn release_sky_models() {
-    *textures() = [EeGfxTexture::NONE; 4];
+    ro_media::live(forget_sky_textures);
+}
+
+fn forget_sky_textures(media: &mut ro_media::RoMedia) {
+    media.terrain_textures = Default::default();
 }
 
 /// The frame's facts for the sky and clouds.
@@ -220,7 +217,7 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
     if f.space_map {
         out.fog = c(0.0, 0.0, 0.0);
     } else if f.media.draw_clouds {
-        if texture(CLOUD_TEXTURE).is_none() {
+        if texture(x, CLOUD_TEXTURE).is_none() {
             load_cloud_texture(x, &f.media);
         }
         let layer = cloud_layer(f.size, f.width, f.cloud_offset);
@@ -232,12 +229,11 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
 }
 
 /// The terrain mesh's draws (the game's, over the frame's snapshot).
-pub struct EeGfxTerrainScene {
-    pub context: *mut c_void,
+pub struct EeGfxTerrainScene<'a> {
     /// the terrain (`Draw(mesh, screen, gOrthographicView)`: the terrain pass, with its highlights, grid and lines)
-    pub draw_terrain: fn(context: *mut c_void),
+    pub draw_terrain: &'a dyn Fn(),
     /// the effects of render queue 2, batched per texture (`DrawPass4`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(),
 }
 
 /// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
@@ -245,7 +241,7 @@ pub struct EeGfxTerrainScene {
 ///
 /// Its states are three draw lists, each replayed before the draw that follows it (`drawn` as
 /// `ro_units::render_scene`'s).
-pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
+pub fn render_scene(s: &EeGfxTerrainScene<'_>, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
     let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
     drawn(true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
@@ -274,7 +270,7 @@ pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn 
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
     });
-    (s.draw_terrain)(s.context);
+    (s.draw_terrain)();
     drawn(false, &mut |l| {
         l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
         l.set_zbuffer(ZBUFFER_DISABLED);
@@ -284,38 +280,12 @@ pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn 
         l.set_zcompare(COMPARE_LESS);
         l.set_zcompare(COMPARE_LESS_EQUAL);
     });
-    (s.draw_effects)(s.context);
+    (s.draw_effects)();
     drawn(false, &mut |l| {
         l.depth_range(0.0, 1.0);
         l.set_alpha_testing(alpha_testing);
         l.set_alpha_ref(alpha_ref);
     });
-}
-
-/// `EEROTerrain::CreateSkyModel`.
-pub fn ee_gfx_ro_terrain_create(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    media: &EeGfxTerrainMedia,
-) -> EeGfxTerrainTextures {
-    raster.drawn(false, |l| create_sky_model(l, media))
-}
-
-/// `EEROTerrain::ReleaseSkyModels`.
-pub fn ee_gfx_ro_terrain_release() {
-    release_sky_models();
-}
-
-/// `EEROTerrain::FrameStarting`'s sky and clouds.
-pub fn ee_gfx_ro_terrain_frame(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    frame_facts: &EeGfxTerrainFrame,
-) -> EeGfxTerrainFrameOut {
-    raster.drawn(false, |l| frame(l, frame_facts))
-}
-
-/// `EEROTerrain::RenderScene`.
-pub fn ee_gfx_ro_terrain_render(raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxTerrainScene) {
-    render_scene(scene, |draws, f| raster.drawn(draws, f));
 }
 
 // ---- the new renderer's sky (docs/progress/renderer-simplification-plan.md R3.1)
@@ -454,23 +424,6 @@ mod tests {
     use super::*;
     use crate::gfx::draw_list::DrawList;
     use crate::gfx::raster::LogRaster;
-    use std::sync::Mutex;
-
-    /// The media are one set of statics: one test at a time.
-    static LOCK: Mutex<()> = Mutex::new(());
-
-    fn log_call(context: *mut c_void) {
-        // SAFETY: the tests pass a Vec<String>
-        unsafe { (*(context as *mut Vec<String>)).push("host".into()) }
-    }
-
-    fn scene(log: &mut Vec<String>) -> EeGfxTerrainScene {
-        EeGfxTerrainScene {
-            context: log as *mut Vec<String> as *mut c_void,
-            draw_terrain: log_call,
-            draw_effects: log_call,
-        }
-    }
 
     #[test]
     fn the_sky_colours_are_the_tables_rows() {
@@ -485,7 +438,6 @@ mod tests {
 
     #[test]
     fn the_textures_are_loaded_and_released() {
-        let _g = LOCK.lock().unwrap();
         let mut x = LogRaster { texture_32bit: true, ..LogRaster::default() };
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
         let _ = {
@@ -505,13 +457,14 @@ mod tests {
                 "texture textures\\CircleAreaEffect 16 false 0 0 2",
             ]
         );
-        release_sky_models();
-        assert!(texture(AREA_EFFECT).is_none() && texture(CLOUD_TEXTURE).is_none());
+        let media = &mut x.tables.borrow_mut().media;
+        assert!(!media.terrain_textures[AREA_EFFECT].is_none() && !media.terrain_textures[CLOUD_TEXTURE].is_none());
+        forget_sky_textures(media);
+        assert!(media.terrain_textures[AREA_EFFECT].is_none() && media.terrain_textures[CLOUD_TEXTURE].is_none());
     }
 
     #[test]
     fn a_frame_has_the_sky_s_fog_a_space_map_black_fog_and_the_clouds_their_offset() {
-        let _g = LOCK.lock().unwrap();
         let mut x = LogRaster::default();
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 0, trilinear: false, draw_clouds: true };
         let f = EeGfxTerrainFrame {
@@ -550,19 +503,19 @@ mod tests {
         };
         assert_eq!(space.fog, c(0.0, 0.0, 0.0));
         assert_eq!(space.cloud_offset, 1.25);
-        release_sky_models();
     }
 
     #[test]
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
         let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
-        let mut log = Vec::new();
-        render_scene(&scene(&mut log), |draws, f| x.drawn(draws, f));
+        let log = std::cell::RefCell::new(Vec::new());
+        let host = || log.borrow_mut().push("host");
+        render_scene(&EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |draws, f| x.drawn(draws, f));
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("sky") || c.starts_with("rear")).count(), 0);
         assert!(x.calls.contains(&"lighting SceneFog".to_string()));
         assert_eq!(x.calls[x.calls.len() - 2], "alphatest 1");
         assert_eq!(x.calls[x.calls.len() - 1], "alpharef 0.25");
-        assert_eq!(log, ["host", "host"]);
+        assert_eq!(*log.borrow(), ["host", "host"]);
     }
 
     fn points(mesh: &SkyMesh) -> Vec<Ge3DPoint> {

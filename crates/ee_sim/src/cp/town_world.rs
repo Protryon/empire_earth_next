@@ -1,6 +1,5 @@
-//! The town host's bodies over the world (AI Thread cluster round 7; were EETown.cpp's, whole since player/tech round 7):
-//! a building's facts (`EeTownUnit`), `IsTownUnit`, the patrol group's search, making, points and release, the
-//! world's flags, the constructor. The host callbacks are game-only.
+//! Town geometry, unit classification, and patrol membership use the caller's
+//! World. A route update that creates or destroys units leaves this borrow first.
 
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
@@ -101,7 +100,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
     if !((x as u32) < r.width && (y as u32) < r.height) {
         return false;
     }
-    let id = r.continent_id_at_in(w, crate::astar::continent_grid::EePoint { x, y });
+    let id = r.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y });
     if id == 0 {
         return false;
     }
@@ -110,49 +109,273 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) use game::*;
+pub(crate) fn town_tile(world: &crate::World, unit: u64) -> Option<(i32, i32)> {
+    // FindAreaTile runs again after the eligibility check, including its hull captures.
+    crate::cp::read_unit_in(world, unit, |w, u| is_town_unit(w, u).then(|| area_tile(w, u).1)).flatten()
+}
 
-#[cfg(not(test))]
-pub(crate) mod game {
+use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
+use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::RegisteredManager};
+use crate::ids::PatrolGroupId;
+use crate::units::patrol_group::{RetainRoute, TownPatrol};
+use crate::units::player::PlayerMutation;
 
-    use super::super::town::{EeTownFields, Point};
-    use super::*;
-    use crate::units::patrol_group::{game_dereference, game_set_points, reference_matching, TownPatrol};
-    use crate::units::player_native::PlayerMutation;
-    use crate::world::game_hooks::GameWorld;
+/// Moving or retiring path points can invoke unit creation and death callbacks.
+/// These operations run before the town counters become visible to the game.
+#[derive(Debug, PartialEq)]
+pub(super) enum PatrolAction {
+    Set { group: PatrolGroupId, player: u64, points: Vec<(i64, i64)> },
+    Release(PatrolGroupId),
+}
 
-    pub(crate) fn new_patrol_in(owner: &dyn GameWorld, f: &mut EeTownFields) {
-        let player = f.mPlayer.raw() as u64;
-        f.mPatrolGroup = Some(owner.update(|w| TownPatrol(player).apply_in(w)));
+/// Route creation can reenter. Only the group assignment remains for
+/// the next roster borrow after the path points have been delivered.
+pub struct PatrolPoints {
+    group: PatrolGroupId,
+    player: u64,
+    points: Vec<(i64, i64)>,
+}
+
+impl PatrolPoints {
+    pub(crate) fn plan(world: &mut crate::World, town: u64) -> Option<(crate::ids::AreaId, Self)> {
+        use crate::astar::objects::PlayerArea;
+        let (id, fields) = EeTownFields::lookup(world, town)?;
+        if fields.mPatrolGroup.is_some() {
+            return None;
+        }
+        let mut fields = *fields;
+        // RefreshPatrolGroup only consults the hull and patrol membership.
+        let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
+        super::town::Town::new(&mut phase, &mut fields).refresh_patrol_group();
+        let PatrolAction::Set { group, player, points } = phase.patrol? else {
+            unreachable!("refresh cannot release a patrol")
+        };
+        Some((id, Self { group, player, points }))
     }
-    pub(crate) fn set_patrol(owner: &dyn crate::world::game_hooks::GameWorld, f: &EeTownFields, points: &[Point]) {
-        let player = f.mPlayer.raw() as u64;
-        let pairs: Vec<(i64, i64)> = points.iter().map(|&(x, y)| (x as i64, y as i64)).collect();
-        game_set_points(owner, f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw), &pairs, player);
+
+    pub(crate) fn group(&self) -> PatrolGroupId {
+        self.group
     }
-    pub(crate) fn drop_patrol(owner: &dyn crate::world::game_hooks::GameWorld, f: &mut EeTownFields) {
-        if let Some(g) = f.mPatrolGroup.take() {
-            game_dereference(owner, g.to_raw());
+
+    #[cfg(not(test))]
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        crate::units::patrol_group::game_set_points(owner, self.group.to_raw(), &self.points, self.player);
+    }
+}
+
+pub(super) struct TownPhase<'w> {
+    pub world: &'w mut crate::World,
+    pub transition: (bool, bool),
+    pub town: u64,
+    pub patrol: Option<PatrolAction>,
+}
+
+impl TownPhase<'_> {
+    fn area(&self) -> Option<&objects::EeAStarAreaObj> {
+        objects::area_ref_in(self.world.areas(), self.world.towns(), self.town)
+    }
+}
+
+impl TownHost for TownPhase<'_> {
+    fn unit(&self, unit: u64) -> EeTownUnit {
+        unit_in(self.world, unit).unwrap_or_default()
+    }
+    fn is_town_unit(&self, unit: u64) -> bool {
+        crate::cp::read_unit_in(self.world, unit, is_town_unit).unwrap_or(false)
+    }
+    fn has_tiles(&self) -> bool {
+        self.area().is_some_and(|a| a.tiles.set.size() != 0)
+    }
+    fn hull_contains(&self, (x, y): Point) -> bool {
+        crate::astar::area_ops::hull_contains_in(self.world, self.town, EeHullPoint::new(x, y))
+    }
+    fn hull_points(&self) -> Vec<Point> {
+        self.area().map(|a| a.area.hull_points().iter().map(|p| (p.x, p.y)).collect()).unwrap_or_default()
+    }
+    fn insert_tile(&mut self, (x, y): Point) {
+        objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.insert(TilePoint { x, y }));
+    }
+    fn contains_tile(&self, (x, y): Point) -> bool {
+        self.area().is_some_and(|a| a.tiles.set.contains(TilePoint { x, y }))
+    }
+    fn remove_tile(&mut self, (x, y): Point) {
+        objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.remove(TilePoint { x, y }));
+    }
+    fn tiles(&self, other: Option<u64>) -> Vec<Point> {
+        let target = other.filter(|&h| h != 0).unwrap_or(self.town);
+        let mut points = Vec::new();
+        if let Some(area) = objects::area_ref_in(self.world.areas(), self.world.towns(), target) {
+            area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
+        }
+        points.into_iter().map(|p| (p.x, p.y)).collect()
+    }
+    fn create(&mut self, points: &[Point]) {
+        let points: Vec<_> = points.iter().map(|&(x, y)| TilePoint { x, y }).collect();
+        crate::astar::cm_host::area_create_in(self.world, self.town, &points);
+    }
+    fn set_hull(&mut self, points: &[Point]) {
+        let points: Vec<_> = points.iter().map(|&(x, y)| EeHullPoint::new(x, y)).collect();
+        objects::set_hull_in(self.world, self.town, &points);
+    }
+    fn clear_hull(&mut self) {
+        objects::with_area_in(self.world, self.town, |rec, _| rec.clear_hull());
+    }
+    fn closest_hull(&self, (x, y): Point) -> Point {
+        let q = crate::astar::area_ops::closest_in(self.world, self.town, EeHullPoint::new(x, y)).unwrap_or_default();
+        (q.x, q.y)
+    }
+    fn continent_at(&self, (x, y): Point) -> u16 {
+        RegisteredManager::in_world(self.world)
+            .record()
+            .map_or(0, |r| r.continent_id_at_in(self.world, TilePoint { x, y }))
+    }
+    fn connected(&self, id: u16) -> Vec<u16> {
+        RegisteredManager::in_world(self.world)
+            .record()
+            .map(|r| crate::astar::cm_queries::adjacent_ids(r, id, true))
+            .unwrap_or_default()
+    }
+    fn category(&self, id: u16) -> i64 {
+        let Some(c) = RegisteredManager::in_world(self.world)
+            .record()
+            .and_then(|r| {
+                r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied()
+            })
+            .filter(|&h| h != 0)
+        else {
+            return -1;
+        };
+        self.world.areas().continent(c).map_or(0, |o| i64::from(o.rec.category))
+    }
+    fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
+        let c = RegisteredManager::in_world(self.world)
+            .record()?
+            .table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize);
+        if c == 0 {
+            return None;
+        }
+        let mut measurements = crate::astar::area_continent::Measurements::default();
+        let (found, (a, b)) = measurements.closest_points(self.world, c, self.town);
+        measurements.commit();
+        found.then_some(((a.x, a.y), (b.x, b.y)))
+    }
+    fn find_patrol(&mut self, f: &mut EeTownFields) {
+        if f.mPatrolGroup.is_none() {
+            let player = f.mPlayer.raw() as u64;
+            let town = self.town;
+            f.mPatrolGroup = RetainRoute(|world: &crate::World| patrol_in(world, town, player)).apply_in(self.world);
         }
     }
-    pub(crate) fn is_town_unit_in(owner: &dyn GameWorld, unit: u64) -> bool {
-        use crate::cp::{LiveUnit, Selection};
-        LiveUnit(unit.into()).read_for(owner, super::is_town_unit).unwrap_or(false)
+    fn new_patrol(&mut self, f: &mut EeTownFields) {
+        f.mPatrolGroup = Some(TownPatrol(f.mPlayer.raw() as u64).apply_in(self.world));
     }
-
-    /// `FindPatrolGroup` (0xac116): an own path point's group on a hull vertex, referenced.
-    pub(crate) fn find_patrol(owner: &dyn crate::world::game_hooks::GameWorld, town: u64, f: &mut EeTownFields) {
-        if f.mPatrolGroup.is_some() {
-            return;
-        }
-        let player = f.mPlayer.raw() as u64;
-        f.mPatrolGroup = reference_matching(owner, |w| patrol_in(w, town, player));
+    fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
+        self.patrol = Some(PatrolAction::Set {
+            group: f.mPatrolGroup.expect("town patrol"),
+            player: f.mPlayer.raw() as u64,
+            points: points.iter().map(|&(x, y)| (i64::from(x), i64::from(y))).collect(),
+        });
+    }
+    fn drop_patrol(&mut self, f: &mut EeTownFields) {
+        self.patrol = f.mPatrolGroup.take().map(PatrolAction::Release);
+    }
+    fn flags(&self) -> (bool, bool) {
+        self.transition
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_patrol_scan_publishes_only_the_previous_surviving_generation() {
+        use crate::units::player_lists::PlayerList;
+        use crate::units::player_rest::{PatrolScan, TownRefresh};
+        let mut world = crate::World::new();
+        let mut player = Box::new(crate::world::Player::new());
+        player.lists = Some(Box::default());
+        let towns = [(); 2].map(|_| {
+            let town = world.towns_mut().alloc_town(player.as_handle()).1;
+            let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
+            hull.push(EeHullPoint::new(4, 1));
+            hull.push(EeHullPoint::new(6, 3));
+            town
+        });
+        player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns);
+        let player = world.register_unplaced_player(player);
+        let mut scan = PatrolScan::default();
+        let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
+        assert_eq!(route.player, player);
+        assert_eq!(route.points, [(4, 1), (6, 3)]);
+        let live = &mut world.towns_mut().get_mut(towns[1]).unwrap().town;
+        assert!(live.mPatrolGroup.is_none());
+        live.mValue = 42;
+        let second = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
+        let live = &world.towns().get(towns[1]).unwrap().town;
+        assert_eq!(live.mPatrolGroup, Some(route.group));
+        assert_eq!(live.mValue, 42);
+        assert_ne!(second.group, route.group);
+        drop(world.towns_mut().remove_town(towns[0]));
+        let replacement = world.towns_mut().alloc_town(player).1;
+        assert!(scan.advance(&mut world, player, TownRefresh::Assigned).is_none());
+        assert!(world.towns().get(replacement).unwrap().town.mPatrolGroup.is_none());
+    }
+
+    #[test]
+    fn town_route_releases_the_world_before_point_callbacks_and_preserves_nested_edits() {
+        use super::super::town::Town;
+        use crate::astar::objects::AreaEdit;
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use std::ops::ControlFlow::{Break, Continue};
+
+        let owner: &dyn GameWorld = &TestOwner::default();
+        let player = owner.update(|world| {
+            let mut player = Box::new(crate::world::Player::new());
+            player.lists = Some(Box::default());
+            world.register_unplaced_player(player)
+        });
+        let town = AreaEdit::<EeTownFields>::run_phase(
+            owner,
+            |_| AreaEdit::Create(player),
+            |world, town, f, _| {
+                let mut phase = TownPhase { world, transition: (false, false), town, patrol: None };
+                Town::new(&mut phase, f).reset();
+                assert!(phase.patrol.is_none());
+                Break(town)
+            },
+            |_, (): ()| panic!("no patrol to release"),
+        );
+        let group = AreaEdit::<EeTownFields>::run_phase(
+            owner,
+            |_| AreaEdit::Update(town),
+            |world, town, f, runtime| {
+                let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
+                hull.push(EeHullPoint::new(2, 3));
+                hull.push(EeHullPoint::new(7, 5));
+                let mut phase = TownPhase { world, transition: runtime.transition, town, patrol: None };
+                Town::new(&mut phase, f).refresh_patrol_group();
+                Continue(phase.patrol.unwrap())
+            },
+            |f, action| {
+                let group = f.mPatrolGroup.unwrap();
+                assert_eq!(action, PatrolAction::Set { group, player, points: vec![(2, 3), (7, 5)] });
+                owner.update(|world| {
+                    assert!(world.patrol_groups().get(group).unwrap().is_town_patrol());
+                    let live = &mut world.towns_mut().get_mut(town).unwrap().town;
+                    assert!(live.mPatrolGroup.is_none());
+                    live.mValue = 42;
+                });
+                group
+            },
+        );
+        owner.inspect(|world| {
+            let f = &world.towns().get(town).unwrap().town;
+            assert_eq!(f.mPatrolGroup, Some(group));
+            assert_eq!(f.mValue, 42);
+            assert_eq!(f.mReach, 0x100);
+        });
+    }
 
     #[test]
     fn missing_and_off_map_units_do_not_require_a_continent_manager() {

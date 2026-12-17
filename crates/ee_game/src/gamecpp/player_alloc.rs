@@ -6,15 +6,39 @@ use super::P;
 
 pub use ee_sim::units::player_body::NewKind;
 
+use ee_sim::units::player_body::game::{Construction, PlayerRetirement};
+use std::ops::ControlFlow::{Break, Continue};
+use std::panic::Location;
+
+fn construct(owner: &crate::sim_world::WorldCell, mut step: Construction) -> P {
+    loop {
+        step = match owner.update(Location::caller(), |world| step.advance(world)) {
+            Break(player) => return player.report() as P,
+            Continue(pause) => pause.resume(owner),
+        };
+    }
+}
+
+fn retire(owner: &crate::sim_world::WorldCell, mut step: PlayerRetirement) -> Option<Box<ee_sim::world::Player>> {
+    loop {
+        step = match owner.update(Location::caller(), |world| step.advance(world)) {
+            Break(player) => return player,
+            Continue(pause) => pause.resume(owner)?,
+        };
+    }
+}
+
+pub(crate) fn reset_scripts(owner: &crate::sim_world::WorldCell, player: u64) {
+    drop(retire(owner, PlayerRetirement::reset_scripts(player)));
+}
+
 #[cfg(not(test))]
 mod game {
     use super::{NewKind, P};
-    use ee_sim::units::player::{with_player_in, with_player_mut_in};
-    use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
-    pub fn new(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: NewKind, name: P, id: u32) -> P {
+    pub fn new(owner: &crate::sim_world::WorldCell, kind: NewKind, name: P, id: u32) -> P {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
         player.rts.mSlot = 0xff;
@@ -25,35 +49,23 @@ mod game {
         player.names.mHumanName = WideText::new();
         crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
         player.statistics.mName = WideText::new();
-        player.events = owner.update(ee_sim::units::player_events::EeUnitsPlayerEventList::new);
         if name != 0 {
             player.names.mName.assign_bytes(&crate::gamecpp::wstr::bytes(name));
             player.rts.mPlayerID = id;
             player.rts.mSaveVisMap = id != 0;
         }
-        ee_sim::units::player_body::game::construct(owner, player, kind, name != 0) as P
+        super::construct(owner, super::Construction::new(player, kind, name != 0))
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
-    pub fn delete(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P) {
+    pub fn delete(owner: &crate::sim_world::WorldCell, p: P) {
         if p == 0 {
             return;
         }
-        let pu = p as u64;
-        let Some(computer) = owner.inspect(|w| with_player_in(w, pu, Player::is_computer)) else {
+        let Some(mut pl) = super::retire(owner, super::PlayerRetirement::destroy(p as u64)) else {
             return;
         };
-        if computer {
-            ee_sim::cp::player_game::destroy_in(owner, pu);
-        }
-        owner
-            .update(|w| with_player_mut_in(w, pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain))
-            .expect("registered player");
-        let Some(mut pl) = ee_sim::units::player_body::game::destroy(owner, pu) else {
-            return;
-        };
-        owner.update(|world| pl.events.shutdown(world));
         ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
     }
 }
@@ -63,10 +75,37 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(_: &dyn ee_sim::world::game_hooks::GameWorld, kind: NewKind, _: P, _: u32) -> P {
+pub fn new(_: &crate::sim_world::WorldCell, kind: NewKind, _: P, _: u32) -> P {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]
-pub fn delete(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) {
+pub fn delete(_: &crate::sim_world::WorldCell, _: P) {
     panic!("no players in the tests")
+}
+
+#[test]
+fn script_reset_keeps_the_staged_player_and_controller_registered() {
+    let owner = crate::sim_world::WorldCell::isolated();
+    let player = owner.update(Location::caller(), |world| {
+        world.register_unplaced_player(Box::new(ee_sim::world::Player::new_computer()))
+    });
+    reset_scripts(&owner, player);
+    owner.inspect(Location::caller(), |world| assert!(world.player_by_handle(player).unwrap().computer().is_some()));
+    assert!(retire(&owner, PlayerRetirement::destroy(0)).is_none());
+}
+
+#[test]
+fn create_and_destroy_publish_the_same_allocation() {
+    let owner = crate::sim_world::WorldCell::isolated();
+    let player =
+        construct(&owner, Construction::new(Box::new(ee_sim::world::Player::new()), NewKind::Human, true)) as u64;
+    owner.inspect(Location::caller(), |world| {
+        let p = world.player_by_handle(player).unwrap();
+        assert!(p.is_human());
+        let tree = p.objects.mTechnologies.unwrap();
+        assert_eq!(world.tech().tree_fields(tree).mPlayer.raw(), player as usize);
+    });
+    let released = retire(&owner, PlayerRetirement::destroy(player)).unwrap();
+    assert_eq!(released.as_handle(), player);
+    owner.inspect(Location::caller(), |world| assert!(world.player_by_handle(player).is_none()));
 }

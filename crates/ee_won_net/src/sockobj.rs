@@ -290,7 +290,7 @@ impl EeWonAsyncSocket {
         let _held = self.lock.hold();
         self.core().adopt(handle);
         let mut a = EeWonIpAddr::default();
-        a.set_sockaddr(peer_sockaddr(peer));
+        a.set_socket(peer.socket());
         *self.dest() = a;
     }
 
@@ -441,16 +441,6 @@ impl Drop for EeWonAsyncSocket {
         let all = std::mem::take(self.transforms());
         self.free_transforms(&all);
         self.core().destroyed();
-    }
-}
-
-/// An accepted peer's sockaddr (family, network-order port and address, zero padding).
-fn peer_sockaddr(a: Addr) -> ee_base::plat_sys::constants::SockAddrIn {
-    ee_base::plat_sys::constants::SockAddrIn {
-        mFamily: ee_base::plat_sys::constants::PLAT_AF_INET,
-        mPort: a.port,
-        mAddress: a.address,
-        mZero: [0; 8],
     }
 }
 

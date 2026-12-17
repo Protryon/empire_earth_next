@@ -10,7 +10,6 @@
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::ucg_ground::UcgRust;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
 
@@ -23,11 +22,24 @@ const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = 0x134;
 const UNIT_TYPE_TELEPORTER: i64 = 0x313;
 const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 
-#[derive(Default, Clone, Copy)]
-pub struct Boarding {
-    domains: u8,
-    velocity: f32,
-    size: i32,
+pub(super) enum Boarding {
+    Adjacent,
+    Moving { domains: u8, size: i32, position: [f32; 3] },
+}
+
+impl Boarding {
+    pub(super) fn read(world: &crate::World, transport: u64, cargo: u64) -> Self {
+        let Some((unit, class)) = super::rec::unit_and_class_in(world, cargo) else { return Self::Adjacent };
+        let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+        if world.upgrade(stats).is_none_or(|s| s.fields.mMaxVelocity <= 0.) {
+            return Self::Adjacent;
+        }
+        Self::Moving {
+            domains: class.map_or(0, |c| c.fields.mDomains),
+            size: class.map_or(0, |c| c.fields.mTileSize),
+            position: super::unit_geom::position_of_in(world, transport),
+        }
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -38,36 +50,32 @@ pub struct Fortress {
 }
 
 pub trait TransportCargo: UcRust {
-    fn boarding(&self, cargo: u64) -> Boarding;
     fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool;
     fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool);
     fn fortress(&self, unit: u64) -> Fortress;
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]);
 }
-pub trait UcxRust: UcHost + UcgRust {
+pub trait UcxRust: UcHost {
     fn unload_now(&mut self, unit: u64, cargo: u64);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
-    fn total_population(&self, unit: u64) -> i32;
     fn clear_built(&mut self, unit: u64);
 }
 
 /// `TransportFindBoardingLocation(transport, cargo, location, out)`: where cargo leaves the transport (a tile around
 /// it for a unit that cannot move, else a free placement near the location; water for non-land units); whether one
 /// was found. `out` is the caller's point (written as the original wrote it).
-pub fn boarding_location<H: TransportCargo + ?Sized>(
+pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
     h: &mut H,
-    _class: u64,
+    boarding: Boarding,
     transport: u64,
     cargo: u64,
     location: [f32; 3],
     out: &mut [f32; 3],
 ) -> bool {
-    let boarding = h.boarding(cargo);
-    if boarding.velocity <= 0.0 {
+    let Boarding::Moving { domains, size, position } = boarding else {
         return h.pick_adjacent(transport, cargo, out);
-    }
-    let allow_water = boarding.domains & MOVEMENT_LAND == 0;
-    let position = h.world_position(transport);
+    };
+    let allow_water = domains & MOVEMENT_LAND == 0;
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;
@@ -77,7 +85,7 @@ pub fn boarding_location<H: TransportCargo + ?Sized>(
         class: 0,
         x,
         y,
-        size: boarding.size,
+        size,
         rings: 1,
         flags: [false, allow_water, false, true],
         target: 0,
@@ -165,6 +173,7 @@ pub fn space_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `SpaceTransportAddToTile(unit)` (`add`) / `SpaceTransportRemoveFromTile(unit)`: the transport on (off) its own
 /// tile only.
+#[cfg(test)]
 pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, _class: u64, unit: u64, add: bool) {
     let complex = h.complex_handle(unit);
     let ([x, y], _) = h.tile_status(unit);
@@ -190,19 +199,6 @@ pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: 
     }
     h.landing_point(unit, &mut target);
     h.path_toward(unit, position, target, false);
-}
-
-/// `FortressHasRoom(unit, cargo)`: whether the player's population has room for the cargo's cost.
-pub fn fortress_has_room<H: UcxRust + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    cargo: u64,
-    limit: impl FnOnce(&mut H, u64) -> i32,
-) -> bool {
-    let cargo_class = h.class_of_unit(cargo);
-    let total = h.total_population(unit);
-    let cost = h.class_profile(cargo_class).weight;
-    total.wrapping_add(cost) <= limit(h, unit)
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.
@@ -240,7 +236,7 @@ pub fn fortress_unload_at<H: TransportCargo + ?Sized>(h: &mut H, class: u64, tra
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{cu_body, cu_cargo, host_fwd, rec, uca_air::UcaRust};
+    use crate::units::{cu_body, cu_cargo, rec, uca_air::UcaRust};
     impl crate::units::ucg_ground::PathToward for crate::units::uc_body::game::SessionGame<'_> {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             UcaRust::path_toward(self, unit, from, to, snap)
@@ -257,20 +253,8 @@ pub(crate) mod game {
         }
     }
     impl TransportCargo for crate::units::uc_body::game::SessionGame<'_> {
-        fn boarding(&self, cargo: u64) -> Boarding {
-            rec::with_unit_and_class_in(self.records.owner, cargo, |w, u, class| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                Boarding {
-                    domains: class.map_or(0, |c| c.fields.mDomains),
-                    size: class.map_or(0, |c| c.fields.mTileSize),
-                    velocity: w.upgrade(stats).map_or(0.0, |s| s.fields.mMaxVelocity),
-                }
-            })
-            .unwrap_or_default()
-        }
         fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
-            let tiles = crate::units::uu_ffi::tiles_around_in(self.records.owner, (transport, cargo), (1, 0), false);
-            crate::units::uu_ffi::pick_tile_near_in(self.records.owner, &tiles, (transport, cargo), false, out)
+            crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out)
         }
         fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool) {
             cu_cargo::unload_cargo_at_tile(
@@ -290,26 +274,25 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
+            use crate::units::{eu_more::UnitRecords, player_events::EventBatch};
+            let mut events = None;
+            while let Some(boundary) = self.records.records(|world| {
+                let batch = events.get_or_insert_with(|| {
+                    let slot = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+                    EventBatch::message(rec::player_handle_in(world, slot), (x, y), 0x274e)
                 });
-            host_fwd::add_event(self.records.owner, player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
+                batch.advance(world)
+            }) {
+                boundary.deliver(self.records.owner);
+            }
         }
     }
     impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
         fn unload_now(&mut self, unit: u64, cargo: u64) {
             cu_cargo::unload_cargo_now(&mut cu_body::game::Game::for_owner(self.records.owner), unit, cargo);
         }
-        fn height_at(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
-        }
-        fn total_population(&self, unit: u64) -> i32 {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
-                });
-            crate::cp::player_world::total_population(self.records.owner, player, false, false) as i32
+        fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
         fn clear_built(&mut self, unit: u64) {
             cu_body::game::clear_built(self.records.owner, unit)

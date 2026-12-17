@@ -27,20 +27,45 @@ struct Mock {
     player_lists: std::collections::VecDeque<Vec<u64>>,
     sides: [Option<Vec<u64>>; 4],
     fits: Vec<([i32; 2], i32, u32)>,
-    rings: Vec<i32>,
 }
 
 fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement) -> u64 {
     h.replaced.push((r.unit, r.player, r.class));
     r.unit + if r.class == 42 { 10 } else { 20 }
 }
-impl GateConstruction for Mock {
+impl GateSite for Mock {
+    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
+        self.gate = Some((tile, direction));
+        vec![tile]
+    }
     fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
         assert_eq!(tiles, [self.gate.unwrap().0]);
         self.filter = kind;
         units.extend_from_slice(&self.units);
     }
-    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
+    fn level(&mut self, _: &[[i32; 2]]) -> bool {
+        self.level_checks += 1;
+        self.level
+    }
+    fn wall_type(&mut self, _: u64) -> Option<u32> {
+        Some(0x30)
+    }
+    fn all_built_alive(&mut self, units: &[u64]) -> bool {
+        units.iter().all(|&u| {
+            self.checked.push(u);
+            self.dead != Some(u)
+        })
+    }
+}
+
+impl GateConstruction for Mock {
+    fn survey(&mut self, tile: [i32; 2], direction: i32, _: (i32, i32)) -> Option<GateSurvey> {
+        let walls = walls_on_site(self, tile, direction);
+        let &(_, kind) = walls.first()?;
+        self.fits(tile, direction, kind, &mut Vec::new())
+            .then_some(GateSurvey { plan: GatePlan { player: 5, class: 42 }, walls })
+    }
+    fn player_walls(&mut self, _: i32, _: u64) -> Vec<u64> {
         self.player_lists.pop_front().unwrap()
     }
 
@@ -53,21 +78,14 @@ impl GateConstruction for Mock {
     fn complete_space(&mut self, _: u64) {
         self.events.push("space")
     }
-    fn post(&mut self, p: u64) -> [f32; 3] {
-        [p as f32, 0., 0.]
-    }
-    fn height(&mut self, x: f32, _: f32) -> f32 {
-        x
+    fn posts(&mut self, pieces: [u64; 2]) -> [([f32; 3], f32); 2] {
+        pieces.map(|piece| ([piece as f32, 0., 0.], piece as f32))
     }
     fn place_post(&mut self, p: u64, at: [f32; 3]) {
         self.posts.push((p, at[2]))
     }
     fn set_health(&mut self, p: u64, health: f32) {
         self.health = Some((p, health))
-    }
-    fn level(&mut self, _: &[[i32; 2]]) -> bool {
-        self.level_checks += 1;
-        self.level
     }
     fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
         self.fits.push((tile, direction, kind));
@@ -81,17 +99,9 @@ impl GateConstruction for Mock {
 }
 
 impl GateHost for Mock {
-    fn owner_class(&mut self, _: i32, _: i32) -> GatePlan {
-        GatePlan { player: 5, class: 42 }
-    }
-    fn wall_type(&mut self, _: u64) -> Option<u32> {
-        Some(0x30)
-    }
-    fn condition(&mut self, _: u64) -> f32 {
-        self.ratios.pop_front().unwrap()
-    }
-    fn player_id(&mut self, _: u64) -> u32 {
-        u32::MAX
+    fn wall_replacement(&mut self, _: u64, plan: GatePlan) -> (f32, u32) {
+        assert_eq!(plan.player, 5);
+        (self.ratios.pop_front().unwrap(), u32::MAX)
     }
     fn rotate(&mut self, p: u64, d: i32, i: i32) {
         self.turns.push((p, d, i))
@@ -108,21 +118,13 @@ impl GateHost for Mock {
     fn complex(&mut self, u: u64) -> u64 {
         u
     }
-    fn part(&mut self, _: u64, _: u64, i: i32) -> u64 {
+    fn child(&mut self, gate: crate::units::unit_queries::UnitQueries, _: u64, i: i32) -> Option<(u64, u32)> {
         self.queried.push(i);
-        self.parts[i as usize]
+        let old = self.parts[i as usize];
+        (old != 0 && old != gate.unit).then_some((old, 1))
     }
-    fn owner(&mut self, _: u64) -> u32 {
-        1
-    }
-    fn command(&mut self, _: u64) -> u32 {
-        15002
-    }
-    fn all_built_alive(&mut self, units: &[u64]) -> bool {
-        units.iter().all(|&u| {
-            self.checked.push(u);
-            self.dead != Some(u)
-        })
+    fn start_door(&mut self, piece: u64, _: u64) {
+        self.start(piece, 15002)
     }
     fn tile(&mut self, _: u64) -> [i32; 2] {
         self.at
@@ -135,14 +137,8 @@ impl GateHost for Mock {
         };
         self.colors.push((u, d))
     }
-    fn occupants(&mut self, _: [i32; 2]) -> Vec<u64> {
-        self.occupants.clone()
-    }
-    fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
-        self.occupants(tile).into_iter().find_map(|u| (u == 8).then_some(3))
-    }
-    fn targetable(&mut self, u: u64) -> bool {
-        u == 8
+    fn highlighted_on(&mut self, _: [i32; 2]) -> Option<u32> {
+        self.occupants.contains(&8).then_some(3)
     }
     fn previous(&mut self, u: u64) -> u64 {
         if u == 3 {
@@ -170,18 +166,6 @@ impl GateHost for Mock {
     }
     fn waypoint(&mut self, _: u64) -> [f32; 3] {
         self.point
-    }
-    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
-        self.gate = Some((tile, direction));
-        vec![tile]
-    }
-    fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
-        self.rings.push(radius);
-        if radius == 2 {
-            vec![[3, 4]]
-        } else {
-            Vec::new()
-        }
     }
 }
 
@@ -281,9 +265,13 @@ fn the_gate_wall_is_the_first_tinted_wall_on_the_tile() {
 }
 #[test]
 fn the_nearest_target_building_is_found_ring_by_ring() {
-    let mut h = Mock { occupants: vec![9, 8], ..Default::default() };
-    assert_eq!(nearest_target_building(&mut h, 1, 2), 8);
-    assert_eq!(h.rings, [1, 2]);
+    let mut rings = Vec::new();
+    let result = search_rings(|radius| {
+        rings.push(radius);
+        (radius == 2).then_some(8)
+    });
+    assert_eq!(result, 8);
+    assert_eq!(rings, [1, 2]);
 }
 #[test]
 fn a_gate_lists_the_tiles_of_its_pieces_not_left_out() {
@@ -332,4 +320,40 @@ fn highlighting_follows_the_link_but_turning_updates_the_addressed_piece() {
     let (next, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert_eq!(WallFacing::Highlight(3).apply(UnitStep::new(&mut w, handle, false)), None);
     assert!(!w.units().get(next).unwrap().complex.mIsTinted);
+}
+
+#[test]
+fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 2;
+    class.fields.mUnitType = 1;
+    world.unit_classes_mut().insert(id, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(id);
+    unit.unit.mHitPoints = 1;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    assert!(targetable_building(&world, handle));
+    // A targetable unit without a published tile is not a ring candidate.
+    assert_eq!(nearest_target_building(&world, handle), 0);
+    assert!(!targetable_building(&crate::World::new(), handle));
+    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert!(!targetable_building(&world, handle));
+}
+
+#[test]
+fn fitting_appends_to_the_callers_walls_and_skips_level_checks_for_a_dead_piece() {
+    let mut h = Mock { units: vec![2, 3, 4, 5], level: true, ..Default::default() };
+    let mut walls = vec![1];
+    assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut walls));
+    assert_eq!(walls, [1, 2, 3, 4, 5]);
+    h.dead = Some(3);
+    h.checked.clear();
+    walls.truncate(1);
+    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut walls));
+    assert!(walls.is_empty());
+    assert_eq!(h.checked, [1, 2, 3]);
+    assert_eq!(h.level_checks, 1);
 }

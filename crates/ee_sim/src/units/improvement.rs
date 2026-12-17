@@ -47,11 +47,11 @@ impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
     fn write_long(&mut self, value: i32) -> i32 {
         crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
-    fn name_load(&mut self) -> i32 {
-        self.upgrade.name_mut().load(&mut unsafe { ee_base::fs::CppFile::from_raw(self.file.as_ptr()) })
+    fn name_load(&mut self) -> ee_base::fs::Result<()> {
+        self.upgrade.name_mut().load(&mut self.file.file())
     }
-    fn name_save(&mut self) -> i32 {
-        self.upgrade.name().save(&mut unsafe { ee_base::fs::CppFile::from_raw(self.file.as_ptr()) })
+    fn name_save(&mut self) -> ee_base::fs::Result<()> {
+        self.upgrade.name().save(&mut self.file.file())
     }
 }
 
@@ -96,8 +96,8 @@ pub trait ImprovementHost: LevelHost {
     fn write_levels(&mut self, levels: &[i32; LEVELS]) -> i32;
     fn read_long(&mut self, value: &mut i32) -> i32;
     fn write_long(&mut self, value: i32) -> i32;
-    fn name_load(&mut self) -> i32;
-    fn name_save(&mut self) -> i32;
+    fn name_load(&mut self) -> ee_base::fs::Result<()>;
+    fn name_save(&mut self) -> ee_base::fs::Result<()>;
 }
 
 /// The constructor's: every level 1, no points spent.
@@ -182,20 +182,19 @@ pub fn save<H: ImprovementHost>(h: &mut H) -> i32 {
 
 /// `EEUnitClassUpgrade::Load(major, minor, file)`: the name, then (read) the levels.
 pub fn upgrade_load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let mut result = h.name_load();
-    if result == 0 {
-        result = load(h, major, minor);
+    match h.name_load() {
+        // the name's error joins the levels' status numbers
+        Err(e) => e.code(),
+        Ok(()) => load(h, major, minor),
     }
-    result
 }
 
 /// `EEUnitClassUpgrade::Save(major, minor, file)`: the name, then (written) the levels.
 pub fn upgrade_save<H: ImprovementHost>(h: &mut H) -> i32 {
-    let mut result = h.name_save();
-    if result == 0 {
-        result = save(h);
+    match h.name_save() {
+        Err(e) => e.code(),
+        Ok(()) => save(h),
     }
-    result
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
+use crate::dmusic::seam::{DmError, LoaderId, PerformanceId, SegmentId};
 use crate::mixer::mixer::SourceFn;
 use crate::sound::conductor::result_code;
 use crate::sound::conductor::{ConductorFields, Score, OK};
@@ -22,6 +23,7 @@ use crate::sound::managerobj::*;
 use crate::sound::mixerobj::{self, MixerId, MixerStart, MusicSource, Spim, WindowMessage};
 use crate::sound::mixers;
 use crate::sound::objects::*;
+use crate::sound::sys::WaitAny;
 
 // ---- the fakes' state (the driver's globals)
 #[derive(Default)]
@@ -31,9 +33,9 @@ struct World {
     wait_script: Vec<i32>,
     last_thread: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
     precision: u32,
-    sections: Vec<Option<Section>>,
-    events: Vec<Option<Event>>,
-    threads: Vec<Option<Thread>>,
+    sections: Vec<Option<TsSection>>,
+    events: Vec<Option<TsEvent>>,
+    threads: Vec<Option<TsThread>>,
     specs: Vec<Option<Vec<u8>>>,
     loaders: Vec<Option<Loader>>,
     segments: Vec<Option<Segment>>,
@@ -94,14 +96,14 @@ fn bits(f: f32) -> String {
 }
 
 // ---- the Thread System
-struct Section {
+struct TsSection {
     id: i32,
     depth: i32,
 }
-struct Event {
+struct TsEvent {
     id: i32,
 }
-struct Thread {
+struct TsThread {
     id: i32,
 }
 
@@ -120,112 +122,109 @@ pub(crate) mod fakes {
         dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
         dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
         ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
-        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set,
-        load_spim, module_is_valid, module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free,
-        ts_event_new, ts_event_set, ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free,
-        ts_section_leave, ts_section_new, ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
+        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new,
+        event_set, event_wait, event_wait_any, first_module, general_midi_set, load_spim, locked, module_is_valid,
+        module_unload, next_module, read_plat_file, section_free, section_new, sleep, thread_free, thread_set_name,
+        thread_spawn, Event, Section, Thread,
     };
 }
 
 /// ee_util's shutdown list: `mixerobj::initialize` is not part of the golden.
 pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
-pub(crate) fn ts_section_new() -> usize {
+/// The fakes' Thread System objects: indexes into the world's tables (1-based).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Section(usize);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Event(usize);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Thread(usize);
+
+pub(crate) fn section_new() -> Section {
     let id = next_ts();
     t(format!("cs+{id}"));
-    w(|w| alloc(&mut w.sections, Section { id, depth: 0 }))
+    Section(w(|w| alloc(&mut w.sections, TsSection { id, depth: 0 })))
 }
-pub(crate) fn ts_section_free(s: usize) {
-    if s == 0 {
-        return;
-    }
-    if let Some(sec) = w(|w| w.sections.get_mut(s - 1).and_then(Option::take)) {
+pub(crate) fn section_free(s: &Section) {
+    if let Some(sec) = w(|w| w.sections.get_mut(s.0 - 1).and_then(Option::take)) {
         t(format!("cs-{}/{}", sec.id, sec.depth));
     }
 }
-pub(crate) fn ts_section_enter(s: usize) {
+fn section_enter(s: &Section) {
     let id = w(|w| {
-        let sec = w.sections[s - 1].as_mut().unwrap();
+        let sec = w.sections[s.0 - 1].as_mut().unwrap();
         sec.depth += 1;
         sec.id
     });
     t(format!("E{id}"));
 }
-pub(crate) fn ts_section_leave(s: usize) {
+fn section_leave(s: &Section) {
     let id = w(|w| {
-        let sec = w.sections[s - 1].as_mut().unwrap();
+        let sec = w.sections[s.0 - 1].as_mut().unwrap();
         sec.depth -= 1;
         sec.id
     });
     t(format!("L{id}"));
 }
-pub(crate) fn ts_event_new(out: &mut usize, manual: bool) -> i32 {
+pub(crate) fn locked<R>(s: &Section, f: impl FnOnce() -> R) -> R {
+    section_enter(s);
+    let r = f();
+    section_leave(s);
+    r
+}
+pub(crate) fn event_new(manual: bool) -> Event {
     let id = next_ts();
     t(format!("ev+{id}{}", if manual { "m" } else { "" }));
-    *out = w(|w| alloc(&mut w.events, Event { id }));
-    0
+    Event(w(|w| alloc(&mut w.events, TsEvent { id })))
 }
-pub(crate) fn ts_event_free(e: usize) {
-    if e == 0 {
-        return;
-    }
-    if let Some(ev) = w(|w| w.events.get_mut(e - 1).and_then(Option::take)) {
+fn event_id(e: &Event) -> i32 {
+    w(|w| w.events[e.0 - 1].as_ref().unwrap().id)
+}
+pub(crate) fn event_free(e: &Event) {
+    if let Some(ev) = w(|w| w.events.get_mut(e.0 - 1).and_then(Option::take)) {
         t(format!("ev-{}", ev.id));
     }
 }
-pub(crate) fn ts_event_set(e: usize) -> i32 {
-    let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
-    t(format!("set{id}"));
-    0
+pub(crate) fn event_set(e: &Event) {
+    t(format!("set{}", event_id(e)));
 }
-pub(crate) fn ts_event_clear(e: usize) -> i32 {
-    let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
-    t(format!("clr{id}"));
-    0
+pub(crate) fn event_clear(e: &Event) {
+    t(format!("clr{}", event_id(e)));
 }
-pub(crate) fn ts_event_wait(e: usize, timeout: u32) -> i32 {
-    let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
-    t(format!("wait{id}/{timeout}"));
-    0
+pub(crate) fn event_wait(e: &Event, timeout: u32) -> bool {
+    t(format!("wait{}/{timeout}", event_id(e)));
+    true
 }
-pub(crate) fn ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
+pub(crate) fn event_wait_any(events: &[&Event], timeout: u32) -> WaitAny {
     let count = events.len();
-    let (r, id) = w(|w| {
-        let r = if w.wait_script.is_empty() { 0 } else { w.wait_script.remove(0) };
-        let id = w.events[events[0] - 1].as_ref().unwrap().id;
-        (r, id)
-    });
+    let r = w(|w| if w.wait_script.is_empty() { 0 } else { w.wait_script.remove(0) });
+    let id = event_id(events[0]);
     t(format!("any{id}/{count}/{timeout}>{r}"));
-    r
+    match r {
+        -1 => WaitAny::TimedOut,
+        r if r < 0 => WaitAny::Failed,
+        r => WaitAny::Set(r as usize),
+    }
 }
-pub(crate) fn ts_thread_spawn(out: &mut usize, f: Box<dyn Fn() + Send + 'static>, stack: u32, suspended: bool) -> i32 {
+pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
     let id = next_ts();
-    t(format!("th+{id}/{stack}/{}", suspended as i32));
+    t(format!("th+{id}/{stack}/0"));
     let f = std::sync::Mutex::new(f);
     w(|w| w.last_thread = Some(Arc::new(move || (f.lock().unwrap_or_else(|e| e.into_inner()))())));
-    *out = w(|w| alloc(&mut w.threads, Thread { id }));
-    0
+    Some(Thread(w(|w| alloc(&mut w.threads, TsThread { id }))))
 }
-pub(crate) fn ts_thread_free(th: usize) -> i32 {
-    if th == 0 {
-        return 0;
-    }
-    if let Some(th) = w(|w| w.threads.get_mut(th - 1).and_then(Option::take)) {
+pub(crate) fn thread_free(th: &Thread) {
+    if let Some(th) = w(|w| w.threads.get_mut(th.0 - 1).and_then(Option::take)) {
         t(format!("th-{}", th.id));
     }
-    0
 }
-pub(crate) fn ts_thread_set_name(th: usize, name: &str) {
-    let id = w(|w| w.threads[th - 1].as_ref().unwrap().id);
+pub(crate) fn thread_set_name(th: &Thread, name: &str) {
+    let id = w(|w| w.threads[th.0 - 1].as_ref().unwrap().id);
     t(format!("name{id}={name}"));
 }
 
 // ---- the platform, the engine's leaves
 pub(crate) fn sleep(ms: u32) {
     t(format!("sleep{ms}"));
-}
-#[allow(non_snake_case)]
-pub(crate) fn PlatGetLastError() -> u32 {
-    0
 }
 pub(crate) fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
     let s = std::str::from_utf8(path.strip_suffix(b"\0").unwrap_or(path)).ok()?;
@@ -350,7 +349,7 @@ fn delete_wave_data(s: usize) {
 }
 fn duplicate_sample(s: usize, out: &mut usize) -> i32 {
     let copy = Sample(s).duplicate().map_or(0, |c| c.0);
-    Sample(copy).store_data(Sample(s).data().unwrap_or(0));
+    Sample(copy).store_data(Sample(s).data());
     let from = label(s);
     let n = new_label(copy);
     t(format!("dup:S{from}>S{n}"));
@@ -414,7 +413,8 @@ fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
     let len = name.len() as u32;
     Sample(s).store_wave(WaveMeta {
         filename: &name,
-        data: (0x1000 + n) as usize,
+        // the fake's wave: its frame count names it in the log
+        data: Some(crate::mixer::SampleData::tone(0x1000 + n as u32, 1, 8000)),
         length_in_bytes: len * 1000,
         bits: 8,
         length_in_samples: len * 500 + if name[1] == b'2' { 0 } else { 17 },
@@ -553,29 +553,28 @@ fn mark(fail: bool) -> &'static str {
         ""
     }
 }
-pub(crate) fn dm_loader_create(out: &mut usize, options: i32) -> i32 {
+pub(crate) fn dm_loader_create(options: i32) -> Result<LoaderId, DmError> {
     let f = w(|w| w.fail_loader);
     t(format!("dmloader{options}{}", mark(f)));
     if f {
-        return 1;
+        return Err(DmError::InvalidArgument);
     }
     let id = next_dm();
-    *out = w(|w| alloc(&mut w.loaders, Loader { id, resolve: None }));
-    0
+    Ok(LoaderId::of_index(w(|w| alloc(&mut w.loaders, Loader { id, resolve: None })) - 1))
 }
-pub(crate) fn dm_loader_release(l: usize) {
-    let id = if l == 0 { 0 } else { w(|w| w.loaders[l - 1].take().unwrap().id) };
+pub(crate) fn dm_loader_release(l: Option<LoaderId>) {
+    let id = l.map_or(0, |l| w(|w| w.loaders[l.index()].take().unwrap().id));
     t(format!("dmloader-{id}"));
 }
-pub(crate) fn dm_loader_add_resolver(l: usize, resolve: Resolve) -> i32 {
+pub(crate) fn dm_loader_add_resolver(l: LoaderId, resolve: Resolve) -> Result<(), DmError> {
     t("resolver".into());
-    w(|w| w.loaders[l - 1].as_mut().unwrap().resolve = Some(resolve));
-    0
+    w(|w| w.loaders[l.index()].as_mut().unwrap().resolve = Some(resolve));
+    Ok(())
 }
-pub(crate) fn dm_loader_get_segment(l: usize, name: &str, out: &mut usize) -> i32 {
-    let mut resolve = w(|w| w.loaders[l - 1].as_mut().unwrap().resolve.take().unwrap());
+pub(crate) fn dm_loader_get_segment(l: LoaderId, name: &str) -> Result<SegmentId, DmError> {
+    let mut resolve = w(|w| w.loaders[l.index()].as_mut().unwrap().resolve.take().unwrap());
     let data = resolve(name);
-    w(|w| w.loaders[l - 1].as_mut().unwrap().resolve = Some(resolve));
+    w(|w| w.loaders[l.index()].as_mut().unwrap().resolve = Some(resolve));
     let len = data.as_ref().map_or(99, |d| d.len());
     let mut text = data.as_ref().map_or_else(|| b"-".to_vec(), |d| d.clone());
     for b in &mut text {
@@ -585,91 +584,101 @@ pub(crate) fn dm_loader_get_segment(l: usize, name: &str, out: &mut usize) -> i3
     }
     t(format!("getseg:{name}={len}:{}", String::from_utf8_lossy(&text)));
     if data.is_none() || text.first() == Some(&b'F') {
-        return 2;
+        return Err(DmError::NotFound);
     }
     let id = next_dm();
-    *out = w(|w| alloc(&mut w.segments, Segment { id, repeats: 0 }));
-    0
+    Ok(SegmentId::of_index(w(|w| alloc(&mut w.segments, Segment { id, repeats: 0 })) - 1))
 }
-pub(crate) fn dm_segment_release(s: usize) {
-    let id = w(|w| w.segments[s - 1].take().unwrap().id);
+pub(crate) fn dm_segment_release(s: SegmentId) {
+    let id = w(|w| w.segments[s.index()].take().unwrap().id);
     t(format!("seg-{id}"));
 }
-pub(crate) fn dm_segment_get_repeats(s: usize) -> u32 {
+pub(crate) fn dm_segment_get_repeats(s: SegmentId) -> u32 {
     let (id, rep) = w(|w| {
-        let seg = w.segments[s - 1].as_ref().unwrap();
+        let seg = w.segments[s.index()].as_ref().unwrap();
         (seg.id, seg.repeats)
     });
     t(format!("getrep{id}"));
     rep
 }
-pub(crate) fn dm_segment_set_repeats(s: usize, r: u32) {
+pub(crate) fn dm_segment_set_repeats(s: SegmentId, r: u32) {
     let id = w(|w| {
-        let seg = w.segments[s - 1].as_mut().unwrap();
+        let seg = w.segments[s.index()].as_mut().unwrap();
         seg.repeats = r;
         seg.id
     });
     t(format!("setrep{id}={r}"));
 }
-pub(crate) fn dm_performance_create(out: &mut usize, rate: u32) -> i32 {
+pub(crate) fn dm_performance_create(rate: u32) -> Result<PerformanceId, DmError> {
     let f = w(|w| w.fail_performance);
     t(format!("dmperf{rate}{}", mark(f)));
     if f {
-        return 1;
+        return Err(DmError::InvalidArgument);
     }
     let id = next_dm();
-    *out = w(|w| alloc(&mut w.perfs, id));
-    0
+    Ok(PerformanceId::of_index(w(|w| alloc(&mut w.perfs, id)) - 1))
 }
-pub(crate) fn dm_performance_release(p: usize) {
-    let id = if p == 0 { 0 } else { w(|w| w.perfs[p - 1].take().unwrap()) };
+pub(crate) fn dm_performance_release(p: Option<PerformanceId>) {
+    let id = p.map_or(0, |p| w(|w| w.perfs[p.index()].take().unwrap()));
     t(format!("dmperf-{id}"));
 }
-fn seg_id(s: usize) -> i32 {
-    if s == 0 {
-        0
+fn seg_id(s: Option<SegmentId>) -> i32 {
+    s.map_or(0, |s| w(|w| w.segments[s.index()].as_ref().unwrap().id))
+}
+fn played(fail: bool) -> Result<(), DmError> {
+    if fail {
+        Err(DmError::FileCorrupt)
     } else {
-        w(|w| w.segments[s - 1].as_ref().unwrap().id)
+        Ok(())
     }
 }
-pub(crate) fn dm_performance_play_segment(_p: usize, s: usize, timing: i32) -> i32 {
+pub(crate) fn dm_performance_play_segment(
+    _p: Option<PerformanceId>,
+    s: Option<SegmentId>,
+    timing: i32,
+) -> Result<(), DmError> {
     let f = w(|w| w.fail_play);
     t(format!("playseg{}/{timing}{}", seg_id(s), mark(f)));
-    if f {
-        3
-    } else {
-        0
-    }
+    played(f)
 }
-pub(crate) fn dm_performance_play_transition(_p: usize, s: usize, e: i32, timing: i32) -> i32 {
+pub(crate) fn dm_performance_play_transition(
+    _p: Option<PerformanceId>,
+    s: Option<SegmentId>,
+    e: i32,
+    timing: i32,
+) -> Result<(), DmError> {
     let f = w(|w| w.fail_play);
     t(format!("trans{}/{e}/{timing}{}", seg_id(s), mark(f)));
-    if f {
-        3
-    } else {
-        0
-    }
+    played(f)
 }
-pub(crate) fn dm_performance_set_volume(_p: usize, v: f32) {
+pub(crate) fn dm_performance_set_volume(_p: Option<PerformanceId>, v: f32) {
     t(format!("dmvol={}", bits(v)));
 }
-pub(crate) fn dm_performance_set_groove_level(_p: usize, level: u8) {
+pub(crate) fn dm_performance_set_groove_level(_p: Option<PerformanceId>, level: u8) {
     t(format!("groove={level}"));
 }
-pub(crate) fn dm_performance_stop(_p: usize, lookahead_ms: u32) {
+pub(crate) fn dm_performance_stop(_p: Option<PerformanceId>, lookahead_ms: u32) {
     t(format!("dmstop{lookahead_ms}"));
 }
-pub(crate) fn dm_performance_set_reverb(_p: usize, enabled: bool, gain: f32, mix: f32, time: f32, hf: f32) {
+pub(crate) fn dm_performance_set_reverb(
+    _p: Option<PerformanceId>,
+    enabled: bool,
+    gain: f32,
+    mix: f32,
+    time: f32,
+    hf: f32,
+) {
     t(format!("reverb{}/{}/{}/{}/{}", enabled as i32, bits(gain), bits(mix), bits(time), bits(hf)));
 }
 /// The built-in general MIDI set (SEGeneralMIDI.c): four bytes here.
 pub(crate) fn general_midi_set() -> &'static [u8] {
     b"RIFF"
 }
-pub(crate) fn dm_performance_render_pcm(_p: usize, buffer: &mut [f32], options: i32) -> i32 {
-    t(format!("render{}/{options}", buffer.len()));
+pub(crate) fn dm_performance_render_pcm(_p: PerformanceId, buffer: &mut [f32]) -> Result<(), DmError> {
+    // the options the conductor always asked for: float stereo (DmRender_FLOAT | DmRender_STEREO)
+    t(format!("render{}/6", buffer.len()));
     buffer.fill(0.5);
-    0
+    Ok(())
 }
 
 // ---- the replay
@@ -718,7 +727,7 @@ fn dump_samples() {
         t(format!(
             "S{l}[{},{:x},{},{},{},{},{},{},{},{},{}]",
             if file.is_empty() { "-" } else { file },
-            s.data().unwrap_or(0),
+            s.data().map_or(0, |d| d.frames),
             bits(s.volume().unwrap_or(0.0)),
             bits(s.pan().unwrap_or(0.0)),
             bits(s.pitch().unwrap_or(0.0)),
@@ -954,7 +963,7 @@ impl Replay {
                     (Some(m), None) if which != 3 => {
                         // the C++ `SetVolume(node)`, `SetPan(node)`, `SetPitch(node)` took the lock before testing
                         // the node (the Rust calls take a node, so the driver takes it)
-                        crate::sound::sys::locked(m.critical_section().expect("a live manager"), || ());
+                        crate::sound::sys::locked(&m.critical_section().expect("a live manager"), || ());
                         OK
                     }
                     _ => OK,
@@ -1007,7 +1016,7 @@ impl Replay {
                 format!("{r} {}", bits(m.and_then(SoundManagerId::master_volume).unwrap_or(0.0)))
             }
             "misc" => {
-                let lock = m.and_then(SoundManagerId::critical_section).is_some_and(|l| l != 0);
+                let lock = m.and_then(SoundManagerId::critical_section).is_some();
                 let av = m.and_then(SoundManagerId::available_channels).unwrap_or(0);
                 let delay = m.and_then(SoundManagerId::highest_timer_delay).unwrap_or(0);
                 let max = m.and_then(SoundManagerId::max_channels).unwrap_or(0);

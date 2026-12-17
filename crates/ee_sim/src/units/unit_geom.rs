@@ -93,17 +93,17 @@ pub fn geometry_in<R>(
     project(world, &source)
 }
 
-/// Resolves `unit` and its projection under a single `owner.inspect` read.
+/// Use the same unit resolution as other record reads. The generational
+/// ID, view and any linked geometry all belong to this one borrow.
 pub fn geometry_for<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl Into<UnitKey>,
     project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
 ) -> Option<R> {
-    let key = unit.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
-        return None;
-    }
-    owner.inspect(|world| geometry_in(world, key, project))
+    super::rec::with_world_unit_in(owner, unit, |world, id, _| {
+        let source = UnitView::from_world_id(world, id)?;
+        project(world, &source)
+    })?
 }
 
 pub fn position_of_in(world: &crate::World, unit: impl Into<UnitKey>) -> [f32; 3] {
@@ -137,14 +137,6 @@ pub fn distance_squared_to_unit_of_for(
 /// Squared distance between two complex units in `world`.
 pub fn complex_distance_in(world: &crate::World, a: u64, b: u64) -> Option<f32> {
     geometry_in(world, a, |world, first| Some(distance_squared_to(first, &UnitView::from_world_handle(world, b)?)))
-}
-
-/// Squared distance between two complex units in `owner`.
-pub fn complex_distance_for(owner: &dyn crate::world::game_hooks::GameWorld, a: u64, b: u64) -> Option<f32> {
-    if a == 0 {
-        return None;
-    }
-    owner.inspect(|world| complex_distance_in(world, a, b))
 }
 
 #[cfg(test)]
@@ -287,23 +279,25 @@ mod tests {
 
         // `_in` and `_for` helpers read strictly from the supplied world/owner.
         first.inspect(|w| {
+            // A null unit must short-circuit before borrowing the owner again.
+            assert_eq!(geometry_for(first, UnitKey::ComplexOf(0), |_, _| Some(())), None);
             assert_eq!(position_of_in(w, cx_a), [1.0, 2.0, 3.0]);
             assert_eq!(position_of_in(w, simple_a), [4.5, 6.5, 0.0]);
             assert_eq!(distance_squared_to_unit_of_in(w, cx_a, simple_a), 25.0);
             assert_eq!(complex_distance_in(w, cx_a, peer_a), Some(25.0));
+            assert_eq!(complex_distance_in(w, cx_a, peer_b), None);
         });
         second.inspect(|w| {
             assert_eq!(position_of_in(w, cx_b), [10.0, 20.0, 30.0]);
             assert_eq!(position_of_in(w, simple_b), [16.5, 28.5, 0.0]);
             assert_eq!(distance_squared_to_unit_of_in(w, cx_b, simple_b), 100.0);
             assert_eq!(complex_distance_in(w, cx_b, peer_b), Some(169.0));
+            assert_eq!(complex_distance_in(w, cx_b, peer_a), None);
         });
 
         assert_eq!(position_of_for(first, UnitKey::ComplexOf(cx_a)), [1.0, 2.0, 3.0]);
         assert_eq!(position_of_for(second, UnitKey::ComplexOf(cx_b)), [10.0, 20.0, 30.0]);
         assert_eq!(distance_squared_to_unit_of_for(first, cx_a, simple_a), 25.0);
         assert_eq!(distance_squared_to_unit_of_for(second, cx_b, simple_b), 100.0);
-        assert_eq!(complex_distance_for(first, cx_a, peer_a), Some(25.0));
-        assert_eq!(complex_distance_for(second, cx_b, peer_b), Some(169.0));
     }
 }

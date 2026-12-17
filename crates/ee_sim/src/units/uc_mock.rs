@@ -1,8 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::units::uc_anim::UcRegions;
-use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
+use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
@@ -27,7 +26,6 @@ pub struct Mock {
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i32)>,
     pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
-    pub on_map: bool,
     pub visible_to_current: bool,
     pub seen_reads: Vec<(usize, u64)>,
     /// Unit, edit count before placement, and resulting requested translation.
@@ -80,7 +78,6 @@ pub struct Mock {
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
     pub human: bool,
-    pub limit: i32,
     pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
@@ -166,8 +163,6 @@ pub struct Mock {
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
     pub escape: Option<[f32; 2]>,
-    pub regions: crate::combat::regions::EeCombatUnitRegions,
-    pub path_marker: bool,
     pub garrison: Vec<Option<u64>>,
     pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], usize, bool)>,
@@ -175,12 +170,16 @@ pub struct Mock {
 }
 
 impl Mock {
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        if self.tile_at(xy) == 0 {
+            0.
+        } else {
+            self.elevation
+        }
+    }
+
     pub fn visible(mut self) -> Self {
         self.visible_to_current = true;
-        self
-    }
-    pub fn placed(mut self) -> Self {
-        self.on_map = true;
         self
     }
     pub fn during_cinematic(mut self) -> Self {
@@ -281,10 +280,6 @@ impl Mock {
         self.creation.tile_size = size;
         self
     }
-    pub fn weight(mut self, weight: i32) -> Self {
-        self.creation.weight = weight;
-        self
-    }
     pub fn cruise(mut self, altitude: f32) -> Self {
         self.creation.cruise = altitude;
         self
@@ -363,8 +358,9 @@ impl crate::units::uc_body::PlacementHost for Mock {
         self.allocations.push((class, player, placement));
         self.new_unit
     }
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64 {
         self.moves.push((unit, xy));
+        self.class_by_unit.get(&unit).copied().unwrap_or_default()
     }
     fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
@@ -378,8 +374,25 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_world(&mut self, _: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
-        Default::default()
+    fn placement_world(
+        &mut self,
+        class: u64,
+        _: usize,
+        site: PlacementSite<'_>,
+    ) -> crate::units::uc_body::PlacementWorld {
+        self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true });
+        let profile = self.class_profile(class);
+        match site {
+            PlacementSite::TileCenter(center) if profile.needs_transform() => *center = self.project_ground(0, *center),
+            PlacementSite::Building(tile, point) => {
+                *point = crate::units::ucb_release::building_site(profile.unit_type, tile, |center| {
+                    (self.tile_at(tile) != 0).then(|| self.project_ground(0, center))
+                });
+            }
+            PlacementSite::Mine(tile, height) => *height = self.ground_height_at(tile),
+            PlacementSite::Matrix | PlacementSite::TileCenter(_) => {}
+        }
+        crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
@@ -404,6 +417,31 @@ impl crate::units::uc_body::TileSpawn for Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
+    fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
+        self.ripple_sources.push(unit);
+        if self.ripple_points.is_empty() || !self.seen_by_current(unit) {
+            return None;
+        }
+        let mut model = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut model.m);
+        let handle = crate::geom::model_handle::ModelHandle::new(0, std::num::NonZeroU32::MIN);
+        let tags = (0..self.ripple_points.len()).map(|idx| (handle, idx as u32)).collect();
+        Some(super::uc_anim::RippleSource { model, tags })
+    }
+    fn ripple_sample(
+        &mut self,
+        class: u64,
+        _: u64,
+        model: &ee_base::math::types::GeTransformation,
+        (_, index): crate::geom::graphic::Tag,
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
+        use ee_base::math::um::floor;
+        let [x, y, z] = self.ripple_points[index as usize];
+        let location = model.apply_point(ee_base::math::types::Ge3DPoint::new(x, y, z));
+        let ground = self.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
+        Some((location, ground, class))
+    }
+
     fn set_land_planet(&mut self, unit: u64) {
         self.planet_units.push(unit);
     }
@@ -421,27 +459,32 @@ impl crate::units::uc_body::UnitActionHost for Mock {
 }
 
 impl UcHost for Mock {
-    fn unit_is_wall(&mut self, _: u64) -> bool {
-        self.wall
+    fn begin_dying_animation(&mut self, unit: u64) -> bool {
+        self.edit_unit(unit, UnitEdit::PhysicsAction(2));
+        !self.wall
     }
-    fn computer_controlled(&mut self, _: u64) -> bool {
-        self.computer
+    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+        if self.current_goal(unit) == 0 {
+            self.edit_unit(unit, UnitEdit::PhysicsAction(0));
+            return None;
+        }
+        let (edit, pose) = super::uc_create::centre_pose(self.tile_coords(unit), self.physical_position(unit), 0.25);
+        self.edit_unit(unit, edit);
+        Some(pose)
     }
-    fn unit_can_fly(&mut self, _: u64) -> bool {
-        self.flying.is_some()
-    }
-    fn flight_height(&mut self, _: u64) -> f32 {
-        self.flying.unwrap()
+    fn centre_goal(&mut self, unit: u64) -> u64 {
+        let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
+        self.new_location([x, y, self.flying.unwrap_or(self.elevation)])
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
     }
-    fn ground_type(&mut self, _: u64) -> i32 {
-        self.rest.terrain
-    }
-    fn on_map_edge(&mut self, xy: [i32; 2]) -> bool {
+    fn tile_is_free(&mut self, xy: [i32; 2]) -> bool {
+        if self.tile_at(xy) == 0 || !super::uc_rest::free_terrain(self.rest.terrain) {
+            return false;
+        }
         self.rest.edges.push(xy);
-        false
+        true
     }
 
     fn next_part(&mut self, unit: u64) -> u64 {
@@ -474,10 +517,6 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
-    fn has_tile_node(&self, _: u64) -> bool {
-        self.on_map
-    }
-
     fn animation_input(
         &mut self,
         _: u64,
@@ -497,11 +536,8 @@ impl UcHost for Mock {
     fn fires_over_walls(&mut self, _: u64) -> bool {
         self.fires_over_walls
     }
-    fn animation_state(&mut self, _: u64) -> u32 {
-        self.animation_state
-    }
-    fn animation_paused(&mut self, _: u64) -> bool {
-        self.animation_paused
+    fn animation_progress(&mut self, _: u64) -> (u32, bool, u32) {
+        (self.animation_state, self.animation_paused, self.frame)
     }
     fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
@@ -529,23 +565,42 @@ impl UcHost for Mock {
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
-    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-        self.projections_to_tile.push(point);
-        [0, 0]
+    fn launch_site(
+        &mut self,
+        _: u64,
+        tile: [i32; 2],
+        point: [f32; 3],
+        _: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot) {
+        let tile = if self.tile_at(tile) != 0 {
+            tile
+        } else {
+            self.projections_to_tile.push(point);
+            [0, 0]
+        };
+        (tile, super::uc_create::SpecialShot::Ordinary)
     }
-    fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
-        self.turret_reads.push(index);
-        self.turret_angles.get(index).copied().unwrap_or_default()
-    }
-    fn turret_motion(&mut self, _: u64) -> (f32, f32, f32) {
-        (0., self.turret_rate, self.clock.seconds)
-    }
-    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+    fn turn_mounts(&mut self, unit: u64, mut input: super::turret::EeUnitsTurretsIn) {
+        input.alive = self.living(unit);
+        if !input.aim && !input.alive {
+            return;
+        }
+        input.turn_rate = self.turret_rate;
+        input.tick_seconds = self.clock.seconds;
+        self.read_transform(unit, &mut input.location);
         self.turret_models.push(unit);
-        self.turret_angles
+        let mut parts: Vec<_> = self
+            .turret_angles
             .iter()
-            .map(|&angle| crate::units::turret::EeUnitsTurretPart { angle, ..Default::default() })
-            .collect()
+            .map(|&angle| super::turret::EeUnitsTurretPart { angle, ..Default::default() })
+            .collect();
+        super::turret::turn_turrets(&input, &mut parts);
+        for (index, part) in parts.iter().enumerate() {
+            self.turret_reads.push(index);
+            if self.turret_angles[index] != part.angle {
+                self.edit_unit(unit, UnitEdit::TurretAngle(index, part.angle));
+            }
+        }
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn { state: self.attack_frame, ..Default::default() };
@@ -553,48 +608,20 @@ impl UcHost for Mock {
         frames
     }
 
-    fn restore_health(&mut self, unit: u64) {
+    fn initialize_health(&mut self, class: u64, unit: u64) {
+        self.edit_unit(unit, UnitEdit::HealDelayFrom(class));
         self.restored.push(unit);
     }
-    fn stray_distance(&mut self) -> f32 {
-        0.25
+    fn initialize_loadout(&mut self, class: u64, unit: u64) {
+        self.edit_unit(unit, UnitEdit::RememberMaxHitPoints);
+        self.edit_unit(unit, UnitEdit::Velocity(0.));
+        self.edit_unit(unit, UnitEdit::LoadoutFrom(class));
     }
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
-        let projectile = self.projectile_class(class);
-        let unit_type = self.unit_type_id(unit);
-        let has_special = self.class_profile(class).special_attack;
-        let tag = self.weapon_tag(unit);
-        let building = self.class_profile(class).category == super::uc_create::CATEGORY_BUILDING;
-        let bomb = projectile != 0 && self.class_profile(projectile).category == super::uc_create::CATEGORY_BOMB;
-        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut location.m);
-        super::uc_create::Shot {
-            projectile,
-            unit_type,
-            special: false,
-            has_special,
-            tag,
-            building,
-            bomb,
-            location,
-            scale: self.unit_stats_scale(unit),
-        }
-    }
-    fn special_shot(&mut self, _: u64, _: bool) -> super::uc_create::SpecialShot {
-        super::uc_create::SpecialShot::Ordinary
-    }
-    fn weapon_tag(&mut self, _: u64) -> u32 {
-        0
-    }
-    fn unit_stats_scale(&mut self, _: u64) -> f32 {
-        0.
-    }
-
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, _: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
+    fn sound_schedule(&self, _: u64) -> Option<crate::units::uc_body::SoundSchedule> {
         None
     }
     fn instant_build(&self, _unit: u64) -> bool {
@@ -634,32 +661,18 @@ impl UcHost for Mock {
         self.trail_emissions.push((class, unit, self.edits.len()));
         Some(self.trail_duration)
     }
-    fn wake_timer(&mut self, unit: u64) -> i32 {
-        self.wake_reads.push(unit);
-        self.wake
-    }
-    fn ripple_step(&mut self, _: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+    fn ripple_step(&mut self, _: u64, unit: u64, projectile: bool) -> Option<crate::units::uc_anim::RippleStep> {
         use crate::units::uc_anim::RippleStep;
-        if self.current_tile == 0 || !RippleStep::water(self.terrain) {
+        if projectile || self.current_tile == 0 || !RippleStep::water(self.terrain) {
             return None;
         }
+        self.wake_reads.push(unit);
         Some(RippleStep {
-            timer: self.wake_timer(unit),
+            timer: self.wake,
             rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit),
             interval: self.ripple_interval,
             tick: self.clock.ms,
         })
-    }
-    fn ripple_points(&mut self, unit: u64) -> usize {
-        self.ripple_sources.push(unit);
-        self.ripple_points.len()
-    }
-    fn physical_scale(&mut self, _: u64) -> f32 {
-        1.
-    }
-    fn ripple_offset(&mut self, _: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-        let [x, y, z] = self.ripple_points[index];
-        ee_base::math::types::Ge3DPoint::new(x, y, z)
     }
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         self.ripple_emissions.push((class, [at.m[0][3], at.m[1][3], at.m[2][3]]));
@@ -682,7 +695,7 @@ impl UcHost for Mock {
             transform,
             tile: self.tile_coords(unit),
             size: self.class_profile(class).tile_size,
-            human: self.human_owner(unit),
+            human: self.human,
         })
     }
 
@@ -734,9 +747,6 @@ impl UcHost for Mock {
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers
     }
-    fn ground_height(&mut self, _: u64) -> f32 {
-        self.elevation
-    }
     fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation
     }
@@ -765,7 +775,10 @@ impl UcHost for Mock {
         }
     }
 
-    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+    fn ground_location(&mut self, class: u64, map: Option<u64>, at: &mut [f32; 3]) {
+        if let Some(map) = map {
+            *at = self.project_ground(map, *at);
+        }
         self.ground_calls.push((class, *at));
         if let Some(p) = self.grounded {
             *at = p;
@@ -784,9 +797,6 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)
-    }
-    fn human_owner(&mut self, _: u64) -> bool {
-        self.human
     }
     fn unit_type_id(&mut self, _: u64) -> u32 {
         self.creation.unit_type as u32
@@ -825,10 +835,11 @@ impl UcHost for Mock {
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         self.health_changes.push((unit, hit_points));
     }
-    fn refresh_active_group(&mut self, unit: u64) {
-        if self.selected_unit == Some(unit) {
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        if healed && self.selected_unit == Some(unit) {
             self.panel_resets += 1;
         }
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
     fn regeneration_input(
         &mut self,
@@ -903,7 +914,11 @@ impl UcRust for Mock {
 
 impl crate::units::uc_create::EscapeHost for Mock {
     fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
-        self.escape
+        if self.computer {
+            self.escape
+        } else {
+            None
+        }
     }
 }
 
@@ -919,23 +934,52 @@ impl crate::units::uc_create::FarmHost for Mock {
     }
 }
 impl UcCreateRust for Mock {
-    fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
+    fn prepare_launch(&mut self, class: u64, unit: u64) -> super::uc_create::LaunchSource {
         self.tag_reads.push(unit);
-        (self.weapon_count, Default::default())
+        let projectile = self.projectile_class(class);
+        let unit_type = self.unit_type_id(unit);
+        let has_special = self.class_profile(class).special_attack;
+        let tag = 0;
+        let building = self.class_profile(class).category == super::uc_create::CATEGORY_BUILDING;
+        let bomb = projectile != 0 && self.class_profile(projectile).category == super::uc_create::CATEGORY_BOMB;
+        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut location.m);
+        super::uc_create::Shot {
+            projectile,
+            unit_type,
+            special: false,
+            has_special,
+            tag,
+            building,
+            bomb,
+            location,
+            scale: 0.,
+        }
+        .prepare(self.weapon_count.unwrap_or_default(), Default::default(), |_| self.launch_tag.take())
     }
-    fn turret_part(&mut self, _: u64) -> Option<(u32, FormulaTrace)> {
-        self.turret.map(|p| (p, Default::default()))
+    fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
+        (self.projectile_class(class), self.unit_player_id(unit) as i32)
     }
-    fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
-        self.launch_tag.take()
+    fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
+        let velocity = self.unit_velocity(unit);
+        let complex = self.complex_handle(shot);
+        self.edit_unit(complex, UnitEdit::Velocity(velocity));
+        let here = self.physical_position(unit);
+        let complex = self.complex_handle(shot);
+        self.edit_unit(complex, UnitEdit::Height(here[2]));
+        complex
     }
-}
-
-impl UcRegions for Mock {
-    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
-        (self.on_map && !self.path_marker).then(|| (self.tile_coords(simple), self.complex_handle(simple)))
-    }
-    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
-        edit(&mut self.regions);
+    fn turret_launch(&mut self, unit: u64) -> Option<super::uc_create::TurretLaunch> {
+        let index = self.turret? as usize;
+        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut location.m);
+        self.turret_reads.push(index);
+        Some(super::uc_create::TurretLaunch {
+            chain: self.launch_tag.take(),
+            location,
+            scale: 0.,
+            yaw: self.turret_angles.get(index).copied().unwrap_or_default(),
+            trace: Default::default(),
+        })
     }
 }

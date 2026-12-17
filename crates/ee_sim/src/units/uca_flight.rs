@@ -2,29 +2,14 @@
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
 use crate::ids::AtcId;
-use crate::units::cu_records::{FloatField, RecordQuery};
+use crate::units::eu_more::UnitRecords;
 
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
-use crate::units::uu::UuHost;
-use crate::units::uu_host::Session as WorldUnits;
-use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, uc_view, ucn_noted};
-
-pub(super) fn goal_kind_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u8 {
-    if goal == 0 {
-        0
-    } else {
-        owner.inspect(|w| goal_obj::goal_kind_at_in(w, goal as usize))
-    }
-}
+use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, ucn_noted};
 
 pub(super) fn patrol_target_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
     goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64
-}
-
-pub(super) fn location_point_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [f32; 3] {
-    let pt = goal_calls::goal_location_point_any_for(owner, goal);
-    [pt.x, pt.y, pt.z]
 }
 
 pub(super) fn explore_center_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [f32; 3] {
@@ -59,10 +44,6 @@ pub(super) fn set_attack_target_in(owner: &dyn crate::world::game_hooks::GameWor
     goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));
 }
 
-pub(super) fn goal_flag_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> bool {
-    owner.inspect(|w| goal_obj::goal_b1c_in(w, goal))
-}
-
 pub(super) fn new_location_in(owner: &dyn crate::world::game_hooks::GameWorld, target: [f32; 3], flag: bool) -> u64 {
     goal_calls::goal_new_location_in(
         owner,
@@ -88,19 +69,12 @@ pub(super) fn attack_ground_goal_in(
 }
 
 impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
-    fn goal(&mut self, unit: u64) -> u64 {
-        rec::with_unit_in(self.records.owner, unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-            .unwrap_or_default()
-    }
-    fn goal_kind(&mut self, goal: u64) -> u8 {
-        goal_kind_in(self.records.owner, goal)
+    fn flight_order(&mut self, actor: (u64, u64), retained: Option<u64>) -> FlightOrder {
+        self.map_records(|world| FlightOrder::read(world, actor, retained))
     }
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
         let target = patrol_target_in(self.records.owner, goal);
         self.tile_xy(target)
-    }
-    fn location_point(&mut self, goal: u64) -> [f32; 3] {
-        location_point_in(self.records.owner, goal)
     }
     fn explore_center(&mut self, goal: u64) -> [f32; 3] {
         explore_center_in(self.records.owner, goal)
@@ -115,10 +89,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn step_goal(&mut self, goal: u64, unit: u64) {
         step_goal_in(self.records.owner, goal, unit);
     }
-    fn traffic_type(&mut self, unit: u64) -> i32 {
-        rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| c.map_or(0, |c| c.fields.mAirTrafficType))
-            .unwrap_or_default()
-    }
     fn ground_target(&mut self, goal: u64) -> [f32; 3] {
         let pt = crate::combat::goal_objects::ground_target_point_for(self.records.owner, goal);
         [pt.x, pt.y, pt.z]
@@ -129,64 +99,24 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn destination(&mut self, unit: u64, goal: u64, target: &mut [f32; 3]) {
         destination_in(self.records.owner, unit, goal, target);
     }
-    fn attack_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of_for(self.records.owner, goal).target
-    }
-    fn complex(&mut self, unit: u64) -> u64 {
-        self.records.owner.inspect(|w| rec::complex_handle_in(w, unit))
-    }
-    fn has_projectile(&mut self, unit: u64) -> bool {
-        rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-            c.is_some_and(|c| c.links.mProjectileClass.is_some())
-        })
-        .unwrap_or(false)
-    }
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, target)
-    }
-    fn location(&mut self, unit: u64) -> [f32; 3] {
-        rec::with_unit_in(self.records.owner, unit, |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-        .unwrap_or_default()
-    }
-    fn footprint(&mut self, unit: u64) -> ([i32; 2], i32) {
-        rec::with_unit_and_class_in(self.records.owner, unit, |_, u, c| {
-            ([u.rts.mTileX, u.rts.mTileY], c.map_or(0, |c| c.fields.mTileSize))
-        })
-        .unwrap_or_default()
     }
     fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
         rec::with_unit_in(self.records.owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
-    fn cruise(&mut self, class: u64) -> f32 {
-        self.records.owner.inspect(|w| w.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude))
-    }
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
         crate::units::landing::find_landing_point_in(self.records.owner, unit, target);
-    }
-    fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
-        crate::units::uc_body::UcHost::tile_at(self, xy)
-    }
-    fn closest_tile(&mut self, at: [f32; 3]) -> u64 {
-        crate::terrain::ground::closest_tile(self.records.owner, at).0
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        WorldUnits(self.records.owner).tile_height(tile)
     }
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
     }
-    fn traffic(&mut self, unit: u64) -> Option<AtcId> {
-        self.records
-            .owner
-            .inspect(|world| uc_view::air_traffic(&crate::world::UnitView::from_world_handle(world, unit)?))
+    fn airfield(&mut self, unit: u64) -> Airfield {
+        rec::with_unit_and_class_in(self.records.owner, unit, Airfield::read).unwrap_or_default()
     }
-    fn remove_plane(&mut self, control: Option<AtcId>, unit: u64) {
-        if let Some(id) = control {
-            let base = self.home(unit);
-            atc::host_remove_plane(self.records.owner, id, p(base), p(unit));
+    fn remove_plane(&mut self, field: Airfield, unit: u64) {
+        if let Some(id) = field.control {
+            atc::host_remove_plane(self.records.owner, id, p(field.home), p(unit));
         }
     }
     fn load_at_home(&mut self, unit: u64) {
@@ -209,35 +139,19 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn take_off_carrier(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_take_off_from_carrier(self.records.owner, class, unit);
     }
-    fn nearest_airport(&mut self, control: Option<AtcId>, unit: u64) -> u64 {
-        control.map_or(0, |id| atc::host_find_nearest_airport(self.records.owner, id, p(unit)) as u64)
-    }
-    fn home(&mut self, unit: u64) -> u64 {
-        self.records
-            .owner
-            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.home_base_handle()))
-    }
-    fn home_facing(&mut self, unit: u64) -> u32 {
-        let base = self.home(unit);
-        rec::with_unit_in(self.records.owner, base, |b| b.complex.mFacing).unwrap_or_default()
+    fn nearest_airport(&mut self, unit: u64) -> u64 {
+        rec::with_unit_and_class_in(self.records.owner, unit, |world, aircraft, class| {
+            Airfield::read(world, aircraft, class)
+                .control
+                .map_or(0, |id| atc::nearest_airport(world, id, p(unit)) as u64)
+        })
+        .unwrap_or(0)
     }
     fn approach_runway(&mut self, class: u64, unit: u64, dir: (i32, i32)) {
         ucn_noted::ee_units_ucn_approach_runway(self.records.owner, class, unit, dir.0, dir.1);
     }
-    fn targets_enemies(&mut self, unit: u64) -> bool {
-        rec::with_world_unit_in(self.records.owner, unit, |w, _, u| {
-            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
-        })
-        .flatten()
-        .is_some_and(|b| b.mCanTargetEnemies)
-    }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Search(self.records.owner),
-            unit,
-            tile,
-            radius,
-        )
+        crate::units::uu_body::game::Search::Near(tile, radius).run(self.records.owner, unit)
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
         set_attack_target_in(self.records.owner, goal, enemy);
@@ -248,9 +162,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             unit,
             0,
         );
-    }
-    fn goal_flag(&mut self, goal: u64) -> bool {
-        goal_flag_in(self.records.owner, goal)
     }
     fn new_location(&mut self, target: [f32; 3], flag: bool) -> u64 {
         new_location_in(self.records.owner, target, flag)
@@ -264,12 +175,24 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed_in(self.records.owner, class, unit);
     }
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u64, u64)> {
-        let id = control?;
-        self.records.owner.inspect(|w| {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read_in(w, |world, aircraft| atc::airport_slot(world, id, index, aircraft))
-        })?
+    fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool {
+        use crate::units::{
+            cu_records::{Link, Query},
+            cu_world,
+        };
+        let Some(control) = control else { return false };
+        let mut scan = AirportScan::new(choice);
+        while !scan.done {
+            cu_world::replace_link(self.records.owner, unit, |world, aircraft| {
+                let next = scan.select(|index| atc::airport_slot(world, control, index, aircraft))?;
+                Some(cu_world::LinkChange {
+                    previous: Query::HomeBase.get(world, aircraft) as u64,
+                    next,
+                    link: Link::HomeBase,
+                })
+            });
+        }
+        scan.index != 0
     }
     fn kill(&mut self, unit: u64) {
         crate::units::cu_body::kill(
@@ -298,86 +221,73 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             false,
         );
     }
-    fn waypoint(&mut self, unit: u64) -> Option<[f32; 3]> {
-        self.records.owner.inspect(|w| crate::units::waypoints::list_in(w, unit)?.path_start()).map(|(p, _)| p)
+    fn update_flight_height(&mut self, class: u64, unit: u64) {
+        crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| {
+            let Some((point, _)) =
+                crate::units::waypoints::list_in(step.world, unit).and_then(|path| path.path_start())
+            else {
+                return;
+            };
+            let height = ucn_noted::height_at_in(step.world, class, unit, point);
+            UnitEdit::FlightHeight(height).apply_in(step.world, unit);
+        });
     }
-    fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
-        ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, point[0], point[1], point[2])
-    }
-    fn queue_landing(&mut self, control: Option<AtcId>, unit: u64) -> i32 {
-        control.map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(self.home(unit)), p(unit), 1))
+    fn queue_landing(&mut self, field: Airfield, unit: u64) -> i32 {
+        field.control.map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(field.home), p(unit), 1))
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
         let goal = attack_ground_goal_in(self.records.owner, target, flag);
         self.set_goal(unit, goal);
     }
-    fn velocity(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.records.owner, unit, |u| u.complex.mVelocity).unwrap_or_default()
-    }
-    fn range(&mut self, unit: u64) -> f32 {
-        FloatField::Range.live_in(self.records.owner, unit)
+    fn attack_profile(&mut self, unit: u64, enemy: u64) -> AttackProfile {
+        self.map_records(|world| {
+            let actor = rec::unit_in(world, unit);
+            let stats = actor.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+            AttackProfile {
+                range: stats.map_or(0., |s| s.fields.mRange),
+                area: stats.map_or(0., |s| s.fields.mAreaEffect),
+                moving: rec::unit_and_class_in(world, enemy)
+                    .is_some_and(|(u, c)| FlightTarget::read(world, u, c).moving()),
+                ammunition: actor.map_or(0, |u| u.complex.mAmmunition),
+            }
+        })
     }
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.records.owner, unit, enemy, (-10000., -10000.))
     }
-    fn transform(&mut self, unit: u64) -> GeTransformation {
-        rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
-    }
-    fn bomb_offset(&mut self, unit: u64) -> [f32; 3] {
-        let model = host_fwd::unit_model_state(self.records.owner, unit);
-        let resources = &model.assets;
-        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.tag_count.is_none() || part.points.is_empty() {
-            return [0., 0., 0.5];
-        }
-        let (index, frame) = rec::with_unit_in(self.records.owner, unit, |u| {
-            (u.complex.mWeaponTagPoint as usize, u.physical_model.frame)
-        })
-        .unwrap_or_default();
-        let pt = part.points.get(index).map(|&tag| resources.models.tag_chain(tag, frame).offset()).unwrap_or_default();
-        [pt.x, pt.y, pt.z]
-    }
-    fn bomb_parameters(&mut self, class: u64, unit: u64) -> [f32; 3] {
-        self.records
-            .owner
-            .inspect(|world| {
-                crate::units::player_units::UnitQuery::Unit(unit).read_in(world, |w, u| {
-                    let projectile = w.unit_classes().by_handle(class).and_then(|c| w.class(c.links.mProjectileClass?));
-                    let stats = w
-                        .units()
-                        .get_by_handle(u)
-                        .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-                    [
-                        projectile.map_or(0., |c| c.fields.mAcceleration),
-                        stats.map_or(0., |s| s.fields.mLaunchSpeed),
-                        stats.map_or(0., |s| s.fields.mScale),
-                    ]
-                })
-            })
-            .unwrap_or_default()
-    }
-    fn area_effect(&mut self, unit: u64) -> f32 {
-        FloatField::AreaEffect.live_in(self.records.owner, unit)
-    }
-    fn ammunition(&mut self, unit: u64) -> u32 {
-        rec::with_unit_in(self.records.owner, unit, |u| u.complex.mAmmunition).unwrap_or_default()
-    }
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::drop_path(self.records.owner, unit);
     }
-    fn ground_under(&mut self, unit: u64) -> f32 {
-        rec::TileSource::Unit(unit).read(self.records.owner, |tile| tile.height()).unwrap_or_default()
+    fn install_return(&mut self, class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
+        use crate::units::{cls_move::RouteEdit, step::UnitStep};
+        self.records.records(|world| {
+            UnitStep::for_tick(world, unit).drop_path();
+            let ground = rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height());
+            let cruise = ClassProfile::in_world(world, class).unwrap_or_default().cruise;
+            let points = return_points(t, ground, cruise);
+            for [x, y, z] in points {
+                RouteEdit::Flight { from: None, to: Ge3DPoint::new(x, y, z), snap: true }
+                    .install(UnitStep::for_tick(world, unit));
+            }
+            UnitEdit::Orientation(t.orientation()).apply_in(world, unit);
+            points[1]
+        })
     }
-    fn physics_model(&self, class: u64) -> Option<i32> {
-        let model =
-            self.records.owner.inspect(|world| world.unit_classes().by_handle(class).map(|c| c.links.mPhysicsModel))?;
-        crate::units::uc_view::physics_model_kind(model.raw())
-    }
-    fn angular_velocity(&self, unit: u64) -> GeOrientation {
-        crate::units::rec::with_unit_in(self.records.owner, unit, |u| u.complex.mAngularVelocity).unwrap_or_default()
-    }
-    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
-        crate::units::pm::ee_units_pm_compute_roll(self.records.owner, model, crate::units::host_fwd::p(unit), yaw)
+    fn spin_on_death(&mut self, class: u64, unit: u64, animal: bool) {
+        use crate::units::pm;
+        self.records.records(|world| {
+            let model = world
+                .unit_classes()
+                .by_handle(class)
+                .and_then(|c| crate::units::uc_view::physics_model_kind(c.links.mPhysicsModel.raw()))
+                .and_then(pm::Kind::from_index);
+            let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
+            let max = world
+                .upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+                .map_or(0., |s| s.fields.mMaxAngularVelocity);
+            let edit = death_spin(u.complex.mAngularVelocity, model, animal, max, pm::MotionSample::read(world, u, c));
+            edit.apply_in(world, unit);
+        })
     }
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
         crate::units::cls_move_host::ee_units_mv_path_toward_in(
@@ -404,5 +314,23 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
         crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
+    }
+}
+
+impl BombLaunch {
+    pub(in crate::units) fn with_weapon_tag(self, model: host_fwd::UnitModel) -> Self {
+        let mut launch = self;
+        // Resolve graphic tags after releasing the arena borrow.
+        let resources = &model.assets;
+        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
+        if part.tag_count.is_some() && !part.points.is_empty() {
+            let pt = part
+                .points
+                .get(model.weapon_tag)
+                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
+                .unwrap_or_default();
+            launch.offset = [pt.x, pt.y, pt.z];
+        }
+        launch
     }
 }

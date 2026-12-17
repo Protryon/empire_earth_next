@@ -40,11 +40,12 @@ fn id_of(h: u64) -> Option<PathRequestId> {
     PathRequestId::from_raw(h)
 }
 
-pub(crate) fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
+#[cfg(test)]
+fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
     owner.inspect(|w| get_in(w, h).map(f))
 }
 
-pub(super) fn get_in(world: &crate::World, h: u64) -> Option<&PathRequest> {
+pub(crate) fn get_in(world: &crate::World, h: u64) -> Option<&PathRequest> {
     world.path_requests.get(id_of(h)?)
 }
 
@@ -65,34 +66,96 @@ pub(crate) fn release_in(world: &mut crate::World, h: u64) {
     }
 }
 
+/// Consume a completed route's caller reference. A still-running request
+/// remains installed. Other owners retain their own view of the path.
+pub fn take_completed(world: &mut crate::World, handle: u64) -> Option<Vec<[i32; 2]>> {
+    let path = world.path_requests.get_mut(id_of(handle)?)?;
+    if !path.r.done {
+        return None;
+    }
+    let tiles = if path.refs == 1 { std::mem::take(&mut path.path) } else { path.path.clone() };
+    release_in(world, handle);
+    Some(tiles)
+}
+
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
 /// constructor's) -> its handle (one reference, the caller's).
+#[cfg(test)]
 pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
+    owner.update(|world| new_graph(world, id, player, from, to, flags).0)
+}
+
+/// Bind the new request to the current generation of the sub-sector table.
+pub(super) fn new_graph(
+    world: &mut crate::World,
+    id: i32,
+    player: i32,
+    from: [i32; 2],
+    to: [i32; 2],
+    flags: &[bool; 17],
+) -> (u64, i32) {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    from_record(owner, &RequestRecord { r, path: Vec::new() })
+    let handle = from_record_in(world, &RequestRecord { r, path: Vec::new() });
+    (handle, (super::pm_host::sub_sectors_in(world).len() + 1) as i32)
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
 pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> u64 {
+    release_then(owner, [], |world| from_record_in(world, rr))
+}
+
+pub(crate) fn from_record_in(world: &mut crate::World, rr: &RequestRecord) -> u64 {
     let req = PathRequest { refs: 1, r: rr.r, path: rr.path.clone() };
-    handle_of(owner.update(|w| w.path_requests.insert(req)))
+    handle_of(world.path_requests.insert(req))
+}
+
+impl PathRequest {
+    #[cfg(test)]
+    pub(crate) fn references(&self) -> u32 {
+        self.refs
+    }
+
+    pub(crate) fn record(&self) -> RequestRecord {
+        RequestRecord { r: self.r, path: self.path.clone() }
+    }
 }
 
 /// The request's saved record (`EERequestRecordOf`).
+#[cfg(test)]
 pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
-    with_request(owner, h, |q| RequestRecord { r: q.r, path: q.path.clone() }).expect("live path request handle")
+    with_request(owner, h, PathRequest::record).expect("live path request handle")
 }
 
-/// `Reference()`.
-pub fn reference(owner: &dyn GameWorld, h: u64) {
-    if h != 0 {
-        owner.update(|w| reference_in(w, h));
+/// Retire one queue generation in order and publish its replacement in
+/// the same edit. Duplicate handles represent independent references.
+pub(super) fn release_then<R>(
+    owner: &dyn GameWorld,
+    previous: impl IntoIterator<Item = u64>,
+    publish: impl FnOnce(&mut crate::World) -> R,
+) -> R {
+    owner.update(|world| {
+        for h in previous {
+            release_in(world, h);
+        }
+        publish(world)
+    })
+}
+
+/// Keep release before retain, including for a stale or null handle.
+pub(super) fn replace_reference(owner: &dyn GameWorld, previous: u64, next: u64) {
+    release_then(owner, [previous], |world| reference_in(world, next));
+}
+
+pub(super) fn release_many(owner: &dyn GameWorld, handles: impl IntoIterator<Item = u64>) {
+    let mut pending = handles.into_iter().filter(|&h| h != 0).peekable();
+    if pending.peek().is_some() {
+        release_then(owner, pending, |_| ());
     }
 }
 
 /// `Dereference()`: freed at the last reference.
 pub fn dereference(owner: &dyn GameWorld, h: u64) {
-    owner.update(|w| release_in(w, h));
+    release_many(owner, [h]);
 }
 
 /// A found graph path's tiles, its summed length; done (`RequestUnitPaths`' request half).
@@ -149,45 +212,52 @@ impl std::fmt::Debug for Waits {
 /// `EEAwaitAutoPathRequest(id, attach)`: the owner of the running request `id` of a saved graph search waits for it
 /// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
 pub(crate) fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
-    // Detach callbacks before invoking them, so they can access the simulation again.
-    let old = owner.update(|w| w.path_waits.awaited.remove(&id));
-    if let Some(old) = old {
-        resolve(owner, old, 0);
-    }
-    queue_resolve(owner, Some((id, attach)));
+    queue_resolve(owner, [], Some((id, attach)));
 }
 
 /// The graph searches' resolve queued for the loaded game's first tick, after every owner's own fix-up (once).
-pub(super) fn queue_resolve(owner: &dyn GameWorld, waiting: Option<(i64, Attach)>) {
-    // Publish the new owner and mark the queue in one write. A displaced owner's
-    // callback can register another request, so drop any replacement outside the borrow.
-    let (fixups, _replaced) = owner.update(|world| {
-        let waits = &mut world.path_waits;
-        let replaced = waiting.and_then(|(id, attach)| waits.awaited.insert(id, attach));
-        let first = !std::mem::replace(&mut waits.queued, true);
-        (first.then(|| world.shared.fixups.clone()), replaced)
-    });
+pub(super) fn queue_resolve(
+    owner: &dyn GameWorld,
+    previous: impl IntoIterator<Item = u64>,
+    mut waiting: Option<(i64, Attach)>,
+) {
+    // Normally registration and scheduling share a single edit. A duplicate
+    // must first notify the displaced owner while the ID is absent. If that
+    // callback registers the same ID, the original incoming owner still wins.
+    let mut check_id = waiting.as_ref().map(|(id, _)| *id);
+    let mut previous = previous.into_iter();
+    let (fixups, _replaced) = loop {
+        let result = release_then(owner, &mut previous, |world| {
+            let waits = &mut world.path_waits;
+            if let Some(old) = check_id.take().and_then(|id| waits.awaited.remove(&id)) {
+                return Err(old);
+            }
+            let replaced = waiting.take().and_then(|(id, attach)| waits.awaited.insert(id, attach));
+            let first = !std::mem::replace(&mut waits.queued, true);
+            Ok((first.then(|| world.shared.fixups.clone()), replaced))
+        });
+        match result {
+            Ok(queued) => break queued,
+            Err(old) => resolve(owner, old, 0),
+        }
+    };
     #[cfg(test)]
     drop(_replaced);
     if let Some(fixups) = fixups {
         use crate::world::game_hooks::{LoadPhase, WorldFixup};
-        fixups.queue_at(
-            LoadPhase::Resolve,
-            WorldFixup::Then(Box::new(|world| {
-                world.path_waits.queued = false;
-                Some(Box::new(|owner| {
-                    crate::astar::pm::call(owner, crate::astar::pm::PathCall::ResolveGraphs);
-                    None
-                }))
-            })),
-        );
+        fixups.queue_at(LoadPhase::Resolve, WorldFixup::ResolveGraphs);
     }
+}
+
+pub(crate) fn resolve_saved(world: &mut crate::World) -> Option<Box<super::pm::SavedSearches>> {
+    world.path_waits.queued = false;
+    super::pm::prepare_graph_restore(world)
 }
 
 /// Transfer this load's waiting owners before invoking any callbacks. Owners
 /// registered during resolution wait for a subsequent pass.
-pub(super) fn begin_resolve(owner: &dyn GameWorld) -> BTreeMap<i64, Attach> {
-    owner.update(|world| std::mem::take(&mut world.path_waits.awaited))
+pub(super) fn begin_resolve(world: &mut crate::World) -> BTreeMap<i64, Attach> {
+    std::mem::take(&mut world.path_waits.awaited)
 }
 
 #[cfg(test)]
@@ -198,11 +268,13 @@ pub(super) fn references(owner: &dyn GameWorld, h: u64) -> Option<u32> {
 // ---- the request's readers
 
 /// `mIsDone` (false for a request that is gone).
+#[cfg(test)]
 pub fn is_done(owner: &dyn GameWorld, h: u64) -> bool {
     with_request(owner, h, |q| q.r.done).unwrap_or(false)
 }
 
 /// The request's finished path tiles (`mPath`).
+#[cfg(test)]
 pub fn path_tiles(owner: &dyn GameWorld, h: u64) -> Vec<[i32; 2]> {
     with_request(owner, h, |q| q.path.clone()).unwrap_or_default()
 }
@@ -220,7 +292,7 @@ pub fn request_path(
     flags: &EePathAsgFlags,
     kind: i64,
     revs: i64,
-    modifier: u64,
+    modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
 ) -> u64 {
     crate::astar::pm::call(
@@ -246,43 +318,76 @@ pub fn cancel(owner: &dyn GameWorld, h: u64) {
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
 pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
-    cancel(owner, h);
-    dereference(owner, h);
+    super::pm::call_then(
+        owner,
+        |_| (super::pm::PathCall::CancelAutoPathRequest { request: h }, ()),
+        |world, _| release_in(world, h),
+    );
 }
 
 /// The goal host's reach test (EEUGRust.cpp's `PATH_REACHABLE`): unit `unit`'s player's request from `from` to `to`
 /// with the unit class's terrain flags (`RequestPath(player, from, to, flags, 1, 10, NULL, 1)`); whether its path's
 /// last tile is in `to`'s sub sector, or in a neighbour whose links to it are blocked for the flags. The request is
-/// released (not cancelled), as the C++ did.
+/// released before the exploration goal falls back to comparing path areas.
 #[cfg(not(test))]
-pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
+pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
-    let (flags, player) = owner.inspect(|world| {
-        let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
-        let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
-        (flags, u.player_in(world).map_or(0, |p| i64::from(p.id())))
-    });
-    let to64 = (i64::from(to.0), i64::from(to.1));
-    let path = request_path(owner, player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
-    owner.update(|w| {
-        let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
-        let reachable = last.is_some_and(|last| {
-            let first = sub_sector_at(w, (last[0], last[1]));
-            let second = sub_sector_at(w, to);
-            first == second
-                || (first != 0
-                    && second != 0
-                    && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
-                    && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
-        });
-        release_in(w, path);
-        reachable
-    })
+    super::pm::call_then(
+        owner,
+        |world| {
+            let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
+            let flags =
+                EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
+            let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
+            (
+                super::pm::PathCall::RequestPath {
+                    player,
+                    from,
+                    to,
+                    flags,
+                    kind: 1,
+                    revs: 10,
+                    modifier: None,
+                    unlimited: true,
+                },
+                flags,
+            )
+        },
+        |w, result| {
+            let (path, flags) = result.map(|(reply, flags)| (reply.request(), flags)).unwrap_or_default();
+            let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
+            let reachable = last.is_some_and(|last| {
+                let first = sub_sector_at(w, (last[0], last[1]));
+                let second = sub_sector_at(w, to);
+                first == second
+                    || (first != 0
+                        && second != 0
+                        && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
+                        && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
+            });
+            release_in(w, path);
+            reachable || crate::units::explore::same_area(w, from, to)
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_a_route_waits_for_completion_and_only_releases_the_callers_reference() {
+        let mut world = crate::World::new();
+        let handle = from_record_in(&mut world, &RequestRecord::default());
+        assert_eq!(take_completed(&mut world, handle), None);
+        reference_in(&mut world, handle);
+        set_path_in(&mut world, handle, &[(3, 4), (8, 1)], 6);
+        assert_eq!(take_completed(&mut world, handle), Some(vec![[3, 4], [8, 1]]));
+        assert_eq!(get_in(&world, handle).unwrap().refs, 1);
+        assert_eq!(take_completed(&mut world, handle), Some(vec![[3, 4], [8, 1]]));
+        assert!(get_in(&world, handle).is_none());
+        assert_eq!(take_completed(&mut world, handle), None);
+    }
 
     #[test]
     fn a_new_request_is_not_done_and_its_flags_player_is_zero() {
@@ -306,7 +411,7 @@ mod tests {
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let shared = new(session, 1, 1, [0, 0], [1, 1], &[true; 17]);
         let unique = new(session, 2, 1, [0, 0], [1, 1], &[true; 17]);
-        reference(session, shared);
+        replace_reference(session, 0, shared);
         session.update(|world| {
             release_in(world, unique);
             release_in(world, unique);
@@ -319,10 +424,42 @@ mod tests {
     }
 
     #[test]
+    fn retiring_capture_and_saved_queues_counts_repeated_handles_and_ignores_stale_ones() {
+        let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let shared = from_record(owner, &RequestRecord::default());
+        let old = from_record(owner, &RequestRecord::default());
+        replace_reference(owner, 0, shared);
+        replace_reference(owner, 0, shared);
+        release_many(owner, [shared, 0, shared]);
+        assert_eq!(references(owner, shared), Some(1));
+        queue_resolve(owner, [old, shared, old], None);
+        owner.inspect(|world| {
+            assert!(world.path_waits.queued);
+            assert!(get_in(world, old).is_none());
+            assert!(get_in(world, shared).is_none());
+        });
+    }
+
+    #[test]
+    fn replacing_a_request_moves_only_the_node_reference() {
+        let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let old = new(owner, 1, 1, [0, 0], [1, 1], &[true; 17]);
+        let next = new(owner, 2, 1, [0, 0], [2, 2], &[true; 17]);
+        replace_reference(owner, 0, old);
+        replace_reference(owner, old, next);
+        assert_eq!(references(owner, old), Some(1));
+        assert_eq!(references(owner, next), Some(2));
+        replace_reference(owner, next, 0);
+        assert_eq!(references(owner, next), Some(1));
+        dereference(owner, old);
+        dereference(owner, next);
+    }
+
+    #[test]
     fn the_path_set_marks_it_done_and_the_tiles_read_back() {
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
         let h = new(session, 1, 1, [0, 0], [9, 9], &[true; 17]);
-        reference(session, h);
+        replace_reference(session, 0, h);
         set_path(session, h, &[(1, 1), (5, 6), (9, 9)], 42);
         assert!(is_done(session, h));
         assert_eq!(path_tiles(session, h), vec![[1, 1], [5, 6], [9, 9]]);
@@ -366,6 +503,24 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_request_survives_a_reentrant_registration_for_the_same_id() {
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        await_request(
+            session,
+            9,
+            Box::new(|owner, request| {
+                assert_eq!(request, 0);
+                assert!(owner.inspect(|w| !w.path_waits.awaited.contains_key(&9)));
+                await_request(owner, 9, Box::new(|_, _| panic!("reentrant owner was superseded")));
+            }),
+        );
+        await_request(session, 9, Box::new(|_, request| assert_eq!(request, 91)));
+        let mut waiting = session.update(begin_resolve);
+        resolve(session, waiting.remove(&9).unwrap(), 91);
+        assert!(waiting.is_empty());
+    }
+
+    #[test]
     fn the_waits_resolve_in_id_order_and_a_second_owner_replaces_the_first() {
         use std::sync::{Arc, Mutex};
         let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
@@ -384,7 +539,7 @@ mod tests {
         await_request(session, 10, mk(2));
         await_request(session, 30, mk(3));
         assert_eq!(*got.lock().unwrap(), vec![(1, 0)]);
-        let mut waiting = begin_resolve(session);
+        let mut waiting = session.update(begin_resolve);
         assert!(waiting.contains_key(&30));
         assert!(!waiting.contains_key(&20));
         resolve(session, waiting.remove(&30).unwrap(), 0x55);

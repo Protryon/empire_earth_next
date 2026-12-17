@@ -1,104 +1,44 @@
 use super::*;
 
 #[test]
-fn the_contacts_are_cleared_then_added_last_first() {
-    let log = std::cell::RefCell::new(Vec::new());
-    let checks = std::cell::Cell::new(0);
-    let find = |id| {
-        checks.set(checks.get() + 1);
-        match id {
-            70 => 7,
-            80 if checks.get() <= 3 => 8,
-            _ => 0,
+fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    let [unit, first, last, plain] = [1u32, 2, 3, 4].map(|index| {
+        let mut record = Box::new(crate::world::Unit::new(index != 4));
+        record.rts.mUnitID = 0x0100_0000 | index;
+        if index != 4 {
+            record.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         }
-    };
+        let (_, handle) = world.units_mut().insert(record, true);
+        let bucket = &mut player.buckets[index as usize];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+        handle
+    });
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let two = 0x0100_0002;
+    let three = 0x0100_0003;
     restore_loaded_contacts(
-        vec![(7, 70, vec![91, 0, 93]), (8, 80, vec![92]), (5, 51, vec![9])],
-        find,
-        |id| u64::from(id) * 10,
-        |unit, id| {
-            if find(id) == unit {
-                log.borrow_mut().push((unit, None));
-            }
-        },
-        |unit, peer| log.borrow_mut().push((unit, Some(peer))),
+        &mut world,
+        vec![(last, two, vec![two]), (unit, 0x0100_0001, vec![two, 0x0100_0004, 0, three, two])],
     );
-    assert_eq!(log.into_inner(), [(7, None), (8, None), (7, Some(930)), (7, Some(910))]);
+    let get = |handle| world.units().get_by_handle(handle).unwrap();
+    assert_eq!(get(unit).contacts(), &[last, first]);
+    assert!(get(last).contacts().is_empty());
+    assert_eq!(get(first).reference_count, 2);
+    assert_eq!(get(last).reference_count, 2);
+    assert_eq!(get(plain).reference_count, 1);
 }
 
-/// A file of bytes: reads from the front (0x12 on a short read, the value kept), writes appended.
-#[derive(Default)]
-struct Bytes {
-    data: Vec<u8>,
-    out: Vec<u8>,
-    fail_at: Option<usize>,
-}
-
-impl Bytes {
-    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
-        if self.data.len() < N {
-            return None;
-        }
-        let bytes: [u8; N] = self.data[..N].try_into().ok()?;
-        self.data.drain(..N);
-        Some(bytes)
-    }
-}
-
-impl DopFile for Bytes {
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        self.take::<4>().map_or(0x12, |b| {
-            *v = i32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.take::<4>().map_or(0x12, |b| {
-            *v = u32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        self.take::<4>().map_or(0x12, |b| {
-            *v = f32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_u8(&mut self, v: &mut u8) -> i32 {
-        self.take::<1>().map_or(0x12, |b| {
-            *v = b[0];
-            0
-        })
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_u8(&mut self, v: u8) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.push(v);
-        0
-    }
-}
+use ee_base::fs::field_io::BufferIo;
+use ee_base::fs::Error;
 
 fn sample() -> EeUnitsComplexDopFields {
     EeUnitsComplexDopFields {
@@ -116,41 +56,42 @@ fn sample() -> EeUnitsComplexDopFields {
 
 #[test]
 fn reads_and_writes_match_the_wire_format() {
-    let mut f = Bytes::default();
-    assert_eq!(write_tail(&mut f, &sample(), 64), 0);
+    let mut f = BufferIo::writer();
+    assert_eq!(write_tail(&mut f, &sample(), 64), Ok(()));
     let mut expected = Vec::new();
     for word in [64i32, -0x7fff_ff9c, 7, 3, 1.5f32.to_bits() as i32, -4, 90] {
         expected.extend_from_slice(&word.to_le_bytes());
     }
     expected.push(1);
-    assert_eq!(f.out, expected);
+    assert_eq!(f.bytes, expected);
     for (major, minor, flag) in [(0, 0xe6, true), (0, 0xe5, false), (1, 0, true)] {
         let mut r = EeUnitsComplexDopFields::default();
-        f.data = expected.clone();
-        assert_eq!(read_tail(&mut f, &mut r, major, minor), 0);
+        let mut f = BufferIo::reader(expected.clone());
+        assert_eq!(read_tail(&mut f, &mut r, major, minor), Ok(()));
         assert_eq!(r, EeUnitsComplexDopFields { mIsFoundation: flag, ..sample() });
-        assert_eq!(f.data.len(), usize::from(!flag));
+        assert_eq!(f.bytes.len() - f.position, usize::from(!flag));
     }
 }
 
 #[test]
 fn partial_reads_and_writes_stop_at_the_first_failure() {
-    let mut file = Bytes::default();
-    assert_eq!(write_tail(&mut file, &sample(), 64), 0);
+    let mut file = BufferIo::writer();
+    assert_eq!(write_tail(&mut file, &sample(), 64), Ok(()));
     for n in (0..=28).step_by(4) {
-        let mut f = Bytes { data: file.out[..n].to_vec(), fail_at: Some(n), ..Default::default() };
+        let mut f = BufferIo::reader(file.bytes[..n].to_vec());
         let mut r = EeUnitsComplexDopFields {
             mModel: GraphicObjectHandle::from_raw(99),
             mFrame: 142,
             mIsFoundation: true,
             ..Default::default()
         };
-        assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), 0x12);
+        assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), Err(Error::EndOfFile));
         assert_eq!(r.mModel.raw(), if n == 0 { 0 } else { 64 });
         assert_eq!(r.mFrame, if n < 12 { 142 } else { 7 });
         assert!(r.mIsFoundation);
-        assert_eq!(write_tail(&mut f, &sample(), 64), 5);
-        assert_eq!(f.out, file.out[..n]);
+        let mut f = BufferIo { write_limit: n, ..BufferIo::writer() };
+        assert_eq!(write_tail(&mut f, &sample(), 64), Err(Error::Failed));
+        assert_eq!(f.bytes, file.bytes[..n]);
     }
 }
 
@@ -194,22 +135,59 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let mut source = Box::new(crate::world::Unit::new(false));
     source.unit.mUnitClass = Some(cid);
     source.unit.mHitPoints = 7;
-    source.rts.mTileX = 3;
-    source.rts.mTileY = 4;
+    source.rts.mTileX = 15;
+    source.rts.mTileY = 16;
     let (_, unit) = w.units_mut().insert(source, false);
     let image = w.register_doppelganger(Default::default());
-    let (assets, Observed::Complex(Some(model))) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
+    let (assets, Some(model)) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
         panic!("missing complex image")
     };
     assert!(std::sync::Arc::ptr_eq(&assets, &w.shared));
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
-    let (_, Observed::Simple { model, tile, scale, half }) =
-        (ObserveUnit { unit, complex: 0 }).apply(&mut w, image.to_raw())
-    else {
-        panic!("missing simple image")
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
+    let mut map = Box::new(Map::new(1.));
+    map.terrain.create_flat_mesh(16, 16);
+    for y in 14..19 {
+        for x in 14..19 {
+            map.terrain.set_z(x, y, 2.);
+        }
+    }
+    let mut header = Box::new(FakeWorld::default());
+    header.rts.mMap = std::ptr::from_mut(map.as_mut()).cast();
+    w.install_map(map);
+    GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+    let (_, model) = (ObserveUnit { unit, complex: 0 }).apply(&mut w, image.to_raw());
+    assert!(model.unwrap().is_null());
+    let view = &w.doppelganger(image).unwrap().complex;
+    assert_eq!((view.mTileX, view.mTileY, view.mScale), (15, 16, 1.25));
+    let m = &view.mTransformation.m;
+    assert_eq!([m[0][3], m[1][3], m[2][3]], [15.5, 16.5, 2.]);
+}
+
+#[test]
+fn simple_image_waits_for_media_before_reference_and_tile() {
+    use crate::units::dm_body::Records;
+    use crate::units::dop_records::NewImage;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.reserve_tiles(1);
+    let (_, tile) = map.take_next_tile(0.0).unwrap();
+    world.install_map(map);
+    let mut allocated = NewImage::Saved(false).apply(&mut world, 0);
+    allocated.tile = tile;
+    let target = allocated.id;
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let before = world.units().holders(id).unwrap();
+    let PreparedImage::Simple(media, place) = allocated.initialize(&mut world, unit, 0x300) else {
+        panic!("simple image")
     };
-    assert!(model.is_null());
-    assert_eq!((tile, scale, half), ([3, 4], 1.25, 0.5));
+    assert_eq!(media.unit, unit);
+    let image = world.image(target);
+    assert_eq!((image.player, image.unit, image.tile), (0x300, unit, 0));
+    assert_eq!(world.units().holders(id), Some(before));
+    place.apply(&mut world, target);
+    assert_eq!(world.image(target).tile, tile);
+    assert_eq!(world.units().holders(id), Some(before + 1));
 }

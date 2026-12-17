@@ -8,8 +8,7 @@
 //! unallocated string allocates it as [`UString::new`] (or [`UWideString::new`]) would.
 
 use std::borrow::Cow;
-use std::ffi::{c_char, CStr};
-use std::ptr;
+use std::ffi::CStr;
 use std::sync::{LazyLock, RwLock};
 
 use crate::fs::{FsFile, FsWrite};
@@ -62,11 +61,6 @@ impl UString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated). Reading through it is the
-    /// caller's `unsafe`.
-    pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), Record::as_ptr)
-    }
     /// `GetLength()`.
     pub fn length(&self) -> u32 {
         self.rec().map_or(0, |r| r.length)
@@ -91,7 +85,7 @@ impl UString {
     pub fn as_str_lossy(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(self.bytes())
     }
-    /// `operator[]`: the byte at `index`, 0 outside the length.
+    /// The byte at `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         self.read(|r| r.at(index))
     }
@@ -104,31 +98,31 @@ impl UString {
         self.read(Record::bytes_to_save)
     }
 
-    /// `operator=(const UString&)` (an unallocated source changes nothing).
+    /// Copies `source` (the original's assignment); an unallocated source changes nothing.
     pub fn assign(&mut self, source: &UString) {
         if let Some(src) = source.rec() {
             self.rec_mut().assign_from(src);
         }
     }
-    /// `operator=(const char*)`: the bytes up to the first NUL.
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         self.rec_mut().assign_bytes(source);
     }
-    /// `operator=(const char*)` from a Rust `&str`.
+    /// Replaces the text with `source`.
     pub fn assign_str(&mut self, source: &str) {
         self.assign_bytes(source.as_bytes());
     }
-    /// `operator+=(const UString&)`, truncated to the room left (an unallocated source changes nothing).
+    /// Appends `source`, truncated to the room left; an unallocated source changes nothing.
     pub fn append(&mut self, source: &UString) {
         if let Some(src) = source.rec() {
             self.rec_mut().append_from(src);
         }
     }
-    /// `operator+=(const char*)`, truncated to the room left.
+    /// Appends the bytes of `source`, truncated to the room left.
     pub fn append_bytes(&mut self, source: &[u8]) {
         self.rec_mut().append_bytes(source);
     }
-    /// `operator+=(const char*)` from a Rust `&str`, truncated to the room left.
+    /// Appends `source`, truncated to the room left.
     pub fn append_str(&mut self, source: &str) {
         self.append_bytes(source.as_bytes());
     }
@@ -165,11 +159,11 @@ impl UString {
     pub fn indexed_substring(&self, first: u32, last: u32) -> UString {
         UString(Some(Box::new(self.read(|r| r.indexed_substring(first, last)))))
     }
-    /// `operator+(const UString&, const UString&)`.
+    /// A new string: this one followed by `right`.
     pub fn concat(&self, right: &UString) -> UString {
         UString(Some(Box::new(self.read(|l| right.read(|r| l.concat(r))))))
     }
-    /// `operator+(const UString&, const char*)`.
+    /// A new string: this one followed by the bytes of `right`.
     pub fn concat_bytes(&self, right: &[u8]) -> UString {
         UString(Some(Box::new(self.read(|l| l.concat_bytes(right)))))
     }
@@ -177,12 +171,12 @@ impl UString {
     pub fn format_bytes(&mut self, formatted: &[u8]) {
         self.rec_mut().format_bytes(formatted);
     }
-    /// `Load`: the stored length, then the text; on a failure the string is emptied. The file's status.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
+    /// `Load`: the stored length, then the text; on a failure the string is emptied.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         ustring_load(self.rec_mut(), file)
     }
-    /// `Save`: the length with the terminator, then the text and its terminator. The file's status.
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
+    /// `Save`: the length with the terminator, then the text and its terminator.
+    pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| ustring_save(r, file))
     }
 }
@@ -260,10 +254,6 @@ impl UWideString {
         }
     }
 
-    /// The NUL-terminated text, valid until the next write (null when unallocated).
-    pub fn as_ptr(&self) -> *const c_char {
-        self.rec().map_or(ptr::null(), WideRecord::as_ptr)
-    }
     /// `GetLength()` (characters).
     pub fn length(&self) -> u32 {
         self.rec().map_or(0, |r| r.length)
@@ -288,7 +278,7 @@ impl UWideString {
     pub fn as_str_lossy(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(self.bytes())
     }
-    /// `operator[]`: the first byte of character `index`, 0 outside the length.
+    /// The first byte of character `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         self.read(|r| r.at(index))
     }
@@ -325,17 +315,17 @@ impl UWideString {
         self.read(|r| separators.read(|s| r.tokenize(s)))
     }
 
-    /// `operator=(const UWideString&)` (an unallocated source changes nothing).
+    /// Copies `source` (the original's assignment); an unallocated source changes nothing.
     pub fn assign(&mut self, source: &UWideString) {
         if let Some(src) = source.rec() {
             self.rec_mut().assign_from(src);
         }
     }
-    /// `operator=(const char*)`: the bytes up to the first NUL.
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         self.rec_mut().assign_bytes(source);
     }
-    /// `operator=(const char*)` from a Rust `&str`.
+    /// Replaces the text with `source`.
     pub fn assign_str(&mut self, source: &str) {
         self.assign_bytes(source.as_bytes());
     }
@@ -348,11 +338,11 @@ impl UWideString {
     pub fn copy_bytes(&mut self, source: &[u8], count: u32) {
         self.rec_mut().copy_bytes(source, count);
     }
-    /// `operator+=`.
+    /// Appends the bytes of `source`.
     pub fn append_bytes(&mut self, source: &[u8]) {
         self.rec_mut().append_bytes(source);
     }
-    /// `operator+=` from a Rust `&str`.
+    /// Appends `source`.
     pub fn append_str(&mut self, source: &str) {
         self.append_bytes(source.as_bytes());
     }
@@ -382,12 +372,12 @@ impl UWideString {
     pub fn format_bytes(&mut self, formatted: &[u8]) {
         self.rec_mut().format_bytes(formatted);
     }
-    /// `Load`: the byte size, then the bytes; on a failure the string is cleared. The file's status.
-    pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
+    /// `Load`: the byte size, then the bytes; on a failure the string is cleared.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> crate::fs::Result<()> {
         uwstring_load(self.rec_mut(), file)
     }
-    /// `Save`: the byte size (without the terminator's), then the bytes. The file's status.
-    pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
+    /// `Save`: the byte size (without the terminator's), then the bytes.
+    pub fn save(&self, file: &mut dyn FsWrite) -> crate::fs::Result<()> {
         self.read(|r| uwstring_save(r, file))
     }
 }
@@ -426,7 +416,7 @@ mod tests {
         let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::ustring::set_default_allocation(256);
         let mut s = UString::unallocated();
-        assert!(!s.is_allocated() && s.bytes().is_empty() && s.as_ptr().is_null());
+        assert!(!s.is_allocated() && s.bytes().is_empty());
         assert_eq!((s.length(), s.capacity(), s.bytes_to_save()), (0, 0, 5));
         assert!(!s.clone().is_allocated());
         s.append_str("ab");

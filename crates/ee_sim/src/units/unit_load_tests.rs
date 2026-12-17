@@ -1,18 +1,23 @@
 use super::*;
 
 use crate::units::unit_save::*;
+use crate::world::unit_fields::{EeUnitsEffectHandle, EeUnitsIgnoredTarget};
 
 /// A file of primitive values: the saves push, the loads pop (a read past the end fails, leaving the old value);
-/// every operation recorded; the sections and parts read and write nothing (their C++ is not here).
+/// Math codecs transfer typed values separately from the primitive stream.
 #[derive(Default)]
 struct File {
     sections: Vec<&'static str>,
     loaded: Option<Box<crate::world::Unit>>,
-    live: Option<crate::units::dop_load::EeUnitsLiveState>,
     data: std::collections::VecDeque<(i64, u32, u8)>,
     log: Vec<&'static str>,
     fail_at: Option<usize>,
     reads: usize,
+    rotations: std::collections::VecDeque<GeOrientation>,
+    projectile: Ge3DPoint,
+    map: Ge3DPoint,
+    pair: U2DPointFloat,
+    color: GeColor,
 }
 
 impl crate::units::save_prim::SaveIo for File {
@@ -57,12 +62,6 @@ impl crate::units::dop_load::Restore for File {
     fn edit(&mut self, edit: crate::units::dop_records::UnitEdit) {
         edit.apply(self.loaded.get_or_insert_with(|| Box::new(crate::world::Unit::new(true))));
     }
-    fn turrets(&self) -> Vec<f32> {
-        vec![]
-    }
-    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
-        self.live = Some(state)
-    }
 }
 
 impl File {
@@ -71,68 +70,48 @@ impl File {
     }
 }
 impl Loader for File {
-    fn launcher_class(&mut self, _: u32) {}
-    fn scale(&mut self, v: f32) {
-        self.update(|u| u.physical_model.scale = v)
+    fn restore_pose(&mut self, pose: SavedPose) {
+        self.update(|u| {
+            u.physical_model.scale = pose.scale;
+            pose.install(u);
+        })
     }
-    fn start_action(&mut self, _: u32) {}
     fn release_attacker(&mut self) {
         self.update(|u| u.complex.mLastAttacker = None)
     }
     fn release_owner(&mut self) {
         self.update(|u| u.complex.mOwner = None)
     }
-    fn allocate_turrets(&mut self, count: u32) {
-        self.update(|u| u.complex.mTurretAngles.resize(count as usize, 0.))
-    }
-    fn turret(&mut self, _: usize) -> i32 {
-        0
-    }
-    fn waypoints(&mut self) -> i32 {
+    fn waypoints(&mut self, _: &mut crate::units::waypoints::EeUnitsWaypoints) -> i32 {
         self.sections.push("waypoints");
         0
     }
     fn goal_queues(&mut self) -> i32 {
         self.sections.push("goals");
-        self.data.pop_front();
-        self.data.pop_front();
         0
     }
-    fn last_map_position(&mut self) -> i32 {
+    fn last_map_position(&mut self, v: &mut Ge3DPoint) -> i32 {
+        *v = self.map;
         self.sections.push("map");
         0
     }
-    fn contact_x(&mut self) -> i32 {
-        self.data.pop_front();
-        0
-    }
-    fn contact_y(&mut self) -> i32 {
-        self.data.pop_front();
-        0
-    }
-    fn contact_z(&mut self) -> i32 {
-        self.data.pop_front();
-        0
-    }
-    fn projectile_start(&mut self) -> i32 {
+    fn projectile_start(&mut self, v: &mut Ge3DPoint) -> i32 {
+        *v = self.projectile;
         0
     }
     fn location(&mut self) -> i32 {
         0
     }
-    fn angular_velocity(&mut self) -> i32 {
+    fn orientation(&mut self, v: &mut GeOrientation) -> i32 {
+        *v = self.rotations.pop_front().unwrap_or_default();
         0
     }
-    fn orientation(&mut self) -> i32 {
+    fn pair(&mut self, v: &mut U2DPointFloat) -> i32 {
+        *v = self.pair;
         0
     }
-    fn pair(&mut self) -> i32 {
-        0
-    }
-    fn color(&mut self) -> i32 {
-        0
-    }
-    fn fire_effect(&mut self) -> i32 {
+    fn color(&mut self, v: &mut GeColor) -> i32 {
+        *v = self.color;
         0
     }
     fn path(&mut self) -> i32 {
@@ -148,17 +127,13 @@ impl Writer for File {
             SavedId::PatrolGroup => 502,
             SavedId::LastResource => 515,
             SavedId::Herd => 512,
+            SavedId::ConversionEffect => 9,
+            SavedId::HealEffect => 10,
             _ => 500,
         }
     }
     fn scale(&mut self) -> f32 {
         0.
-    }
-    fn contact(&mut self, _: usize) -> f32 {
-        0.
-    }
-    fn collision_tile(&mut self) -> (i64, i64) {
-        (0, 0)
     }
     fn save_build_queue(&mut self) -> i32 {
         self.data.push_back((0, 0, 0));
@@ -179,7 +154,7 @@ impl Writer for File {
         self.data.push_back((0, 0, 0));
         0
     }
-    fn save_goal_queues(&mut self) -> i32 {
+    fn save_goal_queues(&mut self, _count: usize) -> i32 {
         0
     }
     fn save_held_units(&mut self) -> i32 {
@@ -190,7 +165,7 @@ impl Writer for File {
         self.data.push_back((0, 0, 0));
         0
     }
-    fn save_ignored_targets(&mut self) -> i32 {
+    fn save_ignored_targets(&mut self, _: &[EeUnitsIgnoredTarget]) -> i32 {
         0
     }
     fn save_bounded_path_tiles(&mut self) -> i32 {
@@ -199,31 +174,37 @@ impl Writer for File {
     fn save_contacts(&mut self) -> i32 {
         0
     }
-    fn save_projectile_start(&mut self) -> i32 {
+    fn save_projectile_start(&mut self, v: Ge3DPoint) -> i32 {
+        self.projectile = v;
         0
     }
     fn save_location(&mut self) -> i32 {
         0
     }
-    fn save_angular_velocity(&mut self) -> i32 {
+    fn save_angular_velocity(&mut self, v: GeOrientation) -> i32 {
+        self.rotations.push_back(v);
         0
     }
-    fn save_orientation(&mut self) -> i32 {
+    fn save_orientation(&mut self, v: GeOrientation) -> i32 {
+        self.rotations.push_back(v);
         0
     }
-    fn save_pair(&mut self) -> i32 {
+    fn save_pair(&mut self, v: U2DPointFloat) -> i32 {
+        self.pair = v;
         0
     }
-    fn save_color(&mut self) -> i32 {
+    fn save_color(&mut self, v: GeColor) -> i32 {
+        self.color = v;
         0
     }
-    fn save_fire_effect(&mut self) -> i32 {
-        0
+    fn save_fire_effect(&mut self, v: u32) -> i32 {
+        self.write_ulong(v)
     }
     fn save_path(&mut self) -> i32 {
         0
     }
-    fn save_last_map_position(&mut self) -> i32 {
+    fn save_last_map_position(&mut self, v: Ge3DPoint) -> i32 {
+        self.map = v;
         0
     }
 }
@@ -238,6 +219,15 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
     };
     let unit = EeUnitsUnitFields { mResourceType: 2, mHitPoints: 50, mResourceAmount: 300, ..Default::default() };
     let cx = EeUnitsComplexUnitFields {
+        mConversionEffect: EeUnitsEffectHandle { mValue: 9 },
+        mHealEffect: EeUnitsEffectHandle { mValue: 10 },
+        mFireEffect: EeUnitsEffectHandle { mValue: 11 },
+        mColor: GeColor { red: 0.25, green: 0.5, blue: 0.75 },
+        mU0DC: U2DPointFloat { x: 5., y: -2. },
+        mProjectileStart: Ge3DPoint { x: 7., ..Default::default() },
+        mLastMapPosition: Ge3DPoint { y: 8., ..Default::default() },
+        mAngularVelocity: GeOrientation { roll: -1., ..Default::default() },
+        mOrientation: GeOrientation { pitch: 1., ..Default::default() },
         mHeight: 1.25,
         mVelocity: 3.5,
         mF220: 6.25,
@@ -266,6 +256,7 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         mNumAttackers: 3,
         mPowerRegenTimer: 600,
         mIsCloakable: true,
+        mInitialContactLocation: ee_base::math::types::Ge3DPoint { x: 1.25, y: -2.5, z: 3.75 },
         mInitialContactHeading: 1.5,
         mExperience: 12,
         mIsFoundation: true,
@@ -474,17 +465,34 @@ fn path_marker_partial_reads_and_early_failure() {
 fn queue_load_stops_before_overflow_after_failure() {
     let mut f = File::default();
     f.data.push_back((3, 0, 0));
-    let mut ids = Vec::new();
-    let status = load_queues(&mut f, |_, index| {
-        ids.push(index);
-        if index == 1 {
-            5
-        } else {
-            0
-        }
-    });
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    for id in [0, 1] {
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, goals: vec![id], ..Default::default() }));
+    }
+    let mut steps = Vec::new();
+    let status = load_queues(
+        &mut f,
+        |_, step| {
+            steps.push(step.next);
+            step.apply(&mut world, unit)
+        },
+        |_, queue| {
+            let q = queue.expect("no overflow reads after failure");
+            q.goals.push(9);
+            if q.goals[0] == 1 {
+                5
+            } else {
+                0
+            }
+        },
+    );
     assert_eq!(status, 5);
-    assert_eq!(ids, [0, 1]);
+    assert_eq!(steps, [Some(0), Some(1), None]);
+    let u = world.units().get_by_handle(unit).unwrap();
+    assert_eq!(u.owned_goal_queue(0).unwrap().goals, [0, 9]);
+    assert_eq!(u.owned_goal_queue(1).unwrap().goals, [1, 9]);
 }
 #[test]
 fn scenario_scale_and_action_resolution() {
@@ -495,12 +503,17 @@ fn scenario_scale_and_action_resolution() {
     assert_eq!(saved_action(3, |_| false), None);
     assert_eq!(saved_action(7, |_| true), Some(7));
 }
+fn unit_at_depth(depth: u8) -> Box<Unit> {
+    let mut unit = Box::new(Unit::new(depth >= 2));
+    unit.rts.mObjectKind.mValue = depth;
+    unit
+}
+
 #[test]
 fn loading_the_arena_reacquires_blocks_between_reads() {
-    let h =
-        crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(Box::new(Unit::new(true)), false).1);
+    let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
     let mut f = saved(&NOW);
-    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, 2, &NOW), 0);
+    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW).0, 0);
     assert_eq!(
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
@@ -509,7 +522,6 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
 
 #[test]
 fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
-    use crate::units::goals::EeUnitsGoalQueue;
     let mut world = crate::World::new();
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
@@ -527,14 +539,128 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
 fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
     for depth in 0..=2 {
         let mut world = crate::World::new();
-        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert(unit_at_depth(depth), false);
         let before = world.units().get(id).unwrap();
         let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
         let mut file = saved(&NOW);
-        assert_eq!(load_with(&mut file, &mut world, handle, depth, &NOW), 0);
+        assert_eq!(load_with(&mut file, &mut world, handle, &NOW).0, 0);
         let after = world.units().get(id).unwrap();
         assert_eq!(after.rts.mTileX, 40);
         assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
         assert_eq!(after.complex.mHeight, if depth == 2 { 1.25 } else { height });
     }
+}
+
+#[test]
+fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
+    let mut file = saved(&NOW);
+    let floats: Vec<_> = file.data.iter().map(|&(_, bits, _)| bits).collect();
+    let contact = [1.25_f32, -2.5, 3.75].map(f32::to_bits);
+    let start = floats.windows(3).position(|values| values == contact).expect("saved contact");
+    file.data.truncate(start + 1);
+
+    let mut world = crate::World::new();
+    let mut unit = unit_at_depth(2);
+    unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
+    let (id, handle) = world.units_mut().insert(unit, false);
+    assert_ne!(load_with(&mut file, &mut world, handle, &NOW).0, 0);
+    let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
+    assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
+}
+
+#[test]
+fn live_contacts_are_staged_only_after_the_last_id_is_read() {
+    for complete in [false, true] {
+        let mut world = crate::World::new();
+        let (_, handle) = world.units_mut().insert(unit_at_depth(2), false);
+        let mut file = saved(&NOW);
+        // Five floats, three counters, empty attacker and path lists, seven running counters.
+        file.data.extend([(0, 0, 0); 17]);
+        file.data.extend([(2, 0, 0), (71, 0, 0)]);
+        if complete {
+            file.data.push_back((72, 0, 0));
+        }
+        let input = EeUnitsUnitSaveIn { live_state: 1, running_state: 1, ..NOW };
+        let (status, pending) = load_with(&mut file, &mut world, handle, &input);
+        assert_eq!(status == 0, complete);
+        assert_eq!(pending.is_some(), complete);
+        assert!(file.data.is_empty());
+        if complete {
+            let id = world.units().get_by_handle(handle).unwrap().rts.mUnitID;
+            assert_eq!(world.dop_contacts_loaded, [(handle, id, vec![71, 72])]);
+        } else {
+            assert!(world.dop_contacts_loaded.is_empty());
+        }
+    }
+}
+
+#[test]
+fn turret_load_keeps_decoded_angles_and_zeroes_unread_slots() {
+    let mut file = File::default();
+    file.write_float(-3.25);
+    let mut cx = EeUnitsComplexUnitFields { mTurretAngles: vec![7., 8., 9.], ..Default::default() };
+    assert_eq!(load_turrets(&mut file, &mut cx, 3), 1);
+    assert_eq!(cx.mNumTurretAngles, 3);
+    assert_eq!(cx.mTurretAngles, [-3.25, 0., 0.]);
+    assert_eq!(file.reads, 2);
+    assert_eq!(load_turrets(&mut file, &mut cx, 0), 0);
+    assert_eq!(cx.mNumTurretAngles, 0);
+    assert!(cx.mTurretAngles.is_empty());
+}
+
+#[test]
+fn short_effect_read_seeds_from_the_record_after_reentry() {
+    struct Reader {
+        unit: u64,
+        first: bool,
+    }
+    impl SaveIo for Reader {
+        fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+            let crate::units::save_prim::Primitive::ReadU32(value) = field else { unreachable!() };
+            if self.first {
+                self.first = false;
+                crate::units::rec::with_unit_mut(self.unit, |u| u.complex.mHealEffect.mValue = 0xabcd_1234).unwrap();
+                *value = 72;
+                0
+            } else {
+                assert_eq!(crate::units::rec::with_unit(self.unit, |u| u.complex.mConversionEffect.mValue), Some(72));
+                *value = (*value & 0xffff_0000) | 19;
+                4
+            }
+        }
+    }
+    let handle = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert(Box::new(Unit::new(true)), false).1);
+    let mut records = crate::units::eu_more::Game;
+    let mut cx = ArenaUnit { records: &mut records, handle };
+    assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx), 4);
+    assert_eq!(crate::units::rec::with_unit(handle, |u| u.complex.mHealEffect.mValue), Some(0xabcd_0013));
+}
+
+#[test]
+fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
+    fn read(words: &[i64]) -> SavedPose {
+        let mut f = File::default();
+        f.data.extend(words.iter().map(|&word| (word, 0, 0)));
+        let mut rd = R { host: &mut f, value: 13, fraction: 0., flag: 0, state: 0, minor: NOW.minor };
+        let (status, pose) = read_pose(&mut rd, &mut EeUnitsComplexUnitFields::default(), 2.);
+        assert_eq!(status, 1);
+        pose
+    }
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    u.pending_load_refs_mut().next_part = 555;
+    let pose = read(&[7, -2, 3, 0, 42]);
+    assert_eq!(pose.action, None);
+    assert_eq!(pose.apply(&mut world, (unit, LoadSource::SavedGame)), None);
+    let u = world.units().get_by_handle(unit).unwrap();
+    assert_eq!((u.physical_model.scale, u.physical_model.frame), (2., 7));
+    assert_eq!((u.complex.mCollisionTile.mX, u.complex.mCollisionTile.mY), (-2, 3));
+    let links = u.pending_load_refs().unwrap();
+    assert_eq!((links.patrol_group, links.previous_part, links.next_part), (42, 42, 555));
+
+    assert_eq!(read(&[7, -2, 3, 0, 42, 43, 44, 45, 46]).action, Some(0));
+    let failed_frame = read(&[]);
+    assert_eq!(failed_frame.frame, 13);
+    assert_eq!(failed_frame.collision, None);
 }

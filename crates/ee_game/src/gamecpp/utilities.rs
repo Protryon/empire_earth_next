@@ -194,13 +194,13 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
     };
-    use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
-    if !ee_ge_rast_active().is_null() {
+    use ee_render::ge::rastobj::{active, list};
+    if !active().is_null() {
         return;
     }
     display_clear();
-    for i in 0..ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64 {
-        let rasterizer = ee_ge_rast_list(3, std::ptr::null_mut(), i as usize);
+    for i in 0..list::count() as i64 {
+        let rasterizer = list::rasterizer(i as usize);
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
@@ -210,11 +210,9 @@ pub fn ee_gamecpp_enumerate_display_devices() {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            let (r, mut memory) = on_screen.total_video_memory();
-            let known = r == 0;
-            if memory < VIDEO_MEMORY_MINIMUM {
-                memory = VIDEO_MEMORY_MINIMUM;
-            }
+            let memory = on_screen.total_video_memory();
+            let known = memory.is_some();
+            let memory = memory.unwrap_or(0).max(VIDEO_MEMORY_MINIMUM);
             for (k, mode) in modes {
                 if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
                     && mode_fits(&mode, known.then_some(memory))
@@ -378,14 +376,12 @@ fn world_map() -> *mut c_void {
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-pub fn ee_gamecpp_first_selected_unit(out: &mut *mut c_void) -> bool {
-    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
-        .mSelectedGroup
-        .raw();
-    if crate::gamecpp::sim_calls::group_len(group) == 0 {
+pub fn ee_gamecpp_first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, out: &mut *mut c_void) -> bool {
+    let player = super::records::world_current_player(super::records::g_world());
+    let Some(first) = super::message::with_selected_members(owner, player, |members| members.first().copied()) else {
         return false;
-    }
-    *out = super::group_unit(group, 0) as *mut c_void;
+    };
+    *out = first as usize as *mut c_void;
     true
 }
 
@@ -438,14 +434,14 @@ pub fn ee_gamecpp_point_unit_or_tile(
 /// every player when the game is open, running or paused.
 pub fn ee_gamecpp_exit_game() {
     if super::net::global().is_client() {
-        if super::net::global().client.is_some_and(|c| c.connection() != 0) {
+        if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
             if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
                 let me = crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mCurrentPlayer;
                 super::session_objs::remove_player(me as u8, false, false, true);
             } else {
                 let val: u32 = 1;
                 let msg = crate::lle::nemsg::make_fixed(36, &[val]);
-                super::net::global().local_input(msg, 0xff);
+                super::net::global().local_input(msg, 0xff).ok();
             }
         }
     } else {

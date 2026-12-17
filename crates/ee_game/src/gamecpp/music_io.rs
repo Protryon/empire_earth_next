@@ -9,7 +9,7 @@ use ee_audio::sound::conductor::Score;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
 use ee_audio::sound::mixerobj::MixerId;
 use ee_audio::sound::music::{self, Host, Song};
-use ee_base::random::EeURandom;
+use ee_base::random::LcgRandom;
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 
 const PRECISION_53: u32 = 0x10000;
@@ -63,7 +63,7 @@ impl Signals {
 struct MusicHost {
     signals: Arc<Signals>,
     conductor: Option<ConductorId>,
-    random: EeURandom,
+    random: LcgRandom,
     selected: Option<Song>,
     score_id: i32,
     state: i32,
@@ -79,7 +79,7 @@ impl MusicHost {
         Self {
             signals,
             conductor,
-            random: EeURandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
+            random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
             selected: None,
             score_id: 0,
             state: 0,
@@ -157,9 +157,8 @@ impl Host for MusicHost {
     fn request_stop(&mut self) {
         self.signals.stop.set();
     }
-    fn last_error(&mut self) {
-        let _ = ee_base::plat_sys::thread::last_error();
-    }
+    // The original read `PlatGetLastError` and dropped it; there is no last-error global any more.
+    fn last_error(&mut self) {}
     fn current_epoch(&mut self) -> Option<i32> {
         if !crate::sim_world::try_read_lock() {
             return None;
@@ -261,7 +260,7 @@ struct Manager {
 }
 
 impl Manager {
-    fn spawn(conductor: Option<ConductorId>, priority: i32) -> Self {
+    fn spawn(conductor: Option<ConductorId>, priority: ee_base::ts::ThreadPriority) -> Self {
         let signals = Arc::new(Signals::new());
         let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::current_time());
         let thread = SCHEDULER.spawn(0, move || run(host)).ok();
@@ -287,7 +286,7 @@ impl Drop for Manager {
         if let Some(thread) = self.thread.take() {
             self.signals.exit.set();
             self.signals.done.wait();
-            let _ = SCHEDULER.unregister(Arc::as_ptr(&thread));
+            let _ = SCHEDULER.unregister(&thread);
         }
     }
 }
@@ -320,7 +319,7 @@ fn run(mut host: MusicHost) {
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
 
 pub(crate) fn create() {
-    let manager = Manager::spawn(global_conductor(), 0);
+    let manager = Manager::spawn(global_conductor(), ee_base::ts::ThreadPriority::Normal);
     let previous = MANAGER.lock().unwrap().replace(manager);
     drop(previous);
 }
@@ -395,11 +394,11 @@ mod tests {
 
     #[test]
     fn music_thread_exits_before_the_last_signal_owner_releases_events() {
-        let worker = Manager::spawn(None, 0);
+        let worker = Manager::spawn(None, ee_base::ts::ThreadPriority::Normal);
         let sender = Arc::clone(&worker.signals);
-        let thread = Arc::as_ptr(worker.thread.as_ref().unwrap());
+        let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);
-        assert!(SCHEDULER.lookup(thread).is_none());
+        assert!(!SCHEDULER.is_registered(&thread));
         sender.stop.set();
         assert_eq!(Event::wait_any(&sender.wakeups(), 1000), Some(4));
     }

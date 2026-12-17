@@ -17,15 +17,13 @@ use std::sync::Arc;
 use ee_base::math::um;
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::app::{capture::Recording, capture_record::Payload};
-use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
-use ee_sim::astar::request::{dereference, is_done, path_tiles};
+use ee_sim::astar::modifier_obj::{GraphPlanner, TilePlan};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
-use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
-
 use super::persistent::Pf;
 use super::P;
+use ee_base::fs::ResultCode as _;
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
@@ -137,18 +135,6 @@ fn largest_continent(world: &dyn ee_sim::world::game_hooks::GameWorld, continent
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
-fn random_terrain_area(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, hill: bool) -> P {
-    let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
-        super::global_objects::gContinentManager.as_mut_ptr() as P,
-        0,
-    );
-    if hill {
-        cm.random_area(world, 7, 0, &env.random) as P
-    } else {
-        cm.random_continent(world, 3, &env.random) as P
-    }
-}
-
 fn effect_reference(eff: P) {
     ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
 }
@@ -163,12 +149,12 @@ fn effect_tile_count(eff: P) -> u32 {
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
-    i64::from(ee_base::math::u2d::point_io_long(&mut file.f(), pt, save))
+    i64::from(ee_base::math::u2d::point_io_long(&mut file.f(), pt, save).code())
 }
 
 fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
     let mut fields = [rect.bottom, rect.left, rect.right, rect.top];
-    ee_base::math::u2d::rect_io_long(&mut file.f(), file.is_open(), &mut fields, save);
+    let _ = ee_base::math::u2d::rect_io_long(&mut file.f(), file.is_open(), &mut fields, save);
     if !save {
         // A short read still updates the fields read before the error.
         [rect.bottom, rect.left, rect.right, rect.top] = fields;
@@ -179,45 +165,45 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 /// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
 /// effect over the tiles it visited, the route request; state 2.
 fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, s: P) {
-    let sample = |area: P| {
-        let p = ee_sim::astar::cm_inline::sample_point(world, area as u64);
-        [p.mX, p.mY]
+    use ee_sim::astar::cm_inline::{AreaSample, TerrainRegion};
+    use ee_sim::units::player_lists::StormTowns;
+    // A draw or capture writer can reenter and change the live area.
+    let sample = |mut next: AreaSample| loop {
+        let draw = world.inspect(|arena| next.read(arena));
+        match draw.draw() {
+            std::ops::ControlFlow::Break(result) => break result.map(|p| [p.mX, p.mY]),
+            std::ops::ControlFlow::Continue(read) => next = read,
+        }
     };
+    let area_point = |area: P| sample(AreaSample::at(area as u64)).expect("supplied storm area");
     let pl = super::app_direct::random_player(&env.random);
-    let mut a: P = 0;
-    let town = pl != 0 && player_op_in(world, pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
-        a = super::app_direct::random_town(world, pl, &env.random);
-        a != 0
-    };
-    if !town {
+    let mut a =
+        if pl == 0 { 0 } else { world.inspect(|arena| StormTowns::read(arena, pl as u64)).draw(&env.random) as P };
+    if a == 0 {
         a = largest_continent(world, 1);
         if a == 0 {
             a = largest_continent(world, 0);
         }
     }
-    sm(s).goal = sample(a);
+    sm(s).goal = area_point(a);
     let kind = fields(s).mType;
-    a = 0;
-    if is_rain(kind) {
-        a = largest_continent(world, 2);
+    let start = if is_rain(kind) {
+        let water = largest_continent(world, 2);
+        (water != 0).then(|| area_point(water))
     } else if is_snow(kind) {
-        if env.random.generate() <= 0.5 {
-            a = random_terrain_area(world, env, false);
-        } else {
-            a = random_terrain_area(world, env, true);
-        }
-    }
-    if a == 0 {
-        a = largest_continent(world, 0);
-    }
-    sm(s).start = sample(a);
+        let region = if env.random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
+        sample(AreaSample::terrain(region, &env.random))
+    } else {
+        None
+    };
+    sm(s).start = start.unwrap_or_else(|| area_point(largest_continent(world, 0)));
     let start = sm(s).start;
     let goal = sm(s).goal;
     let size = super::records::world_map_rts().mSize;
     let inner = StormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
     let steps = env.random.generate_int(0x2d, 0x87);
-    let shaper = new_storm_shaper(world, inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
+    let shaper = TilePlan::storm(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let bounds = StormRect::at(start).grown(30, size);
     let map = super::records::g_rts().mMap as usize as u64;
     let window = ee_sim::astar::pm_entry::EePathWindow {
@@ -235,7 +221,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         window,
         4,
         0x6e,
-        handle(&shaper) as usize as u64,
+        Some(shaper),
         true,
     );
     let visited: Vec<[i32; 2]> = seen.iter().map(|t| [t.x, t.y]).collect();
@@ -256,7 +242,6 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     effect_reference(*effect(s));
     effect_bounds(s);
     effect_record(s).storm.sustained = true;
-    drop(shaper);
     storm_request_route(world, s);
     fields(s).mState = 2;
 }
@@ -277,7 +262,7 @@ fn cancel_request(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
 /// `RequestRoute`: the old request cancelled, a route requested with the kind's planner.
 fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     cancel_request(world, s);
-    let planner = new_storm_planner(world, is_rain(fields(s).mType));
+    let planner = GraphPlanner::storm(is_rain(fields(s).mType));
     let flags = ee_sim::astar::request::EePathAsgFlags { player: 0, flags: [true; 17] };
     let from = sm(s).start;
     let to = sm(s).goal;
@@ -290,25 +275,11 @@ fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
             flags,
             kind: 1,
             revs: 500,
-            modifier: handle(&planner) as usize as u64,
+            modifier: Some(planner),
             unlimited: false,
         },
     )
     .request() as P;
-    drop(planner);
-}
-
-/// `TakePath`: the finished route reversed (to pop from the back); the request released.
-fn take_path(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
-    let r = *request(s);
-    let tiles = path_tiles(world, r as u64);
-    let path = &mut sm(s).path;
-    path.clear();
-    for &t in tiles.iter().rev() {
-        path.push(t);
-    }
-    dereference(world, r as u64);
-    *request(s) = 0;
 }
 
 /// `Release`: the route request cancelled, the effect ended and released.
@@ -427,16 +398,20 @@ struct Host<'a> {
 }
 
 impl StormHost for Host<'_> {
-    fn request(&mut self) -> Option<bool> {
-        let r = *request(self.storm);
-        if r == 0 {
-            None
-        } else {
-            Some(is_done(self.world, r as u64))
+    fn take_ready_path(&mut self) -> bool {
+        let handle = *request(self.storm);
+        if handle == 0 {
+            return true;
         }
-    }
-    fn take_path(&mut self) {
-        take_path(self.world, self.storm);
+        let Some(mut tiles) = self.world.update(|world| ee_sim::astar::request::take_completed(world, handle as u64))
+        else {
+            return false;
+        };
+        tiles.reverse();
+        let storm = sm(self.storm);
+        storm.path = tiles;
+        storm.request = 0;
+        true
     }
     fn request_route(&mut self) {
         storm_request_route(self.world, self.storm);
@@ -457,7 +432,7 @@ impl StormHost for Host<'_> {
     fn move_to(&mut self, goal: bool) {
         let t = target(self.storm, goal);
         let mut bounds = area(self.storm);
-        super::ro_views::ee_gamecpp_fx_storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
+        super::ro_views::storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
         sm(self.storm).area.set(bounds);
     }
     fn tile_count(&mut self) -> u32 {
@@ -502,11 +477,11 @@ fn end_effect(s: P) {
     r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
 }
 
-/// The storm's area from its effect's tiles (`ee_gamecpp_fx_storm_bounds`).
+/// The storm's area from its effect's tiles (`storm_bounds`).
 fn effect_bounds(s: P) {
     let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
     let mut bounds = area(s);
-    super::ro_views::ee_gamecpp_fx_storm_bounds(record, &mut bounds);
+    super::ro_views::storm_bounds(record, &mut bounds);
     sm(s).area.set(bounds);
 }
 
@@ -768,18 +743,14 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
-        r = ee_render::geval::values::ee_ge_color_load(&mut c, unsafe {
-            ee_base::fs::CppFile::from_raw(f.0 as *mut c_void)
-        }) as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut { f.0 }).code() as _;
         ef(m).mC24.red = c[0];
         ef(m).mC24.green = c[1];
         ef(m).mC24.blue = c[2];
         r == 0
     } && {
         let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
-        r = ee_render::geval::values::ee_ge_color_load(&mut c, unsafe {
-            ee_base::fs::CppFile::from_raw(f.0 as *mut c_void)
-        }) as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut { f.0 }).code() as _;
         ef(m).mC18.red = c[0];
         ef(m).mC18.green = c[1];
         ef(m).mC18.blue = c[2];
@@ -839,15 +810,11 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let c = ef(m).mC24;
-        r = ee_render::geval::values::ee_ge_color_save(&[c.red, c.green, c.blue], unsafe {
-            ee_base::fs::CppFile::from_raw(f.0 as *mut c_void)
-        }) as _;
+        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut { f.0 }).code() as _;
         r == 0
     } && {
         let c = ef(m).mC18;
-        r = ee_render::geval::values::ee_ge_color_save(&[c.red, c.green, c.blue], unsafe {
-            ee_base::fs::CppFile::from_raw(f.0 as *mut c_void)
-        }) as _;
+        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut { f.0 }).code() as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);
@@ -891,14 +858,14 @@ mod tests {
         let env = Arc::new(Environment::default());
         let manager = new_manager(env.clone());
         let file = super::super::persistent::MemFile::new(128, 1);
-        let data = Pf(file.0);
+        let data = Pf(file.handle());
         assert_eq!(data.write_ulong(1), 0);
         // Empty route, two rectangles and the start/goal tile coordinates.
         for _ in 0..13 {
             assert_eq!(data.write_ulong(0), 0);
         }
         assert_eq!(data.write_ulong(0x1234), 0);
-        super::super::cpp_file_rewind(file.0);
+        super::super::cpp_file_rewind(file.handle());
         assert_ne!(load(manager, data), 0);
         let staged = env.storm_handles(manager);
         assert_eq!(staged.len(), 1);

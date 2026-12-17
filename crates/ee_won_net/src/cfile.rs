@@ -163,6 +163,8 @@ mod tests {
         let mut r = unsafe { CFile::from_raw(raw) }.unwrap();
         assert_eq!(r.getc(), c_int::from(b'a'));
         assert!(CFile::open(c"no such directory/none", c"rb").is_none());
+        // closed before the directory goes: Windows does not delete a file another handle holds open
+        drop(r);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

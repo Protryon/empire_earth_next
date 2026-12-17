@@ -3,12 +3,11 @@
 //! order) and every member's work on it, on UTF-8 multibyte operations (`plat_core::utf8`, decision D6).
 //!
 //! The buffer is zero-filled and sized by the capacity, and a replaced buffer is freed after any copy that may
-//! read it. The original's quirks stay: `operator=` and `CopyString` shrink a much larger buffer to whole
-//! default-sized blocks, `operator+=` tests against the free space plus 2, `GetIndexedSubstring` truncates its
+//! read it. The original's quirks stay: assignment and `CopyString` shrink a much larger buffer to whole
+//! default-sized blocks, appending tests against the free space plus 2, `GetIndexedSubstring` truncates its
 //! result without measuring it again (its lengths are the whole tail's), `Import` measures the input's characters.
 
-use std::ffi::{c_char, CStr};
-use std::ptr;
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::plat_core::utf8;
@@ -112,15 +111,6 @@ impl WideRecord {
         s
     }
 
-    /// Borrow the NUL-terminated text until the next mutation. Blank records have no buffer.
-    pub fn as_ptr(&self) -> *const c_char {
-        if self.string.is_empty() {
-            ptr::null()
-        } else {
-            self.string.as_ptr().cast()
-        }
-    }
-
     pub(crate) fn buf(&self) -> &[u8] {
         &self.string
     }
@@ -177,7 +167,7 @@ impl WideRecord {
         self.byte_length = 0;
     }
 
-    /// Fits the buffer for `size` bytes, as `operator=` and `CopyString` size it.
+    /// Fits the buffer for `size` bytes, as assignment and `CopyString` size it.
     fn fit(&mut self, size: u32) {
         if size == self.capacity {
             return;
@@ -195,7 +185,7 @@ impl WideRecord {
         self.replace_buf(allocate(new_cap), new_cap);
     }
 
-    /// `operator=(const UWideString&)`.
+    /// Copies `source` (the original's assignment).
     pub fn assign_from(&mut self, source: &WideRecord) {
         if source.length == 0 {
             self.clear();
@@ -211,7 +201,7 @@ impl WideRecord {
         self.measure();
     }
 
-    /// `operator=(const char*)` from a byte slice (up to its first NUL).
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         let src = &source[..c_len(source)];
         self.fit(nbcnt(src, mbslen(src)) + 2);
@@ -246,7 +236,7 @@ impl WideRecord {
         self.copy_characters(src, count);
     }
 
-    /// `operator+=`: appends `source` bytes.
+    /// Appends the bytes of `source`.
     pub fn append_bytes(&mut self, source: &[u8]) {
         let src = &source[..c_len(source)];
         let cur_bytes = self.as_bytes();
@@ -294,7 +284,7 @@ impl WideRecord {
         self.measure();
     }
 
-    /// `operator[]`: the first byte of character `index`, 0 outside the length.
+    /// The first byte of character `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         if index >= 0 && index < self.length as i32 {
             let b = self.as_bytes();
@@ -473,9 +463,9 @@ mod tests {
     fn clone_owns_its_buffer_and_preserves_wire_size() {
         let mut s = WideRecord::from_str_bytes("a€");
         let copy = s.clone_record();
-        assert_ne!(s.as_ptr(), copy.as_ptr());
+        assert_ne!(s.buf().as_ptr(), copy.buf().as_ptr());
         s.free_buffer();
-        assert!(s.as_ptr().is_null());
+        assert!(s.buf().is_empty());
         assert_eq!(copy.as_bytes(), "a€".as_bytes());
         assert_eq!(copy.bytes_to_save(), 9);
     }

@@ -1,9 +1,10 @@
 //! The LAN and WON lobby screens' live hosts: what the iced screens (`lan_lobby`, `won_internet`, `won_dialogs`,
 //! `won_staging`) read from the lobby (`ee_won_lobby`) and the actions they send back to it.
 
-use ee_base::plat_ui::event::{InputEvent, KeyData, MouseData, TextData};
-use ee_iced::events::{self, KeyInput, TextInput};
+use ee_base::plat_ui::event::Event as Platform;
+use ee_iced::events;
 use ee_won_lobby::lobbyrun;
+use iced_core::Event;
 
 use super::super::{won_dialogs, won_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
@@ -11,20 +12,12 @@ use super::{lobby_covered, LobbyState};
 // The game pump offers platform events to the current screen. An open prompt
 // shields the underlying screen until the graphics thread has installed its layer.
 
-/// A platform event the game's pump read while the lobby is driven: its header and its union's members.
-pub struct PumpedEvent<'a> {
-    pub input: &'a InputEvent,
-    pub key: &'a KeyData,
-    pub mouse: &'a MouseData,
-    pub text: &'a TextData,
-}
-
-/// Return true for a game-window event the main UI still needs to handle.
-pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
-    use ee_base::plat_ui::event::*;
+/// Drive the lobby with the event the game's pump read, if any. Return true for a game-window event the main UI
+/// still needs to handle.
+pub fn drive_lobby(event: Option<&Platform>) -> bool {
     use ee_won_lobby::lanview::LobbyDialogKind;
-    if let Some(e) = &event {
-        lobbyrun::observe_input(e.input, e.key.modifiers);
+    if let Some(e) = event {
+        lobbyrun::observe_input(e);
     }
     super::super::pump_begin();
     let protocol = super::protocol_live::active();
@@ -52,7 +45,7 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
     };
     let forward = event
         .filter(|e| {
-            if dialog && super::dialog_input(e.input.event_type) {
+            if dialog && super::dialog_input(e) {
                 if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
                     offer_lobby(e);
                 }
@@ -62,17 +55,15 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
         })
         .is_some_and(|e| {
             matches!(
-                e.input.event_type,
-                PLAT_EVENT_FOCUS_GAINED
-                    | PLAT_EVENT_FOCUS_LOST
-                    | PLAT_EVENT_CLOSE
-                    | PLAT_EVENT_QUIT
-                    | PLAT_EVENT_EXPOSED
-                    | PLAT_EVENT_RESIZED
-                    | PLAT_EVENT_MINIMIZED
-                    | PLAT_EVENT_RESTORED
-                    | PLAT_EVENT_KEY_DOWN
-                    | PLAT_EVENT_KEY_UP
+                e,
+                Platform::FocusGained
+                    | Platform::FocusLost
+                    | Platform::Close
+                    | Platform::Resized { .. }
+                    | Platform::Minimized
+                    | Platform::Restored
+                    | Platform::KeyDown(_)
+                    | Platform::KeyUp(_)
             )
         });
     lobbyrun::dispatch();
@@ -119,26 +110,20 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
 }
 
 /// A pumped event offered to the iced screens over the lobby: true when one took it.
-fn offer_lobby(e: &PumpedEvent<'_>) -> bool {
+fn offer_lobby(e: &Platform) -> bool {
     if !lobby_covered() {
         return false;
     }
-    let event_type = e.input.event_type;
-    if let Some(event) = events::mouse_event(event_type, e.mouse.button, e.mouse.wheel) {
-        return super::super::offer_mouse(event);
-    }
-    let key =
-        KeyInput { event_type, virtual_key: e.key.virtual_key, modifiers: e.key.modifiers, repeat: e.key.repeat != 0 };
-    let event = events::key_event(key).or_else(|| {
-        events::text_event(TextInput { event_type, bytes: &e.text.text, cursor: e.text.cursor, length: e.text.length })
-    });
-    let Some(event) = event else {
-        // the window's focus: the screen's too, and still the lobby's
-        if let Some(event) = events::window_event(event_type) {
+    let Some(event) = events::to_iced(e) else { return false };
+    match event {
+        Event::Mouse(_) => return super::super::offer_mouse(event),
+        Event::Window(_) => {
+            // the window's focus: the screen's too, and still the lobby's
             super::super::deliver_key(event, false);
+            return false;
         }
-        return false;
-    };
+        _ => {}
+    }
     let focused = super::super::mailbox(|m| m.text_focused);
     super::super::deliver_key(event, focused);
     true

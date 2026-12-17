@@ -11,49 +11,46 @@ use crate::units::cls_host::{self, ClsGame};
 
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
-/// Unit `unit`'s `mPhysicalModel.GetLocation()`; `scaled`: `EETagPointList::Scale`d by its stats' scale (the
-/// rotation rows, not the translation).
-fn carrier_location(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, scaled: bool) -> GeTransformation {
-    let mut m = crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.location).expect("a live unit");
-    if scaled {
-        let s = crate::units::host_fwd::unit_stats_fields(owner, unit).mScale;
-        crate::geom::graphic::scale(&mut m, s);
-    }
-    m
-}
-
 impl CarrierHost for ClsGame<'_> {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::host_fwd::unit_stats_fields(self.owner, unit)
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target_for(self.owner, |t| t.stats().copied().unwrap_or_default())
     }
     fn home_base(&mut self, unit: u64) -> u64 {
         crate::units::cls_air::FlightHost::home_base(self, unit)
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
-        // the carrier's tags at the plane's frame, the location scaled by the carrier's stats
-        let model = crate::units::host_fwd::unit_model_state(self.owner, carrier);
+        // The carrier supplies the animation and scaled transform, the plane supplies its frame.
+        let (model, location, scale, frame) = super::unit_queries::UnitQueries { unit: carrier, class: 0 }
+            .inspect_target_for(self.owner, |target| {
+                let model = super::host_fwd::UnitModel::linked(target.world, target.unit());
+                let location = target.unit().map(|u| u.physical_model.location);
+                let scale = target.stats().map_or(0., |s| s.mScale);
+                let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
+                (model, location, scale, frame)
+            });
         let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.points.is_empty() {
-            return None;
-        }
-        let location = carrier_location(self.owner, carrier, true);
         let tag = *part.points.get(usize::try_from(index).ok()?)?;
-        let frame = crate::units::host_fwd::unit_frame(self.owner, plane);
+        let mut location = location.expect("a live carrier");
+        crate::geom::graphic::scale(&mut location, scale);
         let offset = model.assets.models.tag_chain(tag, frame).offset();
         Some(location.apply_point(offset))
     }
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
         crate::units::cls_move::MoveHost::edit_cx(self, unit, |cx| cx.mOrientation = o);
     }
-    fn cruise_and_command(&mut self, class: u64, unit: u64) -> (f32, i32) {
-        crate::units::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, _| {
+    fn flight_command(&mut self, class: u64, unit: u64) -> cr::FlightCommand {
+        crate::units::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, u| {
             let cruise = world.unit_classes().by_handle(class).map_or(0.0, |c| c.fields.mCruiseAltitude);
-            (cruise, crate::units::cls_air::flight_command(world, unit))
+            let unit_type =
+                u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| u64::from(c.fields.mUnitType));
+            cr::FlightCommand { cruise, command: crate::units::cls_air::flight_command(world, unit), unit_type }
         })
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         // the location with the position p, then `SetTransformation(it, true)` (u12a_small.rs)
-        let mut scratch = carrier_location(self.owner, unit, false);
+        let mut scratch =
+            super::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location).expect("a live unit");
         scratch.m[0][3] = p.x;
         scratch.m[1][3] = p.y;
         scratch.m[2][3] = p.z;
@@ -77,15 +74,16 @@ impl CarrierHost for ClsGame<'_> {
         #[cfg(test)]
         let _ = (class, unit, p);
     }
-    fn has_air_traffic(&mut self, unit: u64) -> bool {
-        cls_host::air_control(self.owner, unit).is_some()
+    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
+        super::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
+            cls_host::air_control_in(world, u, class)?;
+            let height = u.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
+            Some((u.physical_model.location, height))
+        })
+        .flatten()
     }
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
-        if let Some((goal, _)) = cls_host::movement_goal(self.owner, unit) {
-            self.owner.update(|w| {
-                crate::units::goal_calls::goal_set_location_point_any_in(w, goal, [deck.x, deck.y, deck.z])
-            });
-        } else {
+        if !super::step::UnitStep::for_owner(self.owner, unit, |step| step.move_deck_goal(deck)) {
             cls_host::set_flight_goal(self.owner, unit, deck, false);
         }
     }
@@ -106,17 +104,22 @@ impl CarrierHost for ClsGame<'_> {
         }
         self.home_base(unit)
     }
-    fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        crate::units::cls_air::ConditionHost::next_flight_point(self, unit)
-    }
     fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
         super::unit_queries::UnitQueries { unit: home, class: 0 }.inspect_target_for(self.owner, |target| {
             let tile = target.unit().map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
             (tile, target.world.shared.random.clone())
         })
     }
-    fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32 {
-        crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class, unit, p.x, p.y, p.z)
+    fn finish_holding(&mut self, class: u64, unit: u64) {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
+            plane.complex.mIsCommandable = false;
+            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
+                return;
+            };
+            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
+            super::uc_body::UnitEdit::Height(value).apply_in(step.world, unit);
+        });
     }
     fn circling_map(&mut self, unit: u64) -> cr::CircleInput {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {

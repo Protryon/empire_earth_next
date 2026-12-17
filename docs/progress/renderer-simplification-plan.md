@@ -1953,3 +1953,605 @@ both runs reproduced that difference on the baseline alone. Its second capture m
 at tolerance 8. Evidence in `build/p3-render-comparison` and `build/p3-stone-{before,after}-repeat`.
 The 10 game render-object tests and 379 graphics tests passed, as did workspace Clippy and the unsafe
 ratchet. The other renderer sessions and the Windows gates have not run for this change.
+
+### R4, lane r4-gx: GX's typed ids, its owner in the renderer, no C layouts (2026-12-16, branch `r4-gx`)
+
+The scope is GX (`gx/`) and the 2D side of `dx7/` (`gx.rs`, `surfobj.rs`, `scrobj.rs`, `draw2d.rs`). The base is
+`origin/idiomatic-render` 14dd6eec2c.
+
+What changed:
+- **Typed ids, safe entry points** (`98b98b327e`). `gx/ffi.rs` no longer exports `gx_*` C functions; every one
+  of them is deleted (the last C caller had gone).
+  - The display, device and vertex-buffer tables hand out `DirectDrawId`, `DeviceId` and `VertexBufferId`
+    (`NonZeroUsize`). Surfaces are `SurfaceId`.
+  - Calls return `Result`/`Option` (`dd_create`, `dd_create_surface`, `surface_lock -> Result<GxSurfaceDesc, _>`,
+    `surface_get_attached -> Option`) instead of filling out-params.
+  - `game_size` returns a pair.
+  - Pixels are read through `with_surface_bytes(id, f)`, not a pointer.
+- **The owner moved to the renderer.** `renderer::system` holds the one `System { renderer, display }` behind a
+  re-entrant lock. Before this, GX owned the renderer.
+  - `with_renderer`, `with_active_renderer`, `with_initialized_renderer`, `draw_into_frame` and `draw_overlay` live
+    there.
+  - `gx::ffi` re-exports them, so other lanes' callers did not change.
+  - The present hook is `fn(PresentedFrame)`. `PresentedFrame` is an opaque surface, and the fixture reads it
+    through `read_frame -> Option<FrameImage>`. Before, the hook took a C pointer, a pitch and a size, under the lock.
+- **Adapter and device selection** (`5bfc7f9ecd`) moved to `renderer::gpu`. It contains `GpuConfig::from_env`
+  (EE_WGPU_BACKEND, _FLAGS, _DX12_COMPILER, _FALLBACK), `Gpu::new`, `GpuError` and `AdapterInfo`. GX's
+  `StartConfig`/`StartError` and its own env parsing are gone.
+- **No C layouts** (`f8f260fa19`). Every `#[repr(C)]` in GX is gone.
+  - The uniforms write their bytes field by field (`FixedFunctionUniform::to_bytes`, `BlitUniform::to_bytes`)
+    instead of being cast.
+  - `GxBltFx`, `GxDeviceIdentifier` and `GxVertexBufferDesc` are deleted, as is the layout test.
+- **DX7 2D objects** (`f523c33edc`, `9b0428a694`, `77478d1cef`). A surface or screen holds an `Objects` value. Its
+  typed unsafe methods replace the integer `EeDx7ObjOp` dispatch at each call site: `surface_new`,
+  `surface_reference`, `surface_metrics`, `probe_window`, `window_os`, `dispatch_events` and the rest.
+  - The game host is a `OnceLock` (it was a `static mut`).
+  - The screen list is test-only (`e1b00eb50b`).
+  - `dx7/gx.rs` converts between `H` and the typed ids at one boundary: `surface`, `surface_h`, `device`,
+    `vertex_buffer`, `status`.
+- **Deleted**: `dd_enumerate`, `surface_render_scale` (unused, `c91b7af903`), `Surface.handle`,
+  `surface_of_handle`.
+
+Counts, all of GX plus the four DX7 2D files plus the new `renderer/{system,gpu}.rs`, at 14dd6eec2c and then at
+the tip:
+
+| | 14dd6eec2c | tip |
+|---|---|---|
+| `unsafe {` | 41 | 32 |
+| `unsafe` | 83 | 74 |
+| `*mut`/`*const` | 179 | 79 |
+| `fn gx_` | 14 | 1 (the log) |
+| `fn ee_` | 3 | 3 |
+| `repr(C)` | 17 | 0 |
+
+Unsafe census, ee_render, against 14dd6eec2c (the ratchet passes):
+
+| | 14dd6eec2c | tip |
+|---|---|---|
+| blocks | 300 | 291 |
+| total | 626 | 617 |
+| repr_c | 27 | 11 |
+| raw_ptr_fns | 452 | 408 |
+| ptr_casts | 210 | 193 |
+| c_types | 785 | 699 |
+
+ee_game, against 14dd6eec2c:
+
+| | 14dd6eec2c | tip |
+|---|---|---|
+| blocks | 50 | 49 |
+| extern_c_fn | 3 | 2 |
+
+Checks:
+- Both builds link (`build/b-release.log`, `build/b-test.log`).
+- `rust_build.py gate` PASS (`build/gate.log`); ee_render's 231 tests pass.
+- Oracle seed 2 is identical to the ref.
+- render_compare `core`: B run `build/render_compare/runs/20261216-051806-r4gx`, A run `â€¦/20261216-040956-base-14dd6eec2c`,
+  comparison `build/render_compare/r4gx-vs-base`. Every shot is 0.0000% (max channel difference 1), except the eight
+  `map-*` shots, which carry the known 0.0202% `0, 814, 241, 814` HUD strip above (step 5 part 2), not a change.
+- Under load from five lanes, the first B run failed `stone-home-near.again` and `editor-brush.again`, with "no frame
+  presented" or "the frame is blank". Each failure followed a `GX: read-back of 1382x866 timed out` (the 10 s GPU wait
+  in the fixture's read-back).
+  - The A exe logged the same timeout: in `industrial`, which then failed, and twice in a passing `stone`.
+  - Both sessions passed on a rerun into the B run.
+  - The read-back and the GPU wait did not change. It is GPU contention, not this branch.
+- `gates.sh` GATES PASS on the tip's test exe (`build/gates/`): tour; ai-game PT 9614, units [5, 28, 27], alive
+  [2, 3], classic_lua x 2; lan-game PT 2896/2902. The WARP fallback (`EE_WGPU_FALLBACK`) was not run.
+
+Remaining in this scope:
+- **The effects' screen lines are GX's last fixed-function draw.** They go `draw_screen_line` â†’ `ee_dx7r_draw_lines`
+  â†’ `draw2d::draw_lines` â†’ D3D `DrawPrimitive`. Moving them to the renderer's 2D list (other lanes' files) lets GX's
+  device, its uniforms, colour keys and fixed-function shaders go.
+- The `Gx` trait in `dx7/api.rs` still has DirectDraw-shaped calls (status ints, tuples), and `H` is untyped; the
+  typed ids stop at `dx7/gx.rs`.
+- Still unsafe: `draw2d.rs`, and the `Objects` methods (C++ objects).
+- Present/swap and the surfaces are still GX's, under `renderer::system`. The `CAPTURE` global remains.
+
+### R4, lane r4-gx round 2: the present in the renderer, typed surface calls (2026-12-16, branch `r4-gx`)
+
+Base `5831782e76` (round 1 merged), with `origin/idiomatic-render` `763f5bbfb4` (r4-gfx) merged in.
+
+- **Present ownership.** The present has moved out of GX into `renderer/present.rs`, which now owns:
+  - the swap chains, keyed by the window's native handle;
+  - the copy pass, with its own WGSL, gamma and filters;
+  - the frames in flight (at most 2);
+  - the frame limiter;
+  - the `EE_GX_NOVSYNC` switch;
+  - the capture hook.
+
+  GX keeps two steps. `Gx::prepare_present` checks the source, submits it and returns a `PresentFrame`. `Gx::presented`
+  counts the presents. `renderer::system::present` runs, in order: the hook (nothing borrowed), GX's prepare, the
+  presenter, then GX's count. GX's `Backend` lost every `swap_*` method, and its fake lost the swap fakes. The present
+  tests now test `prepare_present`, and `present.rs` tests the mode and format choice, swap state, limiter, native
+  handles and the shader (naga).
+- **No global capture count.** The screens' `CAPTURE` static is now `Display.capture` (`CaptureState`), reached
+  through the `Gx` trait (`capture_state`/`set_capture_state`). The replays' and tests' recorders keep a test-only
+  static, so the golden traces did not change.
+- **Typed surface calls.** `dx7/api.rs` now has `GxSurface(NonZeroUsize)` (the same number as the old handle, so
+  traces did not change), `GxError` and `SurfaceLock`, plus typed `Gx` methods returning `Result`:
+  `release/attach/detach/attached/fill/copy/flip/lock/unlock/set_surface_key/restore/create_surface`.
+  - Each has a default that calls the old `H` method, so the Recorder and r4-dx7's `ReplayGx` work unchanged.
+    `RawGx` overrides them with direct calls.
+  - `dx7/surface.rs`, `surfobj.rs`, `screen.rs` and `scrobj.rs` use only the typed calls. `LockOutcome` is gone.
+- **Unsafe.** `ScreenRef` reaches the screen's state and its surfaces through one audited accessor each
+  (`screen()`, `surface()`) instead of an `unsafe` block per call. `Objects::dispatch_events` is safe.
+- **The fixed-function deletion is prepared, not landed.** It is commit `575d52d492` on branch `r4-gx-ffdel`
+  (+100/-2262), on top of a local merge of r4-dx7's unlanded `d1695458eb`.
+  - It deletes `dx7/draw2d.rs` and its golden, plus GX's vertex buffers, transforms, render and stage states,
+    textures, fixed-function shaders, pipeline keys, vertex/index rings, `GxMatrix` and the dead D3D constants.
+  - The device keeps its target, viewport, scenes and clears; `EE_GX_STATS` counts scenes and clears.
+  - `RawGx`'s `vb_*`, `dd_create_vertex_buffer` and `device_set_transform/render_state/stage_state` become
+    `unreachable!` until r4-dx7 deletes them from the trait.
+  - Merge that branch after r4-dx7 lands.
+- **Counts** (`ee_render`; the census and `git grep`):
+
+  | measure | `14dd6eec2c` | `763f5bbfb4` | tip |
+  |---|---|---|---|
+  | unsafe total | 626 | 586 | 578 |
+  | unsafe blocks | 300 | 271 | 264 |
+  | raw-pointer fns | 452 | 353 | 354 |
+  | `fn ee_` | 237 | 219 | 219 |
+  | `*mut`/`*const` lines | 1262 | 1051 | 1052 |
+
+  The ratchet against `14dd6eec2c` passes.
+- **Checks** on tip `323769394b`:
+  - both builds;
+  - `rust_build.py gate` PASS (`build/r2-gate.log`);
+  - oracle seed 2 identical, 7879 lines (`build/r2-oracle.log`);
+  - `gates.sh` GATES PASS on the tip's test exe (`build/r2-gates.log`):
+    - tour PASS;
+    - ai-game PT 10380, units [5, 30, 29], alive [2, 3], classic_lua x 2;
+    - lan-game PT 3057/3050.
+- **render_compare `core`** against `20261216-040956-base-14dd6eec2c` (`build/render_compare/r4gx-r2-vs-base`):
+  - Every shot is 0% apart from the known 0.0202% HUD strip at row 814.
+  - The exception was `stone-volcano` at 1.45%: the lava's red pattern on the cone, steady within the run. On a rerun
+    of `stone`, both the tip and the pre-merge exe matched exactly (`build/render_compare/vol-*`), so it was a
+    one-off in the lava's animation phase.
+  - The machine's adapter is WARP (Microsoft Basic Render Driver) for the baseline and every run, so these runs are
+    themselves the WARP path.
+- **Left for r4-dx7 to delete from `dx7/api.rs`** (its `ReplayGx` and the Recorder still implement them):
+  - `surface_release`, `surface_add_attached`, `surface_delete_attached`, `surface_get_attached`;
+  - `surface_blt`, still called by r4-dx7's `raster.rs`;
+  - `surface_flip`, `surface_lock`, `surface_unlock`, `surface_set_color_key`, `surface_restore`;
+  - `dd_create_surface`;
+  - once the fixed-function branch lands: `vb_*`, `dd_create_vertex_buffer`, `device_set_transform`,
+    `device_set_render_state`, `device_set_stage_state`. `state.rs`'s `Device` trait then has no impl.
+- **Remaining:**
+  - `Objects`' other methods are still `unsafe fn`. Each one reaches a live C++ object by a `H` that the caller
+    vouches for.
+  - `EeDx7Surface`'s pointer-taking methods and `copy_filtered` remain unsafe. The latter writes the two locked
+    surfaces through raw pixel pointers at indices computed by the filter.
+  - `H` itself stays untyped until the C++ screen and surface objects go.
+
+### R4 steps 1-2 leftovers: geval, openformats, gestate, records (lane r4-geval, 2026-12-16)
+
+R4 step 1 was already done before this lane: `find_model_in_path` preloads a glTF model straight into the
+renderer's mesh table, and `GeModels` is gone. This lane made the remaining modules plain Rust.
+
+- `geval/vertarr.rs`: the `EeGeVertexArray` record, its field-code dispatcher and the `ee_ge_va_*` exports are
+  gone. They are replaced by `enum VertexKind { Standard, Color }` and `enum VertexArray`, which has typed
+  getters, setters and `copy_from`. GE's `cppobj`/`bmpobj` hold a `Box<VertexArray>`. `#[repr(C)]` stays only on
+  the two GPU vertex layouts.
+- `geval/values.rs`, `io.rs` and `viewport_ffi.rs` are deleted. The callers in ee_game call `GeViewport`'s own
+  methods. The point and colour codecs are now in `ee_data::value_codecs`, and their tests went with them.
+- `openformats/ffi.rs` is deleted; the texture-info records moved to `ge/texobj_tex.rs`. `find_model` and
+  `find_texture` return `Result<_, FindError>` (`NotFound`, or `Invalid { file, problem }`). The host is a trait,
+  `OpenFormatHost`, with one method: `read(name) -> Option<Vec<u8>>`.
+- `openformats/surface_file.rs` keeps only what the game reaches: loading a PNG into a surface, saving a BMP or
+  JPEG screenshot, and reading a PNG's size. It reads and writes through a `SurfFile` trait, not the C stream.
+  The JPEG readers, JPG2, the CRT extern and the thread-local stream are gone. A locked surface is lent as one
+  slice together with its pitch. The pitch must be read while the surface is locked; reading it earlier blacked
+  out the terrain in the first render_compare run.
+- `gestate.rs`: the eleven GE enums that nothing read are deleted. The eight still in use keep their names
+  because other lanes and the cpp_consts tests read them. `records.rs` was empty and is deleted.
+
+Census against `origin/idiomatic-render`:
+- ee_render: unsafe blocks 291 -> 275, `unsafe fn` 323 -> 319, C-named fns 236 -> 208, C types 699 -> 663,
+  raw-pointer fns 408 -> 392, extern-C blocks 3 -> 2, test unsafe 276 -> 256;
+- ee_game: C types 1164 -> 1158.
+
+In the five modules themselves:
+- `unsafe` blocks 37 -> 1;
+- `unsafe fn` 4 -> 0;
+- `fn ee_` 28 -> 0;
+- `thread_local` 1 -> 0.
+
+Checks:
+- both builds link;
+- `rust_build.py gate` passes;
+- the ratchet passes;
+- `RETAIL_GLTF_DIFF: PASS`;
+- oracle seed 2 is identical;
+- render_compare `core` shows 0% against 14dd6eec2c, except for two shot groups whose differences repeat
+  between two runs of the same exe:
+  - the lower panel's 1-px row 814, which differs between two baseline runs;
+  - `map-home-later` and `map-overview`, which differ between two runs of the new build.
+
+What remains:
+- the `k`-named GE enums in use;
+- `CemModel.result` (ee_sim);
+- `VertexArray::as_mut_ptr` for GE's C++-shaped array.
+
+### R4 idiomatic gfx lane (`r4-gfx`, 2026-12-16)
+
+Scope: the non-effect part of `ee_render/src/gfx/` and its ee_game callers. Base `14dd6eec2c`.
+
+- Deleted: the pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`), with
+  `gMousePointer`, the thread's name, the pointer surfaces' loads (`ro_views.rs` `MouseLoad`), the ge_direct mouse
+  surface shims and every pointer post or wait in the screens (`ui_calls`, `ui_game` op 44, `ui_thread` events 14/15).
+  The renderer's pointer pass draws the pointer each frame; `rts/mouse.rs` keeps the input mouse (`update` over a
+  `MouseInput` trait).
+- Converted:
+  - the fill host to a safe `FillHost` (writes `&mut EeGfxListUnit`, Option results, an owned picked list);
+  - the opacity, volcano and scene hosts from fn-pointer tables over a null context to traits and `&dyn Fn`;
+  - the RFIL / units' lists view to a borrowed `EeGfxRfilFrame<'a>` lent by `ro_lists::with_view`;
+  - the picker's player to `Option<u64>`; a render unit's graphic objects to `Option<Gobj>`;
+  - the ground circle to a value return;
+  - the main viewport registry (no live reader) retired;
+  - the `ee_gfx_*` pass-throughs (ffi.rs, terrain, shadows, units' media, volcano) inlined at their callers.
+- Counts (unsafe census, `14dd6eec2c` -> lane tip): `ee_render` unsafe 626 -> 595, raw-pointer fns 452 -> 397,
+  C-named fns 236 -> 218; `ee_game` unsafe 59 -> 58, pointer casts 575 -> 556, raw-pointer fns 349 -> 312,
+  repr(C) 72 -> 70. Ratchet against `14dd6eec2c`: PASS.
+- Checks: both builds link; `rust_build.py gate` PASS; `ee_render` 917 and `ee_game` 2239 lib tests pass; oracle seed 2
+  PASS (106 digests, 4 without a golden); `core` against r4-dx7's `14dd6eec2c` run `20261216-040544-A-base`: 0% on
+  every shot but the known strip (`industrial-*`, `nano-*` 0.0202%, row 814). A first `core` run under heavy load
+  captured `middle-`/`nano-home-near` over the civilization builder (99.9%); the rerun alone matched. The tour alone
+  PASS with the F3 check (a tour under the same load failed with no new frame presented).
+- Remaining: `goal_markers.rs` (raw Box and `*mut c_void` target; its callers are the sim agent's `ffi_manager.rs`),
+  the farm terrain callbacks in `ffi_mesh.rs` (sim agent's callers), `raster_direct.rs`'s thread-local state (needs a
+  renderer-owned context through `DrawList`), the gobj layout reads in `rfil.rs`/`units_lists.rs`, and the ground
+  shadows' scene still reading map entries by address.
+
+### R4 lane r4-ge: GE draw objects retired, hosts typed (2026-12-16)
+
+Base `origin/idiomatic-render` 14dd6eec2c. Deleted, because nothing drew them any more:
+- `GEBitmap` (`bmpobj.rs`, its golden), `GEFontBitmap` (`fbobj.rs`, its golden), `GEFont`/`GEText` (`font.rs`,
+  `font_ffi.rs`, `golden_font.*`), `bitmap.rs` (the bitmap and rhombus corners);
+- the scene's unread `SCENE_BITMAP`, `GEVertexHost`/`GEObjectHost`, the primitives' constructors.
+
+Converted to typed values or traits:
+- the 2D screen line is `prim::ScreenLine` (its vertices and the `GELine*` shell the DX7 line path reads);
+- the game window is `smallobj::GameWindow` over a `WindowPlatform` trait, with methods and a `Drop`;
+- `GETexture` and `GETextureManager` call a `TextureHost` and a `ManagerHost` trait (`GameTextureHost`,
+  `GameManagerHost` in the game) instead of `EeGeTexOp`/`EeGeManOp` codes. They have methods and accessors and
+  return `Result`/`Option`. The C++ golden replays (`golden_gtex.txt`, `golden_texman.txt`) drive the same traits
+  through fakes that write the original trace lines;
+- `GERasterizer`'s base calls a `RasterizerHost` trait (`EeGeRastOp` is gone), is made by `EeGeRasterizer::new`
+  and freed by `Drop`. Its list is `rastobj::list::{clear, add, count, get}`, replacing `ee_ge_rast_list(op, ..)`.
+
+Left for the owning lanes (the old names still compile):
+- `ee_ge_tex_get`/`EeGeTexVal`, `ee_ge_tex_stage`, `ee_ge_tex_corner`, `ee_ge_tex_frame_uv_size`,
+  `ee_ge_tex_set_stage(_bias)`, `ee_ge_texman_set_screen`, `ee_ge_rast_get`/`ee_ge_rast_set`/`EeGeRastVal`,
+  `ee_ge_prim_*` (dx7, `gamecpp/rast.rs`; r4-dx7);
+- `ee_ge_light_set_*` and `ee_ge_win_*` (`gfxops_direct.rs`; the methods exist);
+- `ee_ge_surf_*` (`openformats/surface_file.rs`, r4-geval).
+
+Sim data still under `ee_render::ge`, to move to `ee_sim` (not moved here):
+- `ge::physical` re-exports `ee_sim::geom::visibility`, and `model_store` re-exports `ee_sim::geom::model_store`;
+- `golden_visible` tests the terrain's visibility;
+- `rastobj::placed_pixel_size` and `volumes_pixel_size` serve the picker.
+
+The unsafe census over the lane's GE and glue files went from 130 to 75 `unsafe` blocks, 219 to 64 `unsafe fn`,
+764 to 294 raw-pointer uses and 139 to 51 `fn ee_` names. The crate ratchet against the base still rises in one
+form: ee_render's `unsafe` blocks went from 300 to 334. In exchange, its `unsafe fn` fell from 323 to 185 and all
+its `unsafe` from 626 to 522. Each typed game host (texture, manager, rasterizer) is a set of safe methods with one
+small block per handle dereference, where the integer host was one `unsafe fn`. ee_game also rises by one block:
+`db_media`'s two GE calls are now separate functions.
+
+Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5bbfb4):
+- `rust_build.py gate` PASS; both game builds (`tools/build_game.py`, release and `--test-profile`) with no warnings;
+- oracle seed 2 identical to 14dd6eec2c (7879 lines), before and after the merge;
+- render_compare `core` against the r4-dx7 lane's 14dd6eec2c run: 0% on every shot except the one-row strip (row
+  814, x 0..241, 0.0202%). The two lanes' runs of 14dd6eec2c differ on that same strip, so it varies from run to
+  run;
+- `gates.sh` GATES PASS: tour; ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3000/3002.
+
+### R4 lane r4-ge, round 2: GE's shells as typed handles, the start-up shim gone, no `fn ee_` left in `ge` (2026-12-16)
+
+Base `origin/idiomatic-render` 2966a255b9, then merged with r4-geval (5237198e7d), r4-gx rounds 2 and 3, r4-dx7
+(46e4caab89) and r4-gfx round 2 (0b06b44c33).
+
+Done:
+- `ge::startup`: the `cpp_shims!` `GeStartCpp`, its `direct` module and `GeStartLists` are one plain trait, `GeStart`
+  (`GameStart`, a test fake). The T&L rasterizer is a typed `rastobj::RasterizerRecord`, leaked for the program. The
+  rasterizer host's `activate` reads its plug-in through the record, not at `owner + 1`. The record keeps
+  `repr(C)` because `gamecpp/rast.rs` (`GeRasterizerCxx`) reads the same two fields.
+- `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
+  each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
+  and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
+  per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
+  header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
+  `CppArray`, `vertices` and the vertex-array make/free are gone.
+- Deleted wrappers, whose callers use methods now (caller edits committed apart):
+  - `ee_ge_light_set_*`, `ee_ge_win_size`;
+  - `ee_ge_win_origin`, `ee_ge_win_os`, `ee_ge_texman_set_screen`;
+  - `ee_ge_rast_set_active` (now `rastobj::set_active`).
+- Deleted, with no caller left after r4-dx7:
+  - the screen line (`prim.rs`) and its `GELine` reader pair;
+  - `ee_ge_rast_get`/`_set` with `EeGeRastVal`;
+  - the `ee_ge_tex_*` readers and setters with `EeGeTexVal` and `EeGeTexStageField`;
+  - `ee_ge_surf_row_in`.
+- The other `ee_ge_surf_*` rows are `surface_px::row_out`, `store_png` and `RowOrder`.
+
+Left for other lanes: cppobj's free `counted`/`plain`/`reference`/`release`/`reference_count`/`surface_logical_size`
+(callers in dx7, `gamecpp/rast.rs`, `gamecpp/mod.rs`, `gfxops_direct.rs`) and the `CppScreen` alias. The sim-data
+list above is unchanged.
+
+Census over the lane's GE and glue files, from 2966a255b9:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 75 | 67 |
+| `unsafe fn` | 64 | 50 |
+| raw-pointer uses | 288 | 234 |
+| `fn ee_` | 51 | 29 (none left in `ge/`) |
+| `repr(C)` | 13 | 11 |
+
+Against the final base, ee_render's crate ratchet holds. ee_game's `unsafe` blocks rise by one:
+`rts/ge_direct.rs` had used `records::ref_of(x as *const T)`, a safe call that dereferences an integer. It now
+uses an honest `SurfaceShell`/`ScreenShell::from_handle` block.
+
+Verification on the final tip (all five merges in):
+- `rust_build.py gate` PASS. Both game builds (`tools/build_game.py`, release and `--test-profile`) have no warnings.
+- Oracle seed 2 is identical to 14dd6eec2c (7879 lines).
+- render_compare `core` against r4-geval's c01d612ff9 run: every shot 0%, or the known row-814 strip (0.0202%).
+  Earlier runs had two run-to-run outliers, both 0% when replayed:
+  - `stone-volcano` at 1.43% (the lava's glow);
+  - `industrial-home-far` at 81.9%, captured at the near zoom.
+- `gates.sh` GATES PASS:
+  - tour;
+  - ai-game PT 10386, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2;
+  - lan-game PT 2881/2878.
+
+### R4 idiomatic dx7 lane (`r4-dx7`, 2026-12-16)
+
+Scope: the DX7 3D side (`dx7/rastobj.rs`, `state.rs`, `draw_ffi.rs`, `raster.rs`, `scrobj_replay.rs`) and its ee_game
+glue (`rast.rs`, `ro_models.rs`, `ro_views.rs`, `ro_lists.rs`, `render_to.rs`, `render_object.rs`,
+`gfxops_direct.rs`). Base `14dd6eec2c`.
+
+- The last D3D7 draw moved: the effects' marching-order screen line (`GfxOps::draw_screen_line`, `ee_dx7r_draw_lines`)
+  is a world2d line (`World2dDraws::push_effect_line`: white, alpha 1.0 -> 0.3, depth tested against 0, alpha
+  blended), flushed at once as the placement lines are, in the effects' scene viewport. The DX7 device draws nothing
+  any more; it only clears and presents.
+- Deleted with it: `dx7/draw_ffi.rs`; the GE -> D3D render-state mapping, the texture-stage cache, the 2D/3D mode
+  switches, the vertex buffers and the activation's default states (`raster.rs`, `state.rs` 805 -> 50 lines,
+  `golden_raster.txt` sections); the rasterizer setters `startup.rs` called (fog, lighting, culling, ...: the
+  renderer's `SceneState` holds them); GE's write-only ambient colour; unused GX consts in `api.rs`.
+- Converted:
+  - `dx7/rastobj.rs`: the `EeDx7RastOp` host dispatcher and the `ee_dx7r_*` exports became `EeDx7Rasterizer`
+    methods (`activate_screen`, `deactivate`, `begin_scene`, `end_scene`, `clear`, `clear_z`, `show_scene`,
+    `total_video_memory -> Result`) over typed screen and surface functions; `ScreenState` has Rust field names
+    and no layout;
+  - `Rast` (`rast.rs`): the `RastCmd` dispatcher and the unconstrained `dx7()` borrow became per-call borrows
+    (`with_dx7`, `with_base`); GE reads through accessors instead of the integer-coded `ee_ge_rast_get`;
+    a texture's stages set through one borrow with typed `StageSetting`s;
+  - `GfxCmd` (`gfxops_direct.rs`) and `RvCmd` (`ro_views.rs`) inlined at their callers;
+  - the windowed present (`raster::show_scene`) copies through GX's typed `copy_surface`, not `surface_blt`;
+  - the render objects' bodies lost their `ee_gamecpp_*` prefixes (`raster_table`, `release_scene`,
+    `terrain_render_scene`, `fill_render_lists`, `render_to`, ...).
+- Counts (the docs/idiomatic.md scan over the 12 files, `14dd6eec2c` -> lane tip before the merges): `unsafe {`
+  92 -> 94, `unsafe fn` 27 -> 25, raw pointers 154 -> 93, `fn ee_` 29 -> 0, lines 9553 -> 7720. Census:
+  `ee_render` unsafe 626 -> 618, raw-pointer fns 452 -> 430; `ee_game` `unsafe {` 50 -> 52 (one blanket block per
+  dispatcher split into one per raw call, each with its SAFETY note), C-named fns 530 -> 505.
+- Checks (after merging `origin/idiomatic-render` with r4-gx, r4-gfx, r4-ge, r4-geval and r4-gx round 2):
+  both builds link; `rust_build.py gate` PASS; oracle seed 2 PASS (106 digests, 4 without a golden);
+  `gates.sh` GATES PASS (tour; ai-game PT 10239, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3122/3129); `core` against `20261216-040544-A-base` (run `20261216-095028-B4`): 0% on every shot
+  but four with the known strip (row 814, 0.0202%). Earlier `core` runs under five lanes' load lost frames
+  (`stone`: GX read-back timed out; `stone-volcano-later` captured the PT 1240 picture; `stone-volcano` 1.45%,
+  the rising volcano's known run-to-run difference); the final run matched.
+- Remaining: `scrobj_replay.rs` (58 blocks: the replay of r4-gx's screen and surface objects, which change with
+  them); `gRasterizer`'s two-pointer record (`GeRasterizerCxx`, made by `ge/startup.rs`); `EeGeRasterizer::activate`
+  over a raw self; the render target's surfaces as reference-counted addresses (`begin_scene` is `unsafe`);
+  `game_viewport()`; the map handles (`terrain_of_mut`); `draw2d.rs` has no production caller left.
+
+### R4, lane r4-gx round 3: GX's fixed-function path and the untyped surface calls deleted (2026-12-16, branch `r4-gx`)
+
+Base `cdfbbd1081` (round 2 merged), then `origin/idiomatic-render` `46e4caab89` (r4-dx7) merged in.
+
+- **Fixed-function draw deleted.** `575d52d492` from `r4-gx-ffdel`, cherry-picked as `f075adbb11`. The prepared
+  branch also carried a local r4-dx7 merge, so only that commit was taken.
+  - Gone: `dx7/draw2d.rs` and its golden, GX's vertex buffers, transforms, render and stage states, textures,
+    fixed-function shaders, pipeline keys, vertex and index rings, `GxMatrix` and the dead D3D constants.
+  - GX's device keeps its render target, viewport, scenes and clears; `EE_GX_STATS` logs scenes and clears.
+- **The `Gx` trait (`dx7/api.rs`) lost its untyped surface calls.**
+  - Deleted: `surface_release`, `surface_add_attached`, `surface_delete_attached`, `surface_get_attached`,
+    `surface_blt`, `surface_flip`, `surface_lock`, `surface_unlock`, `surface_set_color_key`, `surface_restore`,
+    `dd_create_surface`.
+  - Also deleted, as they have no callers since r4-dx7: `vb_release`, `vb_lock`, `vb_unlock`,
+    `dd_create_vertex_buffer`, `device_set_transform`, `device_set_render_state`, `device_set_stage_state`,
+    `device_validate`.
+  - The typed surface calls are now required methods. `RawGx` calls GX by id. The tests' `Recorder` and the replays'
+    `ReplayGx` keep their untyped bodies as inherent methods behind the typed ones, so every golden trace is
+    unchanged.
+  - `dx7::state::Device`, which no longer had an impl, is deleted.
+- **The filtered surface copy (`EeDx7Surface::copy_filtered`) is safe.**
+  - It takes the source by `&mut` and the target as `Option<&mut>`. `None` means a copy within one surface, which
+    GX allows to be locked twice.
+  - Each lock's pixels are reached through one audited accessor (`locked_cells`) as `Cell` slices, so one image can
+    be read and written at once.
+  - Reads outside the image give 0 and writes outside it are dropped. In the original that was out-of-bounds memory
+    access, which neither the replay goldens nor the `core` scenes reach.
+- **Counts** (`ee_render`, `46e4caab89` -> tip):
+  - unsafe 446 -> 437; unsafe blocks 277 -> 270; `unsafe fn` 167 -> 165;
+  - raw-pointer fns 212 -> 207; untyped fns 137 -> 120;
+  - pointer-type lines 596 -> 578; `fn ee_` 98 -> 98.
+
+  The ratchet against `origin/idiomatic-render` passes.
+- **Checks** on tip `0795cdd9c1`:
+  - both builds;
+  - `rust_build.py gate` PASS (`build/r3-gate.log`);
+  - 243 tests in `dx7`, `gx`, `ge` and `renderer::present` pass, with the golden replays unchanged;
+  - oracle seed 2 identical, 7879 lines (`build/r3-oracle.log`);
+  - render_compare `core` against `20261216-040956-base-14dd6eec2c` (`build/render_compare/r4gx-r3-vs-base`): all six
+    sessions pass, and every shot is 0% except the known 0.0202% HUD strip at row 814. The safe filtered copy alone
+    (`build/render_compare/r4gx-r3copy-vs-base`) gave the same result.
+  - `gates.sh` GATES PASS on the tip's test exe (`build/r3-gates.log`):
+    - tour PASS;
+    - ai-game PT 10113, units [5, 28, 28], alive [2, 3], classic_lua x 2;
+    - lan-game PT 2893/2892.
+  - The adapter is WARP throughout.
+- **Remaining:**
+  - The other `EeDx7Surface` raw-pointer methods (`destroy`, `attach`, `detach`, `clear`, `copy_to`,
+    `copy_with_filter`, `allocated_size`, `object_of`) and the `Objects` methods. Their callers are in
+    `scrobj_replay.rs`, `rastobj.rs`, `ge/` and ee_game, and they take C++-owned objects by `H`.
+  - The `Gx` trait's DirectDraw and device calls still use status ints and `H` (`dd_*`, `device_*`).
+  - CLAUDE.md's `EE_GX_STATS` line still says "draw summaries"; it counts scenes and clears now.
+
+#### Round 2 (`r4-gfx`, 2026-12-16)
+
+- `raster_direct.rs`: the model, material and texture operations are methods of `RasterTables<'a>` (the built
+  models, animated textures, scene state, model store and render-object media, borrowed together:
+  `Renderer::raster_tables`). A draw list takes them per call or per replayed item (`DrawList::tables`, live through
+  `raster_direct::with_live`); a test `LogRaster` owns its own `TestTables`, shared by its lists. The test
+  thread-locals for the built models and animated textures are gone; `Renderer::dereference_built` folded into the
+  tables. Left: `raster_direct::scene` keeps a test thread-local for effect_batch.rs's tests (sim agent's file).
+- `rfil.rs` / `units_lists.rs`: a unit's or object's model, texture, bar, record and file-name hash are read from its
+  `EeGameGraphicObject` row in the session's `GraphicLibrary` (lent by `ro_lists::with_view` as
+  `EeGfxRfilFrame::graphics`), under the row's lock, instead of at registered offsets. The lists' pool indices come
+  from the frame's entries (`unit_index` / `shadow_index`), not address arithmetic.
+- `input_views`: the mouse registry static is gone; the mouse's owner (ge_direct's `MouseOwner`) is the one way to its
+  `MouseSignals` (`rts::mouse::signals` / `with` / `position`).
+- `ro_media.rs`: the units', terrain's and shadows' media (five statics) are the renderer's `RoMedia`, reached through a
+  draw list (`DrawList::media`) or `ro_media::live`; their tests no longer serialize on a lock.
+- Remaining for the sim agent: `goal_markers.rs` (`ee_gfx_goals_new/free/update` over `*mut EeGfxGoalMarkers` and
+  `*mut c_void` targets: `ffi_manager.rs` should own the markers by value and pass `&mut`, `effect_host.rs` /
+  `fx_world.rs` name targets by a typed id); `ffi_mesh.rs`'s `EeGfxFarmTerrain` (a `*mut c_void` context with fn
+  pointers: a `&dyn` terrain trait at `effect_farm.rs`, `effect_rising.rs`, `effect_obj.rs`); the gobj layout
+  (`EeGfxObjectLayout`'s `gobj_*` offsets: `Gobj`'s reads in `effect_reads.rs` could become row reads the same way);
+  `raster_direct::scene`'s test thread-local (effect_batch.rs's tests).
+
+### R4 dx7 lane, round 2: the rasterizer record, activation, render target, viewport (`r4-dx7`, 2026-12-16)
+
+Base `46e4caab89`.
+
+- The effect line's alpha test. The classic device drew the marching-order line under the scene's alpha test
+  (`kCompareGreater`, on since start-up) with the effect's reference: `dbgraphics.csv` `marching_line` has
+  `mAlphaReference` 50, i.e. 0.5. So the classic line ended where its alpha fell through 0.5, about 5/7 of the way
+  along, and round 1's world2d line (no alpha test) drew the faint tail. `World2dLine` now carries the scene's
+  alpha test (`SceneState::alpha_test`) and `alpha_tested` cuts the line at the bound (position, colour and uv
+  interpolated) before the vertices are built; unit test `an_alpha_tested_line_keeps_only_the_part_that_passes`.
+- `gRasterizer`'s two-pointer record: the repr(C) `CppRasterizer` / `GeRasterizerCxx` read by field offset is gone.
+  The record is r4-ge's `RasterizerRecord { rust, dx7 }` (round 2's `GeStart`), without `repr(C)` or the unchecked
+  `from_owner`: `ge/startup.rs` keeps the address it handed out (`TNL`), and `game_rasterizer(address)` returns
+  the record only for that address (the GE host's `activate`, `rast.rs`, `app_direct_ops.rs`).
+- `EeGeRasterizer::activate(&mut self)`: the GE host's `activate` no longer re-enters the GE rasterizer through a
+  raw self to add screens; the DX7 plug-in's `activate_rasterizer` returns the screens it found and the GE side adds
+  them (`RasterizerHost::activate -> (status, Vec<EeGeRastScreen>)`: the host wraps them as screen records and
+  `add_screen` is gone).
+- The render target: `begin_scene(&mut self, screen)` targets the screen's own secondary surface
+  (`target_secondary`: release the old target, reference the new one), so no surface address comes from the
+  caller and `set_render_target` (`unsafe`) is gone. The C++ entry asserts the address it is given is that surface.
+- The game viewport: the byte-storage `gViewport` global (`viewport_ref`, `game_viewport_ref`, its `global_objects`
+  entry) is a `GAME_VIEWPORT: RwLock<GeViewport>` in `rast.rs`; readers take a copy (`game_viewport()`), writers
+  one closure (`update_game_viewport`). `set_world_camera` no longer takes the viewport; `RoCmd::VolumesVisible`
+  and `rear_clipping` were inlined.
+- The map terrain helpers (`terrain_of`, `terrain_of_mut`, `world_terrain`) left `rast.rs` for the map modules
+  (`rts::map::terrain` / `terrain_mut`, `gamecpp::map::world_terrain`). They still borrow through the maps'
+  transitional handles: that ends with the World-owns-state work, not here.
+- `scrobj_replay.rs` (after r4-gx round 3): the untyped `impl ReplayGx` twin is gone; the typed GX surface methods
+  trace as the driver's `gx_surface_*` did themselves, the fill and the copy through one `blt`. The golden
+  digests (`golden_scrobj.txt`, sequences 1..300) are unchanged. Its 58 `unsafe` blocks are the calls into the
+  screen and surface objects (`EeDx7Screen`, `EeDx7Surface`, the `EeDx7ObjOp` host): they go when r4-gx types those.
+- After r4-gx round 4 and r4-ge round 2 (the coordinator's list):
+  - the `Gx` trait's untyped `dd_*` / `device_*` calls are gone: `raster.rs` and `rastobj.rs` call
+    `create_display`, `direct3d`, `create_device`, `begin_scene`, `clear_device`, ... with `GxDisplay`, `GxDevice`
+    and `GxSurface`; the typed calls are required methods, RawGx's adapters went, and the recorder and the screen
+    replay trace the typed calls under the old lines (`golden_raster.txt`, `golden_scrobj.txt` unchanged);
+  - `ScreenState` holds `Option<GxDisplay>` / `Option<GxDevice>`; `EeDx7Screen` keeps a `GxDisplay` (no `dd`);
+    `raster::show_scene` takes typed surfaces;
+  - `EeDx7Surface`'s by-pointer wrappers (`clear`, `copy_to`, `copy_with_filter`, `allocated_size`, `attach`,
+    `detach`, `destroy`) are gone; callers use `fill`, `blit_to`, `filter_to`, `size_in_bytes`, `attach_surface`,
+    `detach_surface`, `delete`;
+  - the rasterizer's objects, the surfaces' host calls and the game's glue (`rast.rs`, `mod.rs`, `db_media.rs`) go
+    through `ScreenShell`, `SurfaceShell`, `Shared` and `TextureShell`; cppobj's `reference`, `release`,
+    `reference_count`, `surface_logical_size` and `CppScreen` are deleted. `counted` and `plain` stay: the path
+    objects (`EeFsPath`, through `mod.rs`'s `cppobj_counted`), the windows (`EeGeWin`: `rastobj.rs`, `surfobj.rs`,
+    `gfxops_direct.rs`) and the texture managers have no typed shell yet.
+- Counts (the same scan, 11 files + `ge/startup.rs`, `ge/rastobj.rs`, `46e4caab89` -> tip): `unsafe {` 100 -> 95,
+  raw pointers 105 -> 74, `unsafe fn` 28 -> 23, `fn ee_` 3 -> 0, `repr(C)` 2 -> 0, lines 8406 -> 8382 (the tip
+  includes the other lanes' rounds in these files). Census: `--ratchet origin/idiomatic-render`
+  PASS (the `Vec<*mut c_void>` the first activate change added went with the screen records).
+- Checks, on the final tip `6dade2d98e` (after merging r4-gx rounds 3 and 4, r4-gfx round 2 and r4-ge round 2):
+  both builds link; `rust_build.py gate` PASS; census `--ratchet origin/idiomatic-render` PASS; oracle seed 2 PASS
+  (106 digests, 4 without a golden); `gates.sh` GATES PASS (tour; ai-game PT 10570, units [5, 30, 30],
+  `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 2838/2836). The two earlier tips of the round passed the
+  same set. render_compare `core`: the round-1 baseline (`A-base`, in the base worktree) had been deleted in the
+  disk clean-up, so run `20261216-134419-R5` was compared with round 1's final run `20261216-095028-B4` (itself 0%
+  against `A-base` but the strip): 0% on every shot but the row-814 strip (x 0-241, 0.0202%), which takes one of
+  two fixed contents per session (both appear within B4 and within each later run), so it is run-to-run and not
+  this lane's. No core shot differs elsewhere, so none shows a
+  marching line; the alpha cut is covered by its unit test only.
+- Remaining: `scrobj_replay.rs`'s object calls (above); `ScreenState::screen` and the GE screen records' surface
+  addresses (`GEScreen*` / `GESurface*` handles); typed shells for windows, texture managers and path objects
+  (then `cppobj::counted` / `plain` go); the maps' handles behind `terrain_mut`.
+
+### R4, lane r4-gx round 4: typed display and device calls, typed DX7 surface methods (2026-12-16, branch `r4-gx`)
+
+Base `f56adbbcaf` (round 3 merged), then `origin/idiomatic-render` `0b06b44c33` (r4-gfx round 2) merged in.
+
+- **The `Gx` trait's DirectDraw and device calls are typed.** `dx7/api.rs` adds:
+  - `GxDisplay`, for a `GXDirectDraw` or its Direct3D interface;
+  - `GxDevice`;
+  - `DisplayModeRequest`.
+
+  The ids are the same numbers as the old handles, made by one `gx_id!` macro that `GxSurface`'s shape follows.
+  The typed methods return `Result<_, GxError>`: `create_display`, `release_display`, `direct3d`, `display_caps`,
+  `available_video_memory`, `device_identifier`, `devices`, `create_device`, `release_device`, `begin_scene`,
+  `end_scene`, `set_render_target`, `set_viewport`, `clear_device`, `display_modes`, `display_mode`,
+  `set_display_mode`, `set_cooperative_level`, `test_cooperative_level`, `restore_all_surfaces`, `device_caps`,
+  `texture_formats`.
+  - Eight untyped calls had callers only in `screen.rs` and left the trait, as the surface calls did in round 3:
+    `dd_enum_display_modes`, `dd_get_display_mode`, `dd_set_display_mode`, `dd_set_cooperative_level`,
+    `dd_test_cooperative_level`, `dd_restore_all_surfaces`, `device_get_caps`, `device_enum_texture_formats`.
+    The two recorders keep those bodies as inherent methods behind the typed ones, so the traces are unchanged.
+  - The others keep typed defaults over the untyped calls, which `raster.rs` and `rastobj.rs` still make. `RawGx`
+    implements the typed methods by id and keeps the untyped ones as one-line adapters.
+- **`screen.rs` takes the display as a `GxDisplay` throughout.**
+  - `capture` and `release` follow the cooperative-level calls' `Result`s. Each branch keeps its effects on the
+    full-screen flag and the capture count.
+  - `create_surface` takes a `GxDisplay`.
+  - `EeDx7Screen::display()` gives the typed id of the `dd` field, which stays a handle while `rastobj.rs` reads it.
+- **Typed `EeDx7Surface` methods.**
+  - New methods: `fill` and `blit_to` (`&self`), `filter_to` (`&mut self`, target `Option<&mut Self>`),
+    `size_in_bytes` (`&self`), `attach_surface(&mut self, other: &Self)`, `detach_surface(&mut self, index)` and
+    `delete(self)`.
+  - A surface's metrics are its own pixel size plus its owner's logical members. `Objects::surface_logical` reads
+    only the `GESurface` record, so no method reads a surface it holds mutably through a second pointer.
+  - The pointer functions (`clear`, `copy_to`, `copy_with_filter`, `allocated_size`, `attach`, `detach`, `destroy`)
+    are now wrappers for `scrobj_replay.rs`, and its golden replay still matches bit for bit.
+  - Every other caller moved: `ge/texobj_tex.rs`, ee_game's `rts/ge_direct.rs` (whose `surf_copy` is now safe) and
+    `gamecpp/mod.rs`, `scrobj_tests.rs`, and `ee_dx7sf_destroy`.
+- **Counts** (`origin/idiomatic-render` -> tip):
+  - `ee_render`: unsafe 435 -> 435 (blocks 268 -> 268); untyped fns 117 -> 115; raw-pointer fns 207 -> 206; pointer
+    casts 99 -> 97; pointer-type lines 576 -> 573; `fn ee_` 98 -> 98.
+  - `ee_game`: unsafe blocks 51 -> 50.
+
+  The new methods' audited blocks were offset by two redundant inner blocks in `unsafe fn`s and one merged block.
+  The ratchet passes.
+- **Left for r4-dx7** (callers only in `raster.rs`, `rastobj.rs` and `scrobj_replay.rs`):
+  - The untyped `dd_create`, `dd_release`, `dd_query_interface`, `dd_get_caps`, `dd_get_available_vid_mem`,
+    `dd_get_device_identifier`, `dd_enum_devices`, `dd_create_device`, `device_release`, `device_begin_scene`,
+    `device_end_scene`, `device_set_render_target`, `device_set_viewport` and `device_clear`. After they move to the
+    typed calls, these leave the trait, the two recorders and `RawGx`.
+  - `EeDx7Surface::{clear, copy_to, copy_with_filter, allocated_size, attach, detach, destroy}`, used only by
+    `scrobj_replay.rs` (and `attach` by `rastobj.rs`).
+  - `ScreenState`'s `direct3d`/`device` and `EeDx7Screen::dd` as handles.
+- **Checks** on tip `fdc042db29`:
+  - both builds;
+  - `rust_build.py gate` PASS (`build/r4-gate.log`);
+  - 243 tests in `dx7`, `gx`, `ge` and `renderer::present` pass, with the golden replays unchanged;
+  - oracle seed 2 identical, 7879 lines (`build/r4-oracle.log`);
+  - render_compare `core` against `20261216-040956-base-14dd6eec2c` (`build/render_compare/r4gx-r4-vs-base`): all
+    six sessions pass, and every shot is 0% except the known 0.0202% HUD strip, apart from `stone-volcano` at 1.43%.
+    That is the rising volcano's known run-to-run difference: the same exe's rerun of `stone` matched exactly
+    (`build/render_compare/r4gx-r4-vol`).
+  - `gates.sh` GATES PASS on the tip's test exe (`build/r4-gates.log`):
+    - tour PASS;
+    - ai-game PT 10407, units [5, 30, 29], alive [2, 3], classic_lua x 2;
+    - lan-game PT 2852/2855.
+  - The adapter is WARP throughout.
+- **Remaining:** `Objects` stays the one boundary to the C++ objects. Each method takes a `GESurface`, screen,
+  window or name handle that only its caller can vouch for, and they are now called only from inside the typed
+  methods and `ScreenRef`.

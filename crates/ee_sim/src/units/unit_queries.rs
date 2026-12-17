@@ -5,8 +5,8 @@ use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
-pub struct UnitQueries {
-    pub unit: u64,
+pub struct UnitQueries<U = u64> {
+    pub unit: U,
     pub class: u64,
 }
 
@@ -14,12 +14,13 @@ pub struct UnitQueries {
 /// may still exist after a unit vanishes, or differ from its current class.
 pub(crate) struct Target<'w> {
     pub world: &'w crate::World,
+    pub(super) handle: u64,
     unit: Option<crate::ids::UnitId>,
     dispatch: u64,
 }
 
 impl<'w> Target<'w> {
-    pub(super) fn unit(&self) -> Option<&'w crate::world::Unit> {
+    pub(crate) fn unit(&self) -> Option<&'w crate::world::Unit> {
         self.world.units().get(self.unit?)
     }
 
@@ -36,7 +37,7 @@ impl<'w> Target<'w> {
         Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
     }
 
-    pub(super) fn view(&self) -> Option<UnitView<'w>> {
+    pub(crate) fn view(&self) -> Option<UnitView<'w>> {
         UnitView::from_world_id(self.world, self.unit?)
     }
 
@@ -60,7 +61,7 @@ impl<'w> Target<'w> {
 
     #[cfg(not(test))]
     pub(super) fn inspect_class<R>(
-        self,
+        &self,
         f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
     ) -> Option<R> {
         let unit = self.view()?;
@@ -107,9 +108,45 @@ impl UnitMembership {
     }
 }
 
+/// Orders must use the live command registry. It can resolve a different
+/// generation from the saved-id bucket or a retained dying unit.
+#[derive(Clone, Copy)]
+pub(super) struct OrderId(u32);
+
+/// Resolve a scenario order through the player's saved-id bucket and then
+/// follow the part's complex link. The live command registry can disagree.
+#[derive(Clone, Copy)]
+pub(crate) struct SavedComplex(pub u32);
+
+impl UnitAddress for SavedComplex {
+    fn handle(self, world: &crate::World) -> u64 {
+        super::rec::complex_handle_in(world, super::uu_cases::world_unit_in(world, self.0))
+    }
+}
+
+pub trait UnitAddress: Copy {
+    fn handle(self, world: &crate::World) -> u64;
+}
+impl UnitAddress for u64 {
+    fn handle(self, _: &crate::World) -> u64 {
+        self
+    }
+}
+impl UnitAddress for OrderId {
+    fn handle(self, world: &crate::World) -> u64 {
+        super::ffi::UnitLookup::Live.resolve_in(world, self.0) as u64
+    }
+}
 impl UnitQueries {
+    pub(super) fn order(id: u32) -> UnitQueries<OrderId> {
+        UnitQueries { unit: OrderId(id), class: 0 }
+    }
+}
+
+impl<U: UnitAddress> UnitQueries<U> {
     pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
-        Target { world, unit: world.units().id_of_handle(self.unit), dispatch: self.class }
+        let handle = self.unit.handle(world);
+        Target { world, handle, unit: world.units().id_of_handle(handle), dispatch: self.class }
     }
 
     pub(crate) fn inspect_target_for<R>(
@@ -143,12 +180,38 @@ pub(crate) struct ActionQueries<'a> {
 }
 
 #[cfg(not(test))]
+impl Target<'_> {
+    pub(super) fn animation(&self) -> u32 {
+        self.inspect_class(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
+    }
+    pub(super) fn outside_attack_animation(&self) -> bool {
+        self.animation() != super::uc_anim::UnitGraphic::attack_set(self.world, self.unit())
+    }
+    pub(super) fn swimming(&self) -> bool {
+        self.unit().is_some_and(|unit| super::pm_host::is_swimming_in(self.world, unit.as_handle()))
+    }
+    pub(super) fn can_idle_armed(&self) -> bool {
+        self.inspect_class(|_, _, _, host| {
+            let host = host?;
+            Some(!host.land_building() || host.unit_class().fields.mAttack > 0)
+        })
+        .unwrap_or(true)
+    }
+    pub(super) fn world_clearing(&self) -> bool {
+        self.inspect_class(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
+    }
+    pub(super) fn is_human(&self) -> bool {
+        self.inspect_class(|w, u, _, _| {
+            Some(u.player_in(w)?.player().kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+        })
+        .unwrap_or_default()
+    }
+}
+
+#[cfg(not(test))]
 impl ActionQueries<'_> {
     fn queries(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
-    }
-    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
-        self.queries().resolve(world)
     }
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
         self.queries().inspect_target_for(self.owner, read)
@@ -166,29 +229,10 @@ impl ActionQueries<'_> {
         super::step::UnitStep::for_owner(self.owner, self.unit, apply)
     }
     pub(crate) fn animation(&self) -> u32 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
-    }
-    pub(crate) fn outside_attack_animation(&self) -> bool {
-        self.inspect_target(|target| {
-            let animation = target
-                .view()
-                .filter(|u| u.is_complex() && u.class_in(target.world).is_some())
-                .map_or(0, |u| u.complex_fields().mAnimation);
-            animation != super::uc_anim::UnitGraphic::attack_set(target.world, target.unit())
-        })
+        self.inspect_target(|target| target.animation())
     }
     pub(crate) fn swimming(&self) -> bool {
         self.inspect_target(|t| crate::units::pm_host::is_swimming_in(t.world, self.unit))
-    }
-    pub(crate) fn can_idle_armed(&self) -> bool {
-        self.inspect(|_, _, _, host| {
-            let host = host?;
-            Some(!host.land_building() || host.unit_class().fields.mAttack > 0)
-        })
-        .unwrap_or(true)
-    }
-    pub(crate) fn fire_over_walls(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mCanFireOverWalls)).unwrap_or_default()
     }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
@@ -208,18 +252,8 @@ impl ActionQueries<'_> {
         };
         attempts as u32 > call.invoke_in(self.owner, (0, 0)) as i32 as u32
     }
-    pub(crate) fn class_resource_amount(&self) -> i32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mResourceAmount)).unwrap_or_default()
-    }
     pub(crate) fn no_heading(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0)).unwrap_or_default()
-    }
-    pub(crate) fn world_clearing(&self) -> bool {
-        self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
-    }
-    pub(crate) fn queued_goals(&self) -> bool {
-        self.inspect_link(|_, u| u.and_then(|u| u.owned_goal_queue(0)).map(crate::units::goals::EeUnitsGoalQueue::len))
-            .is_some_and(|n| n > 1)
     }
     pub(crate) fn death_effect(&self) -> bool {
         self.inspect_target(|target| target.dispatch().is_some_and(|ctx| !ctx.class.links.mDeathEffect.is_null()))
@@ -234,24 +268,6 @@ impl ActionQueries<'_> {
         self.inspect_link(|w, u| {
             u.and_then(|u| w.class(u.unit.mUnitClass?)).is_some_and(|c| !c.links.mBloodStainEffect.is_null())
         })
-    }
-    pub(crate) fn domains(&self) -> u8 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mDomains)).unwrap_or_default()
-    }
-    pub(crate) fn category(&self) -> u32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mCategory)).unwrap_or_default()
-    }
-    pub(crate) fn container(&self) -> bool {
-        self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mContainer) != 0)).unwrap_or_default()
-    }
-    pub(crate) fn resource_amount(&self) -> i32 {
-        self.inspect(|_, u, _, _| Some(u.unit_fields().mResourceAmount)).unwrap_or_default()
-    }
-    pub(crate) fn is_human(&self) -> bool {
-        self.inspect(|w, u, _, _| {
-            Some(u.player_in(w)?.player().kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-        })
-        .unwrap_or_default()
     }
     pub(crate) fn build_queue_empty(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty())).unwrap_or_default()
@@ -294,21 +310,6 @@ impl ActionQueries<'_> {
             )
         })
         .unwrap_or(Some(0))
-    }
-    pub(crate) fn command(&self) -> u32 {
-        self.inspect(|_, u, _, _| Some(u.command_type())).unwrap_or_default()
-    }
-    pub(crate) fn goal_kind(&self) -> i32 {
-        self.inspect(|w, u, _, _| Some(u.goal_in(w).map_or(-1, |g| i32::from(g.0)))).unwrap_or_default()
-    }
-    pub(crate) fn unit_type(&self) -> u32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mUnitType)).unwrap_or_default()
-    }
-    pub(crate) fn herd(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.herd_handle() != 0)).unwrap_or_default()
-    }
-    pub(crate) fn gather_time_2(&self) -> i32 {
-        self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
     }
     pub(crate) fn has_next_part(&self) -> bool {
         self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mNextPart) != 0)).unwrap_or_default()
@@ -465,7 +466,7 @@ mod tests {
         assert_eq!(FloatField::Growth.live_in(&owner_a, unit_a), 1.5);
         assert_eq!(FloatField::Growth.live_in(&owner_b, unit_b), 3.25);
 
-        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::read_for.
+        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::in_world.
         let qa = UnitQueries { unit: unit_a, class: class_a };
         let qb = UnitQueries { unit: unit_b, class: class_b };
         assert_eq!(
@@ -478,8 +479,14 @@ mod tests {
         assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
         assert_eq!(qb.inspect_target_for(&owner_b, |t| t.view().unwrap().hit_points()), 80,);
         assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
-        assert_eq!(ClassProfile::read_for(&owner_a, ClassId::new(1)).unwrap().unit_type, 7);
-        assert_eq!(ClassProfile::read_for(&owner_b, ClassId::new(1)).unwrap().unit_type, 9);
+        assert_eq!(
+            qa.inspect_target_for(&owner_a, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
+            7
+        );
+        assert_eq!(
+            qb.inspect_target_for(&owner_b, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
+            9
+        );
 
         // UnitMembership::read_for and Query::InUnitSet isolate set membership per owner.
         assert!(UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_a));

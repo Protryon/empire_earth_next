@@ -446,25 +446,9 @@ impl FarmGeometry {
     }
 }
 
-/// Resolve the complex unit before setting its model. The setter can reenter
-/// the world and clears built volumes, so publish them after it returns.
+/// Replace the complex unit's model and generated collision volumes together.
 #[cfg(not(test))]
-pub fn install(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, volumes: Option<ModelVolumes>) {
-    let Some((id, complex)) = owner.inspect(|w| {
-        let id = w.units().get_by_handle(unit)?.unit.mComplexUnit?;
-        Some((id, w.units().handle_of(id)?))
-    }) else {
-        return;
-    };
-    crate::units::u12a_small::set_scaled_model(&mut crate::units::cu_body::game::Game::for_owner(owner), complex, 0);
-    if volumes.is_some() {
-        owner.update(|w| {
-            if let Some(u) = w.units_mut().get_mut(id) {
-                u.physical_model.built_volumes = volumes;
-            }
-        });
-    }
-}
+pub use crate::units::host_fwd::place_farm as install;
 
 #[cfg(test)]
 mod tests {

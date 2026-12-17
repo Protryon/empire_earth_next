@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::fs::CppFile;
+use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
 #[cfg(not(test))]
@@ -114,10 +114,14 @@ pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
 
 /// `server->GetClientAddress(slot, out)`.
 pub(crate) fn client_address(server: P, slot: u8, out: P) {
-    let engine = super::session_objs::handles(server).server;
-    let protocol = engine.map_or(0, |s| s.protocol());
-    let (r, addr) =
-        ee_net::net::ffi_protocol::pr_client_address(protocol, engine.map_or(0, |s| s.server()), slot as u32);
+    // No live server: no client has an address.
+    let Some(engine) = super::session_objs::handles(server).server else {
+        return;
+    };
+    let (Some(protocol), Some(published)) = (engine.protocol(), engine.server()) else {
+        return;
+    };
+    let (r, addr) = ee_net::net::ffi_protocol::pr_client_address(protocol, published, slot as u32);
     if r == 0 {
         wstr::assign(out, &addr);
     }
@@ -291,7 +295,7 @@ pub(crate) fn load_session_sound(out_of_synch: bool) {
     load_sound(&name[..name.len() - 1]);
 }
 
-// ---- the files (FSFileSpec: its Rust record EeFsSpec at the object's address)
+// ---- the files (FSFileSpec: its Rust record FileSpec at the object's address)
 
 /// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
 pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
@@ -325,73 +329,71 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 }
 
 /// `file->SetVolume(gStartupVolume)`.
-pub(crate) fn file_set_volume_startup(file: P) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().volume.assign(&startup_path(false));
+pub(crate) fn file_set_volume_startup(file: FileHandle) {
+    file.with(|f| f.as_file_mut().as_spec_mut().volume.assign(&startup_path(false)));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
-pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
+pub(crate) fn file_set_data_directory(file: FileHandle, folder: &[u8]) {
     let mut d = b"data\\".to_vec();
     d.extend_from_slice(folder);
-    let mut handle = unsafe { CppFile::from_raw(file as *mut c_void) };
-    let mut view = handle.as_file_mut();
-    let dir = &mut view.as_spec_mut().directory;
-    dir.assign(&startup_path(true));
-    dir.append_bytes(&d);
+    file.with(|f| {
+        let dir = &mut f.spec_mut().directory;
+        dir.assign(&startup_path(true));
+        dir.append_bytes(&d);
+    });
 }
 
 /// `file->SetFile(name)`.
-pub(crate) fn file_set_file(file: P, name: &[u8]) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().file.assign_bytes(name);
+pub(crate) fn file_set_file(file: FileHandle, name: &[u8]) {
+    file.with(|f| f.as_file_mut().as_spec_mut().file.assign_bytes(name));
 }
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
-pub(crate) fn file_open(file: P, access: u32) -> bool {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().open(access) == 0
+pub(crate) fn file_open(file: FileHandle, access: u32) -> bool {
+    file.with(|f| f.as_file_mut().as_spec_mut().open(access)) == Ok(())
 }
 
 /// `file->Close()`.
-pub(crate) fn file_close(file: P) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().close();
+pub(crate) fn file_close(file: FileHandle) {
+    let _ = file.with(|f| f.as_file_mut().as_spec_mut().close());
 }
 
 /// `file->Delete()`.
-pub(crate) fn file_delete_on_disk(file: P) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().basic_delete();
+pub(crate) fn file_delete_on_disk(file: FileHandle) {
+    let _ = file.with(|f| f.as_file_mut().as_spec_mut().basic_delete());
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
-pub(crate) fn file_create_write(file: P) -> bool {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().create() == 0 && file_open(file, 2)
+pub(crate) fn file_create_write(file: FileHandle) -> bool {
+    file.with(|f| f.as_file_mut().as_spec_mut().create()) == Ok(()) && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
-pub(crate) fn file_clone(file: P) -> P {
+pub(crate) fn file_clone(source: FileHandle) -> FileHandle {
     let copy = super::file_spec_new();
-    let source = unsafe { CppFile::from_raw(file as *mut c_void) };
-    unsafe { CppFile::from_raw(copy as *mut c_void) }.as_file_mut().as_spec_mut().assign(source.as_file().as_spec());
+    copy.with(|f| source.with(|s| f.spec_mut().assign(s.spec())));
     copy
 }
 
 /// `delete file`.
-pub(crate) fn file_free(file: P) {
+pub(crate) fn file_free(file: FileHandle) {
     super::file_spec_delete(file);
 }
 
-/// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`.
-pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
+/// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`:
+/// the file found, else None.
+pub(crate) fn open_lobby_game_file(saved: bool) -> Option<FileHandle> {
     #[cfg(not(test))]
     {
-        use crate::screens::game_cpp::EeScreensShimText;
         let name = wstr::bytes(super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
-        let text = EeScreensShimText::of;
-        crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(text(&name), text(directory), out) == 0
+        crate::screens::ui15a_direct::find_save_game_file(&name, directory).ok()
     }
     #[cfg(test)]
     {
-        let _ = (saved, out);
-        false
+        let _ = saved;
+        None
     }
 }
 

@@ -203,6 +203,23 @@ pub(super) fn shows(world: &World, local: u64, player: u64) -> bool {
     a.shared_los() && b.shared_los() && a.enemy(b.id() as usize) == 0 && b.enemy(a.id() as usize) == 0
 }
 
+/// Cache the viewer decision for one sweep only. The map and destination
+/// tile, unlike the viewer, must be resolved again after every notification.
+pub(super) struct SweepView {
+    player: u64,
+    visible: Option<bool>,
+}
+
+impl SweepView {
+    pub fn new(player: u64) -> Self {
+        Self { player, visible: None }
+    }
+
+    pub fn visible(&mut self, w: &World, view: Option<WorldView<'_>>) -> bool {
+        *self.visible.get_or_insert_with(|| shows(w, local_player(w, view), self.player))
+    }
+}
+
 enum Recipient {
     CountOnly,
     Owner { shared: bool },
@@ -261,6 +278,12 @@ impl Change {
         change_count(w, tile, recipient, self.on, first);
         Some((tile, recipient))
     }
+    /// A sweep resolves its tile exactly once, even if callbacks later
+    /// change the map. A missing tile has no display notification.
+    pub fn has_tile(&self) -> bool {
+        self.tile.is_some_and(|tile| tile != 0)
+    }
+
     pub fn done(&self) -> bool {
         matches!(self.next, Recipient::Done)
     }

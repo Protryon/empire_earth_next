@@ -39,6 +39,10 @@ struct World {
 }
 
 impl World {
+    fn unit_id(&self, u: u64) -> u32 {
+        (u - 0x100) as u32
+    }
+
     fn ghost_find(&self, id: u32) -> Option<EeUnitsWorldGhost> {
         self.destination.world_save_ghosts.records.iter().find(|r| r.id == id).copied()
     }
@@ -90,28 +94,25 @@ impl WorldHost for World {
     fn save_part(&mut self, part: WorldPart) {
         self.parts.push((false, part));
     }
-    fn unit_id(&self, u: u64) -> u32 {
-        (u - 0x100) as u32
+    fn chain_ids(&self) -> Vec<u32> {
+        self.chain.iter().map(|&u| self.unit_id(u)).collect()
     }
-    fn chain(&self) -> Vec<u64> {
-        self.chain.clone()
+    fn step_ids(&self, list: StepList) -> Vec<u32> {
+        self.steps[list as usize].iter().map(|&u| self.unit_id(u)).collect()
     }
-    fn unit(&self, id: u32) -> u64 {
-        let u = unit(id.into());
-        if self.chain.contains(&u) {
-            u
-        } else {
-            0
+    fn restore_chain(&mut self, saved: &[u32]) -> bool {
+        let Some(order) = checked_chain(self.chain.len(), saved, |id| {
+            let u = unit(id.into());
+            self.chain.contains(&u).then(|| (u, self.tile_x.get(&u).copied().unwrap_or(0)))
+        }) else {
+            return false;
+        };
+        let mut prev = 0;
+        for u in order {
+            self.links.push((u, prev));
+            prev = u;
         }
-    }
-    fn in_chain(&self, u: u64) -> bool {
-        self.chain.contains(&u)
-    }
-    fn tile_x(&self, u: u64) -> i32 {
-        self.tile_x.get(&u).copied().unwrap_or(0)
-    }
-    fn link(&mut self, u: u64, prev: u64) {
-        self.links.push((u, prev));
+        true
     }
     fn complex(&self, id: u32) -> u64 {
         let u = unit(id.into());
@@ -162,13 +163,16 @@ impl WorldHost for World {
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
     }
-    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
-        TileLists::snapshot(self.tiles.len() as u32, saved, |i| &self.tiles[i as usize])
+    fn tile_order(&self) -> Vec<(u32, Vec<u32>)> {
+        TileLists::snapshot(self.tiles.len() as u32, None, |i| &self.tiles[i as usize]).ids(|u| self.unit_id(u))
     }
-    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]) {
-        for (i, units) in changes {
-            self.tiles[*i as usize].copy_from_slice(units);
+    fn restore_tiles(&mut self, saved: &[(u32, Vec<u32>)]) -> u32 {
+        let lists = TileLists::snapshot(self.tiles.len() as u32, Some(saved), |i| &self.tiles[i as usize]);
+        let (changes, other) = lists.changes(saved, |u| self.unit_id(u));
+        for (i, units) in changes.0 {
+            self.tiles[i as usize].copy_from_slice(&units);
         }
+        other
     }
     fn region_order(&self) -> Vec<u32> {
         vec![2, 3, 2, 7, u32::MAX, 5, 0]
@@ -488,7 +492,7 @@ fn tiles_forests_schedule_and_players_are_put_back() {
 #[test]
 fn the_host_protocol_carries_long_lists_whole() {
     let mut w = World { chain: (0..100).map(unit).collect(), players: vec![Vec::new()], ..Default::default() };
-    assert_eq!(w.chain(), w.chain.clone());
+    assert_eq!(w.chain_ids(), (0..100).collect::<Vec<_>>());
     let order: Vec<u64> = (0..70).map(unit).collect();
     w.players[0] = order.iter().copied().rev().collect();
     assert!(w.restore_player_units(0, &(0..70).collect::<Vec<_>>()));
@@ -507,6 +511,14 @@ fn ghost_creation_requires_a_live_class_and_player() {
     assert!(GhostInit::new(record, 12, 0).is_none());
     let init = GhostInit::new(record, 12, 7).unwrap();
     assert_eq!((init.record, init.class, init.player), (record, 12, 7));
+    let mut world = crate::World::new();
+    let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
+    assert_eq!(simple.complex, 0);
+    assert_ne!(simple.unit, 0);
+    assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
+    let complex = GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, 12, 7).unwrap();
+    assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
+    assert_eq!(world.world_save_ghosts.made, [simple.unit as usize]);
 }
 
 #[test]
@@ -521,8 +533,8 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     g.placement[1][3] = 42.0;
     let restored = g.apply(&mut world, h);
     assert_eq!(restored, GhostHandle { unit: h, complex: h });
-    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost == restored));
-    assert!(matches!(request_ghost(&world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
+    assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
+    assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
     assert_eq!(u.as_handle(), h);
     assert!(!u.rts.mIsValid);
@@ -530,7 +542,9 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
     world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0));
+    assert!(
+        matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0)
+    );
 }
 
 #[test]
@@ -550,8 +564,21 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     for (live, need_complex, expected) in
         [(0, false, ghost), (simple, false, simple), (simple, true, ghost), (complex, true, complex)]
     {
-        assert!(matches!(saved_goal_target(&world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected));
+        assert!(
+            matches!(saved_goal_target(&mut world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected)
+        );
     }
+    use crate::units::{gather, goal_obj::GoalMutation};
+    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0).to_raw();
+    for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
+        assert!(
+            matches!(RestoreTarget{goal,target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==ghost)
+        );
+    }
+    assert_eq!(gather::gather_units_in(&world, goal), (ghost, ghost));
+    let clear = RestoreTarget { goal, target: SavedTarget::Storage(41) };
+    assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(0)));
+    assert_eq!(gather::gather_units_in(&world, goal), (ghost, 0));
 }
 
 #[test]
@@ -571,11 +598,13 @@ fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
 
 #[test]
 fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
-    use crate::world::{
-        game_hooks::{GameWorld, TestOwner},
-        Map,
-    };
-    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    use crate::world::{Map, Unit};
+    let mut world = crate::World::new();
+    let [first, second] = [11, 12].map(|id| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = id;
+        world.units_mut().insert(unit, false).1
+    });
     let mut map = Map::new(1.0);
     map.rts.mSize = 2;
     map.reserve_tiles(4);
@@ -585,21 +614,20 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
         map.set_grid_slot(x, y, Some(index));
     }
     let tile = map.tile_by_grid_index_mut(1).unwrap();
-    tile.add_unit_raw(12);
-    tile.add_unit_raw(11);
-    let (saved, other) = owner.update(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
-    restore_terrain(owner, saved, &[3, 3, 7, 4]);
-    assert_eq!(terrain_runs(owner, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
-    restore_terrain(owner, saved, &[-1, 9, 2, -1]);
-    restore_terrain(owner, saved, &[1, 1]);
-    assert_eq!(terrain_runs(owner, saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
-    assert_eq!(TileLists::capture(owner, saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
-    TileLists::apply(owner, saved, &[(1, vec![12, 11])]);
-    let request = vec![(1, vec![]), (2, vec![]), (4, vec![]), (0, vec![])];
-    assert_eq!(TileLists::capture(owner, saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
-    owner.update(|w| {
-        w.remove_map(other);
-        w.remove_map(saved);
-    });
-    assert_eq!(terrain_runs(owner, saved), (0, Vec::new()));
+    tile.add_unit_raw(second);
+    tile.add_unit_raw(first);
+    let saved = world.install_map(Box::new(map));
+    let other = world.install_map(Box::new(Map::new(1.0)));
+    restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
+    assert_eq!(terrain_runs(&world, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
+    restore_terrain(&mut world, saved, &[-1, 9, 2, -1]);
+    restore_terrain(&mut world, saved, &[1, 1]);
+    assert_eq!(terrain_runs(&world, saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
+    assert_eq!(TileLists::save(&world, saved), [(1, vec![11, 12])]);
+    let order = [(1, vec![12, 11]), (1, vec![12, 12]), (2, vec![]), (4, vec![]), (1, vec![11, 12])];
+    assert_eq!(TileLists::restore(&mut world, saved, &order), 1);
+    assert_eq!(TileLists::save(&world, saved), [(1, vec![12, 11])]);
+    world.remove_map(other);
+    world.remove_map(saved);
+    assert_eq!(terrain_runs(&world, saved), (0, Vec::new()));
 }

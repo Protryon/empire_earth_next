@@ -109,32 +109,32 @@ pub(crate) fn game_ui_show_commands(group: P) {
 
 /// `gMouse->mPosition`.
 pub(crate) fn mouse_position() -> Ge2DPoint {
-    ee_render::gfx::input_views::mouse_position().unwrap_or_default()
+    crate::rts::mouse::position()
 }
 
 /// `gMouse->SetPosition(position)`: stored, then clamped to the bounds.
 pub(crate) fn mouse_set_position(position: Ge2DPoint) {
-    ee_render::gfx::input_views::set_mouse_position(position);
+    crate::rts::mouse::with(|m| m.set_position(position));
 }
 
 /// `gMouse->Update()`.
 pub(crate) fn mouse_update() {
     #[cfg(not(test))]
-    {
-        let mouse = get!(gMouse) as *mut c_void;
-        // SAFETY: the live mouse
-        crate::rts::mouse::update_direct(mouse as usize);
-    }
+    crate::rts::ge_direct::mouse_update();
 }
 
 /// `gISMouse->SetUseBufferedMovement(used)`.
 pub(crate) fn system_mouse_buffered(used: bool) {
-    ee_base::input::ffi::ee_input_mouse_set_use_buffered_movement(ee_base::input::system::system_mouse(), used);
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.set_use_buffered_movement(used);
+    }
 }
 
 /// `gISMouse->Refresh()`.
 pub(crate) fn system_mouse_refresh() {
-    ee_base::input::system::ee_input_mouse_refresh_now(ee_base::input::system::system_mouse());
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.refresh();
+    }
 }
 
 // ---- the lobby's options (`gWorld.mLobbyOptions`) and the communications' locks
@@ -206,8 +206,10 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
         if let Some(mid) =
             ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
         {
-            ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| {
-                mgr.data.mLastChatText.assign_bytes(text);
+            owner.update(|world| {
+                if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
+                    mgr.data.mLastChatText.assign_bytes(text);
+                }
             });
         }
     }
@@ -282,35 +284,8 @@ pub(crate) fn can_buy_civilization() -> bool {
     super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
 }
 
-// ---- the goals (stored in ee_sim::world::goal::Goals)
-
-fn goal_kind(goal: P) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal)
-}
-
-/// `goal->GetCreationTime()`.
-pub(crate) fn goal_creation_time(goal: P) -> u32 {
-    ee_sim::units::goal_obj::goal_creation_time(crate::sim_world::cell(), goal as u64)
-}
-
-/// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).
-pub(crate) fn goal_is(goal: P, kind: ee_sim::unit_ids::EEUnitGoalKind) -> bool {
-    goal != 0 && goal_kind(goal) == kind as u8
-}
-
-/// `EEGoalHasLocation(goal)`: a location or heal goal.
-pub(crate) fn goal_has_location(goal: P) -> bool {
-    use ee_sim::unit_ids::EEUnitGoalKind::{kGoalHealUnit, kGoalLocation};
-    goal_is(goal, kGoalLocation) || goal_is(goal, kGoalHealUnit)
-}
-
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
 pub(crate) fn sound_play(sound: P) {
     // SAFETY: a live sound object
     crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
-}
-
-/// `unit->mGoalQueues[queue].mGoals.back()` (the graphics host's queue reads: its size, then its last goal).
-pub(crate) fn queue_back(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: P, queue: i64) -> P {
-    super::with_goal_queue(owner, unit, queue as usize, |q| q.goals.last().copied().unwrap_or(0) as P)
 }

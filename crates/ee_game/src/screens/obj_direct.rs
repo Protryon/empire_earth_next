@@ -95,7 +95,7 @@ pub(crate) fn cu_load_texture() -> u64 {
 
 /// `gViewport.GetViewRectangle()`.
 pub(crate) fn view_rect() -> GeRectangle {
-    crate::gamecpp::rast::game_viewport_ref().view_rectangle
+    crate::gamecpp::rast::game_viewport().view_rectangle
 }
 
 /// `gViewport.GetViewRectangle().Contains(GE2DPoint(x, y))`.
@@ -155,7 +155,7 @@ const ADDRESSING_CLAMP: u32 = 0;
 
 pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
-        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let table = crate::gamecpp::ro_raster::raster_table();
         let mut x = table.list(false);
         x.model_reference(model);
         x.replay(table);
@@ -163,7 +163,7 @@ pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
 }
 pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
-        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let table = crate::gamecpp::ro_raster::raster_table();
         let mut x = table.list(false);
         x.model_dereference(model);
         x.replay(table);
@@ -236,7 +236,7 @@ mod round13 {
     }
     /// The same for `gMouse->mPosition`.
     pub(crate) fn cur_in_view() -> bool {
-        let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+        let p = crate::rts::mouse::position();
         rasterizer_view_contains(p.x, p.y)
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).

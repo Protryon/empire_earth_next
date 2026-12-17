@@ -12,24 +12,27 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
 
+use crate::save_versions::LoadSource;
 use crate::units::dop_load::Restore;
-use crate::units::dop_records::{RecordUpdate, UnitEdit};
+use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
+use crate::units::goals::EeUnitsGoalQueue;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::unit_save::EeUnitsUnitSaveIn;
 use crate::world::Unit;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// Safe scoped access to a unit record field block so no `&mut` borrow is held across host callbacks.
 pub trait RecordAccess<T> {
     fn get_with<R>(&mut self, f: impl FnOnce(&T) -> R) -> R;
-    fn set_with(&mut self, f: impl FnOnce(&mut T));
+    fn set_with<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R;
 }
 
 impl RecordAccess<EeUnitsRtsUnitFields> for EeUnitsRtsUnitFields {
     fn get_with<R>(&mut self, f: impl FnOnce(&EeUnitsRtsUnitFields) -> R) -> R {
         f(self)
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsRtsUnitFields)) {
+    fn set_with<R>(&mut self, f: impl FnOnce(&mut EeUnitsRtsUnitFields) -> R) -> R {
         f(self)
     }
 }
@@ -38,7 +41,7 @@ impl RecordAccess<EeUnitsUnitFields> for EeUnitsUnitFields {
     fn get_with<R>(&mut self, f: impl FnOnce(&EeUnitsUnitFields) -> R) -> R {
         f(self)
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsUnitFields)) {
+    fn set_with<R>(&mut self, f: impl FnOnce(&mut EeUnitsUnitFields) -> R) -> R {
         f(self)
     }
 }
@@ -47,7 +50,7 @@ impl RecordAccess<EeUnitsComplexUnitFields> for EeUnitsComplexUnitFields {
     fn get_with<R>(&mut self, f: impl FnOnce(&EeUnitsComplexUnitFields) -> R) -> R {
         f(self)
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
+    fn set_with<R>(&mut self, f: impl FnOnce(&mut EeUnitsComplexUnitFields) -> R) -> R {
         f(self)
     }
 }
@@ -56,7 +59,7 @@ impl<T, A: RecordAccess<T> + ?Sized> RecordAccess<T> for &mut A {
     fn get_with<R>(&mut self, f: impl FnOnce(&T) -> R) -> R {
         (**self).get_with(f)
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut T)) {
+    fn set_with<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R {
         (**self).set_with(f)
     }
 }
@@ -107,11 +110,11 @@ impl<T: UnitBlock, O: super::eu_more::UnitRecords> RecordAccess<T> for ArenaUnit
             f(T::get(unit))
         })
     }
-    fn set_with(&mut self, f: impl FnOnce(&mut T)) {
+    fn set_with<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R {
         self.records.records(|world| {
             let unit = super::rec::unit_mut_in(world, self.handle).expect("live unit");
-            f(T::get_mut(unit));
-        });
+            f(T::get_mut(unit))
+        })
     }
 }
 
@@ -189,7 +192,7 @@ impl Link {
 /// Detach the owned queue before any goal destructor or file callback.
 /// An in-range borrowed slot uses an empty stand-in for this section. An
 /// out-of-range index uses the load's shared spare queue instead.
-pub(super) struct TakeSavedQueue(pub usize);
+struct TakeSavedQueue(usize);
 impl RecordUpdate for TakeSavedQueue {
     type Output = Option<crate::units::goals::EeUnitsGoalQueue>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
@@ -209,27 +212,18 @@ pub(super) trait Loader: Restore {
     fn link(&mut self, link: Link, id: u32) {
         self.edit(UnitEdit::SavedLink(link, id));
     }
-    fn launcher_class(&mut self, index: u32);
-    fn scale(&mut self, saved: f32);
-    fn start_action(&mut self, action: u32);
+    fn restore_pose(&mut self, pose: SavedPose);
     fn release_attacker(&mut self);
     fn release_owner(&mut self);
-    fn allocate_turrets(&mut self, count: u32);
-    fn turret(&mut self, index: usize) -> i32;
-    fn waypoints(&mut self) -> i32;
+    fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32;
     fn goal_queues(&mut self) -> i32;
-    fn projectile_start(&mut self) -> i32;
+    fn projectile_start(&mut self, value: &mut Ge3DPoint) -> i32;
     fn location(&mut self) -> i32;
-    fn angular_velocity(&mut self) -> i32;
-    fn orientation(&mut self) -> i32;
-    fn pair(&mut self) -> i32;
-    fn color(&mut self) -> i32;
-    fn fire_effect(&mut self) -> i32;
+    fn orientation(&mut self, value: &mut GeOrientation) -> i32;
+    fn pair(&mut self, value: &mut U2DPointFloat) -> i32;
+    fn color(&mut self, value: &mut GeColor) -> i32;
     fn path(&mut self) -> i32;
-    fn last_map_position(&mut self) -> i32;
-    fn contact_x(&mut self) -> i32;
-    fn contact_y(&mut self) -> i32;
-    fn contact_z(&mut self) -> i32;
+    fn last_map_position(&mut self, value: &mut Ge3DPoint) -> i32;
 }
 /// `kUnsetHeading` (0x446db0): `mInitialContactHeading` before its read.
 pub const EE_UNITS_UNSET_HEADING: f32 = -10000.0;
@@ -247,8 +241,6 @@ struct R<'a, H: SaveIo> {
     state: i64,
     /// the file's minor version (the build queue's entries)
     minor: u32,
-    /// the file carries the running state (the live state's counters and contacts)
-    running: bool,
 }
 
 impl<H: SaveIo> R<'_, H> {
@@ -309,21 +301,23 @@ macro_rules! rd_ushort {
         rd_int!($r, $p, $f, ushort)
     };
 }
-macro_rules! rd_float {
-    ($r:expr, $p:expr, $f:ident) => {{
-        let old = $p.get_with(|rec| rec.$f);
-        let (res, v) = $r.read_f(old);
-        $p.set_with(|rec| rec.$f = v);
-        res
+macro_rules! rd_part {
+    ($rd:expr, $cx:expr, $codec:ident, $($field:ident).+) => {{
+        let mut value = $cx.get_with(|x| x.$($field).+);
+        let status = $rd.host.$codec(&mut value);
+        $cx.set_with(|x| x.$($field).+ = value);
+        status
     }};
 }
+macro_rules! rd_float {
+    ($r:expr, $p:expr, $($f:ident).+) => {
+        rd_part!($r,$p,read_float,$($f).+)
+    };
+}
 macro_rules! rd_bool {
-    ($r:expr, $p:expr, $f:ident) => {{
-        let old = u8::from($p.get_with(|rec| rec.$f));
-        let (res, v) = $r.read_b(old);
-        $p.set_with(|rec| rec.$f = v != 0);
-        res
-    }};
+    ($r:expr, $p:expr, $f:ident) => {
+        rd_part!($r, $p, read_bool, $f)
+    };
 }
 /// Stores a value into a member (no read).
 macro_rules! put {
@@ -348,30 +342,57 @@ macro_rules! chain {
 }
 
 /// `RTSUnit::Load`: the tile, the id, the flags (the editor selection cleared). The first read error.
-pub fn rts_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>>(host: &mut H, mut rts: A) -> i32 {
-    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0, running: false };
-    let r = rd_long!(rd, rts, mTileX);
-    if r != 0 {
-        return r;
+pub fn rts_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>>(host: &mut H, rts: A) -> i32 {
+    load_header(host, rts).0
+}
+
+// Fix the depth at entry, before the first read can reenter the arena. Each
+// following access commits the previous read and seeds the next one.
+fn load_header(host: &mut impl SaveIo, mut rts: impl RecordAccess<EeUnitsRtsUnitFields>) -> (i32, u8) {
+    let (depth, mut x) = rts.get_with(|r| (r.mObjectKind.mValue, r.mTileX));
+    let status = host.read_long(&mut x);
+    let mut y = rts.set_with(|r| {
+        r.mTileX = x;
+        r.mTileY
+    });
+    if status != 0 {
+        return (status, depth);
     }
-    let r = rd_long!(rd, rts, mTileY);
-    if r != 0 {
-        return r;
+    let status = host.read_long(&mut y);
+    let mut id = rts.set_with(|r| {
+        r.mTileY = y;
+        r.mUnitID
+    });
+    if status != 0 {
+        return (status, depth);
     }
-    let r = rd_ulong!(rd, rts, mUnitID);
-    if r != 0 {
-        return r;
+    let status = host.read_ulong(&mut id);
+    let mut queued = rts.set_with(|r| {
+        r.mUnitID = id;
+        r.mIsQueuedForDelete
+    });
+    if status != 0 {
+        return (status, depth);
     }
-    let r = rd_bool!(rd, rts, mIsQueuedForDelete);
-    if r != 0 {
-        return r;
+    let status = host.read_bool(&mut queued);
+    let mut selected = rts.set_with(|r| {
+        r.mIsQueuedForDelete = queued;
+        r.mIsEditorSelected
+    });
+    if status != 0 {
+        return (status, depth);
     }
-    let mut r = rd_bool!(rd, rts, mIsEditorSelected);
-    put!(rts, mIsEditorSelected, false);
-    if r == 0 {
-        r = rd_bool!(rd, rts, mIsValid);
+    let status = host.read_bool(&mut selected);
+    let mut valid = rts.set_with(|r| {
+        r.mIsEditorSelected = false;
+        r.mIsValid
+    });
+    if status != 0 {
+        return (status, depth);
     }
-    r
+    let status = host.read_bool(&mut valid);
+    rts.set_with(|r| r.mIsValid = valid);
+    (status, depth)
 }
 
 /// `EEUnit::Load`: the base unit, the resource type, the hit points' saved fraction (its bits held in `mHitPoints`
@@ -388,7 +409,7 @@ pub fn unit_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>, U: RecordAcce
 
 fn unit_load_rest<H: SaveIo, U: RecordAccess<EeUnitsUnitFields>>(host: &mut H, mut unit: U, mut r: i32) -> i32 {
     if r == 0 {
-        let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0, running: false };
+        let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0 };
         r = rd_ulong!(rd, unit, mResourceType);
         if r == 0 {
             r = rd.fraction();
@@ -406,7 +427,7 @@ fn unit_load_rest<H: SaveIo, U: RecordAccess<EeUnitsUnitFields>>(host: &mut H, m
 }
 
 /// `EEComplexUnit::Load` after `EEUnit::Load` (its result `base`): the sections, the members, the version-dependent
-/// tail and the port's live state, in the original's order with its labels. The read status.
+/// tail in the original order. The caller reads the live state after a successful tail.
 pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     host: &mut H,
     mut cx: C,
@@ -414,8 +435,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     base: i32,
     initial_behavior: Option<crate::ids::BehaviorId>,
 ) -> i32 {
-    let mut rd =
-        R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor, running: inp.running_state != 0 };
+    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor };
     let (major, minor) = (inp.major, inp.minor);
     let mut r = base;
     if r == 0 {
@@ -491,16 +511,14 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
             rd.host.link(Link::Mine, rd.value as u32);
             if r == 0 {
                 r = chain!(
-                    rd.host.pair(),
-                    rd_bool!(rd, cx, mIsDetachedFromAI),
-                    rd.host.color(),
+                    load_tint(rd.host, &mut cx),
                     rd_bool!(rd, cx, mIsTinted),
                     rd_bool!(rd, cx, mIsLocked),
                     rd_ulong!(rd, cx, mGateDirection),
                     rd_float!(rd, cx, mOpenFraction),
                 );
                 if r == 0 {
-                    r = rd.host.goal_queues();
+                    r = chain!(rd.host.goal_queues(), load_effects(rd.host, &mut cx));
                 }
             }
         }
@@ -535,7 +553,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
             }
         }
         if minor >= 0xd5 && r == 0 {
-            r = rd.host.last_map_position();
+            r = rd_part!(rd, cx, last_map_position, mLastMapPosition);
         }
         if minor >= 0xe2 && r == 0 {
             r = rd_ulong!(rd, cx, mCloaked);
@@ -567,9 +585,6 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     if (major != 0 || minor >= 0xf5) && r == 0 {
         r = rd_ulong!(rd, cx, mU32C);
     }
-    if r == 0 && inp.live_state != 0 {
-        r = crate::units::dop_load::live_state(rd.host, rd.running);
-    }
     r
 }
 
@@ -581,18 +596,24 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     initial_behavior: Option<crate::ids::BehaviorId>,
 ) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
-    rd.host.edit(UnitEdit::Behavior(initial_behavior));
-    // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
-    // are not tested
+    // Each count starts a fresh result, including after a short section.
     use crate::units::dop_load as dl;
-    dl::build_queue(rd.host, rd.minor);
-    dl::ids(rd.host, UnitEdit::ClearCitizens, UnitEdit::PushCitizen, &mut rd.value);
-    dl::ids(rd.host, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut rd.value);
-    let mut r = rd.host.waypoints();
+    let (_, build) = dl::build_queue(rd.host, rd.minor);
+    let (_, citizens) = dl::ids(rd.host, &mut rd.value);
+    let (_, cargo) = dl::ids(rd.host, &mut rd.value);
+    let mut waypoints = super::waypoints::EeUnitsWaypoints::default();
+    let mut r = rd.host.waypoints(&mut waypoints);
+    rd.host.edit(UnitEdit::Orders(super::dop_records::SavedOrders {
+        behavior: initial_behavior,
+        build,
+        citizens,
+        cargo,
+        waypoints,
+    }));
     if r != 0 {
         return r;
     }
-    r = chain!(rd.host.projectile_start(), rd.host.location());
+    r = chain!(rd_part!(rd, cx, projectile_start, mProjectileStart), rd.host.location());
     if r != 0 {
         return r;
     }
@@ -607,53 +628,14 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     if res != 0 {
         return res;
     }
-    rd.host.scale(scale);
-    r = rd.value();
-    rd.host.edit(UnitEdit::Frame(rd.value as u32));
-    r = chain!(r, rd.host.angular_velocity(), rd.host.orientation());
-    if r != 0 {
-        return r;
-    }
-    // the first word's result is not tested
-    let (_, x) = rd.long(rd.state);
-    rd.state = x;
-    rd.host.edit(UnitEdit::CollisionX(rd.state as i32));
-    let (res, y) = rd.long(rd.state);
-    rd.state = y;
-    rd.host.edit(UnitEdit::CollisionY(rd.state as i32));
-    r = chain!(res, rd.value());
-    if r != 0 {
-        return r;
-    }
-    rd.host.launcher_class(rd.value as u32);
-    for link in [Link::PatrolGroup, Link::PreviousPart, Link::NextPart, Link::HomeBase, Link::Container] {
-        r = rd.value();
-        rd.host.link(link, rd.value as u32);
-        if r != 0 {
-            return r;
-        }
-    }
-    // theAction (its own local: no old value carried)
-    let (res, action) = rd.ulong(0);
-    rd.host.start_action(action as u32);
-    if res != 0 {
-        return res;
+    let (status, pose) = read_pose(rd, cx, scale);
+    rd.host.restore_pose(pose);
+    if status != 0 {
+        return status;
     }
     // thePartsResult and theCount
-    let (mut parts, count) = rd.long(0);
-    if parts != 0 {
-        return parts;
-    }
-    rd.host.allocate_turrets(count as u32);
-    put!(cx, mNumTurretAngles, count as _);
-    let mut q = 0i64;
-    while q < count {
-        if parts != 0 {
-            return parts;
-        }
-        parts = rd.host.turret(q as usize);
-        q += 1;
-    }
+    let (parts, count) = rd.long(0);
+    let parts = chain!(parts, load_turrets(rd.host, cx, count));
     if parts != 0 {
         return parts;
     }
@@ -710,6 +692,162 @@ fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     0
 }
 
+// Commit even a partially decoded field. Seed its successor from the same
+// live record after the read, so a file callback can change the next value.
+fn load_tint(host: &mut impl Loader, cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>) -> i32 {
+    let mut pair = cx.get_with(|x| x.mU0DC);
+    let status = host.pair(&mut pair);
+    let mut detached = cx.set_with(|x| {
+        x.mU0DC = pair;
+        x.mIsDetachedFromAI
+    });
+    if status != 0 {
+        return status;
+    }
+    let status = host.read_bool(&mut detached);
+    let mut color = cx.set_with(|x| {
+        x.mIsDetachedFromAI = detached;
+        x.mColor
+    });
+    if status != 0 {
+        return status;
+    }
+    let status = host.color(&mut color);
+    cx.set_with(|x| x.mColor = color);
+    status
+}
+
+fn load_effects(host: &mut impl SaveIo, cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>) -> i32 {
+    let mut conversion = cx.get_with(|x| x.mConversionEffect.mValue);
+    let status = host.read_ulong(&mut conversion);
+    let mut heal = cx.set_with(|x| {
+        x.mConversionEffect.mValue = conversion;
+        x.mHealEffect.mValue
+    });
+    if status != 0 {
+        return status;
+    }
+    let status = host.read_ulong(&mut heal);
+    cx.set_with(|x| x.mHealEffect.mValue = heal);
+    status
+}
+
+/// The primitive stream from the model scale through the saved action.
+/// A failed read still installs each field the decoder attempted. The first
+/// operation that can reenter the simulation is starting the resolved action.
+pub(super) struct SavedPose {
+    scale: f32,
+    frame: u32,
+    collision: Option<[i32; 2]>,
+    launcher: Option<u32>,
+    links: [Option<u32>; 5],
+    action: Option<u32>,
+}
+
+impl SavedPose {
+    fn install(&self, unit: &mut Unit) {
+        unit.physical_model.frame = self.frame;
+        if let Some([x, y]) = self.collision {
+            unit.complex.mCollisionTile.mX = x;
+            unit.complex.mCollisionTile.mY = y;
+        }
+        let links = [Link::PatrolGroup, Link::PreviousPart, Link::NextPart, Link::HomeBase, Link::Container];
+        for (link, saved) in links.into_iter().zip(self.links) {
+            if let Some(id) = saved {
+                link.save_id(unit, id);
+            }
+        }
+    }
+}
+
+impl RecordUpdate<(u64, LoadSource)> for SavedPose {
+    type Output = Option<i64>;
+    fn apply(self, world: &mut crate::World, (unit, source): (u64, LoadSource)) -> Self::Output {
+        RecordEdit::Scale { saved: self.scale, source }.apply(world, unit);
+        if let Some(index) = self.launcher {
+            RecordEdit::LauncherClass(index).apply(world, unit);
+        }
+        self.install(crate::units::rec::unit_mut_in(world, unit)?);
+        let action = self.action?;
+        let view = crate::world::view::UnitView::from_world_handle(world, unit)?;
+        let class = view.class_in(world)?;
+        saved_action(action, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
+    }
+}
+
+fn read_pose(
+    rd: &mut R<'_, impl Loader>,
+    cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>,
+    scale: f32,
+) -> (i32, SavedPose) {
+    let mut status = rd.value();
+    let mut pose =
+        SavedPose { scale, frame: rd.value as u32, collision: None, launcher: None, links: [None; 5], action: None };
+    status = chain!(status, load_rotation(rd.host, cx));
+    if status != 0 {
+        return (status, pose);
+    }
+    // The first collision word's result is ignored. Both words use theState.
+    let (_, x) = rd.long(rd.state);
+    let (res, y) = rd.long(x);
+    rd.state = y;
+    pose.collision = Some([x as i32, y as i32]);
+    status = chain!(res, rd.value());
+    if status != 0 {
+        return (status, pose);
+    }
+    pose.launcher = Some(rd.value as u32);
+    for link in &mut pose.links {
+        status = rd.value();
+        *link = Some(rd.value as u32);
+        if status != 0 {
+            return (status, pose);
+        }
+    }
+    // The action has its own local, initialized to zero even on a short read.
+    let (status, action) = rd.ulong(0);
+    pose.action = Some(action as u32);
+    (status, pose)
+}
+
+fn load_rotation(host: &mut impl Loader, cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>) -> i32 {
+    let mut velocity = cx.get_with(|x| x.mAngularVelocity);
+    let status = host.orientation(&mut velocity);
+    let mut orientation = cx.set_with(|x| {
+        x.mAngularVelocity = velocity;
+        x.mOrientation
+    });
+    if status != 0 {
+        return status;
+    }
+    let status = host.orientation(&mut orientation);
+    cx.set_with(|x| x.mOrientation = orientation);
+    status
+}
+
+fn load_turrets(host: &mut impl SaveIo, cx: &mut impl RecordAccess<EeUnitsComplexUnitFields>, count: i64) -> i32 {
+    cx.set_with(|x| {
+        if count == 0 {
+            x.mTurretAngles.clear()
+        } else {
+            x.mTurretAngles = vec![0.; count as u32 as usize]
+        }
+        x.mNumTurretAngles = count as _;
+    });
+    let mut angle = 0.;
+    for index in 0..count.max(0) as usize {
+        let status = host.read_float(&mut angle);
+        angle = cx.set_with(|x| {
+            x.mTurretAngles[index] = angle;
+            x.mTurretAngles.get(index + 1).copied().unwrap_or_default()
+        });
+        if status != 0 {
+            return status;
+        }
+    }
+    0
+}
+
 /// From the growth to the last resource: the part after the held units (a failed read goes on at
 /// `LoadLateVersions`). The result.
 fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R<'_, H>, cx: &mut C) -> i32 {
@@ -720,7 +858,7 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R
         rd_ulong!(rd, cx, mNumAttackers),
         rd_ulong!(rd, cx, mGrowTime),
         rd_ulong!(rd, cx, mGrazeTime),
-        rd.host.fire_effect(),
+        rd_part!(rd, cx, read_ulong, mFireEffect.mValue),
     );
     if r != 0 {
         return r;
@@ -739,9 +877,9 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R
     r = chain!(
         rd_long!(rd, cx, mPowerRegenTimer),
         rd_bool!(rd, cx, mIsCloakable),
-        rd.host.contact_x(),
-        rd.host.contact_y(),
-        rd.host.contact_z(),
+        rd_float!(rd, cx, mInitialContactLocation.x),
+        rd_float!(rd, cx, mInitialContactLocation.y),
+        rd_float!(rd, cx, mInitialContactLocation.z),
         rd_float!(rd, cx, mInitialContactHeading),
     );
     if r != 0 {
@@ -764,20 +902,32 @@ pub(super) fn load_with<H: Loader>(
     host: &mut H,
     records: &mut impl super::eu_more::UnitRecords,
     handle: u64,
-    depth: i32,
     inp: &EeUnitsUnitSaveIn,
-) -> i32 {
+) -> (i32, Option<super::dop_contacts::LoadedUnit>) {
     let mut unit = ArenaUnit { records, handle };
-    let base = rts_load(host, &mut unit);
+    let (base, depth) = load_header(host, &mut unit);
     if depth < 1 {
-        return base;
+        return (base, None);
     }
     let r = unit_load_rest(host, &mut unit, base);
     if depth < 2 {
-        return r;
+        return (r, None);
     }
     let behavior = unit.records.records(|world| crate::world::unit_fields::behavior_id_from_index(world, 5));
-    complex_load_rest(host, unit, inp, r, behavior)
+    let status = complex_load_rest(host, unit, inp, r, behavior);
+    if status != 0 || inp.live_state == 0 {
+        return (status, None);
+    }
+    // Snapshot turret angles before reading the live section. File reads may reenter the world.
+    let angles = records.records(|world| {
+        let Some(u) = super::rec::unit_in(world, handle) else { return Vec::new() };
+        let x = &u.complex;
+        x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
+    });
+    match super::dop_load::live_state(host, inp.running_state != 0, angles) {
+        Err(code) => (code, None),
+        Ok(state) => (0, Some(records.records(|world| super::dop_contacts::LoadedUnit::stage(world, handle, state)))),
+    }
 }
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and
@@ -882,16 +1032,40 @@ pub(super) fn pending_path(file: &mut impl SaveIo, load: impl FnOnce() -> (i32, 
     let (r, tile) = if r == 0 { load() } else { (r, [0, 0]) };
     (r, (!closed).then_some(tile))
 }
-/// A queue may reconfigure the unit as it loads. Test the live queue count
-/// again before each read and discard overflow through the spare queue.
-pub(super) fn load_queues<H: SaveIo>(file: &mut H, mut next: impl FnMut(&mut H, u32) -> i32) -> i32 {
+/// Reinstall even a partially read queue before detaching its successor.
+/// Goal loading may change the slot count, so both use the live record.
+pub(super) struct QueueStep {
+    finished: Option<(usize, EeUnitsGoalQueue)>,
+    next: Option<usize>,
+}
+
+impl RecordUpdate for QueueStep {
+    type Output = Option<EeUnitsGoalQueue>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        if let Some((index, queue)) = self.finished {
+            crate::units::goals::QueueChange::Restore(index, queue).apply(world, unit);
+        }
+        TakeSavedQueue(self.next?).apply(world, unit)
+    }
+}
+
+pub(super) fn load_queues<H: SaveIo>(
+    file: &mut H,
+    mut step: impl FnMut(&mut H, QueueStep) -> Option<EeUnitsGoalQueue>,
+    mut read: impl FnMut(&mut H, Option<&mut EeUnitsGoalQueue>) -> i32,
+) -> i32 {
     let mut count = 0;
-    let mut r = file.read_ulong(&mut count);
-    for i in 0..count {
-        if r != 0 {
+    let mut status = file.read_ulong(&mut count);
+    let mut finished = None;
+    for index in 0..=count {
+        let next = (status == 0 && index < count).then_some(index as usize);
+        if finished.is_none() && next.is_none() {
             break;
         }
-        r = next(file, i);
+        let mut queue = step(file, QueueStep { finished: finished.take(), next });
+        let Some(slot) = next else { break };
+        status = read(file, queue.as_mut());
+        finished = queue.map(|q| (slot, q));
     }
-    r
+    status
 }

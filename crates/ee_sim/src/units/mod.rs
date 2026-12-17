@@ -64,6 +64,7 @@ pub mod cu_life;
 pub mod cu_misc;
 pub mod cu_more;
 mod cu_records;
+pub(crate) use cu_records::FinalRelease;
 pub mod cu_small;
 #[cfg(not(test))]
 pub(crate) mod cu_view;
@@ -96,8 +97,6 @@ pub mod ghost_make;
 pub mod ghost_more;
 mod ghost_view;
 pub mod goal_calls;
-mod goal_fwd_view;
-pub mod goal_more;
 pub mod goal_obj;
 pub mod goal_spec;
 pub mod goal_split;

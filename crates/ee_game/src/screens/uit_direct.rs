@@ -93,7 +93,6 @@ pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
 use crate::rts::graphics::is_paused as graphics_paused;
-use ee_render::gfx::input_views;
 
 pub(crate) fn ug_graphics_paused() -> bool {
     graphics_paused()
@@ -110,19 +109,19 @@ pub(crate) fn ui_graphics_paused() -> bool {
 }
 /// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
 pub(crate) fn cur_set_pointer(kind: i32) {
-    input_views::set_mouse_pointer(kind)
+    crate::rts::mouse::with(|m| m.set_pointer(kind));
 }
 pub(crate) fn mouse_shift_off() {
-    input_views::set_mouse_shift_mode(false)
+    crate::rts::mouse::with(|m| m.set_shift_mode(false));
 }
 pub(crate) fn mouse_set_pointer(pointer: i32) {
-    input_views::set_mouse_pointer(pointer)
+    crate::rts::mouse::with(|m| m.set_pointer(pointer));
 }
 pub(crate) fn mm_pointer_clear() {
-    input_views::set_mouse_pointer(0)
+    crate::rts::mouse::with(|m| m.set_pointer(0));
 }
 pub(crate) fn mm_pointer() -> i64 {
-    i64::from(input_views::mouse_pointer().unwrap_or_default())
+    i64::from(crate::rts::mouse::with(|m| m.pointer()).unwrap_or_default())
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running() -> bool {
@@ -133,12 +132,19 @@ pub(crate) fn ug_timer_running() -> bool {
 use crate::tech_tree::objects as tt;
 use ee_sim::world::ClassView;
 
-macro_rules! node_data {
-    ($owner:expr, $node:expr, $default:expr, $f:ident) => {
-        tt::node_of_handle($node)
-            .and_then(|id| ee_sim::tech::tree_objects::with_node_data_in($owner, id, |data| data.fields.$f))
-            .unwrap_or($default)
-    };
+fn node_data(owner: &crate::sim_world::WorldCell, node: usize) -> Option<ee_sim::tech::nodes::EeTechNodeDataFields> {
+    let id = tt::node_of_handle(node)?;
+    owner.inspect(std::panic::Location::caller(), |world| world.tech().node_data(id).map(|d| d.fields))
+}
+
+/// Resolve the class in the same session and generation as the form's node.
+fn form_node_class(rec: &FormCallHead) -> Option<usize> {
+    let node = rec.o.mNode?;
+    rec.owner?.inspect(std::panic::Location::caller(), |w| {
+        let index = w.tech().node_data(node)?.fields.mUnitClass;
+        let id = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
+        Some(w.class(id)?.as_handle() as usize)
+    })
 }
 
 pub(crate) fn mg_unit_complex(unit: usize) -> usize {
@@ -241,28 +247,28 @@ pub(crate) fn unit_stats_button(unit: usize) -> usize {
 }
 
 pub(crate) fn pt_node_makes_unit(owner: &crate::sim_world::WorldCell, node: usize) -> bool {
-    node_data!(owner, node, false, mMakesUnit)
+    node_data(owner, node).is_some_and(|d| d.mMakesUnit)
 }
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
 pub(crate) fn mf_node_calamity(rec: &FormCallHead) -> i64 {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
     let owner = rec.tech_owner();
-    node_data!(owner, node, 0, mCalamity) as i64
+    node_data(owner, node).map_or(0, |d| d.mCalamity) as i64
 }
 pub(crate) fn sbt_node_kind(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
-    node_data!(owner, node, 0, mKind) as i64
+    node_data(owner, node).map_or(0, |d| d.mKind) as i64
 }
 pub(crate) fn sbt_node_class(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
-    node_data!(owner, node, 0, mUnitClass) as i64
+    node_data(owner, node).map_or(0, |d| d.mUnitClass) as i64
 }
 pub(crate) fn sbt_node_makes_unit(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
-    node_data!(owner, node, false, mMakesUnit) as i64
+    node_data(owner, node).is_some_and(|d| d.mMakesUnit) as i64
 }
 pub(crate) fn sbt_node_calamity(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
-    node_data!(owner, node, 0, mCalamity) as i64
+    node_data(owner, node).map_or(0, |d| d.mCalamity) as i64
 }
 pub(crate) fn sbt_node_name_id(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
-    node_data!(owner, node, 0, mNameID) as i64
+    node_data(owner, node).map_or(0, |d| d.mNameID) as i64
 }
 pub(crate) fn mg_node_object(node: usize) -> usize {
     tt::node_of_handle(node).map_or(0, |id| tt::nf(id).mButton.raw())
@@ -278,11 +284,20 @@ pub(crate) fn mg_player_observer(player: usize) -> bool {
         })
     })
 }
-pub(crate) fn mg_player_jit_on(player: usize) -> bool {
-    super::ui_objects::ui().is_some_and(|ui| {
-        ui.owner.inspect(std::panic::Location::caller(), |w| {
-            ee_sim::units::player::with_player_in(w, player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
+pub(crate) fn mg_rally_powers(player: usize) -> super::game_cpp::RallyPowers {
+    use super::game_cpp::RallyPowers;
+    use ee_sim::tech_consts::EECivPowerID;
+    let Some(ui) = super::ui_objects::ui() else { return RallyPowers::default() };
+    ui.owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::units::player::with_player_in(world, player as u64, |p| {
+            let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
+            RallyPowers {
+                fanaticism: has(EECivPowerID::kCivPowerFanaticism),
+                jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing),
+                jit_on: p.fields.mJITManufacturing,
+            }
         })
+        .unwrap_or_default()
     })
 }
 
@@ -315,12 +330,7 @@ pub(crate) fn mg_object_id(object: usize) -> i64 {
 
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
-    rec.o
-        .mMessage
-        .and_then(|id| {
-            ee_sim::scenario::store::with_message(rec.owner.or(rec.scope.owner)?, id, |m| m.mFields.mDuration as i64)
-        })
-        .unwrap_or(0)
+    rec.o.mMessage.as_ref().map_or(0, |m| i64::from(m.mFields.mDuration))
 }
 
 use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
@@ -553,10 +563,7 @@ pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: &FormCallHead) -> bool {
-    let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let owner = rec.tech_owner();
-    let class = node_data!(owner, node, -1, mUnitClass) as i64;
-    rec.class_at(class, |_| ()).is_some()
+    form_node_class(rec).is_some()
 }
 
 // A call may point at the editor's tools instead of the main form's own
@@ -621,9 +628,7 @@ pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
 }
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
-    let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let owner = rec.tech_owner();
-    let class = rec.class_at(node_data!(owner, node, -1, mUnitClass) as i64, |c| c.as_handle() as usize).unwrap_or(0);
+    let class = form_node_class(rec).unwrap_or(0);
     form_gate(call_form(rec)).set(|g| g.unit_class = class)
 }
 #[cfg(not(test))]
@@ -686,8 +691,9 @@ pub(crate) fn sc_mg_clear_ghosts(form: usize) {
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    let class = records::unit_class(target) as u64;
-    ctx.owner.is_some_and(|owner| ee_sim::units::uu_ffi::targetable_in(owner, 0, class))
+    ctx.owner
+        .and_then(|owner| records::try_with_unit_class_in(owner, target, ee_sim::units::uu_reads::targetable_class))
+        .unwrap_or(false)
 }
 
 // ---- the actions' and the chat log's Rust functions, called directly (LLE/UI round 4, fork D)

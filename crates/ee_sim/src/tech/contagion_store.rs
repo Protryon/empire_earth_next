@@ -13,13 +13,13 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::tech::contagion::{
-    self, EeContagionParams, InfectAsk, EE_CONTAGION_ALLIES_ONLY, EE_CONTAGION_BLOCKED_BY_IMMUNITY,
-    EE_CONTAGION_SKIPS_SPREAD,
+    self, EeContagionParams, EE_CONTAGION_ALLIES_ONLY, EE_CONTAGION_BLOCKED_BY_IMMUNITY, EE_CONTAGION_SKIPS_SPREAD,
 };
 use crate::tech::contagion_save::{
     helper_checksum, helper_load, helper_save, manager_load, manager_save, ContagionFile, ContagionNumber,
-    EeContagionHelperFields, HelperIo, ManagerIo,
+    EeContagionHelperFields, ManagerLoad, ManagerSave,
 };
+use ee_base::fs::FileHandle;
 
 /// The capture's contagion events (`EEContagionCaptureOp`, ee/EETechCapture.h) the store sends itself.
 const EVENT_SPREAD: i32 = 1;
@@ -108,11 +108,11 @@ pub trait ContagionIo {
     /// The calamity's class's contagion functor.
     fn calamity_functor(&mut self, calamity: u64) -> u64;
     /// The calamity's `DumpOutOfSynch` to the file.
-    fn calamity_dump(&mut self, calamity: u64, file: u64);
+    fn calamity_dump(&mut self, calamity: u64, file: FileHandle);
     /// The text written to the out-of-sync dump file.
-    fn text(&mut self, file: u64, text: &str);
+    fn text(&mut self, file: FileHandle, text: &str);
     /// A number read from or written to the file; the `FSFile` result.
-    fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32;
+    fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32;
 }
 
 pub struct ContagionSession<'a, W> {
@@ -129,11 +129,8 @@ impl<W: ContagionIo> ContagionSession<'_, W> {
     fn infect(&self, functor: u64, unit: u64, calamity: u64) {
         self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity));
     }
-    fn cure(&self, functor: u64, unit: u64) {
-        self.io.functor(functor).cure(self.owner, unit);
-    }
-    fn apply(&self, functor: u64, unit: u64, calamity: u64, _elapsed: f32) {
-        self.io.functor(functor).apply(self.owner, unit, self.io.cast(calamity));
+    fn cure(&self, helper: &EeContagionHelper, unit: u64, flags: u32) {
+        self.io.functor(helper.functor).cure_marked(self.owner, unit, flags);
     }
     fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
         let (class, cast) = self.io.timers(functor, calamity);
@@ -156,29 +153,14 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
         }
     }
 
-    /// Decide and record a single step against the same arena. Delivery can
-    /// reenter, so subsequent candidates always resolve their own live units.
-    fn record<R>(&mut self, step: impl FnOnce(&crate::World) -> (R, ContagionEvent)) -> R {
-        let recorded = self.owner.update(|world| {
-            let (result, event) = step(world);
-            #[cfg(not(test))]
-            world.contagion_event(crate::world::outputs::ContagionEvent::Helper(event));
-            (result, event)
-        });
+    fn capture_in(&mut self, world: &mut crate::World, event: ContagionEvent) {
+        #[cfg(not(test))]
+        world.contagion_event(crate::world::outputs::ContagionEvent::Helper(event));
         #[cfg(test)]
         {
-            let event = recorded.1;
+            let _ = world;
             self.io.log().push(format!("event {} {} {}", event.tag, event.unit, event.result));
         }
-        recorded.0
-    }
-
-    fn capture(&mut self, event: ContagionEvent) {
-        self.record(|_| ((), event));
-    }
-
-    fn unit(&self, unit: u64) -> ContagionUnit {
-        self.owner.inspect(|world| unit_in(world, unit))
     }
 
     fn release(&self, unit: u64) {
@@ -191,20 +173,21 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
         });
     }
 
-    fn near(&self, unit: u64, radius: f32, out: &mut Vec<u64>) {
-        let Some(rect) = self.owner.inspect(|world| {
-            let held = world.units().get_by_handle(unit)?;
-            let complex = world.units().get(held.unit.mComplexUnit?)?;
-            if complex.complex.mContainer.is_some() {
-                return None;
-            }
-            let at = complex.physical_model.location;
-            Some(near_area(at.x(), at.y(), radius))
-        }) else {
+    fn near_in(&self, world: &crate::World, unit: u64, radius: f32, out: &mut Vec<u64>) {
+        let Some(complex) = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?))
+        else {
             return;
         };
+        if complex.complex.mContainer.is_some() {
+            return;
+        }
+        let at = complex.physical_model.location;
+        let rect = near_area(at.x(), at.y(), radius);
         #[cfg(not(test))]
-        crate::units::uu_ffi::collect_units_in(self.owner, rect, out);
+        {
+            use crate::units::uu_ffi::{collect_matching, RegionFilter};
+            collect_matching(world, rect, RegionFilter::All, out);
+        }
         #[cfg(test)]
         {
             let _ = rect;
@@ -212,17 +195,26 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
         }
     }
 
-    fn immune(&mut self, record: ContagionUnit) -> bool {
-        let Some(effect) = crate::units::cu_world::immunity_graphic(self.owner, record.complex) else { return false };
-        self.capture(ContagionEvent {
-            tag: EE_CONTAGION_EVENT_NEW,
-            unit: record.id as i32,
-            result: 2,
-            ..Default::default()
-        });
+    fn immune_in(&mut self, world: &mut crate::World, record: ContagionUnit) -> bool {
+        use super::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
+        let Some(links) = super::area_records::AreaLinks::capture(world, record.complex, UnitEffectList::Affecting)
+        else {
+            return false;
+        };
+        let Some(effect) =
+            crate::units::cu_world::matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
+                links.records.affecting_template(effect)
+            })
+        else {
+            return false;
+        };
+        self.capture_in(
+            world,
+            ContagionEvent { tag: EE_CONTAGION_EVENT_NEW, unit: record.id as i32, result: 2, ..Default::default() },
+        );
         if effect != 0 {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            self.owner.emit_effect(EffectRequest {
+            world.emit_effect(EffectRequest {
                 graphic_effect: effect as u64,
                 place: EffectPlace::Unit { unit: record.complex, keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
@@ -234,6 +226,10 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
 /// Apply a contagion to the complex part, if the held unit has one.
 pub fn mark(units: &mut crate::world::unit::Units, handle: u64, flags: u32, on: bool) {
     let Some(cx) = units.get_by_handle(handle).and_then(|unit| unit.unit.mComplexUnit) else { return };
+    mark_complex(units, cx, flags, on);
+}
+
+pub(super) fn mark_complex(units: &mut crate::world::unit::Units, cx: crate::ids::UnitId, flags: u32, on: bool) {
     if let Some(unit) = units.get_mut(cx) {
         if on {
             unit.complex.mCalamityFlags |= flags;
@@ -252,53 +248,97 @@ pub struct InfectionSource {
     pub functor: u64,
 }
 
-/// Reserve the ID before infecting the target. As in the original, the helper
-/// becomes visible only after the infection callbacks have returned.
+use super::store::edit_in;
+
+enum Origin {
+    New(InfectionSource, u32),
+    Existing(i32),
+}
+
+/// Lend the held units to the caller without retaining an owner or a store
+/// borrow across callbacks. The existing slot keeps its position and timers.
+#[must_use = "finish the update in the same manager after the callbacks return"]
+pub struct ActiveHelper {
+    slot: Option<i32>,
+    pub helper: EeContagionHelper,
+}
+
+impl Origin {
+    fn take(self, manager: &mut EeContagionManager) -> Option<ActiveHelper> {
+        let (helper, slot) = match self {
+            Origin::New(source, flags) => (manager.new_helper(source, flags), None),
+            Origin::Existing(id) => {
+                let slot = manager.helper_mut(id)?;
+                let held = EeContagionHelper {
+                    fields: slot.fields,
+                    functor: slot.functor,
+                    calamity: slot.calamity,
+                    class_flags: slot.class_flags,
+                    units: std::mem::take(&mut slot.units),
+                    unit_ids: std::mem::take(&mut slot.unit_ids),
+                };
+                (held, Some(id))
+            }
+        };
+        Some(ActiveHelper { slot, helper })
+    }
+}
+
+impl ActiveHelper {
+    pub fn finish(self, manager: &mut EeContagionManager) -> i32 {
+        let id = self.helper.fields.mHelperID;
+        match self.slot {
+            Some(slot) => *manager.helper_mut(slot).expect("active contagion helper") = self.helper,
+            None => manager.helpers.push(self.helper),
+        }
+        id
+    }
+}
+
+struct Admission {
+    origin: Origin,
+    target: u64,
+}
+
+impl Admission {
+    fn apply_in(self, world: &mut crate::World, key: Option<crate::ids::UnitId>) -> (i32, Option<ActiveHelper>) {
+        let mut pending = self.origin.take(&mut world.contagions).expect("active contagion");
+        if key.is_some_and(|id| pending.helper.hold(world.units_mut(), self.target, id)) {
+            (pending.helper.fields.mHelperID, Some(pending))
+        } else {
+            // No infection can reenter. Publish the empty or unchanged helper now.
+            (pending.finish(&mut world.contagions), None)
+        }
+    }
+
+    fn run<W: ContagionIo>(self, w: &mut ContagionSession<'_, W>) -> i32 {
+        let target = self.target;
+        let (id, pending) =
+            crate::units::step::UnitStep::for_owner(w.owner, target, |step| self.apply_in(step.world, step.key));
+        if let Some(pending) = pending {
+            w.infect(pending.helper.functor, target, pending.helper.calamity);
+            edit_in(w.owner, |edit| pending.finish(edit.contagions()));
+        }
+        id
+    }
+}
+
+/// Reserve an ID before infection and expose the helper after callbacks.
 pub fn create<W: ContagionIo>(w: &mut ContagionSession<'_, W>, source: InfectionSource, target: u64) -> i32 {
     let flags = w.io.class_flags(source.calamity);
-    let (helper, added) = w.owner.update(|world| {
-        let mut helper = world.contagions.new_helper(source, flags);
-        let added = target != 0 && helper.add_in(world.units_mut(), target);
-        (helper, added)
-    });
-    let id = helper.fields.mHelperID;
-    if added {
-        w.infect(source.functor, target, source.calamity);
-    }
-    w.owner.update(|world| world.contagions.helpers.push(helper));
-    id
+    Admission { origin: Origin::New(source, flags), target }.run(w)
+}
+
+pub fn add_target<W: ContagionIo>(w: &mut ContagionSession<'_, W>, id: i32, target: u64) {
+    Admission { origin: Origin::Existing(id), target }.run(w);
 }
 
 /// A cure may reenter unit management. Remove the helper before running it.
 pub fn destroy<W: ContagionIo>(w: &mut ContagionSession<'_, W>, id: i32) -> bool {
-    if let Some(mut helper) = w.owner.update(|world| world.contagions.remove(id)) {
+    if let Some(mut helper) = edit_in(w.owner, |edit| edit.contagions().remove(id)) {
         helper.release(w);
     }
     true
-}
-
-/// A helper update calls into unit and media code. Keep its position in the
-/// list while lending its contents to the operation outside the arena.
-pub fn with_helper<R>(owner: &dyn GameWorld, id: i32, run: impl FnOnce(Option<&mut EeContagionHelper>) -> R) -> R {
-    let mut taken = owner.update(|world| {
-        let slot = world.contagions.helper_mut(id)?;
-        let reserved = EeContagionHelper {
-            fields: slot.fields,
-            functor: slot.functor,
-            calamity: slot.calamity,
-            class_flags: slot.class_flags,
-            ..Default::default()
-        };
-        Some(std::mem::replace(slot, reserved))
-    });
-    let result = run(taken.as_mut());
-    if let Some(helper) = taken {
-        owner.update(|world| {
-            let slot = world.contagions.helper_mut(id).expect("active contagion helper");
-            *slot = helper;
-        });
-    }
-    result
 }
 
 /// One contagion helper (`EEContagionHelper`).
@@ -327,6 +367,174 @@ pub struct EeContagionManager {
     pub calamity_indexes: Vec<u32>,
 }
 
+/// Pointer repair holds even dead units and duplicate IDs. Restore all of
+/// a helper's links after its game-owned class data has been resolved.
+impl EeContagionHelper {
+    pub(super) fn restore_units(&mut self, world: &mut crate::World) {
+        for id in std::mem::take(&mut self.unit_ids) {
+            let unit = crate::units::uu_cases::world_unit_in(world, id);
+            let Some(key) = world.units().id_of_handle(unit) else { continue };
+            mark(world.units_mut(), unit, self.class_flags, true);
+            world.units_mut().add_holder(key);
+            self.units.push(unit);
+        }
+    }
+}
+
+/// One walk yields a capture sequence and an ordered list of candidates.
+/// Both remain private until the last draw. The first admission publishes
+/// the entire walk, preserving the original output batch.
+#[derive(Default)]
+struct Candidates {
+    events: Vec<ContagionEvent>,
+    units: Vec<u64>,
+}
+
+impl Candidates {
+    fn record(&mut self, unit: u64, id: u32, test: contagion::InfectTest) {
+        let result = i32::from(test.type_ok) | (i32::from(test.ally_ok) << 1) | (i32::from(test.takes) << 2);
+        self.events.push(ContagionEvent {
+            tag: EVENT_CANDIDATE,
+            unit: id as i32,
+            result,
+            x: test.draw,
+            y: test.distance,
+        });
+        if test.takes {
+            self.units.push(unit);
+        }
+    }
+}
+
+/// Hold identities across a draw, but measure distance only when the
+/// observer has returned. The source list stays fixed until admission.
+struct CandidateWalk {
+    functor: super::contagion_functor::ContagionFunctor,
+    chance: f32,
+    radius: f32,
+    radius_squared: f32,
+    allies_only: bool,
+    next_source: usize,
+    held: u64,
+    player: u64,
+    nearby: Vec<u64>,
+    index: usize,
+    previous: Option<(u64, u32, f32)>,
+    result: Candidates,
+}
+
+impl CandidateWalk {
+    fn new(params: &EeContagionParams, elapsed: f32, functor: super::contagion_functor::ContagionFunctor) -> Self {
+        let chance = params.chance * (elapsed * 0.001);
+        let mut result = Candidates::default();
+        result.events.push(ContagionEvent { tag: EVENT_SPREAD, x: elapsed, y: chance, ..Default::default() });
+        Self {
+            functor,
+            chance,
+            radius: params.radius,
+            radius_squared: params.radius * params.radius,
+            allies_only: params.flags & EE_CONTAGION_ALLIES_ONLY != 0,
+            next_source: 0,
+            held: 0,
+            player: 0,
+            nearby: Vec::new(),
+            index: 0,
+            previous: None,
+            result,
+        }
+    }
+
+    fn advance<W: ContagionIo>(
+        &mut self,
+        world: &crate::World,
+        w: &ContagionSession<'_, W>,
+        sources: &[u64],
+    ) -> Option<(u64, u32)> {
+        if let Some((near, id, draw)) = self.previous.take() {
+            let test = contagion::infects(
+                true,
+                true,
+                self.chance,
+                self.radius_squared,
+                || draw,
+                || held_distance_in(world, self.held, near),
+            );
+            self.result.record(near, id, test);
+        }
+        loop {
+            while let Some(&near) = self.nearby.get(self.index) {
+                self.index += 1;
+                if near == 0 {
+                    continue;
+                }
+                let target = unit_in(world, near);
+                let type_ok = self.functor.can_infect_in(world, near);
+                let allowed =
+                    !self.allies_only || self.player == target.player || !enemies_in(world, target.player, self.player);
+                if type_ok && allowed {
+                    return Some((near, target.id));
+                }
+                self.result.record(
+                    near,
+                    target.id,
+                    contagion::InfectTest { type_ok, ally_ok: false, draw: -1., distance: -1., takes: false },
+                );
+            }
+            self.held = *sources.get(self.next_source)?;
+            self.next_source += 1;
+            self.nearby.clear();
+            w.near_in(world, self.held, self.radius, &mut self.nearby);
+            self.player = unit_in(world, unit_in(world, self.held).complex).player;
+            self.index = 0;
+        }
+    }
+}
+
+pub(super) enum SpreadPause {
+    Draw { unit: u64, id: u32 },
+    Infect(u64),
+    Flush,
+}
+
+pub(super) struct Spread<'a, 'session, W> {
+    helper: &'a mut EeContagionHelper,
+    session: &'a mut ContagionSession<'session, W>,
+    flags: u32,
+    scan: Option<CandidateWalk>,
+    pending: std::vec::IntoIter<u64>,
+    skip: bool,
+}
+
+impl<W: ContagionIo> Spread<'_, '_, W> {
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<SpreadPause> {
+        if let Some(scan) = self.scan.as_mut() {
+            if let Some((unit, id)) = scan.advance(world, self.session, &self.helper.units) {
+                return Some(SpreadPause::Draw { unit, id });
+            }
+            let candidates = self.scan.take().unwrap().result;
+            for event in candidates.events {
+                self.session.capture_in(world, event);
+            }
+            self.pending = candidates.units.into_iter();
+        }
+        for unit in self.pending.by_ref() {
+            if self.helper.admit_in(world, self.session, unit, self.flags) {
+                return Some(SpreadPause::Infect(unit));
+            }
+            // Deliver captures before the next admission can observe any side effects.
+            if world.has_outputs() {
+                return Some(SpreadPause::Flush);
+            }
+        }
+        if self.skip {
+            self.session
+                .capture_in(world, ContagionEvent { tag: EE_CONTAGION_EVENT_UPDATE_UNITS, ..Default::default() });
+        }
+        self.session.capture_in(world, ContagionEvent { tag: EE_CONTAGION_EVENT_FUNCTOR_UPDATE, ..Default::default() });
+        None
+    }
+}
+
 impl EeContagionHelper {
     /// `EEContagionHelper(inFunctor, inCalamity)`: no units, no id, both timers 0.
     pub fn new(functor: u64, calamity: u64) -> Self {
@@ -340,94 +548,41 @@ impl EeContagionHelper {
 
     fn add_in(&mut self, units: &mut crate::world::unit::Units, unit: u64) -> bool {
         let Some(id) = units.id_of_handle(unit) else { return false };
-        if self.units.contains(&unit) || units.get(id).is_none_or(|u| u.unit.mHitPoints <= 0) {
+        self.hold(units, unit, id)
+    }
+
+    fn hold(&mut self, units: &mut crate::world::unit::Units, unit: u64, id: crate::ids::UnitId) -> bool {
+        let Some(record) = units.get(id) else { return false };
+        if self.units.contains(&unit) || record.unit.mHitPoints <= 0 {
             return false;
         }
+        let complex = record.unit.mComplexUnit;
         units.add_holder(id).expect("live contagion target");
-        mark(units, unit, self.class_flags, true);
+        if let Some(cx) = complex {
+            mark_complex(units, cx, self.class_flags, true);
+        }
         self.units.push(unit);
         true
     }
 
-    /// `AddUnit`: a live unit not yet held is referenced, marked and infected if asked; whether it was added.
-    pub fn add_unit<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, unit: u64, notify: bool) -> bool {
-        if !w.owner.update(|world| self.add_in(world.units_mut(), unit)) {
-            return false;
-        }
-        if notify {
-            w.infect(self.functor, unit, self.calamity);
-        }
-        true
-    }
-
-    /// `RemoveUnit(iterator)`: the held unit at `index` unmarked, cured if asked, released and erased.
-    pub fn remove_at<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, index: usize, notify: bool) {
+    fn release_at<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, index: usize, flags: u32) {
         let unit = self.units[index];
-        w.owner.update(|world| mark(world.units_mut(), unit, self.class_flags, false));
-        if notify {
-            w.cure(self.functor, unit);
-        }
+        w.cure(self, unit, flags);
         w.release(unit);
         self.units.remove(index);
-    }
-
-    /// `RemoveUnit(inUnit)`: whether it was held.
-    pub fn remove_unit<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, unit: u64, notify: bool) -> bool {
-        match self.units.iter().position(|&u| u == unit) {
-            Some(i) => {
-                self.remove_at(w, i, notify);
-                true
-            }
-            None => false,
-        }
     }
 
     /// `~EEContagionHelper`: every held unit removed and cured.
     pub fn release<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>) {
         while !self.units.is_empty() {
-            self.remove_at(w, 0, true);
+            self.release_at(w, 0, self.class_flags);
         }
         self.calamity = 0;
     }
 
-    /// `GetOutOfSynchChecksum`.
-    pub fn checksum<W: ContagionIo>(&self, w: &mut ContagionSession<'_, W>) -> i32 {
-        let mut ids: i32 = 0;
-        for &u in &self.units {
-            ids = ids.wrapping_add(w.unit(u).id as i32);
-        }
-        let calamity = w.io.calamity_checksum(self.calamity);
-        helper_checksum(&self.fields, ids, calamity)
-    }
-
-    /// `DumpOutOfSynch`.
-    pub fn dump<W: ContagionIo>(&self, w: &mut ContagionSession<'_, W>, file: u64) {
-        let mut s = format!(
-            "\nOUT OF SYNCH DUMP:  Contangion Helper id is {}\nOUT OF SYNCH DUMP:  Contangion Helper time since last \
-             spread: {:.6}\nOUT OF SYNCH DUMP:  Contangion Helper unit list size is {}\n",
-            self.fields.mHelperID,
-            self.fields.mTimeSinceLastSpread,
-            self.units.len()
-        );
-        for (i, &u) in self.units.iter().enumerate() {
-            s += &format!("OUT OF SYNCH DUMP:  Contangion Helper Unit ID for index {} is #{:08x}\n", i, w.unit(u).id);
-        }
-        w.io.text(file, &s);
-        w.io.calamity_dump(self.calamity, file);
-    }
-
-    /// `RestorePointers`: the loaded ids that still name units, marked and referenced; the ids cleared.
-    pub fn restore<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>) {
-        w.owner.update(|world| {
-            for id in std::mem::take(&mut self.unit_ids) {
-                let unit = crate::units::uu_cases::world_unit_in(world, id);
-                // Unlike admission, pointer repair also holds dead units and duplicate IDs.
-                let Some(key) = world.units().id_of_handle(unit) else { continue };
-                mark(world.units_mut(), unit, self.class_flags, true);
-                world.units_mut().add_holder(key);
-                self.units.push(unit);
-            }
-        });
+    fn archive(&self, units: &crate::world::unit::Units) -> HelperArchive {
+        let ids = self.units.iter().map(|&h| units.get_by_handle(h).map_or(0, |u| u.rts.mUnitID)).collect();
+        HelperArchive { fields: self.fields, calamity: self.calamity, ids }
     }
 
     /// Timers remain local until every callback has returned. A spread uses
@@ -439,166 +594,162 @@ impl EeContagionHelper {
         elapsed: f32,
         random: &ee_base::random::RandomStream,
     ) {
+        let owner = w.owner;
         let mut since_spread = self.fields.mTimeSinceLastSpread + elapsed;
         let mut since_update = self.fields.mTimeSinceLastUpdate;
-        if params.spread_time == 0 || since_spread > params.spread_time as f32 {
-            since_spread -= params.spread_time as f32;
-            if params.flags & EE_CONTAGION_SKIPS_SPREAD == 0 {
-                self.spread(w, params, since_update, random);
-            } else {
-                w.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_UPDATE_UNITS, ..Default::default() });
+        let due = params.spread_time == 0 || since_spread > params.spread_time as f32;
+        let skip = due && params.flags & EE_CONTAGION_SKIPS_SPREAD != 0;
+        let scan = (due && !skip).then(|| CandidateWalk::new(params, since_update, w.io.functor(self.functor)));
+        let mut spread =
+            Spread { helper: self, session: w, flags: params.flags, scan, pending: Default::default(), skip };
+        while let Some(pause) = edit_in(owner, |edit| edit.advance_spread(&mut spread)) {
+            match pause {
+                SpreadPause::Draw { unit, id } => {
+                    spread.scan.as_mut().unwrap().previous = Some((unit, id, random.generate()));
+                }
+                SpreadPause::Infect(unit) => spread.session.infect(spread.helper.functor, unit, spread.helper.calamity),
+                SpreadPause::Flush => {}
             }
+        }
+        if due {
+            since_spread -= params.spread_time as f32;
             since_update = 0.;
         } else {
             since_update += elapsed;
         }
-        w.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_FUNCTOR_UPDATE, ..Default::default() });
         w.functor_update(self.functor, self.calamity, elapsed);
 
         // Apply can kill another held unit. Recheck each one after the last
         // operation and revisit the same index after erasing a dead unit.
         let mut index = 0;
         while let Some(&unit) = self.units.get(index) {
-            let alive = w.record(|world| {
-                let row = unit_in(world, unit);
-                let tag = if row.alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
-                (row.alive, ContagionEvent { tag, unit: row.id as i32, ..Default::default() })
+            let functor = w.io.functor(self.functor);
+            #[cfg(not(test))]
+            let cast = w.io.cast(self.calamity);
+            let (alive, tick) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                let row = step.key.and_then(|key| step.world.units().get(key));
+                let alive = row.is_some_and(|unit| unit.unit.mHitPoints > 0);
+                let complex = row.and_then(|unit| unit.unit.mComplexUnit);
+                let tag = if alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
+                w.capture_in(step.world, ContagionEvent { tag, unit: step.id as i32, ..Default::default() });
+                if alive {
+                    (true, functor.apply_step(step))
+                } else {
+                    if let Some(cx) = complex {
+                        mark_complex(step.world.units_mut(), cx, self.class_flags, false);
+                    }
+                    (false, None)
+                }
             });
-            if alive {
-                w.apply(self.functor, unit, self.calamity, elapsed);
-                index += 1;
-            } else {
-                self.remove_at(w, index, true);
+            if !alive {
+                self.release_at(w, index, 0);
+                continue;
             }
+            #[cfg(not(test))]
+            if let Some(tick) = tick {
+                functor.finish_tick(owner, cast, tick);
+            }
+            #[cfg(test)]
+            {
+                let _ = tick;
+                w.apply(self.functor, unit, self.calamity, elapsed);
+            }
+            index += 1;
         }
         self.fields.mTimeSinceLastSpread = since_spread;
         self.fields.mTimeSinceLastUpdate = since_update;
     }
 
-    fn spread<W: ContagionIo>(
+    /// A previous infection can change the next candidate's immunity or
+    /// kill it. Record the attempt before checking for a live holder.
+    fn admit_in<W: ContagionIo>(
         &mut self,
+        world: &mut crate::World,
         w: &mut ContagionSession<'_, W>,
-        params: &EeContagionParams,
-        elapsed: f32,
-        random: &ee_base::random::RandomStream,
-    ) {
-        let chance = params.chance * (elapsed * 0.001);
-        let radius_squared = params.radius * params.radius;
-        let allies_only = params.flags & EE_CONTAGION_ALLIES_ONLY != 0;
-        w.capture(ContagionEvent { tag: EVENT_SPREAD, x: elapsed, y: chance, ..Default::default() });
-
-        // Collect in walk order, including duplicates. No new infection can
-        // participate in this spread, but every accepted one can act this tick.
-        let mut nearby = Vec::new();
-        let mut pending = Vec::new();
-        for &held in &self.units {
-            nearby.clear();
-            w.near(held, params.radius, &mut nearby);
-            for &near in &nearby {
-                if near == 0 {
-                    continue;
-                }
-                let functor = w.io.functor(self.functor);
-                let takes = w.record(|world| {
-                    let complex = unit_in(world, held).complex;
-                    let source = unit_in(world, complex);
-                    let target = unit_in(world, near);
-                    let type_ok = functor.can_infect_in(world, near);
-                    let allowed = !allies_only
-                        || source.player == target.player
-                        || !enemies_in(world, target.player, source.player);
-                    let test = contagion::infects(type_ok, allowed, chance, radius_squared, |ask| match ask {
-                        InfectAsk::Draw => random.generate(),
-                        InfectAsk::Distance => held_distance_in(world, held, near),
-                    });
-                    let result =
-                        i32::from(test.type_ok) | (i32::from(test.ally_ok) << 1) | (i32::from(test.takes) << 2);
-                    (
-                        test.takes,
-                        ContagionEvent {
-                            tag: EVENT_CANDIDATE,
-                            unit: target.id as i32,
-                            result,
-                            x: test.draw,
-                            y: test.distance,
-                        },
-                    )
-                });
-                if takes {
-                    pending.push(near);
-                }
-            }
+        unit: u64,
+        flags: u32,
+    ) -> bool {
+        let record = unit_in(world, unit);
+        let duplicate = record.complex == 0 || self.units.contains(&record.complex);
+        if !duplicate && flags & EE_CONTAGION_BLOCKED_BY_IMMUNITY != 0 && w.immune_in(world, record) {
+            return false;
         }
-        for unit in pending {
-            let record = w.unit(unit);
-            if record.complex == 0 || self.units.contains(&record.complex) {
-                w.capture(ContagionEvent {
-                    tag: EE_CONTAGION_EVENT_NEW,
-                    unit: record.id as i32,
-                    result: 3,
-                    ..Default::default()
-                });
-                continue;
-            }
-            if params.flags & EE_CONTAGION_BLOCKED_BY_IMMUNITY != 0 && w.immune(record) {
-                continue;
-            }
-            w.capture(ContagionEvent {
+        w.capture_in(
+            world,
+            ContagionEvent {
                 tag: EE_CONTAGION_EVENT_NEW,
                 unit: record.id as i32,
-                result: 1,
+                result: if duplicate { 3 } else { 1 },
                 ..Default::default()
-            });
-            self.add_unit(w, unit, true);
-        }
+            },
+        );
+        !duplicate && self.add_in(world.units_mut(), unit)
     }
 
     /// `Load`: the unit ids, the id, the timers (the update timer from 0.231 on); the first read error.
-    pub fn load<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, file: u64, major: u32, minor: u32) -> i32 {
-        let mut fields = self.fields;
-        let result = helper_load(&mut HelperStream { helper: self, world: w, file }, &mut fields, major, minor);
-        self.fields = fields;
-        result
-    }
-
-    /// `Save`: the unit ids, the id, both timers; the first write error.
-    pub fn save<W: ContagionIo>(&mut self, w: &mut ContagionSession<'_, W>, file: u64) -> i32 {
-        let fields = self.fields;
-        helper_save(&mut HelperStream { helper: self, world: w, file }, &fields)
+    pub fn load<W: ContagionIo>(
+        &mut self,
+        w: &mut ContagionSession<'_, W>,
+        file: FileHandle,
+        major: u32,
+        minor: u32,
+    ) -> i32 {
+        helper_load(&mut HelperStream { io: &mut w.io, file }, &mut self.unit_ids, &mut self.fields, major, minor)
     }
 }
 
-/// A helper's file and lists for `helper_load` and `helper_save`.
-struct HelperStream<'a, 'session, W: ContagionIo> {
-    helper: &'a mut EeContagionHelper,
-    world: &'a mut ContagionSession<'session, W>,
-    file: u64,
+/// An ordered list of saved IDs, independent of the unit arena and its holders.
+pub struct HelperArchive {
+    fields: EeContagionHelperFields,
+    calamity: u64,
+    ids: Vec<u32>,
 }
 
-impl<W: ContagionIo> ContagionFile for HelperStream<'_, '_, W> {
+impl HelperArchive {
+    /// `GetOutOfSynchChecksum`.
+    pub fn checksum<W: ContagionIo>(&self, io: &mut W) -> i32 {
+        let ids = self.ids.iter().copied().fold(0i32, |sum, id| sum.wrapping_add(id as i32));
+        let calamity = io.calamity_checksum(self.calamity);
+        helper_checksum(&self.fields, ids, calamity)
+    }
+
+    /// `DumpOutOfSynch`.
+    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: FileHandle) {
+        let mut s = format!(
+            "\nOUT OF SYNCH DUMP:  Contangion Helper id is {}\nOUT OF SYNCH DUMP:  Contangion Helper time since last \
+             spread: {:.6}\nOUT OF SYNCH DUMP:  Contangion Helper unit list size is {}\n",
+            self.fields.mHelperID,
+            self.fields.mTimeSinceLastSpread,
+            self.ids.len()
+        );
+        for (i, id) in self.ids.iter().copied().enumerate() {
+            s += &format!("OUT OF SYNCH DUMP:  Contangion Helper Unit ID for index {} is #{:08x}\n", i, id);
+        }
+        io.text(file, &s);
+        io.calamity_dump(self.calamity, file);
+    }
+
+    pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle) -> i32 {
+        helper_save(&mut HelperStream { io, file }, &self.ids, &self.fields)
+    }
+}
+
+struct HelperStream<'a, W> {
+    io: &'a mut W,
+    file: FileHandle,
+}
+
+impl<W: ContagionIo> ContagionFile for HelperStream<'_, W> {
     fn number(&mut self, number: ContagionNumber<'_>) -> i32 {
-        self.world.io.number(self.file, number)
+        self.io.number(self.file, number)
     }
 }
 
-impl<W: ContagionIo> HelperIo for HelperStream<'_, '_, W> {
-    fn push_unit_id(&mut self, id: u32) {
-        self.helper.unit_ids.push(id);
-    }
-    fn unit_count(&mut self) -> u32 {
-        self.helper.units.len() as u32
-    }
-    fn unit_id(&mut self, index: u32) -> u32 {
-        self.world.unit(self.helper.units[index as usize]).id
-    }
-}
-
-/// The manager's file and lists for `manager_load` and `manager_save`.
+/// The manager being loaded owns the live helpers until they are released.
 struct ManagerStream<'a, 'session, W: ContagionIo> {
-    active: &'a [usize],
     manager: &'a mut EeContagionManager,
     world: &'a mut ContagionSession<'session, W>,
-    file: u64,
+    file: FileHandle,
     major: u32,
     minor: u32,
 }
@@ -609,7 +760,7 @@ impl<W: ContagionIo> ContagionFile for ManagerStream<'_, '_, W> {
     }
 }
 
-impl<W: ContagionIo> ManagerIo for ManagerStream<'_, '_, W> {
+impl<W: ContagionIo> ManagerLoad for ManagerStream<'_, '_, W> {
     fn clear(&mut self) {
         self.manager.delete_helpers(self.world);
         self.manager.calamity_indexes.clear();
@@ -620,15 +771,31 @@ impl<W: ContagionIo> ManagerIo for ManagerStream<'_, '_, W> {
         self.manager.helpers.push(helper);
         self.manager.calamity_indexes.push(calamity_index);
     }
+}
+
+struct ArchiveStream<'a, W> {
+    active: &'a [usize],
+    archive: &'a ContagionArchive,
+    io: &'a mut W,
+    file: FileHandle,
+}
+
+impl<W: ContagionIo> ContagionFile for ArchiveStream<'_, W> {
+    fn number(&mut self, number: ContagionNumber<'_>) -> i32 {
+        self.io.number(self.file, number)
+    }
+}
+
+impl<W: ContagionIo> ManagerSave for ArchiveStream<'_, W> {
     fn helper_count(&mut self) -> u32 {
-        self.manager.helpers.len() as u32
+        self.archive.helpers.len() as u32
     }
     fn helper_calamity(&mut self, index: u32) -> Option<u32> {
-        let handle = usize::try_from(self.manager.helpers[index as usize].calamity).ok()?;
+        let handle = usize::try_from(self.archive.helpers[index as usize].calamity).ok()?;
         self.active.iter().position(|&c| c == handle).and_then(|i| u32::try_from(i).ok())
     }
     fn save_helper(&mut self, index: u32) -> i32 {
-        self.manager.helpers[index as usize].save(self.world, self.file)
+        self.archive.helpers[index as usize].save(self.io, self.file)
     }
 }
 
@@ -641,6 +808,11 @@ impl EeContagionManager {
     /// The helpers, in the list's order (mutable).
     pub fn helpers_mut(&mut self) -> impl ExactSizeIterator<Item = &mut EeContagionHelper> {
         self.helpers.iter_mut()
+    }
+
+    /// Leave the slot visible while callbacks operate on its held units.
+    pub fn begin_update(&mut self, id: i32) -> Option<ActiveHelper> {
+        Origin::Existing(id).take(self)
     }
 
     /// `GetContagionHelper`: the helper of the id.
@@ -699,25 +871,10 @@ impl EeContagionManager {
         true
     }
 
-    /// `GetOutOfSynchChecksum`: the helpers' checksums plus the last id.
-    pub fn checksum<W: ContagionIo>(&self, w: &mut ContagionSession<'_, W>) -> i32 {
-        let sum = self.helpers().fold(0, |sum: i32, h| sum.wrapping_add(h.checksum(w)));
-        self.next_id.wrapping_add(sum)
-    }
-
-    /// `DumpOutOfSynch`.
-    pub fn dump<W: ContagionIo>(&self, w: &mut ContagionSession<'_, W>, file: u64) {
-        w.io.text(
-            file,
-            &format!(
-                "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size {}\n",
-                self.helpers.len()
-            ),
-        );
-        for h in self.helpers() {
-            h.dump(w, file);
-        }
-        w.io.text(file, &format!("OUT OF SYNCH DUMP:  EEContagionManager-Unique Number is {}\n", self.next_id));
+    /// Resolve every helper in manager order before any file or checksum callbacks.
+    pub fn archive(&self, units: &crate::world::unit::Units) -> ContagionArchive {
+        let helpers = self.helpers.iter().map(|h| h.archive(units)).collect();
+        ContagionArchive { helpers, next_id: self.next_id }
     }
 
     /// The queue pins both generations, so replacing a helper's reference
@@ -738,31 +895,16 @@ impl EeContagionManager {
     pub fn load<W: ContagionIo>(
         &mut self,
         w: &mut ContagionSession<'_, W>,
-        file: u64,
+        file: FileHandle,
         major: u32,
         minor: u32,
         counter: bool,
     ) -> i32 {
         let mut next_id = self.next_id;
-        let result = manager_load(
-            &mut ManagerStream { active: &[], manager: self, world: w, file, major, minor },
-            &mut next_id,
-            counter,
-        );
+        let result =
+            manager_load(&mut ManagerStream { manager: self, world: w, file, major, minor }, &mut next_id, counter);
         self.next_id = next_id;
         result
-    }
-
-    /// `Save`: each helper with its calamity's index (9 if one is not active), the last id (0.273 on).
-    pub fn save<W: ContagionIo>(
-        &mut self,
-        w: &mut ContagionSession<'_, W>,
-        file: u64,
-        counter: bool,
-        active: &[usize],
-    ) -> i32 {
-        let next_id = self.next_id;
-        manager_save(&mut ManagerStream { active, manager: self, world: w, file, major: 0, minor: 0 }, next_id, counter)
     }
 
     /// `RestorePointers`: each loaded helper on its calamity (by index), its functor and units; the helpers
@@ -775,7 +917,7 @@ impl EeContagionManager {
                 h.calamity = calamity;
                 h.functor = w.io.calamity_functor(calamity);
                 h.class_flags = w.io.class_flags(calamity);
-                h.restore(w);
+                edit_in(w.owner, |edit| edit.restore_helper(h));
                 self.next_id = self.next_id.max(h.fields.mHelperID);
             } else {
                 dead.push(h.fields.mHelperID);
@@ -785,6 +927,44 @@ impl EeContagionManager {
         for id in dead {
             self.destroy(w, id);
         }
+    }
+}
+
+/// Save, checksum and diagnostics share one consistent manager snapshot.
+pub struct ContagionArchive {
+    helpers: Vec<HelperArchive>,
+    next_id: i32,
+}
+
+impl ContagionArchive {
+    pub fn helpers(&self) -> impl ExactSizeIterator<Item = &HelperArchive> {
+        self.helpers.iter()
+    }
+
+    /// `GetOutOfSynchChecksum`: the helpers' checksums plus the last id.
+    pub fn checksum<W: ContagionIo>(&self, io: &mut W) -> i32 {
+        let sum = self.helpers().fold(0, |sum: i32, h| sum.wrapping_add(h.checksum(io)));
+        self.next_id.wrapping_add(sum)
+    }
+
+    /// `DumpOutOfSynch`.
+    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: FileHandle) {
+        io.text(
+            file,
+            &format!(
+                "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size {}\n",
+                self.helpers.len()
+            ),
+        );
+        for h in self.helpers() {
+            h.dump(io, file);
+        }
+        io.text(file, &format!("OUT OF SYNCH DUMP:  EEContagionManager-Unique Number is {}\n", self.next_id));
+    }
+
+    /// Keep the original active-calamity ordering, counter version and first error.
+    pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle, counter: bool, active: &[usize]) -> i32 {
+        manager_save(&mut ArchiveStream { active, archive: self, io, file }, self.next_id, counter)
     }
 }
 

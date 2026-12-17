@@ -2,38 +2,44 @@
 //! the game registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
 //! Database keys and form-local copies use the system keyboard and delegate events to the form host.
 
+use ee_base::fs::ResultCode as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use super::shortcut_table::{self as hotkey, CreateHost, EventCall, EventSlotHost, KeysHost, KEY_SLOT};
 use ee_base::input::{
-    bindings::EntityHandle,
-    devices, ffi,
+    devices,
+    entity::{self, Entity},
     hotkey::{self as keys, FireHost, HotKey, HotKeyEvent, ScanCode},
     system,
 };
 
-/// The keyboard reads use the system keyboard. A form only supplies its event lifetime and delivery.
+/// The keyboard reads use the system keyboard. A form only supplies its event lifetime and delivery. Entities are
+/// carried as integers ([`Entity::to_raw`], 0 for none) so the golden trace can supply its own.
 pub trait HotKeyHost: std::fmt::Debug + Sync {
     fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall);
     fn process(&self, key: HotKey, event: hotkey::Event);
+    /// `GetEntity`: the entity (0 for a code without a key) and the lookup's status (0, or the error's code).
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
-        ffi::binding(scan)
+        match Entity::key(scan) {
+            Ok(entity) => (entity.map_or(0, Entity::to_raw), 0),
+            Err(e) => (0, e.code()),
+        }
     }
     fn modifier_state(&self, scan: ScanCode) -> u32 {
         devices::modifier_state(scan.0)
     }
     fn keyboard_state(&self) -> u32 {
-        ffi::ee_input_keyboard_modifiers(system::system_keyboard())
+        system::keyboard_modifiers()
     }
     fn key_index(&self, handle: usize) -> ScanCode {
-        ffi::key_index(handle)
+        Entity::from_raw(handle).map_or(ScanCode(0), Entity::index)
     }
     fn value(&self, handle: usize) -> i32 {
-        EntityHandle(handle).value()
+        Entity::from_raw(handle).map_or(0, Entity::value)
     }
     fn key_test(&self, handle: usize, event: HotKeyEvent) -> bool {
-        EntityHandle(handle).test(event)
+        Entity::from_raw(handle).is_some_and(|e| e.test(event))
     }
 }
 
@@ -56,7 +62,7 @@ pub fn display_name(handle: HotKey) -> Vec<u8> {
         let state = key.lock();
         (state.modifiers, state.key)
     };
-    ffi::shortcut_name(modifiers, key)
+    entity::shortcut_name(modifiers.map(Entity::from_raw), Entity::from_raw(key))
 }
 
 #[derive(Debug, Default)]
@@ -357,19 +363,19 @@ pub trait HotKeyFile {
     fn close(&mut self);
 }
 
-impl HotKeyFile for ee_base::fs::CppFile {
+impl HotKeyFile for ee_base::fs::GameFile {
     fn open(&mut self) {
         const READ: u32 = 1;
-        self.open(READ);
+        let _ = self.as_file_mut().open(READ);
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
-        ee_base::fs::FsFile::read_u32(self, count)
+        ee_base::fs::FsFile::read_u32(self).store_in(count)
     }
     fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
-        ee_base::fs::FsFile::read_bytes(self, record).0
+        ee_base::fs::status_code(&ee_base::fs::FsFile::read_bytes(self, record))
     }
     fn close(&mut self) {
-        self.close();
+        let _ = self.as_file_mut().close();
     }
 }
 

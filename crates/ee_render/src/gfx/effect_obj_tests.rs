@@ -38,6 +38,10 @@ pub trait MockEffectOwner: ee_sim::world::game_hooks::GameWorld {
     fn retain_effect_unit(&self, unit: u64) -> Option<UnitId>;
     fn release_effect_unit(&self, unit: u64, generation: Option<UnitId>);
     fn effect_unit_by_id(&self, id: u32) -> u64;
+    fn restore_effect_unit(&self, id: u32) -> (u64, Option<UnitId>) {
+        let unit = self.effect_unit_by_id(id);
+        (unit, if unit == 0 { None } else { self.retain_effect_unit(unit) })
+    }
 }
 
 pub(crate) struct MockUnits;
@@ -450,6 +454,19 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     unsafe { ee_gfx_effect_release(effect) };
     assert_eq!(take(), ["released 105", "released 108", "released 103"]);
     token.session.graphic_effects.replace(Vec::new());
+}
+
+#[test]
+fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
+    let empty = 1_u64 << 32;
+    assert_eq!(
+        repair_line([empty, empty + 3], |id| {
+            assert_eq!(id, 3);
+            47
+        }),
+        [empty, 47]
+    );
+    assert_eq!(repair_line([7, 8], |id| if id == 7 { 0 } else { 91 }), [0, 91]);
 }
 
 #[test]

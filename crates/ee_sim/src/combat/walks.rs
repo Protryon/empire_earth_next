@@ -2,10 +2,8 @@
 //! choice of victims (`EEUnitClass::ApplyAreaDamage`) and the new target search (`EEFindNewTarget` with the region
 //! walk under it, `EEUUGetUnitsInArea`).
 //!
-//! The walks' order and arithmetic are here; the world stays in C++ behind a host (`LineHost`, `AreaHost`,
-//! `TargetHost`; the FFI tables `EeCombat*Host` in `ffi.rs`). Units, tile nodes and the screen are opaque handles
-//! (`u64`, the C++ pointers): this code compares them for identity and hands them back, never dereferences them.
-//! No Rust reference lives across a host call: each call takes and returns plain values.
+//! A splash scan keeps only the current tile's handles across damage callbacks.
+//! The next candidate's links and fields always come from the current World.
 
 use crate::combat::ceil;
 
@@ -138,50 +136,71 @@ pub struct EeCombatAreaIn {
     pub target: u64,
 }
 
-/// The world `area_victims` walks.
-pub trait AreaHost {
-    /// Freeze list membership before hits, but resolve each complex unit only at its turn.
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle>;
-    fn complex_unit(&mut self, unit: EeCombatHandle) -> EeCombatHandle;
-    /// `inUnit->DistanceSquaredTo(unit)`.
-    fn distance_squared(&mut self, unit: EeCombatHandle) -> f32;
-    /// `EEUUGetIsUnitClassTargetable(inUnit, unit's class)`.
-    fn targetable(&mut self, unit: EeCombatHandle) -> bool;
-    /// The unit is the attacker's player's.
-    fn same_player(&mut self, unit: EeCombatHandle) -> bool;
-    /// The unit is a victim: the C++ applies the hit (the volcano's effect, the damage, kills and food).
-    fn hit(&mut self, unit: EeCombatHandle);
+/// One uninterrupted read up to the next hit.
+pub(super) trait AreaRead {
+    fn occupants(&self, x: i32, y: i32) -> Vec<EeCombatHandle>;
+    fn parent(&self, unit: EeCombatHandle) -> EeCombatHandle;
+    fn distance(&self, unit: EeCombatHandle) -> f32;
+    fn targetable(&self, unit: EeCombatHandle) -> bool;
+    fn same_player(&self, unit: EeCombatHandle) -> bool;
 }
 
-/// `ApplyAreaDamage`'s walk: every tile of the square of `ceil(radius)` around the attacker, column by column, each
-/// tile's units in list order; a unit is a victim once, within the radius, targetable, and the own player's only
-/// with a positive friendly factor. Each victim is hit before the walk goes on.
-pub fn area_victims(i: &EeCombatAreaIn, host: &mut dyn AreaHost) {
-    let mut hit: Vec<EeCombatHandle> = Vec::new();
-    let radius_squared = i.radius * i.radius;
-    if i.target != 0 {
-        hit.push(i.target);
-    }
-    let range = ceil(i.radius);
-    let mut x = i.tile_x.wrapping_sub(range);
-    while x <= i.tile_x.wrapping_add(range) {
-        let mut y = i.tile_y.wrapping_sub(range);
-        while y <= i.tile_y.wrapping_add(range) {
-            for handle in host.tile_units(x, y) {
-                let unit = host.complex_unit(handle);
-                if unit != 0
-                    && !hit.contains(&unit)
-                    && !(host.distance_squared(unit) > radius_squared)
-                    && host.targetable(unit)
-                    && !(host.same_player(unit) && !(i.friendly_factor > 0.0))
-                {
-                    hit.push(unit);
-                    host.hit(unit);
-                }
-            }
-            y = y.wrapping_add(1);
+/// Scan columns before rows. The direct target is already accounted for.
+/// Keep each tile's original order, but resolve a handle only at its turn.
+pub(super) struct AreaScan {
+    next_tile: Option<[i32; 2]>,
+    top: i32,
+    end: [i32; 2],
+    occupants: std::vec::IntoIter<u64>,
+    radius_squared: f32,
+    friendly: bool,
+    target: u64,
+    pub(super) victims: Vec<u64>,
+}
+
+impl AreaScan {
+    pub(super) fn new(input: EeCombatAreaIn) -> Self {
+        let range = ceil(input.radius);
+        let start = [input.tile_x.wrapping_sub(range), input.tile_y.wrapping_sub(range)];
+        let end = [input.tile_x.wrapping_add(range), input.tile_y.wrapping_add(range)];
+        Self {
+            next_tile: (start[0] <= end[0] && start[1] <= end[1]).then_some(start),
+            top: start[1],
+            end,
+            occupants: Vec::new().into_iter(),
+            radius_squared: input.radius * input.radius,
+            friendly: input.friendly_factor > 0.,
+            target: input.target,
+            victims: Vec::new(),
         }
-        x = x.wrapping_add(1);
+    }
+
+    pub(super) fn next(&mut self, map: &impl AreaRead) -> Option<u64> {
+        loop {
+            for handle in self.occupants.by_ref() {
+                let unit = map.parent(handle);
+                if unit == 0
+                    || unit == self.target
+                    || self.victims.contains(&unit)
+                    || map.distance(unit) > self.radius_squared
+                    || !map.targetable(unit)
+                    || (map.same_player(unit) && !self.friendly)
+                {
+                    continue;
+                }
+                self.victims.push(unit);
+                return Some(unit);
+            }
+            let [x, y] = self.next_tile?;
+            self.next_tile = if y < self.end[1] {
+                Some([x, y + 1])
+            } else if x < self.end[0] {
+                Some([x + 1, self.top])
+            } else {
+                None
+            };
+            self.occupants = map.occupants(x, y).into_iter();
+        }
     }
 }
 
@@ -207,7 +226,7 @@ pub struct TargetCheck {
     pub kind_six: bool,
 }
 impl TargetCheck {
-    pub(super) fn acceptable(self, attacked: impl FnOnce() -> bool) -> bool {
+    pub(crate) fn acceptable(self, attacked: impl FnOnce() -> bool) -> bool {
         self.enemy && (!self.nature || attacked()) && !self.kind_six
     }
 }
@@ -230,14 +249,9 @@ pub trait TargetHost {
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
     fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate;
     fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool;
-    /// Check the observer's technology tree unless skipped, excluding disabled enemies.
-    fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
-    /// `EEIsAttackedBy(unit, candidate)`.
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    /// Targetable, built and visible, including the search-specific health or continent check.
-    fn visible_target(&mut self, unit: EeCombatHandle) -> bool;
-    /// `unit->CanAttackClass(candidate's class)`.
-    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    /// Resolve diplomacy, technology, visibility and attack class before the
+    /// ignored-target check, which can remove expired entries.
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool;
     /// The unit has ignored targets and `IsTargetIgnored(candidate, inArg7 != 0)` (which may drop expired ones).
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
 }
@@ -282,11 +296,7 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
 /// left out, of a class the unit attacks and not ignored. Returns its index.
 pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut dyn TargetHost) -> Option<usize> {
     for (n, &unit) in candidates.iter().enumerate() {
-        let check = host.check_target(unit, skip_kind);
-        if !check.acceptable(|| host.attacked_by(unit)) || !host.visible_target(unit) {
-            continue;
-        }
-        if !host.can_attack_class(unit) {
+        if !host.eligible(unit, skip_kind) {
             continue;
         }
         if host.ignored(unit) {

@@ -77,6 +77,7 @@ pub enum Output {
         load: bool,
     },
     ScenarioSound(std::num::NonZeroUsize),
+    UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
         handle: usize,
@@ -105,6 +106,55 @@ impl Output {
     }
 }
 
+/// A detached playback or asset request. Prepare the object and release
+/// catalog locks before publication. Each submission may synchronously
+/// deliver the request and reenter the simulation.
+pub(crate) struct MediaRequest(Output);
+
+impl MediaRequest {
+    pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
+        Self(Output::UpgradeMedia(request))
+    }
+
+    pub(crate) fn audio(request: crate::units::audio::Audio) -> Self {
+        Self(Output::Audio(request))
+    }
+
+    pub(crate) fn effect(request: EffectRequest<'static>) -> Self {
+        Self(Output::Effect { request, reserved: None })
+    }
+
+    pub(crate) fn graphic(request: crate::geom::graphic_store::GraphicRequest) -> Self {
+        Self(Output::GraphicMedia(request))
+    }
+
+    pub(crate) fn sound(handle: usize, load: bool, upgrade: Option<crate::units::upgrade_media::UpgradeSound>) -> Self {
+        Self(Output::SoundMedia { handle, load, upgrade })
+    }
+
+    #[track_caller]
+    pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
+        // A standalone store retains ordinary output records, but has no
+        // consumer to complete an upgrade transaction before the next call.
+        #[cfg(not(test))]
+        let request = if let Output::UpgradeMedia(request) = self.0 {
+            if let super::game_hooks::Access::Standalone(store) = owner.access(std::panic::Location::caller()) {
+                return store.apply_upgrade(request);
+            }
+            Self::upgrade(request)
+        } else {
+            self
+        };
+        #[cfg(test)]
+        let request = self;
+        owner.update(|world| request.queue(world));
+    }
+
+    pub(crate) fn queue(self, world: &mut crate::World) {
+        world.outputs.push(self.0);
+    }
+}
+
 impl crate::World {
     #[cfg(not(test))]
     pub(crate) fn contagion_event(&mut self, event: ContagionEvent) {
@@ -119,11 +169,7 @@ impl crate::World {
     }
 
     pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
-        self.outputs.push(Output::Audio(request));
-    }
-
-    pub(crate) fn graphic_request(&mut self, request: crate::geom::graphic_store::GraphicRequest) {
-        self.outputs.push(Output::GraphicMedia(request));
+        MediaRequest::audio(request).queue(self);
     }
 
     pub(crate) fn sound_media(
@@ -132,7 +178,7 @@ impl crate::World {
         load: bool,
         upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     ) {
-        self.outputs.push(Output::SoundMedia { handle, load, upgrade });
+        MediaRequest::sound(handle, load, upgrade).queue(self);
     }
 
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {
@@ -165,7 +211,6 @@ impl crate::World {
         self.outputs.push(Output::TechMedia { player, kind, id, load });
     }
 
-    #[cfg(not(test))]
     pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {
         self.outputs.push(Output::ScenarioSound(sound));
     }
@@ -244,9 +289,13 @@ impl crate::World {
         self.outputs.push(Output::ImprovementRejected(bytes));
     }
 
+    pub(crate) fn has_outputs(&self) -> bool {
+        !self.outputs.is_empty()
+    }
+
     /// Return owned events in production order so no borrow spans host I/O.
     pub fn take_outputs(&mut self) -> Option<Vec<Output>> {
-        (!self.outputs.is_empty()).then(|| std::mem::take(&mut self.outputs))
+        self.has_outputs().then(|| std::mem::take(&mut self.outputs))
     }
 }
 

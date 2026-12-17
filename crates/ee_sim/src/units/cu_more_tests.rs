@@ -30,9 +30,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
         self.placed = Some(*m);
         self.record(Trace::SetLocation, unit, 0, 0, 0, &mut [0.; 4]);
+        true
     }
     fn set_unit_transformation(&mut self, unit: u64, target: u64, m: &[[f32; 4]; 4]) {
         assert_eq!(target, unit);
@@ -121,16 +122,7 @@ fn queue_research_records_tqrs_around_the_body() {
 }
 
 #[test]
-fn turrets_offsets_and_heights() {
-    let mut h = Mock::default();
-    resize_turret_angles(&mut h, 1, 2);
-    assert_eq!(
-        h.ops(),
-        vec![Trace::SetClearTurrets, Trace::SetNewTurrets, Trace::SetResetTurret, Trace::SetResetTurret]
-    );
-    let mut h = Mock::default();
-    resize_turret_angles(&mut h, 1, 0);
-    assert_eq!(h.ops(), vec![Trace::SetClearTurrets, Trace::SetClearTurrets]);
+fn offsets_and_heights() {
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 3);
     assert_eq!(add_center_offset(&mut h, 1, 2.0, 5.0), (3.5, 6.5));
     let mut h = Mock::default();
@@ -201,6 +193,24 @@ fn placing_on_the_ground() {
     assert_pose(&h, [1., 2., 3.], um_arctan2(-0.0, 1.0), 0.25);
     assert!(!h.ops().contains(&Trace::TerrainPitch));
     assert_eq!(*h.ops().last().unwrap(), Trace::SetLocation);
+}
+
+#[test]
+fn pitch_and_roll_observe_the_same_projected_pose_in_capture_order() {
+    let mut samples = Vec::new();
+    let g = Geometry { point: [3., 4., 8.], ..Geometry::default() };
+    let t = g.settle(|loc, axis| {
+        samples.push((matches!(axis, SlopeAxis::Roll), loc.m));
+        if matches!(axis, SlopeAxis::Roll) {
+            0.5
+        } else {
+            0.125
+        }
+    });
+    assert_eq!(samples.len(), 2);
+    assert!(!samples[0].0 && samples[1].0);
+    assert_eq!(samples[0].1, samples[1].1);
+    assert_eq!(t.m.map(|r| r[3]), [3., 4., 8., 1.]);
 }
 
 #[test]

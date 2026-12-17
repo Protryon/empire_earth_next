@@ -12,104 +12,65 @@ use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
 use std::sync::Mutex;
 
-const K_ERROR_OK: i32 = 0;
-const K_ERROR_NOT_FOUND: i32 = 3;
-const K_ERROR_FAILED: i32 = 9;
-const K_FILE_ACCESS_READ: u32 = 1;
-
-/// Host operations for looking up and reading open-format assets from a search path.
-pub trait OpenFormatHost {
-    type File;
-
-    /// Finds `name` on the search path, returning an owned file handle when found.
-    fn find_file(&self, name: &[u8]) -> Option<Self::File>;
-    /// Opens a found file for reading (`K_FILE_ACCESS_READ`).
-    fn open(&self, file: &mut Self::File, access: u32) -> i32;
-    /// Queries the byte length of an open file.
-    fn length(&self, file: &Self::File, out: &mut u32) -> i32;
-    /// Reads into `out`, returning the byte count on success or `None` on failure.
-    fn read(&self, file: &mut Self::File, out: &mut [u8]) -> Option<u32>;
-    /// Closes an open file.
-    fn close(&self, file: &mut Self::File) -> i32;
-    /// Releases a found file handle.
-    fn delete(&self, file: Self::File);
-    /// Reports a fatal decode failure (`ESVerify`).
-    fn verify(&self, message: &[u8]);
+/// Why a model or a texture was not found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FindError {
+    /// No file of the name is on the path (or it cannot be read).
+    NotFound,
+    /// The file is there but does not decode: its name and the problem.
+    Invalid { file: Vec<u8>, problem: Vec<u8> },
 }
 
-/// The game's open-format file host over `ee_base::fs` (`FSPath` / `FSFileSpec`); no path finds nothing. The path
-/// is locked only while a file is looked up: the file found owns its contents.
+impl FindError {
+    /// The message the game stops with: `<file>: <problem>` (None for a missing file).
+    pub fn message(&self) -> Option<Vec<u8>> {
+        let FindError::Invalid { file, problem } = self else { return None };
+        let mut message = file.clone();
+        message.extend_from_slice(b": ");
+        message.extend_from_slice(problem);
+        message.retain(|&b| b != 0);
+        Some(message)
+    }
+
+    /// The file system status of the C++-shaped callers: `kErrorNotFound` (3) or `kErrorFailed` (9).
+    pub fn status(&self) -> i32 {
+        match self {
+            FindError::NotFound => 3,
+            FindError::Invalid { .. } => 9,
+        }
+    }
+}
+
+/// Where the open-format files are read from: the search path's files by name.
+pub trait OpenFormatHost {
+    /// The whole file `name`, or None when it is not on the path or cannot be read.
+    fn read(&self, name: &[u8]) -> Option<Vec<u8>>;
+}
+
+/// The game's search path (`FSPath`); no path finds nothing. The path is locked only while a file is looked up.
 pub struct FsPathHost<'a>(pub Option<&'a Mutex<FsPath>>);
 
 impl OpenFormatHost for FsPathHost<'_> {
-    type File = FoundFile;
-
-    fn find_file(&self, name: &[u8]) -> Option<FoundFile> {
+    fn read(&self, name: &[u8]) -> Option<Vec<u8>> {
         // a name with a NUL is never found (the C string stopped there before)
         if name.contains(&0) {
             return None;
         }
-        self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()
-    }
-
-    fn open(&self, file: &mut FoundFile, access: u32) -> i32 {
-        file.file_mut().open(access)
-    }
-
-    fn length(&self, file: &FoundFile, out: &mut u32) -> i32 {
-        file.file().length(out)
-    }
-
-    fn read(&self, file: &mut FoundFile, out: &mut [u8]) -> Option<u32> {
-        let (status, got) = file.file_mut().read_bytes(out);
-        (status == K_ERROR_OK).then_some(got.unwrap_or(0))
-    }
-
-    fn close(&self, file: &mut FoundFile) -> i32 {
-        file.file_mut().close()
-    }
-
-    fn delete(&self, file: FoundFile) {
-        drop(file);
-    }
-
-    fn verify(&self, message: &[u8]) {
-        ee_base::error::verify_bytes(b"openformats", 0, message);
+        let mut file = self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()?;
+        read_whole(&mut file)
     }
 }
 
 /// A whole file's bytes; None when it cannot be read (it is closed after a successful open).
-fn read_whole<H: OpenFormatHost>(host: &H, file: &mut H::File) -> Option<Vec<u8>> {
-    if host.open(file, K_FILE_ACCESS_READ) != K_ERROR_OK {
-        return None;
-    }
-    let mut length: u32 = 0;
-    let mut ok = host.length(file, &mut length) == K_ERROR_OK;
-    let mut data = Vec::new();
-    if ok {
-        data.resize(length as usize, 0);
-        ok = length == 0 || host.read(file, &mut data) == Some(length);
-    }
-    host.close(file);
-    ok.then_some(data)
-}
-
-/// A file found on the path and read; None when it is not there (or cannot be read).
-fn read_from_path<H: OpenFormatHost>(host: &H, name: &[u8]) -> Option<Vec<u8>> {
-    let mut file = host.find_file(name)?;
-    let data = read_whole(host, &mut file);
-    host.delete(file);
+fn read_whole(file: &mut FoundFile) -> Option<Vec<u8>> {
+    const K_FILE_ACCESS_READ: u32 = 1;
+    file.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
+    let data = file.as_file().length().ok().and_then(|length| {
+        let mut data = vec![0; length as usize];
+        (length == 0 || file.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)
+    });
+    let _ = file.as_file_mut().close();
     data
-}
-
-/// A file that does not decode: the game stops with `<file>: <problem>`.
-fn failed<H: OpenFormatHost>(host: &H, file: &[u8], problem: &[u8]) -> i32 {
-    let mut message = file.to_vec();
-    message.extend_from_slice(b": ");
-    message.extend_from_slice(problem);
-    message.retain(|&b| b != 0);
-    host.verify(&message);
-    K_ERROR_FAILED
 }
 
 /// "models\x" -> "models\" (the directory part, with its separator).
@@ -121,60 +82,63 @@ fn directory_of(name: &[u8]) -> &[u8] {
 }
 
 /// A model on the path: `<name>.glb`, else `<name>.gltf` (its external buffers relative to it), decoded with the
-/// frames the model shares -> `(kErrorOK, Some(model))`, `(kErrorNotFound, None)` when neither file is there, or
-/// `(kErrorFailed, None)` (after `ESVerify`) when the file does not convert.
-pub fn find_model<H: OpenFormatHost>(host: &H, name: &[u8], shared: &[(u32, i32)]) -> (i32, Option<CemModel>) {
+/// frames the model shares.
+pub fn find_model<H: OpenFormatHost>(host: &H, name: &[u8], shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
     for extension in [&b".glb"[..], b".gltf"] {
         let mut file = name.to_vec();
         file.extend_from_slice(extension);
-        let Some(source) = read_from_path(host, &file) else { continue };
+        let Some(source) = host.read(&file) else { continue };
         let directory = directory_of(name);
         // a glTF's external buffer: its uri relative to the .gltf, with Windows separators
         let mut fetch = |uri: &[u8]| -> Option<Vec<u8>> {
             let mut buffer = directory.to_vec();
             buffer.extend(uri.iter().map(|&b| if b == b'/' { b'\\' } else { b }));
-            read_from_path(host, &buffer)
+            host.read(&buffer)
         };
-        return match gltf_to_model(&source, Some(&mut fetch), SharedFrames(shared)) {
-            Ok(model) => (K_ERROR_OK, Some(model)),
-            Err(f) => (failed(host, &file, &f.0), None),
-        };
+        return gltf_to_model(&source, Some(&mut fetch), SharedFrames(shared))
+            .map_err(|f| FindError::Invalid { file, problem: f.0 });
     }
-    (K_ERROR_NOT_FOUND, None)
+    Err(FindError::NotFound)
 }
 
 /// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first missing one),
-/// decoded -> `(kErrorOK, Some(texture))`, `(kErrorNotFound, None)` when `<name>.png` is not there, or
-/// `(kErrorFailed, None)` (after `ESVerify`) when a frame does not decode.
-pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> (i32, Option<PngTexture>) {
+/// decoded. A frame that does not decode is reported under the first file's name.
+pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<PngTexture, FindError> {
     let mut first = name.to_vec();
     first.extend_from_slice(b".png");
-    let Some(frame) = read_from_path(host, &first) else { return (K_ERROR_NOT_FOUND, None) };
+    let frame = host.read(&first).ok_or(FindError::NotFound)?;
     let mut frames = vec![frame];
     for i in 1u32.. {
         let mut file = name.to_vec();
         file.extend_from_slice(format!("@{i}.png").as_bytes());
-        let Some(frame) = read_from_path(host, &file) else { break };
+        let Some(frame) = host.read(&file) else { break };
         frames.push(frame);
     }
     let slices: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();
-    match png_to_texture(&slices) {
-        Ok(texture) => (K_ERROR_OK, Some(texture)),
-        Err(f) => (failed(host, &first, &f.0), None),
-    }
+    png_to_texture(&slices).map_err(|f| FindError::Invalid { file: first, problem: f.0 })
 }
 
-/// Looks up and decodes a model on an `FSPath` handle, preloading its meshes straight into the renderer's `MeshTable`
-/// when the wgpu models pass is active (R4.1).
-pub fn find_model_in_path(path: Option<&Mutex<FsPath>>, name: &[u8], shared: &[(u32, i32)]) -> (i32, Option<CemModel>) {
-    let (status, model) = find_model(&FsPathHost(path), name, shared);
-    #[cfg(not(test))]
-    if let Some(ref cem) = model {
-        crate::gx::ffi::with_active_renderer(|r| {
-            r.preload_cem_model(cem, shared);
-        });
+/// A file that does not decode stops the game with `<file>: <problem>` (`ESVerify`); the result is passed on.
+fn verified<T>(result: Result<T, FindError>) -> Result<T, FindError> {
+    if let Some(message) = result.as_ref().err().and_then(FindError::message) {
+        ee_base::error::verify_bytes(b"openformats", 0, &message);
     }
-    (status, model)
+    result
+}
+
+/// A model on the game's search path (`FSPath` handle), its meshes preloaded straight into the renderer's `MeshTable`
+/// when the wgpu models pass is active (R4.1).
+pub fn find_model_in_path(
+    path: Option<&Mutex<FsPath>>,
+    name: &[u8],
+    shared: &[(u32, i32)],
+) -> Result<CemModel, FindError> {
+    let model = verified(find_model(&FsPathHost(path), name, shared))?;
+    #[cfg(not(test))]
+    crate::gx::ffi::with_active_renderer(|r| {
+        r.preload_cem_model(&model, shared);
+    });
+    Ok(model)
 }
 
 /// Converts a decoded [`CemModel`] node into sim-owned [`CollisionModel`] data matching the original's
@@ -311,9 +275,9 @@ pub fn cem_to_collision_model(
     Some(CollisionModel { has_parent, center, lod_count, materials, lod_indices, vertex_arrays, frames, sub_models })
 }
 
-/// Looks up and decodes a texture on an `FSPath` handle.
-pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> (i32, Option<PngTexture>) {
-    find_texture(&FsPathHost(path), name)
+/// A texture on the game's search path (`FSPath`); no path finds nothing.
+pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result<PngTexture, FindError> {
+    verified(find_texture(&FsPathHost(path), name))
 }
 
 #[cfg(test)]

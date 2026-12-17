@@ -3,6 +3,13 @@
 use core::ffi::c_void;
 
 use crate::screens::editor_selt::*;
+use ee_sim::units::player_rest::EditorClassMedia;
+
+fn sync_class_media(owner: &crate::sim_world::WorldCell, mut media: EditorClassMedia) {
+    while let Some(work) = owner.update(std::panic::Location::caller(), |world| media.advance(world)) {
+        work.apply(owner);
+    }
+}
 
 /// `kFPPrecision53` (`_PC_53`).
 const FP_PRECISION53: u32 = 0x10000;
@@ -115,50 +122,52 @@ fn statement(
             use crate::screens::editor_world::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager(
-                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
-                mid,
-                |mgr| {
-                    let errors = &mgr.data.mImportErrors;
-                    if op == EE_SCREENS_SELTX_ERROR_COUNT {
-                        return errors.items.len() as i64;
-                    }
-                    let Transfer::Output(out) = transfer else { return 0 };
-                    if let Some(error) = errors.items.get(a[0] as usize) {
-                        *out = error.bytes_vec();
-                    }
-                    out.len() as i64
-                },
-            )
-            .unwrap_or(0)
+            owner
+                .or_else(|| super::editor_form_ffi::editor_owner(0))
+                .expect("live editor session")
+                .inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().manager(mid).map(|mgr| {
+                        let errors = &mgr.data.mImportErrors;
+                        if op == EE_SCREENS_SELTX_ERROR_COUNT {
+                            return errors.items.len() as i64;
+                        }
+                        let Transfer::Output(out) = transfer else { return 0 };
+                        if let Some(error) = errors.items.get(a[0] as usize) {
+                            *out = error.bytes_vec();
+                        }
+                        out.len() as i64
+                    })
+                })
+                .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
             use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
-            let file = spec.file_name_bytes();
+            let file = transfer.file().file_name();
+            let file = file.as_slice();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager_mut(
-                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
-                mid,
-                |mgr| {
-                    let name = &mut mgr.data.mExportFileName;
-                    if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                        i64::from(file != name.bytes_vec().as_slice())
-                    } else {
-                        name.assign_bytes(file);
-                        0
-                    }
-                },
-            )
-            .unwrap_or(0)
+            owner
+                .or_else(|| super::editor_form_ffi::editor_owner(0))
+                .expect("live editor session")
+                .update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| {
+                        let name = &mut mgr.data.mExportFileName;
+                        if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                            i64::from(file != name.bytes_vec().as_slice())
+                        } else {
+                            name.assign_bytes(file);
+                            0
+                        }
+                    })
+                })
+                .unwrap_or(0)
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
                 .unwrap_or(0)
         }
-        _ => world(owner, op, p, a)
+        _ => world(owner, op, p, a, transfer.file())
             .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
             .unwrap_or(0),
     }
@@ -166,8 +175,14 @@ fn statement(
 
 /// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
-fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
-    use crate::gamecpp::{h, records, O};
+fn world(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    p: [usize; 2],
+    a: [i64; 2],
+    spec: ee_base::fs::FileHandle,
+) -> Option<i64> {
+    use crate::gamecpp::records;
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
     let mesh = || {
@@ -200,11 +215,9 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_LOAD_ALL_MEDIA => {
             let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_rest::load_all_class_media(
-                &mut ee_sim::units::player_rest::game::Game(
-                    owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
-                ),
-                player as u64,
+            sync_class_media(
+                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                EditorClassMedia::load(player as u64),
             );
         }
 
@@ -231,18 +244,21 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
-                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
-                    scope.owner.expect("live text session"),
-                    scope.view(),
-                    None,
-                    spec,
-                    export,
-                    if export { 0 } else { a[0] as u32 },
-                    !export && a[1] != 0,
-                )
+                spec.with(|file| {
+                    crate::gamecpp::scenario_text::transfer_text(
+                        scope.owner.expect("live text session"),
+                        scope.view(),
+                        None,
+                        file.spec_mut(),
+                        if export {
+                            ee_sim::scenario::text_file::Action::Export
+                        } else {
+                            ee_sim::scenario::text_file::Action::Import { kind: a[0] as u32, validate: a[1] != 0 }
+                        },
+                    )
+                })
             }) as i64);
         }
         EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {
@@ -253,14 +269,6 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
                 EE_SCREENS_SEFM_RESUME_GROUP
             };
             crate::screens::editor_calls::sefm_call(what, 0, 0, None);
-        }
-        // a new spec, its volume the startup volume, its directory the scenarios'
-        EE_SCREENS_SELTX_SPEC_NEW => return Some(h(O::FileSpecNew, 0, &[])),
-        EE_SCREENS_SELTX_SPEC_VOLUME => {
-            h(O::FileSpecSetVolumeStartup, p[1] as _, &[]);
-        }
-        EE_SCREENS_SELTX_SPEC_DIRECTORY => {
-            h(O::FileSpecSetStartupData, p[1] as _, &[0]);
         }
         _ => return None,
     }
@@ -315,10 +323,7 @@ pub(crate) fn run_worker(
                 0
             } else if op == EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA {
                 let _world = WorldWriteIfUnlocked::acquire();
-                ee_sim::units::player_rest::unload_all_class_media(
-                    &mut ee_sim::units::player_rest::game::Lists(owner),
-                    p[1] as u64,
-                );
+                sync_class_media(owner, EditorClassMedia::unload(p[1] as u64));
                 0
             } else if op == EE_SCREENS_SELTX_ADD_PENDING {
                 let _world = WorldWriteIfUnlocked::acquire();
@@ -326,9 +331,17 @@ pub(crate) fn run_worker(
                 0
             } else if op == EE_SCREENS_SELTX_RELOAD_TECH {
                 let _world = WorldWriteIfUnlocked::acquire();
-                ee_sim::units::player_rest::TechTreeReload::run(owner, p[1] as u64, a[0] != 0, |player| {
-                    crate::civilization::refresh_purchased(owner, player)
-                });
+                use ee_sim::units::player_rest::{ReloadProgress, TechTreeReload};
+                let player = p[1] as u64;
+                let mut reload = TechTreeReload::new(player, a[0] != 0);
+                loop {
+                    let work = owner.update(std::panic::Location::caller(), |world| reload.advance(world));
+                    match reload.apply(owner, work) {
+                        ReloadProgress::Continue => {}
+                        ReloadProgress::RefreshPurchased => crate::civilization::refresh_purchased(owner, player),
+                        ReloadProgress::Finished => break,
+                    }
+                }
                 0
             } else if op == EE_SCREENS_SELTX_GHOST {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();

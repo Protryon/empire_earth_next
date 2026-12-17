@@ -91,43 +91,38 @@ pub(crate) fn group(g: P) -> *mut EeUnitsGroup {
     g as *mut EeUnitsGroup
 }
 
-/// `GetNumUnits()`.
-pub(crate) fn group_len(g: P) -> u32 {
-    // SAFETY: a live group of the world
-    gh::ee_units_group_len(crate::sim_world::cell(), group(g))
+/// Use a single borrow for the player, the selection handle and its members.
+pub(crate) fn with_selected_members<R>(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    pl: P,
+    read: impl FnOnce(&[u64]) -> R,
+) -> R {
+    owner.inspect(|world| {
+        let selected = ee_sim::units::player::with_player_in(world, pl as u64, |p| p.objects.mSelectedGroup.raw() as P)
+            .unwrap_or(0);
+        read(group_obj::members(world, group(selected)))
+    })
 }
 
-/// `GetUnit(i)` (an `EEComplexUnit*`; 0 past the end).
-pub(crate) fn group_unit(g: P, i: i32) -> P {
-    // SAFETY: as group_len
-    gh::ee_units_group_unit(crate::sim_world::cell(), group(g), i) as P
+fn with_members<R>(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, read: impl FnOnce(&[u64]) -> R) -> R {
+    owner.inspect(|world| read(group_obj::members(world, group(g))))
 }
 
-/// `Contains(unit)`.
-pub(crate) fn group_contains(g: P, unit: P) -> bool {
-    // SAFETY: as group_len
-    gh::ee_units_group_contains(crate::sim_world::cell(), group(g), unit as *mut c_void)
+pub(crate) fn group_len(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P) -> u32 {
+    with_members(owner, g, |members| members.len() as u32)
 }
 
-/// Selection and viewed unit are read together before copying the group.
-fn selected_group_and_viewed(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> (P, u64) {
-    owner
-        .inspect(|world| {
-            ee_sim::units::player::with_player_in(world, pl as u64, |p| {
-                (p.objects.mSelectedGroup.raw() as P, p.objects.mViewedUnit.raw() as u64)
-            })
-        })
-        .unwrap_or_default()
+/// Check the bound and read the handle in the same generation, including null members.
+fn group_member(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: usize) -> Option<P> {
+    with_members(owner, g, |members| members.get(i).map(|&unit| unit as P))
 }
 
-pub(crate) fn selected_group(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> P {
-    selected_group_and_viewed(owner, pl).0
+pub(crate) fn group_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, i: i32) -> P {
+    group_member(owner, g, i as usize).unwrap_or(0)
 }
 
-/// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id(u: P) -> u32 {
-    crate::gamecpp::records::try_with_unit_in(crate::sim_world::cell(), u, |v| v.rts.mUnitID as u32).unwrap_or(0)
+pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g: P, unit: P) -> bool {
+    with_members(owner, g, |members| members.contains(&(unit as u64)))
 }
 
 /// Validate both identities and the cargo link in one arena read. Copy just the
@@ -415,8 +410,10 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
         let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
-        let refusal =
-            ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
+        let local = current() as u64;
+        let refusal = self
+            .owner
+            .inspect(|world| ee_sim::units::player_objects::CivRefusal::snapshot(world, self.player as u64, local));
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
@@ -430,7 +427,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
 
 /// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
 /// unload-failed event posted to its owner.
-fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn immediate_cargo_unload(owner: &crate::sim_world::WorldCell, m: P) {
     let Some(transport) = UnitKey::message(get_i32(m, 1) as u32) else { return };
     let Some(cargo) = UnitKey::message(get_i32(m, 2) as u32) else { return };
     let Some((transport, (carrier, passenger))) = super::records::read_unit_in(owner, transport, |world, unit| {
@@ -451,7 +448,8 @@ fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let player = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
-        add_event(owner, player, (x as i64, y as i64), 2, player, text as i64, false);
+        let batch = ee_sim::units::player_events::EventBatch::message(player as u64, (x, y), text);
+        super::player_hosts::deliver_events(owner, batch);
     }
 }
 
@@ -497,7 +495,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(super::records::g_fields().mCurrentPlayer as i64),
             ],
         );
-        super::net::global().local_input(response, MSG_SLOT_SERVER);
+        super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
     }
 }
 
@@ -520,7 +518,7 @@ fn load_or_save_game(m: P) {
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         if let Some(s) = super::net::global().server {
-            s.log_response(response);
+            s.log_response(response).ok();
         }
     } else {
         crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
@@ -599,36 +597,9 @@ fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
     f(&super::mrecord::string(m), b"data\\Saved Games\\")
 }
 
-/// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
-fn add_event(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    (x, y): (i64, i64),
-    kind: i32,
-    from: P,
-    text: i64,
-    force: bool,
-) {
-    // SAFETY: live players, on the simulation thread
-    ee_sim::units::player_events::player_add(
-        owner,
-        pl as u64,
-        (x as i32, y as i32),
-        kind,
-        from as u64,
-        text as i32,
-        force,
-    );
-}
-
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
-fn saved_group_select(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    m: P,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-) {
-    use ee_sim::units::group_obj::GroupHost;
+fn saved_group_select(owner: &crate::sim_world::WorldCell, m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
@@ -642,15 +613,15 @@ fn saved_group_select(
         group(md::saved_group(pl, get_byte(m, 1) as i64)),
         true,
     );
-    if slot == local_slot && groups.inspect(|world, _| world.executing_local_selection) {
-        ee_render::gfx::input_views::set_mouse_pointer(0);
+    if slot == local_slot && owner.inspect(std::panic::Location::caller(), |world| world.executing_local_selection) {
+        crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(0);
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
-        let unit = group_unit(selected_group(owner, pl), 0);
+        let unit = with_selected_members(owner, pl, |members| members.first().copied().unwrap_or(0) as P);
         if unit != 0 {
             if get_bool(m, 2) {
                 crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[]);
@@ -661,22 +632,18 @@ fn saved_group_select(
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
-            ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).play(owner, pl as u64);
+            owner.update(std::panic::Location::caller(), |world| {
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
+            });
         }
     }
 }
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
-fn send_flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn send_flare(owner: &crate::sim_world::WorldCell, m: P) {
     let pl = sender(m);
-    let allies = ee_sim::units::player_kind::flare_allies(owner, pl as u64);
-    let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
-    add_event(owner, pl, (x, y), 3, pl, -1, true);
-    for ally in allies {
-        let ally = ally as P;
-        add_event(owner, ally, (x, y), 3, ally, -1, true);
-        ee_sim::units::player_kind::flare_received(owner, ally as u64, pl as u64, (x as i32, y as i32));
-    }
+    let batch = ee_sim::units::player_events::EventBatch::flare(pl as u64, (get_i32(m, 1), get_i32(m, 2)));
+    super::player_hosts::deliver_events(owner, batch);
 }
 
 /// The sender's stance toward a player set, and "<name> changes diplomatic stance to" friendly (stance 0) or
@@ -749,7 +716,7 @@ pub(crate) fn improvement_feedback(bytes: &[u8]) {
 
 /// The record type's body the C++ kept, by GameMessage (ee_sim netmsg bodies.rs).
 pub fn msg_body(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     index: GameMessage,
     m: P,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -758,11 +725,8 @@ pub fn msg_body(
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
-        GameMessage::ImproveUnit => {
-            let mut fields = super::mrecord::fixed_fields(m);
-            let record = Record::new(crate::lle::nemsg::message_type(m), &mut fields);
-            // The target's owner pays, including for messages with no sender.
-            if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, 0, &record) {
+        GameMessage::ImproveUnit(order) => {
+            if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, order) {
                 improvement_feedback(&reason);
             }
         }
@@ -776,11 +740,6 @@ pub fn msg_body(
         GameMessage::StartLoading => {
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);
-        }
-        GameMessage::ChangeFormation => {
-            let mut fields = super::mrecord::fixed_fields(m);
-            let record = Record::new(crate::lle::nemsg::message_type(m), &mut fields);
-            ee_sim::ai::command_improve::change_formation(owner, sender(m) as u64, &record);
         }
     }
 }
@@ -822,9 +781,6 @@ pub fn msg_world_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
 ) {
     match command {
-        WorldCommand::AttackPlayers { unit_id, target } => {
-            super::startup::ee_gamecpp_startup_attack_players(owner, unit_id as i32, target as u8);
-        }
         WorldCommand::BuildGate(order) => order.apply(owner),
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
@@ -872,9 +828,9 @@ pub fn msg_world_act(
             md::physics_set_slow_playback(slow);
             if let Some(client) = super::net::global().client {
                 if slow {
-                    client.set_slow_playback();
+                    client.set_slow_playback().ok();
                 } else {
-                    client.set_normal_playback();
+                    client.set_normal_playback().ok();
                 }
             }
         }
@@ -926,12 +882,12 @@ pub fn msg_world_act(
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
             if let Some(s) = super::net::global().server {
-                s.clear_send_to_slot_array();
+                s.clear_send_to_slot_array().ok();
             }
         }
         WorldCommand::LoadResponses { count } => {
@@ -940,7 +896,7 @@ pub fn msg_world_act(
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
             if let Some(server) = super::net::global().server {
-                server.set_send_to_slot_for_player(player as u8, to as u8);
+                server.set_send_to_slot_for_player(player as u8, to as u8).ok();
             }
         }
         WorldCommand::AllLoaded => {
@@ -953,7 +909,7 @@ pub fn msg_world_act(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
@@ -1062,11 +1018,7 @@ pub fn msg_select(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: 
 /// EEPlayer::SetGameResult.
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
     // SAFETY: the live player
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(owner),
-        pl as u64,
-        state as i32,
-    );
+    crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
 }
 
 /// EEPlayer::UnselectAllUnits.
@@ -1075,23 +1027,6 @@ fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
         pl as u64,
     );
-}
-
-/// A resource added or taken, or a tribute recorded.
-pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: ResourceChange, r: i64, amount: i64) {
-    match how {
-        ResourceChange::Add => {
-            // SAFETY: a live player
-            ee_sim::units::player_kind::add_resource(owner, pl as u64, r as i32, amount as i32);
-        }
-        ResourceChange::Take => {
-            ee_sim::units::player_kind::take_resource(owner, pl as u64, r as i32, amount as i32);
-        }
-        ResourceChange::Tribute { received } => {
-            ee_sim::units::player_stats::Tribute { resource: r as i32, amount: amount as i32 }
-                .record(owner, pl as u64, received);
-        }
-    }
 }
 
 /// the unit's technology refunded at the factor, the disband emitter played and the unit
@@ -1110,25 +1045,6 @@ pub fn msg_disband(
     let effect = shared.graphic_effects.get(EFFECT_DISBAND as u32);
     crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), 0, 1, 0, 0], &[]);
     crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
-}
-
-/// a deleted unit's technology refunded at the delete refund factor.
-pub fn msg_delete_refund(world_owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) {
-    // u->GetPlayer()->GetTechTree()->Get(u->GetUnitClass()->GetTechnology())
-    let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
-    let tree = crate::tech_tree::objects::player_tree(owner);
-    let tech = crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(
-        tree,
-        ucf(unit_class(u)).mTechnology as i32,
-    ));
-    if tech != 0 {
-        // RefundTechnology(tech, 0x20, gWorldTable.GetFloatValue(kWorldDeleteRefundFactor))
-        let factor = ee_data::tables::ee_data_world_entry(
-            ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor as u32,
-        )
-        .mFloatValue;
-        md::refund_technology(world_owner, owner, tech, 0x20, factor);
-    }
 }
 
 /// a unit's one action (`class` the unit class or player the act names, `u` the unit).
@@ -1161,23 +1077,10 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 0,
             );
         }
-        UnitCommand::LockGate { locked } => {
-            owner.update(|world| ee_sim::units::uc_rest::set_gate_lock(world, u as u64, locked));
-        }
         UnitCommand::RallyTime { queue } => {
             if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {
                 queue_add_time(owner, u, queue, 60000);
             }
-        }
-        UnitCommand::Behavior { index } => {
-            owner.update(|world| {
-                let behavior = ee_sim::world::unit_fields::behavior_id_from_index(world, index as usize);
-                let id = world.units().id_of_handle(u as u64).expect("live unit");
-                let cx = &mut world.units_mut().get_mut(id).expect("live unit").complex;
-                if cx.mBehavior != behavior {
-                    cx.mBehavior = behavior;
-                }
-            });
         }
         UnitCommand::Replant { player } => {
             ee_sim::units::uc_create::game::replant(owner, u as u64, player);
@@ -1259,7 +1162,7 @@ pub fn msg_player_act(
         PlayerCommand::ShiftMode { enabled } => {
             pfields(pl).mShiftMode = enabled;
             if pl == current() {
-                ee_render::gfx::input_views::set_mouse_shift_mode(enabled);
+                crate::rts::mouse::with(|m| m.set_shift_mode(enabled));
             }
         }
         PlayerCommand::SeesAll => {
@@ -1295,11 +1198,7 @@ pub fn msg_player_act(
         PlayerCommand::ChatType { kind } => psaved(pl).mChatType = kind as u32,
         PlayerCommand::SendChat { target, enabled } => psaved(pl).mSendChatMessage[target as usize] = enabled,
         PlayerCommand::Report { first, second } => {
-            // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
-            {
-                ee_sim::units::player_stats::series(pl as u64, 0x14).set(owner, first as i32);
-                ee_sim::units::player_stats::series(pl as u64, 0x15).set(owner, second as i32);
-            }
+            owner.update(|world| ee_sim::units::player_stats::report(world, pl as u64, first as i32, second as i32));
         }
         PlayerCommand::ClearSaved { index } => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)
@@ -1361,19 +1260,14 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
 }
 
 pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let (selection, viewed) = selected_group_and_viewed(owner, pl);
     let mut groups = gh::GameGroups::for_owner(owner);
-    group_obj::copy_selection(&mut groups, group(selection), group(crate::gamecpp::pobj(pl).mActiveGroup.raw()));
+    let viewed = group_obj::copy_player_selection(&mut groups, pl as u64);
     ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
 }
 
 pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     unselect_all(owner, pl);
-    group_obj::copy_selection(
-        &mut gh::GameGroups::for_owner(owner),
-        group(selected_group(owner, pl)),
-        group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-    );
+    group_obj::copy_player_selection(&mut gh::GameGroups::for_owner(owner), pl as u64);
 }
 
 pub(super) fn disable_player_jit(pl: P) {
@@ -1393,11 +1287,10 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let (group, target) = (group as P, target as P);
     let mut location;
     let mut ground;
-    let mut index = goal_queue as u32;
-    use ee_sim::units::group_obj::GroupHost;
-    let (mut formation, effects) =
-        gh::GameGroups::for_owner(arena).inspect(|world, _| group_obj::marker_assets(world, group as u64));
-    let mut best_time: u32 = 0;
+    let mut selection = ee_sim::units::goals::MarkerQueue { index: goal_queue as u32, latest: 0 };
+    let ((mut formation, effects), count) = arena.inspect(std::panic::Location::caller(), |world| {
+        (group_obj::marker_assets(world, group as u64), group_obj::members(world, self::group(group)).len())
+    });
     let mut markers: i32 = 0;
     let mut done = false;
     let mut handle: u32 = 0;
@@ -1407,8 +1300,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let attack_effect = effects.get(EFFECT_ATTACK as u32);
     let move_effect = effects.get(EFFECT_MOVE as u32);
     let target_effect = effects.get(EFFECT_TARGET as u32);
-    let count = || group_len(group);
-    let fraction = count() as f32 * 0.05f32;
+    let fraction = count as f32 * 0.05f32;
     let mut rounded = ee_base::math::um::lrintf(fraction) as i32;
     if (rounded as f32) < fraction {
         rounded += 1;
@@ -1421,18 +1313,15 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
         set_local(e, player_id as i32);
     };
-    let last_goal = |u: P, q: u32| -> P {
-        if (q as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(u, &[], &[])
-            && !super::with_goal_queue(arena, u, q as usize, |queue| queue.is_empty())
-        {
-            md::queue_back(arena, u, q as i64)
-        } else {
-            0
-        }
+    let last_goal = |u: P, selection: &mut ee_sim::units::goals::MarkerQueue, scan: bool| {
+        let (goal, kind) =
+            ee_sim::units::rec::with_world_unit_in(arena, u as u64, |world, _, unit| selection.last(world, unit, scan))
+                .unwrap_or_default();
+        (goal as P, kind)
     };
+    let has_location = |kind: u8| kind == GK::kGoalLocation as u8 || kind == GK::kGoalHealUnit as u8;
     let mut i: u32 = 0;
-    while i < count() {
-        let unit = group_unit(group, i as i32);
+    while let Some(unit) = group_member(arena, group, i as usize) {
         let slot = cf(unit).mFormationSlot;
         if (formation != 0 || !(slot < 15))
             && (formation != 1 || !(slot < 20))
@@ -1442,33 +1331,20 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         let class = ucf(unit_class(unit));
-        if class.mAIKind == AI_KIND_AIRCRAFT_CARRIER
+        let scan = class.mAIKind == AI_KIND_AIRCRAFT_CARRIER
             || class.mAIKind == AI_KIND_SPACE_CARRIER
-            || class.mUnitType == UNIT_TYPE_AIRPORT
-        {
-            let mut j: u32 = 0;
-            while (j as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[]) {
-                if super::with_goal_queue(arena, unit, j as usize, |queue| queue.is_empty()) {
-                    j += 1;
-                    continue;
-                }
-                let queued = md::queue_back(arena, unit, j as i64);
-                if queued != 0 && best_time <= md::goal_creation_time(queued) {
-                    best_time = md::goal_creation_time(queued);
-                    index = j;
-                }
-                j += 1;
-            }
-        } else {
-            index = goal_queue as u32;
+            || class.mUnitType == UNIT_TYPE_AIRPORT;
+        if !scan {
+            selection.index = goal_queue as u32;
         }
-        let goal = last_goal(unit, index);
+        let (goal, kind) = last_goal(unit, &mut selection, scan);
+        let index = selection.index;
         if goal == 0 {
             done = true;
             i += 1;
             continue;
         }
-        if command == 0xb8 && md::goal_has_location(goal) {
+        if command == 0xb8 && has_location(kind) {
             location = super::goal_location(arena, goal);
             if crate::gamecpp::gameops_direct::map_tile(0, &[location.x as i32 as i64, location.y as i32 as i64], &[])
                 as usize
@@ -1491,10 +1367,10 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         if command == 0xb9 {
-            if md::goal_is(goal, GK::kGoalAttackUnit) {
+            if kind == GK::kGoalAttackUnit as u8 {
                 break;
             }
-            if md::goal_is(goal, GK::kGoalAttackGround) {
+            if kind == GK::kGoalAttackGround as u8 {
                 ground = super::goal_location(arena, goal);
                 crate::gamecpp::gameops_direct::eff_at(
                     0,
@@ -1507,19 +1383,11 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         }
         if command == 0xbb {
             ground = super::goal_location(arena, goal);
-            if (ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) as i64)
-                == MSG_GOAL_UNLOAD_TRANSPORT
-            {
-                let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
-                if unload != 0 {
-                    let transport = unload_transport(arena, unload);
-                    if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
-                        crate::gamecpp::gameops_direct::un_position(
-                            unload_transport(arena, unload),
-                            &[ptr(&mut ground)],
-                            &[],
-                        );
-                    }
+            // The location callback can replace the goal, so refresh its kind.
+            if i64::from(super::goal_kind(arena, goal)) == MSG_GOAL_UNLOAD_TRANSPORT {
+                let transport = unload_transport(arena, goal);
+                if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
+                    crate::gamecpp::gameops_direct::un_position(transport, &[ptr(&mut ground)], &[]);
                 }
             }
             crate::gamecpp::gameops_direct::eff_at(
@@ -1538,9 +1406,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         if target != 0 {
-            if md::goal_is(goal, GK::kGoalBuildRepair)
-                || md::goal_is(goal, GK::kGoalGather)
-                || md::goal_is(goal, GK::kGoalLoadGarrison)
+            if kind == GK::kGoalBuildRepair as u8
+                || kind == GK::kGoalGather as u8
+                || kind == GK::kGoalLoadGarrison as u8
             {
                 break;
             }
@@ -1565,21 +1433,10 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         return;
     }
     let mut i: u32 = 0;
-    while i < count() {
-        let unit = group_unit(group, i as i32);
-        if !((index as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[])) {
-            i += 1;
-            continue;
-        }
-        let goal = if !super::with_goal_queue(arena, unit, index as usize, |queue| queue.is_empty()) {
-            md::queue_back(arena, unit, index as i64)
-        } else {
-            0
-        };
-        if goal == 0
-            || command == 0xb8
-            || ((command != 0xb9 || !md::goal_has_location(goal)) && (command != 0xba || !md::goal_has_location(goal)))
-        {
+    while let Some(unit) = group_member(arena, group, i as usize) {
+        let (goal, kind) = last_goal(unit, &mut selection, false);
+        let index = selection.index;
+        if goal == 0 || !matches!(command, 0xb9 | 0xba) || !has_location(kind) {
             i += 1;
             continue;
         }

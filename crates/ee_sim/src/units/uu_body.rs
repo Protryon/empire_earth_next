@@ -54,7 +54,6 @@ const ACTION_CHECK_RANGE: i64 = 2013;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
-#[cfg(not(test))]
 const MOVEMENT_AIR: i64 = 1;
 const TECH_WALL_SPACE: i64 = 15013;
 const TECH_GATE_SPACE: i64 = 15014;
@@ -223,9 +222,6 @@ impl AdaptationGrant {
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
     fn create(&mut self, request: Creation) -> u64;
-    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
-    fn purchases(&self, player: u64) -> Purchases;
-    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
     fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream);
     fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
     fn grant(&mut self, player: u64, upgrade: u32);
@@ -234,7 +230,6 @@ pub trait ConstructionHost: UbHost {
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
     fn finish_conversion(&mut self, unit: u64, new: u64, class: u64);
-    fn replant(&mut self, unit: u64);
 }
 
 /// An owned search area lets the target walk re-enter the world after the
@@ -474,13 +469,6 @@ pub enum Removal {
     Replaced,
 }
 
-/// Target searches release the profile read before walking the candidate lists.
-pub trait TargetSearchHost {
-    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
-}
-
 /// The recorder and source identity captured together before a utility
 /// can mutate its inputs. The stream is entered after releasing the read.
 pub struct UtilityInput {
@@ -510,58 +498,192 @@ pub struct UtilityResult {
     hp: i32,
 }
 
-pub trait UbHost {
+/// Unit facts for one creation or replacement decision. Only values can
+/// leave this borrow, so a copy or payment callback always gets fresh inputs.
+pub trait SiteData {
+    fn calamity_cast(&self, unit: u64) -> Option<Cast>;
+    fn target_site(&self, unit: u64) -> TargetSite;
+    fn part_left_out(&self, unit: u64) -> bool;
+    fn tech_available(&self, player: u64, technology: i64) -> bool;
+    fn attack_goal(&self, unit: u64) -> u64;
+    fn attack_target(&self, goal: u64) -> u64;
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
+    fn purchases(&self, player: u64) -> Purchases;
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
     fn utility_input(&self, unit: u64) -> UtilityInput;
-    fn utility_result(&self, unit: u64) -> UtilityResult;
+    fn class_summary(&self, handle: u64) -> ClassSummary;
+    fn visibility(&self, unit: u64, player: u64) -> u32;
+
     fn health(&self, unit: u64) -> Health;
-    fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn deselect(&mut self, unit: u64);
+    fn placement(&self, unit: u64) -> Placement;
+    fn player_id(&self, player: u64) -> u32;
+    fn unit_class(&self, unit: u64) -> ClassSummary;
+    fn class_at(&self, unit_type: i64) -> ClassSummary;
+}
+
+impl SiteData for crate::World {
+    fn calamity_cast(&self, unit: u64) -> Option<Cast> {
+        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self).current_goal();
+        let (target, technology) = match goal.record.map(|record| &record.state) {
+            Some(crate::world::GoalKind::Calamity(cast))
+                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) =>
+            {
+                (cast.goal_location_in(self), cast.technology())
+            }
+            _ => ([0.; 3], 0),
+        };
+        let caster = super::tech_cases::Caster::read_in(self, unit, technology)?;
+        Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
+    }
+    fn part_left_out(&self, unit: u64) -> bool {
+        let class = super::rec::unit_class_handle_in(self, unit);
+        super::uck_dispatch::part_left_out_in(self, class, unit)
+    }
+    fn target_site(&self, unit: u64) -> TargetSite {
+        TargetSite::read(self, unit)
+    }
+    fn tech_available(&self, player: u64, technology: i64) -> bool {
+        crate::units::tech_cases::technology_available(self, player, technology as i32)
+    }
+    fn attack_goal(&self, unit: u64) -> u64 {
+        let Some(goal) = self.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) else { return 0 };
+        let goal = goal.to_raw();
+        if crate::units::goal_obj::goal_kind_at_in(self, goal as usize)
+            == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8
+        {
+            goal
+        } else {
+            0
+        }
+    }
+    fn attack_target(&self, goal: u64) -> u64 {
+        let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return 0 };
+        crate::units::rec::complex_handle_in(self, attack.target)
+    }
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
+        use crate::units::player::PlayerQuery;
+        let (player, purchases, class) =
+            ConversionSource(unit).query_in(self, crate::units::player_units::Roster::Slot(index as usize));
+        (player, purchases.unwrap_or_default(), class)
+    }
+    fn purchases(&self, player: u64) -> Purchases {
+        crate::units::player::with_player_in(self, player, |p| Purchases::copy_from(self, &p.civilization))
+            .unwrap_or_default()
+    }
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+        let owner = self.units().get_by_handle(unit)?.rts.mPlayer?;
+        let player = self.player(owner)?;
+        let tables = &self.tech().civ;
+        Some(AdaptationSource {
+            purchases: Purchases::copy_from(self, &player.civilization),
+            power_count: tables.powers.len() as u32,
+            category: tables.powers_category,
+            random: self.shared.random.clone(),
+        })
+    }
+    fn utility_input(&self, unit: u64) -> UtilityInput {
+        UtilityInput {
+            session: crate::units::uu_note::Session::from_world(self),
+            id: crate::units::uu_note::unit_id_in(self, unit),
+        }
+    }
+    fn class_summary(&self, handle: u64) -> ClassSummary {
+        ClassSummary::in_world(self, handle)
+    }
+    fn visibility(&self, unit: u64, player: u64) -> u32 {
+        use crate::units::player::PlayerQuery;
+        crate::units::uu_cases::Visibility(unit).query_in(self, player)
+    }
+
+    fn health(&self, unit: u64) -> Health {
+        Health::read(self, unit)
+    }
+    fn placement(&self, unit: u64) -> Placement {
+        Placement::read(self, unit)
+    }
+    fn player_id(&self, player: u64) -> u32 {
+        self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
+    }
+    fn unit_class(&self, unit: u64) -> ClassSummary {
+        crate::units::rec::unit_in(self, unit)
+            .and_then(|u| self.class(u.unit.mUnitClass?))
+            .map(ClassSummary::read)
+            .unwrap_or_default()
+    }
+    fn class_at(&self, unit_type: i64) -> ClassSummary {
+        ClassSummary::slot(unit_type).map(|slot| ClassSummary::in_world(self, slot)).unwrap_or_default()
+    }
+}
+
+/// Edits that do not call out to placement, selection or unit release.
+pub trait SiteEdit: SiteData {
+    type Refresh;
+    fn set_hit_points(&mut self, unit: u64, value: i32) -> Option<Self::Refresh>;
+    fn raise_stat(&mut self, player: u64, series: i32);
+    fn lower_death_stat(&mut self, unit: u64) -> Option<i32>;
+    fn replant(&mut self, unit: u64);
+    fn clear_garrison(&mut self, unit: u64);
+}
+
+impl SiteEdit for crate::World {
+    type Refresh = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+    fn set_hit_points(&mut self, unit: u64, value: i32) -> Option<Self::Refresh> {
+        super::eu_body::set_points_in(self, unit, i64::from(value))
+    }
+    fn raise_stat(&mut self, player: u64, series: i32) {
+        crate::units::player_stats::series(player, series).raise_in(self, 1);
+    }
+    fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
+        let series = crate::units::player_rest::death_series(self, unit);
+        if series == 0 {
+            return None;
+        }
+        crate::units::player_stats::series(self.placement(unit).player, series).lower_in(self, 1);
+        Some(series)
+    }
+    fn replant(&mut self, unit: u64) {
+        let unit_id = crate::units::rec::unit_in(self, unit).expect("live farm").rts.mUnitID;
+        self.request_replant(unit_id);
+    }
+    fn clear_garrison(&mut self, unit: u64) {
+        use crate::units::cu_records::{Change, Field};
+        crate::units::step::UnitStep::for_tick(self, unit).change(Change::Field(Field::ClearGarrison));
+    }
+}
+
+pub trait UbHost {
+    type Site: SiteEdit;
+    fn edit_site<R>(&mut self, edit: impl FnOnce(&mut Self::Site) -> R) -> R;
+    fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R) -> R;
+
+    fn utility_result(&self, unit: u64) -> UtilityResult;
+    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh);
+    fn deselect(&mut self, source: Placement);
     fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     /// Resolve the source generation and previous part in the same edit that retains the swap.
     fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool);
-    fn reset_production(&mut self, unit: u64);
+    /// Return whether the current class needs an action notification after the reset.
+    fn reset_production(&mut self, unit: u64) -> bool;
     fn remove(&mut self, unit: u64, reason: Removal);
     fn drop_unsuited_goals(&mut self, unit: u64);
-    fn reset_stats(&mut self, player: u64, series: i32);
-    fn lower_death_stat(&mut self, unit: u64) -> Option<i32>;
     fn energy_wall(&mut self, unit: u64, gate: bool);
     fn add_unseen(&mut self, unit: u64);
 
-    fn pay_placed_site(&mut self, unit: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
-    fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool);
-    fn attack_target(&self, goal: u64) -> u64;
+    fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>);
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]);
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
-    fn target_site(&self, unit: u64) -> TargetSite;
-    fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
-    fn attack_goal(&self, unit: u64) -> u64;
-    fn placement(&self, unit: u64) -> Placement;
-    fn player_id(&self, player: u64) -> u32;
-    fn visibility(&self, unit: u64, player: u64) -> u32;
-    fn calamity_cast(&self, unit: u64) -> Option<Cast>;
-    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
+    fn ignores_part(&mut self, unit: u64, part: u64) -> bool;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
-    fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn unload_last(&mut self, container: u64) -> Option<u64>;
-    fn clear_garrison(&mut self, unit: u64);
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect>;
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
-    fn unit_class(&self, unit: u64) -> ClassSummary;
-    fn class(&self, handle: u64) -> ClassSummary;
-    fn class_at(&self, unit_type: i64) -> ClassSummary;
-
-    /// Read the next list link and its complex unit together. Only handles leave the read.
-    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
-    fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
-    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
-    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
 }
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
@@ -592,68 +714,76 @@ fn upgrade_text(
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::ConvertUnit);
+    let (input, player, mut purchases, mut class, settlement, source) = h.read_site(|r| {
+        let input = r.utility_input(unit);
+        let (player, purchases, class) = r.conversion_source(unit, player_index);
+        let adapt = matches!(class.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER)
+            && purchases.has(CIV_POWER_ADAPTATION)
+            && r.health(unit).built;
+        let source = if adapt { r.adaptation_source(unit) } else { None };
+        (input, player, purchases, class, adapt && class.kind == UNIT_TYPE_TOWN_CENTER, source)
+    });
+    let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
     note.i(source_id).i(player_index).b(conversion);
-    let (player, mut purchases, mut class) = h.conversion_source(unit, player_index);
     let mut old = 0u64;
-    let class_type = class.kind;
-    if (class_type == UNIT_TYPE_SETTLEMENT || class_type == UNIT_TYPE_TOWN_CENTER)
-        && purchases.has(CIV_POWER_ADAPTATION)
-        && h.health(unit).built
-    {
-        if adaptation(h, unit, player, &purchases) {
-            purchases = h.purchases(player);
+    let granted = source.is_some_and(|source| adaptation(h, unit, player, &purchases, source));
+    // Grants may change the recipient's powers and the source's owner.
+    let (fraction, selection) = h.read_site(|r| {
+        if granted {
+            purchases = r.purchases(player);
         }
-        if class_type == UNIT_TYPE_TOWN_CENTER {
-            class = h.class_at(UNIT_TYPE_SETTLEMENT);
+        if settlement {
+            class = r.class_at(UNIT_TYPE_SETTLEMENT);
         }
-    }
-    if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
-        let plain = match class.kind {
-            UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
-            UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
-            UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
-            _ => None,
-        };
-        if let Some(t) = plain {
-            class = h.class_at(t);
+        if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
+            let plain = match class.kind {
+                UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
+                UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
+                UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
+                _ => None,
+            };
+            if let Some(t) = plain {
+                class = r.class_at(t);
+            }
         }
-    }
-    if !purchases.has(CIV_POWER_CRUSADERS) {
-        let plain = match class.kind {
-            UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
-            UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
-            UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
-            UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
-            _ => None,
-        };
-        if let Some(t) = plain {
-            class = h.class_at(t);
+        if !purchases.has(CIV_POWER_CRUSADERS) {
+            let plain = match class.kind {
+                UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
+                UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
+                UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
+                UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
+                _ => None,
+            };
+            if let Some(t) = plain {
+                class = r.class_at(t);
+            }
         }
-    }
-    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
-        class = h.class_at(UNIT_TYPE_PRIEST);
-    }
-    let fraction = h.health(unit).fraction();
-    h.deselect(unit);
-    let source = h.placement(unit);
+        if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
+            class = r.class_at(UNIT_TYPE_PRIEST);
+        }
+        (r.health(unit).fraction(), r.placement(unit))
+    });
+    h.deselect(selection);
+    let source = h.read_site(|r| r.placement(unit));
     for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
         h.update_group(slot, (source.player, source.complex), None);
     }
     // The original Rust media bridge interpreted this unit handle as a class
     // key. Preserve its slot-zero fallback and the load/copy/unload ordering.
-    let media_type = h.class(unit).kind as i32;
+    let media_type = h.read_site(|r| r.class_summary(unit).kind as i32);
     h.class_media(player, media_type, MediaRequest::Load(0x7f));
     let new_unit = make_unit_copy(h, unit, player_index, class.handle);
     h.class_media(player, media_type, MediaRequest::Unload);
-    if h.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
-        let c = h.placement(new_unit).complex;
-        h.clear_garrison(c);
-    }
-    let new = h.placement(new_unit).complex;
+    let (new, building) = h.edit_site(|r| {
+        let new = r.placement(new_unit).complex;
+        if r.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
+            r.clear_garrison(new);
+        }
+        let building = (new != 0).then(|| r.unit_class(new)).filter(|c| c.land_building() && r.health(new).built);
+        (new, building)
+    });
     if new != 0 {
-        let new_class = h.unit_class(new);
-        if new_class.land_building() && h.health(new).built {
+        if let Some(new_class) = building {
             if !new_class.wall || new_class.tower {
                 h.start_action(new, ACTION_IDLE);
             }
@@ -672,31 +802,13 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         if first_part {
             h.replace_children(unit, new);
         }
-        h.reset_production(new);
-        let new_class = h.unit_class(new);
-        if !new_class.wall {
+        if h.reset_production(new) {
             h.action_changed(class.handle, new);
         }
     }
     h.remove(unit, Removal::Converted);
     if conversion {
-        h.reset_stats(player, 5);
-        if let Some(series) = h.lower_death_stat(unit) {
-            h.reset_stats(player, series);
-        }
-        let unit_class = h.unit_class(unit);
-        if unit_class.kind != UNIT_TYPE_PATH_POINT {
-            let category = unit_class.category;
-            let series =
-                if [CATEGORY_BUILDING, CATEGORY_BUILDING19, CATEGORY_GATE, CATEGORY_MINING_BUILDING, CATEGORY_FORTRESS]
-                    .contains(&category)
-                {
-                    1
-                } else {
-                    4
-                };
-            h.reset_stats(h.placement(unit).player, series);
-        }
+        h.edit_site(|r| record_conversion(r, unit, player));
     }
     damage_effect(h, unit, new, old, fraction);
     if note.on() {
@@ -704,6 +816,23 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         note.i(result.id).i(result.kind);
     }
     new
+}
+
+/// Removal can change ownership. Resolve its final owner and series only
+/// after removal, and transfer the death count before crediting the loss.
+fn record_conversion(r: &mut impl SiteEdit, unit: u64, player: u64) {
+    r.raise_stat(player, 5);
+    if let Some(series) = r.lower_death_stat(unit) {
+        r.raise_stat(player, series);
+    }
+    let class = r.unit_class(unit);
+    if class.kind != UNIT_TYPE_PATH_POINT {
+        let building = matches!(
+            class.category,
+            CATEGORY_BUILDING | CATEGORY_BUILDING19 | CATEGORY_GATE | CATEGORY_MINING_BUILDING | CATEGORY_FORTRESS
+        );
+        r.raise_stat(r.placement(unit).player, if building { 1 } else { 4 });
+    }
 }
 
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
@@ -748,11 +877,14 @@ impl DamageTransfer {
 
 /// EEConvertUnit's adaptation power: a civilization power the unit's owner has and the new one lacks, else a random
 /// upgrade it bought that the new one lacks, bought for the new owner at no cost (the chat line for the local player).
-fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, recipient: &Purchases) -> bool {
-    let Some(AdaptationSource { purchases: mut source, power_count, category, random }) = h.adaptation_source(unit)
-    else {
-        return false;
-    };
+fn adaptation<H: ConstructionHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    player: u64,
+    recipient: &Purchases,
+    source: AdaptationSource,
+) -> bool {
+    let AdaptationSource { purchases: mut source, power_count, category, random } = source;
     let first = crate::tech::civ::POWER_FIRST as u32;
     let missing =
         (first..first.wrapping_add(power_count)).find(|&p| source.has(i64::from(p)) && !recipient.has(i64::from(p)));
@@ -775,19 +907,26 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
 /// `EEMakeUnitCopy(unit, player, class)`: a copy of the unit (or a unit of `class`) for the player on its tile, in
 /// its state (a built land building set built again); the new `EEUnit*`.
 pub fn make_unit_copy<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
-    let class = if class == 0 { h.unit_class(unit).handle } else { class };
-    let source = h.placement(unit);
-    let new = h.create(Creation { class, tile: source.tile, player: player as i32, foundation: source.foundation });
+    let request = h.read_site(|r| Creation::copy(r, &Replacement { unit, player, class }));
+    create_copy(h, unit, request)
+}
+
+impl Creation {
+    fn copy(r: &impl SiteData, &Replacement { unit, player, class }: &Replacement) -> Self {
+        let class = if class == 0 { r.unit_class(unit).handle } else { class };
+        let source = r.placement(unit);
+        Self { class, tile: source.tile, player: player as i32, foundation: source.foundation }
+    }
+}
+
+fn create_copy(h: &mut (impl ConstructionHost + ?Sized), unit: u64, request: Creation) -> u64 {
+    let new = h.create(request);
     h.copy_from(new, unit);
-    let copy = h.placement(new);
-    if copy.placed {
-        let new_class = h.unit_class(new);
-        if new_class.land_building() {
-            let complex = copy.complex;
-            if h.health(complex).built {
-                h.rebuild(complex);
-            }
-        }
+    if let Some(complex) = h.read_site(|r| {
+        let copy = r.placement(new);
+        (copy.placed && r.unit_class(new).land_building() && r.health(copy.complex).built).then_some(copy.complex)
+    }) {
+        h.rebuild(complex);
     }
     new
 }
@@ -807,23 +946,33 @@ pub fn replace_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: 
 
 fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
     let Replacement { unit, player, class } = request;
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::ReplaceUnit);
+    let (input, kind, request) = h.read_site(|r| {
+        let input = r.utility_input(unit);
+        let kind = if class == 0 { -2 } else { r.class_summary(class).kind };
+        (input, kind, Creation::copy(r, &request))
+    });
+    let (note, source_id) = input.begin(UtilityOperation::ReplaceUnit);
     if note.on() {
-        note.i(source_id).i(player).i(if class == 0 { -2 } else { h.class(class).kind });
+        note.i(source_id).i(player).i(kind);
     }
-    let new_unit = make_unit_copy(h, unit, player, class);
-    let new = h.placement(new_unit).complex;
-    let fraction = h.health(unit).fraction();
-    let max = h.health(new).maximum;
-    let scaled = ee_base::math::um::lrintf(max as f32 * fraction);
-    let hit_points = if scaled > 1 { scaled } else { 1 };
-    h.set_hit_points(new, hit_points);
+    let new_unit = create_copy(h, unit, request);
+    let (new, fraction, refresh) = h.edit_site(|r| {
+        let new = r.placement(new_unit).complex;
+        let fraction = r.health(unit).fraction();
+        let scaled = ee_base::math::um::lrintf(r.health(new).maximum as f32 * fraction);
+        (new, fraction, r.set_hit_points(new, scaled.max(1)))
+    });
+    if let Some(refresh) = refresh {
+        h.refresh_health(refresh);
+    }
     let (old, first_part) = h.swap_queues(unit, new);
     if replace_children && first_part {
         h.replace_children(unit, new);
     }
-    let new_player = h.placement(new).player;
-    if h.placement(old).player == new_player {
+    if let Some(new_player) = h.read_site(|r| {
+        let player = r.placement(new).player;
+        (r.placement(old).player == player).then_some(player)
+    }) {
         for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
             h.update_group(slot, (new_player, old), Some(new));
         }
@@ -831,17 +980,24 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     h.remove(unit, Removal::Replaced);
     h.drop_unsuited_goals(new);
     damage_effect(h, unit, new, old, fraction);
-    let new_class = h.unit_class(new);
-    let site = h.placement(new);
-    if new_class.kind == UNIT_TYPE_WALL_SPACE && !site.foundation && h.tech_available(site.player, TECH_WALL_SPACE) {
-        space_energy_wall(h, new, false);
-    } else if new_class.category == CATEGORY_GATE
-        && site.previous == 0
-        && site.next != 0
-        && h.tech_available(site.player, TECH_GATE_SPACE)
-        && new_class.kind != UNIT_TYPE_GATE_PALISADES
-    {
-        space_energy_wall(h, new, true);
+    let energy = h.read_site(|r| {
+        let class = r.unit_class(new);
+        let site = r.placement(new);
+        if class.kind == UNIT_TYPE_WALL_SPACE && !site.foundation && r.tech_available(site.player, TECH_WALL_SPACE) {
+            Some(false)
+        } else if class.category == CATEGORY_GATE
+            && site.previous == 0
+            && site.next != 0
+            && r.tech_available(site.player, TECH_GATE_SPACE)
+            && class.kind != UNIT_TYPE_GATE_PALISADES
+        {
+            Some(true)
+        } else {
+            None
+        }
+    });
+    if let Some(gate) = energy {
+        space_energy_wall(h, new, gate);
     }
     if note.on() {
         let result = h.utility_result(new);
@@ -856,6 +1012,49 @@ pub fn space_energy_wall<H: UbHost + ?Sized>(h: &mut H, unit: u64, gate: bool) {
     h.energy_wall(unit, gate);
 }
 
+enum FoundationEvent<R> {
+    Refresh(R),
+    AddUnseen,
+    Ready(i64),
+}
+
+/// Initialize the site and airport parts together, resuming from the last
+/// part after each notification. A callback may replace the next link.
+fn initialize_site(h: &mut (impl ConstructionHost + ?Sized), unit: u64, player: u64, airport: bool) -> i64 {
+    let mut first = true;
+    let mut visibility = true;
+    let mut part = unit;
+    loop {
+        let event = h.edit_site(|site| {
+            if std::mem::take(&mut first) {
+                if let Some(post) = site.set_hit_points(unit, 1) {
+                    return FoundationEvent::Refresh(post);
+                }
+            }
+            if std::mem::take(&mut visibility) && site.visibility(unit, player) == 1 {
+                return FoundationEvent::AddUnseen;
+            }
+            if airport {
+                loop {
+                    part = site.placement(part).next;
+                    if part == 0 {
+                        break;
+                    }
+                    if let Some(post) = site.set_hit_points(part, 1) {
+                        return FoundationEvent::Refresh(post);
+                    }
+                }
+            }
+            FoundationEvent::Ready(site.unit_class(unit).kind)
+        });
+        match event {
+            FoundationEvent::Refresh(post) => h.refresh_health(post),
+            FoundationEvent::AddUnseen => h.add_unseen(unit),
+            FoundationEvent::Ready(kind) => return kind,
+        }
+    }
+}
+
 /// `EEMakeBuilding(player, type, x, y)`: a paid building site (one hit point) of the type for the player at the
 /// tile; the new `EEUnit*`.
 pub fn make_building<H: ConstructionHost + ?Sized>(
@@ -865,38 +1064,27 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     x: i64,
     y: i64,
     pay: impl FnOnce(&mut H, u64, u64),
-    place_pending: impl FnOnce(&mut H, u64),
+    place_pending: impl FnOnce(&mut H, u64, Option<u64>),
 ) -> u64 {
-    let class = h.class_at(unit_type).handle;
-    let unit =
-        h.create(Creation { class, tile: [x as i32, y as i32], player: h.player_id(player) as i32, foundation: true });
-    h.set_hit_points(unit, 1);
-    if h.visibility(unit, player) == 1 {
-        h.add_unseen(unit);
-    }
-    if unit_type == UNIT_TYPE_AIRPORT {
-        // `dynamic_cast<EEComplexUnit*>`: the created unit itself (a complex unit, at the same address)
-        let mut link = unit;
-        loop {
-            link = h.placement(link).next;
-            if link == 0 {
-                break;
-            }
-            h.set_hit_points(link, 1);
-        }
-    }
-    let unit_class = h.unit_class(unit);
-    let t = unit_class.kind;
-    if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
+    let request = h.read_site(|r| Creation {
+        class: r.class_at(unit_type).handle,
+        tile: [x as i32, y as i32],
+        player: r.player_id(player) as i32,
+        foundation: true,
+    });
+    let class = request.class;
+    let unit = h.create(request);
+    let t = initialize_site(h, unit, player, unit_type == UNIT_TYPE_AIRPORT);
+    let paid_site = (t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM).then(|| {
         pay(h, player, class);
-        h.pay_placed_site(unit);
-    }
-    place_pending(h, player);
-    let unit_class = h.unit_class(unit);
-    let t = unit_class.kind;
-    if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
-        h.replant(unit);
-    }
+        unit
+    });
+    place_pending(h, player, paid_site);
+    h.edit_site(|r| {
+        if matches!(r.unit_class(unit).kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
+            r.replant(unit);
+        }
+    });
     unit
 }
 
@@ -918,23 +1106,29 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, cla
 
 /// `EEWorkFarm(target, unit)`: the unit gathers from a built, whole farm, else builds or repairs it.
 pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
-    let health = h.health(target);
-    let complete = health.built && health.current == health.maximum;
-    h.assign_farm(unit, target, complete);
-    h.start_action(unit, if complete { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
-    let class = h.unit_class(unit);
+    let repair_owner = h.read_site(|r| {
+        let health = r.health(target);
+        (!health.built || health.current != health.maximum).then(|| r.placement(target).player)
+    });
+    h.assign_farm(unit, target, repair_owner);
+    h.start_action(unit, if repair_owner.is_none() { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
+    let class = h.read_site(|r| r.unit_class(unit));
     h.action_changed(class.handle, unit);
 }
 
 /// `EERetargetAttack(unit, goal, target)`: the unit's attack goal moves on to the target and the attack restarts.
 pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, target: u64) {
-    let old = h.attack_target(goal);
+    let old = h.read_site(|r| r.attack_target(goal));
+    restart_attack(h, unit, goal, [old, target]);
+}
+
+fn restart_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, [old, target]: [u64; 2]) {
     if old != target {
         h.replace_goal_target(goal, [old, target]);
     }
     h.reset_path(unit);
     h.start_action(unit, ACTION_CHECK_RANGE);
-    let class = h.unit_class(unit);
+    let class = h.read_site(|r| r.unit_class(unit));
     h.action_changed(class.handle, unit);
 }
 
@@ -942,33 +1136,47 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
 /// enemy near it.
 pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.ignore_target(unit, target);
-    let mut link = match h.target_site(target) {
-        site @ TargetSite::Single(_) => {
+    let mut previous = None;
+    loop {
+        // The targetability callback may detach or replace the next part.
+        // Re-read the link and its class together after every rejection.
+        let (site, candidate) = h.read_site(|r| {
+            let site = match previous {
+                None => r.target_site(target),
+                Some(link) => TargetSite::Linked(r.placement(link).next),
+            };
+            let candidate = match site {
+                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.part_left_out(link))),
+                _ => None,
+            };
+            (site, candidate)
+        });
+        let Some((link, omitted)) = candidate else {
             h.search_near_old(unit, target, site);
             return;
-        }
-        TargetSite::Linked(next) => next,
-    };
-    while h.placement(link).next != 0 {
-        if h.can_target_part(unit, link) {
-            let goal = h.attack_goal(unit);
-            retarget_attack(h, unit, goal, link);
+        };
+        if !omitted && !h.ignores_part(unit, link) {
+            let (goal, old) = h.read_site(|r| {
+                let goal = r.attack_goal(unit);
+                (goal, r.attack_target(goal))
+            });
+            restart_attack(h, unit, goal, [old, link]);
             return;
         }
-        link = h.placement(link).next;
+        previous = Some(link);
     }
-    h.search_near_old(unit, target, TargetSite::Linked(link));
 }
 
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
 pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::PriestDestination);
+    let (input, cast) = h.read_site(|r| (r.utility_input(unit), r.calamity_cast(unit)));
+    let (note, source_id) = input.begin(UtilityOperation::PriestDestination);
     note.i(source_id);
     if note.on() {
         note.p(*out);
     }
-    if let Some(Cast { target, origin, range }) = h.calamity_cast(unit) {
+    if let Some(Cast { target, origin, range }) = cast {
         let mut direction =
             ee_base::math::types::GeVector::new(origin[0] - target[0], origin[1] - target[1], origin[2] - target[2]);
         direction.normalize();
@@ -980,46 +1188,89 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
     }
 }
 
-trait TileHost {
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
-    fn tile_destination(&mut self, unit: u64, point: [f32; 3], requested: [i32; 2])
-        -> (UtilityInput, Option<[i32; 2]>);
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]);
-    fn waypoint_height(&self, unit: u64) -> Option<f32>;
-    fn set_height(&mut self, unit: u64, height: f32);
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
+/// An ordinary transform updates contacts before committing its model.
+/// A snapped move writes the model first and may need movement callbacks.
+enum TileMove {
+    Transform,
+    Snap(Option<super::eu_body::MoveOrigin>),
 }
 
-/// Move to the requested transform or snap an off-map position to its closest tile.
-/// The returned coordinates include the correction.
-fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
-    let requested = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-    let (input, correction) = h.tile_destination(unit, point, requested);
-    let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
-    if note.on() {
-        note.m(matrix);
+struct TileUpdate {
+    note: Note<'static>,
+    tile: [i32; 2],
+}
+
+impl TileUpdate {
+    fn prepare(step: super::step::UnitStep<'_>, matrix: &[[f32; 4]; 4]) -> (Self, TileMove) {
+        use crate::units::rec::MapSource;
+        let world = step.world;
+        let unit = step.handle;
+        let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
+        let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
+        let session = crate::units::uu_note::Session::from_world(world);
+        let input = UtilityInput { id: session.unit_id(world, unit), session };
+        let on_map = world.map().is_some_and(|m| m.tile(tile[0].into(), tile[1].into()).is_some());
+        let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
+        if note.on() {
+            note.m(matrix).i(source_id);
+        }
+        if on_map {
+            return (Self { note, tile }, TileMove::Transform);
+        }
+        let map = MapSource::terrain(0).select(world).expect("terrain map");
+        let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
+        let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
+        let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
+        (Self { note, tile: [x, y] }, TileMove::Snap(origin))
     }
-    note.i(source_id);
-    let tile = correction.unwrap_or(requested);
-    if correction.is_none() {
-        h.set_transform(unit, matrix, true);
-    } else {
-        h.set_transform(unit, matrix, false);
-        h.move_to(unit, tile);
-        if let Some(height) = h.waypoint_height(unit) {
-            h.set_height(unit, height);
+
+    /// A move can change the unit's class and replace the waypoint list.
+    fn flight_waypoint(world: &crate::World, unit: u64) -> Option<(u64, [f32; 3])> {
+        let u = super::rec::unit_in(world, unit)?;
+        let c = world.class(u.unit.mUnitClass?)?;
+        if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
+            return None;
+        }
+        Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
+    }
+
+    fn capture_result(&self, world: &crate::World, unit: u64) {
+        if self.note.on() {
+            let matrix = super::rec::unit_in(world, unit).map(|u| u.physical_model.location.m).unwrap_or_default();
+            self.record_pose(&matrix);
         }
     }
-    if note.on() {
-        note.i(tile[0].into()).i(tile[1].into()).m(&h.location_matrix(unit));
+    fn record_pose(&self, matrix: &[[f32; 4]; 4]) {
+        self.note.i(self.tile[0].into()).i(self.tile[1].into()).m(matrix);
     }
-    tile
+}
+
+/// Check candidate commands and goals after the tile capture and random draw.
+pub trait WaitingWorkers {
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
+}
+
+impl WaitingWorkers for super::uu_cases::View<'_> {
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
+        use crate::units::{gather, goal_obj, script};
+        let w = self.0;
+        let u = w.units().get_by_handle(unit)?;
+        let complex = w.units().get(u.unit.mComplexUnit?)?;
+        const WAIT_FOR_OPEN_POSITION: u32 = 4026;
+        if script::command_kind(w, complex.complex.mCommand) != WAIT_FOR_OPEN_POSITION {
+            return None;
+        }
+        let goal = complex.complex.mGoalState?.to_raw();
+        if goal_obj::goal_kind_at_in(w, goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
+            return None;
+        }
+        Some((complex.as_handle(), gather::resource_of_in(w, goal)))
+    }
 }
 
 /// `EEGetWaitingGatherer(unit)`: a unit around the given one (searched in a random rotation) whose gather goal
 /// waits to work on it.
-pub fn waiting_gatherer<H: UbHost + ?Sized>(h: &mut H, unit: u64, mut units: Vec<u64>, random: f32) -> u64 {
+pub fn waiting_gatherer<H: WaitingWorkers + ?Sized>(h: &mut H, unit: u64, mut units: Vec<u64>, random: f32) -> u64 {
     crate::combat::search::permute(&mut units, ee_base::math::um::lrintf(random));
     units
         .into_iter()
@@ -1042,30 +1293,176 @@ pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32>
     Some(ratio)
 }
 
-/// `EEUpgradeHitPoints`: scale living, finished units only after the upgrade edit
-/// has released the world. Saved games restore their unit health separately.
-pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
-    if let Some(ratio) = h.raise_max_hp(upgrade, factor) {
-        each_complex_of(h, player, &mut |h, unit| hit_point_apply(h, unit_type as u32, ratio, unit));
+pub(super) struct WonderHealth {
+    pub set: i32,
+    pub next: usize,
+}
+
+impl super::player::PlayerQuery for &mut WonderHealth {
+    type Output = Option<(u64, i64, f32)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use super::player::WonderFactors;
+        use super::player_upgrades::{UpgradeAt, UpgradeLink};
+        use super::player_views::InSet;
+        while let Some(kind) = UpgradeAt(self.next).read(world, player) {
+            let slot = self.next;
+            self.next += 1;
+            if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
+                let (factor, bonus) = WonderFactors(ty).read(world, player);
+                let (up, kind) = UpgradeLink(slot).read(world, player);
+                return Some((up, kind.map_or(0, |id| i64::from(id.raw())), (factor + 1.) * bonus));
+            }
+        }
+        None
     }
 }
 
-pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32, unit: u64) {
-    if let Some(hp) = h.upgradeable_hp(unit, unit_type) {
-        let scaled = ee_base::math::um::lrintf(hp as f32 * ratio).max(1);
-        h.set_hit_points(unit, scaled);
+/// Read the next applicable upgrade only after the previous roster walk
+/// and any selected-unit notifications it generated have finished.
+enum HealthBatch {
+    Initial {
+        player: u64,
+        next: usize,
+    },
+    #[cfg(not(test))]
+    Wonder {
+        player: u64,
+        scan: WonderHealth,
+        add: bool,
+    },
+    Finished,
+}
+
+impl HealthBatch {
+    fn advance(&mut self, world: &mut crate::World) -> Option<HealthUpgrade> {
+        loop {
+            let (player, upgrade, unit_type, factor) = match self {
+                Self::Initial { player, next } => {
+                    let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
+                    *next = item.index + 1;
+                    (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
+                }
+                #[cfg(not(test))]
+                Self::Wonder { player, scan, add } => {
+                    use super::player::PlayerQuery;
+                    let (upgrade, unit_type, amount) = scan.read(world, *player)?;
+                    (*player, upgrade, unit_type, if *add { amount } else { -amount })
+                }
+                Self::Finished => return None,
+            };
+            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, player) {
+                return Some(post);
+            }
+        }
+    }
+
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut post: Option<HealthUpgrade>) {
+        use super::eu_more::{Game, UnitRecords};
+        let mut records = Game::for_owner(owner);
+        loop {
+            let pending = post.map(|post| {
+                if let Some(ui) = post.ui.ui.current() {
+                    ui.icon_bar_once();
+                }
+                post.walk
+            });
+            post =
+                records.records(|world| pending.and_then(|walk| walk.advance(world)).or_else(|| self.advance(world)));
+            if post.is_none() {
+                return;
+            }
+        }
+    }
+}
+
+pub fn initialize_hit_points(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    HealthBatch::Initial { player, next: 0 }.run(owner, None)
+}
+
+#[cfg(not(test))]
+impl WonderHealth {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, add: bool) {
+        HealthBatch::Wonder { player, scan: self, add }.run(owner, None)
+    }
+}
+
+/// The cursor records the last live handle or next pending index. Resolve
+/// the next entry only after an intervening UI post has completed.
+struct HealthWalk {
+    player: u64,
+    unit_type: u32,
+    ratio: f32,
+    previous: u64,
+    pending: Option<usize>,
+}
+
+pub(crate) struct HealthUpgrade {
+    walk: HealthWalk,
+    ui: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl HealthUpgrade {
+    pub(crate) fn begin(
+        world: &mut crate::World,
+        upgrade: u64,
+        unit_type: i64,
+        factor: f32,
+        player: u64,
+    ) -> Option<Self> {
+        use crate::units::uu_cases::Updates;
+        let ratio = world.upgrade_max_hp(upgrade, factor)?;
+        if player == 0 {
+            return None;
+        }
+        HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
+    }
+
+    pub(crate) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        HealthBatch::Finished.run(owner, Some(self));
+    }
+}
+
+impl HealthWalk {
+    fn next(&mut self, w: &crate::World) -> Option<u64> {
+        use crate::units::player_units::{next_unit_in, pending_unit};
+        if self.pending.is_none() {
+            if let Some(unit) = next_unit_in(w, self.player, self.previous).filter(|&unit| unit != 0) {
+                self.previous = unit;
+                return Some(unit);
+            }
+        }
+        let index = self.pending.get_or_insert(0);
+        let unit = pending_unit(w, self.player, *index)?;
+        *index += 1;
+        Some(unit)
+    }
+
+    fn linked_unit(w: &crate::World, unit: u64) -> Option<&crate::world::Unit> {
+        w.units().get(w.units().get_by_handle(unit)?.unit.mComplexUnit?)
+    }
+
+    fn advance(mut self, w: &mut crate::World) -> Option<HealthUpgrade> {
+        while let Some(unit) = self.next(w) {
+            let Some(complex) = Self::linked_unit(w, unit) else { continue };
+            let kind = complex.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
+            let foundation = complex.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                && complex.complex.mIsFoundation;
+            let hp = complex.unit.mHitPoints;
+            if kind != self.unit_type || hp <= 0 || foundation {
+                continue;
+            }
+            let handle = complex.as_handle();
+            let scaled = ee_base::math::um::lrintf(hp as f32 * self.ratio).max(1);
+            if let Some(ui) = crate::units::eu_body::set_points_in(w, handle, i64::from(scaled)) {
+                return Some(HealthUpgrade { walk: self, ui });
+            }
+        }
+        None
     }
 }
 
 /// Mark the live roster only. No host callbacks run during this walk, so the
 /// same arena supplies the next link, complex part and effect table.
-pub fn recompute_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    use super::player::PlayerQuery;
-    if player != 0 {
-        owner.inspect(|w| GeneratedEffects.read(w, player));
-    }
-}
-
 pub(crate) struct GeneratedEffects;
 impl super::player::PlayerQuery for GeneratedEffects {
     type Output = ();
@@ -1081,32 +1478,6 @@ impl super::player::PlayerQuery for GeneratedEffects {
             }
             current = unit.rts.mNext.and_then(|id| units.get(id));
         }
-    }
-}
-
-fn complex_in(w: &crate::World, unit: u64) -> u64 {
-    w.units().handle_of_opt(w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit))
-}
-
-/// The hit-point update also visits pending units. Resolve the following link only
-/// after the current complex-unit callback, which may have changed the list.
-fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, apply: &mut dyn FnMut(&mut H, u64)) {
-    if player == 0 {
-        return;
-    }
-    let mut previous = 0;
-    while let Some((unit, complex)) = h.next_complex_link(player, previous) {
-        if complex != 0 {
-            apply(h, complex);
-        }
-        previous = unit;
-    }
-    let mut index = 0;
-    while let Some(complex) = h.pending_complex(player, index) {
-        if complex != 0 {
-            apply(h, complex);
-        }
-        index += 1;
     }
 }
 
@@ -1169,62 +1540,15 @@ pub(super) fn linked_graphic(
     }
 }
 
-/// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
-/// within the unit's reach (anti-air ammunition always searches).
-pub fn find_target_near<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
-    search(h, unit, Some(tile), scale)
-}
-
-pub fn find_nearby_target<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    search(h, unit, None, 1.)
-}
-
-fn search<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
-    match h.target_search(unit, tile, scale) {
-        Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
-        Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
-        None => 0,
-    }
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-
-    use crate::units::eu_more::UnitRecords;
-
+    pub(crate) use crate::units::eu_more::Game;
+    use crate::units::{
+        eu_more::{OwnedGame, UnitRecords},
+        step::UnitStep,
+    };
     use crate::world::game_hooks::GameWorld;
-    pub(crate) struct Game<'a> {
-        owner: &'a dyn GameWorld,
-    }
-
-    impl<'a> Game<'a> {
-        pub(crate) fn for_owner(owner: &'a dyn GameWorld) -> Self {
-            Self { owner }
-        }
-        fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
-            self.owner.inspect(read)
-        }
-        fn query_unit<R>(
-            &self,
-            query: crate::units::player_units::UnitQuery,
-            read: impl FnOnce(&crate::World, u64) -> R,
-        ) -> Option<R> {
-            self.owner.inspect(|world| query.read_in(world, read))
-        }
-        fn edit_world<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-            self.owner.update(change)
-        }
-        fn step_unit<R>(&mut self, unit: u64, apply: impl FnOnce(crate::units::step::UnitStep<'_>) -> R) -> R {
-            crate::units::step::UnitStep::for_owner(self.owner, unit, apply)
-        }
-    }
-
-    impl UnitRecords for Game<'_> {
-        fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-            self.edit_world(change)
-        }
-    }
 
     /// Place an order's foundation and submit any automatic replant before
     /// the caller resolves its network ID and assigns nearby farmers.
@@ -1240,12 +1564,10 @@ pub mod game {
             unit_type.into(),
             x.into(),
             y.into(),
-            |_, player, class| {
-                let tech = owner.inspect(|world| ClassSummary::in_world(world, class).technology);
-                crate::units::host_fwd::pay_class_tech(owner, player, i64::from(tech));
-            },
-            |_, player| {
-                crate::units::player_units::add_pending_units(owner, player, false, true);
+            |_, player, class| crate::units::host_fwd::pay_class(owner, player, class),
+            |_, player, paid_site| {
+                let cursor = crate::units::player_units::PendingCursor::construction(paid_site);
+                crate::units::player_roster::pending_units(owner, player, cursor);
                 crate::units::placement::flush_in(owner);
             },
         )
@@ -1276,67 +1598,39 @@ pub mod game {
         helicopter_priest_destination(&mut Game::for_owner(owner), unit, out);
     }
 
-    impl TileHost for crate::units::eu_more::OwnedGame<'_> {
-        fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-            crate::units::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location.m).unwrap_or_default()
-        }
-        fn tile_destination(
-            &mut self,
-            unit: u64,
-            point: [f32; 3],
-            [x, y]: [i32; 2],
-        ) -> (UtilityInput, Option<[i32; 2]>) {
-            use crate::units::rec::MapSource;
-            self.owner.inspect(|world| {
-                let session = crate::units::uu_note::Session::from_world(world);
-                let input = UtilityInput { id: session.unit_id(world, unit), session };
-                let on_map = MapSource::Active(0).select(world).is_some_and(|m| m.tile(x.into(), y.into()).is_some());
-                let correction = (!on_map).then(|| {
-                    let map = MapSource::terrain(0).select(world).expect("terrain map");
-                    let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
-                    [x, y]
-                });
-                (input, correction)
-            })
-        }
-        fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            let tile = (x.into(), y.into());
-            crate::units::eu_body::game::move_to_in(self.owner, unit, tile, true);
-        }
-        fn waypoint_height(&self, unit: u64) -> Option<f32> {
-            let (class, [x, y, z]) = self.owner.inspect(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let c = w.class(u.unit.mUnitClass?)?;
-                if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
-                    return None;
-                }
-                Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
-            })?;
-            Some(crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class, unit, x, y, z))
-        }
-        fn set_height(&mut self, unit: u64, height: f32) {
-            self.owner.update(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
-        }
-        fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-            if update_tiles {
-                crate::units::u12a_small::set_transformation(
-                    &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+    pub fn update_tile(owner: &dyn GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
+        use crate::units::step::UnitStep;
+        let (update, movement) = UnitStep::for_owner(owner, unit, |step| TileUpdate::prepare(step, matrix));
+        match movement {
+            TileMove::Transform => {
+                let final_pose = crate::units::u12a_small::place_transform(
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
                     unit,
                     matrix,
                     true,
                 );
-            } else {
-                use crate::units::uc_body::{EditTarget, UnitEdit};
-                EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));
+                if update.note.on() {
+                    update.record_pose(&final_pose);
+                }
+            }
+            TileMove::Snap(origin) => {
+                if let Some(origin) = origin {
+                    let [x, y] = update.tile;
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()));
+                }
+                UnitStep::for_owner(owner, unit, |step| {
+                    if let Some((class, point)) = TileUpdate::flight_waypoint(step.world, unit) {
+                        let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
+                        crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
+                    }
+                    update.capture_result(step.world, unit);
+                });
             }
         }
+        update.tile
     }
 
-    pub fn update_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut crate::units::eu_more::Game::for_owner(owner), matrix, unit)
-    }
-
-    impl ConstructionHost for Game<'_> {
+    impl ConstructionHost for OwnedGame<'_> {
         fn create(&mut self, request: Creation) -> u64 {
             crate::units::uck_dispatch::game::create_unit(
                 self.owner,
@@ -1348,33 +1642,6 @@ pub mod game {
             ) as u64
         }
 
-        fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
-            use crate::units::player::PlayerQuery;
-            let (player, purchases, class) = self.owner.inspect(|w| {
-                ConversionSource(unit).query_in(w, crate::units::player_units::Roster::Slot(index as usize))
-            });
-            (player, purchases.unwrap_or_default(), class)
-        }
-        fn purchases(&self, player: u64) -> Purchases {
-            self.inspect_world(|world| {
-                crate::units::player::with_player_in(world, player, |p| Purchases::copy_from(world, &p.civilization))
-                    .unwrap_or_default()
-            })
-        }
-        fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-            self.query_unit(crate::units::player_units::UnitQuery::Unit(unit), |world, handle| {
-                let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
-                let player = world.player(owner)?;
-                let tables = &world.tech().civ;
-                Some(AdaptationSource {
-                    purchases: Purchases::copy_from(world, &player.civilization),
-                    power_count: tables.powers.len() as u32,
-                    category: tables.powers_category,
-                    random: world.shared.random.clone(),
-                })
-            })
-            .flatten()
-        }
         fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
             crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
         }
@@ -1382,15 +1649,13 @@ pub mod game {
             use crate::tech::civ;
             match kind {
                 Acquisition::Power { power, category } => {
-                    let upgrade = civ::make_upgrade(
-                        category,
-                        self.inspect_world(|world| civ::power_level(&world.data.rules, power)),
-                    );
+                    let upgrade =
+                        civ::make_upgrade(category, self.read_site(|world| civ::power_level(&world.data.rules, power)));
                     (upgrade, resource((power as i32).wrapping_add(32780)).unwrap_or_default())
                 }
                 Acquisition::Upgrade(upgrade) => {
                     let (category, level) = split_upgrade(upgrade);
-                    let (info, data) = self.inspect_world(|world| {
+                    let (info, data) = self.read_site(|world| {
                         (world.tech().civ_tables().upgrade_info(category, level), world.data.clone())
                     });
                     let name = info.map_or_else(Vec::new, |info| {
@@ -1406,7 +1671,7 @@ pub mod game {
             }
         }
         fn finish_adaptation(&mut self, grant: AdaptationGrant, acquired: &[u8]) {
-            let sender = self.step_unit(grant.source, |step| {
+            let sender = UnitStep::for_owner(self.owner, grant.source, |step| {
                 grant.restore(step.world);
                 let viewer = crate::world::WorldView::from_world(step.world)
                     .and_then(|v| v.current_player())
@@ -1431,7 +1696,7 @@ pub mod game {
                 let mut child = Game::for_owner(owner);
                 move_passengers(&mut child, owners.player, other, |h, mut cargo, player| {
                     if conversion {
-                        let id = i64::from(h.player_id(player));
+                        let id = i64::from(h.read_site(|r| r.player_id(player)));
                         cargo = convert_unit(h, cargo, id, true);
                     }
                     board(owner, unit, cargo, conversion);
@@ -1447,7 +1712,7 @@ pub mod game {
 
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
             use crate::units::cu_body;
-            let state = self.step_unit(new, |step| step.conversion_state(unit, class));
+            let state = UnitStep::for_owner(self.owner, new, |step| step.conversion_state(unit, class));
             let mut host = cu_body::game::Game::for_owner(self.owner);
             match state {
                 Some(WallState::Animation(index)) => {
@@ -1459,7 +1724,7 @@ pub mod game {
         }
         fn replace_children(&mut self, unit: u64, new: u64) {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
-            let class = self.unit_class(unit);
+            let class = self.read_site(|r| r.unit_class(unit));
             if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
                 let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(self.owner, gate, new, |request| {
@@ -1467,33 +1732,6 @@ pub mod game {
                 });
             }
         }
-
-        fn replant(&mut self, unit: u64) {
-            self.edit_world(|world| {
-                let unit_id = crate::units::rec::unit_in(world, unit).expect("live farm").rts.mUnitID;
-                world.request_replant(unit_id);
-            });
-        }
-    }
-
-    /// Transfer only the garrison above the receiving class's initial count,
-    /// then empty the source after the receiver has applied its capacity limit.
-    pub(crate) fn take_over_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, other: u64) {
-        use crate::units::{cu_body, cu_cargo, rec};
-        let (amount, population) = rec::with_unit_and_class_in(owner, unit, |w, _, class| {
-            let (count, pop) =
-                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
-            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
-            (count - initial, pop)
-        })
-        .unwrap_or_default();
-        cu_cargo::add_garrison(
-            &mut cu_body::game::Game::for_owner(owner),
-            unit,
-            i64::from(amount),
-            i64::from(population),
-        );
-        crate::units::uu_cases::clear_garrison_in(owner, other);
     }
 
     fn board(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, conversion: bool) {
@@ -1506,15 +1744,17 @@ pub mod game {
         );
     }
 
-    impl UbHost for Game<'_> {
-        fn utility_input(&self, unit: u64) -> UtilityInput {
-            self.inspect_world(|w| UtilityInput {
-                session: crate::units::uu_note::Session::from_world(w),
-                id: crate::units::uu_note::unit_id_in(w, unit),
-            })
+    impl UbHost for OwnedGame<'_> {
+        type Site = crate::World;
+        fn edit_site<R>(&mut self, edit: impl FnOnce(&mut Self::Site) -> R) -> R {
+            self.records(edit)
         }
+        fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R) -> R {
+            crate::units::uu_cases::read_records_in(self.owner, |view| read(view.0))
+        }
+
         fn utility_result(&self, unit: u64) -> UtilityResult {
-            self.inspect_world(|w| {
+            self.read_site(|w| {
                 let record = crate::units::rec::unit_in(w, unit);
                 UtilityResult {
                     id: record.map_or(-2, |u| i64::from(u.rts.mUnitID)),
@@ -1525,16 +1765,11 @@ pub mod game {
                 }
             })
         }
-        fn health(&self, unit: u64) -> Health {
-            self.inspect_world(|w| Health::read(w, unit))
-        }
 
-        fn set_hit_points(&mut self, unit: u64, value: i32) {
-            crate::units::eu_body::game::set_hit_points_in(self.owner, unit, value.into())
+        fn refresh_health(&mut self, refresh: std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
+            crate::units::host_fwd::post_424(&refresh);
         }
-
-        fn deselect(&mut self, unit: u64) {
-            let source = self.placement(unit);
+        fn deselect(&mut self, source: Placement) {
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
                 source.player,
@@ -1545,11 +1780,14 @@ pub mod game {
         fn update_group(&mut self, slot: usize, (player, unit): (u64, u64), replacement: Option<u64>) {
             use crate::units::{
                 group_host::GameGroups,
-                group_obj::{self, GroupHost},
+                group_obj::{self, GroupHost, GroupRecords},
             };
             let mut groups = GameGroups::for_owner(self.owner);
-            let group = std::ptr::with_exposed_provenance_mut(groups.player_group(player, slot as i64) as usize);
-            if groups.inspect(|w, _| group_obj::contains(w, group, unit)) {
+            let member = groups.inspect(|w, records| {
+                let group = std::ptr::with_exposed_provenance_mut(records.saved_group_at(player, slot as i64) as usize);
+                group_obj::contains(w, group, unit).then_some(group)
+            });
+            if let Some(group) = member {
                 match replacement {
                     Some(new) => group_obj::add(&mut groups, group, new),
                     None => group_obj::remove_unit(&mut groups, group, unit),
@@ -1562,7 +1800,7 @@ pub mod game {
         }
 
         fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool) {
-            self.edit_world(|world| {
+            self.records(|world| {
                 let old = Placement::read(world, unit).complex;
                 let first_part = Placement::read(world, old).previous == 0;
                 let cell = std::cell::RefCell::new(world);
@@ -1571,7 +1809,7 @@ pub mod game {
             })
         }
 
-        fn reset_production(&mut self, unit: u64) {
+        fn reset_production(&mut self, unit: u64) -> bool {
             use crate::units::{
                 cu_body, cu_misc,
                 cu_records::{Change, Field},
@@ -1581,7 +1819,10 @@ pub mod game {
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
-            self.step_unit(unit, |mut step| step.change(Change::Field(Field::ProductionTime(0))));
+            UnitStep::for_owner(self.owner, unit, |mut step| {
+                step.change(Change::Field(Field::ProductionTime(0)));
+                !step.world.unit_class(unit).wall
+            })
         }
 
         fn drop_unsuited_goals(&mut self, unit: u64) {
@@ -1597,19 +1838,6 @@ pub mod game {
             );
         }
 
-        fn reset_stats(&mut self, player: u64, series: i32) {
-            crate::units::player_stats::series(player, series).raise(self.owner, 1);
-        }
-
-        fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
-            let series = crate::units::player_rest::game::ee_units_dead_unit_statistic(self.owner, unit);
-            if series == 0 {
-                return None;
-            }
-            crate::units::player_stats::series(self.placement(unit).player, series).lower(self.owner, 1);
-            Some(series)
-        }
-
         fn energy_wall(&mut self, unit: u64, gate: bool) {
             use crate::game_ids::EEGraphicEffectID;
             use crate::units::{uc_body, uu_cases};
@@ -1618,8 +1846,8 @@ pub mod game {
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let target = self.inspect_world(|w| uu_cases::Attachment::capture(w, unit));
-            let created = target.create(self.owner, id, false);
+            let (target, created) =
+                UnitStep::for_owner(self.owner, unit, |step| uu_cases::Attachment::reserve(step, id));
             if !created.handle.is_none() {
                 target.commit(self, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
@@ -1630,30 +1858,20 @@ pub mod game {
             dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.owner), unit);
         }
 
-        fn pay_placed_site(&mut self, unit: u64) {
-            self.step_unit(unit, |step| step.pay_placed_site());
-        }
-
         fn start_action(&mut self, unit: u64, action: i64) {
             crate::units::uai_fwd_view::start_action(self.owner, unit, action);
         }
         fn action_changed(&mut self, class: u64, unit: u64) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit)
         }
-        fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
+        fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
             use crate::units::{goal_calls, goals};
-            let goal = if gather {
-                goal_calls::gather_in(self.owner, false, farm, 0)
+            let goal = if let Some(player) = repair_owner {
+                goal_calls::build_in(self.owner, false, player, farm)
             } else {
-                goal_calls::build_in(self.owner, false, self.placement(farm).player, farm)
+                goal_calls::gather_in(self.owner, false, farm, 0)
             };
             goals::unit_set_goal_in(self.owner, worker, goals::QueueEntry { index: 0, goal }, false);
-        }
-        fn attack_target(&self, goal: u64) -> u64 {
-            let target = crate::combat::goal_attack::attack_of_for(self.owner, goal).target;
-            self.inspect_world(|w| {
-                crate::units::rec::UnitKey::ComplexOf(target).resolve(w).map_or(0, |(_, u)| u.as_handle())
-            })
         }
         fn replace_goal_target(&mut self, goal: u64, [old, new]: [u64; 2]) {
             crate::units::goal_calls::goal_call3_in(
@@ -1666,9 +1884,9 @@ pub mod game {
         }
         fn reset_path(&mut self, unit: u64) {
             use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
-            self.edit_world(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
+            self.records(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
             cu_world::set_blocking_unit(&mut cu_body::game::Game::for_owner(self.owner), unit, 0);
-            self.edit_world(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
+            self.records(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
             waypoints::drop_path(self.owner, unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
@@ -1679,12 +1897,10 @@ pub mod game {
             );
         }
         fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
-            use crate::units::{player_units::UnitQuery, uu_search};
-            let (publication, (target, [x, y], radius, goal)) = self
-                .query_unit(UnitQuery::Unit(unit), |world, handle| {
-                    (Some(crate::units::uu_search::game::SearchSource::read(world)), site.search(world, handle, target))
-                })
-                .unwrap_or_default();
+            use crate::units::uu_search;
+            let (publication, (target, [x, y], radius, goal)) = self.read_site(|world| {
+                (Some(uu_search::game::SearchSource::read(world)), site.search(world, unit, target))
+            });
             uu_search::game::find_new_target_screened(
                 self.owner,
                 publication,
@@ -1698,96 +1914,27 @@ pub mod game {
                 0,
             );
         }
-        fn target_site(&self, unit: u64) -> TargetSite {
-            self.query_unit(crate::units::player_units::UnitQuery::Unit(unit), TargetSite::read)
-                .unwrap_or(TargetSite::Single([0; 2]))
+        fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
+            use crate::units::{cu_body, cu_small};
+            cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, part, false)
         }
-        fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
-            use crate::units::{cu_body, cu_small, uck_dispatch};
-            let class = self.unit_class(part).handle;
-            let mut game = cu_body::game::Game::for_owner(self.owner);
-            !uck_dispatch::game::part_left_out(self.owner, class, part)
-                && !cu_small::is_target_ignored(&mut game, unit, part, false)
-        }
-        fn attack_goal(&self, unit: u64) -> u64 {
-            use crate::units::{goal_obj, player_units::UnitQuery};
-            self.query_unit(UnitQuery::Unit(unit), |w, handle| {
-                let goal = w.units().get_by_handle(handle)?.complex.mActiveGoal?.to_raw();
-                (goal_obj::goal_kind_at_in(w, goal as usize) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
-                    .then_some(goal)
-            })
-            .flatten()
-            .unwrap_or(0)
-        }
-        fn placement(&self, unit: u64) -> Placement {
-            self.inspect_world(|w| Placement::read(w, unit))
-        }
-        fn player_id(&self, player: u64) -> u32 {
-            self.inspect_world(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
-        }
-
-        fn visibility(&self, unit: u64, player: u64) -> u32 {
-            use crate::units::player::PlayerQuery;
-            self.inspect_world(|w| crate::units::host_fwd::Visibility(unit).query_in(w, player))
-        }
-
-        fn calamity_cast(&self, unit: u64) -> Option<Cast> {
-            use crate::units::{goal_calls, rust_goal::GoalAction, tech_cases};
-            let owner = self.owner;
-            let goal = super::super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-                let goal = target.current_goal();
-                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) {
-                    goal.handle
-                } else {
-                    0
-                }
-            });
-            let mut target = [0.; 3];
-            goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut target, true);
-            let tech_cases::Caster { origin, class, .. } = {
-                let tech = goal_calls::calamity_type_in(owner, goal);
-                owner.inspect(|w| tech_cases::Caster::read_in(w, unit, tech))?
-            };
-            let range = class.map_or(0, |row| row.range as u32);
-            Some(Cast { target, origin, range })
-        }
-
-        fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
-            use crate::units::{gather, goal_obj, player_units::UnitQuery, script};
-            self.query_unit(UnitQuery::Unit(unit), |w, handle| {
-                let u = w.units().get_by_handle(handle)?;
-                let complex = w.units().get(u.unit.mComplexUnit?)?;
-                const WAIT_FOR_OPEN_POSITION: u32 = 4026;
-                if script::command_kind(w, complex.complex.mCommand) != WAIT_FOR_OPEN_POSITION {
-                    return None;
-                }
-                let goal = complex.complex.mGoalState?.to_raw();
-                if goal_obj::goal_kind_at_in(w, goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
-                    return None;
-                }
-                Some((complex.as_handle(), gather::resource_of_in(w, goal)))
-            })?
-        }
-
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;
-            self.inspect_world(|w| Producers(class).query_in(w, player))
+            self.read_site(|w| Producers(class).query_in(w, player))
         }
 
         fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
-            let Some(pid) =
-                self.inspect_world(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id() as i32))
-            else {
-                units.clear();
-                return false;
-            };
-            let count = crate::units::uu_ffi::player_units_of_type_in(self.owner, unit_type as i32, pid, units);
-            count > 0
+            crate::units::uu_ffi::units_of_player(
+                self.owner,
+                unit_type as i32,
+                crate::units::uu_ffi::PlayerSource::Handle(player),
+                units,
+            ) > 0
         }
 
         fn replace_research(&mut self, unit: u64, [old, new]: [i32; 2]) {
             use crate::units::rec::UnitKey;
-            if let Some(complex) = self.inspect_world(|w| {
+            if let Some(complex) = self.read_site(|w| {
                 UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
             }) {
                 crate::units::cu_cargo::replace_research(
@@ -1799,140 +1946,99 @@ pub mod game {
             }
         }
 
-        fn tech_available(&self, player: u64, technology: i64) -> bool {
-            crate::units::tech_cases::tech_available(self.owner, player, technology)
-        }
-
         fn unload_last(&mut self, container: u64) -> Option<u64> {
-            let count = self
-                .inspect_world(|w| crate::units::rec::unit_in(w, container).map(|u| u.complex.mCargo.len() as u32))?;
+            let count =
+                self.read_site(|w| crate::units::rec::unit_in(w, container).map(|u| u.complex.mCargo.len() as u32))?;
             unload_last(self.owner, container, count)
         }
 
-        fn clear_garrison(&mut self, unit: u64) {
-            use crate::units::cu_records::{Change, Field};
-            self.step_unit(unit, |mut step| step.change(Change::Field(Field::ClearGarrison)));
-        }
         fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
-            let (source, target, effects) =
-                self.query_unit(crate::units::player_units::UnitQuery::Unit(transfer.unit), |world, _| {
-                    let class = |key| {
-                        world
-                            .units()
-                            .get_by_handle(key)
-                            .and_then(|u| u.unit.mUnitClass)
-                            .and_then(|id| world.class(id))
-                            .map(ClassSummary::read)
-                            .unwrap_or_default()
-                    };
-                    let (source, target) = transfer.sources(class, |key| Health::read(world, key).built)?;
-                    Some((source, target, world.shared.graphic_effects.clone()))
-                })??;
+            let (source, target, effects) = self.read_site(|world| {
+                let class = |key| {
+                    world
+                        .units()
+                        .get_by_handle(key)
+                        .and_then(|u| u.unit.mUnitClass)
+                        .and_then(|id| world.class(id))
+                        .map(ClassSummary::read)
+                        .unwrap_or_default()
+                };
+                let (source, target) = transfer.sources(class, |key| Health::read(world, key).built)?;
+                Some((source, target, world.shared.graphic_effects.clone()))
+            })?;
             let threshold = effects.active_fields(source.raw() as u64).map_or(0., |f| f.mParam2);
             Some(DamageEffect { graphic: target, threshold })
         }
         fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
             crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false);
         }
-        fn unit_class(&self, unit: u64) -> ClassSummary {
-            self.inspect_world(|w| {
-                crate::units::rec::unit_in(w, unit)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .map(ClassSummary::read)
-                    .unwrap_or_default()
-            })
-        }
-        fn class(&self, handle: u64) -> ClassSummary {
-            self.inspect_world(|w| ClassSummary::in_world(w, handle))
-        }
-        fn class_at(&self, unit_type: i64) -> ClassSummary {
-            self.inspect_world(|w| {
-                ClassSummary::slot(unit_type).map(|slot| ClassSummary::in_world(w, slot)).unwrap_or_default()
-            })
-        }
-        fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
-            self.query_unit(crate::units::player_units::UnitQuery::Next { player, previous }, |w, unit| {
-                (unit != 0).then(|| (unit, complex_in(w, unit)))
-            })
-            .flatten()
-        }
+    }
 
-        fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64> {
-            self.query_unit(crate::units::player_units::UnitQuery::Pending { player, index }, complex_in)
-        }
+    #[derive(Clone, Copy)]
+    pub(in crate::units) enum Search {
+        Near([i32; 2], f32),
+        Nearby,
+        Explore,
+    }
 
-        fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-            use crate::units::uu_cases::Updates;
-            self.upgrade_max_hp(upgrade, factor)
-        }
-
-        fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
-            self.inspect_world(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let class = u.unit.mUnitClass.and_then(|id| w.class(id));
-                let foundation =
-                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation;
-                let hp = u.unit.mHitPoints;
-                (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
-            })
+    impl crate::units::cu_records::RecordQuery for Search {
+        type Value = Option<crate::units::uu_search::game::PreparedSearch>;
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            let (tile, scale) = match self {
+                Self::Explore if world.units().len() <= 1 => return None,
+                Self::Explore | Self::Nearby => (None, 1.),
+                Self::Near(tile, scale) => (Some(tile), scale),
+            };
+            let (u, class) = crate::units::rec::unit_and_class_in(world, unit)?;
+            let plan = TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
+                let Some((table, size)) = crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
+                else {
+                    return false;
+                };
+                influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
+            })?;
+            Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
         }
     }
 
-    pub(crate) struct Search<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
-    impl TargetSearchHost for Search<'_> {
-        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-            self.0.inspect(|world| {
-                let u = crate::units::rec::unit_in(world, unit)?;
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
-                    let Some((table, size)) =
-                        crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
-                    else {
-                        return false;
-                    };
-                    influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-                })
-            })
-        }
-        fn search_regions(
-            &mut self,
-            unit: u64,
-            [bottom, left, right, top]: [i32; 4],
-            tile: [i32; 2],
-            scale: f32,
-        ) -> u64 {
-            let area = [left, top, right, bottom];
-            crate::units::uu_search::game::search_target_in(self.0, unit, area, tile, scale)
-        }
-        fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uu_search::game::search_along_list_in(self.0, unit, tile, 1.)
+    impl Search {
+        pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
+            use crate::units::cu_records::RecordQuery;
+            self.live_in(owner, unit).map_or(0, |search| search.run(owner, unit))
         }
     }
 
     /// Resolve the launch point, continent and destination in gameplay order. The
-    /// pitch evaluation may re-enter the simulation, so read the wall flags afterwards.
+    /// location goal may re-enter the simulation before we sample flight parameters.
     pub(crate) fn can_ballistic_hit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-        use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
-
+        use crate::units::{uu_fill, uu_line};
         let mut line = uu_line::game::Game::for_owner(owner);
         let (_, tag) = uu_fill::approach_attach_point(&mut line, unit);
+        ballistic_from(&mut line, unit, target, tag)
+    }
+
+    pub(crate) fn ballistic_from(
+        line: &mut crate::units::eu_more::OwnedGame<'_>,
+        unit: u64,
+        target: u64,
+        tag: [f32; 3],
+    ) -> bool {
+        use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
+        let owner = line.owner;
         if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target) {
             return false;
         }
-        let mut drop = [0.; 3];
-        crate::combat::cg_query::find_drop_location_for(owner, unit, target, &mut drop);
-        let stats = rec::with_unit_in(owner, unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-        if !uu_fill::ballistic_pitch(&mut line, unit, stats, tag, drop).0 {
-            return false;
-        }
-        let over = rec::with_unit_and_class_in(owner, unit, |w, u, c| {
-            c.is_some_and(|c| c.fields.mShootsHigh)
-                || w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-                    .is_some_and(|s| s.fields.mCanFireOverWalls)
-        })
-        .unwrap_or(false);
-        over || !uu_line::line_blocked_for(owner, unit, target)
+        use uu_line::LfHost;
+        let (_, drop, (arc, capture)) = crate::combat::cg_context::with_stored_query_for(owner, unit, 0, |h| {
+            crate::combat::leaves::DropPlan::aim(h, unit, target, |world| {
+                let stats = rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
+            })
+        });
+        // The live pitch recorder writes bytes only. No gameplay callback
+        // intervenes between sampling the arc and using its wall flags.
+        uu_fill::resolve_ballistic(line, arc.input(tag, drop), capture).0
+            && (arc.clears_walls || !uu_line::line_blocked_for(owner, unit, target))
     }
 
     pub(crate) fn can_priest_convert(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
@@ -1958,10 +2064,6 @@ pub mod game {
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64) {
         move_passengers(&mut Game::for_owner(owner), 0, container, |_, cargo, _| board(owner, unit, cargo, false));
-    }
-
-    pub fn host(owner: &dyn GameWorld) -> impl UbHost + '_ {
-        Game::for_owner(owner)
     }
 }
 

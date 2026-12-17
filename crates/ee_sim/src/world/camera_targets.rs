@@ -102,6 +102,14 @@ impl CameraTargets {
         let id = self.unit(slot);
         if id != NONE {
             drop_reference(id);
+        }
+        self.finish_release(slot, id);
+    }
+
+    /// A last holder can run a destructor after the world is released.
+    /// Leave the slot visible until that destructor has returned.
+    pub(crate) fn finish_release(&self, slot: u32, id: u32) {
+        if id != NONE {
             self.set_unit(slot, NONE);
         }
         if slot != 0 {

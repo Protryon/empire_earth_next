@@ -3,12 +3,6 @@
 
 use crate::combat::world::ShotClass;
 use crate::world::game_hooks::GameWorld;
-use crate::world::view::UnitView;
-
-pub(crate) fn location_in(w: &crate::World, unit: u64) -> [[f32; 4]; 4] {
-    UnitView::from_world_handle(w, unit).map_or([[0.0; 4]; 4], |u| u.transform_in(w))
-}
-
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
 pub(crate) fn cg_set_transformation(owner: &dyn GameWorld, unit: u64, m: &ee_base::math::types::GeTransformation) {
     crate::units::u12a_small::set_transformation(
@@ -32,14 +26,4 @@ pub(super) fn shot_class(world: &crate::World, class: u64) -> ShotClass {
             shot_effect: !k.links.mShotEffect.is_null(),
         })
         .unwrap_or_default()
-}
-
-pub(super) fn take_hit(world_owner: &dyn GameWorld, victim: u64, source: u64, amount: i32) {
-    let id = world_owner
-        .inspect(|w| {
-            let player = crate::units::rec::unit_in(w, source)?.rts.mPlayer?;
-            Some(w.player(player)?.rts.mPlayerID)
-        })
-        .unwrap_or(0);
-    crate::units::eu_hit::game::run_take_hit(world_owner, (victim, source), i64::from(amount), id, 1);
 }

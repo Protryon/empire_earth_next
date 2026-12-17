@@ -27,6 +27,17 @@ impl SaveView for crate::World {
 }
 
 impl Records for crate::World {
+    fn seen_by(&self, unit: u64, player: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::combat::leaves::seen_by_in(self, unit, Some(player), true)
+        }
+        #[cfg(test)]
+        {
+            let source = self.source(unit);
+            source.tile != 0 && self.visibility(source.tile, self.viewer(player).id) > 1
+        }
+    }
     fn tile_at(&self, x: i32, y: i32) -> u64 {
         self.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
     }
@@ -81,6 +92,25 @@ impl Records for crate::World {
             info.scaled = k.mScale != 0.;
         }
         info
+    }
+    fn land_building(&self, unit: u64) -> bool {
+        rec::unit_in(self, unit)
+            .and_then(|u| self.class(u.unit.mUnitClass?))
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+    }
+    fn foundation(&self, complex: u64) -> bool {
+        rec::unit_in(self, complex).is_some_and(|u| {
+            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
+        })
+    }
+    fn wonder(&self, unit: u64) -> bool {
+        let Some(u) = UnitView::from_world_handle(self, unit) else { return false };
+        let Some(class) = u.class_in(self) else { return false };
+        u.player_in(self)
+            .and_then(|p| p.tech_tree_in(self))
+            .and_then(|t| t.node(class.technology()))
+            .and_then(|n| n.data())
+            .is_some_and(|d| d.mKind == 4)
     }
     fn viewer(&self, player: u64) -> Viewer {
         let p = self.player_id_of_addr(player as usize).and_then(|id| self.player(id));

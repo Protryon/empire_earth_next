@@ -4,19 +4,12 @@ use crate::netmsg::bodies::Record;
 use crate::netmsg::decisions::{capture_decision, DecisionKind};
 use crate::netmsg::execute::{exchange_step, ffi::player_trade_price_in};
 use crate::units::player_kind::{add_resource_in, take_resource_in};
-use crate::world::game_hooks::GameWorld;
 
 const GOLD: i32 = 5;
 
-/// Read the market again for every lot, including attempts after stock
-/// runs out. Each successful lot updates both stocks and the trade balance together.
-pub(crate) fn exchange(owner: &dyn GameWorld, sender: u64, record: &Record<'_>) {
-    owner.update(|world| exchange_in(world, sender, record));
-}
-
 /// The market, stock and capture stream all belong to this World. Each
 /// lot observes the previous lot's balance before calculating a new price.
-fn exchange_in(world: &mut crate::World, sender: u64, record: &Record<'_>) {
+pub(crate) fn exchange_in(world: &mut crate::World, sender: u64, record: &Record<'_>) {
     let sell = record.u8(1);
     let resource = record.i32(2);
     let count = if record.bool(3) { 5 } else { 1 };

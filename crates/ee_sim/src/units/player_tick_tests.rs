@@ -3,91 +3,149 @@ use crate::ids::{PlayerId, UnitId};
 use crate::world::Player;
 use crate::World;
 
-#[derive(Default)]
-struct Mock {
-    herds: Vec<(u32, bool, u32)>,
-    state_after_update: Option<u32>,
-    game_time: u32,
-    log: Vec<String>,
-    viewed: [bool; 2],
+fn install(world: &mut World, index: u8) -> u64 {
+    let mut player = Box::new(Player::new());
+    player.lists = Some(Box::default());
+    let handle = player.as_handle();
+    world.set_player(PlayerId::new(index).unwrap(), player);
+    init_groups(world, handle);
+    handle
 }
 
-impl PlayerTickHost for Mock {
-    type Herd = usize;
-    fn selected_view_alone(&self) -> bool {
-        self.viewed[1]
+fn init_groups(world: &mut World, player: u64) {
+    use super::super::player_objects::{GroupHandle, SelectedGroupHandle};
+    use crate::world::group::{Group, GroupKind};
+    let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+    let active = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    let selected = SelectedGroupHandle::from_raw(group(GroupKind::Selected));
+    let hot_keys = std::array::from_fn(|_| GroupHandle::from_raw(group(GroupKind::Saved)));
+    let p = world.player_by_handle_mut(player).unwrap();
+    p.objects.mActiveGroup = active;
+    p.objects.mSelectedGroup = selected;
+    p.objects.mGroups = hot_keys;
+    p.group_lists = Some(Default::default());
+    p.lists.get_or_insert_default();
+}
+
+#[test]
+fn tick_keeps_the_original_group_list_but_observes_members_changed_during_removal() {
+    use super::super::group_obj::{new_active_group, GroupAction};
+    let mut world = World::new();
+    let player = install(&mut world, 1);
+    let first = new_active_group(&mut world, player);
+    let later = new_active_group(&mut world, player);
+    let added = new_active_group(&mut world, player);
+    let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.groups_mut().get_raw_mut(first).unwrap().units.push(unit);
+    world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![first, later];
+    let mut sweep = PlayerSweep::new(TICK, None);
+    assert!(matches!(sweep.advance(&mut world,PlayerResume::Start(1)),
+        Some((_,PlayerAction::Group(GroupAction::Remove{group,unit:u}))) if group==first && u==unit));
+    world.groups_mut().get_raw_mut(first).unwrap().units.clear();
+    world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running = vec![added];
+    for expected in [first, later] {
+        assert!(matches!(sweep.advance(&mut world,PlayerResume::Validate(player)),
+            Some((_,PlayerAction::Group(GroupAction::Finish{group,goal:0}))) if group==expected));
     }
-    fn begin_tick(&self) -> (bool, bool) {
-        self.viewed.into()
-    }
-    fn unview(&mut self) {
-        self.log.push("unview".into());
-        self.viewed[1] = true;
-    }
-    fn unselect_viewed(&mut self) {
-        self.log.push("unselect".into());
-    }
-    fn validate_groups(&mut self) {
-        self.log.push("validate".into());
-    }
-    fn herd_count(&self) -> i32 {
-        self.herds.len() as i32
-    }
-    fn game_time(&self) -> u32 {
-        self.game_time
-    }
-    fn herd(&self, index: usize, time: Option<u32>) -> Option<HerdTick<Self::Herd>> {
-        let &(next, active, state) = self.herds.get(index)?;
-        Some(HerdTick {
-            due: time.is_some_and(|t| next <= t && active).then_some(index),
-            ended_members: (state == 0xb).then(|| vec![index as u64]),
-        })
-    }
-    fn update_herd(&mut self, index: usize, time: u32) {
-        self.log.push(format!("herd {index} update {time}"));
-        if let Some(state) = self.state_after_update {
-            self.herds[index].2 = state;
+    assert!(matches!(
+        sweep.advance(&mut world, PlayerResume::Validate(player)),
+        Some((_, PlayerAction::Traffic(None)))
+    ));
+}
+
+#[test]
+fn selected_view_is_checked_again_after_unview() {
+    use super::super::player_objects::RtsUnitHandle;
+    let mut world = World::new();
+    let player = install(&mut world, 1);
+    let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    assert!(matches!(sweep.advance(&mut world, PlayerResume::Start(1)), Some((_, PlayerAction::Unview))));
+    let pl = world.player_by_handle_mut(player).unwrap();
+    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(0);
+    pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    assert!(matches!(sweep.advance(&mut world, PlayerResume::Unviewed(player)), Some((_, PlayerAction::Unselect))));
+    assert!(matches!(
+        sweep.advance(&mut world, PlayerResume::Validate(player)),
+        Some((_, PlayerAction::Traffic(None)))
+    ));
+}
+
+#[test]
+fn timers_finish_before_the_next_live_slot_is_captured() {
+    let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
+    init_groups(&mut world, player);
+    let old = install(&mut world, 3);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    assert!(
+        matches!(sweep.advance(&mut world,PlayerResume::Start(2)),Some((p,PlayerAction::Traffic(None))) if p==player)
+    );
+    assert!(matches!(
+        sweep.advance(&mut world, PlayerResume::Events(player)),
+        Some((_, PlayerAction::Timer(TimerAction::Advance(4))))
+    ));
+    let replacement = install(&mut world, 3);
+    assert_ne!(old, replacement);
+    let after = PlayerResume::Timers(player, Resume::Advanced { key: 4, remove: true });
+    assert!(matches!(sweep.advance(&mut world,after),Some((p,PlayerAction::Traffic(None))) if p==replacement));
+    assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
+    assert!(sweep.advance(&mut world, PlayerResume::Timers(replacement, Resume::Start)).is_none());
+}
+
+#[test]
+fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
+    use super::super::player_lists::PlayerList;
+    for (before, after) in [(0, 0xb), (0xb, 0)] {
+        let mut world = World::new();
+        let player = install(&mut world, 1);
+        let mut herd = |next, active, state| {
+            let (_, handle) = world.areas_mut().alloc_herd(9);
+            let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
+            fields.mNextUpdateTime = next;
+            fields.mIsActive = active;
+            fields.mState = state;
+            fields.mLists.units.push(17);
+            handle
+        };
+        let due = herd(TICK.game_time, true, before);
+        let ended = herd(TICK.game_time + 1, true, 0xb);
+        let inactive = herd(0, false, 0);
+        let replacement = herd(0, true, after);
+        world.unit_ids.register(17, 91);
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] =
+            vec![due, ended, inactive, 0];
+        let mut sweep = PlayerSweep::new(TICK, None);
+        let Some((_, PlayerAction::KillHerd { index, members })) =
+            sweep.advance(&mut world, PlayerResume::Validate(player))
+        else {
+            panic!("ended herd")
+        };
+        assert_eq!(index, 1);
+        assert_eq!(members, [91]);
+        let Some((_, PlayerAction::UpdateHerd { index, herd })) =
+            sweep.advance(&mut world, PlayerResume::HerdKilled { player, index })
+        else {
+            panic!("due herd")
+        };
+        assert_eq!(index, 0);
+        let write = herd.tick(|handle, fields, _, _| {
+            assert_eq!(handle, due);
+            fields.mBirthTimer = 4321;
+            world.areas_mut().herd_fields_mut(due).unwrap().mNumYoung = 2;
+        });
+        assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds][0] = replacement;
+        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index, write }).unwrap().1;
+        let fields = world.areas().herd_fields(due).unwrap();
+        assert_eq!((fields.mBirthTimer, fields.mNumYoung), (4321, 2));
+        assert_ne!(world.areas().herd_fields(replacement).unwrap().mBirthTimer, 4321);
+        if after == 0xb {
+            assert!(matches!(action, PlayerAction::KillHerd { index: 0, .. }));
+        } else {
+            assert!(matches!(action, PlayerAction::Traffic(None)));
         }
     }
-    fn kill_herd(&mut self, members: &[u64]) {
-        let index = members[0];
-        self.log.push(format!("herd {index} kill"));
-    }
-    fn update_air_traffic(&mut self) {
-        self.log.push("air".into());
-    }
-    fn tick_events(&mut self) {
-        assert_eq!(self.log.pop().as_deref(), Some("air"));
-        self.log.push("air events".into());
-    }
-}
-
-#[test]
-fn selected_view_is_checked_after_reentrant_unview() {
-    let mut m = Mock { viewed: [true, false], ..Default::default() };
-    tick_before_timers(&mut m);
-    assert_eq!(m.log, ["unview", "unselect", "validate", "air events"]);
-    m.log.clear();
-    m.viewed = [false, true];
-    tick_before_timers(&mut m);
-    assert_eq!(m.log, ["unselect", "validate", "air events"]);
-}
-
-#[test]
-fn herd_end_is_checked_after_the_update() {
-    for (before, after, killed) in [(0, 0xb, true), (0xb, 0, false)] {
-        let mut m = Mock { herds: vec![(0, true, before)], state_after_update: Some(after), ..Default::default() };
-        tick_before_timers(&mut m);
-        assert_eq!(m.log.iter().any(|s| s == "herd 0 kill"), killed);
-    }
-}
-
-#[test]
-fn herds_update_when_due_and_end_in_state_0xb() {
-    let mut m =
-        Mock { herds: vec![(100, true, 0), (200, true, 0xb), (50, false, 0)], game_time: 150, ..Default::default() };
-    tick_before_timers(&mut m);
-    assert_eq!(m.log, vec!["validate", "herd 1 kill", "herd 0 update 150", "air events"]);
 }
 
 const TICK: PlayerTick = PlayerTick { game_time: 500, tick_ms: 100, elapsed: 1.0 };
@@ -282,21 +340,92 @@ fn healing_starts_only_after_installing_the_player() {
 }
 
 #[test]
-fn scheduling_begins_even_without_a_player_and_samples_the_first_view_before_callbacks() {
-    use super::super::player::PlayerQuery;
-    use super::super::player_objects::RtsUnitHandle;
-    let mut w = crate::World::new();
-    w.update_order.reset(&[1, 2, 3]);
-    let empty = BeginTick { detection_unit: 2, game_time: 0, first: None };
-    assert_eq!(empty.prepare(&mut w), None);
-    assert_eq!(w.collision_period, 2);
-    let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let mut pl = Box::new(crate::world::Player::new());
-    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(handle as usize);
-    let player = w.register_unplaced_player(pl);
-    let first = BeginTick { detection_unit: 1, game_time: 55, first: Some(player) }.prepare(&mut w);
-    assert_eq!(w.collision_period, 3);
-    assert_eq!(first, Some((player, (true, false))));
-    w.units_mut().add_holder(id);
-    assert_eq!(ViewedUnits::Begin(55).read(&w, player), (false, false));
+fn scheduling_begins_even_without_a_player() {
+    let mut world = World::new();
+    world.update_order.reset(&[1, 2, 3]);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    assert!(sweep.advance(&mut world, PlayerResume::Start(2)).is_none());
+    assert_eq!(world.collision_period, 2);
+    assert_eq!(world.tick_count(), 1);
+}
+
+#[test]
+fn expired_sight_precedes_the_live_improvement_queue() {
+    use super::super::player_events::EeUnitsPlayerEvent;
+    let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
+    let events = world.player_by_handle_mut(player).unwrap().events.events.get_or_insert_with(Default::default);
+    events
+        .events
+        .push_back((1, EeUnitsPlayerEvent { kind: 1, time: 10000.5, x: 3, y: 4, active: true, ..Default::default() }));
+    let mut sweep = PlayerSweep::new(TICK, None);
+    let Some((_, PlayerAction::Event(boundary))) = sweep.advance(&mut world, PlayerResume::Events(player)) else {
+        panic!("sight expiration must interrupt the tick");
+    };
+    let live = world.player_by_handle_mut(player).unwrap();
+    assert!(live.events.deferred.is_some());
+    live.fields.mQueued.map.insert(2, (0.0, vec![7]));
+    boundary.deliver(&crate::world::game_hooks::TestOwner(Default::default()));
+    assert!(matches!(
+        sweep.advance(&mut world, PlayerResume::Events(player)),
+        Some((_, PlayerAction::Timer(TimerAction::Advance(2))))
+    ));
+    let events = &world.player_by_handle(player).unwrap().events;
+    assert!(events.deferred.is_none());
+    let (_, event) = events.events.as_ref().unwrap().events[0];
+    assert!(!event.active);
+    assert_eq!(event.time, 9999.5);
+}
+
+#[test]
+fn growth_releases_parent_before_reading_the_next_young_member() {
+    use super::super::player_lists::PlayerList;
+    use crate::world::Unit;
+    let mut world = World::new();
+    let player = install(&mut world, 1);
+    let mut data = ee_data::tables::SimulationData::default();
+    data.animals
+        .push((ee_data::tables::EeDataAnimalFields { mGrowthStep: 0.25, mGrowInterval: 50, ..Default::default() }, 0));
+    world.install_data(std::sync::Arc::new(data));
+    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
+    fields.mIsActive = true;
+    fields.mNextUpdateTime = 0;
+    fields.mNumYoung = 2;
+    fields.mAnimal = 1;
+    fields.mLists.units = vec![7, 8];
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle];
+    let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    world.units_mut().set_holders(parent, 1);
+    world.units_mut().set_holders(child, 2);
+    world.units_mut().get_mut(parent).unwrap().complex.mHeldUnits.push(Some(child));
+    let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
+    cx.mGrowth = 0.75;
+    cx.mGrowTime = 0;
+    cx.mHolder = Some(parent);
+    let cx = &mut world.units_mut().get_mut(other).unwrap().complex;
+    cx.mGrowth = 0.25;
+    cx.mGrowTime = 0;
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, b), (8, a)], false);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    let Some((_, PlayerAction::ReleaseGrowth { index, herd, release })) =
+        sweep.advance(&mut world, PlayerResume::Validate(player))
+    else {
+        panic!("release parent")
+    };
+    assert_eq!(release.unit, p);
+    assert_eq!(world.units().get(child).unwrap().reference_count, 1);
+    let cx = &world.units().get(child).unwrap().complex;
+    assert!(cx.mHolder.is_none());
+    assert_eq!((cx.mGrowth, cx.mGrowTime), (1., 49));
+    assert_eq!(world.units().get(other).unwrap().complex.mGrowth, 0.25);
+    world.units_mut().get_mut(other).unwrap().complex.mGrowth = 0.5;
+    let Some((_, PlayerAction::UpdateHerd { herd, .. })) =
+        sweep.advance(&mut world, PlayerResume::Growing { player, index, herd })
+    else {
+        panic!("finish growth")
+    };
+    assert_eq!(world.units().get(other).unwrap().complex.mGrowth, 0.75);
+    let _ = herd.tick(|_, fields, _, _| assert_eq!(fields.mNumYoung, 1));
 }

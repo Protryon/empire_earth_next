@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
 use crate::ids::TechNodeId;
+use crate::tech::store::TechStore;
 
 use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
@@ -20,26 +21,17 @@ use crate::tech::nodes::{
 };
 
 /// `EETechCaptureNode`: the node's state with its tree's.
-fn node_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, n: TechNodeId) -> EeTechNodeFields {
-    h.read_store(|store, _| {
-        let count = store.epoch_count();
-        let nf = store.fields(n);
-        let df = store.node_data(n).map(|data| &data.fields);
-        r.0.extend_from_slice(&node_bytes(nf, df, Some(store.tree_fields(t.0)), count).0);
-        *nf
-    })
+fn node_state(store: &TechStore, r: &mut Bytes, t: Tree, n: TechNodeId) -> EeTechNodeFields {
+    let nf = store.fields(n);
+    let df = store.node_data(n).map(|data| &data.fields);
+    r.0.extend_from_slice(&node_bytes(nf, df, Some(store.tree_fields(t.0)), store.epoch_count()).0);
+    *nf
 }
 
 /// `EETechCaptureEpoch`: the node's state, then the epoch's counters.
-fn epoch_state<H: TechHost + ?Sized>(h: &mut H, r: &mut Bytes, t: Tree, e: TechNodeId) {
-    let f = node_state(h, r, t, e);
+fn epoch_state(store: &TechStore, r: &mut Bytes, t: Tree, e: TechNodeId) {
+    let f = node_state(store, r, t, e);
     r.i32(f.mRequiredSOL as i64).i32(f.mCurrentSOL as i64).u32(f.mIsCountingSOL as u32);
-}
-
-/// `EETechCaptureTree`: the tree's state with its player index.
-fn tree_state<H: TechHost + ?Sized>(h: &H, r: &mut Bytes, player: i32) {
-    let b = h.tree_fields(|tf| tree_bytes(tf, player as i32));
-    r.0.extend_from_slice(&b.0);
 }
 
 fn epoch_id<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) -> Option<i32> {
@@ -58,11 +50,13 @@ pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, un
         return node_research(h, n, unit);
     };
     let mut r = Bytes::default();
-    r.u32(0).i32(h.player_index() as i64);
-    node_state(h, &mut r, t, n);
+    h.read_store(|s, _| {
+        r.u32(0).i32(s.tree_fields(t.0).mPlayerIndex as i64);
+        node_state(s, &mut r, t, n);
+    });
     let result = node_research(h, n, unit);
     r.i32(result as i64);
-    node_state(h, &mut r, t, n);
+    h.read_store(|s, _| node_state(s, &mut r, t, n));
     owner.commit(tag(b"TNRS"), &r.0);
     result
 }
@@ -79,11 +73,13 @@ pub fn research_epoch<H: TechHost + ?Sized>(
         return epoch_research(h, t, e, id, unit);
     };
     let mut r = Bytes::default();
-    r.u32(1).i32(h.player_index() as i64).i32(id as i64);
-    epoch_state(h, &mut r, t, e);
+    h.read_store(|s, _| {
+        r.u32(1).i32(s.tree_fields(t.0).mPlayerIndex as i64).i32(id as i64);
+        epoch_state(s, &mut r, t, e);
+    });
     let result = epoch_research(h, t, e, id, unit);
     r.i32(result as i64);
-    epoch_state(h, &mut r, t, e);
+    h.read_store(|s, _| epoch_state(s, &mut r, t, e));
     owner.commit(tag(b"TNRS"), &r.0);
     result
 }
@@ -95,11 +91,13 @@ pub fn set_prerequisite<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId,
         return;
     };
     let mut r = Bytes::default();
-    r.i32(h.player_index() as i64);
-    node_state(h, &mut r, t, n);
+    h.read_store(|s, _| {
+        r.i32(s.tree_fields(t.0).mPlayerIndex as i64);
+        node_state(s, &mut r, t, n);
+    });
     r.i32(id as i64);
     node_set_prerequisite(h, n, id);
-    node_state(h, &mut r, t, n);
+    h.read_store(|s, _| node_state(s, &mut r, t, n));
     owner.commit(tag(b"TNPR"), &r.0);
 }
 
@@ -116,10 +114,12 @@ fn counter_step<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, kind: u
         return;
     };
     let mut r = Bytes::default();
-    r.u32(kind).i32(h.player_index() as i64);
-    epoch_state(h, &mut r, t, e);
+    h.read_store(|s, _| {
+        r.u32(kind).i32(s.tree_fields(t.0).mPlayerIndex as i64);
+        epoch_state(s, &mut r, t, e);
+    });
     body(h);
-    epoch_state(h, &mut r, t, e);
+    h.read_store(|s, _| epoch_state(s, &mut r, t, e));
     owner.commit(tag(b"TSOL"), &r.0);
 }
 
@@ -184,8 +184,7 @@ pub fn epochs_record<H: TechHost + ?Sized>(h: &mut H, _t: Tree, change: crate::t
             r.u32(2).i32(start as i64).i32(end as i64);
         }
     }
-    let player = h.player_index();
-    tree_state(h, &mut r, player);
+    h.tree_fields(|f| r.0.extend_from_slice(&tree_bytes(f, f.mPlayerIndex).0));
     owner.commit(tag(b"TEPO"), &r.0);
 }
 
@@ -194,15 +193,19 @@ pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch:
     let Some(owner) = h.active_recording() else {
         return;
     };
-    let epochs = h.epochs();
-    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as i32, epochs as i32, local, steps));
-    let player = h.player_index();
-    tree_state(h, &mut r, player);
-    for i in 0..epochs {
-        let e = h.epoch(i);
-        epoch_state(h, &mut r, t, e);
+    let bytes = h.read_store(|store, _| epoch_record(store, t, epoch, local, steps));
+    owner.commit(tag(b"TRTE"), &bytes);
+}
+
+/// Capture the tree and every epoch from the same post-research generation.
+fn epoch_record(store: &TechStore, t: Tree, epoch: i32, local: bool, steps: &[[i32; 2]]) -> Vec<u8> {
+    let fields = store.tree_fields(t.0);
+    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch, fields.epochs().len() as i32, local, steps));
+    r.0.extend_from_slice(&tree_bytes(fields, fields.mPlayerIndex).0);
+    for &e in fields.epochs() {
+        epoch_state(store, &mut r, t, e);
     }
-    owner.commit(tag(b"TRTE"), &r.0);
+    r.0
 }
 
 /// TNWK / TNMT: the walk's record (its head with the steps taken off, the node's state, the tree's).
@@ -250,15 +253,23 @@ pub(super) fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, record: Walk, steps
     let Some(owner) = h.active_recording() else {
         return;
     };
+    h.read_store(|s, _| walk_in(&owner, s, t, record, steps));
+}
+
+pub(super) fn walk_in(
+    owner: &capture::Recording,
+    store: &crate::tech::store::TechStore,
+    tree: Tree,
+    record: Walk,
+    steps: &[[i32; 2]],
+) {
     let Walk { kind, a, b, result, with_tree, node } = record;
-    h.read_store(|s, _| {
-        let tf = s.tree_fields(t.0);
-        let player = tf.mPlayerIndex;
-        let count = s.epoch_count();
-        let tree = with_tree.then_some(tf);
-        let node = node.map(|id| (s.fields(id), s.node_data(id).map(|d| &d.fields), Some(tf)));
-        walk_record(&owner, kind, player, count, tree, node, a, b, result, steps);
-    });
+    let fields = store.tree_fields(tree.0);
+    let player = fields.mPlayerIndex;
+    let count = store.epoch_count();
+    let tree = with_tree.then_some(fields);
+    let node = node.map(|id| (store.fields(id), store.node_data(id).map(|d| &d.fields), Some(fields)));
+    walk_record(owner, kind, player, count, tree, node, a, b, result, steps);
 }
 
 /// TNMT has no steps or tree trailer. Record the same world and node that
@@ -309,10 +320,28 @@ mod tests {
         let mut h = World::new(&[]);
         assert_eq!(research_node(&mut h, t, n, None), tree::RESULT_RESEARCHED);
         assert!(h.node_fields(n).mIsResearched);
-        assert!(!h.log.iter().any(|op| op == "player index"));
+        let before = h.log.clone();
         epochs_record(&mut h, t, crate::tech::nodes::EpochChange::Range { start: 1, end: 4 });
         research_to_epoch_record(&mut h, t, 1, false, &[]);
-        assert!(!h.log.iter().any(|op| op == "player index"));
+        assert_eq!(h.log, before);
+    }
+
+    #[test]
+    fn epoch_record_uses_stored_player_and_list_order() {
+        let h = World::new(&[]);
+        let t = h.tree();
+        crate::tech::store::with_tree_mut(t.0, |tree| tree.mPlayerIndex = 17);
+        let steps = [[1, 0], [3, 1]];
+        let bytes = h.read_store(|s, _| epoch_record(s, t, 1, true, &steps));
+        let mut expected = Bytes(capture_rec::research_to_epoch_bytes(1, 3, true, &steps));
+        h.tree_fields(|f| expected.0.extend_from_slice(&tree_bytes(f, 17).0));
+        for e in h.tree_fields(|f| f.epochs().to_vec()) {
+            let fields = h.node_fields(e);
+            let data = h.node_data(e);
+            h.tree_fields(|t| expected.0.extend_from_slice(&node_bytes(&fields, Some(&data), Some(t), 3).0));
+            expected.i32(fields.mRequiredSOL.into()).i32(fields.mCurrentSOL.into()).u32(fields.mIsCountingSOL.into());
+        }
+        assert_eq!(bytes, expected.0);
     }
 
     #[test]

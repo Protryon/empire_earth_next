@@ -285,14 +285,18 @@ pub trait TreeRecords {
         let tree = self.tree().0;
         self.read_store(|s, _| s.tree_get(tree, id))
     }
-    fn epoch_of(&mut self, id: i32) -> i32 {
-        self.read_store(|s, _| s.epoch_of(id))
-    }
+}
+
+/// Keep the event gate closed through the capture write, including nested
+/// research walks. Resolve each epoch itself after preceding callbacks.
+pub struct EpochWalk {
+    _suppression: crate::scenario::event::EventSuppression,
+    slots: i32,
+    local: bool,
 }
 
 pub trait TechHost: TreeRecords {
     fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>>;
-    fn player_index(&mut self) -> i32;
     fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32;
     fn research_epoch(&mut self, e: TechNodeId, id: i32, unit: Option<crate::ids::UnitId>) -> i32;
     fn set_prerequisite(&mut self, n: TechNodeId, id: i32);
@@ -303,18 +307,14 @@ pub trait TechHost: TreeRecords {
     fn walk(&mut self, kind: i32, with_tree: bool, node: Option<TechNodeId>, a: i32, b: i32, result: i32);
     fn capture_epochs(&mut self, change: EpochChange);
     /// Suppress event execution only for the duration of this epoch walk.
-    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32));
+    fn begin_epoch_steps(&mut self, epoch: i32) -> EpochWalk;
     fn epoch_step(&mut self, step: i32, epoch: i32);
-    fn capture_research(&mut self, epoch: i32, local: bool);
-    fn effect_count(&mut self, n: TechNodeId) -> i32;
-    fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect;
+    fn capture_research(&mut self, epoch: i32, walk: EpochWalk);
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>);
     fn refresh(&mut self, change: TechRefresh);
     fn on_researched(&mut self, id: i32);
     fn progress(&mut self, change: EpochProgress) -> bool;
     fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool;
-    fn is_local(&mut self) -> bool;
-    fn media(&mut self, player: usize, kind: Media, id: i32, load: bool);
 }
 
 /// The tree's id in the world's tech store.
@@ -434,14 +434,41 @@ pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id:
     h.refresh(TechRefresh::Prerequisite);
 }
 
+fn mark_available(fields: &mut EeTechNodeFields) {
+    fields.mIsObsolete = false;
+    fields.mPrerequisiteFlags = tree::PREREQUISITE_ALL;
+    fields.mIsAvailable = true;
+}
+
 /// `EETechTreeNode::MakeAvailable`: every prerequisite met.
 pub fn node_make_available<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) {
-    h.update_node(n, |f| {
-        f.mIsObsolete = false;
-        f.mPrerequisiteFlags = tree::PREREQUISITE_ALL;
-        f.mIsAvailable = true;
-    });
+    h.update_node(n, mark_available);
     h.refresh(TechRefresh::Group);
+}
+
+/// Scenario grants only clear obsolescence. Clearing never fires an event or
+/// unloads media, and the interface refresh queues an output. Keep these edits
+/// together and emit the empty TNWK walk before the media decision (TNMT).
+pub(crate) fn grant_scenario_node(world: &mut crate::World, node: TechNodeId, research: bool) {
+    let tree = world.tech().fields(node).mTree.filter(|&id| world.tech().tree(id).is_some());
+    if let Some(id) = tree {
+        mark_available(world.tech_mut().fields_mut(node));
+        TechRefresh::Group.apply(world, id);
+    }
+    if !research {
+        return;
+    }
+    let count = world.tech().epoch_count();
+    let store = world.tech_mut();
+    let fields = store.fields_mut(node);
+    fields.mEpoch = 0;
+    fields.mObsoleteEpoch = count;
+    let Some(id) = tree else { return };
+    store.mark_editor_nodes(id, node, false, false);
+    if world.shared.recording.active() {
+        let walk = cap::Walk { kind: 5, with_tree: true, node: Some(node), a: 0, b: 0, result: 4 };
+        cap::walk_in(&world.shared.recording, world.tech(), Tree(id), walk, &[]);
+    }
 }
 
 /// `EETechTreeNode::ResearchNode`'s body: 0 researched (its event, the interface, the player), 2 already, 9 refused;
@@ -515,12 +542,6 @@ impl store::TechStore {
             }
         }
     }
-}
-
-/// Every node id of the tree, epoch by epoch (`GetNodeIDs`).
-pub fn node_ids<H: TreeRecords + ?Sized>(h: &mut H) -> Vec<i32> {
-    let tree = h.tree();
-    h.read_store(|s, _| s.node_ids(tree.0))
 }
 
 fn prerequisites(d: &EeTechNodeDataFields) -> [i32; 4] {
@@ -633,43 +654,70 @@ pub fn epoch_update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: Te
     update_counter(h, t, e, false);
 }
 
-fn find<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, id: i32) -> Option<TechNodeId> {
-    h.read_store(|s, _| {
-        s.epoch_nodes(e).into_iter().find(|&n| s.node_data(n).expect("loaded technology").fields.mID == id)
-    })
+impl store::TechStore {
+    /// The epoch walk compares the ID in the data record, which can
+    /// differ from the lookup key. Preserve first match in map order.
+    fn epoch_member(&self, epoch: TechNodeId, id: i32) -> Option<TechNodeId> {
+        self.lists(epoch)?
+            .nodes
+            .values()
+            .copied()
+            .find(|&n| self.node_data(n).expect("loaded technology").fields.mID == id)
+    }
+
+    fn epoch_for(&self, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
+        self.tree_fields(tree).epoch(self.epoch_of(id).into())
+    }
 }
 
 /// `EETechTreeEpoch::MakeObsolete`: a node of the epoch, or the epoch itself while it is still ahead.
-pub fn epoch_make_obsolete<H: TechHost + ?Sized>(h: &mut H, _t: Tree, e: TechNodeId, id: i32) {
-    h.walk_begin();
-    let mut action = 0;
-    match tree::epoch_make_obsolete(h.node_id(e), id, h.node_fields(e).mIsObsolete, tree_view(h).current) {
-        EeTechMakeObsolete::Node => {
-            if let Some(n) = find(h, e, id) {
-                action = 1;
-                node_set_obsolete(h, n, true, false);
-            }
-        }
-        EeTechMakeObsolete::Epoch => {
-            action = 2;
-            h.update_node(e, |f| f.mIsObsolete = true);
-            let d = h.node_data(e);
-            h.trigger(d.mObsoleteEvent as i32, d.mID as i32, None);
-            h.refresh(TechRefresh::Group);
-        }
-        EeTechMakeObsolete::Nothing => action = 3,
+pub fn epoch_make_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, id: i32) {
+    enum Change {
+        Node(Option<TechNodeId>),
+        Epoch(i32),
+        Nothing,
     }
+    h.walk_begin();
+    let change = h.write_store(|s| {
+        let d = &s.node_data(e).expect("loaded epoch").fields;
+        match tree::epoch_make_obsolete(d.mID, id, s.fields(e).mIsObsolete, s.tree_fields(t.0).mCurrentEpoch) {
+            EeTechMakeObsolete::Node => Change::Node(s.epoch_member(e, id)),
+            EeTechMakeObsolete::Epoch => {
+                let event = d.mObsoleteEvent;
+                s.fields_mut(e).mIsObsolete = true;
+                Change::Epoch(event)
+            }
+            EeTechMakeObsolete::Nothing => Change::Nothing,
+        }
+    });
+    let action = match change {
+        Change::Node(None) => 0,
+        Change::Node(Some(node)) => {
+            node_set_obsolete(h, node, true, false);
+            1
+        }
+        Change::Epoch(event) => {
+            h.trigger(event, id, None);
+            h.refresh(TechRefresh::Group);
+            2
+        }
+        Change::Nothing => 3,
+    };
     h.walk(4, true, Some(e), id, 0, action);
 }
 
 /// `EETechTreeEpoch::ObsoleteOutdatedNodes`: the nodes past their obsolete epoch become obsolete.
 pub fn epoch_obsolete_outdated<H: TechHost + ?Sized>(h: &mut H, _t: Tree, e: TechNodeId) {
-    let epoch = tree_view(h).current;
+    let t = h.tree();
+    let (epoch, nodes) = h.read_store(|s, _| (s.tree_fields(t.0).mCurrentEpoch, s.epoch_nodes(e)));
     h.walk_begin();
-    for n in h.epoch_nodes(e) {
-        let f = h.node_fields(n);
-        let outdated = tree::node_is_outdated(f.mIsObsolete, f.mObsoleteEpoch as i32, epoch);
-        let node_id = h.node_id(n);
+    for n in nodes {
+        // Earlier obsolete events may have changed this node.
+        let (node_id, outdated) = h.read_store(|s, _| {
+            let f = s.fields(n);
+            let id = s.node_data(n).expect("loaded technology").fields.mID;
+            (id, tree::node_is_outdated(f.mIsObsolete, f.mObsoleteEpoch, epoch))
+        });
         h.walk_step(node_id, i32::from(outdated));
         if outdated {
             node_set_obsolete(h, n, true, false);
@@ -687,8 +735,8 @@ pub fn epoch_unlock<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
         f.mIsAvailable = true;
     });
     h.refresh(TechRefresh::Group);
-    let id = h.node_id(e);
-    for n in h.epoch_nodes(e) {
+    let (id, nodes) = h.read_store(|s, _| (s.node_data(e).expect("loaded epoch").fields.mID, s.epoch_nodes(e)));
+    for n in nodes {
         let (node_id, action) = h.read_store(|s, _| {
             let node = view(s, n);
             let available = s.node_data(n).expect("a loaded tech node's data").fields.mAvailableWithEpoch;
@@ -708,10 +756,10 @@ pub fn epoch_unlock<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
 
 /// `EETechTreeEpoch::ResearchSelf`: available, then researched.
 pub fn epoch_research_self<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId) {
-    if !h.node_fields(e).mIsAvailable {
-        h.update_node(e, |f| f.mIsAvailable = true);
-    }
-    let id = h.node_id(e);
+    let id = h.write_store(|s| {
+        s.fields_mut(e).mIsAvailable = true;
+        s.node_data(e).expect("loaded epoch").fields.mID
+    });
     h.research_epoch(e, id, None);
 }
 
@@ -754,48 +802,47 @@ pub fn epoch_research<H: TechHost + ?Sized>(
     id: i32,
     unit: Option<crate::ids::UnitId>,
 ) -> i32 {
-    let own = h.node_id(e);
-    if id != own {
-        return match find(h, e, id) {
-            Some(n) => h.research_node(n, unit),
-            None => tree::RESULT_REFUSED,
-        };
+    enum Research {
+        Member(TechNodeId),
+        Result(i32),
+        Epoch(Vec<TechNodeId>),
     }
-    let nodes = h.write_store(|s| {
+    let research = h.write_store(|s| {
+        if s.node_data(e).expect("loaded epoch").fields.mID != id {
+            return s.epoch_member(e, id).map_or(Research::Result(tree::RESULT_REFUSED), Research::Member);
+        }
         let decision = tree::research_epoch(&view(s, e), &state(s, t, s.epoch_count()));
         if !decision.research {
-            return Err(decision.result);
+            return Research::Result(decision.result);
         }
         s.fields_mut(e).mIsResearched = true;
-        Ok(s.epoch_nodes(e))
+        Research::Epoch(s.epoch_nodes(e))
     });
-    let nodes = match nodes {
-        Ok(nodes) => nodes,
-        Err(result) => return result,
+    let nodes = match research {
+        Research::Result(result) => return result,
+        Research::Member(node) => return h.research_node(node, unit),
+        Research::Epoch(nodes) => nodes,
     };
     for n in nodes {
-        h.set_prerequisite(n, own);
+        h.set_prerequisite(n, id);
     }
     let event = h.node_data(e).mResearchedEvent as i32;
-    h.trigger(event, own, unit);
-    h.update_tree(|f| f.mCurrentEpoch = own as i32);
+    h.trigger(event, id, unit);
+    h.update_tree(|f| f.mCurrentEpoch = id);
     tree_obsolete_outdated(h, t);
     h.refresh(TechRefresh::CurrentEpoch);
-    h.on_researched(own);
+    h.on_researched(id);
     tree::RESULT_RESEARCHED
 }
 
 // ---- the tree
 
-fn epoch_in_range<H: TechHost + ?Sized>(h: &mut H, epoch: i32) -> bool {
-    epoch >= 0 && epoch < h.epochs()
-}
-
 /// `EETechTree::ObsoleteOutdatedNodes`: every epoch up to the current one.
 pub fn tree_obsolete_outdated<H: TechHost + ?Sized>(h: &mut H, t: Tree) {
     let mut i = 0;
-    while i <= tree_view(h).current {
-        let e = h.epoch(i);
+    while let Some(e) =
+        h.tree_fields(|f| (i <= f.mCurrentEpoch).then(|| f.epoch(i.into()).expect("an epoch on the list")))
+    {
         epoch_obsolete_outdated(h, t, e);
         i += 1;
     }
@@ -803,21 +850,16 @@ pub fn tree_obsolete_outdated<H: TechHost + ?Sized>(h: &mut H, t: Tree) {
 
 /// `EETechTree::MakeObsolete`: in the id's epoch.
 pub fn tree_make_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32) {
-    let epoch = h.epoch_of(id);
-    if epoch_in_range(h, epoch) {
-        let e = h.epoch(epoch);
+    if let Some(e) = h.read_store(|s, _| s.epoch_for(t.0, id)) {
         epoch_make_obsolete(h, t, e, id);
     }
 }
 
 /// `EETechTree::SetPrerequisite`: the id's node in its epoch gets the prerequisite.
 pub fn tree_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, id: i32, prerequisite: i32) {
-    let epoch = h.epoch_of(id);
-    if epoch_in_range(h, epoch) {
-        let e = h.epoch(epoch);
-        if let Some(n) = find(h, e, id) {
-            h.set_prerequisite(n, prerequisite);
-        }
+    let tree = h.tree();
+    if let Some(n) = h.read_store(|s, _| s.epoch_member(s.epoch_for(tree.0, id)?, id)) {
+        h.set_prerequisite(n, prerequisite);
     }
 }
 
@@ -834,22 +876,22 @@ pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, id: i32, unit: O
         return;
     };
     let result = h.research_epoch(epoch, id, unit);
-    let after = h.read_store(|s, _| {
+    let (after, counter) = h.read_store(|s, _| {
         let counts = if matches!(result, tree::RESULT_ALREADY | tree::RESULT_RESEARCHED) && !s.is_epoch_id(id) {
             s.tree_get(tree.0, id).map(|node| s.node_data(node).expect("loaded technology").fields.mCountsTowardEpoch)
         } else {
             None
         };
-        let slots = s.tree_fields(tree.0).epochs().len() as i32;
-        tree::tree_research_after(id, result, s.epoch_count(), counts, next, slots)
+        let fields = s.tree_fields(tree.0);
+        let after = tree::tree_research_after(id, result, s.epoch_count(), counts, next, fields.epochs().len() as i32);
+        (after, fields.epoch(next.into()))
     });
     match after {
         tree::EeTechTreeResearchAfter::EpochStatistics => {
             h.progress(EpochProgress::Researched);
         }
         tree::EeTechTreeResearchAfter::CountTowardNextEpoch => {
-            let e = h.epoch(next);
-            h.add_sol(e);
+            h.add_sol(counter.expect("an epoch on the list"));
         }
         tree::EeTechTreeResearchAfter::Nothing => {}
     }
@@ -859,24 +901,22 @@ pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, id: i32, unit: O
 /// nodes, the epoch's name for the local player.
 pub fn tree_research_to_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32) {
     h.capture_epochs(EpochChange::ResearchTo(epoch));
-    h.with_epoch_steps(|h, slots| {
-        let (local, slots) = if epoch >= 0 && epoch < slots { (h.is_local(), h.epochs()) } else { (false, slots) };
-        for step in tree::research_to_epoch_steps(epoch, slots, local) {
-            let e = h.epoch(step.epoch);
-            h.epoch_step(step.step as i32, step.epoch);
-            match step.step {
-                tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e),
-                tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false),
-                tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e),
-                tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true),
-                tree::EeTechEpochStepKind::ShowName => {
-                    let epoch_id = h.node_id(e);
-                    h.refresh(TechRefresh::Title(epoch_id));
-                }
+    let walk = h.begin_epoch_steps(epoch);
+    for step in tree::research_to_epoch_steps(epoch, walk.slots, walk.local) {
+        let e = h.epoch(step.epoch);
+        h.epoch_step(step.step as i32, step.epoch);
+        match step.step {
+            tree::EeTechEpochStepKind::Unlock => epoch_unlock(h, t, e),
+            tree::EeTechEpochStepKind::ResearchAll => epoch_research_all(h, e, false),
+            tree::EeTechEpochStepKind::ResearchSelf => epoch_research_self(h, e),
+            tree::EeTechEpochStepKind::ResearchKind7 => epoch_research_kind(h, e, 7, true),
+            tree::EeTechEpochStepKind::ShowName => {
+                let epoch_id = h.node_id(e);
+                h.refresh(TechRefresh::Title(epoch_id));
             }
         }
-        h.capture_research(epoch, local);
-    });
+    }
+    h.capture_research(epoch, walk);
 }
 
 /// `EETechTree::SetEpoch`: forward only, statistics series 0xc, research up to it.
@@ -919,18 +959,18 @@ pub fn tree_reset_epoch_range<H: TechHost + ?Sized>(h: &mut H, _t: Tree, start: 
 
 /// `EETechTree::SetNodeAvailable`: only without a research delay.
 pub fn tree_set_node_available<H: TechHost + ?Sized>(h: &mut H, id: i32, value: bool) {
-    let n = h.node(id);
     h.walk_begin();
-    let action = match n {
-        None => 0,
-        Some(n) if h.node_fields(n).mResearchDelay == 0 => 1,
-        Some(_) => 2,
-    };
-    if let Some(n) = n {
-        if tree::node_availability_settable(h.node_fields(n).mResearchDelay as i32) {
-            h.update_node(n, |f| f.mIsAvailable = value);
+    let tree = h.tree();
+    let (n, action) = h.write_store(|s| {
+        let Some(n) = s.tree_get(tree.0, id) else { return (None, 0) };
+        let fields = s.fields_mut(n);
+        if tree::node_availability_settable(fields.mResearchDelay) {
+            fields.mIsAvailable = value;
+            (Some(n), 1)
+        } else {
+            (Some(n), 2)
         }
-    }
+    });
     h.walk(9, true, n, id, i32::from(value), action);
 }
 
@@ -998,12 +1038,17 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(h: &mut H, _t: Tree, major:
     }
     let mut v = tree_view(h).before_wonders;
     result = h.read_long(&mut v);
-    h.update_tree(|f| f.mEpochsBeforeWonders = v as i32);
+    let slots = h.update_tree(|f| {
+        f.mEpochsBeforeWonders = v;
+        if result == OK {
+            f.mIsLoaded = true;
+        }
+        f.epochs().len() as i32
+    });
     if result != OK {
         return result;
     }
-    h.update_tree(|f| f.mIsLoaded = true);
-    if num_epochs > h.epochs() {
+    if num_epochs > slots {
         h.verify_failed(926);
     }
     result = h.read_long(&mut num_ids);
@@ -1028,41 +1073,55 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(h: &mut H, _t: Tree, major:
             tree_saved(h, |s| s.editor_obsoleted.push(id));
         }
     }
-    let mut v = tree_view(h).current;
-    result = h.read_long(&mut v);
-    h.update_tree(|f| f.mCurrentEpoch = v as i32);
-    if result == OK {
-        let mut v = tree_view(h).start;
-        result = h.read_long(&mut v);
-        h.update_tree(|f| f.mStartEpoch = v as i32);
-        if result == OK {
-            let mut v = tree_view(h).end;
-            result = h.read_long(&mut v);
-            h.update_tree(|f| f.mEndEpoch = v as i32);
-        }
-    }
-    let epochs = if major == 0 && minor < 0xea { 14 } else { num_epochs };
-    let mut e = 0;
-    while e < epochs && e < h.epochs() {
-        let epoch = h.epoch(e);
-        let mut sol = h.node_fields(epoch).mCurrentSOL as i32;
-        h.read_long(&mut sol);
-        h.update_node(epoch, |f| {
-            f.mCurrentSOL = sol as i32;
-            f.mIsCountingSOL = false;
-        });
-        let entry = (h.node_id(epoch), sol);
-        tree_saved(h, |s| s.sols.push(entry));
-        e += 1;
-    }
-    let current = tree_view(h).current;
-    tree_saved(h, |s| {
-        let mut e = current;
-        while e >= 0 {
-            s.researched.insert(0, e);
-            e -= 1;
-        }
+    // A short read still updates its destination. Each resumed edit
+    // seeds the next field from the record left by the file callback.
+    let mut current = h.tree_fields(|f| f.mCurrentEpoch);
+    result = h.read_long(&mut current);
+    let mut start = h.update_tree(|f| {
+        f.mCurrentEpoch = current;
+        f.mStartEpoch
     });
+    if result == OK {
+        result = h.read_long(&mut start);
+        let mut end = h.update_tree(|f| {
+            f.mStartEpoch = start;
+            f.mEndEpoch
+        });
+        if result == OK {
+            result = h.read_long(&mut end);
+            h.update_tree(|f| f.mEndEpoch = end);
+        }
+    }
+
+    // The counter section runs even after a failed range read. Its own
+    // reads never replace the range result. Commit each counter before
+    // selecting the next live epoch, including after a failed read.
+    let epochs = if major == 0 && minor < 0xea { 14 } else { num_epochs };
+    let tree = h.tree().0;
+    let mut previous = None;
+    for index in 0..=epochs.max(0) {
+        let next = h.write_store(|s| {
+            if let Some((epoch, sol)) = previous.take() {
+                let f = s.fields_mut(epoch);
+                f.mCurrentSOL = sol;
+                f.mIsCountingSOL = false;
+                let id = s.node_data(epoch).expect("loaded epoch").fields.mID;
+                s.tree_fields_mut(tree).mSaved.get_or_insert_with(Box::default).sols.push((id, sol));
+            }
+            if let Some(epoch) = s.tree_fields(tree).epoch(index.into()).filter(|_| index < epochs) {
+                return Some((epoch, s.fields(epoch).mCurrentSOL));
+            }
+            let fields = s.tree_fields_mut(tree);
+            let saved = fields.mSaved.get_or_insert_with(Box::default);
+            for e in (0..=fields.mCurrentEpoch).rev() {
+                saved.researched.insert(0, e);
+            }
+            None
+        });
+        let Some((epoch, mut sol)) = next else { break };
+        h.read_long(&mut sol);
+        previous = Some((epoch, sol));
+    }
     result
 }
 
@@ -1127,8 +1186,10 @@ pub fn tree_save<H: TreeRecords + TechFile + ?Sized>(h: &mut H, t: Tree) -> i32 
         }
     }
     for i in 0..slots {
-        let e = h.epoch(i);
-        let sol = h.node_fields(e).mCurrentSOL as i32;
+        let sol = h.read_store(|s, _| {
+            let e = s.tree_fields(t.0).epoch(i.into()).expect("an epoch on the list");
+            s.fields(e).mCurrentSOL
+        });
         result = h.write_long(sol);
         if result != OK {
             h.verify_failed(1381);
@@ -1146,38 +1207,39 @@ pub fn tree_apply_saved_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree) {
             node_set_obsolete(h, n, true, true);
         }
     }
+    let tree = h.tree();
     for id in saved.researched {
-        if let Some(n) = h.node(id) {
-            h.update_node(n, |f| f.mIsAvailable = true);
+        let ready = h.write_store(|s| {
+            let node = s.tree_get(tree.0, id)?;
+            s.fields_mut(node).mIsAvailable = true;
+            Some(node)
+        });
+        if let Some(n) = ready {
             h.research_node(n, None);
         }
     }
 }
 
-/// `EETechTree::ApplySavedScenEditorObsoleted`: the saved editor-obsoleted ids set; the nodes obsoleted by default
-/// but not in the list cleared (both walks from the last).
-pub fn tree_apply_saved_editor_obsoleted<H: TechHost + ?Sized>(h: &mut H, _t: Tree) {
-    let listed = tree_saved_copy(h).editor_obsoleted;
-    let mut cleared = Vec::new();
-    for id in node_ids(h).into_iter().rev() {
-        let Some(n) = h.node(id) else { continue };
-        let d = h.node_data(n);
-        if !d.mObsoletedByDefault {
-            continue;
-        }
-        if !listed.contains(&(d.mID as i32)) {
-            cleared.push(id);
-        }
-    }
-    for id in listed {
-        if let Some(n) = h.node(id) {
-            node_set_editor_obsoleted(h, n, true, true);
-        }
-    }
-    // the original walks its list from the last entry (the list holds them first to last in reverse id order)
-    for id in cleared.into_iter().rev() {
-        if let Some(n) = h.node(id) {
-            node_set_editor_obsoleted(h, n, false, true);
+impl store::TechStore {
+    /// Both walks only modify editor flags. Resolve membership before
+    /// changing any flags, then undo defaults in the original forward order.
+    fn restore_editor_flags(&mut self, tree: TechTreeId) {
+        let listed = self.tree_fields(tree).mSaved.as_ref().map(|s| s.editor_obsoleted.clone()).unwrap_or_default();
+        let cleared = self
+            .node_ids(tree)
+            .into_iter()
+            .filter(|&id| {
+                let Some(n) = self.tree_get(tree, id) else { return false };
+                let d = &self.node_data(n).expect("loaded technology").fields;
+                d.mObsoletedByDefault && !listed.contains(&d.mID)
+            })
+            .collect::<Vec<_>>();
+        for (ids, value) in [(listed, true), (cleared, false)] {
+            for id in ids {
+                if let Some(n) = self.tree_get(tree, id) {
+                    self.mark_editor_nodes(tree, n, value, true);
+                }
+            }
         }
     }
 }
@@ -1185,24 +1247,35 @@ pub fn tree_apply_saved_editor_obsoleted<H: TechHost + ?Sized>(h: &mut H, _t: Tr
 /// `EETechTree::ApplySavedState`: the editor flags, the epoch range, the research, each epoch's saved counter, then
 /// every epoch's availability with its counting on, the interface.
 pub fn tree_apply_saved_state<H: TechHost + ?Sized>(h: &mut H, t: Tree, apply_obsoleted: bool, apply_research: bool) {
-    if apply_obsoleted {
-        tree_apply_saved_editor_obsoleted(h, t);
-    }
-    let v = tree_view(h);
+    let v = if apply_obsoleted {
+        h.write_store(|s| {
+            s.restore_editor_flags(t.0);
+            TreeView::of(s.tree_fields(t.0))
+        })
+    } else {
+        tree_view(h)
+    };
     tree_set_epoch_range(h, t, v.start, v.end);
     if apply_research {
         tree_apply_saved_research(h, t);
     }
-    for (epoch, sol) in tree_saved_copy(h).sols {
-        if epoch_in_range(h, epoch) {
-            let e = h.epoch(epoch);
-            h.update_node(e, |f| f.mCurrentSOL = sol as i32);
-        }
-    }
-    for i in 0..h.epochs() {
-        let e = h.epoch(i);
-        h.update_availability(e);
-        h.update_node(e, |f| f.mIsCountingSOL = true);
+    // Keep the count fixed but allow each availability callback to replace
+    // subsequent entries. Enable counting before resolving the next slot.
+    let (count, mut next) = h.write_store(|s| {
+        let count = s.restore_counters(t.0);
+        (count, s.tree_fields(t.0).epoch(0))
+    });
+    for index in 0..count {
+        let epoch = next.expect("an epoch on the list");
+        h.update_availability(epoch);
+        next = h.write_store(|s| {
+            s.fields_mut(epoch).mIsCountingSOL = true;
+            if index + 1 < count {
+                s.tree_fields(t.0).epoch(i64::from(index + 1))
+            } else {
+                None
+            }
+        });
     }
     h.refresh(TechRefresh::CurrentEpoch);
 }
@@ -1663,6 +1736,85 @@ impl LatestEffect {
     }
 }
 
+/// A tree operation borrows the installed generation. The walk retains
+/// only the tree ID when an event, interface or media callback can reenter.
+pub(super) struct TreeMutation<'a> {
+    world: &'a mut crate::World,
+    id: TechTreeId,
+}
+
+impl<'a> TreeMutation<'a> {
+    pub(super) fn new(world: &'a mut crate::World, id: TechTreeId) -> Self {
+        Self { world, id }
+    }
+
+    pub(super) fn event(
+        self,
+        event: i32,
+        id: i32,
+        unit: Option<crate::ids::UnitId>,
+    ) -> crate::scenario::event::PendingEvent {
+        crate::scenario::event::PendingEvent::prepare(self.world, self.id, event, id, unit)
+    }
+
+    fn refresh(self, change: TechRefresh) {
+        change.apply(self.world, self.id)
+    }
+
+    /// Computer players must receive the epoch callback before the stat
+    /// changes. Other players can finish the update in this borrow.
+    #[cfg(not(test))]
+    fn research_recipient(self) -> Option<u64> {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id);
+        if player == 0 {
+            return None;
+        }
+        if kind_of(self.world, player) == EeUnitsPlayerKindTag::Computer {
+            return Some(player);
+        }
+        self.record_research(player);
+        None
+    }
+
+    #[cfg(not(test))]
+    fn record_research(self, player: u64) {
+        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
+    }
+
+    fn progress(self, change: EpochProgress) -> bool {
+        let world = self.world;
+        let tree = world.tech_mut().tree_fields_mut(self.id);
+        if !change.apply(tree) {
+            return false;
+        }
+        #[cfg(not(test))]
+        {
+            // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
+            let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
+            match change {
+                EpochProgress::Researched => series.raise_in(world, 1),
+                EpochProgress::Set(0) => (),
+                EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => series.set_in(world, epoch),
+            }
+        }
+        true
+    }
+
+    /// Re-read the media flag and owner after the obsolete event and
+    /// interface refresh. The caller clears the flag after delivery.
+    fn unload_obsolete_media(self, node: TechNodeId) -> bool {
+        let world = self.world;
+        let Some(class) = crate::tech::tree_objects::needed_unit_media(world, node) else { return false };
+        if !world.tech().fields(node).mIsUnitMediaLoaded {
+            return false;
+        }
+        let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
+        world.tech_media(player as usize, Media::Class, class, false);
+        true
+    }
+}
+
 pub struct TreeWalk<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     recording: std::sync::Arc<crate::app::capture::Recording>,
@@ -1671,15 +1823,6 @@ pub struct TreeWalk<'a> {
     epoch_steps: Vec<[i32; 2]>,
 }
 impl<'a> TreeWalk<'a> {
-    pub fn in_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, id: TechTreeId) -> Self {
-        let recording = owner.inspect(|world| world.shared.recording.clone());
-        Self::bind(owner, id, recording)
-    }
-    pub fn of_node_in_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, node: TechNodeId) -> Option<Self> {
-        let (tree, recording) =
-            owner.inspect(|world| Some((world.tech().fields(node).mTree?, world.shared.recording.clone())))?;
-        Some(Self::bind(owner, tree, recording))
-    }
     fn bind(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         id: TechTreeId,
@@ -1705,9 +1848,6 @@ impl TreeRecords for TreeWalk<'_> {
 impl TechHost for TreeWalk<'_> {
     fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
         self.recording.active().then(|| self.recording.clone())
-    }
-    fn player_index(&mut self) -> i32 {
-        self.tree_fields(|t| t.mPlayerIndex)
     }
     fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
         cap::research_node(self, self.t, n, unit)
@@ -1739,104 +1879,64 @@ impl TechHost for TreeWalk<'_> {
     fn capture_epochs(&mut self, change: EpochChange) {
         cap::epochs_record(self, self.t, change)
     }
-    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
-        let (_suppression, slots) =
-            self.read_store(|store, _| (store.events.suppress(), store.tree_fields(self.t.0).epochs().len() as i32));
+    fn begin_epoch_steps(&mut self, epoch: i32) -> EpochWalk {
+        let walk = self.read_store(|store, world| {
+            let suppression = store.events.suppress();
+            let fields = store.tree_fields(self.t.0);
+            let slots = fields.epochs().len() as i32;
+            // Compare published handles, including the two null slots before publication.
+            let local = (0..slots).contains(&epoch)
+                && crate::world::WorldView::from_world(world).is_none_or(|view| {
+                    view.player(fields.mPlayerIndex as usize).map(|p| p.handle())
+                        == view.current_player().map(|p| p.handle())
+                });
+            EpochWalk { _suppression: suppression, slots, local }
+        });
         self.epoch_steps.clear();
-        run(self, slots);
+        walk
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         if self.recording.active() {
             self.epoch_steps.push([step, epoch]);
         }
     }
-    fn capture_research(&mut self, epoch: i32, local: bool) {
+    fn capture_research(&mut self, epoch: i32, walk: EpochWalk) {
         let steps = std::mem::take(&mut self.epoch_steps);
-        cap::research_to_epoch_record(self, self.t, epoch, local, &steps)
-    }
-    fn effect_count(&mut self, n: TechNodeId) -> i32 {
-        self.read_store(|store, _| store.research_step(n, None, None).0 as i32)
-    }
-    fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
-        self.read_store(|store, _| {
-            store.research_step(n, Some(index as usize), Some(100000)).1.and_then(|step| step.effect)
-        })
-        .unwrap_or_default()
+        cap::research_to_epoch_record(self, self.t, epoch, walk.local, &steps)
     }
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) {
         #[cfg(not(test))]
-        crate::scenario::event::ee_scenario_ev_trigger(self.owner, self.t.0, event, id, unit);
+        {
+            let pending = store::edit_in(self.owner, |edit| edit.tree(self.t.0).event(event, id, unit));
+            pending.dispatch(self.owner);
+        }
         #[cfg(test)]
         let _ = (event, id, unit);
     }
     fn refresh(&mut self, change: TechRefresh) {
-        self.owner.update(|world| change.apply(world, self.t.0));
+        store::edit_in(self.owner, |edit| edit.tree(self.t.0).refresh(change));
     }
     fn on_researched(&mut self, id: i32) {
         #[cfg(not(test))]
-        {
-            let player = self.owner.inspect(|world| crate::tech::tree_objects::tree_owner_in(world, self.t.0));
-            if player != 0 {
-                crate::units::player_kind::epoch_reached(self.owner, player, id);
-                crate::units::player_stats::series(player, 0x13).raise(self.owner, 1);
-            }
+        if let Some(player) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).research_recipient()) {
+            crate::cp::player_game::epoch_reached_in(self.owner, player, id);
+            store::edit_in(self.owner, |edit| edit.tree(self.t.0).record_research(player));
         }
         #[cfg(test)]
         self.owner.update(|world| world.researched(id));
     }
     fn progress(&mut self, change: EpochProgress) -> bool {
-        self.owner.update(|world| {
-            let tree = world.tech_mut().tree_fields_mut(self.t.0);
-            if !change.apply(tree) {
-                return false;
-            }
-            #[cfg(not(test))]
-            {
-                // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
-                let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
-                match change {
-                    EpochProgress::Researched => series.raise_in(world, 1),
-                    EpochProgress::Set(0) => (),
-                    EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => {
-                        series.set_in(world, epoch)
-                    }
-                }
-            }
-            true
-        })
+        store::edit_in(self.owner, |edit| edit.tree(self.t.0).progress(change))
     }
     fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool {
-        // Re-read both flags and owner after the obsolete hook and interface refresh.
-        self.owner.update(|world| {
-            let Some(class) = crate::tech::tree_objects::needed_unit_media(world, node) else { return false };
-            if !world.tech().fields(node).mIsUnitMediaLoaded {
-                return false;
-            }
-            let player = crate::tech::tree_objects::tree_owner_in(world, self.t.0);
-            world.tech_media(player as usize, Media::Class, class, false);
-            true
-        })
-    }
-    fn is_local(&mut self) -> bool {
-        self.read_store(|store, world| {
-            // Compare published handles, including the two null slots before publication.
-            let Some(view) = crate::world::WorldView::from_world(world) else { return true };
-            let slot = store.tree_fields(self.t.0).mPlayerIndex as usize;
-            view.player(slot).map(|p| p.handle()) == view.current_player().map(|p| p.handle())
-        })
-    }
-    fn media(&mut self, player: usize, kind: Media, id: i32, load: bool) {
-        if kind == Media::Epoch {
-            #[cfg(not(test))]
-            crate::units::player_kind::epoch_media(self.owner, player as u64, id, load);
-        } else {
-            self.owner.update(|world| world.tech_media(player, kind, id, load));
-        }
+        store::edit_in(self.owner, |edit| edit.tree(self.t.0).unload_obsolete_media(node))
     }
 }
-/// Save streams need the tree's own records and a file, never gameplay callbacks.
+/// The concrete player archive transfers only file primitives through
+/// SaveCtx. Its memory and disk backends never invoke simulation callbacks.
+/// Generic TechFile users can still reacquire their records between fields.
 struct Archive<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    world: &'a mut crate::World,
     tree: Tree,
     file: crate::units::player_save::SaveCtx,
 }
@@ -1848,10 +1948,10 @@ impl TreeRecords for Archive<'_> {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line as u32, "false");
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        store::with_in(self.owner, f)
+        f(self.world.tech(), self.world)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        store::with_mut_in(self.owner, f)
+        f(self.world.tech_mut())
     }
 }
 impl TechFile for Archive<'_> {
@@ -1869,23 +1969,19 @@ impl TechFile for Archive<'_> {
     }
 }
 
-pub(crate) fn load_player_tree_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+pub fn load_player_tree_in(
+    world: &mut crate::World,
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,
     (major, minor): (u32, u32),
 ) -> i32 {
     let tree = Tree(id);
-    tree_load(&mut Archive { owner, tree, file }, tree, major, minor)
+    tree_load(&mut Archive { world, tree, file }, tree, major, minor)
 }
 
-pub(crate) fn save_player_tree_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    id: TechTreeId,
-    file: crate::units::player_save::SaveCtx,
-) -> i32 {
+pub fn save_player_tree_in(world: &mut crate::World, id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
     let tree = Tree(id);
-    tree_save(&mut Archive { owner, tree, file }, tree)
+    tree_save(&mut Archive { world, tree, file }, tree)
 }
 
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).
@@ -1899,22 +1995,28 @@ pub fn fill_from_record(n: &mut EeTechNodeFields, d: &mut EeTechNodeDataFields, 
 }
 
 /// Retain the tree generation and recording across reentrant world updates.
-pub(crate) struct BoundTree {
+pub struct BoundTree {
     recording: std::sync::Arc<crate::app::capture::Recording>,
     id: TechTreeId,
 }
 
 impl BoundTree {
-    pub(crate) fn resolve(world: &crate::World, id: TechTreeId) -> Option<Self> {
+    /// A known live tree needs only its session's recording, even when no
+    /// game state is currently borrowed.
+    pub fn live(session: &crate::world::game_hooks::SharedWorld, id: TechTreeId) -> Self {
+        Self { id, recording: session.recording.clone() }
+    }
+
+    pub fn resolve(world: &crate::World, id: TechTreeId) -> Option<Self> {
         world.tech().tree(id)?;
-        Some(Self { id, recording: world.shared.recording.clone() })
+        Some(Self::live(&world.shared, id))
     }
 
     pub(crate) fn of_node(world: &crate::World, node: TechNodeId) -> Option<Self> {
         Self::resolve(world, world.tech().fields(node).mTree?)
     }
 
-    pub(crate) fn walk_in<'a>(&'a self, owner: &'a dyn crate::world::game_hooks::GameWorld) -> TreeWalk<'a> {
+    pub fn walk_in<'a>(&self, owner: &'a dyn crate::world::game_hooks::GameWorld) -> TreeWalk<'a> {
         TreeWalk::bind(owner, self.id, self.recording.clone())
     }
 }
@@ -1941,19 +2043,13 @@ impl TreeWalk<'_> {
     pub fn set_obsolete(mut self, node: TechNodeId, value: bool) {
         node_set_obsolete(&mut self, node, value, false);
     }
-    pub fn node_media(mut self, node: TechNodeId, player: usize, load: bool) {
-        crate::tech::node_media::node_media(&mut self, node, player, load);
-    }
+    #[cfg(test)]
     pub(crate) fn make_available(mut self, node: TechNodeId) {
         node_make_available(&mut self, node);
     }
     #[cfg(not(test))]
     pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: i32) {
         epoch_research_kind(&mut self, epoch, kind, true);
-    }
-    #[cfg(not(test))]
-    pub(crate) fn epoch_media(mut self, epoch: TechNodeId, kind: i32, load: bool, player: usize) {
-        crate::tech::node_media::epoch_media_of_kind(&mut self, epoch, kind, load, player);
     }
     pub fn research(mut self, id: i32, researcher: Option<crate::ids::UnitId>) {
         let t = self.t;

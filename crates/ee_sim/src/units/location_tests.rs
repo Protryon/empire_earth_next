@@ -25,11 +25,11 @@ impl GoalHost for World {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         crate::units::rust_goal::TEST_GOAL_OWNER
     }
-    fn reference(&mut self, o: u64, g: bool) {
-        self.log.push(format!("ref {o:x} {g}"));
+    fn reference(&mut self, o: u64) {
+        self.log.push(format!("ref {o:x} false"));
     }
-    fn dereference(&mut self, o: u64, g: bool) {
-        self.log.push(format!("deref {o:x} {g}"));
+    fn dereference(&mut self, o: u64) {
+        self.log.push(format!("deref {o:x} false"));
     }
     fn unit_id(&mut self, u: u64) -> u32 {
         u as u32
@@ -48,9 +48,6 @@ impl GoalHost for World {
     }
     fn start_action(&mut self, u: u64, a: i64) {
         self.log.push(format!("start {u:x} {a}"));
-    }
-    fn find_unit(&mut self, id: u32, _c: bool) -> u64 {
-        u64::from(id)
     }
     fn unit_position(&mut self, _u: u64) -> [f32; 3] {
         [0.0; 3]
@@ -117,8 +114,14 @@ impl World {
 }
 
 impl LocationHost for World {
-    fn unit_category(&mut self, _u: u64) -> i64 {
-        self.category
+    fn starting_action(&mut self, u: u64, destination: EeUnitsLocationGoal) -> i64 {
+        let t = self.transformation;
+        let position = (!airborne(self.category)).then(|| [t.x(), t.y(), t.z()]);
+        let (action, reset) = destination.movement(position);
+        if reset {
+            self.log.push(format!("search timer {u:x} 0"));
+        }
+        action
     }
     fn unit_transformation(&mut self, _u: u64) -> GeTransformation {
         self.transformation
@@ -126,9 +129,6 @@ impl LocationHost for World {
     fn set_transformation(&mut self, u: u64, t: &GeTransformation) {
         self.log.push(format!("transform {u:x}"));
         self.transformation = *t;
-    }
-    fn set_target_search_timer(&mut self, u: u64, v: i64) {
-        self.log.push(format!("search timer {u:x} {v}"));
     }
     fn goal_queue_len(&mut self, _u: u64) -> i64 {
         self.log.push("queue".into());

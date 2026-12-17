@@ -89,11 +89,6 @@ fn l() -> &'static EeGfxObjectLayout {
     LAYOUT.get().expect("ee_gfx: the object layout is registered (EEGraphicObject::LoadTable)")
 }
 
-/// The registered object layout (the readers outside this module: the orbitals' and complex units' members).
-pub fn object_layout() -> &'static EeGfxObjectLayout {
-    l()
-}
-
 /// A member of `T` at `base + off`.
 ///
 /// # Safety

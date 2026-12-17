@@ -112,7 +112,7 @@ impl PartialEq for GraphicRequest {
 
 impl GraphicRow {
     pub(crate) fn load_media(self: Arc<Self>, owner: &dyn crate::world::game_hooks::GameWorld, load: bool) {
-        owner.update(|world| world.graphic_request(GraphicRequest { row: self, load }));
+        crate::world::outputs::MediaRequest::graphic(GraphicRequest { row: self, load }).submit(owner);
     }
 }
 

@@ -19,12 +19,12 @@ struct Inner {
     table: Conductor,
     fields: ConductorFields,
     mixer: Option<MixerId>,
-    loader: usize,
+    loader: Option<sys::LoaderId>,
 }
 
 /// One conductor's state.
 struct SoundConductor {
-    lock: usize,
+    lock: sys::Section,
     performance: AtomicUsize,
     /// The folder the score files are read from (without its trailing separator).
     folder: Mutex<Vec<u8>>,
@@ -75,7 +75,14 @@ struct Dm<'a> {
     id: ConductorId,
     c: &'a SoundConductor,
     mixer: Option<MixerId>,
-    loader: usize,
+    loader: Option<sys::LoaderId>,
+}
+
+impl SoundConductor {
+    /// The performance (none before the conductor starts and after it stops).
+    fn performance(&self) -> Option<sys::PerformanceId> {
+        sys::PerformanceId::from_raw(self.performance.load(Ordering::SeqCst))
+    }
 }
 
 impl Host for Dm<'_> {
@@ -83,28 +90,25 @@ impl Host for Dm<'_> {
         self.mixer.and_then(MixerId::output_rate).unwrap_or(0)
     }
     fn start(&mut self, rate: u32) -> bool {
-        let mut loader = 0usize;
-        let mut performance = 0usize;
-        if sys::dm_loader_create(&mut loader, sys::DM_LOADER_DOWNLOAD) != sys::DM_SUCCESS {
+        let Ok(loader) = sys::dm_loader_create(sys::DM_LOADER_DOWNLOAD) else {
             return false;
-        }
+        };
         let me = self.id;
         let resolver = Box::new(move |file: &str| resolve(me, file));
-        if sys::dm_loader_add_resolver(loader, resolver) == sys::DM_SUCCESS
-            && sys::dm_performance_create(&mut performance, rate) == sys::DM_SUCCESS
-        {
-            self.loader = loader;
-            self.c.performance.store(performance, Ordering::SeqCst);
+        let performance = sys::dm_loader_add_resolver(loader, resolver).and_then(|()| sys::dm_performance_create(rate));
+        if let Ok(performance) = performance {
+            self.loader = Some(loader);
+            self.c.performance.store(performance.raw(), Ordering::SeqCst);
             return true;
         }
-        sys::dm_loader_release(loader);
+        sys::dm_loader_release(Some(loader));
         false
     }
     fn release(&mut self) {
-        sys::dm_performance_release(self.c.performance.load(Ordering::SeqCst));
+        sys::dm_performance_release(self.c.performance());
         sys::dm_loader_release(self.loader);
         self.c.performance.store(0, Ordering::SeqCst);
-        self.loader = 0;
+        self.loader = None;
     }
     fn set_music_source(&mut self, on: bool) {
         let Some(mixer) = self.mixer else {
@@ -120,11 +124,7 @@ impl Host for Dm<'_> {
     }
     fn load(&mut self, name: &[u8]) -> Option<Score> {
         let name = String::from_utf8_lossy(name);
-        let mut segment = 0usize;
-        let r = sys::dm_loader_get_segment(self.loader, &name, &mut segment);
-        if r != sys::DM_SUCCESS || segment == 0 {
-            return None;
-        }
+        let segment = sys::dm_loader_get_segment(self.loader?, &name).ok()?;
         Some(objects::score_new(segment, false))
     }
     fn delete(&mut self, s: Score) {
@@ -134,34 +134,31 @@ impl Host for Dm<'_> {
         s.is_secondary().unwrap_or(false)
     }
     fn play(&mut self, s: Option<Score>, timing: Timing) -> bool {
-        let segment = s.and_then(Score::segment).unwrap_or(0);
-        let p = self.c.performance.load(Ordering::SeqCst);
-        sys::dm_performance_play_segment(p, segment, timing as i32) == sys::DM_SUCCESS
+        let segment = s.and_then(Score::segment);
+        sys::dm_performance_play_segment(self.c.performance(), segment, timing as i32).is_ok()
     }
     fn play_transition(&mut self, s: Score, pattern: Embellishment) -> bool {
-        let segment = s.segment().unwrap_or(0);
-        let p = self.c.performance.load(Ordering::SeqCst);
-        sys::dm_performance_play_transition(p, segment, pattern as i32, sys::DM_TIMING_MEASURE) == sys::DM_SUCCESS
+        sys::dm_performance_play_transition(self.c.performance(), s.segment(), pattern as i32, sys::DM_TIMING_MEASURE)
+            .is_ok()
     }
     fn set_performance_volume(&mut self, amplitude: f32) {
-        sys::dm_performance_set_volume(self.c.performance.load(Ordering::SeqCst), amplitude);
+        sys::dm_performance_set_volume(self.c.performance(), amplitude);
     }
     fn set_groove_level(&mut self, level: u8) {
-        sys::dm_performance_set_groove_level(self.c.performance.load(Ordering::SeqCst), level);
+        sys::dm_performance_set_groove_level(self.c.performance(), level);
     }
     fn stop_all(&mut self, lookahead_ms: u32) {
-        sys::dm_performance_stop(self.c.performance.load(Ordering::SeqCst), lookahead_ms);
+        sys::dm_performance_stop(self.c.performance(), lookahead_ms);
     }
     fn set_reverb(&mut self, enabled: bool, gain: f32, mix: f32, time: f32, hf_ratio: f32) {
-        let p = self.c.performance.load(Ordering::SeqCst);
-        sys::dm_performance_set_reverb(p, enabled, gain, mix, time, hf_ratio);
+        sys::dm_performance_set_reverb(self.c.performance(), enabled, gain, mix, time, hf_ratio);
     }
 }
 
 impl SoundConductor {
     /// Runs `f` under the lock with the decisions' view.
     fn with<R>(&self, id: ConductorId, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> R) -> R {
-        sys::locked(self.lock, || {
+        sys::locked(&self.lock, || {
             let (mut table, mut fields, mixer, loader) = {
                 let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 (std::mem::take(&mut i.table), i.fields, i.mixer, i.loader)
@@ -183,12 +180,12 @@ impl SoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> ConductorId {
-    let lock = sys::ts_section_new();
+    let lock = sys::section_new();
     conductors().insert(SoundConductor {
         lock,
         performance: AtomicUsize::new(0),
         folder: Mutex::new(Vec::new()),
-        inner: Mutex::new(Inner { table: Conductor::new(), fields: ConductorFields::new(), mixer: None, loader: 0 }),
+        inner: Mutex::new(Inner { table: Conductor::new(), fields: ConductorFields::new(), mixer: None, loader: None }),
     })
 }
 
@@ -206,7 +203,7 @@ pub(crate) fn destroy(c: ConductorId) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::ts_section_free(cond.lock);
+    sys::section_free(&cond.lock);
     conductors().remove(c);
 }
 
@@ -216,9 +213,8 @@ fn render(context: usize, frames: &mut [f32]) {
     let Some(c) = ConductorId::from_raw(context).and_then(lookup) else {
         return;
     };
-    let p = c.performance.load(Ordering::SeqCst);
-    if p != 0 {
-        sys::dm_performance_render_pcm(p, frames, sys::DM_RENDER_FLOAT_STEREO);
+    if let Some(p) = c.performance() {
+        let _ = sys::dm_performance_render_pcm(p, frames);
     }
 }
 
@@ -326,7 +322,7 @@ impl ConductorId {
     pub fn set_music_folder(self, folder: &[u8]) -> Result<(), ConductorError> {
         let cond = lookup(self).ok_or(ConductorError::Invalid)?;
         let v = without_last_character(folder);
-        sys::locked(cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
+        sys::locked(&cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
         Ok(())
     }
 
@@ -386,14 +382,14 @@ mod tests {
 
     fn conductor() -> SoundConductor {
         SoundConductor {
-            lock: 0,
+            lock: crate::sound::sys::section_new(),
             performance: AtomicUsize::new(0),
             folder: Mutex::new(b"x".to_vec()),
             inner: Mutex::new(Inner {
                 table: Conductor::new(),
                 fields: ConductorFields::new(),
                 mixer: None,
-                loader: 0,
+                loader: None,
             }),
         }
     }

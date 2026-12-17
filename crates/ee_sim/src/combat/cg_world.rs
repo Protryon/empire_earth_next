@@ -1,19 +1,8 @@
 //! Combat geometry, visibility and mobile target positions.
-use crate::units::uu_tiles::Tile;
-
-fn combine_rings(origin: [f32; 3], inner: Vec<Tile>, mut outer: Vec<Tile>) -> Vec<Tile> {
-    // Equal distances depend on the original outer-before-inner input order.
-    outer.extend(inner);
-    let distance = |tile: &Tile| crate::units::uu::distance_squared_to_tile(origin, *tile);
-    crate::units::msvc_sort::sort_by(&mut outer, |a, b| distance(a) < distance(b));
-    outer
-}
-
 #[cfg(not(test))]
 pub(super) use game::*;
 #[cfg(not(test))]
 mod game {
-    use super::combine_rings;
     use crate::combat::world::Obstruction;
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
@@ -51,31 +40,15 @@ mod game {
         uu_reads::units_in_rectangle(regions, uu_reads::near_rect(center, radius), footprint, keep, &mut out);
         out
     }
-    pub(crate) fn firing_ring(
-        owner: &dyn GameWorld,
-        origin: [f32; 3],
-        unit: u64,
-        target: u64,
-        range: i32,
-        point: &mut Ge3DPoint,
-    ) -> bool {
-        let ((x, y), size) = owner
-            .inspect(|w| {
-                let u = UnitView::from_world_handle(w, target)?;
-                Some((u.tile_xy(), u.class_in(w).map_or(0, |k| k.tile_size())))
-            })
-            .unwrap_or_default();
-        let ring = |r| crate::units::uu_ffi::sorted_ring_tiles(owner, origin, x as i32, y as i32, size as i32, r, 0);
-        let tiles = combine_rings(origin, ring(range), ring(range.wrapping_add(1)));
+    pub(crate) fn firing_ring(owner: &dyn GameWorld, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
-        let found = crate::units::uu_direct::pick_tile_near(owner, &tiles, unit, target, false, &mut p);
+        let found = crate::units::uu_ffi::pick_tile_near_in(
+            owner,
+            (unit, target),
+            crate::units::uu_ffi::Approach::Firing,
+            &mut p,
+        );
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-}
-
-#[test]
-fn firing_ring_joins_the_rings_and_sorts_by_distance() {
-    let tiles = combine_rings([10., 10., 0.], vec![[20, 20], [11, 10]], vec![[30, 30], [10, 12]]);
-    assert_eq!(tiles, [[11, 10], [10, 12], [20, 20], [30, 30]]);
 }

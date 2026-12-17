@@ -6,8 +6,6 @@ use crate::world::Unit;
 struct File {
     data: std::collections::VecDeque<i64>,
     floats: std::collections::VecDeque<f32>,
-    turrets: Vec<f32>,
-    registered: Vec<EeUnitsLiveState>,
     unit: Option<Box<Unit>>,
     reads: Vec<char>,
     nested: Option<Box<File>>,
@@ -27,7 +25,9 @@ impl SaveIo for File {
             Primitive::ReadU32(v) => {
                 self.reads.push('u');
                 if let Some(inner) = self.nested.as_deref_mut() {
-                    assert_eq!(build_queue(inner, 0xf8), 0);
+                    let (status, queue) = build_queue(inner, 0xf8);
+                    assert_eq!(status, 0);
+                    inner.unit().complex.mBuildQueue = queue;
                 }
                 self.data.pop_front().map(|x| *v = x as u32)
             }
@@ -41,12 +41,6 @@ impl Restore for File {
     fn edit(&mut self, edit: UnitEdit) {
         edit.apply(self.unit());
     }
-    fn turrets(&self) -> Vec<f32> {
-        self.turrets.clone()
-    }
-    fn defer(&mut self, state: EeUnitsLiveState) {
-        self.registered.push(state)
-    }
 }
 
 #[test]
@@ -56,31 +50,31 @@ fn build_flags_are_local_to_each_load_and_absent_before_0xf8() {
         nested: Some(Box::new(File { data: [1, 33, 7].into(), ..Default::default() })),
         ..Default::default()
     };
-    assert_eq!(build_queue(&mut f, 0xf8), 0);
     let entry = |tech, flag| EeUnitsProductionEntry { mTechnology: tech, mFlag: flag };
-    assert_eq!(f.unit().complex.mBuildQueue, [entry(44, -1)]);
+    assert_eq!(build_queue(&mut f, 0xf8), (0, vec![entry(44, -1)]));
     assert_eq!(f.nested.as_mut().unwrap().unit().complex.mBuildQueue, [entry(33, 7)]);
     assert_eq!(f.reads, ['i', 'i', 'u']);
     f.data = [2, 10, 11].into();
-    assert_eq!(build_queue(&mut f, 0xf7), 0);
-    assert_eq!(f.unit().complex.mBuildQueue, [entry(10, 0), entry(11, 0)]);
+    assert_eq!(build_queue(&mut f, 0xf7), (0, vec![entry(10, 0), entry(11, 0)]));
     f.nested = None;
     f.data = [3, 10].into();
-    assert_eq!(build_queue(&mut f, 0xf8), 1);
-    assert!(f.unit().complex.mBuildQueue.is_empty());
+    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![]));
+    f.data = [2, 42, 3, 5].into();
+    assert_eq!(build_queue(&mut f, 0xf8), (1, vec![entry(42, 3)]));
 }
 
 #[test]
 fn the_id_lists_carry_the_value_through() {
     let mut f = File { data: [2, 7, 8].into(), ..Default::default() };
     let mut value = 99;
-    assert_eq!(ids(&mut f, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut value), 0);
+    assert_eq!(ids(&mut f, &mut value), (0, vec![7, 8]));
     assert_eq!(value, 8);
-    assert_eq!(f.unit().pending_load_refs().unwrap().cargo, [7, 8]);
     f.data = [2].into();
-    assert_eq!(ids(&mut f, UnitEdit::ClearCargo, UnitEdit::PushCargo, &mut value), 1);
+    assert_eq!(ids(&mut f, &mut value), (1, vec![]));
     assert_eq!(value, 8);
-    assert!(f.unit().pending_load_refs().unwrap().cargo.is_empty());
+    f.data = [2, 12].into();
+    assert_eq!(ids(&mut f, &mut value), (1, vec![12]));
+    assert_eq!(value, 12);
 }
 
 #[test]
@@ -107,34 +101,23 @@ fn the_unit_variables_go_to_their_slots() {
 }
 
 #[test]
-fn the_live_state_registers_its_contacts_and_itself() {
+fn the_live_state_returns_contacts_only_after_a_complete_read() {
     // next frame, AI state, trigger time, 1 attacker (6), 1 tile (2), then the running state's 7, 2 contacts
     let longs = [5, 6, 7, 1, 1, 2, 3, 4, 50, 60, 1, 8, 9, 100, 0, 3, 100000, 20, 0, 40, 2, 71, 72];
-    let mut f = File {
-        data: longs.into(),
-        floats: [0.5, 1.0, 0.25, 0.75, 2.0].into(),
-        turrets: vec![0.5],
-
-        ..Default::default()
-    };
-    assert_eq!(live_state(&mut f, true), 0);
-    assert_eq!(f.registered.len(), 1);
-    let state = &f.registered[0];
+    let mut f = File { data: longs.into(), floats: [0.5, 1.0, 0.25, 0.75, 2.0].into(), ..Default::default() };
+    let state = live_state(&mut f, true, vec![0.5]).unwrap();
     assert!(state.running);
     assert_eq!(state.frame, 100);
     assert_eq!(state.bounded_path_tiles, [(8, 9)]);
     assert!(f.data.is_empty() && f.floats.is_empty());
     assert_eq!(state.turret_angles, [0.5]);
     assert_eq!(state.contacts.as_deref(), Some(&[71u32, 72][..]));
-    // a later unit does not register the restore again; no running state, no contacts
+    // No running state, no contacts.
     let mut f = File { data: [5, 6, 7, 0, 0].into(), floats: [0.0; 5].into(), ..Default::default() };
-    assert_eq!(live_state(&mut f, false), 0);
-    assert_eq!(f.registered.len(), 1);
-    assert_eq!(f.registered[0].contacts, None);
+    assert_eq!(live_state(&mut f, false, vec![]).unwrap().contacts, None);
     // a failed read registers nothing
     let mut f = File { data: [5].into(), floats: [0.0; 5].into(), ..Default::default() };
-    assert_eq!(live_state(&mut f, true), 1);
-    assert!(f.registered.is_empty());
+    assert_eq!(live_state(&mut f, true, vec![]), Err(1));
 }
 
 #[test]
@@ -145,10 +128,10 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
         Unit,
     };
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let (unit, queue) = owner.update(|w| {
+    let unit = owner.update(|w| {
         let mut u = Box::new(Unit::new(true));
         u.complex.mTurretAngles = vec![3., 4.];
-        (w.units_mut().insert(u, false).1, w.shared.fixups.clone())
+        w.units_mut().insert(u, false).1
     });
     let mut s = EeUnitsLiveState {
         contacts: None,
@@ -174,16 +157,10 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     };
     type Parts = Box<dyn FnOnce(&dyn GameWorld) -> usize + Send>;
     let restore = |current, state, parts: Parts| {
-        let step = crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
-            live_apply(world, unit, current, state, parts)
-        }));
-        queue.queue(step);
-        queue.run(|step| {
-            let post = owner.update(|w| step.apply(w));
-            if let Some(commit) = post.and_then(|run| run(owner)) {
-                owner.update(commit);
-            }
-        });
+        let angles = owner.update(|w| live_apply(w, unit, current, state));
+        if let Some(commit) = angles.and_then(|angles| angles.limit(parts(owner))) {
+            owner.update(|w| commit.apply(w));
+        }
     };
     restore(0, s.clone(), Box::new(|_| panic!("stale unit")));
     assert!(with_unit_in(owner, unit, |u| u.complex.mIgnoredTargets.is_empty()).unwrap());
@@ -237,7 +214,7 @@ fn model_lookup_can_replace_the_unit_before_angle_restoration() {
     let mut world = crate::World::new();
     let (old, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let state = EeUnitsLiveState { turret_angles: vec![4.], ..Default::default() };
-    let post = live_apply(&mut world, unit, unit, state, |_| 1).unwrap();
+    let post = live_apply(&mut world, unit, unit, state).unwrap();
     let mut old_record = world.units_mut().remove(old).unwrap();
     old_record.unit.complex.mTurretAngles = vec![8.];
     let (new, handle) = world.units_mut().insert(old_record.unit, false);
@@ -245,6 +222,6 @@ fn model_lookup_can_replace_the_unit_before_angle_restoration() {
     assert_ne!(new, old);
     let owner: &dyn crate::world::game_hooks::GameWorld =
         &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    owner.update(post(owner).unwrap());
+    owner.update(|w| post.limit(1).unwrap().apply(w));
     owner.inspect(|w| assert_eq!(w.units().get(new).unwrap().complex.mTurretAngles, [8.]));
 }

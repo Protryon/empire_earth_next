@@ -14,58 +14,16 @@ use crate::combat::world::*;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 
-/// `object` read through the world views (a live unit the query was handed).
-fn unit<R>(owner: &dyn GameWorld, object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
-    owner.inspect(|w| f(w, &UnitView::from_world_handle(w, object)?))
-}
+use crate::units::rec;
 
 pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    owner.inspect(|w| {
-        let u = UnitView::from_world_handle(w, object)?;
-        let g = u.complex_unit_in(w)?;
-        let (next, previous) = (g.next_part_id(), g.previous_part_id());
-        let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
-        let middle = next.is_some() && after_next.is_none() && previous.is_some();
-        Some((next.is_none() && previous.is_some()) || middle)
-    })
+    rec::with_world_unit_in(owner, object, |w, id, _| side_part_in(w, &UnitView::from_world_id(w, id)?))?
 }
+
+pub(crate) use crate::combat::reads::side_part_in;
 
 pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    owner.inspect(|w| {
-        let u = w.units().get_by_handle(object)?;
-        let b = crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)?;
-        let melee = w.class(u.unit.mUnitClass?)?.fields.mIsMelee;
-        Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
-    })
-}
-
-pub(super) fn damage_inputs(
-    owner: &dyn GameWorld,
-    source: u64,
-    target: u64,
-    factors: Option<(i32, i32)>,
-    i: &mut crate::combat::EeCombatDamageIn,
-) {
-    if let Some((ammo, _)) = factors {
-        i.attack_factor = crate::combat::captured::attack_factor_for(owner, source, target, Some(ammo));
-    }
-    owner.inspect(|world| {
-        let data = &world.data;
-        if let Some((_, weapon)) = factors {
-            let column = UnitView::from_world_handle(world, target)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |class| class.unit_class().fields.mWeapon);
-            i.weapon_factor = data.hit_factors[column as usize][weapon as usize];
-        }
-        let rules = &data.rules.combat;
-        i.minimum_damage = rules.minimum_damage as i32;
-        i.fanatic_factor = data.rule_float(&rules.fanatic_factor);
-        i.elevation_step = rules.elevation_step;
-        i.ally_factor = rules.ally_factor;
-        i.herd_ally_factor = rules.herd_ally_factor;
-        i.trample_damage = rules.trample_damage as i32;
-        i.trample_threshold = rules.trample_threshold;
-    });
+    rec::with_world_unit_in(owner, object, |w, _, u| super::retaliation::Behavior::read(w, u).map(|b| b.moves_freely))?
 }
 
 pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
@@ -74,13 +32,12 @@ pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
-pub(super) fn retaliate(owner: &dyn GameWorld, object: u64, target: u64, location: bool) -> u64 {
-    let goal = if location {
-        let [x, y, _] = unit(owner, target, |w, u| Some(u.location_in(w))).unwrap_or_default();
+pub(super) fn retaliate(owner: &dyn GameWorld, object: u64, target: u64, location: Option<[f32; 3]>) -> u64 {
+    let goal = if let Some(location) = location {
         crate::units::goal_calls::goal_new_location_in(
             owner,
             false,
-            crate::units::location::EeUnitsLocationGoal { location: [x, y, 0.], ..Default::default() },
+            crate::units::location::EeUnitsLocationGoal { location, ..Default::default() },
         )
     } else {
         crate::units::goal_calls::attack_in(owner, false, object, target, false)
@@ -93,8 +50,8 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
     let action = start_action(owner, clone);
-    if unit(owner, helper, |world, u| {
-        Some(crate::units::script::class_action(world, u.class_in(world)?.unit_class(), action))
+    if rec::with_unit_and_class_in(owner, helper, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, action))
     })
     .unwrap_or(0)
         == 0
@@ -113,7 +70,7 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
         start_action(owner, clone) as i64,
     );
     // The goal or action may have changed the helper's class.
-    if let Some(class) = unit(owner, helper, |w, u| Some(u.class_in(w)?.handle())) {
+    if let Some(class) = rec::with_unit_class_in(owner, helper, |_, class| class.as_handle()) {
         crate::units::uck_kinds::game::action_for_owner(owner, class, helper);
     }
 }

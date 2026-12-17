@@ -2,7 +2,7 @@
 //! round): `EESaveTowns`, `EELoadTowns` and the pending towns a load keeps until each player's `RepairPointers`
 //! makes them (`EEMakeSavedTowns`: 0.268 on) or matches the rebuilt towns to them by hull (`EEApplySavedTowns`).
 //!
-//! The world owns immutable pending data. Repair takes a shared snapshot before any constructors run.
+//! File IO uses owned rows. Each player repairs its towns in one borrowed world phase.
 
 use std::collections::BTreeMap;
 
@@ -13,12 +13,9 @@ const OK: i32 = 0;
 /// `kErrorBeyondEnd`: an area read short.
 const BEYOND_END: i32 = 0xa;
 
-pub trait TownHost: SaveIo + FilePrims {
-    fn counter(&self) -> i32;
-    fn players(&self) -> u32;
+pub trait TownHost {
     fn occupied(&mut self, player: u32) -> Vec<usize>;
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown;
-    fn area(&mut self, player: u32, index: usize) -> Vec<u8>;
     fn stage(&mut self, player: u32, saved: &SavedTown) -> bool;
     fn discard(&mut self);
     fn commit(&mut self, player: u32);
@@ -53,23 +50,20 @@ pub struct PendingTowns {
 /// `EESaveTowns`: the id counter, the players, and per player its towns (in slot order, empty slots skipped): id,
 /// hull, counters, flags, continent and area; stops at the first failed write and returns its result.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-pub fn save(host: &mut dyn TownHost) -> i32 {
-    let mut r = host.write_long(host.counter());
-    let players = host.players();
+fn write(host: &mut (impl SaveIo + FilePrims), counter: i32, players: Vec<Vec<SavedTown>>) -> i32 {
+    let mut r = host.write_long(counter);
     if r == OK {
-        r = host.write_ulong(players);
+        r = host.write_ulong(players.len() as u32);
     }
-    for p in 0..players {
+    for slots in players {
         if r != OK {
             break;
         }
-        let slots = host.occupied(p);
         r = host.write_ulong(slots.len() as u32);
-        for t in slots {
+        for town in slots {
             if r != OK {
                 break;
             }
-            let town = host.snapshot(p, t);
             r = host.write_long(town.id);
             if r == OK {
                 r = host.write_ulong(town.hull.len() as u32);
@@ -98,7 +92,7 @@ pub fn save(host: &mut dyn TownHost) -> i32 {
             if r == OK {
                 r = host.write_long(town.continent);
             }
-            let area = host.area(p, t);
+            let area = town.area;
             if r == OK {
                 r = host.write_ulong(area.len() as u32);
             }
@@ -110,10 +104,10 @@ pub fn save(host: &mut dyn TownHost) -> i32 {
     r
 }
 
-/// `EELoadTowns`: reads what [`save`] wrote (the areas and continents only when `areas`); the towns become pending
+/// `EELoadTowns`: reads what [`write`] wrote (the areas and continents only when `areas`); the towns become pending
 /// only when every read succeeded. Returns the last read's result.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub fn load(host: &mut dyn TownHost, areas: bool) -> (i32, Option<PendingTowns>) {
+pub fn load(host: &mut (impl SaveIo + FilePrims), areas: bool) -> (i32, Option<PendingTowns>) {
     let mut players_towns: BTreeMap<u32, Vec<SavedTown>> = BTreeMap::new();
     let mut counter = 0;
     let mut r = host.read_long(&mut counter);
@@ -185,7 +179,7 @@ pub fn load(host: &mut dyn TownHost, areas: bool) -> (i32, Option<PendingTowns>)
 
 /// `EEMakeSavedTowns`: the player's towns made from the pending ones (each one's area, continent, counters and
 /// flags, in the saved order); false (nothing made) when the save has no areas or an area cannot be read.
-pub fn make(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32) -> bool {
+pub fn make(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: u32) -> bool {
     let Some(pending) = pending.filter(|p| p.counter >= 0 && p.areas) else {
         return false;
     };
@@ -215,7 +209,7 @@ fn restore_counter(counter: &mut i32, pending: Option<&PendingTowns>) {
 /// in slot order) takes its id, counters and flags; the towns are indexed by id again, and when every saved town
 /// is matched and no other was rebuilt they take the saved order.
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32) {
+fn apply(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: u32) {
     let Some(pending) = pending.filter(|p| p.counter >= 0) else {
         return;
     };
@@ -251,20 +245,27 @@ fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u32) {
     }
 }
 
-/// `EESaveTowns` on the saved game's `FSFile` (`file`).
-#[cfg(not(test))]
-pub fn save_file(owner: &dyn crate::world::game_hooks::GameWorld, file: usize) -> i32 {
-    save(&mut crate::units::town_split::game::writer(owner, file))
+/// Own the town counter, hulls and area bytes before the first file write.
+pub struct TownArchive {
+    counter: i32,
+    players: Vec<Vec<SavedTown>>,
+}
+
+impl TownArchive {
+    pub fn capture(world: &crate::World) -> Self {
+        let (counter, players) = super::town_split::archive(world);
+        Self { counter, players }
+    }
+
+    pub fn save_file(self, file: ee_base::fs::FileHandle) -> i32 {
+        write(&mut super::player_save::SaveCtx(file), self.counter, self.players)
+    }
 }
 
 /// Decode first, without a live arena borrow. The caller chooses the load destination.
 #[cfg(not(test))]
-pub fn load_file(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    file: usize,
-    areas: bool,
-) -> (i32, Option<PendingTowns>) {
-    load(&mut crate::units::town_split::game::host_in(owner, file, 0), areas)
+pub fn load_file(file: ee_base::fs::FileHandle, areas: bool) -> (i32, Option<PendingTowns>) {
+    load(&mut super::player_save::SaveCtx(file), areas)
 }
 
 impl PendingTowns {
@@ -272,7 +273,7 @@ impl PendingTowns {
     /// world's first tick. An interrupted load discards the queued cleanup.
     pub fn install(self, world: &mut crate::World) {
         world.pending_towns = Some(std::sync::Arc::new(self));
-        world.shared.fixups.after_load_world(Box::new(|world| world.pending_towns = None));
+        world.shared.fixups.queue(crate::world::game_hooks::WorldFixup::ClearTowns);
     }
 }
 
@@ -291,17 +292,16 @@ fn prepare(world: &mut crate::World, p: u64, apply: bool) -> Option<RepairSource
 
 /// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
 /// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
-#[cfg(not(test))]
-pub fn repair(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, apply: bool) -> bool {
-    // Keep the immutable save alive without holding an arena borrow during repair.
-    let Some(RepairSource { player, towns }) = owner.update(|world| prepare(world, p, apply)) else { return false };
-    let mut host = crate::units::town_split::game::host_in(owner, 0, p);
-    if apply {
+pub(super) fn repair_in(world: &mut crate::World, p: u64, apply: bool) -> (bool, Option<String>) {
+    let Some(RepairSource { player, towns }) = prepare(world, p, apply) else { return (false, None) };
+    let mut host = super::town_split::TownRepair::new(world, p);
+    let result = if apply {
         self::apply(&mut host, towns.as_deref(), player);
         true
     } else {
         make(&mut host, towns.as_deref(), player)
-    }
+    };
+    (result, host.diagnostic)
 }
 
 #[cfg(test)]

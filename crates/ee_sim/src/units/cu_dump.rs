@@ -4,7 +4,7 @@
 use crate::ids::{AreaEffectHandle, GoalId};
 #[cfg(test)]
 use crate::units::goals;
-use crate::units::{goal_obj, rec, rust_goal::GoalAction, script, unit_queries::UnitQueries};
+use crate::units::{goal_obj, rust_goal::GoalAction, script, unit_queries::UnitQueries};
 
 /// Snapshot the fixed fields of the dump from the same world as its two text sections.
 fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
@@ -55,6 +55,121 @@ fn write_location(
         if v.is_finite() {
             text.push_str(&format!("OUT OF SYNCH DUMP:  Goal Location ({axis}): {:6.6}\n", f64::from(v)));
         }
+    }
+}
+
+/// The queue length is fixed on entry, while each goal is resolved again
+/// after the previous formatter. Empty queues need no callback boundary.
+#[derive(Default)]
+struct QueueCursor {
+    queue: usize,
+    index: usize,
+    length: Option<usize>,
+    phase: GoalPhase,
+}
+
+#[derive(Default)]
+enum GoalPhase {
+    #[default]
+    FirstDetail,
+    Location,
+    SecondDetail,
+    Waypoints,
+}
+
+enum GoalLine {
+    Detail(u64),
+    Location(goal_obj::GoalCall),
+}
+
+impl QueueCursor {
+    fn next(
+        &mut self,
+        target: super::unit_queries::Target<'_>,
+        goal: Option<GoalId>,
+        text: &mut String,
+        tail: &str,
+    ) -> Option<GoalLine> {
+        while !matches!(self.phase, GoalPhase::Waypoints) {
+            let length = if let Some(len) = self.length {
+                len
+            } else {
+                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queues().len()) else {
+                    self.phase = GoalPhase::Waypoints;
+                    if let Some(goal) = goal {
+                        let kind = goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize);
+                        text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
+                        return Some(GoalLine::Location(target.current_goal().prepare(GoalAction::Location)));
+                    }
+                    break;
+                };
+                let len = u.owned_goal_queue(self.queue).map_or(0, |q| q.len());
+                text.push_str(&format!(
+                    "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************\n",
+                    self.queue as i32, len
+                ));
+                self.length = Some(len);
+                len
+            };
+            if self.index == length {
+                self.queue += 1;
+                self.index = 0;
+                self.length = None;
+                continue;
+            }
+            // A formatter or the location handler can replace this exact
+            // entry. Keep the index fixed and re-resolve it on each return.
+            let raw = target.unit().and_then(|u| u.owned_goal_queue(self.queue)?.goal(self.index)).unwrap_or(0);
+            return Some(match self.phase {
+                GoalPhase::FirstDetail => {
+                    let kind = goal_obj::goal_kind_at_in(target.world, raw as usize);
+                    text.push_str(&format!(
+                        "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
+                        self.index as i32,
+                        i32::from(kind)
+                    ));
+                    self.phase = GoalPhase::Location;
+                    GoalLine::Detail(raw)
+                }
+                GoalPhase::Location => {
+                    self.phase = GoalPhase::SecondDetail;
+                    let goal = goal_obj::GoalLink::read(target.world, GoalId::from_raw(raw));
+                    GoalLine::Location(goal.prepare(GoalAction::Location))
+                }
+                GoalPhase::SecondDetail => {
+                    if let Some(auto) = goal_obj::GoalOrder::read_in(target.world.goals(), raw).auto_waypoint() {
+                        text.push_str(if auto {
+                            "OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n"
+                        } else {
+                            "OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n"
+                        });
+                    }
+                    self.phase = GoalPhase::FirstDetail;
+                    self.index += 1;
+                    GoalLine::Detail(raw)
+                }
+                GoalPhase::Waypoints => unreachable!(),
+            });
+        }
+        // With no current goal we still hold the last queue read. Otherwise
+        // this runs on resumption after the location callback.
+        text.push_str(tail);
+        let path = target.unit().and_then(|u| u.waypoints.as_ref());
+        let len = path.map_or(0, |wp| wp.len());
+        text.push_str(&format!("OUT OF SYNCH DUMP:  Waypoint Size:{len}\n"));
+        if let Some(wp) = path {
+            for i in 0..len {
+                let [x, y, z] = wp.get(i).unwrap().location;
+                text.push_str(&format!(
+                    "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
+                    i as i32,
+                    f64::from(x),
+                    f64::from(y),
+                    f64::from(z)
+                ));
+            }
+        }
+        None
     }
 }
 
@@ -130,105 +245,34 @@ impl UnitDump {
         }
         text.push_str("OUT OF SYNCH DUMP:  **************    GOALS        *************\n");
         let mut point = [0.; 3];
-        let mut i = 0;
+        let mut cursor = QueueCursor::default();
         let query = UnitQueries { unit, class: 0 };
-        while let Some(len) = owner.inspect(|w| {
-            let target = query.resolve(w);
-            let u = target.unit()?;
-            (i < u.goal_queues().len()).then(|| u.owned_goal_queue(i).map_or(0, |q| q.len()))
-        }) {
-            text.push_str(&format!(
-                "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************\n",
-                i as i32, len
-            ));
-            for j in 0..len {
-                // The formatter and the location call can each replace the queue.
-                let queued = |u: &crate::world::Unit| u.owned_goal_queue(i)?.goal(j);
-                let (first, kind) = owner.inspect(|w| {
-                    let t = query.resolve(w);
-                    let raw = t.unit().and_then(queued).unwrap_or(0);
-                    (raw, goal_obj::goal_kind_at_in(t.world, raw as usize))
-                });
-                text.push_str(&format!(
-                    "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
-                    j as i32,
-                    i32::from(kind)
-                ));
-                text.push_str(&format_goal(first as usize));
-                let call = owner.inspect(|w| {
-                    let t = query.resolve(w);
-                    let id = t.unit().and_then(queued).and_then(GoalId::from_raw);
-                    goal_obj::GoalLink::read(t.world, id).prepare(GoalAction::Location)
-                });
-                write_location(owner, &mut text, call, &mut point);
-                let (current, auto) = owner.inspect(|w| {
-                    let t = query.resolve(w);
-                    let raw = t.unit().and_then(queued).unwrap_or(0);
-                    (raw, goal_obj::GoalOrder::read_in(t.world.goals(), raw).auto_waypoint())
-                });
-                if let Some(auto) = auto {
-                    if auto {
-                        text.push_str("OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n");
-                    } else {
-                        text.push_str("OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n");
-                    }
-                }
-                // The original writes each goal a second time after its location.
-                text.push_str(&format_goal(current as usize));
-            }
-            i += 1;
-        }
-        if let Some(goal) = self.goal {
-            let (kind, call) = owner.inspect(|w| {
-                let target = query.resolve(w);
-                (
-                    goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize),
-                    target.current_goal().prepare(GoalAction::Location),
-                )
-            });
-            text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
-            write_location(owner, &mut text, call, &mut point);
-        }
-        text.push_str(&tail);
-        if owner
-            .inspect(|w| {
-                rec::unit_in(w, unit).map(|u| {
-                    let path = u.waypoints.as_ref();
-                    let len = path.map_or(0, |wp| wp.len());
-                    text.push_str(&format!("OUT OF SYNCH DUMP:  Waypoint Size:{len}\n"));
-                    if let Some(wp) = path {
-                        for i in 0..len {
-                            let [x, y, z] = wp.get(i).unwrap().location;
-                            text.push_str(&format!(
-                                "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
-                                i as i32,
-                                f64::from(x),
-                                f64::from(y),
-                                f64::from(z)
-                            ));
+        while let Some(line) = query.inspect_target_for(owner, |target| {
+            let world = target.world;
+            let line = cursor.next(target, self.goal, &mut text, &tail);
+            // No callbacks follow the final waypoint. Resolve the saved effect
+            // handles against that same post-formatter world, in list order.
+            if line.is_none() {
+                text.push_str(
+                    "OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n",
+                );
+                for (items, heading) in [
+                    (&self.affecting, "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n"),
+                    (&self.generated, "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n"),
+                ] {
+                    if !items.is_empty() {
+                        text.push_str(heading);
+                        for &item in items {
+                            text.push_str(&self.areas.dump_in(world, item));
                         }
                     }
-                })
-            })
-            .is_none()
-        {
-            text.push_str("OUT OF SYNCH DUMP:  Waypoint Size:0\n");
-        }
-        text.push_str("OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n");
-        if !self.affecting.is_empty() {
-            text.push_str(
-                "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
-            );
-            for item in self.affecting {
-                text.push_str(&self.areas.dump_in(owner, item));
+                }
             }
-        }
-        if !self.generated.is_empty() {
-            text.push_str(
-                "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
-            );
-            for item in self.generated {
-                text.push_str(&self.areas.dump_in(owner, item));
+            line
+        }) {
+            match line {
+                GoalLine::Detail(raw) => text.push_str(&format_goal(raw as usize)),
+                GoalLine::Location(call) => write_location(owner, &mut text, call, &mut point),
             }
         }
         text
@@ -298,6 +342,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn diagnostic_queue_length_survives_an_entry_removed_by_a_formatter() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(1, true, 0);
+        let mut actor = Box::new(crate::world::Unit::new(true));
+        actor.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
+            goals: vec![goal.to_raw()],
+            ..Default::default()
+        }));
+        let (id, unit) = world.units_mut().insert(actor, false);
+        let mut text = String::new();
+        let mut cursor = QueueCursor::default();
+        let query = UnitQueries { unit, class: 0 };
+        assert!(
+            matches!(cursor.next(query.resolve(&world),None,&mut text,""),Some(GoalLine::Detail(raw)) if raw==goal.to_raw())
+        );
+        world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear();
+        assert!(matches!(cursor.next(query.resolve(&world), None, &mut text, ""), Some(GoalLine::Location(_))));
+        assert!(matches!(cursor.next(query.resolve(&world), None, &mut text, ""), Some(GoalLine::Detail(0))));
+        assert!(cursor.next(query.resolve(&world), None, &mut text, "tail").is_none());
+        assert_eq!(text.matches("Goal Number").count(), 1);
+        assert!(text.contains("tailOUT OF SYNCH DUMP:  Waypoint Size:0"));
+    }
+
+    #[test]
     fn the_dump_reloads_goals_after_reentrant_callbacks_and_writes_them_twice() {
         use crate::world::game_hooks::GameWorld;
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
@@ -317,8 +385,16 @@ mod tests {
                 goals: vec![a.to_raw(), a.to_raw()],
                 ..Default::default()
             }));
+            u.push_owned_goal_queue(Box::default());
             let (id, unit) = w.units_mut().insert(u, false);
             (id, unit, a, b, w.shared.areas.clone())
+        });
+        let effect = areas.effects.insert(crate::world::heads::AreaEffectHead {
+            count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+            fields: crate::tech::area_effect::EeAreaEffectFields {
+                mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                ..Default::default()
+            },
         });
         let report = UnitDump {
             id,
@@ -328,7 +404,7 @@ mod tests {
             group_action: Some(77),
             goal: None,
             areas,
-            affecting: Vec::new(),
+            affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());
@@ -338,17 +414,35 @@ mod tests {
                 owner.update(|w| {
                     w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = b.to_raw()
                 });
+            } else if calls.borrow().len() == 4 {
+                owner.update(|world| {
+                    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+                    path.push_back(crate::units::waypoints::EeUnitsWaypoint {
+                        location: [1., 2., 3.],
+                        ..Default::default()
+                    });
+                    let u = world.units_mut().get_mut(id).unwrap();
+                    u.waypoints = Some(Box::new(path));
+                    u.rts.mUnitID = 0x1234;
+                });
             }
             "detail\n".to_owned()
         });
         assert_eq!(calls.into_inner(), [a.to_raw(), b.to_raw(), a.to_raw(), a.to_raw()]);
         assert!(text.starts_with("first section\n"));
-        assert!(text.contains("detail\nsecond section\nOUT OF SYNCH DUMP:  Waypoint Size:0\n"));
+        // The empty second queue still prints its header after the final detail.
+        assert!(text.contains(concat!(
+            "detail\n",
+            "OUT OF SYNCH DUMP:  ************** GOAL Queue(     1) Number Of Goals(     0) *************\n",
+            "second section\nOUT OF SYNCH DUMP:  Waypoint Size:1\n",
+            "OUT OF SYNCH DUMP:  Waypoint[0]: X:1.000000, Y:2.000000, Z:3.000000\n"
+        )));
         assert_eq!(text.matches("Goal Location (x)").count(), 2);
         assert_eq!(text.matches("Goal Location (z)").count(), 2);
         assert_eq!(text.matches("Location Goal Is An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("This unit has an active group with an action of 77").count(), 1);
+        assert!(text.contains("Area Effect Owning Unit ID #00001234"));
         assert!(!text.contains("Unit Area Effects Generated"));
     }
 

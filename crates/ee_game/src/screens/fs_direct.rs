@@ -1,21 +1,19 @@
 //! The screens' file calls Rust answers itself (LLE/UI round 12): the calls of
 //! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= fs_direct::name` in game_cpp.rs, each a one-statement shim of
 //! `UI Events/EEScreens.cpp` on a C++ `FSFileSpec`, `FSPath` or `FSArchive`: the classes are their Rust records
-//! (ee_base fs spec.rs `EeFsSpec`, path_obj.rs `FsPath` behind the path's reference count, archive_obj.rs
-//! `EeFsArchiveObj`), so the member calls are ee_base's own functions on them. The archives the screens make and
+//! (ee_base fs spec.rs `FileSpec`, path_obj.rs `FsPath` behind the path's reference count, archive_obj.rs
+//! `ArchiveFile`), so the member calls are ee_base's own functions on them. The archives the screens make and
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do); the
 //! file specs the shims kept in scratch slots are made in place by [`make_spec`], as `FSFileSpec()`.
 
-use core::ffi::c_void;
-
 use super::file_archive;
-use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::path_obj::{self, FsPath};
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
+use ee_base::fs::spec::TempSpec;
+use ee_base::fs::{self, FileHandle, FsFile};
 use ee_base::ustring::{startup_path, UString};
 
-use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText};
-use crate::screens::scratch::{values as slots, Object, SpecSlot as S};
+use crate::screens::game_cpp::{EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
+use crate::screens::scratch::{values as slots, SpecSlot as S};
 
 /// A shim's text cut at its first NUL, NUL-terminated (`UString(std::string(bytes).c_str())`'s).
 fn c_text(t: EeScreensShimText) -> Vec<u8> {
@@ -23,90 +21,84 @@ fn c_text(t: EeScreensShimText) -> Vec<u8> {
     bytes.iter().copied().take_while(|&b| b != 0).chain([0]).collect()
 }
 
-fn spec_of(s: usize) -> *mut EeFsSpec {
-    s as *mut EeFsSpec
-}
-
 // ---- the file specs
 
-/// Construct each file spec once with its startup volume and directory.
-pub(crate) fn spec_slot(slot: S) -> *mut EeFsSpec {
-    static SPECS: [Object<EeFsSpec>; S::COUNT] = [const { Object::new() }; S::COUNT];
-    SPECS[slot as usize].get(|| Box::new(TempSpec::startup().into_inner()))
+/// Each scratch file spec, made once with its startup volume and directory (and never freed).
+pub(crate) fn spec_slot(slot: S) -> FileHandle {
+    static SPECS: [std::sync::OnceLock<FileHandle>; S::COUNT] = [const { std::sync::OnceLock::new() }; S::COUNT];
+    *SPECS[slot as usize].get_or_init(|| FileHandle::own(TempSpec::startup()))
 }
 
 /// `*spec = FSFileSpec()`: closed, the startup volume and directory, no file.
-pub(crate) fn spec_reset(s: *mut EeFsSpec) {
-    unsafe { CppFile::from_raw(s.cast()) }.as_file_mut().as_spec_mut().assign(&TempSpec::startup().0);
+pub(crate) fn spec_reset(s: FileHandle) {
+    s.with(|f| f.spec_mut().assign(&TempSpec::startup().0));
 }
 
 /// `spec->SetVolume(gStartupVolume)`.
-pub(crate) fn set_volume_startup(s: *mut EeFsSpec) {
-    unsafe { CppFile::from_raw(s.cast()) }.as_file_mut().as_spec_mut().volume.assign(&startup_path(false));
+pub(crate) fn set_volume_startup(s: FileHandle) {
+    s.with(|f| f.spec_mut().volume.assign(&startup_path(false)));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.
-pub(crate) fn set_directory_startup(s: *mut EeFsSpec, tail: &[u8]) {
+pub(crate) fn set_directory_startup(s: FileHandle, tail: &[u8]) {
     let mut d = startup_path(true).bytes().to_vec();
     d.extend_from_slice(tail);
-    unsafe { CppFile::from_raw(s.cast()) }.as_file_mut().as_spec_mut().directory.assign_bytes(&d);
+    s.with(|f| f.spec_mut().directory.assign_bytes(&d));
 }
 
 /// `spec->SetFile(text)`.
-fn set_file(s: *mut EeFsSpec, t: EeScreensShimText) {
-    unsafe { CppFile::from_raw(s.cast()) }.as_file_mut().as_spec_mut().file.assign_bytes(&c_text(t));
+fn set_file(s: FileHandle, t: EeScreensShimText) {
+    s.with(|f| f.spec_mut().file.assign_bytes(&c_text(t)));
 }
 
 /// `EEShimOut(out, spec->GetFile())`.
-pub(crate) fn spec_file(s: usize, o: EeScreensShimOut) {
-    let file = unsafe { CppFile::from_raw(s as *mut c_void) };
-    let b = file.file_name_bytes();
-    o.0.extend_from_slice(b);
+pub(crate) fn spec_file(s: FileHandle, o: EeScreensShimOut) {
+    o.0.extend_from_slice(&s.file_name());
 }
 
-pub(crate) fn spec_set_file(s: usize, t: EeScreensShimText) {
-    set_file(spec_of(s), t)
+pub(crate) fn spec_set_file(s: FileHandle, t: EeScreensShimText) {
+    set_file(s, t)
 }
 
-pub(crate) fn spec_set_volume_startup(s: usize) {
-    set_volume_startup(spec_of(s))
+pub(crate) fn spec_set_volume_startup(s: FileHandle) {
+    set_volume_startup(s)
 }
 
-pub(crate) fn spec_set_directory_startup(s: usize, t: EeScreensShimText) {
-    set_directory_startup(spec_of(s), &c_text(t))
+pub(crate) fn spec_set_directory_startup(s: FileHandle, t: EeScreensShimText) {
+    set_directory_startup(s, &c_text(t))
 }
 
 /// `spec->Open(kFileAccessRead)`.
-pub(crate) fn spec_open_read(s: usize) -> i32 {
-    unsafe { CppFile::from_raw(s as *mut c_void) }.open(1)
+pub(crate) fn spec_open_read(s: FileHandle) -> fs::Result<()> {
+    s.open(1)
 }
 
 /// `spec->Close()`.
-pub(crate) fn spec_close(s: usize) {
-    unsafe { CppFile::from_raw(s as *mut c_void) }.close();
+pub(crate) fn spec_close(s: FileHandle) {
+    let _ = s.close();
 }
 
 /// `spec->Delete()`.
-pub(crate) fn spec_delete_file(s: usize) -> i32 {
-    unsafe { CppFile::from_raw(s as *mut c_void) }.delete()
+pub(crate) fn spec_delete_file(s: FileHandle) -> fs::Result<()> {
+    s.delete()
 }
 
 /// `spec->Create()`.
-pub(crate) fn spec_create(s: usize) {
-    unsafe { CppFile::from_raw(s as *mut c_void) }.create();
+pub(crate) fn spec_create(s: FileHandle) {
+    let _ = s.create();
 }
 
-fn fopen(s: usize, mode: &core::ffi::CStr) -> i32 {
-    unsafe { CppFile::from_raw(s as *mut c_void) }.as_file_mut().fopen(mode)
+fn fopen(s: FileHandle, mode: &core::ffi::CStr) -> fs::Result<()> {
+    s.with(|f| f.as_file_mut().fopen(mode))
 }
 
 /// `spec->FOpen("a+")`.
-pub(crate) fn spec_fopen_append(s: usize) -> i32 {
+pub(crate) fn spec_fopen_append(s: FileHandle) -> fs::Result<()> {
     fopen(s, c"a+")
 }
 
 /// `spec->FOpen("r")`.
-pub(crate) fn tt_spec_fopen_read(s: usize) -> i32 {
+pub(crate) fn tt_spec_fopen_read(s: FileHandle) -> fs::Result<()> {
     fopen(s, c"r")
 }
 
@@ -129,23 +121,22 @@ pub(crate) fn tt_cf_path_dereference() {
 }
 
 pub(crate) fn cem_path_add(index: u32) {
-    let file = unsafe { CppFile::from_raw(spec_slot(S::kScratchCampaignEditorDirectory).cast()) };
-    slots::with_campaign_path(index, |path| path.add_directory(file.as_file().as_spec(), true));
+    let directory = spec_slot(S::kScratchCampaignEditorDirectory).with(|f| TempSpec::clone_from(f.spec()));
+    slots::with_campaign_path(index, |path| path.add_directory(&directory.0, true));
 }
 
 pub(crate) fn tt_cf_path_add() {
-    let file = unsafe { CppFile::from_raw(spec_slot(S::kScratchTextDirectory).cast()) };
-    slots::with_picker_path(|path| path.add_directory(file.as_file().as_spec(), true));
+    let directory = spec_slot(S::kScratchTextDirectory).with(|f| TempSpec::clone_from(f.spec()));
+    slots::with_picker_path(|path| path.add_directory(&directory.0, true));
 }
 
 /// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
-pub(crate) fn spec_new() -> usize {
-    path_obj::spec_object_new() as usize
+pub(crate) fn spec_new() -> FileHandle {
+    path_obj::spec_object_new()
 }
 /// `FSDeleteFile(spec)` (a memory file too; NULL: nothing).
-pub(crate) fn spec_delete(s: usize) {
-    // SAFETY: the game's file handle, owned by the caller and not used again
-    unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(s)) };
+pub(crate) fn spec_delete(s: FileHandle) {
+    s.free();
 }
 /// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
 pub(crate) fn cem_spec_delete() {
@@ -188,15 +179,19 @@ pub(crate) fn tt_cs_progress_delete() {
     *TEXT_PROGRESS.lock().unwrap() = None;
 }
 
-/// `gDataPath->FindFile(UString(file), *spec)`.
-pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) -> i32 {
-    let name = UString::from_bytes(file.bytes().split(|&b| b == 0).next().unwrap_or_default());
+/// `gDataPath->FindFile(UString(file), spec)`: the file found on the data path (its name cut at its first NUL).
+pub(crate) fn find_data_file(file: &[u8]) -> fs::Result<FileHandle> {
+    let name = UString::from_bytes(file.split(|&b| b == 0).next().unwrap_or_default());
     let mut directory = TempSpec::startup();
-    let mut found = spec_of(*out.0);
-    let status = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut found, &mut directory.0))
-        .unwrap_or(ee_base::fs::status::NOT_FOUND);
-    *out.0 = found as usize;
-    status
+    let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut directory.0))
+        .unwrap_or(Err(fs::Error::NotFound))?;
+    Ok(found.into_handle())
+}
+
+/// `gDataPath->FindFile(UString(file), *spec)` (`*spec` left as it was when the file is not found).
+pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimFileOut) -> fs::Result<()> {
+    *out.0 = find_data_file(file.bytes())?;
+    Ok(())
 }
 
 /// `gDataPath->AddArchive(*archive, true)`.
@@ -214,22 +209,21 @@ pub(crate) fn archive_delete(archive: usize) {
     file_archive::delete(archive);
 }
 
-pub(crate) fn archive_set(archive: usize, s: usize) {
-    let file = unsafe { CppFile::from_raw(s as *mut c_void) };
-    file_archive::with(archive, |a| a.set_archive(file.as_file().as_spec()));
+/// `archive->SetArchive(*spec)`.
+pub(crate) fn archive_set_file(archive: usize, s: FileHandle) {
+    s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
 }
 
 pub(crate) fn cem_archive_new() -> usize {
     let spec = slots::CAMPAIGN_EDITOR_SPEC.get();
-    if spec == 0 {
+    if spec.is_null() {
         return archive_new();
     }
-    let file = unsafe { CppFile::from_raw(spec as *mut c_void) };
-    file_archive::create(Some(file.as_file().as_spec()))
+    spec.with(|file| file_archive::create(Some(file.spec())))
 }
 
-pub(crate) fn cem_archive_open(archive: usize) -> i64 {
-    file_archive::with(archive, |a| i64::from(a.open()))
+pub(crate) fn cem_archive_open(archive: usize) -> fs::Result<()> {
+    file_archive::with(archive, |a| a.open())
 }
 
 pub(crate) fn cem_archive_close(archive: usize) {
@@ -258,7 +252,7 @@ pub(crate) fn cem_delete_file(t: EeScreensShimText) {
 
 /// `EEScratch<FSFileSpec>(kScratchCEMDelete).Delete() == kErrorOK`.
 pub(crate) fn cem_delete() -> bool {
-    unsafe { CppFile::from_raw(spec_slot(S::kScratchCEMDelete).cast()) }.delete() == 0
+    spec_slot(S::kScratchCEMDelete).delete() == Ok(())
 }
 
 pub(crate) fn cem_directory_volume() {
@@ -287,31 +281,31 @@ pub(crate) fn tt_cf_directory_campaigns() {
 
 // ---- the campaign editor's scenario file (`EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)`: any C++ file)
 
-fn cem_file() -> CppFile {
-    unsafe { CppFile::from_raw(slots::CAMPAIGN_EDITOR_FILE.get() as *mut c_void) }
+fn cem_file() -> FileHandle {
+    slots::CAMPAIGN_EDITOR_FILE.get()
 }
 
 /// `file->Open(kFileAccessRead)`.
-pub(crate) fn cem_file_open() -> i64 {
-    i64::from(cem_file().open(1))
+pub(crate) fn cem_file_open() -> fs::Result<()> {
+    cem_file().open(1)
 }
 
 /// `file->GetLength(*length)`.
-pub(crate) fn cem_file_length(length: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
-    i64::from(cem_file().length(length.0))
+pub(crate) fn cem_file_length() -> fs::Result<u32> {
+    cem_file().length()
 }
 
 /// `file->Read(EEScratch<unsigned char>(kScratchCEMByte))`.
 pub(crate) fn cem_file_read() {
     use std::sync::atomic::Ordering;
-    let mut byte = slots::CEM_BYTE.load(Ordering::Relaxed);
-    cem_file().read_u8(&mut byte);
-    slots::CEM_BYTE.store(byte, Ordering::Relaxed);
+    if let Ok(byte) = cem_file().read_u8() {
+        slots::CEM_BYTE.store(byte, Ordering::Relaxed);
+    }
 }
 
 /// `file->Close()`.
 pub(crate) fn cem_file_close() {
-    cem_file().close();
+    let _ = cem_file().close();
 }
 
 /// Checksum of the editor's selected scenario file.
@@ -320,6 +314,7 @@ pub(crate) fn cem_file_checksum(t: EeScreensShimText) -> u64 {
     pattern.pop();
     crate::screens::str_direct::scenario_extension(EeScreensShimOut::of(&mut pattern));
     let pattern = UString::from_bytes(&pattern);
-    let mut directory = unsafe { CppFile::from_raw(spec_slot(S::kScratchCampaignEditorDirectory).cast()) };
-    u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr()))
+    spec_slot(S::kScratchCampaignEditorDirectory).with(|directory| {
+        u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr()))
+    })
 }

@@ -17,7 +17,6 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::units::cls_move::{add_waypoint_at, path_toward, MoveHost};
-use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
@@ -43,7 +42,13 @@ pub struct CircleInput {
     pub random: Arc<RandomStream>,
 }
 
-/// The world the flight plans ask (the game's: cls_carrier_host.rs).
+/// The current plane type and action together with the dispatch class altitude.
+pub struct FlightCommand {
+    pub(super) cruise: f32,
+    pub(super) command: i32,
+    pub(super) unit_type: u64,
+}
+
 pub trait CarrierHost: MoveHost {
     /// the unit's `mStats` record
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
@@ -54,16 +59,16 @@ pub trait CarrierHost: MoveHost {
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint>;
     /// `mOrientation = o`
     fn set_orientation(&mut self, unit: u64, o: GeOrientation);
-    /// Cruise altitude of the dispatch class and the plane's current command.
-    fn cruise_and_command(&mut self, class: u64, unit: u64) -> (f32, i32);
+    /// The dispatch class supplies altitude, the live aircraft supplies type and command.
+    fn flight_command(&mut self, class: u64, unit: u64) -> FlightCommand;
     /// `SetTransformation(its location at p, true)`; `mPhysicalModel.SetScale(s)`
     fn set_position(&mut self, unit: u64, p: Ge3DPoint);
     fn set_scale(&mut self, unit: u64, s: f32);
     /// the class's `RouteDockWaypoint(unit)` (its UCBD note) and `FlyToGoal(p, unit)`
     fn route_dock_waypoint(&mut self, class: u64, unit: u64);
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64);
-    /// the player's air traffic control of the unit's class is not NULL
-    fn has_air_traffic(&mut self, unit: u64) -> bool;
+    /// Aircraft without traffic control do not start the return path.
+    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)>;
     /// the approach's move goal: the location goal's point set to `deck`, else a new location goal there (the
     /// queue cleared first)
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint);
@@ -71,19 +76,13 @@ pub trait CarrierHost: MoveHost {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// without a home base: the first air traffic slot's airport, else the unit killed; the home base after
     fn home_first_slot(&mut self, unit: u64) -> u64;
-    /// `GetNextWaypointPoint(out)`: Some(out) when it answers 0
-    fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint>;
     /// Keep the flight's stream with its destination through path callbacks.
     fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>);
-    /// the class's `GetHeightAt(unit, p)`
-    fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32;
+    /// Disable commands and take the height of the route left by path callbacks.
+    fn finish_holding(&mut self, class: u64, unit: u64);
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`; `gContinentManager.CanGetTo(unit, x, y)`
     fn circling_map(&mut self, unit: u64) -> CircleInput;
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
-}
-
-fn class<H: CarrierHost + ?Sized>(h: &mut H, class: u64) -> EeUnitsUnitClassFields {
-    h.class(class)
 }
 
 fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitsUnitClassUpgradeFields {
@@ -113,17 +112,14 @@ fn set_position(t: &mut GeTransformation, p: Ge3DPoint) {
 /// `EEUnitClass::LandableReturnToAirport(unit)`: rolls 3 ahead, climbs 7 ahead to 3/4 cruising height (plus the
 /// ground when it is higher), then flies to the goal; true (nothing done without an air traffic control).
 pub fn return_to_airport<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) -> bool {
-    let t = h.location(unit);
-    if unit == 0 || !h.has_air_traffic(unit) {
+    let Some((t, ground)) = h.return_origin(unit) else {
         return true;
-    }
-    let tile = h.unit(unit).tile;
-    let ground = if tile != 0 { h.tile_height(tile) } else { 0.0 };
+    };
     h.drop_path(unit);
     let p = t.apply_point(at(0.0, 3.0, 0.0));
     add_waypoint_at(h, unit, p.x, p.y, ground, true);
     let mut p = t.apply_point(at(0.0, 7.0, 0.0));
-    let mut height = class(h, cls).mCruiseAltitude * 0.75;
+    let mut height = h.flight_command(cls, unit).cruise * 0.75;
     if ground > height {
         height += ground;
     }
@@ -149,13 +145,13 @@ pub fn route_dock_waypoint<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
 /// becomes the move goal.
 pub fn approach_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64, steep: bool) {
     let carrier = h.home_base(unit);
-    let mut position = h.position(unit);
+    let mut position = h.path_input(unit).position;
     let height = position.z;
     h.drop_path(unit);
     if h.tag(carrier, unit, 0).is_none() {
         return;
     }
-    let (cruise, command) = h.cruise_and_command(cls, unit);
+    let FlightCommand { cruise, command, .. } = h.flight_command(cls, unit);
     let deck;
     if command != ACTION_BRAKE {
         deck = h.tag(carrier, unit, 0).expect("tags");
@@ -206,7 +202,7 @@ pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit:
         Some(start) => (start, h.tag(carrier, unit, 2).expect("tags")),
         None => (at(x, y, 1.0), at(x, y, 1.0)),
     };
-    let (cruise, command) = h.cruise_and_command(cls, unit);
+    let FlightCommand { cruise, command, unit_type } = h.flight_command(cls, unit);
     if command == ACTION_TAKEOFF {
         h.set_position(unit, start);
         let scale = stats(h, unit).mScale;
@@ -220,7 +216,6 @@ pub fn take_off_from_carrier<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit:
     } else {
         let mut t = h.location(carrier);
         set_position(&mut t, end);
-        let unit_type = h.unit_class_fields(unit).mUnitType as u64;
         let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
         let target = t.apply_point(at(0.0, ahead, 0.0));
         add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true);
@@ -308,21 +303,24 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
     h.drop_path(unit);
     let home = h.home_base(unit);
     let (tile, random) = h.holding_base(home);
-    let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, class(h, cls).mCruiseAltitude);
+    let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, h.flight_command(cls, unit).cruise);
     path_toward(h, unit, position, target, true);
     random_side(h, unit, &random);
-    with_cx_mut(h, unit, |cx| {
-        if cx.mIsCommandable {
-            cx.mIsCommandable = false;
+    h.finish_holding(cls, unit);
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Update only the live movement goal. An absent or recycled link
+    /// requires a new flight goal once the caller releases this borrow.
+    pub(super) fn move_deck_goal(self, deck: Ge3DPoint) -> bool {
+        let id = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mGoalState);
+        let goal = super::goal_obj::GoalLink::read(self.world, id);
+        if goal.movement().is_none() {
+            return false;
         }
-    });
-    if let Some(next) = h.next_waypoint_at(unit) {
-        let height = h.height_at(cls, unit, next);
-        with_cx_mut(h, unit, |cx| {
-            if cx.mHeight != height {
-                cx.mHeight = height;
-            }
-        });
+        let handle = goal.handle;
+        super::goal_calls::goal_set_location_point_any_in(self.world, handle, [deck.x, deck.y, deck.z]);
+        true
     }
 }
 

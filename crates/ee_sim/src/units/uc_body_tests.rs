@@ -121,7 +121,7 @@ impl crate::units::uc_body::TileSpawn for Mock {
         8
     }
 }
-impl crate::units::uc_body::UnitActionHost for Mock {
+impl Mock {
     fn heal_target(&self, goal: u64) -> u64 {
         assert_eq!(goal, 7);
         if self.animations.is_empty() {
@@ -130,11 +130,21 @@ impl crate::units::uc_body::UnitActionHost for Mock {
             10
         }
     }
+}
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
+            return Some(EffectCreated::default());
+        };
+        self.requests.push(request);
+        Some(self.created)
+    }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         self.queries.push((class, unit, sound));
         [0.5, 0., 0.]
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
+        let target = self.heal_target(goal);
         assert!(self.path_dropped);
         assert_eq!((unit, target), (1, 9));
         self.in_range
@@ -165,15 +175,6 @@ impl UcHost for Mock {
     }
     fn next_part(&mut self, u: u64) -> u64 {
         self.next_parts.get(&u).copied().unwrap_or_default()
-    }
-    fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        assert_eq!(class, 100);
-        Some(DeathSpawn {
-            class: 40,
-            position: self.physical_position(unit),
-            tile: self.tile_coords(unit),
-            owner: self.spawn_owner(unit),
-        })
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
         assert_eq!(unit, 9);
@@ -225,9 +226,9 @@ impl UcHost for Mock {
     fn is_land_building(&mut self, _: u64) -> bool {
         false
     }
-    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
+    fn unit_player_id(&mut self, unit: u64) -> u32 {
         assert_eq!(unit, 1);
-        Some(3)
+        3
     }
 
     fn complex_handle(&mut self, unit: u64) -> u64 {
@@ -248,15 +249,8 @@ impl UcHost for Mock {
         self.path_dropped = true;
     }
 
-    fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
-        self.graphic
-    }
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
         self.emitted.push(request);
-    }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        self.requests.push(request);
-        self.created
     }
     fn active_heal_effect(&self, _: u64) -> EffectHandle {
         self.old_handle
@@ -274,11 +268,8 @@ impl UcHost for Mock {
     fn animation_model(&mut self, unit: u64, model: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.animation_models.push((unit, model.state));
     }
-    fn animation_state(&mut self, _: u64) -> u32 {
-        0
-    }
-    fn animation_paused(&mut self, _: u64) -> bool {
-        false
+    fn animation_progress(&mut self, _: u64) -> (u32, bool, u32) {
+        (0, false, self.frame)
     }
     fn animation_frame(&mut self, _: u64) -> u32 {
         self.frame
@@ -306,8 +297,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        self.playing.map(|_| (self.clock.number, self.number, self.unit_audio(unit)))
+    fn sound_schedule(&self, unit: u64) -> Option<crate::units::uc_body::SoundSchedule> {
+        self.playing.map(|_| SoundSchedule { tick: self.clock.number, id: self.number, audio: self.unit_audio(unit) })
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
@@ -473,7 +464,13 @@ fn the_sound_is_refreshed_on_its_ticks() {
 #[test]
 fn the_death_unit_is_launched_from_the_ground() {
     let mut h = Mock::default().with_coords(5, 6);
-    create_death_unit(&mut h, 100, 1);
+    let spawn = DeathSpawn {
+        class: 40,
+        owner: Some(h.unit_player_id(1)),
+        position: h.physical_position(1),
+        tile: h.tile_coords(1),
+    };
+    create_death_unit(&mut h, spawn, 1);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
     assert_eq!(h.assigned, [(9, 77)]);
     assert_eq!(h.owners, [(9, 1)]);
@@ -580,12 +577,15 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
     unit.complex.mInitialContactHeading = 1.25;
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::AnimationFrame { next: 4, fraction: 0.0 }.apply_in(&mut world, handle).unwrap();
-    UnitEdit::StartContact([0.0; 3]).apply_in(&mut world, handle).unwrap();
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
     let c = &world.units().get(id).unwrap().complex;
     assert_eq!(c.mNextFrame, 4);
     assert_eq!(c.mAnimationFraction.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactHeading, 0.0);
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[1][3] = 3.75;
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.y, 3.75);
 }
 
 #[test]
@@ -646,15 +646,21 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     u.physical_model.frame = 6;
     u.unit.mHitPoints = 80;
     let (id, handle) = w.units_mut().insert(u, true);
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((6, true)));
+    let u = w.units_mut().get_mut(id).unwrap();
+    assert_ne!(u.complex.mLastHitPoints, 80);
+    u.complex.mIsDisabled = true;
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), None);
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, true)));
     let u = w.units_mut().get_mut(id).unwrap();
     assert_eq!(u.complex.mLastHitPoints, 80);
     u.rts.mTileX = -10000;
     u.unit.mHitPoints = 70;
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, false)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, false)));
     assert_eq!(w.units().get(id).unwrap().complex.mLastHitPoints, 70);
     w.units_mut().remove(id);
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), None);
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((0, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((0, true)));
 }
 
 #[test]
@@ -668,11 +674,18 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     u.unit.mHitPoints = 5;
     u.complex.mProductionTime = 23;
     u.rts.mPlayer = Some(pid);
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Advance { time: 23, tick: 0, instant: true });
-    u.complex.mIsDisabled = true;
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Disabled);
-    u.unit.mHitPoints = 0;
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Idle);
+    let (key, unit) = w.units_mut().insert(Box::new(u), true);
+    let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, unit) else { panic!("instant order") };
+    assert_eq!(plan.player, w.player_handle(pid));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
+    w.player_mut(pid).unwrap().fields.mInstantBuild = false;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Running));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
+    w.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Disabled));
+    w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Running));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
 }
 
 #[test]
@@ -697,28 +710,23 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
 }
 
 #[test]
-fn goal_edits_keep_optional_slots_and_signed_counter_wraps() {
+fn goal_edits_keep_optional_slots_and_replace_the_load() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let record = world.units_mut().get_mut(id).unwrap();
     record.unit.mResourceAmount = 7;
-    record.complex.mNumBuilders = i32::MAX;
     for edit in [
         UnitEdit::Formation { slot: Some(12), rank: 3 },
         UnitEdit::Formation { slot: None, rank: -1 },
-        UnitEdit::BuilderDelta(1),
         UnitEdit::EmptyLoad(91),
         UnitEdit::SpecialAttack(true),
-        UnitEdit::SearchTimer(-1),
     ] {
         EditTarget::Direct(unit).edit(&mut world, edit).unwrap();
     }
     let record = world.units().get(id).unwrap();
     assert_eq!((record.complex.mFormationSlot, record.complex.mFormationRank), (12, -1));
-    assert_eq!(record.complex.mNumBuilders, i32::MIN);
     assert_eq!((record.unit.mResourceType, record.unit.mResourceAmount), (91, 0));
     assert!(record.complex.mIsSpecialAttack);
-    assert_eq!(record.complex.mTargetSearchTimer, -1);
 }
 
 #[test]
@@ -771,6 +779,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         let class = crate::ids::ClassId::new(1);
         let mut wall = crate::world::UnitClass::new();
         wall.fields.mIsWall = true;
+        wall.fields.mCanFly = true;
         world.unit_classes_mut().insert(class, wall);
         let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -781,10 +790,123 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     });
 
     host.edit_unit(unit, UnitEdit::Height(2.5));
-    assert!(host.unit_is_wall(unit));
-    assert_eq!(host.next_part(unit), part);
-    assert_eq!(host.flight_height(unit), 2.5);
-    assert!(!other.unit_is_wall(unit));
-    assert_eq!(other.next_part(unit), 0);
-    assert_eq!(other.flight_height(unit), 0.0);
+    assert!(!host.begin_dying_animation(unit));
+    host.action_owner().update(|w| copy_rot_time(w, unit, 17));
+    let linked_time =
+        || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.mRottingAwayTime);
+    assert_eq!(linked_time(), 17);
+
+    assert!(other.begin_dying_animation(unit));
+    other.action_owner().update(|w| copy_rot_time(w, unit, 33));
+    assert_eq!(linked_time(), 17);
+    let centre = crate::units::uc_create::TileCentre(unit);
+    assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);
+    assert_eq!(other.action_owner().inspect(|w| centre.point(w)[2]), 0.);
+    assert!(host.centre_move(unit).is_none());
+    host.action_owner().update(|w| {
+        w.goals_mut().enable_fixture_orders();
+        let u = w.units_mut().get_by_handle_mut(unit).unwrap();
+        assert_eq!(u.complex.mCurrentPhysicsAction, 0);
+        u.rts.mTileX = 9;
+        u.rts.mTileY = 4;
+        u.complex.mHeight = 8.;
+    });
+    let goal = host.centre_goal(unit);
+    host.action_owner().inspect(|w| {
+        let move_to = crate::units::location::movement_in(w, goal);
+        assert_eq!(move_to.location, [9.5, 4.5, 8.]);
+        assert!(move_to.forced_move);
+    });
+}
+
+#[test]
+fn linked_rot_time_and_class_loadout_use_live_records() {
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAmmunition = 7;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (head, unit) = add();
+    let (middle, _) = add();
+    let (tail, _) = add();
+    world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(middle);
+    world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(tail);
+    copy_rot_time(&mut world, unit, 313);
+    for id in [middle, tail] {
+        assert_eq!(world.units().get(id).unwrap().complex.mRottingAwayTime, 313);
+    }
+    crate::units::step::UnitStep::new(&mut world, unit, false).initialize_loadout(class);
+    assert_eq!(world.units().get(head).unwrap().complex.mAmmunition, 7);
+}
+
+#[test]
+fn health_restoration_reads_the_units_current_upgrade() {
+    let mut world = crate::World::new();
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.unit.mHitPoints = 3;
+    let (id, unit) = world.units_mut().insert(record, false);
+    assert!(restore_health_in(&mut world, unit).is_none());
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
+    let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 71;
+    let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
+    assert!(restore_health_in(&mut world, unit).is_none());
+    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 71);
+}
+
+#[test]
+fn creation_uses_the_current_producers_gameplay_id() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    unit.rts.mPlayer = Some(slot);
+    let (_, handle) = world.units_mut().insert(unit, true);
+    assert_eq!(spawn_owner_in(&world, handle), None);
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    world.set_player(slot, player);
+    assert_eq!(spawn_owner_in(&world, handle), Some(7));
+}
+
+#[test]
+fn placement_reads_height_from_the_installed_map_before_publication() {
+    let mut world = crate::World::new();
+    assert!(placement_tile(&world, [1, 1]).is_none());
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (id, _) = map.take_next_tile(-2.5).unwrap();
+    map.set_grid_slot(1, 1, Some(id));
+    world.install_map(map);
+    assert_eq!(placement_tile(&world, [1, 1]).unwrap().1.height(), -2.5);
+    assert_eq!(launch_tile_in(&world, [1, 1], [0.; 3]), [1, 1]);
+    assert!(placement_tile(&world, [0, 0]).is_none());
+}
+
+#[test]
+fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
+    use crate::world::graphic_effects::EffectRow;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let mut world = crate::World::new();
+    let row = EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    };
+    world.shared.graphic_effects.replace(vec![Some(row)]);
+    let effect = world.shared.graphic_effects.get(0);
+    let class = crate::world::UnitClass::new();
+    let handle = class.as_handle();
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert!(emit_trail_if_due(&mut world, handle, unit));
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
+    UnitEdit::ResetTrailFrom(handle).apply_in(&mut world, unit).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
+    assert!(!emit_trail_if_due(&mut world, handle, unit));
+    assert!(world.take_outputs().is_none());
 }

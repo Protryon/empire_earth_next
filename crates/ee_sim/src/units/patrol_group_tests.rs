@@ -43,29 +43,23 @@ impl PatrolGroupHost for Mock<'_> {
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
         (major, minor) >= (0, 254)
     }
-    fn write_u32(&mut self, value: u32) -> i32 {
+    fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()> {
         self.file.push(value);
-        0
+        Ok(())
     }
-    fn write_bool(&mut self, value: bool) -> i32 {
+    fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
         self.file.push(value as u32);
-        0
+        Ok(())
     }
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
+    fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
         if self.fail_read_at == Some(self.read_at) || self.read_at >= self.file.len() {
-            return 5;
+            return Err(ee_base::fs::Error::AlreadyOpen);
         }
-        *value = self.file[self.read_at];
         self.read_at += 1;
-        0
+        Ok(self.file[self.read_at - 1])
     }
-    fn read_bool(&mut self, value: &mut bool) -> i32 {
-        let mut v = 0;
-        let r = self.read_u32(&mut v);
-        if r == 0 {
-            *value = v != 0;
-        }
-        r
+    fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
+        Ok(self.read_u32()? != 0)
     }
 }
 
@@ -78,7 +72,7 @@ fn a_broken_patrol_archive_preserves_read_ids_and_reserves_its_number() {
         host.file = vec![88, 2, 23, 44, 1, 1, 77];
         host.fail_read_at = Some(fail);
         let (handle, result) = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(&mut groups);
-        assert_eq!(result, 5);
+        assert_eq!(result, Err(ee_base::fs::Error::AlreadyOpen));
         assert_eq!(groups.next_id, fail as u32 + 1);
         let record = groups.get_raw(handle).unwrap();
         assert_eq!(record.fields.id, if fail == 0 { 0 } else { 88 });
@@ -113,8 +107,9 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     let mut owner = Box::new(crate::world::Player::new());
     owner.rts.mPlayerID = 7;
     let player = world.register_unplaced_player(owner);
-    let (group, id) = NewLone(player).allocate(&mut world);
-    assert_eq!(id, 7);
+    let at = [3, 4];
+    let (group, action) = (RouteCursor::Lone { owner: player, at }, &mut RouteEdit::Single).prepare_in(&mut world);
+    assert_eq!(action, Some(RouteAction::Create { at, after: 0, player: 7 }));
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     Change::PatrolGroup(group).apply(&mut world, handle);
     assert_eq!(world.units().get(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
@@ -143,9 +138,9 @@ fn the_group_object_counts_references_and_kills_its_points_last() {
     let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
     let f = owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().fields);
     assert!(!f.is_loop && !f.is_town_patrol);
-    set_group_points(owner, group, &[1, 2]);
+    owner.update(|w| set_group_points(w, group, &[1, 2]));
     assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().points.clone()).len(), 2);
-    reference(owner, group);
+    owner.update(|w| w.patrol_groups_mut().get_raw_mut(group).unwrap().retain());
     assert!(!dereference(owner, group, &mut host));
     assert!(host.log.is_empty());
     // the last reference: the destructor's body detaches and kills both points, then the object goes
@@ -158,9 +153,9 @@ fn a_reference_given_back_during_the_body_wraps() {
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut host = Mock::new(owner);
     let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
-    reference(owner, group);
+    owner.update(|w| w.patrol_groups_mut().get_raw_mut(group).unwrap().retain());
     let point = 13;
-    set_group_points(owner, group, &[point]);
+    owner.update(|w| set_group_points(w, group, &[point]));
     host.release_during_detach = Some(group);
     assert!(!dereference(owner, group, &mut host));
     assert!(dereference(owner, group, &mut host));
@@ -215,10 +210,13 @@ fn only_the_selected_patrol_is_retained() {
     let mut host = Mock::new(owner);
     let first = owner.update(|w| new_group_in(w.patrol_groups_mut()));
     let other = owner.update(|w| new_group_in(w.patrol_groups_mut()));
-    assert_eq!(reference_matching(owner, |_| None), None);
-    let chosen = reference_matching(owner, |w| {
-        assert!(w.patrol_groups().get_raw(first).is_some());
-        PatrolGroupId::from_raw(other)
+    assert_eq!(owner.update(|w| RetainRoute(|_: &crate::World| None).apply_in(w)), None);
+    let chosen = owner.update(|world| {
+        RetainRoute(|w: &crate::World| {
+            assert!(w.patrol_groups().get_raw(first).is_some());
+            PatrolGroupId::from_raw(other)
+        })
+        .apply_in(world)
     });
     assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
     assert!(dereference(owner, first, &mut host));
@@ -342,7 +340,9 @@ fn point(world: &mut crate::World, x: i32, y: i32) -> u64 {
     unit.rts.mPlayer = crate::ids::PlayerId::new(1);
     unit.physical_model.location.m[0][3] = x as f32;
     unit.physical_model.location.m[1][3] = y as f32;
-    world.units_mut().insert(unit, true).1
+    let (id, handle) = world.units_mut().insert(unit, true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    handle
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     let b = point(&mut world, 5, 0);
     let c = point(&mut world, 9, 9);
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points = vec![a, b, c];
-    let mut edit = TownEdit::new(owner, &[(9, 9), (1, 1), (0, 0)]);
+    let mut edit = RouteEdit::Town(TownEdit::new(owner, &[(9, 9), (1, 1), (0, 0)]));
     assert_eq!(edit.advance(&mut world, group, Resume::Start), Some(RouteAction::Delete(b)));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.clear();
     assert_eq!(
@@ -370,6 +370,8 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     assert_eq!(edit.advance(&mut world, group, Resume::Created { after: c, unit: d }), None);
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert_eq!(route.points(), [c, d, a]);
+    assert_eq!(route.refs, 3);
+    assert_eq!(world.units().get_by_handle(d).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
     assert!(route.is_loop());
     assert!(!remove_point(&mut world, group, a));
     assert!(!remove_point(&mut world, group, d));
@@ -377,6 +379,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     assert_eq!(route.neighbor(world.units(), c, Direction::Next), c);
     assert_eq!(route.neighbor(world.units(), c, Direction::Previous), c);
     assert!(remove_point(&mut world, group, c));
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 2);
     assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
 }
 
@@ -394,7 +397,11 @@ fn adding_on_the_first_tile_only_closes_the_loop() {
     map.tile_mut(0, 0).unwrap().add_unit_raw(a);
     world.install_map(Box::new(map));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.push(a);
-    assert_eq!(append_after(&mut world, group, [0, 0]), None);
+    assert_eq!(
+        (RouteCursor::Existing(group, Resume::Append { at: [0, 0], player: 1 }), &mut RouteEdit::Single)
+            .prepare_in(&mut world),
+        (group, None)
+    );
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert!(route.is_loop());
     assert_eq!(route.points(), [a]);
@@ -410,10 +417,10 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
         ids: vec![0x0100_0001, 0x0100_0002],
         next_id: 40,
     };
-    assert_eq!(save(record(), 0, 253, &mut host), 0);
+    assert_eq!(save(record(), 0, 253, &mut host), Ok(()));
     assert_eq!(host.file, [9, 2, 0x0100_0001, 0x0100_0002, 1]);
     host.file.clear();
-    assert_eq!(save(record(), 0, 254, &mut host), 0);
+    assert_eq!(save(record(), 0, 254, &mut host), Ok(()));
     assert_eq!(host.file, [9, 2, 0x0100_0001, 0x0100_0002, 1, 1, 40]);
     let mut header = FakeWorld::default();
     let mut world = crate::World::new();
@@ -432,7 +439,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let (group, result) =
         RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(world.patrol_groups_mut());
-    assert_eq!(result, 0);
+    assert_eq!(result, Ok(()));
     assert_eq!(world.patrol_groups().next_id, 40);
     let old = new_group_in(world.patrol_groups_mut());
     world.units_mut().get_by_handle_mut(b).unwrap().complex.mPatrolGroup = PatrolGroupId::from_raw(old);
@@ -449,4 +456,187 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert_eq!(route.points(), [a]);
     assert_eq!(route.refs, 3);
+}
+
+#[test]
+fn relinking_waits_for_release_and_inserts_against_the_changed_route() {
+    let mut world = crate::World::new();
+    let group = new_group_in(world.patrol_groups_mut());
+    let old = new_group_in(world.patrol_groups_mut());
+    let a = point(&mut world, 0, 0);
+    let b = point(&mut world, 1, 0);
+    let c = point(&mut world, 2, 0);
+    set_group_points(&mut world, group, &[a]);
+    let mut edit = RouteEdit::Single;
+    assert_eq!(
+        edit.advance(&mut world, group, Resume::Append { at: [1, 0], player: 1 }),
+        Some(RouteAction::Create { at: [1, 0], after: a, player: 1 })
+    );
+    world.units_mut().get_by_handle_mut(b).unwrap().complex.mPatrolGroup = PatrolGroupId::from_raw(old);
+    set_group_points(&mut world, old, &[c]);
+    let Some(RouteAction::Detach { after, unit, retire, points }) =
+        edit.advance(&mut world, group, Resume::Created { after: a, unit: b })
+    else {
+        panic!("expected old route to detach")
+    };
+    assert_eq!((after, unit, points), (a, b, vec![c]));
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().points(), [a]);
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 1);
+    set_group_points(&mut world, group, &[a, c]);
+    assert_eq!(edit.advance(&mut world, group, Resume::Detached { after, unit, retire }), None);
+    assert!(world.patrol_groups().get_raw(old).is_none());
+    let route = world.patrol_groups().get_raw(group).unwrap();
+    assert_eq!(route.points(), [a, b, c]);
+    assert_eq!(route.refs, 2);
+}
+
+#[test]
+fn archive_transfers_one_reference_and_cleans_up_only_partial_points_on_error() {
+    use crate::units::player_lists::PlayerList;
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let player = owner.update(|world| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.lists = Some(Box::default());
+        world.register_unplaced_player(player)
+    });
+    let mut host = Mock::new(owner);
+    host.file = vec![88, 2, 23, 44, 1, 1, 77];
+    let route = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host);
+    owner.update(|world| route.publish(world, player)).unwrap();
+    host.read_at = 0;
+    host.fail_read_at = Some(3);
+    let partial = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host);
+    let (failed, status) = owner.update(|world| partial.publish(world, player)).unwrap_err();
+    assert_eq!(status, ee_base::fs::Error::AlreadyOpen);
+    assert!(dereference(owner, failed, &mut host));
+    assert_eq!(host.log, ["group 17 0", "kill 17 false"]);
+    owner.inspect(|world| {
+        let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
+        assert_eq!(lists[PlayerList::Patrols].len(), 1);
+        let live = world.patrol_groups().get_raw(lists[PlayerList::Patrols][0]).unwrap();
+        assert_eq!(live.refs, 1);
+        assert_eq!(live.points, [23, 44]);
+        assert!(world.patrol_groups().get_raw(failed).is_none());
+    });
+}
+
+#[test]
+fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
+    use crate::units::player_lists::PlayerList;
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = player.as_handle();
+    world.set_player(slot, player);
+    let group = TownPatrol(owner).attach(&mut world);
+    let mut point = Box::new(crate::world::Unit::new(true));
+    point.rts.mPlayer = Some(slot);
+    point.complex.mPatrolGroup = Some(group);
+    let (id, unit) = world.units_mut().insert(point, false);
+    let route = world.patrol_groups_mut().get_raw_mut(group.to_raw()).unwrap();
+    route.retain();
+    route.points.push(unit);
+    assert!(matches!(Release::Point(unit).prepare_in(&mut world), std::ops::ControlFlow::Break(false)));
+    assert_eq!(world.units().get(id).unwrap().complex.mPatrolGroup, None);
+    assert!(world.player_by_handle(owner).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols].is_empty());
+    assert_eq!(world.patrol_groups().get(group).unwrap().refs, 1);
+    assert_eq!(take_last_or_retain(&mut world, group.to_raw()), None);
+    assert_eq!(world.patrol_groups().get(group).unwrap().refs, 2);
+}
+
+#[test]
+fn invalidation_keeps_other_points_visible_during_reentrant_release() {
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let (group, unit) = owner.update(|w| {
+        let group = new_group_in(w.patrol_groups_mut());
+        let mut point = Box::new(crate::world::Unit::new(true));
+        point.complex.mPatrolGroup = PatrolGroupId::from_raw(group);
+        let (_, unit) = w.units_mut().insert(point, false);
+        set_group_points(w, group, &[unit, 13]);
+        (group, unit)
+    });
+    let mut host = Mock::new(owner);
+    host.release_during_detach = Some(group);
+    assert!(Release::Point(unit).run(owner, &mut host));
+    assert_eq!(host.log, ["group d 0", "kill d false"]);
+    owner.inspect(|w| {
+        assert!(w.patrol_groups().get_raw(group).is_none());
+        assert!(w.units().get_by_handle(unit).unwrap().complex.mPatrolGroup.is_none());
+    });
+}
+
+#[test]
+fn replacing_a_last_link_waits_for_detach_before_retaining_its_successor() {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let old = new_group_in(world.patrol_groups_mut());
+    let next = new_group_in(world.patrol_groups_mut());
+    let unit = point(&mut world, 3, 4);
+    world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPatrolGroup = PatrolGroupId::from_raw(old);
+    set_group_points(&mut world, old, &[unit]);
+    let Continue((retire, points)) = (Release::Relink { unit, next }).prepare_in(&mut world) else {
+        panic!("expected detach")
+    };
+    assert_eq!(points, [unit]);
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(old));
+    assert_eq!(world.patrol_groups().get_raw(next).unwrap().refs, 1);
+    assert!(matches!(Release::Relink { unit, next: 0 }.prepare_in(&mut world), Break(false)));
+    assert!(world.units().get_by_handle(unit).unwrap().complex.mPatrolGroup.is_none());
+    assert!(matches!(retire.prepare_in(&mut world), Break(true)));
+    assert!(world.patrol_groups().get_raw(old).is_none());
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(next));
+    assert_eq!(world.patrol_groups().get_raw(next).unwrap().refs, 2);
+}
+
+#[test]
+fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
+    let mut w = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let handle = player.as_handle();
+    w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let group = new_group_in(w.patrol_groups_mut());
+    let a = point(&mut w, 0, 0);
+    let b = point(&mut w, 3, 7);
+    set_group_points(&mut w, group, &[a]);
+    super::super::cu_records::Change::PatrolGroup(group).apply(&mut w, a);
+    for (saved, unit) in [(13, a), (17, b)] {
+        let id = w.units().id_of_handle(unit).unwrap();
+        w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), id);
+    }
+    for command in [PatrolAppend::Target { unit: 13, target: 17 }, PatrolAppend::Tile { group, at: [3, 7] }] {
+        let cursor = RouteCursor::Ordered { player: handle, command };
+        assert_eq!(
+            (cursor, &mut RouteEdit::Single).prepare_in(&mut w),
+            (group, Some(RouteAction::Create { at: [3, 7], after: a, player: 1 }))
+        );
+    }
+}
+
+#[test]
+fn point_creation_registers_the_goals_current_route_after_the_callback() {
+    use crate::units::{goal_obj::goal_new_in, patrol::Patrol, player_lists::PlayerList, rust_goal::GOAL_PATROL};
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let goal = goal_new_in(&mut world, GOAL_PATROL, false, 0);
+    let old = new_group_in(world.patrol_groups_mut());
+    let new = new_group_in(world.patrol_groups_mut());
+    world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(old)));
+    let mut edit = RouteEdit::Register { owner, goal: Some(goal) };
+    let at = [3, 4];
+    let first = RouteCursor::Goal { owner, goal, at };
+    assert_eq!((first, &mut edit).prepare_in(&mut world), (old, Some(RouteAction::Create { at, after: 0, player: 7 })));
+    assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
+    let unit = point(&mut world, 3, 4);
+    world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(new)));
+    let resume = RouteCursor::Existing(old, Resume::Created { after: 0, unit });
+    assert_eq!((resume, &mut edit).prepare_in(&mut world), (old, None));
+    assert_eq!(world.patrol_groups().get_raw(old).unwrap().points(), &[unit]);
+    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [new]);
+    assert_eq!(world.patrol_groups().get_raw(new).unwrap().refs, 2);
 }

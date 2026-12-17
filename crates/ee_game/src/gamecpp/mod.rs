@@ -64,6 +64,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
+mod player_archive;
 pub mod player_hosts;
 pub mod records;
 //
@@ -210,6 +211,8 @@ pub mod rast;
 //
 //
 
+use ee_base::fs::FileHandle;
+use ee_base::fs::ResultCode as _;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
@@ -226,13 +229,6 @@ pub enum EeGameCpp {
     EntryNewServer,
     EntryOptionsWriteLock,
     EntryOptionsWriteUnlock,
-    FileSpecCreate,
-    FileSpecNew,
-    FileSpecSetStartupData,
-    FileSpecSetVolumeStartup,
-    FxFileSpecDelete = Self::FileSpecSetVolumeStartup as u32 + 5,
-    MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
-    MemFileNew,
     OptPlayer,
 }
 
@@ -272,8 +268,7 @@ pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld,
 enum HostCmd<'a> {
     ReleaseCounted(P),
     ReferenceCounted(P),
-    FwriteBytes(P, &'a [u8]),
-    Fflush(P),
+    FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
     EffectQueuesDraw(u32),
@@ -282,8 +277,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
-    TexpackSet(*const std::ffi::c_char, u32, u32),
-    CppObjCounted(usize),
     CppObjPlain(usize),
 }
 
@@ -292,30 +285,19 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     unsafe {
         match cmd {
             HostCmd::ReleaseCounted(p) => {
-                ee_render::ge::cppobj::release(p);
+                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").release();
                 0
             }
             HostCmd::ReferenceCounted(p) => {
                 ee_render::ge::cppobj::reference(p);
                 0
             }
-            HostCmd::FwriteBytes(file, bytes) => {
-                libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE);
-                0
-            }
-            HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
+            HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
-                use ee_render::dx7::surfobj::EeDx7Surface;
-                EeDx7Surface::clear(
-                    ee_render::ge::cppobj::counted::<EeDx7Surface>(surf),
-                    &mut RawGx,
-                    &mut RawHost,
-                    Some(rect),
-                    [0.0; 3],
-                    1.0,
-                );
+                let surface = ee_render::ge::cppobj::SurfaceShell::from_handle(surf).expect("a surface").surface();
+                surface.fill(&mut RawGx, &mut RawHost, Some(rect), [0.0; 3], 1.0);
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
@@ -341,11 +323,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
-            HostCmd::TexpackSet(dir, shift, drop) => {
-                ee_render::ge::manager_ffi::ee_ge_texpack_set(dir, shift as i32, drop as i32);
-                0
-            }
-            HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
             HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
     }
@@ -360,13 +337,10 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-pub(crate) fn texpack_set(dir: *const std::ffi::c_char, shift: i32, drop: i32) {
-    exec_host(HostCmd::TexpackSet(dir, shift as u32, drop as u32));
-}
 pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
     crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
 }
-pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
+pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
@@ -392,47 +366,24 @@ pub(crate) fn sound_object_load(id: i32, load: bool) {
     }
 }
 
-/// `FSFile::Create` on a live file spec handle.
-pub(crate) fn cpp_file_create(p: P) -> i64 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.create() as i64
-}
-
-/// `FSMemFile::Length` on a live memory file handle.
-#[cfg(test)]
-pub(crate) fn mem_file_length(p: P) -> u32 {
-    let mut len = 0u32;
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.length(&mut len);
-    len
-}
-
 /// Only the initialized part of the file can be read, and only during this call.
-pub(crate) fn with_mem_bytes<R>(p: P, read: impl FnOnce(&[u8]) -> R) -> R {
-    let file = records::ref_of(p as *const ee_base::fs::spec::MemoryFile);
-    read(file.state().contents())
+pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
+    p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
 }
 
 /// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
-pub(crate) fn cpp_file_rewind(p: P) {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.set_position(0, 0, false);
+pub(crate) fn cpp_file_rewind(p: FileHandle) {
+    let _ = p.set_position(0, 0, false);
 }
 
 /// Reads bytes from an `FSFile` handle.
-pub(crate) fn cpp_file_read_bytes(p: P, buf: &mut [u8]) -> i32 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.as_file_mut().read_bytes(buf).0
-        as i32
+pub(crate) fn cpp_file_read_bytes(p: FileHandle, buf: &mut [u8]) -> i32 {
+    p.with(|f| f.as_file_mut().read(buf).code()) as i32
 }
 
 /// Writes bytes to an `FSFile` handle.
-pub(crate) fn cpp_file_write_bytes(p: P, buf: &[u8]) -> i32 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }
-        .as_file_mut()
-        .write_bytes(buf)
-        .0 as i32
-}
-
-/// Allocates a new `GEBitmap` handle.
-pub(crate) fn new_bitmap() -> P {
-    ee_render::ge::cppobj::made::ee_ge_bitmap_make() as P
+pub(crate) fn cpp_file_write_bytes(mut p: FileHandle, buf: &[u8]) -> i32 {
+    ee_base::fs::FsWrite::write_bytes(&mut p, buf).code()
 }
 
 /// Whether the scenario editor brush highlight is shown.
@@ -459,22 +410,15 @@ pub(crate) fn set_player_color(pl: P, color_index: usize) {
     ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
 }
 
-/// Writes `bytes` to a C `FILE*` stream (`fwrite`).
-pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
-    if file != 0 && !bytes.is_empty() {
+/// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
+pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8]) {
+    if !file.is_null() && !bytes.is_empty() {
         exec_host(HostCmd::FwriteBytes(file, bytes));
     }
 }
 
-/// Flushes a C `FILE*` stream (`fflush`).
-pub(crate) fn fflush_stream(file: P) {
-    if file != 0 {
-        exec_host(HostCmd::Fflush(file));
-    }
-}
-
-/// Generates a uniform float in `[0, 1)` from a live `EeURandom`.
-pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
+/// Generates a uniform float in `[0, 1)` from a live `LcgRandom`.
+pub(crate) fn urandom_generate(rng: &mut ee_base::random::LcgRandom) -> f32 {
     rng.generate()
 }
 
@@ -487,15 +431,10 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
 pub(crate) fn calamity_io_call(
     db: &ee_sim::tech::calamity_record::Calamities,
     calamity: P,
-    file: P,
+    file: ee_base::fs::FileHandle,
     loading: bool,
 ) -> i32 {
-    calamity_io::ee_gamecpp_calamity_io(
-        db,
-        core::ptr::with_exposed_provenance_mut(calamity),
-        core::ptr::with_exposed_provenance_mut(file),
-        loading,
-    )
+    calamity_io::ee_gamecpp_calamity_io(db, core::ptr::with_exposed_provenance_mut(calamity), file, loading)
 }
 
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -505,8 +444,6 @@ pub fn h(op: O, p: P, a: &[i64]) -> i64 {
 /// An operation with integer and float arguments (retained for external `screens/` callers).
 pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let a0 = a.first().copied().unwrap_or(0);
-    let a1 = a.get(1).copied().unwrap_or(0);
-    let a2 = a.get(2).copied().unwrap_or(0);
     match op {
         O::CommDelete | O::EntryDeleteCommunicationsKeep => {
             comm_delete(false);
@@ -540,32 +477,13 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             entry_options_write_lock(false);
             0
         }
-        O::FileSpecCreate => cpp_file_create(p),
-        O::FileSpecNew => file_spec_new() as i64,
-        O::FileSpecSetStartupData => {
-            set_directory_startup(p, if a0 != 0 { b"data\\Saved Games\\" } else { b"data\\Scenarios\\" });
-            0
-        }
-        O::FileSpecSetVolumeStartup => {
-            set_volume_startup(p);
-            0
-        }
-        O::FxFileSpecDelete => {
-            file_spec_delete(p);
-            0
-        }
-        O::MemFileNew => persistent::MemFile::new_with(a0 as usize, a1 != 0, a2 as usize).into_raw() as i64,
-        O::MemFileDelete => {
-            persistent::MemFile::free_handle(p);
-            0
-        }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
     }
 }
 
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: P) -> Vec<u8> {
-    ee_sim::units::player_objects::player_name(crate::sim_world::cell(), pl as u64)
+    crate::civilization::profile::Text::Name.read(crate::sim_world::cell(), pl as u64)
 }
 
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -617,6 +535,26 @@ impl Drop for OwnedPtr {
     }
 }
 
+/// A new file spec ([`file_spec_new`]) freed on drop.
+pub(crate) struct OwnedSpec(FileHandle);
+
+impl OwnedSpec {
+    pub(crate) fn new() -> Self {
+        Self(file_spec_new())
+    }
+
+    /// The spec's handle (the spec stays this one's).
+    pub(crate) fn handle(&self) -> FileHandle {
+        self.0
+    }
+}
+
+impl Drop for OwnedSpec {
+    fn drop(&mut self) {
+        file_spec_delete(self.0);
+    }
+}
+
 /// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
 pub(crate) fn entry_options_write_lock(lock: bool) {
     let slot =
@@ -648,20 +586,19 @@ pub(crate) fn archive_delete(p: P) {
 }
 
 /// Allocates a new `FSFileSpec` handle.
-pub(crate) fn file_spec_new() -> P {
-    ee_base::fs::path_obj::spec_object_new() as P
+pub(crate) fn file_spec_new() -> FileHandle {
+    ee_base::fs::path_obj::spec_object_new()
 }
 
 /// Frees an `FSFileSpec` or memory file handle (`delete_found_file`; NULL: nothing).
-pub(crate) fn file_spec_delete(p: P) {
-    // SAFETY: the game's file handle, owned by the caller and not used again
-    unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(p)) };
+pub(crate) fn file_spec_delete(p: FileHandle) {
+    p.free();
 }
 
 /// Sets a file spec's volume to the startup volume.
-pub(crate) fn set_volume_startup(spec: P) {
+pub(crate) fn set_volume_startup(spec: FileHandle) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::set_volume_startup(core::ptr::with_exposed_provenance_mut(spec));
+    crate::screens::fs_direct::set_volume_startup(spec);
     #[cfg(test)]
     let _ = spec;
 }
@@ -684,12 +621,12 @@ pub(crate) fn player_class_media(
     class_id: i32,
     op: ee_sim::units::upgrade_media::Request,
 ) {
-    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, class_id as u32 as usize, op);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op).submit(owner);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
+    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
 }
 
 /// Quits the data preloading thread.
@@ -698,7 +635,7 @@ pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
 }
 
 /// Write the same prefix as fputs, bounded by the borrowed string.
-pub(crate) fn write_dump_text(file: P, text: &str) {
+pub(crate) fn write_dump_text(file: FileHandle, text: &str) {
     fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes());
 }
 
@@ -746,7 +683,7 @@ pub(crate) fn options_player_delete(p: P) {
 /// Starts the network client threads.
 pub(crate) fn entry_client_start_threads() {
     if let Some(c) = net::global().client {
-        c.start_threads();
+        c.start_threads().ok();
     }
 }
 
@@ -816,10 +753,11 @@ pub(crate) fn viewport_set_view_rect(
     camera: &ee_sim::world::camera_targets::CameraTargets,
     rect: &ee_base::math::types::GeRectangle,
 ) {
-    let vp =
-        records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
-    rast::publish_projection(camera, vp);
+    let vp = rast::update_game_viewport(|vp| {
+        vp.set_view_rectangle(rect);
+        *vp
+    });
+    rast::publish_projection(camera, &vp);
 }
 
 pub(crate) enum ColorTarget {
@@ -867,7 +805,7 @@ pub(crate) fn pl_upgrade_media(
 ) {
     use ee_sim::units::upgrade_media::Request;
     let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, idx, request);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner);
 }
 
 /// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
@@ -899,11 +837,6 @@ pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
 pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
-}
-
-/// Returns the inner Rust object of a `UReferenceCounter`-backed `cppobj` handle.
-pub(crate) fn cppobj_counted<T>(p: usize) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjCounted(p)) as usize)
 }
 
 /// Returns the inner Rust object of a plain `cppobj` handle.
@@ -1019,15 +952,6 @@ pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields
     records::uc(records::unit_class(unit))
 }
 
-/// `group->GetUnit(i)`.
-pub(crate) fn group_unit(g: P, i: i32) -> P {
-    ee_sim::units::group_host::ee_units_group_unit(
-        crate::sim_world::cell(),
-        g as *mut ee_sim::units::group_obj::EeUnitsGroup,
-        i,
-    ) as P
-}
-
 /// `cx->mGoalQueues[index].mGoals`.
 pub(crate) fn with_goal_queue<R>(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -1112,8 +1036,8 @@ pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
-pub(crate) fn mem_file_rewind(file: P) {
-    records::at_head_mut::<ee_base::fs::spec::MemoryFile>(file, 0).state_mut().set_position(0, 0);
+pub(crate) fn mem_file_rewind(file: FileHandle) {
+    let _ = file.with(|f| f.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0));
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
@@ -1131,17 +1055,17 @@ pub(crate) fn post_action(action: P) {
 }
 
 /// Binds an archive to a file spec (`fs_direct::archive_set`).
-pub(crate) fn archive_set(archive: P, file: P) {
+pub(crate) fn archive_set(archive: P, file: FileHandle) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::archive_set(archive, file);
+    crate::screens::fs_direct::archive_set_file(archive, file);
     #[cfg(test)]
     let _ = (archive, file);
 }
 
 /// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
-pub(crate) fn set_directory_startup(spec: P, tail: &[u8]) {
+pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::set_directory_startup(core::ptr::with_exposed_provenance_mut(spec), tail);
+    crate::screens::fs_direct::set_directory_startup(spec, tail);
     #[cfg(test)]
     let _ = (spec, tail);
 }
@@ -1208,10 +1132,7 @@ pub(crate) fn ui_editor_clear_selection() {
 /// Sets a player's civilization name from a `UWideString` handle and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P) {
     let name = wstr::bytes(name);
-    ee_sim::units::player_objects::with_player_civ_mut(crate::sim_world::cell(), pl as u64, |_, civ| {
-        civ.mName.assign_bytes(&name);
-        civ.mUnchanged = false;
-    });
+    crate::civilization::profile::Change::Civilization(&name).apply(crate::sim_world::cell(), pl as u64);
 }
 
 /// Copies a player's `mHumanName` into `dst` (`UWideString` handle).
@@ -1233,20 +1154,20 @@ pub(crate) fn human_set_name(pl: P, src: P) {
 }
 
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
-pub(crate) fn spec_set_file(spec: P, name: &[u8]) {
-    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(name);
+pub(crate) fn spec_set_file(spec: FileHandle, name: &[u8]) {
+    spec.with(|f| f.spec_mut().file.assign_bytes(name));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.
-pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
+pub(crate) fn spec_set_startup_dir(spec: FileHandle, subdir: &[u8]) {
     let mut dir = ee_base::ustring::startup_path(true).bytes().to_vec();
     dir.extend_from_slice(subdir);
-    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).directory.assign_bytes(&dir);
+    spec.with(|f| f.spec_mut().directory.assign_bytes(&dir));
 }
 
 /// `((FSFileSpec*)spec)->Create()`.
-pub(crate) fn spec_create(spec: P) {
-    unsafe { ee_base::fs::CppFile::from_raw(spec as *mut std::ffi::c_void) }.create();
+pub(crate) fn spec_create(spec: FileHandle) {
+    let _ = spec.create();
 }
 
 /// A transformation's position.

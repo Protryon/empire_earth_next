@@ -16,6 +16,7 @@ use crate::screens::editor_sefmx::*;
 use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 use crate::screens::world_form;
+use ee_base::fs::ResultCode as _;
 
 #[inline]
 fn ptr<T>(h: usize) -> *mut T {
@@ -26,7 +27,7 @@ fn ptr<T>(h: usize) -> *mut T {
 pub(crate) fn write_trigger_report(text: &[u8]) {
     let mut report = ee_base::fs::spec::TempSpec::startup();
     report.0.file.assign_bytes(b"ScenarioTriggers.txt");
-    if report.0.fopen(c"w") == 0 {
+    if report.0.fopen(c"w") == Ok(()) {
         report.0.write_stream(text);
     }
 }
@@ -98,7 +99,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         | EE_SCREENS_SEFMX_VIEW_TOP
         | EE_SCREENS_SEFMX_VIEW_RIGHT
         | EE_SCREENS_SEFMX_VIEW_BOTTOM => {
-            let r = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
+            let r = crate::gamecpp::rast::game_viewport().view_rectangle;
             f[0] = match op {
                 EE_SCREENS_SEFMX_VIEW_LEFT => r.left,
                 EE_SCREENS_SEFMX_VIEW_TOP => r.top,
@@ -129,31 +130,31 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
 
 /// The keys the form reads or binds, by `EE_SCREENS_SEFM_KEY_*` (once `sSefmKeys`).
 const SEFM_KEYS: [u32; EE_SCREENS_SEFM_KEY_COUNT as usize] = {
-    use ee_base::lle_enums::ISKeyCode::*;
+    use ee_base::lle_enums::KeyCode as K;
     [
-        kKeySemicolon as u32,
-        kKeySlash as u32,
-        kKeyT as u32,
-        kKeyShift as u32,
-        kKeyAlt as u32,
-        kKey1 as u32,
-        kKey2 as u32,
-        kKey3 as u32,
-        kKey4 as u32,
-        kKey5 as u32,
-        kKey6 as u32,
-        kKey7 as u32,
-        kKey8 as u32,
-        kKeyRBracket as u32,
-        kKeyLBracket as u32,
-        kKeyGrave as u32,
-        kKeyHome as u32,
-        kKeyS as u32,
-        kKeyL as u32,
-        kKeyTab as u32,
-        kKeyD as u32,
-        kKeyControl as u32,
-        kKeyNone as u32,
+        K::Semicolon as u32,
+        K::Slash as u32,
+        K::T as u32,
+        K::Shift as u32,
+        K::Alt as u32,
+        K::Digit1 as u32,
+        K::Digit2 as u32,
+        K::Digit3 as u32,
+        K::Digit4 as u32,
+        K::Digit5 as u32,
+        K::Digit6 as u32,
+        K::Digit7 as u32,
+        K::Digit8 as u32,
+        K::RBracket as u32,
+        K::LBracket as u32,
+        K::Grave as u32,
+        K::Home as u32,
+        K::S as u32,
+        K::L as u32,
+        K::Tab as u32,
+        K::D as u32,
+        K::Control as u32,
+        K::NoKey as u32,
     ]
 };
 
@@ -188,9 +189,13 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
     sys::ee_screenscpp_sea_new(kind, 0, a)
 }
 
-/// The trigger-only save's file `FSFileSpec*` p0 (`SefxFile`).
-fn file(p: [usize; 3]) -> usize {
-    p[0]
+/// The trigger-only save's file (`SefxFile`): made by `_FILE_NEW`, freed by `_FILE_DELETE`; the save and the load
+/// each make, use and free it within one statement sequence, so there is one at a time.
+static TRIGGERS_FILE: crate::screens::scratch::values::FileSlot = crate::screens::scratch::values::FileSlot::new();
+
+/// The trigger-only save's file (`_SM_SAVE`, `_SM_LOAD`).
+pub(crate) fn triggers_file() -> ee_base::fs::FileHandle {
+    TRIGGERS_FILE.get()
 }
 
 /// Dispatch the editor form's object, input and camera operations.
@@ -238,7 +243,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         // ---- the keyboard's keys
         EE_SCREENS_SEFMX_KEY_FETCH => {
-            SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
+            let _ = SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
         }
         EE_SCREENS_SEFMX_KEY_JUST_PRESSED => {
             return Some(SEFX_KEY.test(HotKeyEvent::JustPressed) as i32);
@@ -302,7 +307,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
             let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
-            ee_render::gfx::input_views::set_mouse_bounds(ge_rect(&[0.0, 0.0, w, h]), true);
+            crate::rts::mouse::with(|m| m.set_bounds(ge_rect(&[0.0, 0.0, w, h]), true));
         }
         // ---- the camera turns
         EE_SCREENS_SEFMX_TURN_RESET => {
@@ -315,18 +320,19 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => camera_turn(true, i[0] != 0),
         EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(false, false),
         // ---- the trigger-only save's files
-        EE_SCREENS_SEFMX_FILE_NEW => return Some(out(i, Ffi.spec_new())),
-        EE_SCREENS_SEFMX_FILE_VOLUME => fs_direct::spec_set_volume_startup(file(p)),
-        EE_SCREENS_SEFMX_FILE_DIRECTORY => fs_direct::spec_set_directory_startup(file(p), T::of(b"")),
-        EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(file(p), T::of(b"ScenarioTriggers.scn")),
-        EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
+        // (the opens answer their status: the statement's answer is a number)
+        EE_SCREENS_SEFMX_FILE_NEW => TRIGGERS_FILE.set(Ffi.spec_new()),
+        EE_SCREENS_SEFMX_FILE_VOLUME => fs_direct::spec_set_volume_startup(triggers_file()),
+        EE_SCREENS_SEFMX_FILE_DIRECTORY => fs_direct::spec_set_directory_startup(triggers_file(), T::of(b"")),
+        EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(triggers_file(), T::of(b"ScenarioTriggers.scn")),
+        EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(triggers_file()),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
-            let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
-            return Some(unsafe { ee_base::fs::CppFile::from_raw(file(p) as *mut c_void) }.open(write));
+            let write = ee_base::lle_enums::FileAccess::Write as u32;
+            return Some(triggers_file().open(write).code());
         }
-        EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
-        EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),
-        EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(file(p)),
+        EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(triggers_file()).code()),
+        EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(triggers_file()),
+        EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(TRIGGERS_FILE.take()),
         _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
     }
     Some(0)

@@ -22,13 +22,14 @@ fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
     for (clearing, expected) in [(false, vec![]), (true, vec![7, 7])] {
         world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, clearing);
         let mut group = vec![7, 9, EE_UNIT_ID_NONE, 7];
-        retain_mobile(&world, &mut group);
+        let snapshot = SweepInputs::read(&world, group.iter().copied());
+        snapshot.filter(&mut group, None);
         assert_eq!(group, expected);
     }
 }
 
-fn dry(units: &[u32]) -> DryHost<MockHost> {
-    DryHost::new(MockHost::default(), units)
+fn dry(units: &[u32]) -> DryHost<'static, MockHost> {
+    DryHost::new(MockHost::default(), units, &())
 }
 
 fn player() -> HostRef {
@@ -53,7 +54,7 @@ fn groups_get_tags_and_their_calls_log_them() {
     let selection = h.selection();
     let g = h.active_group_new(player());
     assert_ne!(g, selection);
-    h.group_set_action(g, 3);
+    h.group_order(g, None, false, 3);
     h.group_plan(g);
     h.pending_push(player(), g);
     h.group_add_unit(g, 0xffff_fff0);
@@ -94,7 +95,8 @@ fn goals_are_records_of_their_arguments() {
     let mut h = dry(&[]);
     let spec = EeGoalSpec::Explore { b1c: true };
     let goal = h.goal_new(&spec).expect("an explore goal is made");
-    assert_eq!(h.goal_kind(&goal), 10);
+    assert_eq!(goal_trace(spec).kind, 10);
+    assert_eq!(h.goal_of(goal.as_ptr()).ctor, goal_trace(spec).tag);
     let clone = h.goal_clone(&goal).unwrap();
     assert_ne!(clone, goal);
     h.goal_release(clone);
@@ -238,4 +240,42 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
             1
         ]
     );
+}
+
+#[test]
+fn group_acknowledgement_draws_only_for_nonempty_groups_in_member_order() {
+    let mut h = dry(&[5, 6]);
+    let selection = h.selection();
+    let empty = h.active_group_new(player());
+    h.acknowledge_group(player(), empty);
+    h.acknowledge_group(player(), selection);
+    h.acknowledge_group(player(), selection);
+    let (log, mismatches) = h.finish();
+    assert_eq!(mismatches, 0);
+    assert_eq!(log, [NEW_GROUP, 1, RANDOM, 0, 1, 0, ACKNOWLEDGE, 7, 0, 0, 5, RANDOM, 0, 1, 1, ACKNOWLEDGE, 7, 0, 1, 6]);
+}
+
+#[test]
+fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() {
+    use crate::units::patrol_group::EeUnitsPatrolGroup;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 7;
+    unit.rts.mUnitID = 41;
+    let goal = world.goals_mut().alloc(9, false, 0);
+    unit.complex.mGoalState = Some(goal);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
+    let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![handle, handle]));
+    let inputs = SweepInputs::read(&world, [41].into_iter());
+    world.units_mut().get_mut(id).unwrap().rts.mTileY = 99;
+    world.patrol_groups_mut().remove_raw(group.to_raw());
+    let row = &inputs.live[&41];
+    assert_eq!((row.tile, row.goal), ((3, 7), 9));
+    assert_eq!(inputs.route_words(group.to_raw()), [3, 41]);
+    assert_eq!(inputs.route_words(0), [0, EE_UNIT_ID_NONE]);
+    let later = SweepInputs::read(&world, [41].into_iter());
+    assert_eq!(later.live[&41].tile, (3, 99));
+    assert_eq!(later.route_words(group.to_raw()), [1, EE_UNIT_ID_NONE]);
 }

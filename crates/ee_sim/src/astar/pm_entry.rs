@@ -3,7 +3,7 @@
 //! the inputs, then the outputs, in the C++'s word order) around the manager's call (27, 28). The results are Rust
 //! lists; the C++ callers left (the storm, the classic_lua wall planner) take them through `ee_path_find_path`.
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::path_splice::EePathPoint;
 
 /// A bounded tile search's window (`EEAIAStarBounds`: top, left, bottom, right).
@@ -26,7 +26,7 @@ impl Words {
     pub fn tile(&mut self, x: i32, y: i32) -> &mut Self {
         self.i(x).i(y)
     }
-    pub fn tiles(&mut self, t: &[EePoint]) -> &mut Self {
+    pub fn tiles(&mut self, t: &[TilePoint]) -> &mut Self {
         self.i(t.len() as i32);
         for p in t {
             self.tile(p.x, p.y);
@@ -71,7 +71,6 @@ pub(crate) fn bounded_inputs(unit_id: u32, kind: i32, from: (i32, i32), to: (i32
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::pm::with_path_host;
     use crate::astar::pm_capture::bounded;
     fn put(record: &mut crate::app::capture_record::Record, words: &[u32]) {
         for &word in words {
@@ -83,7 +82,7 @@ mod game {
     /// path, and the visited tiles when `visited`.
     ///
     /// # Safety
-    /// `unit` 0 or a live complex unit, `map` the live map, `modifier` 0 or a live modifier.
+    /// `unit` 0 or a live complex unit, `map` the live map.
     #[allow(clippy::too_many_arguments)]
     pub fn find_path_visited(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -94,46 +93,44 @@ mod game {
         b: EePathWindow,
         kind: i32,
         revs: i32,
-        modifier: u64,
+        modifier: Option<crate::astar::modifier_obj::TilePlan>,
         visited: bool,
-    ) -> (Vec<EePoint>, Vec<EePoint>) {
-        with_path_host(owner, |host, _| {
-            bounded(
-                host,
-                3,
-                unit,
-                |id, record| {
-                    put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier != 0, visited));
-                },
-                |host, capture| {
-                    let mut path: Vec<EePoint> = Vec::new();
-                    let mut seen: Vec<EePoint> = Vec::new();
-                    let window = [b.bottom, b.left, b.right, b.top];
-                    crate::astar::pm_bounded::find_path(
-                        host,
-                        unit,
-                        map,
-                        from,
-                        to,
-                        window,
-                        &mut path,
-                        i64::from(kind),
-                        i64::from(revs),
-                        modifier,
-                        visited.then_some(&mut seen),
-                    );
-                    if let Some(record) = capture {
-                        let mut w = Words(Vec::new());
-                        w.tiles(&path);
-                        if visited {
-                            w.tiles(&seen);
-                        }
-                        put(record, &w.0);
+    ) -> (Vec<TilePoint>, Vec<TilePoint>) {
+        bounded(
+            owner,
+            3,
+            unit,
+            |id, record| {
+                put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier.is_some(), visited));
+            },
+            |host, capture| {
+                let mut path: Vec<TilePoint> = Vec::new();
+                let mut seen: Vec<TilePoint> = Vec::new();
+                let window = [b.bottom, b.left, b.right, b.top];
+                crate::astar::pm_bounded::find_path(
+                    host,
+                    unit,
+                    map,
+                    from,
+                    to,
+                    window,
+                    &mut path,
+                    i64::from(kind),
+                    i64::from(revs),
+                    modifier,
+                    visited.then_some(&mut seen),
+                );
+                if let Some(record) = capture {
+                    let mut w = Words(Vec::new());
+                    w.tiles(&path);
+                    if visited {
+                        w.tiles(&seen);
                     }
-                    (path, seen)
-                },
-            )
-        })
+                    put(record, &w.0);
+                }
+                (path, seen)
+            },
+        )
         .unwrap_or_default()
     }
 
@@ -151,8 +148,8 @@ mod game {
         b: EePathWindow,
         kind: i32,
         revs: i32,
-        modifier: u64,
-    ) -> Vec<EePoint> {
+        modifier: Option<crate::astar::modifier_obj::TilePlan>,
+    ) -> Vec<TilePoint> {
         // SAFETY: the caller's contract
         find_path_visited(owner, unit, map, from, to, b, kind, revs, modifier, false).0
     }
@@ -170,26 +167,24 @@ mod game {
         to: (i32, i32),
         margin: i32,
     ) -> (bool, Vec<EePathPoint>) {
-        with_path_host(owner, |host, _| {
-            bounded(
-                host,
-                4,
-                unit,
-                |id, record| {
-                    put(record, &bounded_inputs(id, kind, from, to, margin));
-                },
-                |host, capture| {
-                    let (reached, path) =
-                        crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin);
-                    if let Some(record) = capture {
-                        let mut w = Words(Vec::new());
-                        w.i(reached as i32).points(&path);
-                        put(record, &w.0);
-                    }
-                    (reached, path)
-                },
-            )
-        })
+        bounded(
+            owner,
+            4,
+            unit,
+            |id, record| {
+                put(record, &bounded_inputs(id, kind, from, to, margin));
+            },
+            |host, capture| {
+                let (reached, path) =
+                    crate::astar::pm_bounded::find_bounded_path(host, unit, map, i64::from(kind), from, to, margin);
+                if let Some(record) = capture {
+                    let mut w = Words(Vec::new());
+                    w.i(reached as i32).points(&path);
+                    put(record, &w.0);
+                }
+                (reached, path)
+            },
+        )
         .unwrap_or_default()
     }
 }
@@ -219,7 +214,7 @@ mod tests {
     #[test]
     fn the_outputs_words() {
         let mut w = Words(Vec::new());
-        w.tiles(&[EePoint { x: 1, y: -2 }]).points(&[EePathPoint { x: 1.5, y: 0.0, z: -0.25 }]);
+        w.tiles(&[TilePoint { x: 1, y: -2 }]).points(&[EePathPoint { x: 1.5, y: 0.0, z: -0.25 }]);
         assert_eq!(w.0, vec![1, 1, (-2i32) as u32, 1, 1.5f32.to_bits(), 0, (-0.25f32).to_bits()]);
     }
 }

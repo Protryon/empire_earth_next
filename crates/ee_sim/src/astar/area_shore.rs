@@ -29,17 +29,17 @@ struct Manager<'w> {
 
 impl ShoreHost for Manager<'_> {
     fn path_area_region(&mut self, tile: EeHullPoint, space: bool) -> Option<u16> {
-        let pt = crate::astar::continent_grid::EePoint { x: tile.x, y: tile.y };
+        let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
         let a = self.record.area_at_in(self.world, crate::astar::cm_queries::CmArea::PathArea, pt);
         objects::inspect_path_area_in(self.world, a, |p| if space { p.space_region } else { p.water_body })
     }
     fn is_land(&mut self, tile: EeHullPoint) -> bool {
-        let pt = crate::astar::continent_grid::EePoint { x: tile.x, y: tile.y };
+        let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
         let c = self.record.continent_at_in(self.world, pt);
         objects::inspect_continent_in(self.world, c, |r| r.category == CATEGORY_LAND).unwrap_or(false)
     }
     fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
-        let pt = crate::astar::continent_grid::EePoint { x: tile.x, y: tile.y };
+        let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
         self.record.region_id_in(self.world, pt, if space { PATH_SPACE_REGION } else { PATH_WATER_BODY })
     }
     fn map_size(&self) -> (u32, u32) {

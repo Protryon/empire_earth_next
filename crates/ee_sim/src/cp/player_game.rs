@@ -11,7 +11,8 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use crate::cp::{Change, Selection};
+use crate::cp::Selection;
+use crate::units::player_views::TotalPopulation;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -26,7 +27,9 @@ use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
+use super::placement::EeCpPlacementObj;
 use super::player_world as pw;
+use std::sync::Arc;
 
 fn is_node_epoch(world: &crate::World, node: u64) -> bool {
     crate::ids::TechNodeId::from_raw(node)
@@ -38,18 +41,21 @@ fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// The game of one call: the player's context and its operations.
-struct Cp<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
-    ctx: EeCpPlaceCtx,
+/// Only the current call's context crosses a reentry point. A placement
+/// uses a capture session, a herd uses its snapshot, and Lua carries only
+/// a seat or a generational state key.
+#[derive(Clone, Copy)]
+pub(crate) struct Cp<'a, Context = EeCpPlaceCtx> {
+    pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
+    pub(crate) ctx: Context,
 }
 
 impl<'a> Cp<'a> {
-    fn in_world(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp<'a> {
-        Cp { owner, ctx: ctx_of_in(owner, player) }
+    pub(crate) fn in_world(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp<'a> {
+        Self::with_inputs(owner, player, |_, _| ()).0
     }
     /// Read event arguments alongside the CP context, before any callbacks.
-    fn with_inputs<R>(
+    pub(crate) fn with_inputs<R>(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         player: u64,
         inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
@@ -57,35 +63,18 @@ impl<'a> Cp<'a> {
         let (ctx, facts) = try_context_in(owner, player, inputs).expect("registered computer player");
         (Self { owner, ctx }, facts)
     }
-    fn me(&self) -> u64 {
+    pub(super) fn me(&self) -> u64 {
         self.ctx.player
     }
-    fn cp_handle(&self) -> crate::ai::CpHandle {
+    pub(super) fn cp_handle(&self) -> crate::ai::CpHandle {
         crate::ai::CpHandle(self.ctx.player)
     }
-    fn select<S: Selection, R>(
-        &self,
-        sel: S,
-        read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
-    ) -> Option<R> {
-        sel.read_for(self.owner, read)
+    pub(super) fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
+        self.select(super::Owner::Player(self.me()), |_, p| read(&p.computer().expect("computer player").fields))
+            .expect("registered player")
     }
-    fn read_unit<R>(&self, key: impl Into<UnitKey>, read: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> Option<R> {
-        self.select(LiveUnit(key.into()), read)
-    }
-    fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
-        self.ctx.read_fields_in(self.owner, read)
-    }
-    fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        self.ctx.edit_fields_in(self.owner, edit)
-    }
-    /// Collect the list in owner order. Subsequent callbacks can change units,
-    /// so keep only generational keys and refresh facts as each key is visited.
-    fn own_units(&self) -> Vec<crate::ids::UnitId> {
-        self.select(super::Owner::Player(self.me()), |w, owner| {
-            PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect()
-        })
-        .unwrap_or_default()
+    pub(super) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
+        self.notify(EditFields(self.me(), edit))
     }
     fn cheat_on(&self, cheat: i64) -> bool {
         self.session().switches().cheat_on(self.id(), self.ctx.lobby_options().mDifficulty, cheat as i32)
@@ -96,33 +85,11 @@ impl<'a> Cp<'a> {
     fn experiment(&self, name: &str) -> bool {
         self.session().switches().experiment(self.id(), name)
     }
-    fn has_next_state(&self) -> bool {
-        self.select(super::Owner::Player(self.me()), |_, p| {
-            !p.computer().expect("computer player").objects.mNextState.is_null()
-        })
-        .unwrap_or(false)
-    }
-    fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
+    pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
     }
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on(self.session())
-    }
-    /// Resolve the published attacker and our current reflex settings together.
-    /// Naval orders can run callbacks, so a later citizen response reads afresh.
-    fn enemy_damage<R>(&self, attacker: i32, read: impl FnOnce(&crate::World, bool) -> R) -> Option<R> {
-        self.select(super::Owner::Player(self.me()), |world, owner| {
-            let view = WorldView::from_world(world)?;
-            if attacker <= 0 || attacker as u64 >= view.num_players() {
-                return None;
-            }
-            let other = view.player(attacker as usize)?;
-            if other.handle() == self.me() || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
-                return None;
-            }
-            Some(read(world, other.player().is_human()))
-        })
-        .flatten()
     }
     fn scope(&self, method: u32) -> Scope<'a> {
         Scope::open_in(&self.ctx, self.owner, method, true)
@@ -136,16 +103,52 @@ impl<'a> Cp<'a> {
     fn place_scope_in<'o>(&self, owner: &'o dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope<'o> {
         Scope::open_in(&self.ctx, owner, method, false)
     }
-    fn placement(&self) -> Option<std::sync::Arc<super::placement::EeCpPlacementObj>> {
-        self.select(super::Owner::Player(self.me()), |_, p| {
-            p.computer().expect("computer player").objects.placement.clone()
-        })
-        .flatten()
+}
+
+/// Controller state and event inputs are selected together. Only owned
+/// facts cross the recording boundary, even when the player is staged.
+pub(crate) struct Recipient<'a, R> {
+    pub(crate) player: u64,
+    pub(crate) computer: Option<(Cp<'a>, R)>,
+}
+
+pub(crate) fn recipient<'a, R>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    target: pk::Recipient,
+    inputs: impl FnOnce(&crate::World, &crate::world::Player) -> R,
+) -> Option<Recipient<'a, R>> {
+    let (player, selected) = target.read_for(owner, |world, (handle, computer)| {
+        let selected = computer.map(|p| (context_in(world, p).expect("registered computer player"), inputs(world, p)));
+        (handle, selected)
+    })?;
+    let computer = selected.map(|(mut ctx, values)| {
+        ctx.capture = ctx.session.shared.recording.active();
+        (Cp { owner, ctx }, values)
+    });
+    Some(Recipient { player, computer })
+}
+
+impl<'a> Cp<'a> {
+    pub(crate) fn controller(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Self> {
+        recipient(owner, pk::Recipient::Player(player), |_, _| ())?.computer.map(|(cp, ())| cp)
     }
 }
 
-pub fn ctx_of_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> EeCpPlaceCtx {
-    try_context_in(owner, player, |_, _| ()).expect("ee_sim::cp: expected a registered computer player").0
+/// Pointer repair needs a context only for a player using the computer overrides.
+pub fn computer_context(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
+    Cp::controller(owner, player).map(|cp| cp.ctx)
+}
+
+struct EditFields<F>(u64, F);
+
+impl<F: FnOnce(&mut EeCpFields) -> R, R> PlayerMutation for EditFields<F> {
+    type Output = R;
+    fn apply_in(self, world: &mut crate::World) -> R {
+        crate::units::player::with_player_mut_in(world, self.0, |p| {
+            (self.1)(&mut p.computer_mut().expect("computer player").fields)
+        })
+        .expect("registered player")
+    }
 }
 
 fn try_context_in<R>(
@@ -160,13 +163,12 @@ fn try_context_in<R>(
 }
 
 fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
-    let cp = player.computer()?;
+    player.computer()?;
     Some(EeCpPlaceCtx {
         publication: crate::world::view::WorldPublication::from_world(world),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
-        placement: cp.objects.placement.clone(),
         // Capture is queried only after the world borrow ends.
         capture: false,
     })
@@ -236,79 +238,47 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 // ---------------------------------------------------------------------------------------------------------------
 // The construction and destruction
 
-pub fn destroy_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    if let Some((ctx, ())) = try_context_in(owner, player, |_, _| ()) {
-        pg::release_list_entries_in(owner, &ctx);
-    }
-    let handle = crate::ai::CpHandle(player);
-    // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    crate::ai::next_game::retire_scripts_in(owner, handle, crate::ai::units_state::Retirement::Destroy);
-}
-
-pub fn construct_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    // Read the seat inputs before evaluating switches, which may report
-    // configuration warnings. Install only a fully initialized player.
-    let (session, player_id, difficulty) = super::Owner::Player(player)
-        .read_for(owner, |world, p| {
-            (
-                p.ai_session().clone(),
-                p.raw_id(),
-                WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty),
-            )
-        })
-        .expect("registered player");
+/// Install the controller in the same edit as its reset and technology-tree binding.
+pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
+    let difficulty = WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty);
+    let pl = world.player_by_handle_mut(player).expect("registered player");
+    let player_id = pl.raw_id();
+    let session = pl.ai_session();
     let data = session.data();
     let level =
         data.rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32);
-    crate::ai::personality::initialize_trace(&session);
-    let cheat = session.switches().cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    crate::ai::personality::initialize_trace(session);
+    let cheat = session.resolve_switches(warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.mLists = Some(Box::default());
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
-    owner.update(|world| {
-        let pl = world.player_by_handle_mut(player).expect("registered player");
-        pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        pl.computer = Some(computer);
-        pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
-    });
+    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.computer = Some(computer);
+    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The small members
 
-pub fn set_citizen_percentage_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, value: f32) {
-    let cp = Cp::in_world(owner, player);
-    cp.edit_fields(|f| {
-        f.mCitizenPercentage = value;
-        f.mIsCitizenPercentageSet = true;
-    });
+pub fn set_citizen_percentage_in(world: &mut crate::World, player: u64, value: f32) {
+    let p = world.player_by_handle_mut(player).expect("registered player");
+    let f = &mut p.computer_mut().expect("computer player").fields;
+    f.mCitizenPercentage = value;
+    f.mIsCitizenPercentageSet = true;
 }
 
 fn clock(w: &crate::World) -> u32 {
     WorldView::from_world(w).map_or(0, |v| v.game_time() as u32)
 }
 
-impl Cp<'_> {
-    /// Resolve the clock and the current player on the same side of any
-    /// intervening callback. The timer operation only sees the fields.
-    fn edit_timers<R>(&self, change: impl FnOnce(&mut EeCpFields, u32) -> R) -> R {
-        self.owner.update(|world| {
-            let now = clock(world);
-            let player = world.player_by_handle_mut(self.me()).expect("registered player");
-            change(&mut player.computer_mut().expect("computer player").fields, now)
-        })
-    }
-}
-
-pub fn set_next_attack_time_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, time: u32) {
-    let (cp, (lo, hi)) =
-        Cp::with_inputs(owner, player, |_, p| p.computer().expect("computer player").fields.attack_interval());
-    let options = cp.ctx.game_options();
+pub(crate) fn set_next_attack_time_in(world: &mut crate::World, player: u64, time: u32) {
+    let options = WorldView::from_world(world).map(|w| *w.game_options().get()).unwrap_or_default();
     let epochs = (options.mEpochEnd - options.mEpochStart + 1) as i32;
-    let deathmatch = is_deathmatch(&options);
-    let draw = cp.ctx.session.shared.random.generate_int(lo, hi);
-    cp.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
+    let p = world.player_by_handle_mut(player).expect("registered player");
+    let random = p.ai_session().shared.random.clone();
+    let fields = &mut p.computer_mut().expect("computer player").fields;
+    fields.set_next_attack_time(time, epochs, is_deathmatch(&options), &random);
 }
 
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
@@ -326,74 +296,175 @@ pub(crate) fn record_income(player: &crate::world::Player, index: i32, amount: i
     crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
 
-/// `WorkOutPopulation` with its CPEV scope.
-fn work_out_population(cp: &Cp<'_>) {
-    work_out_population_in(cp, cp.owner);
-}
-
-fn work_out_population_in(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld) {
-    let s = cp.scope_in(owner, cpev::WORK_OUT_POPULATION);
-    pg::work_out_population_in(owner, &cp.ctx);
-    s.close_in(owner);
+/// Resolve the complete census in the current world. Human economy queries
+/// record their PLECs inside this CPEV before the adjusted cap is stored.
+struct RecountPopulation<'a>(&'a EeCpPlaceCtx);
+impl PlayerMutation for RecountPopulation<'_> {
+    type Output = i32;
+    fn apply_in(self, world: &mut crate::World) -> i32 {
+        let ctx = self.0;
+        use super::events as ev;
+        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
+        let scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::WORK_OUT_POPULATION);
+        let weights = [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN]
+            .map(|i| ctx.session.data().cp_behavior(i as usize).mFloatValue);
+        let player = world.player_by_handle(ctx.player).expect("registered player");
+        let fields = &player.computer().expect("computer player").fields;
+        let policy = ev::PopulationPolicy::resolve(
+            fields,
+            crate::units::player_econ::base_population_limit(world, player),
+            is_deathmatch(&ctx.game_options()),
+            || {
+                (0..count_in(world))
+                    .any(|team| !contains_in(world, team, ctx.player_id) && has_enough_wonders_in(world, team))
+            },
+            || super::place_world::human_players_in(world, player_count(world)),
+        );
+        let cap = ev::population_cap(
+            policy,
+            fields,
+            weights,
+            |human| {
+                crate::units::player_econ::game::population_in(
+                    world,
+                    human,
+                    TotalPopulation { pending: true, garrisoned: true },
+                )
+            },
+            || {
+                ctx.session.switches().cheat_on(
+                    ctx.player_id as u64,
+                    ctx.lobby_options().mDifficulty,
+                    ev::CP_CHEAT_POP_BAND,
+                )
+            },
+        );
+        let result = if let Some(cap) = cap {
+            let player = world.player_by_handle_mut(ctx.player).expect("registered player");
+            player.computer_mut().expect("computer player").fields.mPopulationCap = cap;
+            cap
+        } else {
+            fields.mPopulationCap
+        };
+        if let Some(scope) = scope {
+            scope.finish_event(world);
+        }
+        result
+    }
 }
 
 fn regroup(cp: &Cp<'_>) {
-    regroup_in(cp, cp.owner);
-}
-
-fn regroup_in(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld) {
-    let s = cp.scope_in(owner, cpev::REGROUP);
-    pg::regroup_in(owner, &cp.ctx);
-    s.close_in(owner);
+    let s = cp.scope(cpev::REGROUP);
+    pg::regroup_in(cp);
+    s.close_in(cp.owner);
 }
 
 fn update_groups(cp: &Cp<'_>) {
-    update_groups_in(cp, cp.owner);
-}
-
-fn update_groups_in(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld) {
-    let s = cp.scope_in(owner, cpev::UPDATE_GROUPS);
-    pg::update_groups_in(owner, &cp.ctx);
-    s.close_in(owner);
-}
-
-fn center_count(cp: &Cp<'_>) -> usize {
-    cp.read_fields(|f| f.lists().centers.len())
+    let s = cp.scope(cpev::UPDATE_GROUPS);
+    pg::update_groups_in(cp);
+    s.close_in(cp.owner);
 }
 
 pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let cp = Cp::in_world(owner, player);
-    if center_count(&cp) == 0 {
+    let (cp, empty) =
+        Cp::with_inputs(owner, player, |_, p| p.computer().expect("computer player").fields.lists().centers.is_empty());
+    if empty {
         regroup(&cp);
     } else {
         update_groups(&cp);
     }
-    if center_count(&cp) == 0 {
+    if cp.read_fields(|f| f.lists().centers.is_empty()) {
         regroup(&cp);
     }
 }
 
-pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let (cp, (ignore_others, pop_cap, active)) = Cp::with_inputs(owner, player, |_, p| {
-        let f = &p.computer().expect("computer player").fields;
-        (f.mIgnoreOthers, f.mPopulationCap, f.mActive)
-    });
-    if ignore_others {
-        let Some(refs) = crate::units::player::refs_of(owner, player) else { return 0 };
-        return refs.base_population_limit(owner);
-    }
-    if pop_cap == 0 && !active {
-        work_out_population(&cp);
-        return cp.read_fields(|f| f.mPopulationCap) as i32;
-    }
-    pop_cap as i32
+/// Ordinary player calls honor the live kind tag even during installation and teardown.
+pub(crate) enum PopulationSeat {
+    Slot(usize),
+    Player(u64),
+    Unit(u64),
 }
 
-pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let (cp, r) = Cp::with_inputs(owner, player, super::events::pending_epoch);
-    let s = cp.scope(cpev::PENDING_EPOCH);
-    s.i(r as i64);
-    r
+impl Selection for PopulationSeat {
+    type Matched<'w> = &'w crate::world::Player;
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        let handle = match self {
+            Self::Player(handle) => handle,
+            Self::Slot(index) => {
+                let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
+                return world.player_by_handle(handle);
+            }
+            Self::Unit(unit) => {
+                let id = crate::units::rec::unit_in(world, unit)?.rts.mPlayer?;
+                // During load this may still be a staged player.
+                let handle = world.player_handle(id);
+                if handle == 0 {
+                    return None;
+                }
+                handle
+            }
+        };
+        Some(world.player_by_handle(handle).expect("live player"))
+    }
+}
+
+/// Only an inactive computer without an initialized cap needs an edit.
+/// Ordinary checks remain reads, including calls from player accounting.
+fn computer_limit(world: &crate::World, player: &crate::world::Player) -> std::ops::ControlFlow<i32, EeCpPlaceCtx> {
+    use std::ops::ControlFlow::{Break, Continue};
+    let fields = &player.computer().expect("computer player").fields;
+    if fields.mIgnoreOthers {
+        return Break(crate::units::player_econ::base_population_limit(world, player));
+    }
+    if fields.mPopulationCap != 0 || fields.mActive {
+        return Break(fields.mPopulationCap);
+    }
+    Continue(context_in(world, player).expect("registered computer player"))
+}
+
+pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
+    use std::ops::ControlFlow::{Break, Continue};
+    let decision = seat.read_for(owner, |world, p| {
+        if p.is_computer() {
+            computer_limit(world, p)
+        } else {
+            Break(crate::units::player_econ::base_population_limit(world, p))
+        }
+    });
+    match decision {
+        None => 0,
+        Some(Break(limit)) => limit,
+        Some(Continue(ctx)) => {
+            let cp = Cp { owner, ctx };
+            cp.notify(RecountPopulation(&cp.ctx))
+        }
+    }
+}
+
+/// Script players already have their controller. Record pending production
+/// first and sample the same player's cap before scanning its centres.
+pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHandle) -> (i32, i32) {
+    use std::ops::ControlFlow::{Break, Continue};
+    let count = crate::units::player_econ::game::population_in(
+        world,
+        me.0,
+        TotalPopulation { pending: true, garrisoned: false },
+    );
+    let player = world.player_by_handle(me.0).expect("live player");
+    let cap = match computer_limit(world, player) {
+        Break(limit) => limit,
+        Continue(ctx) => RecountPopulation(&ctx).apply_in(world),
+    };
+    (count, cap)
+}
+
+impl Cp<'_> {
+    /// The roster pass already sampled the epoch. Emit the capture only
+    /// after its World borrow ends and the incident trace has run.
+    pub(crate) fn record_pending_epoch(&self, pending: i32) {
+        self.scope(cpev::PENDING_EPOCH).i(i64::from(pending));
+    }
 }
 
 pub fn avoids_enemies_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> bool {
@@ -412,24 +483,19 @@ pub struct AffordQuery {
 }
 
 pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, query: AffordQuery) -> bool {
-    let (player_id, has_tree, difficulty, session, epoch) = super::Owner::Player(player)
+    super::Owner::Player(player)
         .read_for(owner, |world, p| {
-            let difficulty =
-                crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
-            (
-                p.raw_id() as u64,
-                p.objects.mTechnologies.is_some(),
-                difficulty,
-                p.ai_session().clone(),
-                is_node_epoch(world, query.node),
-            )
+            free_epoch(world, p, query.node) || crate::units::player_econ::game::affordable(world, player, query)
         })
-        .expect("ee_sim::cp: null player handle");
-    if epoch && has_tree && session.switches().cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
-        return true;
+        .expect("ee_sim::cp: null player handle")
+}
+
+pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: u64) -> bool {
+    if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
+        return false;
     }
-    let Some(refs) = crate::units::player::refs_of(owner, player) else { return false };
-    refs.base_can_afford(owner, query.node, query.unit_type, query.count)
+    let difficulty = crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
+    player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
 }
 
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
@@ -445,6 +511,17 @@ pub fn can_produce_in(
     reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     let cp = Cp::in_world(owner, player);
+    can_produce(cp, (tech, class, count), check_cost, wonder_mode, reason)
+}
+
+pub(crate) fn can_produce(
+    cp: Cp<'_>,
+    (tech, class, count): (i32, i32, i32),
+    check_cost: bool,
+    wonder_mode: i32,
+    reason: Option<&mut ee_base::ustring::UWideString>,
+) -> bool {
+    let (owner, player) = (cp.owner, cp.me());
     let s = cp.scope(cpev::CAN_PRODUCE);
     s.i(tech as i64).i(class as i64).i(count as i64).i(check_cost as i64).i(wonder_mode as i64);
     let mut r = true;
@@ -464,233 +541,373 @@ pub fn can_produce_in(
 // ---------------------------------------------------------------------------------------------------------------
 // The units' events
 
-impl Cp<'_> {
+impl<Context> Cp<'_, Context> {
+    pub(crate) fn select<S: Selection, R>(
+        &self,
+        sel: S,
+        read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
+    ) -> Option<R> {
+        sel.read_for(self.owner, read)
+    }
+    pub(super) fn read_unit<R>(
+        &self,
+        key: impl Into<UnitKey>,
+        read: impl FnOnce(&crate::World, UnitView<'_>) -> R,
+    ) -> Option<R> {
+        self.select(LiveUnit(key.into()), read)
+    }
     /// Finish the notification and collect any reaction inputs before live
     /// placement, tracing or reflexes can reenter the player.
-    fn notify<N: PlayerMutation>(&self, notice: N) -> N::Output {
+    pub(crate) fn notify<N: PlayerMutation>(&self, notice: N) -> N::Output {
         self.owner.update(|world| notice.apply_in(world))
     }
 }
 
-enum UnitArrival {
-    Placed,
+enum UnitArrival<'a> {
+    Placed(&'a Arc<crate::app::capture::Recording>),
     Completed,
 }
-impl UnitArrival {
-    /// Apply the notification before deciding whether the placement
-    /// manager needs to see this unit. The manager itself can reenter.
-    fn notify(self, cp: &Cp<'_>, unit: u64) -> bool {
-        cp.owner.update(|world| {
-            if unit != 0 {
-                let kind = match self {
-                    Self::Placed => 3,
-                    Self::Completed => 4,
-                };
-                crate::ai::units_bind::unit_notice(cp.cp_handle(), kind, unit).apply_in(world);
-            }
-            match self {
-                Self::Placed => {
-                    world
-                        .player_by_handle(cp.me())
-                        .expect("registered player")
-                        .computer()
-                        .expect("computer player")
-                        .fields
-                        .mActive
+struct ArrivalNotice<'a> {
+    kind: UnitArrival<'a>,
+    player: crate::ai::CpHandle,
+    unit: u64,
+}
+
+/// Apply the notification and placement together. Adopting a completed
+/// building may call back into the game, so return it to the caller.
+impl PlayerMutation for ArrivalNotice<'_> {
+    type Output = bool;
+    fn apply_in(self, world: &mut crate::World) -> bool {
+        let Self { kind, player, unit } = self;
+        if unit != 0 {
+            let event = match kind {
+                UnitArrival::Placed(_) => 3,
+                UnitArrival::Completed => 4,
+            };
+            crate::ai::units_bind::unit_notice(player, event, unit).apply_in(world);
+        }
+        match kind {
+            UnitArrival::Placed(recording) => {
+                let p = world.player_by_handle(player.0).expect("registered player");
+                if p.computer().expect("computer player").fields.mActive {
+                    ops::unit_added(world, player.0, unit, recording);
                 }
-                Self::Completed => LiveUnit(unit.into())
-                    .select_in(world)
-                    .and_then(|u| u.class_in(world))
-                    .is_some_and(|c| c.land_building()),
+                false
             }
-        })
+            UnitArrival::Completed => LiveUnit(unit.into())
+                .select_in(world)
+                .and_then(|u| u.class_in(world))
+                .is_some_and(|c| c.land_building()),
+        }
     }
 }
 
-fn unit_added(cp: &Cp<'_>, unit: u64) {
-    let s = cp.place_scope(plce::UNIT_ADDED);
-    s.u(unit);
-    pg::unit_added_in(cp.owner, &cp.ctx, unit);
-    s.state(cp.placement().as_deref());
+struct LoadTown(u64, [i32; 2]);
+
+impl PlayerMutation for LoadTown {
+    type Output = Option<Arc<EeCpPlacementObj>>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let cp = world.player_by_handle_mut(self.0)?.computer_mut()?;
+        let placement = cp.objects.placement.as_mut()?;
+        Arc::make_mut(placement).town = self.1;
+        Some(placement.clone())
+    }
 }
 
-pub fn unit_placed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let cp = Cp::in_world(owner, player);
+pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
+    let (owner, player) = (cp.owner, cp.me());
     let s = cp.scope(cpev::UNIT_PLACED);
     s.u(unit);
     pk::own_unit_placed(owner, player, unit);
-    if UnitArrival::Placed.notify(&cp, unit) {
-        unit_added(&cp, unit);
-    }
+    let kind = UnitArrival::Placed(&cp.session().shared.recording);
+    cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
 }
 
-pub fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let cp = Cp::in_world(owner, player);
+/// Completion and airport registration use the same live player record.
+/// The recording state is sampled after the world borrow has ended.
+pub(crate) fn completion_context(world: &crate::World, player: u64) -> Option<EeCpPlaceCtx> {
+    let (_, computer) = pk::Recipient::Player(player).select_in(world)?;
+    Some(context_in(world, computer?).expect("registered computer player"))
+}
+
+pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, mut ctx: EeCpPlaceCtx, unit: u64) {
+    ctx.capture = ctx.session.shared.recording.active();
+    let cp = Cp { owner, ctx };
+    let (owner, player) = (cp.owner, cp.me());
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
     pk::own_unit_completed(owner, player, unit);
-    if UnitArrival::Completed.notify(&cp, unit) {
-        pg::centers_adopt_in(owner, &cp.ctx, unit);
+    if cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit }) {
+        pg::centers_adopt_in(&cp, unit);
     }
 }
 
-pub fn unit_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, swapped: bool) {
-    let cp = Cp::in_world(owner, player);
+pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
+    let (owner, player) = (cp.owner, cp.me());
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
-    if unit != 0 && !swapped {
-        cp.notify(crate::ai::units_bind::taken_notice(cp.cp_handle(), unit));
-    }
     let trace = cp.trace_on();
-    if trace && !swapped {
-        crate::ai::next_game::trace::ee_ai_trace_unit_lost(owner, cp.cp_handle(), unit);
+    if unit != 0 && !swapped {
+        let notice = crate::ai::units_bind::TakenNotice { player: cp.cp_handle(), unit, trace };
+        if let Some(line) = cp.notify(notice) {
+            line.write();
+        }
     }
-    if trace && !swapped && cp.has_next_state() {
+    if trace && !swapped {
         crate::ai::next_game::trace_death_in(owner, cp.cp_handle(), unit);
     }
-    let Some((uid, ty)) =
-        cp.read_unit(unit, |w, u| (u.unit_id(), (!swapped).then(|| u.class_in(w).map(|c| c.unit_type())).flatten()))
-    else {
-        return;
-    };
-    if let Some(unit_type) = ty {
-        crate::ai::next_game::next_event_add_in(
-            owner,
-            cp.cp_handle(),
-            crate::ai::next_value::ViewEvent { kind: ops::NEXT_EVENT_UNIT_LOST, unit_type: unit_type as i32, count: 1 },
-        );
-    }
-    if uid.and_then(|id| cp.read_unit(id, |w, u| u.class_in(w).is_some_and(|c| c.land_building()))).unwrap_or(false) {
-        pg::centers_release_in(owner, &cp.ctx, unit);
+    // Resolve the class once after the trace. Recording a loss only edits
+    // NextState's event list. Release the borrow before centre callbacks.
+    let building = cp.read_unit(unit, |world, u| {
+        let Some(class) = u.class_in(world) else { return false };
+        if !swapped {
+            crate::ai::next_game::next_event_add_in(
+                world.player_by_handle(player).expect("registered player"),
+                crate::ai::next_value::ViewEvent {
+                    kind: ops::NEXT_EVENT_UNIT_LOST,
+                    unit_type: class.unit_type() as i32,
+                    count: 1,
+                },
+            );
+        }
+        class.land_building()
+    });
+    if building == Some(true) {
+        pg::centers_release_in(&cp, unit);
     }
 }
 
-pub fn units_swapped_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, swaps: &[(u64, u64)]) {
-    let cp = Cp::in_world(owner, player);
-    let s = cp.scope(cpev::UNITS_SWAPPED);
-    s.i(swaps.len() as i64);
-    cp.notify(crate::ai::units_bind::swaps_notice(cp.cp_handle(), swaps));
-    for &(_, new) in swaps {
-        if cp
-            .read_unit(new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
-            .unwrap_or(false)
-        {
-            pg::centers_adopt_in(owner, &cp.ctx, new);
+/// Retain only the original ordered pairs and the recipient currently
+/// receiving them. Look up the next player after all callbacks for this one.
+pub(crate) struct SwapNotifications {
+    slots: std::ops::Range<usize>,
+    pairs: Vec<(u64, u64)>,
+    current: Option<SwapRecipient>,
+    scope: Option<EeCpPlaceScope>,
+}
+
+struct SwapRecipient {
+    player: u64,
+    computer: Option<EeCpPlaceCtx>,
+    remaining: std::ops::Range<usize>,
+    adopt: Option<u64>,
+}
+
+impl SwapNotifications {
+    pub(crate) fn new(limit: usize, swaps: Vec<[usize; 2]>) -> Self {
+        let pairs = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
+        Self { slots: 1..limit, pairs, current: None, scope: None }
+    }
+
+    /// A computer's event surrounds its AI notification, adoptions and
+    /// base-player notification. Only the latter two need game callbacks.
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> bool {
+        if self.current.is_none() {
+            if let Some(scope) = self.scope.take() {
+                scope.finish_event(world);
+            }
+            let Some((player, computer)) = self.slots.find_map(|slot| pk::Recipient::Slot(slot).select_in(world))
+            else {
+                return false;
+            };
+            let computer = computer.map(|p| context_in(world, p).expect("registered computer player"));
+            if let Some(ctx) = &computer {
+                self.scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::UNITS_SWAPPED);
+                if let Some(note) = self.scope.as_mut() {
+                    note.word(self.pairs.len() as u32);
+                }
+                crate::ai::units_bind::swaps_notice(crate::ai::CpHandle(ctx.player), &self.pairs).apply_in(world);
+            }
+            self.current = Some(SwapRecipient { player, computer, remaining: 0..self.pairs.len(), adopt: None });
+        }
+        let recipient = self.current.as_mut().unwrap();
+        if recipient.computer.is_some() {
+            recipient.adopt = ops::next_drop_site(world, &self.pairs, &mut recipient.remaining);
+        }
+        true
+    }
+
+    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let recipient = self.current.as_mut().expect("pending swap notification");
+        if let Some(new) = recipient.adopt.take() {
+            let mut ctx = recipient.computer.clone().expect("computer adoption");
+            ctx.capture = ctx.session.shared.recording.active();
+            pg::centers_adopt_in(&Cp { owner, ctx }, new);
+        } else {
+            pk::own_units_swapped(owner, recipient.player, &self.pairs);
+            self.current = None;
         }
     }
-    pk::own_units_swapped(owner, player, swaps);
 }
 
-pub fn unit_stranded_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let cp = Cp::in_world(owner, player);
+pub(crate) fn unit_stranded_in(cp: Cp<'_>, unit: u64) {
     let s = cp.scope(cpev::UNIT_STRANDED);
     s.u(unit);
-    crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
-    let id = cp.read_unit(unit, |_, u| u.id()).unwrap_or(0xffff_ffff);
-    cp.edit_fields(|f| f.lists_mut().kill.push(id));
+    cp.notify(pk::Stranded { player: cp.me(), unit });
 }
 
-pub fn flare_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, pos: (i32, i32)) {
-    let (cp, sender) = Cp::with_inputs(owner, player, |world, p| {
-        (!p.rts.mObserverMode && p.computer().expect("computer player").objects.mUnitsState.is_some())
-            .then(|| PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32))
-    });
-    if let Some(id) = sender {
-        crate::ai::units_bind::on_flare_in(owner, cp.cp_handle(), id, pos);
+/// One defender's CPEV stays open across naval orders and citizen
+/// reactions. Attacker credit and alerts follow the final reaction.
+pub(crate) struct DamageTaken {
+    ctx: EeCpPlaceCtx,
+    scope: Option<EeCpPlaceScope>,
+    unit: u64,
+    attacker: i32,
+    building: bool,
+    complex: u64,
+    steps: ops::DamageSteps,
+}
+
+pub(crate) enum DamageResponse {
+    Naval(crate::world::view::WorldPublication, u64),
+    Trace,
+    Danger(crate::world::view::WorldPublication, bool),
+}
+
+impl DamageTaken {
+    pub(crate) fn begin_in(world: &mut crate::World, unit: u64, hit: (u32, i32)) -> Option<Self> {
+        let (attacker, amount) = (hit.0 as i32, hit.1);
+        let (player, computer) = pk::Recipient::Unit(unit).select_in(world)?;
+        let Some(computer) = computer else {
+            crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);
+            return None;
+        };
+        let ctx = context_in(world, computer).expect("registered computer player");
+        let view = LiveUnit(unit.into()).select_in(world);
+        let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
+        let mut scope = pc::event_in(world, &ctx.session.shared.recording, player, cpev::DAMAGE_TAKEN);
+        if let Some(record) = &mut scope {
+            record.word(hit.0);
+            record.word(amount as u32);
+            record.word(view.map_or(0xffff_fffe, |u| u.id()));
+        }
+        let notice = crate::ai::units_bind::DamageNotice {
+            me: crate::ai::CpHandle(player),
+            attacker_player: attacker,
+            amount,
+            unit,
+            uid: view.and_then(|u| u.unit_id()),
+        };
+        crate::units::player_body::record_damage(world, player, attacker as usize, amount);
+        let (building, complex) = notice.apply_in(world);
+        Some(Self { ctx, scope, unit, attacker, building, complex, steps: ops::damage_steps(category, attacker) })
     }
-}
 
-pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, hit: (i32, i32), unit: u64) {
-    let (attacker, amount) = hit;
-    let (cp, (uid, category)) = Cp::with_inputs(owner, player, |world, _| {
-        LiveUnit(unit.into())
-            .read_in(world, |w, u| (u.unit_id(), u.class_in(w).map_or(0, |c| c.category() as u32)))
-            .unwrap_or_default()
-    });
-    let s = cp.scope(cpev::DAMAGE_TAKEN);
-    s.i(attacker as i64).i(amount as i64).u(unit);
-    pk::own_damage_taken(owner, player, attacker, amount);
-    let (building, complex) = cp.notify(crate::ai::units_bind::DamageNotice {
-        me: cp.cp_handle(),
-        attacker_player: attacker,
-        amount,
-        unit,
-        uid,
-    });
-    if attacker > 0 && cp.session().switches().naval_flee_on(cp.id()) && !building && complex != 0 {
-        let last = cp
-            .enemy_damage(attacker, |world, _| {
-                if cp.cp_handle().units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
-                    return None;
+    fn enemy(
+        world: &crate::World,
+        me: crate::ai::CpHandle,
+        attacker: i32,
+    ) -> Option<(crate::world::view::WorldPublication, bool)> {
+        let owner = world.player_by_handle(me.0)?;
+        let view = WorldView::from_world(world)?;
+        if attacker <= 0 || attacker as u64 >= view.num_players() {
+            return None;
+        }
+        let other = view.player(attacker as usize)?;
+        if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+            return None;
+        }
+        let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
+        Some((publication, other.player().is_human()))
+    }
+
+    pub(crate) fn advance_in(&mut self, world: &mut crate::World) -> Option<DamageResponse> {
+        let me = crate::ai::CpHandle(self.ctx.player);
+        let id = self.ctx.player_id as u64;
+        for step in self.steps.by_ref() {
+            match step {
+                ops::DamageStep::Naval => {
+                    if !self.ctx.session.switches().naval_flee_on(id) || self.building || self.complex == 0 {
+                        continue;
+                    }
+                    let Some((publication, _)) = Self::enemy(world, me, self.attacker) else { continue };
+                    if me.units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
+                        continue;
+                    }
+                    let last = UnitView::from_world_handle(world, self.complex)
+                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id()));
+                    return Some(DamageResponse::Naval(publication, last));
                 }
-                Some(
-                    UnitView::from_world_handle(world, complex)
-                        .map_or(0, |u| world.units().handle_of_opt(u.last_attacker_id())),
-                )
-            })
-            .flatten();
-        if let Some(last) = last {
-            crate::ai::next_game::reflex::ee_ai_next_naval_flee(owner, cp.cp_handle(), unit, last);
-        }
-    }
-    if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
-        cp.edit_fields(|f| f.mCitizenDamaged = true);
-        if cp.trace_on() && cp.has_next_state() {
-            crate::ai::next_game::trace_hit_in(owner, cp.cp_handle(), attacker, unit);
-        }
-        if attacker > 0 && category == ops::CATEGORY_LAND_CITIZEN {
-            let response = cp.enemy_damage(attacker, |world, human| {
-                let id = UnitView::from_world_handle(world, complex).map(|u| u.id() as i32);
-                (human, cp.cp_handle().danger_response(world, id))
-            });
-            if let Some((human, Some(militia))) = response {
-                if human || cp.experiment("flee") || cp.session().switches().militia_on(cp.id()) {
-                    crate::ai::next_game::reflex::ee_ai_next_note_danger(
-                        owner,
-                        cp.cp_handle(),
-                        unit,
-                        attacker as u32,
-                        militia,
-                    );
+                ops::DamageStep::Citizen => {
+                    let p = world.player_by_handle_mut(me.0).expect("registered player");
+                    p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
+                    if crate::ai::personality::trace_on(&self.ctx.session) {
+                        return Some(DamageResponse::Trace);
+                    }
+                }
+                ops::DamageStep::Danger => {
+                    let Some((publication, human)) = Self::enemy(world, me, self.attacker) else { continue };
+                    let unit_id = UnitView::from_world_handle(world, self.complex).map(|u| u.id() as i32);
+                    let Some(militia) = me.danger_response(world, unit_id) else { continue };
+                    if human
+                        || self.ctx.session.switches().experiment(id, "flee")
+                        || self.ctx.session.switches().militia_on(id)
+                    {
+                        return Some(DamageResponse::Danger(publication, militia));
+                    }
                 }
             }
         }
+        if let Some(scope) = self.scope.take() {
+            scope.finish_event(world);
+        }
+        None
     }
-}
 
-pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, active: bool) {
-    let cp = Cp::in_world(owner, player);
-    let s = cp.scope(cpev::SET_ACTIVE);
-    s.i(active as i64);
-    if active && !cp.read_fields(|f| f.mActive) {
-        for unit in cp.own_units() {
-            let complex = cp.read_unit(unit, |w, u| u.complex_unit_handle_in(w)).unwrap_or(0);
-            if complex != 0 {
-                unit_added(&cp, complex);
-            }
+    pub(crate) fn deliver(&self, owner: &dyn crate::world::game_hooks::GameWorld, response: DamageResponse) {
+        let mut ctx = self.ctx.clone();
+        ctx.capture = ctx.session.shared.recording.active();
+        let cp = Cp { owner, ctx };
+        let me = cp.cp_handle();
+        match response {
+            DamageResponse::Naval(publication, last) => crate::ai::next_game::reflex::ee_ai_next_naval_flee(
+                &cp,
+                owner,
+                &publication.read_for(owner),
+                me,
+                self.unit,
+                last,
+            ),
+            DamageResponse::Trace => crate::ai::next_game::trace_hit_in(owner, me, self.attacker, self.unit),
+            DamageResponse::Danger(publication, militia) => crate::ai::next_game::reflex::ee_ai_next_note_danger(
+                &cp,
+                owner,
+                &publication.read_for(owner),
+                me,
+                self.unit,
+                self.attacker as u32,
+                militia,
+            ),
         }
     }
-    cp.edit_fields(|f| f.mActive = active);
 }
 
 /// `PayImprovement`: EEPlayer's (the classic's ledger is gone since stage 6).
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `class` is 0 or a live class.
-pub fn pay_improvement_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
-    let (cp, unit_type) = Cp::with_inputs(owner, player, |world, _| {
+pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
+    let target = recipient(owner, pk::Recipient::Player(player), |world, _| {
         ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32)
+    })
+    .expect("pinned recipient");
+    let _scope = target.computer.map(|(cp, unit_type)| {
+        let s = cp.scope(cpev::PAY_IMPROVEMENT);
+        s.i(unit_type as i64).i(improvement as i64);
+        s
     });
-    let s = cp.scope(cpev::PAY_IMPROVEMENT);
-    s.i(unit_type as i64).i(improvement as i64);
     pk::own_pay_improvement(owner, player, class, improvement);
 }
 
-pub fn pay_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, payment: (u64, i32, f32)) {
-    let (tech, unit_type, fraction) = payment;
-    let (cp, (epoch, before)) =
-        Cp::with_inputs(owner, player, |world, p| (is_node_epoch(world, tech), p.saved.mResourceCaps));
+pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    let target =
+        recipient(owner, pk::Recipient::Player(player), |world, p| (is_node_epoch(world, tech), p.saved.mResourceCaps))
+            .expect("pinned recipient");
+    let Some((cp, (epoch, before))) = target.computer else {
+        return pk::own_pay(owner, player, tech, unit_type, fraction);
+    };
     if epoch && cp.cheat_on(ops::CHEAT_EPOCHS) {
         return;
     }
@@ -726,141 +943,141 @@ pub fn pay_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, paym
 // ---------------------------------------------------------------------------------------------------------------
 // The goals
 
-/// An idle transport not a script's (the resource manager's TransportIdle): the citizens it was loading stop, and it
-/// unloads at its rendezvous; an unloading one that was detached tries its destination again.
-fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
-    let goal = uid
-        .and_then(|id| cp.read_unit(id, |w, u| (u.active_goal_handle(), u.active_goal_in(w).map(|g| g.0))))
-        .unwrap_or((0, None));
-    let cargo = || uid.and_then(|id| cp.read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
-    match goal {
-        (g, Some(ops::GOAL_LOAD_TRANSPORT)) => {
-            if crate::units::goal_obj::invoke_in(
-                cp.owner,
-                g,
-                crate::units::rust_goal::GoalAction::LoadUnitCount,
-                (0, 0),
-            ) as u32
-                == 0
-            {
-                return;
+/// Capture the action and the initial roster together with the original
+/// queue length. Clearing each passenger may change the live manifest.
+enum IdleTransport {
+    Load { goal: u64, roster: std::vec::IntoIter<crate::ids::UnitId>, changed: bool },
+    RetryUnload(u64),
+}
+
+impl IdleTransport {
+    fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
+        let goal = unit.active_goal_handle();
+        match unit.active_goal_in(world)?.0 {
+            ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
+                let roster: Vec<_> =
+                    PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
+                Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
-            let mut changed = false;
-            for cid in cp.own_units() {
-                let Some((complex, unit_type)) =
-                    cp.read_unit(cid, |w, u| (u.complex_unit_handle_in(w), u.class_in(w).map_or(0, |c| c.unit_type())))
-                else {
-                    continue;
-                };
-                if complex == 0 || (unit_type != 0x20 && unit_type != 0x1e0) {
-                    continue;
-                }
-                if crate::units::goal_obj::invoke_in(
-                    cp.owner,
-                    g,
-                    crate::units::rust_goal::GoalAction::LoadHasUnit,
-                    (complex, 0),
-                ) == 0
-                {
-                    continue;
-                }
-                pw::clear_goals(cp.owner, complex);
-                pw::start_action(cp.owner, complex, ops::ACTION_IDLE);
-                changed = true;
+            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().mIsDetachedFromAI && unit.cargo_len() > 0 => {
+                Some(Self::RetryUnload(goal))
             }
-            if changed {
-                if cargo() > 0
-                    && crate::units::goal_obj::invoke_in(
-                        cp.owner,
+            _ => None,
+        }
+    }
+}
+
+/// Only operations that can call the game leave the unit step.
+pub(crate) enum GoalCallback {
+    Passenger(u64),
+    ClearLoad(Option<u64>),
+    RetryUnload(u64),
+    Return { class: u64, berth: u64 },
+    ClearGoals,
+    Leave(crate::ids::GroupId),
+}
+
+impl GoalCallback {
+    pub(crate) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        pending: Option<&mut GoalDone>,
+    ) {
+        match self {
+            Self::Leave(group) => crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
+                ptr_mut(group.to_raw()),
+                unit,
+            ),
+            Self::Passenger(complex) => {
+                pw::clear_goals(owner, complex);
+                pw::start_action(owner, complex, ops::ACTION_IDLE);
+            }
+            Self::Return { class, berth } => {
+                pending.expect("computer transport").returning = send_to_nearest_base(owner, unit, (class, berth));
+            }
+            Self::ClearGoals => pw::clear_goals(owner, unit),
+            Self::ClearLoad(load) => {
+                if let Some(g) = load {
+                    if crate::units::goal_obj::invoke_in(
+                        owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
                         (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
                     ) != 0
-                {
-                    let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
-                    crate::units::goal_obj::invoke_io_in(
-                        cp.owner,
-                        g,
-                        crate::units::rust_goal::GoalAction::LoadFields,
-                        (0, 0),
-                        &mut data,
-                    );
-                    let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
-                    crate::units::cu_cargo::unload_cargo_at_tile(
-                        &mut crate::units::cu_body::game::Game::for_owner(cp.owner),
-                        unit,
-                        x,
-                        y,
-                        true,
-                    );
+                    {
+                        let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
+                        crate::units::goal_obj::invoke_io_in(
+                            owner,
+                            g,
+                            crate::units::rust_goal::GoalAction::LoadFields,
+                            (0, 0),
+                            &mut data,
+                        );
+                        let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
+                        crate::units::cu_cargo::unload_cargo_at_tile(
+                            &mut crate::units::cu_body::game::Game::for_owner(owner),
+                            unit,
+                            x,
+                            y,
+                            true,
+                        );
+                    }
                 }
-                pw::clear_goals(cp.owner, unit);
+                pw::clear_goals(owner, unit);
             }
-        }
-        (g, Some(ops::GOAL_UNLOAD_TRANSPORT)) => {
-            let detached =
-                uid.and_then(|id| cp.read_unit(id, |_, u| u.complex_fields().mIsDetachedFromAI)).unwrap_or(false);
-            if cargo() > 0 && detached {
+            Self::RetryUnload(g) => {
                 // GetUnloadTransport(&x, &y): the goal's own fields
                 let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
                 crate::units::goal_obj::invoke_io_in(
-                    cp.owner,
+                    owner,
                     g,
                     crate::units::rust_goal::GoalAction::UnloadFields,
                     (0, 0),
                     &mut gio,
                 );
-                let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
+                let new = crate::units::goal_calls::unload_in(owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
                 if crate::units::goal_obj::invoke_in(
-                    cp.owner,
+                    owner,
                     new,
                     crate::units::rust_goal::GoalAction::UnloadCanUnload,
                     (0, 0),
                 ) != 0
                 {
                     crate::units::goals::unit_queue_goal_in(
-                        cp.owner,
+                        owner,
                         unit,
                         crate::units::goals::QueueEntry { index: 0, goal: new },
                     );
                 }
             }
         }
-        _ => {}
     }
 }
 
 /// `SendToNearestBase`: an empty naval, helicopter or space transport to the berth of its nearest dock, airport or
 /// space dock, detached from the AI.
-fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Option<ops::ReturnToBase> {
-    let slot = cp.ctx.player_id as i32;
-    let (base, class, tile, mut sorted, session) = cp
-        .read_unit(uid, |world, u| {
-            // The idle action may remove or replace the original transport.
-            if !pw::repairable(world, &u) || u.cargo_len() != 0 {
-                return None;
-            }
-            let class = u.class_in(world)?;
-            let base = match class.category() as u32 {
-                ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-                ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-                ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
-                _ => return None,
-            };
-            // Like Roster::Slot use the published player list even during loading.
-            let tiles = WorldView::from_world(world)
-                .and_then(|header| header.player(slot as usize))
-                .map(|owner| ops::base_tiles(world, owner, base))
-                .unwrap_or_default();
-            Some((
-                base,
-                class.handle(),
-                (u.rts_fields().mTileX, u.rts_fields().mTileY),
-                tiles,
-                crate::units::uu_note::Session::from_world(world),
-            ))
-        })
-        .flatten()?;
+fn nearest_base(world: &crate::World, slot: i32, uid: crate::ids::UnitId) -> Option<GoalCallback> {
+    let u = UnitView::from_world_id(world, uid)?;
+    // The idle action may remove or replace the original transport.
+    if !pw::repairable(world, &u) || u.cargo_len() != 0 {
+        return None;
+    }
+    let class = u.class_in(world)?;
+    let base = match class.category() as u32 {
+        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
+        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
+        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+        _ => return None,
+    };
+    // Like Roster::Slot use the published player list even during loading.
+    let mut sorted = WorldView::from_world(world)
+        .and_then(|header| header.player(slot as usize))
+        .map(|owner| ops::base_tiles(world, owner, base))
+        .unwrap_or_default();
+    let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
+    let session = crate::units::uu_note::Session::from_world(world);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::for_session(40, Some(session));
@@ -873,16 +1090,23 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
     crate::units::msvc_sort::sort_by(&mut sorted, |a, b| {
         ops::tile_distance(tile, a.tile) < ops::tile_distance(tile, b.tile)
     });
+    Some(GoalCallback::Return { class: class.handle(), berth: sorted[0].handle })
+}
+
+fn send_to_nearest_base(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    berth: (u64, u64),
+) -> Option<ops::ReturnToBase> {
     let point = [0.0f32; 3];
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
     }
-    let found =
-        crate::units::uu_ffi::dock_ship_placement_in(cp.owner, point, (class, sorted[0].handle), (false, true), &mut m);
+    let found = crate::units::uu_ffi::dock_ship_placement_in(owner, point, berth, (false, true), &mut m);
     if found {
         let goal = crate::units::goal_calls::goal_new_location_in(
-            cp.owner,
+            owner,
             false,
             crate::units::location::EeUnitsLocationGoal {
                 location: [m[0][3], m[1][3], m[2][3]],
@@ -893,7 +1117,7 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
             },
         );
         let queued = crate::units::goals::append_and_set_owner_in(
-            cp.owner,
+            owner,
             unit,
             crate::units::goals::QueueEntry { index: 0, goal },
         );
@@ -903,70 +1127,96 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
     }
 }
 
-pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let (cp, (uid, transport_goals)) = Cp::with_inputs(owner, player, |world, p| {
-        LiveUnit(unit.into())
-            .read_in(world, |w, u| {
-                let uid = u.unit_id();
-                let transport = u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport());
-                let held = transport && uid.is_some_and(|id| held_in(w, p, id));
-                let goals = (transport && !held)
-                    .then(|| crate::units::goals::with_queue_in(w, unit, 0, |q| q.goals.len()).unwrap_or(0));
-                (uid, goals)
-            })
-            .unwrap_or_default()
-    });
-    let s = cp.scope(cpev::UNIT_GOAL_DONE);
-    s.u(unit);
-    if transport_goals.is_some() {
-        transport_idle(&cp, unit, uid);
-    }
-    let mut returning = uid.filter(|_| transport_goals == Some(1)).and_then(|id| send_to_nearest_base(&cp, unit, id));
-    let mut check_load = transport_goals.is_some();
-    let group = loop {
-        // Refresh a new order before inspecting its queue. Clearing a stale
-        // load goal may reenter, so only that case needs a second edit.
-        let result = owner.update(|world| {
-            if let Some(order) = returning.take() {
-                order.apply_in(world);
-            }
-            if std::mem::take(&mut check_load) && ops::empty_load_goal(world, unit, uid) {
-                return std::ops::ControlFlow::Continue(());
-            }
-            std::ops::ControlFlow::Break((IdleUnit { player: cp.cp_handle(), unit, uid }).apply_in(world))
-        });
-        if let std::ops::ControlFlow::Break(group) = result {
-            break group;
-        }
-        pw::clear_goals(cp.owner, unit);
-    };
-    if let Some(group) = group {
-        crate::units::group_obj::remove_unit(
-            &mut crate::units::group_host::GameGroups::for_owner(owner),
-            ptr_mut(group.to_raw()),
-            unit,
-        );
-    }
-}
-
-struct IdleUnit {
+/// Keep the original generation and queue length through transport callbacks.
+/// Re-read passengers, cargo and the current goals before each decision.
+pub(crate) struct GoalDone {
     player: crate::ai::CpHandle,
+    slot: i32,
     unit: u64,
-    uid: Option<crate::ids::UnitId>,
+    uid: crate::ids::UnitId,
+    scope: Option<EeCpPlaceScope>,
+    transport: Option<IdleTransport>,
+    seek_base: bool,
+    returning: Option<ops::ReturnToBase>,
+    check_load: bool,
+    finished: bool,
 }
 
-impl PlayerMutation for IdleUnit {
-    type Output = Option<crate::ids::GroupId>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false) {
-            return None;
+impl GoalDone {
+    pub(crate) fn start(step: &crate::units::step::UnitStep<'_>, player: u64) -> Self {
+        let world = &*step.world;
+        let owner = world.player_by_handle(player).expect("registered computer player");
+        let uid = step.key.expect("completed unit");
+        let u = UnitView::from_world_id(world, uid).expect("completed unit");
+        let transport =
+            u.class_in(world).is_some_and(|c| c.unit_class().fields.is_transport()) && !held_in(world, owner, uid);
+        let seek_base = transport
+            && crate::units::goals::with_queue_in(world, step.handle, 0, |q| q.goals.len() == 1).unwrap_or(false);
+        let action = transport.then(|| IdleTransport::read(world, owner, &u)).flatten();
+        let mut scope = pc::event_in(world, &owner.ai_session().shared.recording, player, cpev::UNIT_GOAL_DONE);
+        if let Some(note) = scope.as_mut() {
+            note.word(u.id());
         }
-        if self.unit != 0 {
+        Self {
+            player: crate::ai::CpHandle(player),
+            slot: owner.raw_id() as i32,
+            unit: step.handle,
+            uid,
+            scope,
+            transport: action,
+            seek_base,
+            returning: None,
+            check_load: transport,
+            finished: false,
+        }
+    }
+
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<GoalCallback> {
+        match &mut self.transport {
+            Some(IdleTransport::Load { goal, roster, changed }) => {
+                let passengers = crate::units::load::passengers_in(world, *goal);
+                if let Some(complex) = ops::next_idle_passenger(world, roster, passengers) {
+                    *changed = true;
+                    return Some(GoalCallback::Passenger(complex));
+                }
+                let (changed, goal) = (*changed, *goal);
+                self.transport = None;
+                if changed {
+                    let cargo = UnitView::from_world_id(world, self.uid).is_some_and(|u| u.cargo_len() > 0);
+                    return Some(GoalCallback::ClearLoad(cargo.then_some(goal)));
+                }
+            }
+            Some(IdleTransport::RetryUnload(goal)) => {
+                let retry = GoalCallback::RetryUnload(*goal);
+                self.transport = None;
+                return Some(retry);
+            }
+            None => {}
+        }
+        if std::mem::take(&mut self.seek_base) {
+            if let Some(callback) = nearest_base(world, self.slot, self.uid) {
+                return Some(callback);
+            }
+        }
+        if let Some(order) = self.returning.take() {
+            order.apply_in(world);
+        }
+        if std::mem::take(&mut self.check_load) && ops::empty_load_goal(world, self.unit, Some(self.uid)) {
+            return Some(GoalCallback::ClearGoals);
+        }
+        if !std::mem::replace(&mut self.finished, true)
+            && !crate::units::goals::with_queue_in(world, self.unit, 0, |q| q.goals.len() > 1).unwrap_or(false)
+        {
             crate::ai::units_bind::unit_notice(self.player, 5, self.unit).apply_in(world);
+            let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, self.uid));
+            if let Some(group) = ops::finish_idle(world, self.uid, held) {
+                return Some(GoalCallback::Leave(group));
+            }
         }
-        let id = self.uid?;
-        let held = world.player_by_handle(self.player.0).is_some_and(|p| held_in(world, p, id));
-        ops::finish_idle(world, id, held)
+        if let Some(scope) = self.scope.take() {
+            scope.finish_event(world);
+        }
+        None
     }
 }
 
@@ -1022,9 +1272,9 @@ fn enter_epoch_in(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, 
         super::events::EE_CP_FAVORITE_AIR,
         super::events::EE_CP_FAVORITE_SPACE,
     ] {
-        pg::choose_favorite_in(owner, &cp.ctx, kind);
+        pg::choose_favorite_in(cp, kind);
     }
-    pg::retire_obsolete_units_in(owner, &cp.ctx);
+    pg::retire_obsolete_units_in(cp);
     s.close_in(owner);
 }
 
@@ -1032,7 +1282,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     let cp = Cp::in_world(owner, player);
     let s = cp.scope_in(owner, cpev::EPOCH_REACHED);
     s.i(epoch as i64);
-    let (real, node) = owner.update(|w| (ReachEpoch { player, epoch }).apply_in(w));
+    let (real, node) = cp.notify(ReachEpoch { player, epoch });
     if real {
         enter_epoch_in(&cp, owner, epoch, node);
     }
@@ -1041,7 +1291,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
 
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(EpochWalk, usize)>;
+    type Output = Option<(crate::tech::node_media::EpochMedia, usize)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if !(0..world.tech().epoch_count()).contains(&self.0) {
             return None;
@@ -1049,42 +1299,24 @@ impl crate::units::player::PlayerQuery for MediaEpoch {
         let id = world.player_by_handle(player)?.objects.mTechnologies?;
         let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
         let owner = crate::tech::tree_objects::tree_owner_in(world, id);
-        let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
-        Some((EpochWalk { tree, node }, owner as usize))
+        world.tech().tree(world.tech().fields(node).mTree?)?;
+        let media = crate::tech::node_media::EpochMedia::read(world.tech(), world.tech().epoch_nodes(node))?;
+        Some((media, owner as usize))
     }
 }
 
-pub fn epoch_media_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
+pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
     use crate::units::player::PlayerQuery;
-    let (_cp, resolved) = Cp::with_inputs(owner, player, |world, _| MediaEpoch(epoch).read(world, player));
-    if let Some((walk, tree_owner)) = resolved {
-        walk.tree.walk_in(owner).epoch_media(walk.node, 7, loaded, tree_owner);
+    let target = recipient(owner, pk::Recipient::Player(player), |world, _| MediaEpoch(epoch).read(world, player))
+        .expect("pinned recipient");
+    if let Some((_cp, Some((media, tree_owner)))) = target.computer {
+        media.apply(owner, tree_owner, loaded);
     }
 }
 
 struct CivilizationChoice {
     scope: Scope<'static>,
     file: Option<&'static [u8]>,
-}
-
-fn choose_civilization(cp: &Cp<'_>, owner: &'static dyn crate::world::game_hooks::GameWorld) -> CivilizationChoice {
-    let s = cp.scope_in(owner, cpev::CHOOSE_CIVILIZATION);
-    let (epoch, waterless, space) = cp
-        .select(super::Owner::Player(cp.me()), |world, player| {
-            let epoch = player.objects.mTechnologies.map_or(100000, |id| world.tech().tree_fields(id).mCurrentEpoch);
-            let map = WorldView::from_world(world).and_then(|header| header.map());
-            let (waterless, space) = map
-                .map(|view| {
-                    let map = view.as_map();
-                    let flags = i64::from(map.fields.mMapCharacteristics);
-                    (flags & ops::MAP_WATERLESS == ops::MAP_WATERLESS, map.terrain.is_space_map())
-                })
-                .unwrap_or_default();
-            (epoch, waterless, space)
-        })
-        .expect("registered player");
-    let file = pg::choose_civilization_in(owner, &cp.ctx, epoch, waterless, space);
-    CivilizationChoice { scope: s, file }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1095,57 +1327,38 @@ fn trace_manager(cp: &Cp<'_>, name: &'static str) -> &'static str {
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
-fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, entries: &[crate::ai::manifest::Entry]) {
-    if !cp.trace_on() {
+fn trace_start(ctx: &EeCpPlaceCtx, player: &crate::world::Player, entries: &[crate::ai::manifest::Entry]) {
+    if !crate::ai::personality::trace_on(&ctx.session) {
         return;
     }
-    let id = cp.id();
-    let (difficulty, cheating, cost100, aggression, extra) = cp.read_fields(|f| {
+    let id = ctx.player_id as u64;
+    let (difficulty, cheating, cost100, aggression, extra) = {
+        let f = &player.computer().expect("computer player").fields;
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
-    });
-    let cheats = cp.session().switches().cheats(id, cp.ctx.lobby_options().mDifficulty);
+    };
+    let cheats = ctx.session.switches().cheats(id, ctx.lobby_options().mDifficulty);
     let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
-    let engine = crate::ai::next_game::engine_name_in(owner, cp.cp_handle());
+    let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
     let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
-    let exp = cp.session().switches().experiment_names(id);
+    let exp = ctx.session.switches().experiment_names(id);
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
-        String::from_utf8_lossy(&cp.session().switches().rule(id).id),
+        String::from_utf8_lossy(&ctx.session.switches().rule(id).id),
         crate::ai::switches::cheat_names(cheats),
-        i32::from(cp.session().switches().demand_split_on(id)),
+        i32::from(ctx.session.switches().demand_split_on(id)),
         exp.to_string_lossy(),
     )
     .into_bytes();
     text.extend_from_slice(&engine);
     text.extend_from_slice(sees_all.as_bytes());
     text.extend_from_slice(fills.as_bytes());
-    crate::ai::trace_line::trace_out(crate::ai::CpHandle(cp.me()), None, b"start", &text);
-}
-
-/// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
-/// population cap), then the engine's tick.
-fn next_update(cp: &Cp<'_>, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
-    crate::ai::next_game::ensure_next_state(scripts.owner, cp.cp_handle());
-    let mut tick = ops::Tick::Begin;
-    loop {
-        tick = scripts.owner.update(|world| {
-            let player = world.player_by_handle_mut(cp.me()).expect("registered player");
-            tick.resume(player, time)
-        });
-        match tick {
-            ops::Tick::Regroup => update_groups_in(cp, scripts.owner),
-            ops::Tick::Population => work_out_population_in(cp, scripts.owner),
-            ops::Tick::Engine => {
-                return crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts)
-            }
-            ops::Tick::Skip => return,
-            ops::Tick::Begin => unreachable!("strategy tick did not advance"),
-        }
-    }
+    let view = Some(PlayerView::from_player(player));
+    let time = crate::world::view::WorldPublication::for_player(view).read().view().map_or(0, |v| v.game_time() as u32);
+    crate::ai::trace_line::TraceSample::from_player(time, view).write(None, b"start", &text);
 }
 
 /// Owned facts captured when the schedule selects an active seat.
@@ -1172,22 +1385,24 @@ impl ScheduledPlayer {
 
 /// The first update may need a game or user file. Keep the capture scope
 /// open across that load, without retaining any World references.
-pub(crate) struct Update {
+pub(crate) struct Update<'t> {
+    strategy: Option<crate::ai::next_game::Strategy<'t>>,
     cp: Cp<'static>,
     saved: &'static str,
-    starting: bool,
+    start: ops::Start,
     choice: Option<CivilizationChoice>,
+    cursor: ops::TurnCursor,
+    strategy_scope: Option<&'static str>,
 }
 
-impl Update {
-    pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
+impl<'t> Update<'t> {
+    pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
         let player = ctx.player;
         ctx.capture = ctx.session.shared.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
         let saved = trace_manager(&cp, "cp");
         pc::ee_cp_capture_thread(&cp.ctx.session.shared.recording);
-        let mut choice = None;
         if starting {
             if !observer {
                 crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
@@ -1195,93 +1410,133 @@ impl Update {
             if cp.cheat_on(ops::CHEAT_REVEAL) {
                 crate::units::tile_sight_host::explore_unseen_in(scripts.owner, player);
             }
-            trace_start(&cp, scripts.owner, scripts.catalog);
-            let regroup_islands = cp.edit_timers(EeCpFields::begin_island_expansion);
-            if regroup_islands {
-                regroup_in(&cp, scripts.owner);
-            }
-            if cp.ctx.lobby_options().mLoadType == 0 {
-                choice = Some(choose_civilization(&cp, scripts.owner));
-            }
         }
-        Self { cp, saved, starting, choice }
+        Self {
+            cp,
+            saved,
+            start: ops::Start::new(starting),
+            choice: None,
+            cursor: Default::default(),
+            strategy_scope: None,
+            strategy: None,
+        }
     }
 
-    pub(crate) fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
-        Some((self.cp.me(), self.choice.as_ref()?.file?))
+    /// Consult lobby switches outside the edit and only after the choice
+    /// capture has closed.
+    pub(crate) fn start_bonus(&mut self) -> Option<bool> {
+        self.start.take_bonus(self.choice.is_some()).then(|| self.cp.cheat_on(ops::CHEAT_EXTRA))
     }
 
-    pub(crate) fn finish(self, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>, profiled: bool) {
-        let Self { cp, saved, starting, choice } = self;
-        let player = cp.me();
-        if let Some(CivilizationChoice { scope, file }) = choice {
-            let civ_bytes = scripts.owner.update(|w| {
-                let p = w.player_by_handle_mut(player).expect("registered player");
-                if let Some(name) = file {
-                    // As before, remember the selection even if the file couldn't be loaded.
-                    p.names.mCivilizationFile.assign_bytes(name);
-                }
-                p.names.mCivilizationFile.bytes_vec()
-            });
-            scope.i(ops::civ_hash(&civ_bytes) as i32 as i64);
-            scope.close_in(scripts.owner);
-        }
-        // Take the first action with the start bonus already committed.
-        // Every kill, release and strategy callback gets a new lookup.
-        let mut start = starting.then(|| cp.cheat_on(ops::CHEAT_EXTRA));
-        let mut cursor = ops::TurnCursor::default();
-        while let Some(action) = scripts.owner.update(|world| {
-            if let Some(extra) = start.take() {
-                ops::start_player(world.player_by_handle_mut(player).expect("registered player"), extra);
-            }
-            if let Some(action) = cursor.next_in(world, player) {
-                return Some(action);
-            }
-            if profiled {
-                // Leave the cursor untouched until the debug handler has run.
-                world
-                    .player_by_handle_mut(player)
-                    .expect("registered player")
-                    .computer_mut()
-                    .expect("computer player")
-                    .fields
-                    .lists_mut()
-                    .kill
-                    .clear();
-            } else {
-                crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply_in(world);
-            }
-            None
-        }) {
-            match action {
-                ops::TurnAction::Update => {
-                    let outer = trace_manager(&cp, "next");
-                    next_update(&cp, time, scripts);
-                    trace_manager(&cp, outer);
-                }
-                ops::TurnAction::Kill(unit) => {
-                    crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
-                }
-                ops::TurnAction::Release(unit) => {
-                    crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
-                }
+    /// Commit the choice before closing its capture, then the bonus and
+    /// strategy bookkeeping together. Only external actions leave the edit.
+    pub(crate) fn advance_in(
+        &mut self,
+        world: &mut crate::World,
+        time: u32,
+        bonus: Option<bool>,
+        scripts: crate::ai::next_game::ScriptInputs<'t>,
+    ) -> Option<ops::TurnAction> {
+        let player = self.cp.me();
+        if self.start == ops::Start::Islands {
+            let p = world.player_by_handle(player).expect("registered player");
+            trace_start(&self.cp.ctx, p, scripts.catalog);
+            let now = clock(world);
+            let p = world.player_by_handle_mut(player).expect("registered player");
+            if self.start.islands(&mut p.computer_mut().expect("computer player").fields, now) {
+                return Some(ops::TurnAction::InitialRegroup);
             }
         }
-        trace_manager(&cp, saved);
+        if self.start == ops::Start::Select {
+            self.start = ops::Start::Bonus;
+            let map = (self.cp.ctx.lobby_options().mLoadType == 0).then(|| ops::CivilizationMap::read(world, player));
+            return Some(ops::TurnAction::ChooseCivilization(map));
+        }
+        if let Some(choice) = &self.choice {
+            let p = world.player_by_handle_mut(player).expect("registered player");
+            if let Some(name) = choice.file {
+                // Remember the choice even if the file failed to load.
+                p.names.mCivilizationFile.assign_bytes(name);
+            }
+            return Some(ops::TurnAction::Civilization(ops::civ_hash(&p.names.mCivilizationFile.bytes_vec())));
+        }
+        if let Some(p) = self.cursor.begin_in(world, player, bonus) {
+            self.strategy_scope = Some(trace_manager(&self.cp, "next"));
+            crate::ai::next_game::ensure_next_state(p);
+        }
+        let action = self.cursor.next_in(world, player, time);
+        if let Some(ops::TurnAction::Engine { population }) = action {
+            if population {
+                RecountPopulation(&self.cp.ctx).apply_in(world);
+                let p = world.player_by_handle_mut(player).expect("registered player");
+                ops::finish_population(p, time);
+            }
+            if self.strategy.is_none() {
+                self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle());
+            }
+            if let Some(strategy) = &mut self.strategy {
+                strategy.advance_in(world, self.cp.session(), time);
+            }
+        } else if !matches!(action, Some(ops::TurnAction::Regroup)) {
+            // A missing placement or technology tree skips the engine entirely.
+            if let Some(outer) = self.strategy_scope.take() {
+                trace_manager(&self.cp, outer);
+            }
+        }
+        action
+    }
+
+    /// The driver releases the World before capture, Lua, or any unit action.
+    pub(crate) fn dispatch(
+        &mut self,
+        action: ops::TurnAction,
+        time: u32,
+        scripts: crate::ai::next_game::ScriptInputs<'_>,
+    ) -> Option<&'static [u8]> {
+        let cp = &self.cp;
+        match action {
+            ops::TurnAction::InitialRegroup => regroup(cp),
+            ops::TurnAction::ChooseCivilization(map) => {
+                let map = map?;
+                let scope = cp.scope_in(scripts.owner, cpev::CHOOSE_CIVILIZATION);
+                let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
+                self.choice = Some(CivilizationChoice { scope, file });
+                return file;
+            }
+            ops::TurnAction::Civilization(hash) => {
+                let scope = self.choice.take().expect("pending civilization").scope;
+                scope.i(hash as i32 as i64);
+                scope.close_in(scripts.owner);
+            }
+            ops::TurnAction::Regroup => update_groups(cp),
+            ops::TurnAction::Engine { .. } => {
+                if let Some(strategy) = &mut self.strategy {
+                    if !strategy.issue(cp) {
+                        return None;
+                    }
+                    self.strategy.take().expect("completed strategy").finish(cp.session(), time, scripts);
+                }
+                self.cursor.finish_engine();
+                trace_manager(cp, self.strategy_scope.take().expect("strategy scope"));
+            }
+            ops::TurnAction::Kill(unit) => {
+                crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false)
+            }
+            ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
+        }
+        None
+    }
+
+    pub(crate) fn finish(self) {
+        trace_manager(&self.cp, self.saved);
     }
 }
 
-pub fn clear_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let cp = Cp::in_world(owner, player);
+pub(crate) fn clear_in(cp: Cp<'_>) {
+    let (owner, player) = (cp.owner, cp.me());
     pk::own_clear(owner, player);
-    pg::centers_delete_in(owner, &cp.ctx);
-    cp.edit_fields(|f| f.mIsStarted = false);
-    {
-        let s = cp.place_scope(plce::RESET);
-        pg::placement_reset_in(owner, &cp.ctx);
-        s.state(cp.placement().as_deref());
-    }
-    cp.edit_fields(|f| f.lists_mut().zones.clear());
+    pg::centers_delete_in(&cp);
+    cp.notify(ops::ClearAfterCenters { player, recording: &cp.session().shared.recording });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1318,50 +1573,104 @@ pub fn repair_managers_in(
     }
 }
 
-fn placement_restore(cp: &Cp<'_>) -> i32 {
-    let s = cp.place_scope(plce::RESTORE);
-    let r = pg::placement_restore_in(cp.owner, &cp.ctx) as i32;
-    s.i(r as i64).state(cp.placement().as_deref());
-    r
+/// Restore always succeeds, including when placement is absent. Complete
+/// PLCE before sampling the attack clock, then release the world before
+/// repairing the first resource centre.
+struct RestoreCenters<'a>(&'a EeCpPlaceCtx);
+impl PlayerMutation for RestoreCenters<'_> {
+    type Output = Vec<u64>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let ctx = self.0;
+        let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
+        let player = world.player_by_handle(ctx.player).expect("registered player");
+        let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
+        let sites = center.map(|town| pg::restored_sites(world, ctx, town));
+        let player = world.player_by_handle_mut(ctx.player).expect("registered player");
+        let placement = &mut player.computer_mut().expect("computer player").objects.placement;
+        if let (Some(p), Some(sites)) = (placement.as_mut(), sites) {
+            Arc::make_mut(p).restore_sites(sites);
+        }
+        if let Some(mut scope) = scope {
+            scope.word(0);
+            scope.finish_placement(placement.as_deref());
+        }
+        let now = clock(world);
+        let p = world.player_by_handle_mut(ctx.player).expect("registered player");
+        let f = &mut p.computer_mut().expect("computer player").fields;
+        f.rebase_attack_time(now);
+        f.lists().handles().collect()
+    }
 }
 
-/// The rest of RepairPointers: the placement, the centres, the timers, the favourites, the stranded units.
+struct RestoreRoster {
+    player: u64,
+    seed: u32,
+    version: (u32, u32),
+}
+
+impl PlayerMutation for RestoreRoster {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let p = world.player_by_handle_mut(self.player).expect("registered player");
+        p.computer_mut().expect("computer player").fields.mSeed = self.seed as _;
+        let p = world.player_by_handle(self.player).expect("registered player");
+        let stranded = PlayerView::from_player(p)
+            .units_in(world)
+            .filter_map(|u| {
+                let c = u.class_in(world);
+                ops::stranded(
+                    u.tile_xy().0 as i32,
+                    u.complex_unit_handle_in(world) != 0,
+                    u.tile_in(world).map(|t| t.terrain_type()),
+                    c.map_or(0, |c| c.unit_type()) as u32,
+                    c.map_or(0, |c| c.domains()),
+                    c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
+                    || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
+                )
+                .then(|| u.handle())
+            })
+            .collect();
+        crate::units::player_lists::append_stranded(world, self.player, stranded);
+        let p = world.player_by_handle_mut(self.player).expect("registered player");
+        p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.0, self.version.1);
+    }
+}
+
+/// If a class disappeared, favorite selection can enter gameplay. Resume
+/// the roster walk after the replacement choices in that case.
+struct RestoreFavorites {
+    success: bool,
+    roster: RestoreRoster,
+}
+impl PlayerMutation for RestoreFavorites {
+    type Output = Option<RestoreRoster>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let now = clock(world);
+        let p = world.player_by_handle_mut(self.roster.player).expect("registered player");
+        let f = &mut p.computer_mut().expect("computer player").fields;
+        f.finish_center_restore(now, self.success);
+        let favorites = [f.mFavoriteAirType, f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteSpaceType];
+        if favorites.into_iter().any(|ty| super::place_world::SiteClass(ty as i32).select_in(world).is_none()) {
+            return Some(self.roster);
+        }
+        self.roster.apply_in(world);
+        None
+    }
+}
+
 fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32 {
     let s = cp.scope(cpev::RESTORE_MANAGERS);
     s.i(major as i64).i(minor as i64).i(result as i64);
     let mut r = result;
     if r == 0 {
-        r = placement_restore(cp);
+        let centers = cp.notify(RestoreCenters(&cp.ctx));
+        r = pg::centers_restore_in(cp, (major, minor), &centers);
     }
-    if r == 0 {
-        cp.edit_timers(EeCpFields::rebase_attack_time);
-        r = pg::centers_restore_in(cp.owner, &cp.ctx, (major as u32, minor as u32)) as i32;
+    let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };
+    if let Some(roster) = cp.notify(RestoreFavorites { success: r == 0, roster }) {
+        pg::restore_favorites_in(cp);
+        cp.notify(roster);
     }
-    cp.edit_timers(|fields, now| fields.finish_center_restore(now, r == 0));
-    pg::restore_favorites_in(cp.owner, &cp.ctx);
-    cp.edit_fields(|f| f.mSeed = (cp.ctx.player_id % 10) as _);
-    for unit in cp.own_units() {
-        let stranded = cp
-            .read_unit(unit, |w, u| {
-                let c = u.class_in(w);
-                ops::stranded(
-                    u.tile_xy().0 as i32,
-                    u.complex_unit_handle_in(w) != 0,
-                    u.tile_in(w).map(|t| t.terrain_type()),
-                    c.map_or(0, |c| c.unit_type()) as u32,
-                    c.map_or(0, |c| c.domains()),
-                    c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
-                    || pw::can_move_on(w, &u, ops::TERRAIN_CLIFF as i32),
-                )
-                .then(|| u.handle())
-            })
-            .flatten();
-        if let Some(unit) = stranded {
-            use crate::units::player_lists::{player_op_in, ListOp, PlayerList};
-            player_op_in(cp.owner, cp.me(), PlayerList::Stranded, ListOp::Add(unit));
-        }
-    }
-    cp.edit_fields(|f| f.old_expansion_timers(u32::from(major > 0), minor as u32));
     s.i(r as i64);
     r
 }
@@ -1373,34 +1682,22 @@ fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when
 /// the file is closed), in its PLCE scope (TEST ONLY: a load records the result and the state after, a save the state
 /// before and the result).
-fn placement_file(c: &SaveCtx<'_>, load: bool) -> i32 {
-    let cp = &c.cp;
-    let placement = cp.ctx.placement.clone();
-    let s = cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE });
+fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool) -> i32 {
+    let s = c.cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE });
     if !load {
-        s.state(placement.as_deref());
+        s.state(c.placement.as_deref());
     }
     let mut result = 4;
-    if unsafe { ee_base::fs::CppFile::from_raw(ptr_mut(c.file)) }.is_open() {
-        let mut file = Stream(c.file as usize);
-        let mut sf = super::file::SaveFile::new(&mut file);
-        for k in 0..2 {
-            let cur = cp.ctx.town_tile().map_or(0, |t| t[k]);
-            if load {
-                let (r, v) = sf.read_long(cur);
-                result = r;
-                cp.ctx.town_access(Some((k, v)));
-            } else {
-                result = sf.write_long(cur);
-            }
-            if result != 0 {
-                break;
-            }
+    if c.file.is_open() {
+        let mut tile = save::Sections::town_tile(c);
+        result = save::town_section(file, &mut tile, load);
+        if load {
+            save::Sections::set_town_tile(c, tile);
         }
     }
     s.i(i64::from(result));
     if load {
-        s.state(placement.as_deref());
+        s.state(c.placement.as_deref());
     }
     s.close_in(c.owner);
     result
@@ -1410,86 +1707,94 @@ fn placement_file(c: &SaveCtx<'_>, load: bool) -> i32 {
 struct SaveCtx<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp<'a>,
-    file: u64,
+    placement: Option<Arc<EeCpPlacementObj>>,
+    file: ee_base::fs::FileHandle,
     major: u32,
     minor: u32,
 }
 
 impl save::Sections for SaveCtx<'_> {
-    fn load_placement(&mut self, _: &mut SaveFile) -> i32 {
-        placement_file(self, true)
+    fn load_placement(&mut self, file: &mut SaveFile) -> i32 {
+        placement_file(self, file, true)
     }
-    fn save_placement(&mut self, _: &mut SaveFile) -> i32 {
-        placement_file(self, false)
+    fn save_placement(&mut self, file: &mut SaveFile) -> i32 {
+        placement_file(self, file, false)
     }
     fn town_tile(&self) -> [i32; 2] {
-        self.cp.ctx.town_tile().unwrap_or_default()
+        self.placement.as_ref().map_or([0; 2], |p| p.town)
     }
     fn set_town_tile(&mut self, tile: [i32; 2]) {
-        self.cp.ctx.set_town_tile(tile);
+        self.placement = None;
+        self.placement = self.cp.notify(LoadTown(self.cp.me(), tile));
     }
     fn load_center(&mut self, file: &mut SaveFile) -> i32 {
-        pg::center_load_in(self.owner, &self.cp.ctx, file, (self.major, self.minor))
+        pg::center_load_in(&self.cp, file, (self.major, self.minor))
     }
     fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32 {
-        pg::center_save_at_in(self.owner, &self.cp.ctx, index, file, (self.major, self.minor))
+        pg::center_save_at_in(&self.cp, index, file, (self.major, self.minor))
     }
 }
 
-fn file_snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> (u32, EeCpFields) {
+fn file_snapshot(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+) -> (u32, EeCpFields, Option<Arc<EeCpPlacementObj>>) {
     super::Owner::Player(player)
-        .read_for(owner, |world, p| (clock(world), p.computer().expect("computer player").fields.clone()))
+        .read_for(owner, |world, p| {
+            let cp = p.computer().expect("computer player");
+            (clock(world), cp.fields.clone(), cp.objects.placement.clone())
+        })
         .expect("registered player")
 }
 
-/// `Save`: the player's, then ee_sim::cp::save's block.
-pub fn ee_cp_pl_save(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+/// Controller captured before transferring the base player. The computer
+/// block uses the same controller even if a nested load changes the roster.
+pub struct ComputerArchive<'a> {
+    cp: Cp<'a>,
     player: u64,
-    major: u32,
-    minor: u32,
-    file: u64,
-) -> i32 {
-    let cp = Cp::in_world(owner, player);
-    let r = crate::units::player_save::player_save(
-        owner,
-        player,
-        crate::units::player_save::SaveFile { file: file as usize, major, minor },
-    );
-    let (now, snapshot) = file_snapshot(owner, player);
-    let mut stream = Stream(file as usize);
-    let mut c = SaveCtx { owner, cp, file, major, minor };
-    let mut sf = SaveFile::new(&mut stream);
-    save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
+    archive: crate::units::player_save::SaveFile,
 }
 
-/// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
-/// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-pub fn ee_cp_pl_load(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    major: u32,
-    minor: u32,
-    file: u64,
-) -> i32 {
-    let cp = Cp::in_world(owner, player);
-    let r = crate::units::player_save::player_load(
-        owner,
-        player,
-        crate::units::player_save::SaveFile { file: file as usize, major, minor },
-    );
-    let mut stream = Stream(file as usize);
-    let mut c = SaveCtx { owner, cp, file, major, minor };
-    let mut loaded = EeCpLoaded::default();
-    let mut sf = SaveFile::new(&mut stream);
-    // File operations call the live placement and centre handlers. Never borrow
-    // the world across them, and retain their changes even on a partial load.
-    let (_, mut snapshot) = file_snapshot(owner, player);
-    let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
-    let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
-    let pending = owner.update(|world| change.apply_in(world));
-    pending.enqueue();
-    r
+impl<'a> ComputerArchive<'a> {
+    pub fn capture(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        archive: crate::units::player_save::SaveFile,
+    ) -> Option<Self> {
+        let cp = Cp::controller(owner, player)?;
+        Some(Self { cp, player, archive })
+    }
+
+    pub fn save(self, r: i32) -> i32 {
+        let Self { cp, player, archive } = self;
+        let owner = cp.owner;
+        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let (now, snapshot, placement) = file_snapshot(owner, player);
+        let mut stream = Stream(file);
+        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
+        let mut sf = SaveFile::new(&mut stream);
+        save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
+    }
+
+    /// Load the computer block after the player. The favourites, history and running values are
+    /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
+    pub fn load(self, r: i32) -> i32 {
+        let Self { cp, player, archive } = self;
+        let owner = cp.owner;
+        let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
+        let mut stream = Stream(file);
+        let mut loaded = EeCpLoaded::default();
+        let mut sf = SaveFile::new(&mut stream);
+        // File operations call the live placement and centre handlers. Never borrow
+        // the world across them, and retain their changes even on a partial load.
+        let (_, mut snapshot, placement) = file_snapshot(owner, player);
+        let mut c = SaveCtx { owner, cp, placement, file, major, minor };
+        let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
+        let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
+        let pending = c.cp.notify(change);
+        pending.enqueue();
+        r
+    }
 }
 
 /// Pending work to apply on the first tick after loading a computer player's state.
@@ -1510,8 +1815,12 @@ pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>)
 }
 
 /// Persist experiment timers without changing the active timers on load.
-pub fn experiment_timers(world: &mut crate::World, file: u64, load: bool) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file as usize);
+pub fn experiment_timers(
+    world: &mut crate::World,
+    file: ee_base::fs::FileHandle,
+    load: bool,
+) -> (i32, Option<LoadedCpBlock>) {
+    let mut stream = Stream(file);
     let mut sf = SaveFile::new(&mut stream);
     if !load {
         return (super::timers::save_timers(&mut sf, &world.cp_timers.running), None);
@@ -1524,8 +1833,12 @@ pub fn experiment_timers(world: &mut crate::World, file: u64, load: bool) -> (i3
 }
 
 /// Resource claims and danger zones share a block and are applied together.
-pub fn resource_state(world: &mut crate::World, file: u64, load: bool) -> (i32, Option<LoadedCpBlock>) {
-    let mut stream = Stream(file as usize);
+pub fn resource_state(
+    world: &mut crate::World,
+    file: ee_base::fs::FileHandle,
+    load: bool,
+) -> (i32, Option<LoadedCpBlock>) {
+    let mut stream = Stream(file);
     let mut sf = SaveFile::new(&mut stream);
     if !load {
         let running = world.cp_timers.running;
@@ -1556,12 +1869,7 @@ pub(super) fn player_count(world: &crate::World) -> u32 {
 /// `EEAIFOFavoriteUnitScreener`: resolve the player's class and builder
 /// technologies in slot order. Only the subsequent obsolescence walks and
 /// the recorded count of existing builders need to re-enter the game.
-pub(super) fn favorite_candidates_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    ctx: &EeCpPlaceCtx,
-    domain_kind: i32,
-    epoch: i32,
-) -> Vec<(i32, i32)> {
+pub(super) fn favorite_candidates_in(cp: &Cp<'_>, domain_kind: i32) -> Vec<(i32, i32)> {
     struct Candidate {
         kind: i32,
         unit_type: i32,
@@ -1571,12 +1879,12 @@ pub(super) fn favorite_candidates_in(
         eligible: bool,
     }
 
-    let cp = Cp { owner, ctx: ctx.clone() };
     let candidates = cp
-        .select(super::Owner::Player(ctx.player), |w, player| {
+        .select(super::Owner::Player(cp.me()), |w, player| {
             let mut candidates = Vec::new();
             let Some(tree) = player.objects.mTechnologies else { return candidates };
             let tech = w.tech();
+            let epoch = tech.tree(tree).map_or(0, |t| t.mCurrentEpoch);
             let epoch = if (0..tech.epoch_count()).contains(&epoch) { epoch } else { 0 };
             for (_, class) in w.classes() {
                 let f = &class.fields;
@@ -1647,7 +1955,7 @@ pub(super) fn favorite_candidates_in(
                 return None;
             }
             let builder_obsolete = c.builder?;
-            if builder_obsolete && count_own(&cp, c.first) <= 0 {
+            if builder_obsolete && count_own(cp, c.first) <= 0 {
                 return None;
             }
             c.eligible.then_some((c.kind, c.unit_type))
@@ -1659,21 +1967,12 @@ pub(super) fn favorite_candidates_in(
 fn count_own(cp: &Cp<'_>, unit_type: i32) -> i32 {
     let s = cp.place_scope(plce::COUNT_OWN);
     s.i(unit_type as i64);
-    let r = pg::count_own_in(cp.owner, &cp.ctx, unit_type);
+    let r = pg::count_own_in(cp, unit_type);
     s.i(r as i64);
     r
 }
 
-pub fn hero_count_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    by_class: bool,
-    requests: bool,
-) -> i32 {
-    super::Owner::Player(player).read_for(owner, |w, owner| count_heroes_in(w, owner, by_class, requests)).unwrap_or(0)
-}
-
-fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
+pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
     let hero = |class: i64| {
         class > 0
             && u16::try_from(class)

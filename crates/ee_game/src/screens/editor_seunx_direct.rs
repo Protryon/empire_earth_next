@@ -4,7 +4,7 @@
 //! call the C++ statement made, on the Rust object it forwarded to.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
+use ee_base::input::{entity::Entity, hotkey::HotKeyEvent};
 
 use crate::gamecpp::records::{g_player, try_with_unit_in};
 
@@ -163,12 +163,12 @@ pub(crate) fn seunx(
             ee_sim::units::unit_calls::game::kill_for(owner, p[1] as u64, false, false, false);
         }
         EE_SCREENS_SEUNX_L_DOUBLE => return Some(crate::screens::input_direct::mouse_left_just_double_pressed() as i32),
-        EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3).0),
-        EE_SCREENS_SEUNX_KEY_SHIFT => slot(crate::screens::input_direct::key(0xe1).0),
+        EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3).map_or(0, Entity::to_raw)),
+        EE_SCREENS_SEUNX_KEY_SHIFT => slot(crate::screens::input_direct::key(0xe1).map_or(0, Entity::to_raw)),
         EE_SCREENS_SEUNX_KEY_PRESSED => {
-            return Some(EntityHandle(p[1]).test(HotKeyEvent::JustPressed) as i32);
+            return Some(Entity::from_raw(p[1]).is_some_and(|e| e.test(HotKeyEvent::JustPressed)) as i32);
         }
-        EE_SCREENS_SEUNX_KEY_DOWN => return Some((EntityHandle(p[1]).value() != 0) as i32),
+        EE_SCREENS_SEUNX_KEY_DOWN => return Some((Entity::from_raw(p[1]).map_or(0, Entity::value) != 0) as i32),
         EE_SCREENS_SEUNX_CURRENT_PLAYER => {
             return Some(crate::screens::hud_views::local_player_id());
         }
@@ -248,7 +248,7 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
             FILES.with(|l| {
                 let mut names = l.borrow_mut();
                 names.clear();
-                path.list_into(c"*.civ", &mut names);
+                let _ = path.list_into(c"*.civ", &mut names);
             });
         }
         EE_SCREENS_SEPX_FILES_COUNT => return Some(FILES.with(|l| l.borrow().names().len()) as i32),

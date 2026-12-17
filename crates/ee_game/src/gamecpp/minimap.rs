@@ -8,7 +8,6 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::math::types::GeVector;
-use ee_render::gfx::ffi::ee_gfx_minimap_view;
 
 use crate::app::minimap::{EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -58,7 +57,7 @@ impl<'a> MiniMapIoHost<'a> {
     }
 
     fn terrain(&self) -> &TerrainField {
-        super::rast::terrain_of(self.map)
+        crate::rts::map::terrain(self.map)
     }
 }
 
@@ -191,7 +190,11 @@ pub fn ee_gamecpp_minimap_recolor() {
 pub fn ee_gamecpp_minimap_refresh() {
     let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
     with_map_mut(|map, _| {
-        let view = ee_gfx_minimap_view(super::rast::game_viewport_ref(), orthographic, &map.layers.map_to_pixel);
+        let view = ee_render::gfx::minimap::view_trapezoid(
+            &super::rast::game_viewport(),
+            orthographic,
+            &map.layers.map_to_pixel,
+        );
         [map.mCorner0, map.mCorner1, map.mCorner2, map.mCorner3] = view.corners;
     });
 }

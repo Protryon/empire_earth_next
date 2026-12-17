@@ -1,165 +1,19 @@
-//! The game's constructors of the GE objects whose inline C++ constructors name their host (lle/GEBitmap.h,
-//! GELine.h, GERhombus.h): the same objects over the game's two hosts,
-//! `GEVertexHost` and `GEObjectHost` (GEBitmap.cpp, C linkage), which this module names, so no unit that constructs
-//! one names a symbol of GEBitmap.cpp (tools/cpp_deps.py: the UI's units drew 40 edges to it for the hosts alone).
-//! The hosted constructors stay for the tests' own hosts.
+//! The game's constructors of the GE objects that need its hosts: the texture manager over [`GameManagerHost`]
+//! (crate::ge::texobj), the DX7 rasterizer and the game window the DX7 screen makes.
+//!
+//! [`GameManagerHost`]: crate::ge::texobj::GameManagerHost
 
+#[cfg(not(test))]
 use std::ffi::c_void;
 
-use ee_base::math::types::Ge2DPoint;
-
-use crate::ge::bmpobj::{ee_ge_bmp_new, EeGeBitmap, EeGeBmpOp};
-use crate::ge::prim::{ee_ge_prim_new, ee_ge_prim_new_line, EeGePrim, EeGePrimKind};
-use crate::ge::smallobj::EeGeObjOp;
-
+/// `GETextureManager(path)` over the game's host.
 #[cfg(not(test))]
-#[allow(non_snake_case)]
-unsafe fn GEVertexHost(_: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
-    use crate::ge::cppobj;
-    match op {
-        EeGeBmpOp::RasterVertexArray => cppobj::made::vertex_array_make(a as u32, b as u32) as isize,
-        EeGeBmpOp::VertexDelete => {
-            cppobj::made::vertex_array_free(obj);
-            0
-        }
-        EeGeBmpOp::TexDereference => {
-            crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj as usize));
-            0
-        }
-        _ => 0,
-    }
-}
-
-#[cfg(not(test))]
-#[allow(non_snake_case)]
-unsafe fn GEObjectHost(_: *mut c_void, op: EeGeObjOp, obj: *mut c_void, _: isize, _: isize) -> isize {
-    use crate::ge::cppobj;
-    match op {
-        EeGeObjOp::TexDereference => {
-            crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj as usize));
-            0
-        }
-        EeGeObjOp::RefDereference => {
-            cppobj::release(obj as usize);
-            0
-        }
-        _ => 0,
-    }
-}
-
-// the tests construct over their own hosts: these two stand in for the game's (never called)
-#[cfg(test)]
-#[allow(non_snake_case)]
-unsafe fn GEVertexHost(_: *mut c_void, _: EeGeBmpOp, _: *mut c_void, _: isize, _: isize) -> isize {
-    unreachable!("the game's vertex host in a test")
-}
-#[cfg(test)]
-#[allow(non_snake_case)]
-unsafe fn GEObjectHost(_: *mut c_void, _: EeGeObjOp, _: *mut c_void, _: isize, _: isize) -> isize {
-    unreachable!("the game's object host in a test")
-}
-
-/// `GEBitmap()` over the game's vertex host.
-///
-/// # Safety
-/// `owner` is the C++ bitmap, live until `crate::ge::bmpobj::EeGeBitmap::destroy`.
-pub unsafe fn ee_ge_game_bmp_new(owner: *mut c_void) -> *mut EeGeBitmap {
-    ee_ge_bmp_new(GEVertexHost, owner)
-}
-
-/// `GELine()`, `GEPoint()`, `GERhombus()` over the game's vertex host.
-///
-/// # Safety
-/// As [`ee_ge_game_bmp_new`].
-pub unsafe fn ee_ge_game_prim_new(owner: *mut c_void, kind: EeGePrimKind) -> *mut EeGePrim {
-    ee_ge_prim_new(GEVertexHost, owner, kind)
-}
-
-/// `GELine(start, end, start colour, end colour, opacity)` over the game's vertex host.
-///
-/// # Safety
-/// As [`ee_ge_game_bmp_new`]; the pointers are valid.
-pub unsafe fn ee_ge_game_prim_new_line(
+pub fn new_texture_manager(
     owner: *mut c_void,
-    start: *const Ge2DPoint,
-    end: *const Ge2DPoint,
-    start_color: *const c_void,
-    end_color: *const c_void,
-    opacity: f32,
-) -> *mut EeGePrim {
-    ee_ge_prim_new_line(GEVertexHost, owner, start, end, start_color, end_color, opacity)
-}
-
-/// `GEWindow(window, width, height, depth, full_screen)` over the game's object host.
-pub fn ee_ge_game_win_new(
-    owner: *mut c_void,
-    window: *mut c_void,
-    width: u32,
-    height: u32,
-    depth: u32,
-    is_full_screen: bool,
-) -> *mut crate::ge::smallobj::EeGeWin {
-    crate::ge::smallobj::ee_ge_win_new(GEObjectHost, owner, window, width, height, depth, is_full_screen)
-}
-
-unsafe fn noop_man_host(
-    _: *mut c_void,
-    _: crate::ge::texobj::EeGeManOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-    _: isize,
-) -> isize {
-    0
-}
-
-/// `GETextureManager(path)` over the game's Rust host.
-///
-/// # Safety
-/// `owner` and `path` are live.
-pub unsafe fn ee_ge_game_texman_new(
-    owner: *mut c_void,
-    path: *mut c_void,
-) -> *mut crate::ge::texobj::EeGeTextureManager {
-    crate::ge::texobj::ee_ge_texman_new(noop_man_host, owner, path)
-}
-
-#[cfg(not(test))]
-unsafe fn noop_rast_host(
-    _: *mut c_void,
-    _: crate::ge::rastobj::EeGeRastOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-) -> isize {
-    0
-}
-
-/// Create the game rasterizer.
-///
-/// # Safety
-/// `owner` is the live C++ `GERasterizer`, `name` a live `const UString*`.
-pub unsafe fn ee_ge_game_rast_new(owner: *mut c_void, name: *const c_void) -> *mut crate::ge::rastobj::EeGeRasterizer {
-    #[cfg(not(test))]
-    {
-        crate::ge::rastobj::ee_ge_rast_new(noop_rast_host, owner, name)
-    }
-    #[cfg(test)]
-    {
-        let _ = (owner, name);
-        core::ptr::null_mut()
-    }
-}
-
-#[cfg(not(test))]
-unsafe fn noop_dx7r_host(
-    _: *mut c_void,
-    _: crate::dx7::rastobj::EeDx7RastOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-) -> isize {
-    0
+    path: Option<&ee_base::fs::path_obj::SharedPath>,
+) -> *mut crate::ge::texobj::TextureManager {
+    use crate::ge::texobj::{GameManagerHost, TextureManager};
+    Box::into_raw(TextureManager::new(&GameManagerHost, owner as usize, path))
 }
 
 #[cfg(not(test))]
@@ -174,8 +28,10 @@ unsafe fn dx7_window_error(error: *const std::ffi::c_char) {
 
 #[cfg(not(test))]
 unsafe fn probe_new_window(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void {
-    let b = Box::into_raw(Box::new(core::ptr::null_mut::<crate::ge::smallobj::EeGeWin>()));
-    *b = crate::ge::game_hosts::ee_ge_game_win_new(b.cast(), window, width, height, style, true);
+    use crate::ge::smallobj::{GameWindow, Platform};
+    let _ = style;
+    let b = Box::into_raw(Box::new(core::ptr::null_mut::<GameWindow>()));
+    *b = Box::into_raw(Box::new(GameWindow::new(&Platform, b as usize, window, width, height, true)));
     b.cast()
 }
 
@@ -197,8 +53,7 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
         ) as isize,
         EeDx7ObjOp::WindowDelete => {
             if !obj.is_null() {
-                let w = *Box::from_raw(obj as *mut *mut crate::ge::smallobj::EeGeWin);
-                crate::ge::smallobj::ee_ge_win_destroy(w);
+                drop(Box::from_raw(*Box::from_raw(obj as *mut *mut crate::ge::smallobj::GameWindow)));
             }
             0
         }
@@ -212,7 +67,7 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
 /// # Safety
 /// `out_window` is a valid pointer.
 #[cfg(not(test))]
-pub unsafe fn ee_dx7sc_game_create_window(
+pub unsafe fn create_game_window(
     x: f32,
     y: f32,
     width: u32,
@@ -235,15 +90,14 @@ pub unsafe fn ee_dx7sc_game_create_window(
     )
 }
 
-/// Deletes a Rust-allocated `GEWindow*` (from `ee_dx7sc_game_create_window` / `probe_new_window`).
+/// Deletes a Rust-allocated `GEWindow*` (from `create_game_window` / `probe_new_window`).
 ///
 /// # Safety
 /// `win` is NULL or a live `GEWindow*` allocated by `probe_new_window`.
 #[cfg(not(test))]
-pub unsafe fn ge_win_delete(win: *mut c_void) {
+pub unsafe fn delete_game_window(win: *mut c_void) {
     if !win.is_null() {
-        let w = *Box::from_raw(win as *mut *mut crate::ge::smallobj::EeGeWin);
-        crate::ge::smallobj::ee_ge_win_destroy(w);
+        drop(Box::from_raw(*Box::from_raw(win as *mut *mut crate::ge::smallobj::GameWindow)));
     }
 }
 
@@ -252,26 +106,11 @@ pub unsafe fn ge_win_delete(win: *mut c_void) {
 /// # Safety
 /// `owner` and `base` are live.
 #[cfg(not(test))]
-pub unsafe fn ee_ge_game_dx7r_new(
+pub unsafe fn new_dx7_rasterizer(
     owner: *mut c_void,
     base: *mut crate::ge::rastobj::EeGeRasterizer,
     tnl: bool,
 ) -> *mut crate::dx7::rastobj::EeDx7Rasterizer {
     crate::dx7::surfobj::set_game_obj_host(dx7_game_obj_host);
-    crate::dx7::rastobj::ee_dx7r_new(noop_dx7r_host, owner, base, tnl)
-}
-
-#[cfg(test)]
-mod tests {
-    // the constructors are the hosted ones (bmpobj.rs, prim.rs and smallobj.rs test those); here only that each
-    // names the game's host and nothing else
-    #[test]
-    fn the_game_constructors_exist() {
-        let f: [usize; 3] = [
-            super::ee_ge_game_bmp_new as *const () as usize,
-            super::ee_ge_game_prim_new as *const () as usize,
-            super::ee_ge_game_prim_new_line as *const () as usize,
-        ];
-        assert!(f.iter().all(|p| *p != 0));
-    }
+    crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, base, tnl)
 }

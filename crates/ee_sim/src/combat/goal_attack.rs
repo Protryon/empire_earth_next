@@ -7,9 +7,11 @@
 //! Units are handles (the `EEUnit*`'s address, 0 for none). Between `Load` and `RepairPointers` the target and attacker
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
+use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
 use crate::combat::goal_objects::{goal_drop, set_goal_kind_for, GoalHost};
-use crate::units::goal_obj::GoalFile;
+use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
+use crate::units::{rec, step::UnitStep};
 use crate::world::goal::GoalKind;
 
 /// `kUnitFamilyAnimal` (0x11), `kUnitCategoryGate` (0x19; ee/EEUnitClassIDs.h), the off-map tile.
@@ -42,39 +44,79 @@ pub(crate) fn put(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, a:
     set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a));
 }
 
-/// `EEUGAttackUnit(inAttacker, inTarget, inArg3, inIsConvert)`'s body after the base goal: the AI attacker count on a
-/// mapped target, a multi-part target's attack part (not for a priest), the target referenced and its tile, the goal's
-/// location the original target's tile centre, the attacker's player's attack (not on an animal).
-pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, convert: bool) {
-    let mut a = EeCombatAttackGoal { attacker, convert: u8::from(convert), ..Default::default() };
-    let mut chosen = target;
-    if h.on_tile(target) {
-        let complex = h.complex(target);
-        if attacker != 0 {
-            let flags = h.attacker(attacker);
-            if !flags.human && !flags.projectile {
-                h.add_attacker(complex);
+pub(super) fn tile(world: &crate::World, unit: u64) -> [i32; 2] {
+    rec::unit_in(world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY])
+}
+
+fn retain(world: &mut crate::World, unit: u64) {
+    if let Some(key) = world.units().id_of_handle(unit) {
+        UnitStep::retained(world, key).retain();
+    }
+}
+
+impl EeCombatAttackGoal {
+    fn publish(self, world: &mut crate::World, goal: u64) {
+        world.goals_mut().replace_kind_state(goal, Some(GoalKind::AttackUnit(self)));
+    }
+
+    fn retain_target(&mut self, world: &mut crate::World) {
+        if self.target == 0 {
+            self.tile = [OFF_MAP; 2];
+        } else {
+            retain(world, self.target);
+            self.tile = tile(world, self.target);
+        }
+    }
+}
+
+struct StartAttack {
+    goal: u64,
+    state: EeCombatAttackGoal,
+}
+
+impl GoalMutation for StartAttack {
+    type Pending = ();
+
+    fn prepare_in(self, w: &mut crate::World) {
+        let mut a = self.state;
+        let original = a.target;
+        if rec::unit_in(w, original).is_some_and(|u| u.rts.mTileNode.is_some()) {
+            let complex = rec::complex_handle_in(w, original);
+            let flags = Attacker::read(w, a.attacker);
+            if a.attacker != 0 && !flags.human && !flags.projectile {
+                if let Some(u) = rec::unit_mut_in(w, complex) {
+                    u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
+                }
+            }
+            if !flags.priest && rec::unit_in(w, complex).is_some_and(|u| linked_parts(w, u) == 1) {
+                a.target = crate::units::uu_spots::attack_part_in(w, a.attacker, complex);
             }
         }
-        // (the original reads the attacker's class unchecked here)
-        if h.linked_parts(complex) == 1 && !h.attacker(attacker).priest {
-            chosen = h.attack_part(attacker, complex);
+        a.retain_target(w);
+        let t = tile(w, original);
+        a.location = [(t[0] as f32 + 0.5).to_bits(), (t[1] as f32 + 0.5).to_bits(), 0];
+        if a.attacker != 0 && a.target != 0 {
+            AttackActivity::Start.apply(w, a.attacker, a.target);
         }
+        a.publish(w, self.goal);
     }
-    a.target = chosen;
-    if chosen != 0 {
-        h.reference(chosen);
-        a.tile = h.tile(chosen);
-    } else {
-        a.tile = [OFF_MAP, OFF_MAP];
-    }
-    let t = h.tile(target);
-    a.location = [(t[0] as f32 + 0.5).to_bits(), (t[1] as f32 + 0.5).to_bits(), 0.0f32.to_bits()];
-    if attacker != 0 && chosen != 0 {
-        h.attack_activity(attacker, chosen, AttackActivity::Start);
-    }
-    a.sidestep = 0;
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
+}
+
+/// The destination follows the original target and the holder follows its part.
+pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, convert: bool) {
+    let state = EeCombatAttackGoal { attacker, target, convert: u8::from(convert), ..Default::default() };
+    StartAttack { goal, state }.commit_for(h.session());
+}
+
+/// Cloning runs the attack constructor again. Only its inputs carry over.
+pub(super) fn clone_in(w: &mut crate::World, goal: u64, source: EeCombatAttackGoal) {
+    let state = EeCombatAttackGoal {
+        attacker: source.attacker,
+        target: source.target,
+        convert: u8::from(source.convert != 0),
+        ..Default::default()
+    };
+    StartAttack { goal, state }.prepare_in(w);
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
@@ -82,143 +124,245 @@ pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) 
     put(owner, goal, EeCombatAttackGoal::default());
 }
 
-/// `~EEUGAttackUnit`: the player's attack ended (not on an animal), the AI attacker count, the target released. The
-/// record goes.
-pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
-    let a = attack_of_for(h.session(), goal);
-    if a.attacker != 0 && a.target != 0 {
-        h.attack_activity(a.attacker, a.target, AttackActivity::End);
-    }
-    if a.target != 0 {
-        if a.attacker != 0 {
-            let flags = h.attacker(a.attacker);
-            if !flags.human {
-                let complex = h.complex(a.target);
-                if complex != 0 && !flags.projectile && h.attackers(complex) > 0 {
-                    h.remove_attacker(complex);
+struct EndAttack(u64);
+
+impl GoalMutation for EndAttack {
+    type Pending = Option<crate::units::step::FinalRelease>;
+
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        let a = GoalRecord::in_world(w, self.0).attack();
+        if a.attacker != 0 && a.target != 0 {
+            AttackActivity::End.apply(w, a.attacker, a.target);
+            let flags = Attacker::read(w, a.attacker);
+            if !flags.human && !flags.projectile {
+                let complex = rec::complex_handle_in(w, a.target);
+                if let Some(u) = rec::unit_mut_in(w, complex) {
+                    u.complex.mNumAttackers = u.complex.mNumAttackers.saturating_sub(1);
                 }
             }
         }
-        h.dereference(a.target);
+        if let Some(release) = crate::units::step::FinalRelease::take(w, a.target) {
+            return Some(release);
+        }
+        w.goals_mut().replace_kind_state(self.0, None);
+        None
     }
-    goal_drop(h.session(), goal);
 }
 
-/// `SetTarget(inTarget)`: the reference moved, the target's tile (-10000 without one).
+/// Leave the goal visible through the last dereference of its target.
+pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
+    if let Some(release) = EndAttack(goal).commit_for(h.session()) {
+        #[cfg(not(test))]
+        release.finish(h.session());
+        #[cfg(test)]
+        let _ = release;
+        goal_drop(h.session(), goal);
+    }
+}
+
+#[cfg(not(test))]
+fn verify_target(world: &crate::World, attacker: u64, target: u64) {
+    let (valid, weapon) = rec::unit_and_class_in(world, target)
+        .map(|(_, class)| {
+            let Some(class) = class else { return (false, -1) };
+            let input =
+                crate::units::uh_body::targetable_input(world, attacker, crate::world::ClassView::from_class(class));
+            (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
+        })
+        .unwrap_or((false, -1));
+    if !valid {
+        ee_base::error::verify("EEUnitAI.cpp", 729, "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0");
+    }
+    const WEAPON_TOTAL: i32 = 6;
+    if !(0..WEAPON_TOTAL).contains(&weapon) {
+        ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
+    }
+}
+
+enum TargetChange {
+    Set(u64),
+    GatePart,
+    Replace { old: u64, new: u64 },
+}
+
+/// The old goal stays published if releasing the last holder calls unit cleanup.
+struct TargetCommit {
+    goal: u64,
+    state: EeCombatAttackGoal,
+    update_tile: bool,
+}
+
+impl GoalMutation for TargetCommit {
+    type Pending = ();
+    fn prepare_in(mut self, w: &mut crate::World) {
+        if self.update_tile {
+            #[cfg(not(test))]
+            if self.state.target != 0 {
+                verify_target(w, self.state.attacker, self.state.target);
+            }
+            self.state.retain_target(w);
+        } else {
+            // ReplaceUnit preserves the last known tile, even for a moved target.
+            retain(w, self.state.target);
+        }
+        self.state.publish(w, self.goal);
+    }
+}
+
+impl GoalMutation for (u64, TargetChange) {
+    type Pending = Option<(crate::units::step::FinalRelease, TargetCommit)>;
+
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        let (goal, change) = self;
+        let mut state = GoalRecord::in_world(w, goal).attack();
+        let (next, update_tile) = match change {
+            TargetChange::Set(target) => (target, true),
+            TargetChange::GatePart => {
+                let (_, class) = rec::unit_and_class_in(w, state.target)?;
+                if class?.fields.mCategory != CATEGORY_GATE {
+                    return None;
+                }
+                let complex = rec::complex_handle_in(w, state.target);
+                (crate::units::uu_spots::attack_part_in(w, state.attacker, complex), true)
+            }
+            TargetChange::Replace { old, new } => {
+                if old == state.attacker {
+                    state.attacker = new;
+                    state.publish(w, goal);
+                    return None;
+                }
+                if state.target == 0 || old == 0 || rec::complex_handle_in(w, state.target) != old {
+                    return None;
+                }
+                (new, false)
+            }
+        };
+        let release = crate::units::step::FinalRelease::take(w, state.target);
+        state.target = next;
+        let commit = TargetCommit { goal, state, update_tile };
+        if let Some(release) = release {
+            return Some((release, commit));
+        }
+        commit.prepare_in(w);
+        None
+    }
+}
+
+impl TargetChange {
+    fn apply(self, h: &mut impl GoalHost, goal: u64) {
+        if let Some((release, commit)) = (goal, self).commit_for(h.session()) {
+            #[cfg(not(test))]
+            release.finish(h.session());
+            #[cfg(test)]
+            let _ = release;
+            commit.commit_for(h.session());
+        }
+    }
+}
+
 pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    let mut a = attack_of_for(h.session(), goal);
-    if a.target != 0 {
-        h.dereference(a.target);
-    }
-    a.target = target;
-    if target != 0 {
-        h.verify_target(a.attacker, target);
-        h.reference(target);
-        a.tile = h.tile(target);
-    } else {
-        a.tile = [OFF_MAP, OFF_MAP];
-    }
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
+    TargetChange::Set(target).apply(h, goal);
 }
 
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
 pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
-    let a = attack_of_for(h.session(), goal);
-    if h.category(a.target) == CATEGORY_GATE {
-        let complex = h.complex(a.target);
-        let part = h.attack_part(a.attacker, complex);
-        set_target(h, goal, part);
-    }
+    TargetChange::GatePart.apply(h, goal);
 }
 
-/// `UpdateTargetTile`: the target's tile now.
-pub fn update_target_tile<H: GoalHost>(h: &mut H, goal: u64) {
-    let mut a = attack_of_for(h.session(), goal);
-    a.tile = h.tile(a.target);
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
+struct UpdateDestination {
+    goal: u64,
+    kind: u8,
+    unit: u64,
+    location: [u32; 3],
+}
+
+impl GoalMutation for UpdateDestination {
+    type Pending = GoalObservation;
+    fn prepare_in(self, w: &mut crate::World) -> GoalObservation {
+        let mut a = GoalRecord::in_world(w, self.goal).attack();
+        a.location = self.location;
+        a.tile = tile(w, a.target);
+        a.publish(w, self.goal);
+        #[cfg(not(test))]
+        if let Some(key) = w.units().id_of_handle(self.unit) {
+            UnitStep::retained(w, key).reserve_destination(self.location.map(f32::from_bits));
+        }
+        let grouped =
+            crate::world::UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.active_group_handle() != 0);
+        GoalRecord::in_world(w, self.goal).observe(
+            self.unit,
+            a.target,
+            GoalCapture::Destination { kind: self.kind, grouped, point: self.location, tile: a.tile },
+        )
+    }
 }
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    let mut a = attack_of_for(h.session(), goal);
-    if old == a.attacker {
-        a.attacker = new;
-    } else if a.target != 0 {
-        let complex = h.complex(a.target);
-        if complex != 0 && complex == old {
-            h.dereference(a.target);
-            a.target = new;
-            h.reference(new);
-        }
-    } else {
-        return;
-    }
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
+    TargetChange::Replace { old, new }.apply(h, goal);
 }
 
 /// `GetDestination(inUnit, out)`: a lead position on a moving target, else a firing position (both for the goal's
 /// attacker) on the caller's point `inout` (the positions may leave parts of it); kept as the goal's location with the
-/// target's tile; the unit's group told. Returns the point's bits.
-pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
-    let a = attack_of_for(h.session(), goal);
-    let complex = h.complex(a.target);
-    let moving = complex != 0 && h.velocity(complex) > 0.0;
+/// target's tile; the unit's group told. Returns the point and capture to emit after the caller copies the point.
+pub(super) fn destination<H: GoalHost>(
+    h: &mut H,
+    (goal, kind): (u64, u8),
+    unit: u64,
+    inout: [u32; 3],
+) -> ([u32; 3], GoalObservation) {
+    let (a, moving) = read_goal(h.session(), goal, |record| {
+        let a = record.attack();
+        let moving =
+            rec::UnitKey::ComplexOf(a.target).resolve(record.world).is_some_and(|(_, u)| u.complex.mVelocity > 0.);
+        (a, moving)
+    });
     let mut point = inout.map(f32::from_bits);
     h.attack_position(a.attacker, a.target, !moving, &mut point);
     let out = point.map(f32::to_bits);
-    let mut a = attack_of_for(h.session(), goal);
-    a.location = out;
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
-    update_target_tile(h, goal);
+    let capture = UpdateDestination { goal, kind, unit, location: out }.commit_for(h.session());
+    #[cfg(test)]
     h.tell_group(unit, out);
-    out
+    (out, capture)
 }
 
 /// `Suits(inUnit)`: the target is another player's, an enemy of the unit's player, and (with an ammunition type) can
 /// be attacked and is damaged by it (`EEDamageFactor` of its family).
 pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let a = attack_of_for(h.session(), goal);
-    if a.target == 0 {
-        return false;
-    }
-    let (own, other) = (h.player(unit), h.player(a.target));
-    if other == own {
-        return false;
-    }
-    let other_id = h.player_id(other);
-    if !h.is_enemy(own, other_id) {
-        return false;
-    }
-    let kind = h.ammo_type(unit);
-    if kind < 0 {
-        return true;
-    }
-    h.can_damage(a.target, kind)
+    super::goal_objects::read_goal(h.session(), goal, |record| record.suits(unit))
 }
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let a = attack_of_for(h.session(), goal);
-    let mut sum = 0i32;
-    for b in a.location {
-        sum = sum.wrapping_add(b as i32);
-    }
-    if a.attacker != 0 {
-        sum = sum.wrapping_add(h.unit_id(a.attacker) as i32);
-    }
-    if a.target != 0 {
-        sum = sum.wrapping_add(h.unit_id(a.target) as i32);
-    }
-    sum.wrapping_add(a.tile[0].wrapping_add(a.tile[1]))
+    read_goal(h.session(), goal, |record| {
+        let a = record.attack();
+        let mut sum = 0i32;
+        for b in a.location {
+            sum = sum.wrapping_add(b as i32);
+        }
+        for handle in [a.attacker, a.target] {
+            if let Some(u) = rec::unit_in(record.world, handle) {
+                sum = sum.wrapping_add(u.rts.mUnitID as i32);
+            }
+        }
+        sum.wrapping_add(a.tile[0].wrapping_add(a.tile[1]))
+    })
 }
 
 /// `Save`'s own part after the base goal's: the target's id while the goal holds it (alive, or dying with the goal
 /// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
 /// state (`live`), the destination and the sidestep count. The first error is answered.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
-    let a = attack_of_for(h.session(), goal);
-    let held = a.target != 0 && (h.hit_points(a.target) > 0 || ghosts);
-    let id = if held { h.unit_id(a.target) } else { NO_ID };
+    let (a, id) = read_goal(h.session(), goal, |record| {
+        let a = record.attack();
+        let target = rec::unit_in(record.world, a.target);
+        let id = if a.target != 0 && (target.is_some_and(|u| u.unit.mHitPoints > 0) || ghosts) {
+            target.map_or(0, |u| u.rts.mUnitID)
+        } else {
+            NO_ID
+        };
+        (a, id)
+    });
     let mut r = h.file().write_u32(id);
     if r != 0 {
         return r;
@@ -289,49 +433,44 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
     result
 }
 
-/// `RepairPointers`: the saved ids back to units (the target out of the world a ghost the goal held), the target
-/// referenced, its tile when none was saved, the attacker's player's attack counted as the running game counts it
-/// (`live`: the save has the live state). 3 and both cleared when the target is gone.
-pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
-    let mut a = attack_of_for(h.session(), goal);
-    let mut result = 3;
-    let target_id = a.target as u32;
-    if target_id != NO_ID {
-        let target = h.restore_target(target_id);
-        a.target = target;
-        if target != 0 {
-            h.reference(target);
-            result = 0;
-            if a.tile == [0, 0] {
-                a.tile = h.tile(target);
-            }
-            let attacker_id = a.attacker as u32;
-            if attacker_id != NO_ID {
-                a.attacker = h.find_unit(attacker_id, true);
-                if a.attacker != 0 {
-                    h.attack_activity(a.attacker, target, AttackActivity::Restore { live });
-                    result = 0;
-                }
-            } else {
-                a.attacker = 0;
-            }
-        } else {
+struct RestoreAttack {
+    goal: u64,
+    state: EeCombatAttackGoal,
+    live: bool,
+}
+
+impl GoalMutation for RestoreAttack {
+    type Pending = i32;
+    fn prepare_in(self, w: &mut crate::World) -> i32 {
+        let mut a = self.state;
+        if a.target == 0 {
             a.attacker = 0;
+            a.publish(w, self.goal);
+            return 3;
         }
-    } else {
-        a.target = 0;
-        a.attacker = 0;
+        retain(w, a.target);
+        if a.tile == [0, 0] {
+            a.tile = tile(w, a.target);
+        }
+        let id = a.attacker as u32;
+        a.attacker = if id == NO_ID { 0 } else { crate::units::ffi::UnitLookup::Live.resolve_in(w, id) as u64 };
+        AttackActivity::Restore { live: self.live }.apply(w, a.attacker, a.target);
+        a.publish(w, self.goal);
+        0
     }
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
-    result
+}
+
+/// Ghost creation can reenter gameplay. Resolve the attacker and publish
+/// the restored goal only once the target is available.
+pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
+    let mut state = attack_of_for(h.session(), goal);
+    let id = state.target as u32;
+    state.target = if id == NO_ID { 0 } else { h.restore_target(id) };
+    RestoreAttack { goal, state, live }.commit_for(h.session())
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
-    super::goal_objects::replace_goal(owner, goal, goal, |record| {
-        let mut r = record.attack();
-        r.attacker = attacker;
-        Some(GoalKind::AttackUnit(r))
-    });
+    super::goal_objects::GoalPatch::Attacker { goal, attacker }.commit_for(owner);
 }
 
 /// A completed detour also charges eight attempts to the path goal.
@@ -340,6 +479,14 @@ pub enum Sidestep {
     Reset,
     Blocked,
     Completed { path: u64 },
+}
+
+impl crate::units::goal_obj::GoalMutation for (u64, Sidestep) {
+    type Pending = ();
+
+    fn prepare_in(self, world: &mut crate::World) {
+        self.1.apply_in(world, self.0);
+    }
 }
 
 impl Sidestep {

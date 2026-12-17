@@ -5,90 +5,30 @@
 
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
 pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
-    // UpdateNearWater changes only the flags on each town. Release the
-    // roster before any geometry queries or captures.
-    let towns = super::player_lists::list_snapshot(owner, p, PlayerList::Towns).expect("live player for mLists");
-    for t in towns.into_iter().rev() {
-        if t != 0 {
-            crate::cp::town_game::update_near_water_in(owner, t);
+    OwnedPlayerAreas { owner, player: p }.roster(|roster| {
+        let towns = super::player_lists::with_player_lists_in(roster.world, roster.player, |lists| {
+            lists[PlayerList::Towns].clone()
+        })
+        .expect("live player for mLists");
+        for town in towns.into_iter().rev().filter(|&town| town != 0) {
+            crate::cp::town_game::update_near_water_in(roster.world, town);
         }
-    }
-}
-
-pub(super) fn refresh_town_in(owner: &dyn crate::world::game_hooks::GameWorld, town: u64) {
-    crate::cp::town_game::refresh_patrol_group_in(owner, town);
+    });
 }
 
 pub(crate) use super::player::PlayerMutation;
 
-/// Player operations which must resolve a linked record before writing it.
-pub(super) enum PlayerEdit {
-    LocalSelection(bool),
-    Stance { player: u64, target: usize, stance: u32 },
-    DepleteTree { unit: u64 },
-    WonderTimer { unit: u64, add: bool },
-    TerrainVisibility { player: u64 },
-    ShareBonus { remove: bool },
-}
-
-impl PlayerMutation for PlayerEdit {
-    type Output = Option<()>;
-    fn apply_in(self, world: &mut crate::World) -> Option<()> {
-        match self {
-            Self::LocalSelection(local) => world.executing_local_selection = local,
-            Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
-            Self::DepleteTree { unit } => {
-                let amount = &mut super::rec::unit_mut_in(world, unit)?.unit.mResourceAmount;
-                if *amount != 0 {
-                    *amount = 0;
-                }
-            }
-            Self::WonderTimer { unit, add } => {
-                let t = if add { crate::world::WorldView::from_world(world)?.game_time() as u32 } else { 0 };
-                super::rec::unit_mut_in(world, unit)?.complex.mCloaked = t;
-            }
-            Self::TerrainVisibility { player } => {
-                // Use the published RTS map, which can be behind an editor test map.
-                let handle = crate::world::WorldView::from_world(world)?.map()?.handle();
-                let index = world.player_by_handle(player)?.raw_id() as usize;
-                let map = world.map_by_handle_mut(handle)?;
-                crate::units::player_body::copy_visibility(map, index);
-            }
-            Self::ShareBonus { remove } => {
-                let view = crate::world::WorldView::from_world(world)?;
-                let players = view.num_players() as usize;
-                if players == 0 {
-                    return Some(());
-                }
-                let limit = view.player_population_limit() as i32;
-                let bonus =
-                    world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32);
-                crate::units::player_units::apply_share_bonus(
-                    world,
-                    players,
-                    remove,
-                    bonus.mFloatValue,
-                    bonus.mFloatValue2,
-                    limit,
-                );
-            }
-        }
-        Some(())
-    }
-}
-
 use super::patrol_group;
-use super::player::PlayerQuery;
 use super::player_areas::{
     AreaKind,
     AreaKind::{Herd, Town},
-    Areas,
+    AreaRoster, Areas, Membership, Reservation,
 };
 use super::player_lists::PlayerList;
 use crate::cp::{herd_game, town_game};
 
 fn contains_tile(world: &crate::World, town: u64, (x, y): (i32, i32)) -> bool {
-    crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::EePoint { x, y })
+    crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
 }
 
 fn herd_has(world: &crate::World, herd: u64, unit: u64) -> bool {
@@ -110,23 +50,148 @@ impl AreaKind {
     }
 }
 
-struct PatrolGroup(u64);
-impl PlayerQuery for PatrolGroup {
-    type Output = u64;
-    fn read(self, w: &crate::World, _: u64) -> u64 {
-        w.towns().get(self.0).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw)
-    }
+/// Player area operations bound to an explicit simulation [`GameWorld`](crate::world::game_hooks::GameWorld).
+pub struct OwnedPlayerAreas<'a> {
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
+    pub player: u64,
 }
 
-/// Scan to the next patrol goal under one arena borrow, then release the
-/// arena before asking the goal for its group or redirecting it.
-struct NextPatrol(u64);
-impl PlayerQuery for NextPatrol {
-    type Output = Option<(u64, u64)>;
-    fn read(self, w: &crate::World, p: u64) -> Self::Output {
-        let mut previous = self.0;
+use super::player::PlayerEdit;
+
+type Draw = std::sync::Arc<ee_base::random::RandomStream>;
+
+impl AreaRoster for PlayerEdit<'_> {
+    type Patrol = crate::cp::town_world::PatrolPoints;
+    type Draw = Draw;
+    fn append(&mut self, kind: AreaKind, area: u64) {
+        let list = kind.list();
+        let w = &mut *self.world;
+        super::player::with_player_mut_in(w, self.player, |pl| pl.lists.as_deref_mut().map(|l| l[list].push(area)))
+            .flatten()
+            .expect("live player for mLists");
+    }
+    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
+        let w = &mut *self.world;
+        crate::astar::cm_passes::unregister_player_area(w, area);
+        let player = w.player_by_handle_mut(self.player).expect("area owner");
+        let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
+        let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
+        if slot >= list.len() {
+            return false;
+        }
+        list.remove(slot);
+        true
+    }
+    fn new_town(&mut self, unit: u64) -> u64 {
+        match super::player_areas::reserve(self.world, Town, self.player, unit) {
+            Some(Reservation::Town(handle)) => handle,
+            _ => 0,
+        }
+    }
+    fn publish(&mut self, area: u64) {
+        crate::astar::cm_passes::register_player_area(self.world, area);
+    }
+    fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
+        patrol_group::take_last_or_retain(self.world, group)
+    }
+    fn unassigned(&self, kind: AreaKind) -> Vec<u64> {
+        let world = &*self.world;
+        let Some(player) = world.player_by_handle(self.player) else { return Vec::new() };
+        let view = crate::world::PlayerView::from_player(player);
+        let areas = view.list(kind.list());
+        view.units_in(world)
+            .filter_map(|u| {
+                let complex = u.complex_unit_in(world)?;
+                let handle = complex.handle();
+                match kind {
+                    Town => {
+                        let info = super::player_views::unit_info(world, handle);
+                        if !info.land_building || info.container != 0 {
+                            return None;
+                        }
+                        let tile = super::player_areas::assignment_tile(
+                            (u.rts_fields().mTileX, u.rts_fields().mTileY),
+                            complex.rts_fields().mTileX,
+                            complex.complex_fields().mLastMapPosition,
+                        );
+                        (tile.0 != super::player_areas::OFF_MAP
+                            && !areas.iter().rev().any(|&town| contains_tile(world, town, tile)))
+                        .then_some(handle)
+                    }
+                    Herd => {
+                        let animal = world.units().get_by_handle(handle)?;
+                        (crate::cp::herd_world::is_placed_animal(world, animal)
+                            && !areas.iter().rev().any(|&herd| herd_has(world, herd, handle)))
+                        .then_some(handle)
+                    }
+                }
+            })
+            .collect()
+    }
+    fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)> {
+        let world = &*self.world;
+        let player = world.player_by_handle(self.player)?;
+        let areas = &player.lists.as_deref()?[kind.list()];
+        areas
+            .iter()
+            .copied()
+            .enumerate()
+            .take(before)
+            .rev()
+            .find(|&(_, area)| tile.is_none_or(|t| contains_tile(world, area, t)))
+    }
+    fn town_tile(&self, unit: u64) -> Option<(i32, i32)> {
+        crate::cp::town_world::town_tile(self.world, unit)
+    }
+    fn town_accepts(&mut self, town: u64, unit: u64) -> bool {
+        town_game::can_take(self.world, town, unit)
+    }
+    fn animal(&self, unit: u64) -> bool {
+        self.world.units().get_by_handle(unit).is_some_and(|u| crate::cp::herd_world::is_placed_animal(self.world, u))
+    }
+    fn herd_has(&self, herd: u64, unit: u64) -> bool {
+        herd_has(self.world, herd, unit)
+    }
+    fn herd_choice(&mut self, unit: u64) -> Membership<Draw> {
+        let world = &*self.world;
+        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit) else { return Membership::Rejected };
+        let herds = world
+            .player_by_handle(self.player)
+            .and_then(|p| p.lists.as_deref())
+            .map_or(&[][..], |lists| &lists[PlayerList::Herds][..]);
+        if let Some(choice) = super::player_areas::herd_choice(
+            herds,
+            unit,
+            animal.holder,
+            |herd| crate::cp::herd_world::can_join(world, herd, &animal),
+            |herd, member| herd_has(world, herd, member),
+            || world.shared.random.clone(),
+        ) {
+            return choice;
+        }
+        match super::player_areas::reserve(self.world, Herd, self.player, unit) {
+            Some(Reservation::Herd { animal, id }) => Membership::NewHerd { animal, id },
+            _ => Membership::Rejected,
+        }
+    }
+    fn tiles(&self, area: u64) -> i32 {
+        crate::astar::objects::area_ref_in(self.world.areas(), self.world.towns(), area)
+            .map_or(0, |a| a.tiles.set.size() as i32)
+    }
+    fn group(&self, town: u64) -> u64 {
+        self.world.towns().get(town).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw)
+    }
+    fn missing_patrol(
+        &mut self,
+        mode: super::player_rest::TownRefresh,
+        scan: &mut super::player_rest::PatrolScan,
+    ) -> Option<Self::Patrol> {
+        scan.advance(self.world, self.player, mode)
+    }
+    fn next_patrol(&self, mut previous: u64) -> Option<(u64, u64)> {
+        let w = &*self.world;
         loop {
-            let u = super::player_units::next_unit_in(w, p, previous)?;
+            let u = super::player_units::next_unit_in(w, self.player, previous)?;
             if u == 0 {
                 return None;
             }
@@ -144,81 +209,16 @@ impl PlayerQuery for NextPatrol {
         }
     }
 }
-/// Player area operations bound to an explicit simulation [`GameWorld`](crate::world::game_hooks::GameWorld).
-pub struct OwnedPlayerAreas<'a> {
-    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub player: u64,
-}
-
-impl OwnedPlayerAreas<'_> {
-    fn query<Q: PlayerQuery>(&self, q: Q) -> Q::Output {
-        self.owner.inspect(|w| q.query_in(w, self.player))
-    }
-}
 
 impl Areas for OwnedPlayerAreas<'_> {
-    fn unassigned(&self, kind: AreaKind) -> Vec<u64> {
-        self.owner.inspect(|world| {
-            let Some(player) = world.player_by_handle(self.player) else { return Vec::new() };
-            let view = crate::world::PlayerView::from_player(player);
-            let areas = view.list(kind.list());
-            view.units_in(world)
-                .filter_map(|u| {
-                    let complex = u.complex_unit_in(world)?;
-                    let handle = complex.handle();
-                    match kind {
-                        Town => {
-                            let info = super::player_views::unit_info(world, handle);
-                            if !info.land_building || info.container != 0 {
-                                return None;
-                            }
-                            let tile = super::player_areas::assignment_tile(
-                                (u.rts_fields().mTileX, u.rts_fields().mTileY),
-                                complex.rts_fields().mTileX,
-                                complex.complex_fields().mLastMapPosition,
-                            );
-                            (tile.0 != super::player_areas::OFF_MAP
-                                && !areas.iter().rev().any(|&town| contains_tile(world, town, tile)))
-                            .then_some(handle)
-                        }
-                        Herd => {
-                            let animal = world.units().get_by_handle(handle)?;
-                            (crate::cp::herd_world::is_placed_animal(world, animal)
-                                && !areas.iter().rev().any(|&herd| herd_has(world, herd, handle)))
-                            .then_some(handle)
-                        }
-                    }
-                })
-                .collect()
-        })
+    type Patrol = crate::cp::town_world::PatrolPoints;
+    type Draw = Draw;
+    type Records<'w> = PlayerEdit<'w>;
+    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+        PlayerEdit::run(self.owner, self.player, scan)
     }
-    fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)> {
-        self.owner.inspect(|world| {
-            let player = world.player_by_handle(self.player)?;
-            let areas = &player.lists.as_deref()?[kind.list()];
-            areas
-                .iter()
-                .copied()
-                .enumerate()
-                .take(before)
-                .rev()
-                .find(|&(_, area)| tile.is_none_or(|t| contains_tile(world, area, t)))
-        })
-    }
-    fn town_unit(&self, unit: u64) -> bool {
-        crate::cp::town_world::is_town_unit_in(self.owner, unit)
-    }
-    fn animal(&self, unit: u64) -> bool {
-        crate::cp::herd_world::is_animal_on_map_in(self.owner, unit)
-    }
-    fn can_take(&self, kind: AreaKind, area: u64, unit: u64) -> bool {
-        match kind {
-            Town => town_game::can_take_in(self.owner, area, unit),
-            Herd => herd_game::can_take_in(self.owner, area, unit, true),
-        }
-    }
-    fn herd_has(&self, herd: u64, unit: u64) -> bool {
-        herd_game::has_unit_in(self.owner, herd, unit)
+    fn draw(&mut self, source: Draw, hi: i32) -> i32 {
+        source.generate_int(0, hi)
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
         match kind {
@@ -236,64 +236,8 @@ impl Areas for OwnedPlayerAreas<'_> {
             }
         }
     }
-    fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64 {
-        let Some((preferred, random)) = self.owner.inspect(|w| {
-            let h = super::player_units::UnitQuery::Unit(unit).resolve(w)?;
-            let holder =
-                crate::world::UnitView::from_world_handle(w, h).map_or(0, |u| w.units().handle_of_opt(u.holder_id()));
-            let preferred = super::player_areas::holders_herd(candidates, holder, |herd, unit| herd_has(w, herd, unit));
-            Some((preferred, w.shared.random.clone()))
-        }) else {
-            return candidates.first().copied().unwrap_or(0);
-        };
-        super::player_areas::choose_herd(candidates, preferred, |hi| random.generate_int(0, hi))
-    }
-    fn tiles(&self, area: u64) -> i32 {
-        self.owner.inspect(|w| {
-            crate::astar::objects::area_ref_in(w.areas(), w.towns(), area).map_or(0, |a| a.tiles.set.size() as i32)
-        })
-    }
-    fn area_tile(&mut self, unit: u64) -> (i32, i32) {
-        let (x, y) = super::unit_calls::game::area_tile(self.owner, unit, true, 1);
-        (x as i32, y as i32)
-    }
-    fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
-        use super::player_areas::Reservation;
-        // Construct empty towns in the reservation. Herd creation can reenter
-        // the simulation and must wait until the borrow has ended.
-        let player = self.player;
-        let reservation = self.owner.update(|w| super::player_areas::reserve(w, kind, player, unit));
-        match reservation {
-            Some(Reservation::Herd { animal, id }) => herd_game::new_herd_in(self.owner, player, (animal, id)),
-            Some(Reservation::Town(handle)) => handle,
-            None => 0,
-        }
-    }
-    fn publish(&mut self, area: u64) {
-        crate::astar::cm_passes::register_player_area_in(self.owner, area);
-    }
-    fn append(&mut self, kind: AreaKind, area: u64) {
-        let list = kind.list();
-        self.owner.update(|w| {
-            super::player::with_player_mut_in(w, self.player, |pl| pl.lists.as_deref_mut().map(|l| l[list].push(area)))
-                .flatten()
-                .expect("live player for mLists");
-        });
-    }
-    fn unregister(&mut self, area: u64) {
-        crate::astar::cm_passes::unregister_player_area_in(self.owner, area);
-    }
-    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
-        self.owner.update(|w| {
-            let player = w.player_by_handle_mut(self.player).expect("area owner");
-            let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
-            let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
-            if slot >= list.len() {
-                return false;
-            }
-            list.remove(slot);
-            true
-        })
+    fn create_herd(&mut self, animal: i32, id: u16) -> u64 {
+        herd_game::new_herd_in(self.owner, self.player, (animal, id))
     }
     fn delete(&mut self, kind: AreaKind, area: u64) {
         match kind {
@@ -304,24 +248,8 @@ impl Areas for OwnedPlayerAreas<'_> {
     fn merge_members(&mut self, town: u64, old: u64) {
         town_game::merge_in(self.owner, town, old);
     }
-    fn group(&self, town: u64) -> u64 {
-        self.query(PatrolGroup(town))
-    }
-    fn refresh(&mut self, town: u64) {
-        refresh_town_in(self.owner, town);
-    }
-    fn last_point(&self, group: u64) -> u64 {
-        struct LastPoint(u64);
-        impl PlayerQuery for LastPoint {
-            type Output = u64;
-            fn read(self, w: &crate::World, _: u64) -> u64 {
-                patrol_group::last_in(w.patrol_groups(), self.0)
-            }
-        }
-        self.query(LastPoint(group))
-    }
-    fn remove_point(&mut self, group: u64, point: u64) {
-        patrol_group::game_remove(self.owner, group, point);
+    fn refresh(&mut self, route: Self::Patrol) {
+        route.apply(self.owner);
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0);
@@ -332,14 +260,8 @@ impl Areas for OwnedPlayerAreas<'_> {
     fn queue_kill(&mut self, point: u64) {
         super::player_units::kill_unit(self.owner, super::player_units::Roster::OwnerOf(point), point, false);
     }
-    fn retain(&mut self, group: u64) {
-        patrol_group::reference(self.owner, group);
-    }
     fn release(&mut self, group: u64) {
         patrol_group::game_dereference(self.owner, group);
-    }
-    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
-        self.query(NextPatrol(previous))
     }
     fn patrol_group(&self, goal: u64) -> u64 {
         super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64

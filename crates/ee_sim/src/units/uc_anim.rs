@@ -10,7 +10,7 @@ use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
-use ee_base::math::um::{floor, um_arctan2};
+use ee_base::math::um::um_arctan2;
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 const GOAL_ATTACK_GROUND: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackGround as u8;
@@ -49,12 +49,6 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// A placed unit's tile and complex handle are captured before editing the active map.
-pub trait UcRegions {
-    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
-    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions));
-}
-
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
     random: std::sync::Arc<ee_base::random::RandomStream>,
@@ -66,13 +60,9 @@ pub(super) struct AnimationSnapshot {
 }
 
 impl AnimationSnapshot {
-    pub(super) fn sample(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Self {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, handle| {
-                let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
-                Self::read(world, world.units().get_by_handle(handle), class, tick)
-            })
-            .expect("animation requires a live world")
+    pub(super) fn sample(world: &crate::World, class: u64, unit: u64) -> Self {
+        let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+        Self::read(world, world.units().get_by_handle(unit), class, tick)
     }
 
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
@@ -114,27 +104,28 @@ impl AnimationSnapshot {
         }
     }
 
-    pub(super) fn for_tick(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-    ) -> (Option<EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        let before = Self::sample(owner, class, unit);
-        if let Some(model) = before.model {
-            // The normal case freezes the entire clock before looking up the graphic.
-            // A missing graphic still enters the legacy retry after any reentrant edits.
-            let input = before.graphics.fields(model).map(|g| before.input(&g));
-            return (input, before.random);
-        }
+    fn for_tick(mut sample: impl FnMut() -> Self) -> (EeUnitsAnimateIn, std::sync::Arc<ee_base::random::RandomStream>) {
+        let mut before = sample();
+        let stream = if let Some(model) = before.model {
+            // Freeze the clock before the first lookup. A missing graphic
+            // retries against the live model, state and pause flag.
+            if let Some(graphic) = before.graphics.fields(model) {
+                return (before.input(&graphic), before.random);
+            }
+            let stream = before.random;
+            before = sample();
+            stream
+        } else {
+            before.random
+        };
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
         if let Some(graphic) = before.graphics.fields(before.fallback_model) {
             apply_animation_model(&mut input, &graphic);
         }
-        // Keep the state and pause decision, but read the clock after the lookup.
-        let after = Self::sample(owner, class, unit);
-        after.complete_late(&mut input);
-        (Some(input), before.random)
+        // Foundation and retry paths read the clock after graphics.
+        sample().complete_late(&mut input);
+        (input, stream)
     }
 
     fn complete_late(self, input: &mut EeUnitsAnimateIn) {
@@ -232,23 +223,11 @@ impl<'w> UnitGraphic<'w> {
     }
 }
 
-pub(super) enum FrameSet {
-    Current,
-    Attack,
-}
-
-pub(super) fn animation_model(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    frames: FrameSet,
-    input: &mut EeUnitsAnimateIn,
-) {
+pub(super) fn attack_model(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, input: &mut EeUnitsAnimateIn) {
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
     let Some((graphics, model)) = query.inspect_target_for(owner, |target| {
         let graphic = UnitGraphic::read(target.world, target.unit()?);
-        if matches!(frames, FrameSet::Attack) {
-            input.state = graphic.attack_state();
-        }
+        input.state = graphic.attack_state();
         Some((target.world.shared.graphics.clone(), graphic.model()))
     }) else {
         return;
@@ -258,9 +237,10 @@ pub(super) fn animation_model(
     }
 }
 
+#[cfg(test)]
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
-    let mut i =
-        EeUnitsAnimateIn { state: h.animation_state(unit), paused: h.animation_paused(unit), ..Default::default() };
+    let (state, paused, _) = h.animation_progress(unit);
+    let mut i = EeUnitsAnimateIn { state, paused, ..Default::default() };
     h.animation_model(unit, &mut i);
     i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
     i.foundation = !i.paused && !i.loops && h.foundation(unit);
@@ -271,8 +251,14 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
-    let (input, stream) = h.animation_input(class, unit);
-    let i = input.unwrap_or_else(|| animation_fields(h, class, unit));
+    #[cfg(not(test))]
+    let (i, stream) =
+        AnimationSnapshot::for_tick(|| h.map_records(|world| AnimationSnapshot::sample(world, class, unit)));
+    #[cfg(test)]
+    let (i, stream) = {
+        let (input, stream) = h.animation_input(class, unit);
+        (input.unwrap_or_else(|| animation_fields(h, class, unit)), stream)
+    };
     let o = animate_clock(&i);
     if o.set_paused {
         h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
@@ -296,17 +282,9 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse {
-            h.update_horse_breath(unit, i.state);
-        }
+        h.update_horse_breath((class, unit), i.state);
     }
-    let sound = match o.sound {
-        1 | 2 => h.model_sounds(unit, Some(i.state as usize))[o.sound as usize - 1],
-        _ => 0,
-    };
-    if !i.paused {
-        h.edit_unit(unit, UnitEdit::AnimationFrame { next: o.next_frame as i32, fraction: o.fraction });
-    }
+    let sound = h.finish_animation(unit, &i, &o);
     let steps = o.steps;
     if sound == 0 {
         return steps;
@@ -348,65 +326,79 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
 /// The turrets' turn for one tick (turret.rs): aim at (`x`, `y`) or turn back; each angle stored back where it
 /// differs.
 fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, unit: u64, aim: bool, x: f32, y: f32) {
-    let alive = h.living(unit);
-    if !aim && !alive {
-        return;
-    }
-    let (scale, turn_rate, tick_seconds) = h.turret_motion(unit);
-    let mut input =
-        EeUnitsTurretsIn { aim, alive, turn_rate, tick_seconds, scale, target_x: x, target_y: y, ..Default::default() };
-    h.read_transform(unit, &mut input.location);
-    let mut parts = h.turret_parts(unit);
-    turn(&input, &mut parts);
-    for (index, part) in parts.iter().enumerate() {
-        if h.turret_yaw(unit, index) != part.angle {
-            h.edit_unit(unit, UnitEdit::TurretAngle(index, part.angle));
+    h.turn_mounts(unit, EeUnitsTurretsIn { aim, target_x: x, target_y: y, ..Default::default() });
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn turn_mounts(self, input: &EeUnitsTurretsIn, parts: &mut [super::turret::EeUnitsTurretPart]) {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
+        let angles = &mut unit.complex.mTurretAngles;
+        for (index, part) in parts.iter_mut().enumerate() {
+            part.angle = angles[index];
+        }
+        turn(input, parts);
+        for (angle, part) in angles.iter_mut().zip(parts) {
+            if *angle != part.angle {
+                *angle = part.angle;
+            }
         }
     }
 }
 
-/// `TurnTurretsBack(unit)`: each turret of a living unit turned back toward straight ahead.
-pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    turn_turrets_toward(h, unit, false, 0.0, 0.0);
+#[derive(Debug, PartialEq)]
+pub(super) enum TurretAim {
+    Rest,
+    Point([f32; 2]),
+    Location(u64),
 }
 
-/// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
-pub fn turn_turrets<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let goal = h.current_goal(unit);
-    let kind = if goal != 0 { h.goal_type(goal) } else { 0 };
-    if goal == 0
-        || (kind != GOAL_ATTACK_UNIT
-            && kind != GOAL_ATTACK_GROUND
-            && kind != GOAL_CAST_CALAMITY
-            && kind != GOAL_HEAL_UNIT)
-    {
-        turn_turrets_back(h, class, unit);
-        return;
-    }
-    let mut target = [0.0f32; 3];
-    if kind == GOAL_ATTACK_UNIT {
-        let attacked = h.attack_unit_target(goal);
-        let complex = h.complex_handle(attacked);
-        if complex != 0 {
-            target = h.physical_position(complex);
-        } else {
-            let [x, y] = h.tile_coords(attacked);
-            target[0] = x as f32;
-            target[1] = y as f32;
+impl TurretAim {
+    pub(super) fn read(world: &crate::World, unit: Option<&crate::world::Unit>) -> Self {
+        let Some(id) = unit.and_then(|u| u.complex.mGoalState) else {
+            return Self::Rest;
+        };
+        let Some(goal) = world.goals().get(id) else {
+            return Self::Rest;
+        };
+        match goal.kind {
+            GOAL_ATTACK_UNIT => {
+                let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
+                    return Self::Point([0.; 2]);
+                };
+                let complex = crate::units::rec::complex_handle_in(world, attack.target);
+                if let Some(target) = crate::units::rec::unit_in(world, complex) {
+                    let matrix = &target.physical_model.location.m;
+                    Self::Point([matrix[0][3], matrix[1][3]])
+                } else {
+                    Self::Point(
+                        crate::units::rec::unit_in(world, attack.target)
+                            .map_or([0.; 2], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32]),
+                    )
+                }
+            }
+            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id.to_raw()),
+            _ => Self::Rest,
         }
-    } else {
-        h.read_goal_location(goal, &mut target);
     }
-    turn_turrets_toward(h, unit, true, target[0], target[1]);
+
+    /// Resolve dynamic locations only after the model has confirmed it has turrets.
+    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64) {
+        match self {
+            Self::Rest => turn_turrets_toward(h, unit, false, 0., 0.),
+            Self::Point([x, y]) => turn_turrets_toward(h, unit, true, x, y),
+            Self::Location(goal) => {
+                let mut target = [0.; 3];
+                h.read_goal_location(goal, &mut target);
+                turn_turrets_toward(h, unit, true, target[0], target[1]);
+            }
+        }
+    }
 }
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
 pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if h.advance_trail(unit) {
-        return;
-    }
-    if let Some(duration) = h.emit_trail(class, unit) {
-        h.edit_unit(unit, UnitEdit::TrailTimer(duration));
+    if let Some(reset) = h.trail_reset(class, unit) {
+        h.edit_unit(unit, reset);
     }
 }
 
@@ -415,6 +407,12 @@ pub struct RippleStep {
     pub(super) rate: f32,
     pub(super) interval: [u32; 2],
     pub(super) tick: i32,
+    #[cfg(not(test))]
+    model: super::host_fwd::UnitModel,
+    #[cfg(not(test))]
+    pose: GeTransformation,
+    #[cfg(not(test))]
+    scale: f32,
 }
 
 impl RippleStep {
@@ -423,10 +421,15 @@ impl RippleStep {
     }
 
     #[cfg(not(test))]
-    pub(super) fn read(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Option<Self> {
+    pub(super) fn read(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        projectile: bool,
+    ) -> Option<Self> {
         use crate::units::uc_view::ClassEffect;
         let queries = crate::units::unit_queries::UnitQueries { class, unit };
-        let (timer, rate, tick, effect) = queries.inspect_target_for(owner, |target| {
+        let (timer, rate, tick, effect, model, pose, scale) = queries.inspect_target_for(owner, |target| {
             let world = target.world;
             let unit = target.unit()?;
             let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();
@@ -437,52 +440,95 @@ impl RippleStep {
             let tick = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
             let effect =
                 target.dispatch().map(|ctx| ClassEffect::new(world, ctx.class.links.mRippleEffect.raw() as u64));
-            Some((unit.complex.mWakeTimer, rate, tick, effect))
+            let model = super::host_fwd::UnitModel::linked(world, Some(unit));
+            Some((
+                unit.complex.mWakeTimer,
+                rate,
+                tick,
+                effect,
+                model,
+                unit.physical_model.location,
+                unit.physical_model.scale,
+            ))
         })?;
         // Lock the effect catalog only after releasing the world.
+        if projectile && !effect.as_ref().is_some_and(|r| r.linked() && r.detailed()) {
+            return None;
+        }
         let interval = effect.map_or([0; 2], |r| {
             let fx = r.fields();
             [fx.mTime1, fx.mTime2 as u32]
         });
-        Some(Self { timer, rate, tick, interval })
+        Some(Self { timer, rate, tick, interval, model, pose, scale })
+    }
+
+    fn source(self, h: &mut (impl UnitActionHost + ?Sized), unit: u64) -> Option<RippleSource> {
+        #[cfg(not(test))]
+        {
+            let Self { model, mut pose, scale, .. } = self;
+            let part = model.assets.graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
+            if part.points.is_empty() || !h.seen_by_current(unit) {
+                return None;
+            }
+            crate::geom::graphic::scale(&mut pose, scale);
+            Some(RippleSource { model: pose, tags: part.points })
+        }
+        #[cfg(test)]
+        h.ripple_source(unit)
     }
 }
 
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
 pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some(RippleStep { timer, rate, interval: [min, max], tick }) = h.ripple_step(class, unit) else { return };
-    if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
-        if tick != 0 {
-            h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
-        }
-    } else {
-        create_ripples(h, class, unit);
-        // Emission can update the unit before the timer reset.
-        if h.wake_timer(unit) != 0 {
+    if let Some(step) = h.ripple_step(class, unit, false) {
+        step.advance(h, class, unit);
+    }
+}
+
+impl RippleStep {
+    pub(super) fn advance(self, h: &mut (impl UnitActionHost + ?Sized), class: u64, unit: u64) {
+        let RippleStep { timer, rate, interval: [min, max], tick, .. } = self;
+        if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
+            if tick != 0 {
+                h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
+            }
+        } else {
+            if let Some(source) = self.source(h, unit) {
+                create_ripples(h, class, unit, source);
+            }
+            // The edit compares the live timer after all emission callbacks.
             h.edit_unit(unit, UnitEdit::WakeTimer(0));
         }
     }
 }
 
+/// The pose and tag list stay fixed during emission. Each point resolves
+/// its frame and terrain again after any previous effect callback.
+pub struct RippleSource {
+    pub model: GeTransformation,
+    pub tags: Vec<crate::geom::graphic::Tag>,
+}
+
 /// Only visible units leave ripples, at model tags below the water surface.
-pub fn create_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let count = h.ripple_points(unit);
-    if count == 0 || !h.seen_by_current(unit) {
-        return;
-    }
-    let mut model = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut model.m);
-    crate::geom::graphic::scale(&mut model, h.physical_scale(unit));
+fn create_ripples<H: UnitActionHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    RippleSource { model, tags }: RippleSource,
+) {
     let mut effect = GeTransformation::IDENTITY;
-    for index in 0..count {
-        let location = model.apply_point(h.ripple_offset(unit, index));
-        let tile = h.tile_at([floor(location.x) as i32, floor(location.y) as i32]);
-        if tile != 0 && h.ground_height(tile) < 0.0 && location.z < 0.0 {
+    for tag in tags {
+        let Some((location, ground, graphic)) = h.ripple_sample(class, unit, &model, tag) else { continue };
+        if ground < 0. && location.z < 0. {
             effect.set_orientation(RotationOrder::Ypr, um_arctan2(model.m[1][0], model.m[0][0]), 0.0, 0.0);
             effect.m[0][3] = location.x;
             effect.m[1][3] = location.y;
             effect.m[2][3] = location.z;
-            h.emit_ripple(class, &effect);
+            h.emit_ripple(graphic, &effect);
         }
     }
 }
@@ -525,8 +571,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         tick_ms: state.tick_ms,
         interval: state.interval,
     });
+    let mut healed = false;
     if timer.due != 0 && state.hit_points > 0 {
-        let mut healed = false;
         let mut scan = GarrisonScan::new(unit);
         while !scan.finished() {
             let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
@@ -536,11 +582,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
                 healed = true;
             }
         }
-        if healed {
-            h.refresh_active_group(unit);
-        }
     }
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(timer.timer));
+    h.finish_regeneration(unit, timer.timer, healed);
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
@@ -549,44 +592,27 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let change = trace.regenerate(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
-        h.refresh_active_group(unit);
     }
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(change.timer));
+    h.finish_regeneration(unit, change.timer, change.set != 0);
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
 /// removed from the map's unit region of its tile.
-pub fn region<H: UcRegions + ?Sized>(h: &mut H, _class: u64, simple: u64, add: bool) {
-    let Some((tile, complex)) = h.region_member(simple) else { return };
-    h.edit_regions(|table| {
-        let size = table.size();
-        let [x, y] = tile.map(|axis| axis.wrapping_div(size) as u32);
-        if add {
-            table.add(x, y, complex)
-        } else {
-            table.remove(x, y, complex)
-        }
-    });
-}
-
-#[cfg(not(test))]
-impl UcRegions for crate::units::uc_body::game::SessionGame<'_> {
-    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
-        crate::units::rec::with_unit_and_class_in(self.records.owner, simple, |world, u, class| {
-            u.rts.mTileNode?;
-            if class.is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf)) {
-                return None;
-            }
-            let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
-            Some(([u.rts.mTileX, u.rts.mTileY], complex))
-        })?
+pub(super) fn region(world: &mut crate::World, simple: u64, add: bool) {
+    let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
+    if u.rts.mTileNode.is_none()
+        || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf))
+    {
+        return;
     }
-    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
-        self.records.owner.update(|world| {
-            if let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                edit(table);
-            }
-        });
+    let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
+    let tile = [u.rts.mTileX, u.rts.mTileY];
+    let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
+    let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
+    if add {
+        table.add(x, y, complex)
+    } else {
+        table.remove(x, y, complex)
     }
 }
 

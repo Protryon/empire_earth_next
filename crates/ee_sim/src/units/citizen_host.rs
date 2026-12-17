@@ -1,78 +1,65 @@
-//! The citizens' searches' host in the game (units round 21: its last C++ statements, `ee_units_cz_host`'s, are
-//! Rust's) and the entry points the `EEUnitClass` members call (citizen.rs). Absent from a test binary.
+//! Citizen searches over borrowed map and goal records. Only callbacks and
+//! noted utility calls have access to the simulation owner.
 
 #![cfg(not(test))]
 
-use crate::units::citizen::{self, CzHost, CzTile, EeUnitsCzUnit};
+use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
+use std::ops::Deref;
 
 use crate::units::{unit_geom, uu_direct};
 
 /// A unit's tile (`mTileX`, `mTileY`, 32-bit longs)
-fn tile_of(owner: &dyn crate::world::game_hooks::GameWorld, u: u64) -> (i32, i32) {
-    let (x, y) = unit_geom::geometry_for(owner, u, |_, v| Some(v.tile_xy())).expect("a live unit");
+fn tile_of(world: &crate::World, u: u64) -> (i32, i32) {
+    let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_xy())).expect("a live unit");
     (x as i32, y as i32)
 }
 
-struct Game<'a>(&'a dyn crate::world::game_hooks::GameWorld);
-
-impl Game<'_> {
-    fn read_tile<R>(&self, handle: u64, read: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
-        self.0.inspect(|world| {
-            let map = world.map_for_tile(handle)?;
-            map.tile_by_array_index(map.array_index_of_handle(handle)? as usize).map(read)
-        })
+pub(super) struct Arena<W>(pub(super) W);
+impl<W: Deref<Target = crate::World>> Arena<W> {
+    fn tile_record(&self, handle: u64) -> Option<&crate::world::Tile> {
+        let map = self.0.map_for_tile(handle)?;
+        map.tile_by_array_index(map.array_index_of_handle(handle)? as usize)
     }
 }
 
-impl CzHost for Game<'_> {
+impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
+    fn can_gather(&mut self, u: u64, target: u64, [x, y]: CzTile) -> bool {
+        crate::units::eu_body::gather_class_in(&self.0, (u, target), (i64::from(x), i64::from(y)), (false, false))
+            .is_some()
+    }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, size, size, true);
+    }
+    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::corners_in(&self.0, corners, [x, y], [width, height], false);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, width, height, false);
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
-        unit_geom::geometry_for(self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
+        unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
     }
     fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>) {
         // `gMapWidth`, `gMapHeight` (units round 20: the C++ cases of the continent manager went)
-        let map = self.0.inspect(crate::astar::world_view::search_map_in);
+        let map = crate::astar::world_view::search_map_in(&self.0);
         let (w, h) = map.dimensions.expect("the continent manager is registered");
         (w, h, map.random)
     }
-    // the tile rings: the unit utilities' noted entry points (the C++ forwarders' replaced the list)
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, size, size, true);
-    }
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::ring_corners(self.0, corners, x, y, width, height, false);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, width, height, false);
-    }
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
-        uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
-    }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
-        self.0.inspect(|world| {
-            world.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
-        })
+        self.0.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        self.read_tile(tile, |t| t.units().to_vec()).unwrap_or_default()
+        self.tile_record(tile).map(|t| t.units().to_vec()).unwrap_or_default()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
-        self.read_tile(tile, |v| v.terrain_type()).unwrap_or(0)
+        self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or(0)
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.read_tile(tile, |v| v.height()).unwrap_or(0.0)
-    }
-    fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
-        // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
-        crate::units::eu_body::game::run_can_gather_in(self.0, (u, target), (x as i64, y as i64), (false, false))
-    }
-    fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
-        // SAFETY: two live units
-        let (_, x, y) = self.0.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, b));
-        crate::astar::cm_unit::can_get_to_unit(self.0, a, x, y)
+        self.tile_record(tile).map(|v| v.height()).unwrap_or(0.0)
     }
     fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
         // the unit's complex unit's DistanceSquared2D
-        unit_geom::geometry_for(self.0, u, |world, v| {
+        unit_geom::geometry_in(&self.0, u, |world, v| {
             let l = v.complex_unit_in(world).expect("a complex unit").location();
             Some(unit_geom::distance_squared_2d([l[0], l[1]], [x, y]))
         })
@@ -80,85 +67,50 @@ impl CzHost for Game<'_> {
     }
     fn tile_distance(&mut self, u: u64, center: u64) -> f32 {
         // GetTileDistanceSquared: the tiles' long differences, y first, squared and summed, then a float
-        let (a, b) = (tile_of(self.0, u), tile_of(self.0, center));
+        let (a, b) = (tile_of(&self.0, u), tile_of(&self.0, center));
         let dy = a.1.wrapping_sub(b.1);
         let dx = a.0.wrapping_sub(b.0);
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32
     }
     fn path_area(&mut self, x: i32, y: i32) -> u16 {
-        crate::units::group_host::path_area_id_at_in(self.0, x as _, y as _)
+        crate::units::group_obj::GroupRecords::path_area_at(self.0.deref(), i64::from(x), i64::from(y))
     }
-    // the goals' fields: their Rust records (the C++ accessors' answers)
-    fn gather_storage(&mut self, goal: u64) -> u64 {
-        self.0.inspect(|w| crate::units::gather::storage_in(w, goal))
+    fn gather_units(&mut self, goal: u64) -> (u64, u64) {
+        crate::units::gather::gather_units_in(&self.0, goal)
     }
-    fn gather_resource(&mut self, goal: u64) -> u64 {
-        self.0.inspect(|w| crate::units::gather::resource_in(w, goal))
+    fn active_resource(&mut self, goal: u64) -> u64 {
+        crate::units::gather::active_resource_in(&self.0, goal)
     }
-    fn is_gathering(&mut self, goal: u64) -> bool {
-        self.0.inspect(|w| crate::units::gather::is_gathering_in(w, goal))
+    fn wall_type(&mut self, goal: u64) -> Option<u32> {
+        let world = self.0.deref();
+        let (kind, class) = crate::units::build::target_type_and_class_in(world, goal);
+        crate::units::host_fwd::class_fields_in(world, class)
+            .expect("a build target's class")
+            .mIsWall
+            .then_some(kind as u32)
     }
-    fn build_target_is_wall(&mut self, goal: u64) -> bool {
-        let class = crate::units::build::target_type_and_class(self.0, goal).1;
-        self.0.inspect(|w| crate::units::host_fwd::class_fields_in(w, class)).expect("a build target's class").mIsWall
-    }
-    fn build_target_type(&mut self, goal: u64) -> u32 {
-        crate::units::build::target_type_and_class(self.0, goal).0 as u32
-    }
-    fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64> {
-        crate::units::uu_ffi::farm_drop_sites_in(self.0, farm).1
-    }
-    fn can_take(&mut self, storage: u64, u: u64, resource_type: u32) -> bool {
+    fn can_take(&mut self, storage: u64, resource_type: u32) -> bool {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
-        let _ = u;
-        let held = self.0.inspect(|w| crate::units::rec::unit_in(w, storage).map_or(0, |u| u.unit.mResourceType));
+        let held = crate::units::rec::unit_in(&self.0, storage).map_or(0, |u| u.unit.mResourceType);
         held == 1 || held == resource_type
     }
-    fn empty_load(&mut self, u: u64, resource_type: u32) {
-        // SetResourceAmount(0), SetResourceType(type): the unit record's member stores
-        use super::uc_body::{EditTarget, UnitEdit};
-        EditTarget::Direct(u).edit(&mut super::eu_more::Game::for_owner(self.0), UnitEdit::EmptyLoad(resource_type));
-    }
     fn distance_to_unit(&mut self, a: u64, b: u64) -> f32 {
-        unit_geom::distance_squared_to_unit_of_for(self.0, a, b)
+        unit_geom::distance_squared_to_unit_of_in(&self.0, a, b)
     }
     fn distance_to(&mut self, a: u64, b: u64) -> f32 {
-        unit_geom::complex_distance_for(self.0, a, b).expect("live units")
+        unit_geom::complex_distance_in(&self.0, a, b).expect("live units")
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        self.0.inspect(|w| crate::units::player_units::Roster::Player(player).handles_in(w, false))
+        crate::units::player_units::Roster::Player(player).handles_in(&self.0, false)
     }
 }
-
-// ---- the entry points (the `EEUnitClass` members; units and goals as their addresses)
-
-/// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the units of `ioUnits`.
-#[allow(clippy::too_many_arguments)] // the member's arguments
-pub fn find_resource_of_kind_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    category: u32,
-    unit: u64,
-    center: u64,
-    wanted: u64,
-    range: i32,
-    kind: u32,
-    taken: &[u64],
-    farms: bool,
-) -> u64 {
-    let mut host = Game(owner);
-    citizen::find_resource_of_kind(&mut host, category, unit, center, wanted, range, kind, taken, farms)
+impl StorageRecords for Arena<&mut crate::World> {
+    fn empty_load(&mut self, u: u64, resource_type: u32) {
+        if u != 0 {
+            super::uc_body::UnitEdit::EmptyLoad(resource_type).apply_in(self.0, u);
+        }
+    }
 }
-
-/// `EEUnitClass::FindStorage(unit, any storage)` in `owner`.
-pub fn find_storage_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, any_storage: bool) -> u64 {
-    citizen::find_storage(&mut Game(owner), unit, any_storage)
-}
-
-/// `EEUnitClass::HasGatherPoint(unit, resource)` in `owner`.
-pub fn has_gather_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> bool {
-    citizen::has_gather_point(&mut Game(owner), unit, resource)
-}
-
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
 /// complex unit's (`mComplexUnit`) and its class's.
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
@@ -169,7 +121,6 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
     let (tx, ty) = u.tile_xy();
     let mut o = EeUnitsCzUnit {
         obj: u.handle(),
-        class_obj: class.map_or(0, |c| c.handle()),
         complex: u.complex_unit_handle_in(world),
         player: u.player_in(world).map_or(0, |p| p.handle()),
         goal_state: x.map_or(0, |x| x.goal_handle()),

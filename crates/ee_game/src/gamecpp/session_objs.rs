@@ -8,6 +8,7 @@
 //! Network code: a single-player game makes a server (the constructor, the destructor) but sends nothing; the rest
 //! only a LAN game (the lead's gates) runs.
 
+use ee_base::fs::FileHandle;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
@@ -317,7 +318,7 @@ fn server_init(s: P) {
 /// EEServer's destructor body: the threads stopped, the three locks released.
 fn server_drop(s: P) {
     if let Some(server) = handles(s).server {
-        server.stop_threads();
+        server.stop_threads().ok();
     }
     remove_locks(s);
     send_to_clear();
@@ -336,7 +337,7 @@ fn client_init(c: P) {
 /// EEClient's destructor body.
 fn client_drop(c: P) {
     if let Some(client) = handles(c).client {
-        client.stop_threads();
+        client.stop_threads().ok();
     }
     remove_locks(c);
 }
@@ -506,7 +507,7 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
     }
     crate::lle::nemsg::release(response);
     if let (true, Some(engine)) = (unregister, engine) {
-        engine.unregister_slot(slot as u8);
+        engine.unregister_slot(slot as u8).ok();
     }
 }
 
@@ -528,7 +529,7 @@ pub fn send_full_player_information(server: P, options: P) {
     };
     let name = wstr::bytes(sd::player_name_of(options));
     let info = super::mrecord::new_full_player(&player, &name);
-    handles(server).local_input(info, SS_SLOT_NONE as u8);
+    handles(server).local_input(info, SS_SLOT_NONE as u8).ok();
     super::msg_direct::ui_lobby_update_player(i64::from(player.mSlot), 8);
 }
 
@@ -564,7 +565,7 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
         ];
         let message =
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
-        handles(server).local_input(message, 0xff);
+        handles(server).local_input(message, 0xff).ok();
     }
     super::msg_direct::lobby_read_unlock();
 }
@@ -576,7 +577,7 @@ fn server_xfer_status(server: P, slot: u8, percent: u8, xfer_id: u32, status: u8
     // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
     let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8, &values);
-    handles(s).local_input(message, 0xff);
+    handles(s).local_input(message, 0xff).ok();
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
@@ -666,29 +667,23 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         nemsg::new_response(self.0, kind, sent)
     }
     /// a transfer's file spec, the manager's own copy (FSFileSpec's copy constructor: the names, closed, read)
-    fn file_clone(&self, spec: usize) -> usize {
-        sd::file_clone(spec as P)
+    fn file_clone(&self, spec: FileHandle) -> FileHandle {
+        sd::file_clone(spec)
     }
-    fn file_free(&self, f: usize) {
-        sd::file_free(f as P);
+    fn file_free(&self, f: FileHandle) {
+        sd::file_free(f);
     }
-    fn file_is_open(&self, f: usize) -> bool {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.is_open()
+    fn file_is_open(&self, f: FileHandle) -> bool {
+        f.is_open()
     }
-    fn file_open(&self, f: usize) -> bool {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.open(1) == 0
+    fn file_open(&self, f: FileHandle) -> bool {
+        f.open(1).is_ok()
     }
-    fn file_close(&self, f: usize) {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.close();
+    fn file_close(&self, f: FileHandle) {
+        let _ = f.close();
     }
-    fn file_length(&self, f: usize) -> u32 {
-        let mut length: u32 = 0;
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.length(&mut length);
-        length
+    fn file_length(&self, f: FileHandle) -> u32 {
+        f.length().unwrap_or(0)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
         boot(self.0, i64::from(slot), was_booted, game_is_exiting);
@@ -759,17 +754,15 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     fn msg_add_input(&self, response: usize, input: usize) -> i32 {
         nemsg::add_input(response, input)
     }
-    fn file_close(&self, f: usize) {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.close();
+    fn file_close(&self, f: FileHandle) {
+        let _ = f.close();
     }
-    fn file_delete(&self, f: usize) {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.delete();
+    fn file_delete(&self, f: FileHandle) {
+        let _ = f.delete();
     }
     /// the transfer's file spec (CreateXferFile's)
-    fn file_free(&self, f: usize) {
-        sd::file_free(f as P);
+    fn file_free(&self, f: FileHandle) {
+        sd::file_free(f);
     }
     /// a server migration in progress
     fn is_playback_recording_session(&self) -> bool {
@@ -897,7 +890,7 @@ mod tests {
         let session = sessions().insert(comms, Role::Client(client_record()), &owner);
         let frame = Frame::new(session, false);
         let random = &owner.random;
-        let mut expected = ee_base::random::EeURandom { seed: random.seed(), ..Default::default() };
+        let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
         random.set_trace(Some(Arc::new(move |_, _| {
             assert_eq!(handles(session).comms, Some(comms));
         })));

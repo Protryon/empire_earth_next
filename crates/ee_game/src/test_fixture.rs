@@ -23,8 +23,6 @@ const K_MODIFIER_SHIFT: i64 = 1;
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
-    pub(crate) use ee_sim::units::group_host::ee_units_group_len;
-    pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
@@ -89,17 +87,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             0
         }
         Op::FxMouseX => {
-            c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().x;
+            c.f[0] = crate::rts::mouse::position().x;
             0
         }
         Op::FxMouseY => {
-            c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().y;
+            c.f[0] = crate::rts::mouse::position().y;
             0
         }
-        Op::FxModifierState => {
-            (ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2))
-                as i64
-        }
+        Op::FxModifierState => (ee_base::input::system::keyboard_modifiers() & (1 | 2)) as i64,
         Op::FxTileSeenByLocal => {
             if c.h == 0 {
                 return Some(0);
@@ -110,10 +105,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::units::cu_world::can_delete(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                c.h,
-            ))
+            owner.inspect(std::panic::Location::caller(), |world| {
+                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
+            })
         }
         Op::Distance => {
             if c.h == 0 {
@@ -136,27 +130,24 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 rec::world_map_rts().mSize as i64
             }
         }
-        Op::FxActiveGroup => {
-            let idx = rec::g_fields().mCurrentPlayer as usize;
-            let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
-            if cur != 0 {
-                ee_sim::units::player_lists::active_group(owner, cur as u64).raw() as i64
-            } else {
-                0
-            }
-        }
+        Op::FxActiveGroup => owner.inspect(std::panic::Location::caller(), |world| {
+            let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
+                return 0;
+            };
+            ee_sim::units::player_lists::active_group(world, player.handle()).raw() as i64
+        }),
         Op::FxGroupUnitCount => {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_group_len(owner, ptr::<_>(c.h as usize)) as i64
+                i64::from(gc::message::group_len(owner, c.h as usize))
             }
         }
         Op::FxGroupUnit => {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_group_unit(owner, ptr::<_>(c.h as usize), i[0] as i32) as usize as i64
+                gc::message::group_unit(owner, c.h as usize, i[0] as i32) as i64
             }
         }
         Op::FxNearestTown => {
@@ -184,7 +175,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::player_units::player_unit(owner, c.h, i[0] as u32) as i64
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
+                        .map_or(0, |record| record.as_handle() as i64)
+                })
             }
         }
         #[cfg(test)]
@@ -263,7 +257,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::goal_obj::goal_kind_at(owner, c.h as usize) as i64
+                gc::goal_kind(owner, c.h as usize) as i64
             }
         }
         Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
@@ -279,7 +273,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_for(owner, c.h);
+            let session: &dyn ee_sim::world::game_hooks::GameWorld = owner;
+            let pt: Ge3DPoint = session.inspect(|world| ee_sim::units::goal_calls::location_goal_point_in(world, c.h));
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }
@@ -392,7 +387,9 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 gc::globals::get!(gScenarioSimDialogs)
                     && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)
                         .and_then(|mid| {
-                            ee_sim::scenario::store::with_manager(owner, mid, |mgr| mgr.fields.mIsShowingDialog)
+                            owner.inspect(std::panic::Location::caller(), |world| {
+                                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsShowingDialog)
+                            })
                         })
                         .unwrap_or(false),
             )
@@ -488,6 +485,9 @@ pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f6
 pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use gc::records as rec;
     use EeSimDriverSed as O;
+    // (the text is the quick save's name, a call the unit tests do not make)
+    #[cfg(test)]
+    let _ = s;
 
     let r = match op {
         O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
@@ -506,13 +506,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             });
             0
         }
-        O::SpecFOpen => {
-            if p == 0 {
-                return Some(0);
-            }
-            let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
-            unsafe { ee_base::fs::CppFile::from_raw(ptr(p)) }.as_file_mut().fopen(&mode) as i64
-        }
         #[cfg(not(test))]
         O::PostAction => {
             crate::screens::actions_ffi::ee_screens_actions_post(p);
@@ -520,35 +513,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         #[cfg(test)]
         O::PostAction => 0,
-        O::SpecNew => ee_base::fs::path_obj::spec_object_new() as usize as i64,
-        O::SpecSetDirectoryStartup => {
-            if p == 0 {
-                return Some(0);
-            }
-            let sub = s.unwrap_or(&[]);
-            let mut file = unsafe { ee_base::fs::CppFile::from_raw(ptr(p)) };
-            if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-                spec.directory.assign(&ee_base::ustring::startup_path(true));
-                spec.directory.append_bytes(sub);
-            }
-            0
-        }
-        O::SpecSetFile => {
-            if p != 0 {
-                gc::server_direct::file_set_file(p, s.unwrap_or(&[]));
-            }
-            0
-        }
-        O::SpecOpenWrite => {
-            if p == 0 {
-                0
-            } else {
-                unsafe { ee_base::fs::CppFile::from_raw(ptr(p)) }.open(2) as i64
-            }
-        }
         O::MouseSetPosition => {
             if !gc::globals::get!(gMouse).is_null() {
-                ee_render::gfx::input_views::restore_mouse_position(Ge2DPoint { x: f[0], y: f[1] });
+                crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
             }
             0
         }
@@ -643,7 +610,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
 }
 
 /// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
-pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) -> Option<Vec<u8>> {
+pub fn sed_direct_text(
+    owner: &crate::sim_world::WorldCell,
+    op: EeSimDriverSed,
+    p: usize,
+    a: i64,
+    s: Option<&str>,
+) -> Option<Vec<u8>> {
     use EeSimDriverSed as O;
 
     Some(match op {
@@ -653,12 +626,12 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => ee_sim::units::player_objects::player_name(crate::sim_world::cell(), p as u64),
-        O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(crate::sim_world::cell(), p as u64),
+        O::PlayerName => crate::civilization::profile::Text::Name.read(owner, p as u64),
+        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(owner, p as u64),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
-                ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
-                    mgr.media_strings.section(a as usize).bytes_vec()
+                owner.update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| mgr.media_strings.section(a as usize).bytes_vec())
                 })
             })
             .unwrap_or_default(),
@@ -677,8 +650,8 @@ mod tests {
     #[test]
     fn editor_save_names_keep_the_scenario_extension_and_c_string_boundary() {
         use EeSimDriverSed::{EditorSaveName, SaveTextName};
-        assert_eq!(sed_direct_text(EditorSaveName, 0, 0, None).unwrap(), b"EEQuickSave.scn");
-        let name = |keep, text| sed_direct_text(SaveTextName, 0, keep, Some(text)).unwrap();
+        assert_eq!(sed_direct_text(crate::sim_world::cell(), EditorSaveName, 0, 0, None).unwrap(), b"EEQuickSave.scn");
+        let name = |keep, text| sed_direct_text(crate::sim_world::cell(), SaveTextName, 0, keep, Some(text)).unwrap();
         assert_eq!(name(0, "a.scn"), b"a.txt");
         assert_eq!(name(0, "ab\0long"), b"abtxt");
         assert_eq!(name(1, "ab\0long"), b"ab");
@@ -791,7 +764,11 @@ mod tests {
             assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
         }
         for op in [EeSimDriverSed::PlayerName, EeSimDriverSed::PlayerCivilizationFile, EeSimDriverSed::SmMediaSection] {
-            assert_eq!(sed_direct_text(op, 0, 0, None), Some(Vec::new()), "sed_direct_text({op:?})");
+            assert_eq!(
+                sed_direct_text(crate::sim_world::cell(), op, 0, 0, None),
+                Some(Vec::new()),
+                "sed_direct_text({op:?})"
+            );
         }
     }
 }

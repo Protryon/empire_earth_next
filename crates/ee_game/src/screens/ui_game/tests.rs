@@ -1,18 +1,26 @@
 use super::*;
+use ee_base::fs::FileHandle;
 
 // Operation 55 records elapsed seconds as the original float bits in UI replays.
 const UPDATE_CAMERA: u32 = 55;
 
 // Operation 37 is the original driver's PostLoadGame record.
+// The file ops are recorded as ops on the file's number.
 impl GameLoader for Replay {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.op(37, i64::from(skip_media), i64::from(clear_world), 0);
+    }
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64 {
+        self.op(op, file.raw() as i64, b, 0)
     }
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.op(37, i64::from(skip_media), i64::from(clear_world), 0);
+    }
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64 {
+        self.op(op, file.raw() as i64, b, 0)
     }
 }
 
@@ -96,12 +104,14 @@ fn run_handles_the_queue_then_quits() {
 #[test]
 fn invalid_save_is_reported_and_deleted() {
     let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
-    load_saved_game(&mut h, 42);
+    load_saved_game(&mut h, FileHandle::from_raw(42));
     let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
     assert_eq!(ops, [EE_SCREENS_UG_OP_LOAD_HEADER, EE_SCREENS_UG_OP_INVALID_SAVE, EE_SCREENS_UG_OP_DELETE_FILE]);
 }
 
 const GOLDEN: &str = include_str!("../golden_ui_game.txt");
+/// The recorded op that posted to the retired pointer thread.
+const RETIRED_POINTER_POST: i64 = 44;
 
 /// One golden call's recorded host ops: `(op, a, b, result, c or the received message)`.
 struct Replay {
@@ -149,13 +159,20 @@ fn golden_ui_game() {
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
-        let ops = rest.split('|').skip(1).map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
+        // `Run`'s two posts to the pointer thread (op 44: its surface, then show) are gone with the thread
+        // (the renderer draws the pointer: docs/progress/renderer-simplification-plan.md R4)
+        let ops = rest
+            .split('|')
+            .skip(1)
+            .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>())
+            .filter(|op| op[0] != RETIRED_POINTER_POST)
+            .collect();
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
             "T" => test_scenario(&mut h),
             "S" => save_and_test_scenario(&mut h),
             "L" => {
-                let file = h.ops[0][1];
+                let file = FileHandle::from_raw(h.ops[0][1] as usize);
                 load_saved_game(&mut h, file)
             }
             _ => assert_eq!(run(&mut h), 0),

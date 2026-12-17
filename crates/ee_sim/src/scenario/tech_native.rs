@@ -1,23 +1,29 @@
 //! Scenario technology prerequisites, evaluated from the active player's records.
 use crate::tech::nodes::ScenarioPrerequisite;
-use crate::units::{player::PlayerQuery, player_units::Roster};
+use crate::units::player::PlayerQuery;
 
-#[cfg(not(test))]
+/// Epochs compare against progress. Later IDs use the prerequisite flags,
+/// evaluated against the same technology database as the epoch boundary.
 pub(super) fn technology_available_in(
-    scene: super::world_views::ScenarioContext<'_>,
-    player: i32,
+    world: &crate::World,
+    published: crate::world::PlayerView<'_>,
     technology: i32,
 ) -> bool {
-    (0..17).contains(&player)
-        && scene.owner().inspect(|w| {
-            let handle = scene.player(player as usize).unwrap_or_else(|| Roster::Slot(player as usize).resolve(w));
-            ScenarioPrerequisite(technology).read(w, handle)
-        })
+    if technology < world.tech().epoch_count() {
+        let epoch = published
+            .player()
+            .objects
+            .mTechnologies
+            .map_or(0, |id| i64::from(world.tech().tree_fields(id).mCurrentEpoch));
+        return epoch >= i64::from(technology);
+    }
+    ScenarioPrerequisite(technology).read(world, published.handle())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::player_units::Roster;
 
     #[test]
     fn availability_ignores_research_only_after_checking_the_prerequisite() {
@@ -48,6 +54,12 @@ mod tests {
             }
         }
         assert!(!ScenarioPrerequisite(1001).read(&world, handle));
+        world.tech_mut().finish_database(tree, 15);
+        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
+        let published = || crate::world::PlayerView::from_world_handle(&world, handle).unwrap();
+        assert!(technology_available_in(&world, published(), 4));
+        assert!(!technology_available_in(&world, published(), 5));
+        assert!(!technology_available_in(&world, published(), 15));
     }
 
     #[test]

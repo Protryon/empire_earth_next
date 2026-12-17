@@ -16,8 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::units::ai::EeUnitsTrigger;
-
 include!("script_names.rs");
 
 /// `kActionIdle`
@@ -435,22 +433,11 @@ pub(crate) fn departure(scripts: &Scripts, action: u64) -> Option<AircraftDepart
 
 /// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
 /// so the next trigger must be looked up again after those callbacks.
-pub fn trigger_view(world: &crate::World, action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
+pub(super) fn trigger_view(world: &crate::World, action: u64, index: usize) -> Option<Trigger> {
     let scripts = &world.scripts;
     let (name, id) = scripts.by_action.get(&action)?;
     let a = scripts.by_name.get(name)?.actions.get(id)?;
-    let t = a.triggers.get(index as usize)?;
-    let view = EeUnitsTrigger {
-        conditions: std::ptr::null(),
-        count: t.conditions.len() as u32,
-        all_of: u8::from(t.all_of),
-        any_of: u8::from(t.any_of),
-        true_id: i64::from(t.true_id),
-        false_id: i64::from(t.false_id),
-        true_action: t.true_action,
-        false_action: t.false_action,
-    };
-    Some((view, t.conditions.clone()))
+    a.triggers.get(index).cloned()
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
@@ -602,7 +589,7 @@ mod tests {
         let instruction = crate::world::game_hooks::with_world(|world| {
             assert!(departure(&world.scripts, idle).is_none());
             assert!(departure(&world.scripts, 0).is_none());
-            assert_eq!(trigger_view(world, idle, 0).unwrap().0.true_action, depart);
+            assert_eq!(trigger_view(world, idle, 0).unwrap().true_action, depart);
             departure(&world.scripts, depart).unwrap()
         });
         assert_eq!(instruction.distance, 120.);
@@ -670,8 +657,8 @@ mod tests {
             assert_eq!(registered_command(world, crate::ids::ActionHandle::from_u64(1)), None);
             assert_eq!(command_kind(world, crate::ids::ActionHandle::from_u64(idle)), 5000);
             assert_eq!(command_kind(world, None), 0);
-            let (view, ids) = trigger_view(world, idle, 0).unwrap();
-            assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
+            let view = trigger_view(world, idle, 0).unwrap();
+            assert_eq!((view.true_action, view.any_of, view.conditions.len()), (idle, true, 1));
             assert!(trigger_view(world, idle, 1).is_none());
         });
         assert_eq!(find_action(h, 1), 0);

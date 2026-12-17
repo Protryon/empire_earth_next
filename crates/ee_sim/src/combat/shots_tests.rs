@@ -70,8 +70,9 @@ impl Shot<'_> {
     pub(super) fn flight(&self) -> Flight {
         self.state
     }
-    pub(super) fn impact(&self) -> Impact {
-        self.impact
+    fn run(&mut self, execute: impl FnOnce(&mut Self, ShotStart)) {
+        let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
+        execute(self, start);
     }
     pub(super) fn splash(&mut self, effect: u64, at: [f32; 3]) {
         self.events.push(Splash(effect, at));
@@ -94,8 +95,9 @@ impl Shot<'_> {
     pub(super) fn set_animation(&mut self, animation: i32) {
         self.events.push(Animation(animation));
     }
-    pub(super) fn drop_path(&mut self) {
+    pub(super) fn drop_path(&mut self) -> Flight {
         self.events.push(DropPath);
+        self.state
     }
     pub(super) fn begin_rotting(&mut self) {
         self.events.push(Rot(self.rotting_time));
@@ -115,10 +117,10 @@ impl Shot<'_> {
             self.state = next;
         }
     }
-    pub(super) fn untint(&mut self) {
-        self.events.push(Untint);
-    }
-    pub(super) fn sight(&self) -> f32 {
+    pub(super) fn after_fire(&mut self) -> f32 {
+        if self.state.untints_target() {
+            self.events.push(Untint);
+        }
         self.sight
     }
     pub(super) fn sight_here(&mut self, on: bool) {
@@ -152,9 +154,7 @@ impl Shot<'_> {
     pub(super) fn create_remains(&mut self) {
         self.events.push(Remains);
     }
-    pub(super) fn target(&self) -> AttackTarget {
-        self.target
-    }
+
     pub(super) fn attack_ground(&mut self, at: [f32; 3], flag: bool) {
         self.events.push(Ground(at, flag));
     }
@@ -192,25 +192,23 @@ impl Shot<'_> {
     pub(super) fn refresh_sound(&mut self) {
         self.events.push(SoundRefresh);
     }
-    pub(super) fn update_rotting(&mut self) {
-        self.events.push(RotTick);
+    pub(super) fn finish_motion(&mut self, timer: FlightTimer) -> Option<[[f32; 4]; 4]> {
+        if self.state.command == A_UNIT_ROTTING {
+            self.events.push(RotTick);
+        }
+        if let Some(value) = timer.fade(self.state.command, || self.position_z) {
+            self.events.push(Opacity(value));
+        }
+        let (time, cloak) = timer.changes(self.state, self.tick.max(1));
+        if let Some(value) = time {
+            self.events.push(FlightTime(value));
+        }
+        if let Some(value) = cloak {
+            self.events.push(Cloak(value));
+        }
+        (matches!(timer, FlightTimer::Torpedo) && self.state.location[2] > 0.).then_some([[0.; 4]; 4])
     }
-    pub(super) fn elapsed(&self) -> i32 {
-        self.tick.max(1)
-    }
-    pub(super) fn position_z(&self) -> f32 {
-        self.position_z
-    }
-    pub(super) fn opacity(&mut self, value: f32) {
-        self.events.push(Opacity(value));
-    }
-    pub(super) fn set_flight(&mut self, value: i32) {
-        self.events.push(FlightTime(value));
-    }
-    pub(super) fn set_cloak(&mut self, value: i32) {
-        self.events.push(Cloak(value));
-    }
-    pub(super) fn water_plane(&mut self) {
+    pub(super) fn water_plane(&mut self, _transform: [[f32; 4]; 4]) {
         self.events.push(WaterPlane);
     }
 }
@@ -224,7 +222,7 @@ fn a_projectile_hit_on_land() {
     m.death_sound = true;
     m.sight = 2.;
     m.remains = true;
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(
         m.events,
         [
@@ -253,7 +251,7 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
     m.state.unit_type = TYPE_PARACHUTE_BOMB;
     m.impact = Impact { tile_height: -1., splash: 10, death: 11, position: m.state.location };
     m.cargo = 2;
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(
         m.events,
         [
@@ -276,7 +274,7 @@ fn firing_can_replace_the_goal_before_untint_and_death() {
     m.state.goal = GOAL_ATTACK_GROUND;
     m.state.unit_type = TYPE_BOMB_FOR_SAS;
     m.after_fire = Some(Flight { goal: GOAL_ATTACK_UNIT, ..m.state });
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(m.events[3..], [Fire, Untint, ClearHealth, Start(A_DEAD), ActionChanged]);
 }
 
@@ -288,7 +286,7 @@ fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance(
         m.in_set = eligible;
         m.draw = roll;
         m.chance = 25.;
-        projectile_action(&mut m);
+        m.run(projectile_action);
         assert_eq!(m.events.contains(&Cast), cast);
         assert_eq!(m.events.iter().filter(|e| **e == Random).count(), usize::from(eligible));
         if eligible {
@@ -310,9 +308,9 @@ fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() 
         let mut m = Shot::new(A_SELECT_NEW_TARGET);
         m.target = AttackTarget { goal: 61, health, tile: [4., 7., 2.5], container: 97 };
         if missile {
-            missile_action(&mut m)
+            m.run(missile_action)
         } else {
-            projectile_action(&mut m)
+            m.run(projectile_action)
         }
         assert_eq!(m.events, want);
     }
@@ -322,14 +320,14 @@ fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() 
 fn the_other_actions() {
     let mut m = Shot::new(A_UNIT_ROTTING);
     m.rotting_time = 4000;
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(m.events, [Animation(5), Rot(4000)]);
     let mut m = Shot::new(A_ADVANCE as u32);
-    missile_action(&mut m);
+    m.run(missile_action);
     assert_eq!(m.events, [BaseAction]);
     let mut m = Shot::new(A_SWITCH_TO_ATTACK_GROUND);
     m.attack_location = ([1., 2., 3.], true);
-    missile_action(&mut m);
+    m.run(missile_action);
     assert_eq!(m.events, [Ground([1., 2., 3.], true), Start(A_ADVANCE), ActionChanged]);
 }
 
@@ -345,7 +343,7 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
         m.state.unit_type = ty;
         m.state.health = hp;
         m.charge = cost;
-        missile_action(&mut m);
+        m.run(missile_action);
         assert_eq!(m.events[3..], expected);
     }
 }
@@ -356,14 +354,24 @@ fn a_physics_step_can_change_the_order_and_flight_timer() {
     m.physics = true;
     m.tick = 50;
     m.after_step = Some(Flight { command: A_UNIT_ROTTING, flight_time: 100, ..Default::default() });
-    projectile_update(&mut m);
+    m.run(projectile_update);
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
     let mut m = Shot::new(A_FADING_OUT_IN_SPACE);
     m.physics = true;
     m.state.tile_x = OFF_MAP;
     m.position_z = -3.;
-    projectile_update(&mut m);
+    m.run(projectile_update);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
+}
+
+#[test]
+fn flight_timers_preserve_signed_cloak_checks_and_wrapping_projectile_time() {
+    let inactive = Flight { flight_time: 0, cloak: u32::MAX as i32, ..Default::default() };
+    assert_eq!(FlightTimer::Missile.changes(inactive, 5), (None, None));
+    let falling = Flight { flight_time: -2, cloak: 1, ..Default::default() };
+    assert_eq!(FlightTimer::Missile.changes(falling, 5), (Some(0), Some(0)));
+    let rising = Flight { flight_time: i32::MAX, cloak: 5, ..Default::default() };
+    assert_eq!(FlightTimer::Projectile.changes(rising, 1), (Some(i32::MIN), None));
 }
 
 #[test]
@@ -373,11 +381,11 @@ fn the_missile_and_torpedo_ticks() {
     m.state.cloak = 1000;
     m.state.location[2] = 0.25;
     m.tick = 40;
-    torpedo_update(&mut m);
+    m.run(torpedo_update);
     assert_eq!(m.events, [Effects, SoundRefresh, FlightTime(0), Cloak(960), WaterPlane]);
     let mut m = Shot::new(0);
     m.state.cloak = i32::MIN;
-    missile_update(&mut m);
+    m.run(missile_update);
     assert_eq!(m.events, [Effects, SoundRefresh]);
 }
 #[test]

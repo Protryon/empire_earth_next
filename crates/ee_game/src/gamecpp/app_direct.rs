@@ -4,18 +4,10 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use ee_sim::astar::cm_passes::RegionJob;
 use std::ffi::c_void;
 
-use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
-
 use super::{records as rec, P};
-
-/// ee_sim's exports that are absent from its test build
-/// cbindgen:ignore
-#[cfg(test)]
-pub(crate) fn upgrade_hit_points(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: i64, _: f32, _: P) {
-    unreachable!("upgrade_hit_points: no game in the tests")
-}
 
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
@@ -58,21 +50,26 @@ pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u
         return;
     }
     ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
-    let map = || owner.inspect(Location::caller(), |world| world.map().map_or(0, |map| map.as_handle()));
-    ee_sim::astar::cm_inline::clear_world(owner, map());
-    ee_sim::astar::cm_inline::build_regions_world(owner, map());
+    run_regions(owner, RegionJob::clear(None));
+    run_regions(owner, RegionJob::build(None));
     owner.update(Location::caller(), |world| continents().register_rebuilt_areas(world));
+}
+
+/// Capture writers may consult or change the current map.
+fn run_regions(owner: &crate::sim_world::WorldCell, mut job: RegionJob) {
+    while let Some(output) = owner.update(std::panic::Location::caller(), |world| job.advance(world)) {
+        job = output.commit();
+    }
 }
 
 /// `gContinentManager.Clear(map)`.
 pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P) {
-    // SAFETY: as above; the world's map
-    ee_sim::astar::cm_inline::clear_world(owner, map as u64);
+    run_regions(owner, RegionJob::clear(Some(map as u64)));
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
 pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
-    let terrain = super::rast::terrain_of_mut(super::map::world_map());
+    let terrain = crate::rts::map::terrain_mut(super::map::world_map());
     if dereference {
         terrain.dereference_tile(x as u32, y as u32);
     } else {
@@ -81,32 +78,14 @@ pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
 }
 
 /// Append the texture manager and model cache reports to the same stream.
-pub(crate) fn dump_textures_and_models(file: P) {
-    let mut dump = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
-    let mut output = dump.as_file_mut();
-    let file = output.as_spec_mut();
-    if let Some(manager) = super::texture_manager::current() {
-        manager.dump(file);
-    }
-    file.write_stream(&ee_render::model_cache::cache().dump_text());
-}
-
-/// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
-#[cfg(not(test))]
-pub(crate) fn upgrade_hit_points(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    upgrade: P,
-    unit_type: i64,
-    factor: f32,
-    player: P,
-) {
-    ee_sim::units::uu_body::upgrade_hit_points(
-        &mut ee_sim::units::uu_body::game::host(owner),
-        upgrade as u64,
-        unit_type as i32 as i64,
-        factor,
-        player as u64,
-    );
+pub(crate) fn dump_textures_and_models(file: ee_base::fs::FileHandle) {
+    file.with(|dump| {
+        let file = dump.spec_mut();
+        if let Some(manager) = super::texture_manager::current() {
+            manager.dump(file);
+        }
+        file.write_stream(&ee_render::model_cache::cache().dump_text());
+    });
 }
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
@@ -118,17 +97,6 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
     let count = rec::g_rts().mNumPlayers as i32;
     rec::g_player(random.generate_int(1, count - 1) as usize)
-}
-
-/// Select a random slot from the player’s towns.
-pub(crate) fn random_town(
-    world: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
-    random: &ee_base::random::RandomStream,
-) -> P {
-    let len = player_op_in(world, player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
-    let index = random.generate_int(0, len - 1) as u32;
-    player_op_in(world, player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
 }
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).
@@ -146,8 +114,7 @@ pub(crate) fn path_manager_call(what: i32) {
 
 /// `gContinentManager.BuildRegions(map)`.
 pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P) {
-    // SAFETY: the game's continent manager; the world's map
-    ee_sim::astar::cm_inline::build_regions_world(owner, map as u64);
+    run_regions(owner, RegionJob::build(Some(map as u64)));
 }
 
 /// `EEAIContinentManager::Shutdown()`.

@@ -16,10 +16,7 @@ impl PlayerMutation for StandInUpgrade {
         crate::units::uc_rest::create_upgrade(w, id)
     }
 }
-use crate::tech::tree_objects as tree;
-use crate::units::{
-    patrol_group, player_lists::*, player_save_members as members, player_upgrades as upgrades, upgrade_media,
-};
+use crate::units::{patrol_group, player_lists::*, player_save_members as members, player_upgrades as upgrades};
 
 /// Select the slot and apply its record together. A hole in the save
 /// consumes one stand-in record to keep the following fields aligned.
@@ -56,107 +53,42 @@ impl PlayerMutation for UpgradeRecord {
     }
 }
 
-impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
-    type Records<'w> = PlayerFile<&'w mut crate::World, &'w mut EeUnitsQueued>;
-    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
-        self.owner.update(|world| {
-            record_section(world, self.player, &mut self.queued, |world, saved, queue| {
-                let mut records = PlayerFile {
-                    owner: world,
-                    queued: queue,
-                    player: self.player,
-                    file: self.file,
-                    dummy: self.dummy,
-                    unit: 0,
-                };
-                let result = phase(&mut records, saved);
-                self.dummy = records.dummy;
-                result
-            })
+impl PlayerFile {
+    pub fn new(player: u64, file: SaveFile) -> Self {
+        Self { owner: (), player, file, dummy: 0, queued: None }
+    }
+
+    pub fn take_stand_in(&mut self) -> Option<u64> {
+        let dummy = std::mem::take(&mut self.dummy);
+        (dummy != 0).then_some(dummy)
+    }
+
+    /// Resolve records again after each nested transfer. Keep only the detached
+    /// queue and stand-in upgrade between sections, never a player reference.
+    pub fn section<R>(
+        &mut self,
+        world: &mut crate::World,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut ArchiveRecords<'_>, &mut EeUnitsPlayerSaved) -> R,
+    ) -> R {
+        record_section(world, self.player, &mut self.queued, commit, |world, saved, queue| {
+            let mut records =
+                PlayerFile { owner: world, queued: queue, player: self.player, file: self.file, dummy: self.dummy };
+            let result = phase(&mut records, saved);
+            self.dummy = records.dummy;
+            result
         })
     }
-    fn load_rts(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Rts, false)
-    }
-    fn save_rts(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Rts, true)
-    }
-    fn load_active(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Active, false)
-    }
-    fn save_active(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Active, true)
-    }
-    fn load_group(&mut self, index: u32) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), false)
-    }
-    fn save_group(&mut self, index: u32) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), true)
-    }
-    type HerdSnapshot = crate::astar::objects::HerdSnapshot;
-    fn new_herd(&mut self) -> u64 {
-        crate::cp::herd_game::new_default(self.owner)
-    }
-    fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32 {
-        crate::cp::herd_game::transfer(
-            self.owner,
-            herd,
-            self.file.major,
-            self.file.minor,
-            SaveCtx(self.file.file),
-            save,
-        )
-    }
-    fn missing_upgrade(&mut self, line: u32) {
-        verify(line);
-    }
-    fn end_upgrades(&mut self) {
-        if self.dummy != 0 {
-            upgrade_media::game::destroy_upgrade(self.owner, self.dummy);
-        }
-        self.dummy = 0;
-    }
-    type Technology = crate::ids::TechTreeId;
-    fn delete_tech(&mut self, id: Self::Technology) {
-        tree::delete_tree_in(self.owner, id);
-    }
-    fn copy_database(&mut self, id: Self::Technology) {
-        tree::copy_database_in(self.owner, id);
-    }
-    fn load_tech(&mut self, loaded: Self::Technology) -> i32 {
-        crate::tech::nodes::load_player_tree_in(
-            self.owner,
-            loaded,
-            SaveCtx(self.file.file),
-            (self.file.major, self.file.minor),
-        )
-    }
-    fn save_tech(&mut self, id: Self::Technology) -> i32 {
-        crate::tech::nodes::save_player_tree_in(self.owner, id, SaveCtx(self.file.file))
-    }
-    fn clear_patrols(&mut self) {
-        player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Clear(false));
-    }
-    fn load_patrol(&mut self) -> i32 {
-        let (g, result) = patrol_group::game_load(self.owner, self.file.major, self.file.minor, self.file.file as u64);
-        finish_patrol(
-            result,
-            || {
-                player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Add(g));
-            },
-            || patrol_group::game_dereference(self.owner, g),
-        )
-    }
-    fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
-        patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
-    }
-    fn clear_wonders(&mut self) {
-        player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(true));
-        player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(false));
+}
+
+impl ArchiveRecords<'_> {
+    pub fn publish_route(&mut self, route: patrol_group::RestoredRoute) -> Result<(), (u64, ee_base::fs::Error)> {
+        route.publish(self.owner, self.player)
     }
 }
+
 impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
-    type Herd = crate::astar::objects::HerdSnapshot;
+    type Herd = crate::cp::herd_game::HerdArchive;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
         let lists = self
             .owner
@@ -169,7 +101,12 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             }
             *slot
         });
-        crate::astar::objects::HerdSnapshot::archive(self.owner, handle)
+        use crate::cp::herd_game::HerdArchive;
+        if replacement.is_some() {
+            HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(self.owner, handle)))
+        } else {
+            HerdArchive::Save(Box::new(crate::cp::herd::SavedHerd::read(self.owner, handle)))
+        }
     }
     type Tree = crate::ids::TechTreeId;
     fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
@@ -186,12 +123,33 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     fn create_tech(&mut self) -> Self::Tree {
         crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
     }
-    fn after_copy(&mut self) -> Self::Tree {
-        ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree")
+    fn load_copied_tech(&mut self) -> i32 {
+        let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
+        crate::tech::nodes::load_player_tree_in(
+            self.owner,
+            tree,
+            SaveCtx(self.file.file),
+            (self.file.major, self.file.minor),
+        )
+    }
+    fn save_tech(&mut self, tree: Self::Tree) -> i32 {
+        crate::tech::nodes::save_player_tree_in(self.owner, tree, SaveCtx(self.file.file))
     }
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);
         self.dummy != 0
+    }
+    fn load_active(&mut self) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Active, false)
+    }
+    fn save_active(&mut self) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Active, true)
+    }
+    fn load_group(&mut self, index: u32) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Group(index), false)
+    }
+    fn save_group(&mut self, index: u32) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Group(index), true)
     }
     fn load_saved_groups(&mut self) -> i32 {
         members::transfer(self.owner, self.player, self.file, members::Section::Statistics, false)
@@ -252,6 +210,25 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     }
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
         crate::units::players::load_stances(self.owner, self.player, enemies, send_chat);
+    }
+    fn clear_patrols(&mut self) {
+        let lists = self
+            .owner
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player lists");
+        lists[PlayerList::Patrols].clear();
+    }
+    fn take_wonders(&mut self) -> WonderReleases {
+        WonderReleases::take(self.owner, self.player)
+    }
+    fn forget_wonders(&mut self) {
+        let lists = self
+            .owner
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player lists");
+        lists[PlayerList::Wonders].clear();
     }
     fn patrols(&mut self) -> Vec<PatrolSave> {
         SavedPatrols.read(self.owner, self.player)
@@ -314,66 +291,5 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         let file = SaveCtx(self.file.file);
         let (_, entry) = self.queued.map.iter().nth(index as usize).expect("queued item");
         save_list(&entry.1, &mut SaveCtx(file.0))
-    }
-}
-
-impl UnitArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
-        use crate::units::{u12a_small, unit_calls};
-        let slot = self.owner.inspect(|w| upgrades::SlotAt(ty as usize).read(w, 0));
-        let compatible = class_fits(slot.details, complex);
-        let unit = if compatible {
-            let off = (-10000i32 as u32) as f32 + 0.5;
-            crate::units::uc_create::create_at_point(
-                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                slot.handle,
-                self.player,
-                [off, off, 0.0],
-                -10000,
-                -10000,
-                0,
-                std::f32::consts::PI,
-            )
-        } else if complex {
-            u12a_small::game::create_unit(self.owner)
-        } else {
-            crate::units::eu_more::game::new_unit(self.owner)
-        };
-        let result = crate::units::unit_file::transfer_unit(self.owner, true, unit, self.file);
-        self.owner.update(|w| {
-            // The file transfer can replace the unit. Resolve the current
-            // object once, even after an incomplete read.
-            let loaded = w.units().get_by_handle(unit);
-            if compatible {
-                if loaded.is_some_and(|u| u.rts.mIsQueuedForDelete) {
-                    crate::units::player_units::queue_kill_in(w, self.player, unit, true);
-                }
-            } else {
-                let id = loaded.map_or(0, |u| u.rts.mUnitID);
-                let lists = w
-                    .player_by_handle_mut(self.player)
-                    .and_then(|p| p.lists.as_deref_mut())
-                    .expect("live player for mLists");
-                lists[PlayerList::LoadedIds].push(u64::from(id));
-            }
-        });
-        if compatible {
-            return result;
-        }
-        // Repair and release a stand-in even when the file ended early.
-        unit_calls::game::repair_pointers(self.owner, unit, self.file.major, self.file.minor);
-        unit_calls::game::clear(self.owner, unit);
-        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
-        result
-    }
-    fn unit_kind(&self) -> (u32, bool, bool) {
-        self.owner.inspect(|w| {
-            let u = w.units().get_by_handle(self.unit).expect("saved unit");
-            let ty = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("saved unit class").fields.mUnitType;
-            (ty, ty == TYPE_PATH_POINT, u.unit.mComplexUnit.is_some())
-        })
-    }
-    fn write_unit(&mut self) -> i32 {
-        crate::units::unit_file::transfer_unit(self.owner, false, self.unit, self.file)
     }
 }

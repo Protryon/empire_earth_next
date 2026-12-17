@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::time::{SystemClock, TimePoll, TIME};
+use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
@@ -86,7 +86,11 @@ fn id_of(unit: usize) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32) -> usize {
-    crate::gamecpp::message::group_unit(ctx.group as usize, i as i32)
+    crate::gamecpp::message::group_unit(
+        ctx.owner.unwrap_or_else(|| r::user_interface().owner),
+        ctx.group as usize,
+        i as i32,
+    )
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {
@@ -170,7 +174,7 @@ fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::screens::main_fo
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
-    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, 0, false);
+    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, TimeUnit::Milliseconds, false);
     with_objects(form(rec) as usize, |o| o.mPoll = Some(Box::new(poll)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
@@ -518,17 +522,17 @@ pub(crate) fn end_cinematic_event_new() -> usize {
     crate::screens::cpp_direct::screen_event_new(crate::screens::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
 /// Register the player’s herds or towns with the continent manager.
-fn player_register(player: u32, herds: i64) {
+fn player_register(player: u32, kind: ee_sim::units::player_areas::AreaKind) {
+    use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::capture();
-    let p = world.at(player as i64);
-    ee_sim::units::player_rest::register(
-        &mut ee_sim::units::player_rest::game::Lists(world.owner.expect("register areas for live player")),
-        p as u64,
-        herds,
-    );
+    ee_sim::units::player_native::OwnedPlayerAreas {
+        player: world.at(player as i64) as u64,
+        owner: world.owner.expect("register areas for live player"),
+    }
+    .register_areas(kind)
 }
 pub(crate) fn player_register_herds(player: u32) {
-    player_register(player, 1)
+    player_register(player, ee_sim::units::player_areas::AreaKind::Herd)
 }
 pub(crate) fn player_assign_herds(player: u32) {
     use ee_sim::units::player_areas::Areas;
@@ -540,7 +544,7 @@ pub(crate) fn player_assign_herds(player: u32) {
     .assign_herds()
 }
 pub(crate) fn player_register_towns(player: u32) {
-    player_register(player, 0)
+    player_register(player, ee_sim::units::player_areas::AreaKind::Town)
 }
 pub(crate) fn player_assign_towns(player: u32) {
     use ee_sim::units::player_areas::Areas;
@@ -808,11 +812,10 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
-    use ee_sim::units::{group_host::GameGroups, group_obj::GroupHost};
     let player = es_direct::current_player();
     super::hud_views::dispatch(|screen| {
         let owner = screen.owner?;
-        Some(GameGroups::for_owner(owner).inspect(|world, _| {
+        Some(owner.inspect(std::panic::Location::caller(), |world| {
             i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(world, player, resource as i32, buy))
         }))
     })
@@ -844,8 +847,9 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: i64) {
 }
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(owner: &crate::sim_world::WorldCell, node: usize, unit: i64) -> bool {
-    ee_sim::tech::tree_objects::with_node_data_in(owner, tt::live(node), |d| d.contains_class(unit as i32))
-        .expect("a loaded tech node's data")
+    owner.inspect(std::panic::Location::caller(), |world| {
+        world.tech().node_data(tt::live(node)).expect("a loaded tech node's data").contains_class(unit as i32)
+    })
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
@@ -963,7 +967,7 @@ fn comms() -> crate::gamecpp::net::Net {
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
     if let Some(s) = crate::gamecpp::net::net(server as *const c_void).server {
-        s.pause_game(false);
+        s.pause_game(false).ok();
     }
 }
 pub(crate) fn server_set_humans(humans: u32) {
@@ -974,12 +978,12 @@ pub(crate) fn server_set_multiplayer(multiplayer: bool) {
 }
 pub(crate) fn client_disconnect() {
     if let Some(c) = comms().client {
-        c.disconnect();
+        c.disconnect().ok();
     }
 }
 pub(crate) fn client_start_threads() {
     if let Some(c) = comms().client {
-        c.start_threads();
+        c.start_threads().ok();
     }
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
@@ -989,17 +993,6 @@ pub(crate) fn ib_send(message: usize) {
 
 // ---- the main panel group's and the portrait's unit reads
 
-use ee_sim::tech_consts::EECivPowerID;
-
-pub(crate) fn mg_player_fanaticism(player: usize) -> bool {
-    let owner = super::ui_objects::ui().map(|ui| ui.owner);
-    owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, EECivPowerID::kCivPowerFanaticism as i32))
-}
-pub(crate) fn mg_player_jit(player: usize) -> bool {
-    let owner = super::ui_objects::ui().map(|ui| ui.owner);
-    let power = EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
-    owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, power))
-}
 /// `unit->GetComplexUnit()->mCitizenBuildQueue.len()`.
 pub(crate) fn mg_queue_size(unit: usize) -> i64 {
     r::cx(complex_of(unit)).mCitizenBuildQueue.len() as i64
@@ -1087,7 +1080,7 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
-    let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+    let p = crate::rts::mouse::position();
     rec.run_action(|o| &mut o.mScroll, |a| a.scroll_update((p.x, p.y)));
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant
@@ -1143,7 +1136,7 @@ pub(crate) fn update_command(
         dispatch_action(
             form,
             |o| &mut o.mMouseClick,
-            |a| cu::execute_fields(a, point, ee_base::input::ffi::keyboard_modifiers(), angle, dragged),
+            |a| cu::execute_fields(a, point, ee_base::input::system::keyboard_modifiers(), angle, dragged),
         );
     };
     if let Some(camera) = begin {
@@ -1211,7 +1204,7 @@ pub(crate) fn update_selection(owner: &crate::sim_world::WorldCell, form: *mut c
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = ee_base::input::ffi::keyboard_modifiers() as u32;
+    let mode = ee_base::input::system::keyboard_modifiers();
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);
@@ -1285,11 +1278,10 @@ pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     .unwrap_or_default()
 }
 pub(crate) fn ib_goals_empty(unit: usize) -> bool {
-    ee_sim::units::goals::with_queue(crate::sim_world::cell(), unit as u64, 1, |q| q.is_empty()).unwrap_or(true)
+    ee_sim::units::goals::queue_len(crate::sim_world::cell(), unit as u64, 1).unwrap_or(0) == 0
 }
 pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
-    ee_sim::units::goals::with_queue(crate::sim_world::cell(), unit as u64, 1, |q| q.goal(0).unwrap_or(0) == 0)
-        .unwrap_or(true)
+    ee_sim::units::goals::queued_goal_in(crate::sim_world::cell(), unit as u64, 1) == 0
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: &CursorRead) -> f32 {

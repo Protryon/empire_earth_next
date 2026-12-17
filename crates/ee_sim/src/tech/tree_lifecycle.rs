@@ -140,105 +140,195 @@ impl ReplaceEpoch {
     }
 }
 
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-struct LifecycleAccess<'a>(&'a dyn crate::world::game_hooks::GameWorld);
-
-#[cfg(not(test))]
-impl LifecycleAccess<'_> {
-    fn read<R>(self, f: impl FnOnce(&TechStore, &crate::World) -> R) -> R {
-        store::with_in(self.0, f)
-    }
-
-    fn write<R>(self, f: impl FnOnce(&mut TechStore) -> R) -> R {
-        store::with_mut_in(self.0, f)
-    }
+/// Only external media calls interrupt a player tree copy or destruction.
+/// Keep IDs and class cursors across a pause, never borrowed tree records.
+pub(in crate::tech) struct TreeLifecycle {
+    tree: TechTreeId,
+    work: Vec<Step>,
 }
 
-#[cfg(not(test))]
-fn copy_database_with(access: LifecycleAccess<'_>, tree: TechTreeId) {
-    let mut pending = access.write(|s| s.begin_copy(tree));
-    while let Some(epoch) = pending {
-        for &node in &epoch.old {
-            delete_node(access, node);
-        }
-        pending = access.write(|s| epoch.resume(s, tree));
-    }
+enum Step {
+    Copy,
+    Replace(ReplaceEpoch),
+    Delete,
+    RemoveTree,
+    Visit(TechNodeId),
+    Release(TechNodeId),
+    Buttons(TechNodeId, ClassButtons),
 }
 
-#[cfg(not(test))]
-pub(crate) fn copy_database_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
-    copy_database_with(LifecycleAccess(owner), tree);
+pub(in crate::tech) enum Release {
+    Class { player: u64, class: i32 },
+    Button(ButtonSwap),
 }
 
-/// Release the children first, then unload this record's media and restore
-/// its class buttons. Re-resolve the player after each external operation.
-#[cfg(not(test))]
-fn delete_node(access: LifecycleAccess<'_>, id: TechNodeId) {
-    let children = access.read(|s, _| s.node(id).is_some_and(store::TechNode::is_epoch).then(|| s.epoch_nodes(id)));
-    if let Some(children) = children {
-        for child in children {
-            delete_node(access, child);
-        }
-        access.write(|s| s.lists_mut(id).expect("epoch").nodes.clear());
+impl TreeLifecycle {
+    fn new(tree: TechTreeId, first: Step) -> Self {
+        Self { tree, work: vec![first] }
     }
-    let loaded_media = access.read(|s, world| {
-        let node = s.fields(id);
-        if !node.mIsUnitMediaLoaded {
-            return None;
-        }
-        let player = tree_owner_in(world, node.mTree.expect("player tree"));
-        (player != 0).then(|| (player, s.node_data(id).expect("loaded unit technology").fields.mUnitClass))
-    });
-    if let Some((player, class)) = loaded_media {
-        crate::units::host_fwd::player_class_media(
-            access.0,
-            player,
-            class as i32,
-            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-        );
+
+    /// Reverse only when pushing: each child is retired in the original
+    /// iteration order before its parent can release media.
+    fn visit(&mut self, children: Vec<TechNodeId>) {
+        self.work.extend(children.into_iter().rev().map(Step::Visit));
     }
-    let classes = access.read(|s, _| s.node_data(id).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
-    for class in classes {
-        let button_swap = access.read(|s, world| {
-            let node = s.fields(id);
-            let player = tree_owner_in(world, node.mTree.expect("player tree"));
-            (player != 0).then_some((player, node.mButton.raw()))
-        });
-        if let Some((player, button)) = button_swap {
-            crate::units::player_body::swap_class_button_media(
-                &mut crate::units::group_host::GameGroups::for_owner(access.0),
-                player,
-                i64::from(class),
-                button as u64,
-                0,
-            );
+
+    fn replace(&mut self, pending: Option<ReplaceEpoch>) {
+        if let Some(mut epoch) = pending {
+            let children = std::mem::take(&mut epoch.old);
+            self.work.push(Step::Replace(epoch));
+            self.visit(children);
         }
     }
-    access.write(|s| s.retire_node(id));
-}
 
-#[cfg(not(test))]
-fn delete_tree_with(access: LifecycleAccess<'_>, id: TechTreeId) {
-    let epochs = access.write(|s| {
-        let tree = s.tree_fields_mut(id);
-        tree.mSaved = None;
-        tree.take_epochs()
-    });
-    for epoch in epochs {
-        delete_node(access, epoch);
+    pub(in crate::tech) fn advance(&mut self, world: &mut crate::World) -> Option<Release> {
+        while let Some(step) = self.work.pop() {
+            match step {
+                Step::Copy => self.replace(world.tech_mut().begin_copy(self.tree)),
+                Step::Replace(epoch) => self.replace(epoch.resume(world.tech_mut(), self.tree)),
+                Step::Delete => {
+                    let tree = world.tech_mut().tree_fields_mut(self.tree);
+                    tree.mSaved = None;
+                    self.work.push(Step::RemoveTree);
+                    self.visit(tree.take_epochs());
+                }
+                Step::RemoveTree => {
+                    world.tech_mut().remove_tree(self.tree);
+                }
+                Step::Visit(id) => {
+                    self.work.push(Step::Release(id));
+                    if world.tech().node(id).is_some_and(store::TechNode::is_epoch) {
+                        self.visit(world.tech().epoch_nodes(id));
+                    }
+                }
+                Step::Release(id) => {
+                    if let Some(lists) = world.tech_mut().lists_mut(id) {
+                        lists.nodes.clear();
+                    }
+                    self.work.push(Step::Buttons(id, ClassButtons::default()));
+                    let node = world.tech().fields(id);
+                    if node.mIsUnitMediaLoaded {
+                        let player = tree_owner_in(world, node.mTree.expect("player tree"));
+                        if player != 0 {
+                            let class = world.tech().node_data(id).expect("loaded unit technology").fields.mUnitClass;
+                            return Some(Release::Class { player, class });
+                        }
+                    }
+                }
+                Step::Buttons(id, mut buttons) => {
+                    if let Some(swap) = buttons.next(world, id, None) {
+                        self.work.push(Step::Buttons(id, buttons));
+                        return Some(Release::Button(swap));
+                    }
+                    world.tech_mut().retire_node(id);
+                }
+            }
+        }
+        None
     }
-    access.write(|s| s.remove_tree(id));
+
+    #[cfg(not(test))]
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        while let Some(release) = store::edit_in(owner, |edit| edit.advance_tree(&mut self)) {
+            match release {
+                Release::Class { player, class } => crate::units::host_fwd::player_class_media(
+                    owner,
+                    player,
+                    class,
+                    crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                ),
+                Release::Button(swap) => swap.apply(),
+            }
+        }
+    }
 }
 
 #[cfg(not(test))]
-pub(crate) fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, id: TechTreeId) {
-    delete_tree_with(LifecycleAccess(owner), id);
+pub fn copy_database_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
+    TreeLifecycle::new(tree, Step::Copy).run(owner);
+}
+
+#[cfg(not(test))]
+pub fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
+    TreeLifecycle::new(tree, Step::Delete).run(owner);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn releasing_a_tree_rebinds_each_child_and_retires_the_epoch_last() {
+        use crate::units::player_objects::HumanPlayerHandle;
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let cell = TestOwner::default();
+        let owner: &dyn GameWorld = &cell;
+        let (tree, epoch, first, second) = owner.update(|world| {
+            let store = world.tech_mut();
+            let tree = store.new_tree();
+            store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(7);
+            let epoch = store.prepare_epoch(tree, 0);
+            let first = store.prepare_node(epoch);
+            let second = store.prepare_node(epoch);
+            for (index, node) in [(2, second), (1, first)] {
+                store.lists_mut(epoch).unwrap().nodes.insert(index, node);
+                store.fields_mut(node).mIsUnitMediaLoaded = true;
+                store.node_data_mut(node).unwrap().fields.mUnitClass = index;
+            }
+            store.fields_mut(epoch).mIsUnitMediaLoaded = true;
+            store.node_data_mut(epoch).unwrap().fields.mUnitClass = 3;
+            (tree, epoch, first, second)
+        });
+        let mut release = TreeLifecycle::new(tree, Step::Delete);
+        for (expected_player, expected_class) in [(7, 1), (9, 2), (9, 3)] {
+            match store::edit_in(owner, |edit| edit.advance_tree(&mut release)) {
+                Some(Release::Class { player, class }) => {
+                    assert_eq!((player, class), (expected_player, expected_class))
+                }
+                Some(Release::Button(swap)) => panic!("unexpected button release {:?}", swap.old),
+                None => panic!("missing media release"),
+            }
+            // A media callback can alter the owner before the next child.
+            owner.update(|world| {
+                let s = world.tech_mut();
+                s.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(9);
+                assert!(s.tree_fields(tree).epochs().is_empty());
+                assert_eq!(s.node(first).is_some(), expected_class == 1);
+                assert_eq!(s.node(second).is_some(), expected_class < 3);
+                assert_eq!(s.lists(epoch).unwrap().nodes.is_empty(), expected_class == 3);
+            });
+        }
+        assert!(store::edit_in(owner, |edit| edit.advance_tree(&mut release)).is_none());
+        owner.inspect(|world| {
+            assert!(world.tech().tree(tree).is_none());
+            assert!(world.tech().node(epoch).is_none());
+        });
+    }
+
+    #[test]
+    fn copying_a_populated_tree_finishes_all_silent_epochs_in_one_borrow() {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let master = store.global_tree();
+        store.finish_database(master, 2);
+        for index in 0..2 {
+            let epoch = store.prepare_epoch(master, index);
+            let node = store.prepare_node(epoch);
+            let id = 1000 + index as i32;
+            store.node_data_mut(node).unwrap().fields.mID = id;
+            store.lists_mut(epoch).unwrap().nodes.insert(id, node);
+        }
+        let tree = store.create_player_tree();
+        assert!(store.begin_copy(tree).is_none());
+        let epochs = store.tree_fields(tree).epochs().to_vec();
+        let original: Vec<_> = epochs.iter().map(|&epoch| store.epoch_nodes(epoch)[0]).collect();
+        assert!(TreeLifecycle::new(tree, Step::Copy).advance(&mut world).is_none());
+        for (index, old) in original.into_iter().enumerate() {
+            assert!(world.tech().node(old).is_none());
+            let node = world.tech().epoch_nodes(epochs[index])[0];
+            assert_eq!(world.tech().node_data(node).unwrap().fields.mID, 1000 + index as i32);
+        }
+    }
 
     #[test]
     fn unloading_removes_database_records_but_preserves_the_epoch_slots() {

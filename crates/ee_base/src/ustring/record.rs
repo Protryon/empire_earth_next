@@ -15,8 +15,7 @@
 //! - a C string copied (`Copy`) from inside the string's own buffer while it is replaced is read before the old
 //!   buffer is freed.
 
-use std::ffi::{c_char, c_int, CStr};
-use std::ptr;
+use std::ffi::{c_int, CStr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::fs::TextDecoding;
@@ -126,15 +125,6 @@ impl Record {
         s
     }
 
-    /// Borrow the NUL-terminated text until the next mutation. Blank records have no buffer.
-    pub fn as_ptr(&self) -> *const c_char {
-        if self.string.is_empty() {
-            ptr::null()
-        } else {
-            self.string.as_ptr().cast()
-        }
-    }
-
     pub(crate) fn buf(&self) -> &[u8] {
         &self.string
     }
@@ -184,7 +174,7 @@ impl Record {
         self.length = 0;
     }
 
-    /// `operator=(const UString&)`: grows to the source's capacity if that is larger, then copies the source's
+    /// Copies `source` (the original's assignment): grows to the source's capacity if that is larger, then copies its
     /// whole buffer and measures.
     pub fn assign_from(&mut self, source: &Record) {
         let size = source.capacity;
@@ -210,7 +200,7 @@ impl Record {
         }
     }
 
-    /// `operator=(const char*)` from a byte slice (up to its first NUL).
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         let n = c_len(source);
         let n32 = n as u32;
@@ -225,7 +215,7 @@ impl Record {
         }
     }
 
-    /// `operator+=(const char*)` from a byte slice (truncates to remaining capacity).
+    /// Appends the bytes of `source`, truncated to the remaining capacity.
     pub fn append_bytes(&mut self, source: &[u8]) {
         let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
         if space != 0 {
@@ -238,7 +228,7 @@ impl Record {
         }
     }
 
-    /// `operator+=(const UString&)` (truncates to remaining capacity).
+    /// Appends `source`, truncated to the remaining capacity.
     pub fn append_from(&mut self, source: &Record) {
         let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
         if space != 0 && !source.string.is_empty() {
@@ -252,7 +242,7 @@ impl Record {
         }
     }
 
-    /// `operator[]`: the byte at `index`, 0 outside the length.
+    /// The byte at `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         if index >= 0 && index < self.length as i32 {
             self.buf()[index as usize] as i8
@@ -399,7 +389,7 @@ impl Record {
         out
     }
 
-    /// `operator+(const UString&, const UString&)`.
+    /// A new string: this one followed by `right`.
     pub fn concat(&self, right: &Record) -> Self {
         let mut out = Self::with_capacity(self.length + right.length + 1);
         out.assign_from(self);
@@ -407,7 +397,7 @@ impl Record {
         out
     }
 
-    /// `operator+(const UString&, const char*)`.
+    /// A new string: this one followed by the bytes of `right`.
     pub fn concat_bytes(&self, right: &[u8]) -> Self {
         let mut out = Self::with_capacity(self.length + c_len(right) as u32 + 1);
         out.assign_from(self);
@@ -466,10 +456,10 @@ mod tests {
         assert_eq!(s.buf(), &[0]);
         assert_eq!(s.size_of_record(), 12);
         assert_eq!(s.bytes_to_save(), 5);
-        assert!(!s.as_ptr().is_null());
+        assert!(!s.buf().is_empty());
         s.free_buffer();
         s.free_buffer();
-        assert!(s.as_ptr().is_null());
+        assert!(s.buf().is_empty());
         assert!(s.as_bytes().is_empty());
     }
 
@@ -490,9 +480,9 @@ mod tests {
     #[test]
     fn format_grows_and_keeps_the_arguments() {
         let mut s = Record::from_bytes(b"ab");
-        let old_ptr = s.as_ptr();
+        let old_ptr = s.buf().as_ptr();
         s.format_bytes(b"ab-ab");
-        assert_ne!(s.as_ptr(), old_ptr);
+        assert_ne!(s.buf().as_ptr(), old_ptr);
         assert_eq!((s.length, s.capacity, s.as_bytes()), (5, 6, &b"ab-ab"[..]));
         s.free_buffer();
     }

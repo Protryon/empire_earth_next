@@ -26,8 +26,8 @@ CHECKS = {
         modelobj.game_lobby_op persistobj.game_lobby_op lobbytext.lobby_op gamelogic.game_lobbycpp_host
     """),
     "EeWonLogicOp": ("logics", """
-        netlogicops.logic_op netlogicops.game_model_op lobbytext.logic_op netlogicops.prv_op
-        netlogicops.game_only_op logicshell.logic_op gamelogic.game_init_host gamelogic.game_account_host
+        netlogicops.logic_op netlogicops.game_model_op netlogicops.prv_op
+        logicshell.logic_op
         gamelogic.game_ping_host
     """),
     "EeWonEeGameOp": ("eegame", """
@@ -74,11 +74,7 @@ DIRECT_OR_REPLAY = {
         LanSyncGameList LanGameChanged LanJoinedRoom RunOpWithStatusRows RunOpWithStatusMode
         GameWriteSummary WbufSink
     """,  # Model notifications and waits, LanSummaryTake via summary_bytes.
-    "EeWonLogicOp": """
-        BroadcastLobby BroadcastGameChanged BroadcastDocument BroadcastLoginFields
-        OutOfDateDialog ShowCredits ShowTOU AdapterDialog SetAdapter RequestPasswordEmail
-        RequestInfoEmail QueryAccount UpdateAccount CreateAccount GetCert RequestSend Elapsed DocBytes
-    """,  # Async account flows, typed documents, model prompts and the ping op's own timer and send.
+    "EeWonLogicOp": "BroadcastGameChanged RequestSend Elapsed",  # Model update, ping send and timer.
     "EeWonEeGameOp": "ClientName SyncPlayer SyncOption TeamChanged LobbyEvent",  # Staging reads model fields.
     "EeWonEeXferOp": "WaitForWrite Send TimeLeft",  # SocketBody owns the socket and timeout.
 }

@@ -3,7 +3,7 @@
 //! unit placed by the producer (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
-use crate::units::uc_body::*;
+use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
@@ -79,6 +79,140 @@ impl TrafficLoad {
     }
 }
 
+/// Resolve the producer's capacity and produced class together. Query the
+/// live airport's free weight only if its recorded load fits.
+pub enum Boarding {
+    Local { capacity: i32, room: i32 },
+    Airport(TrafficLoad),
+}
+
+impl Boarding {
+    fn fits(self, weight: i32, free: impl FnOnce(Option<crate::ids::AtcId>) -> i32) -> bool {
+        match self {
+            Self::Airport(TrafficLoad { control, used, capacity }) => {
+                used.wrapping_add(weight) <= capacity && free(control) >= weight
+            }
+            Self::Local { capacity, room } => weight.wrapping_sub(room).wrapping_add(capacity) <= capacity,
+        }
+    }
+
+    fn read(world: &crate::World, unit: u64, product: Option<&crate::world::UnitClass>) -> Option<Self> {
+        let product = product?;
+        let producer = crate::units::rec::unit_and_class_in(world, unit);
+        let base = producer.and_then(|(_, class)| class);
+        let category = i64::from(product.fields.mCategory);
+        let missile =
+            category == CATEGORY_MISSILE && base.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_MISSILE_BASE);
+        if !missile && !crate::units::cls_dispatch::is_aircraft(product) && category != CATEGORY_PROJECTILE {
+            return None;
+        }
+        let traffic = product.fields.mAirTrafficType;
+        Some(if traffic != 0 {
+            Self::Airport(TrafficLoad::read(world, unit, traffic))
+        } else {
+            Self::Local {
+                capacity: base.map_or(0, |c| c.fields.mTransportCapacity),
+                room: producer.map_or(0, |(u, _)| u.complex.mCargoRoom),
+            }
+        })
+    }
+}
+
+/// Only an airport attack resolves its target directly. Other orders can
+/// invoke goal logic, so request their location after releasing the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Orientation {
+    None,
+    Goal { first: u64, face: bool },
+    Attack([f32; 3]),
+}
+
+impl Orientation {
+    fn read(world: &crate::World, class: u64, first: u64) -> Self {
+        if first == 0 {
+            return Self::None;
+        }
+        let airport =
+            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
+        if !airport || super::goal_obj::goal_kind_at_in(world, first as usize) != GOAL_ATTACK_UNIT {
+            return Self::Goal { first, face: !airport };
+        }
+        let Some(crate::world::GoalKind::AttackUnit(attack)) = world.goals().kind_state(first) else {
+            return Self::None;
+        };
+        let target = attack.target;
+        if target == 0 {
+            return Self::None;
+        }
+        let complex = super::rec::complex_handle_in(world, target);
+        let container = super::rec::unit_in(world, complex)
+            .and_then(|u| u.complex.mContainer)
+            .and_then(|id| world.units().handle_of(id));
+        Self::Attack(super::unit_geom::position_of_in(world, container.unwrap_or(target)))
+    }
+}
+
+/// Ground placement must use the live producer after any goal callbacks.
+pub struct ProductionSite {
+    domains: u8,
+    tile: [i32; 2],
+    size: i32,
+    human: bool,
+}
+
+impl ProductionSite {
+    fn read(world: &crate::World, producer: UnitQueries, made: u64) -> Self {
+        let target = producer.resolve(world);
+        Self {
+            domains: world.unit_classes().by_handle(made).map_or(0, |c| c.fields.mDomains),
+            tile: target.unit().map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
+            size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.mTileSize),
+            human: target.owner().is_some_and(crate::world::Player::is_human),
+        }
+    }
+}
+
+/// Decide admission after the population callbacks. Orders can change
+/// during placement, so this records only the first order for orientation.
+#[derive(Debug, PartialEq)]
+pub enum ProductionRoute {
+    Aboard,
+    Place { queue: usize, rings: i32, orientation: Orientation },
+}
+
+impl ProductionRoute {
+    fn read(
+        world: &crate::World,
+        producer: UnitQueries,
+        made: u64,
+        (population, limit): (i32, i32),
+        free: impl FnOnce(Option<crate::ids::AtcId>) -> i32,
+    ) -> Option<Self> {
+        let unit = producer.unit;
+        let product = world.unit_classes().by_handle(made);
+        let weight = product.map_or(0, |c| c.fields.mWeight);
+        if population.wrapping_add(weight) > limit {
+            return None;
+        }
+        if let Some(boarding) = Boarding::read(world, unit, product) {
+            let fits = boarding.fits(weight, free);
+            return fits.then_some(Self::Aboard);
+        }
+        let target = producer.resolve(world);
+        let base = target.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+        let queue = if product.is_some_and(|c| i64::from(c.fields.mFamily) == FAMILY_HELICOPTER)
+            && base.is_none_or(|c| c.fields.mUnitType != UNIT_TYPE_NAVY_YARD)
+        {
+            2
+        } else {
+            1
+        };
+        let rings = if target.owner().is_some_and(crate::world::Player::is_human) { 1 } else { 5 };
+        let first = target.unit().and_then(|u| u.owned_goal_queue(queue)?.goal(0)).unwrap_or(0);
+        Some(Self::Place { queue, rings, orientation: Orientation::read(world, producer.class, first) })
+    }
+}
+
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn population_limit(&mut self, unit: u64) -> i32;
     fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
@@ -94,7 +228,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
 
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64;
     fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]);
-    fn container_of(&mut self, unit: u64) -> u64;
+    fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite;
     fn flies_over(&mut self, class: u64) -> bool;
     fn cloak_at_spawn(&mut self, created: u64);
     fn creation_sound(&mut self, producer: u64, created: u64);
@@ -115,10 +249,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
     fn goal_action(&mut self, goal: u64) -> u32;
     fn production_population(&mut self, unit: u64) -> i32;
-    fn is_aircraft(&mut self, class: u64) -> bool;
-    fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad;
-    fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32;
-    fn transport_capacity(&mut self, unit: u64) -> i32;
+    fn production_route(&mut self, producer: UnitQueries, made: u64, budget: (i32, i32)) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
@@ -133,112 +264,74 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    let mut created: u64 = 0;
-    let mut queue: usize = 1;
-    let mut loaded = false;
-    let mut success = true;
-    let mut have_goal_point = false;
     // GetExtraPopulation grants one slot for every type.
     let limit = h.population_limit(unit).wrapping_add(1);
-    let needed = h.production_population(unit).wrapping_add(h.class_profile(made).weight);
-    if needed > limit {
+    let population = h.production_population(unit);
+    let producer = UnitQueries { unit, class };
+    let Some(route) = h.production_route(producer, made, (population, limit)) else {
         return false;
-    }
-    let category = h.class_profile(made).category;
-    let aircraft = (h.unit_type_id(unit) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
-        || h.is_aircraft(made)
-        || category == CATEGORY_PROJECTILE;
-    if aircraft {
-        let aircraft = h.class_profile(made);
-        let traffic = aircraft.traffic;
-        let can_load = if traffic != 0 {
-            let TrafficLoad { control, used, capacity } = h.traffic_load(unit, traffic);
-            used.wrapping_add(aircraft.weight) <= capacity && h.free_weight(unit, control) >= aircraft.weight
-        } else {
-            let capacity = h.transport_capacity(unit);
-            let weight = aircraft.weight;
-            weight.wrapping_sub(h.cargo_room(unit)).wrapping_add(capacity) <= capacity
-        };
-        if can_load {
-            placement[0][3] = -10000.0;
-            placement[1][3] = -10000.0;
-            created = h.create_for_producer(unit, made, placement);
-            h.load_aircraft(unit, created);
-            loaded = true;
-            if h.paratrooper_bomber(created) {
-                h.create_carrier_aircraft(created);
+    };
+    let created = if let ProductionRoute::Place { rings, orientation, .. } = route {
+        let have_goal_point = match orientation {
+            Orientation::None => false,
+            Orientation::Goal { first, face } => {
+                h.read_goal_location(first, &mut goal_point);
+                face
             }
-        } else {
-            success = false;
-        }
-    } else {
-        queue = if h.class_profile(made).family == FAMILY_HELICOPTER && h.unit_type_id(unit) != UNIT_TYPE_NAVY_YARD {
-            2
-        } else {
-            1
-        };
-        let rings = if !h.human_owner(unit) { 5 } else { 1 };
-        let queued = h.first_queued_goal(unit, queue);
-        if queued != 0 {
-            if h.class_profile(class).unit_type != UNIT_TYPE_AIRPORT {
-                let goal = h.first_queued_goal(unit, queue);
-                h.read_goal_location(goal, &mut goal_point);
-                have_goal_point = true;
-            } else {
-                let goal = h.first_queued_goal(unit, queue);
-                if h.goal_type(goal) != GOAL_ATTACK_UNIT {
-                    // the original does not set the flag on this branch
-                    h.read_goal_location(goal, &mut goal_point);
-                } else {
-                    let target = h.attack_unit_target(goal);
-                    if target == 0 {
-                        have_goal_point = false;
-                    } else {
-                        let complex = h.complex_handle(target);
-                        let container = if complex != 0 { h.container_of(complex) } else { 0 };
-                        goal_point = h.world_position(if container != 0 { container } else { target });
-                        have_goal_point = true;
-                    }
-                }
+            Orientation::Attack(point) => {
+                goal_point = point;
+                true
             }
-        }
-        let domains = i64::from(h.class_profile(made).domains);
+        };
+        let site = h.production_site(producer, made);
+        let domains = i64::from(site.domains);
         let placed = if domains & MOVEMENT_SEA != 0 {
             h.dock_ship_placement(goal_point, made, unit, have_goal_point, true, &mut placement)
         } else if domains & MOVEMENT_SPACE != 0 {
             h.dock_ship_placement(goal_point, made, unit, have_goal_point, false, &mut placement)
         } else {
-            let [x, y] = h.tile_coords(unit).map(|v| v as u32);
+            let [x, y] = site.tile.map(|v| v as u32);
             let find = FindPlacement {
                 point: goal_point,
                 unit: 0,
                 class: made,
                 x,
                 y,
-                size: h.class_profile(class).tile_size,
+                size: site.size,
                 rings,
-                flags: [!h.human_owner(unit), false, have_goal_point, false],
+                flags: [!site.human, false, have_goal_point, false],
                 target: unit,
             };
             h.find_placement(&find, &mut placement)
         };
         if !placed {
-            success = false;
-        } else {
-            created = h.create_for_producer(unit, made, placement);
-            if i64::from(h.class_profile(made).domains) & MOVEMENT_SEA != 0 {
-                h.align_yaw(created, placement, &mut adjusted);
-            }
-            if h.flies_over(made) {
-                h.align_yaw(created, placement, &mut adjusted);
-            }
-            h.cloak_at_spawn(created);
+            return false;
         }
-    }
+        let created = h.create_for_producer(unit, made, placement);
+        if i64::from(h.class_profile(made).domains) & MOVEMENT_SEA != 0 {
+            h.align_yaw(created, placement, &mut adjusted);
+        }
+        if h.flies_over(made) {
+            h.align_yaw(created, placement, &mut adjusted);
+        }
+        h.cloak_at_spawn(created);
+        created
+    } else {
+        placement[0][3] = -10000.;
+        placement[1][3] = -10000.;
+        let created = h.create_for_producer(unit, made, placement);
+        h.load_aircraft(unit, created);
+        h.create_carrier_aircraft(created);
+        created
+    };
     if created == 0 {
         return false;
     }
-    if !loaded && h.first_queued_goal(unit, queue) != 0 {
+    let live_queue = match route {
+        ProductionRoute::Place { queue, .. } if h.first_queued_goal(unit, queue) != 0 => Some(queue),
+        _ => None,
+    };
+    if let Some(queue) = live_queue {
         h.clear_goal_queue(created);
         // Earlier callbacks can change the producer's queue. Read one order at a time.
         let mut i = 0;
@@ -315,14 +408,14 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     if arg {
         h.stop_unit_effect(unit);
     }
-    success
+    true
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::{atc, rec};
+    use crate::units::rec;
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
         fn population_limit(&mut self, unit: u64) -> i32 {
@@ -350,7 +443,7 @@ pub(crate) mod game {
         }
 
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
-            self.spawn_owner(unit).map_or(0, |id| self.spawn_at(class, Some(unit), m, id as i32))
+            crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m)
         }
         fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             use ee_base::math::{transform::RotationOrder, types::GeTransformation};
@@ -362,33 +455,34 @@ pub(crate) mod game {
             *adjusted = adj.m;
             self.apply_transform(unit, adjusted);
         }
-        fn container_of(&mut self, unit: u64) -> u64 {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::cu_records::Query::Container.live_in(self.records.owner, unit) as u64
+        fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite {
+            self.map_records(|world| ProductionSite::read(world, producer, made))
         }
         fn flies_over(&mut self, class: u64) -> bool {
             crate::units::cls_dispatch::class_flies_over(class)
         }
         fn cloak_at_spawn(&mut self, created: u64) {
-            let check = crate::units::unit_geom::geometry_for(self.records.owner, created, |world, unit| {
+            crate::units::step::UnitStep::for_owner(self.records.owner, created, |step| {
+                let world = step.world;
+                let Some(unit) = step.key.and_then(|key| crate::world::UnitView::from_world_id(world, key)) else {
+                    return;
+                };
                 let (x, y) = unit.tile_xy();
                 let player = unit.player_in(world).map_or(0, |p| p.id());
-                Some(
-                    world
-                        .shared
-                        .areas
-                        .spawn_cloak_in(
-                            world,
-                            created,
-                            player,
-                            ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                        )
-                        .covered_in(world),
-                )
+                if world
+                    .shared
+                    .areas
+                    .spawn_cloak_in(
+                        world,
+                        created,
+                        player,
+                        ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                    )
+                    .covered_in(world)
+                {
+                    crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
+                }
             });
-            if check == Some(true) {
-                crate::units::player_rest::game::CloakChange::Cloakable(true).apply_for(self.records.owner, created);
-            }
         }
         fn creation_sound(&mut self, producer: u64, created: u64) {
             use crate::units::audio::{self, Playback};
@@ -453,11 +547,14 @@ pub(crate) mod game {
         }
         fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
             let owner = self.records.owner;
-            let target = self.attack_unit_target(attack);
-            let tile = rec::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
-            if !crate::units::eu_body::game::run_can_gather_in(owner, (created, target), tile, (false, true)) {
-                return None;
-            }
+            let target = self.map_records(|world| {
+                let crate::world::GoalKind::AttackUnit(order) = world.goals().kind_state(attack)? else { return None };
+                let target = order.target;
+                let record = rec::unit_in(world, target)?;
+                let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
+                crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
+                Some(target)
+            })?;
             let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
             goal_obj::delete_goal_in(owner, attack);
             Some(gather)
@@ -472,32 +569,19 @@ pub(crate) mod game {
                 });
             crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
         }
-        fn is_aircraft(&mut self, class: u64) -> bool {
-            self.records.owner.inspect(|w| crate::units::cu_fwd_view::is_aircraft_in(w, class))
-        }
-        fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
-            self.records
-                .owner
-                .inspect(|world| {
-                    crate::units::player_units::UnitQuery::Unit(unit)
-                        .read_in(world, |world, producer| TrafficLoad::read(world, producer, traffic))
+        fn production_route(
+            &mut self,
+            producer: UnitQueries,
+            made: u64,
+            budget: (i32, i32),
+        ) -> Option<ProductionRoute> {
+            self.map_records(|world| {
+                ProductionRoute::read(world, producer, made, budget, |control| {
+                    control.map_or(0, |id| {
+                        crate::units::atc::airport_room(world, id, crate::units::host_fwd::p(producer.unit))
+                    })
                 })
-                .unwrap_or_default()
-        }
-        fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
-            control.map_or(0, |id| {
-                atc::host_free_cargo_weight(
-                    self.records.owner,
-                    id,
-                    std::ptr::with_exposed_provenance_mut(unit as usize),
-                )
             })
-        }
-        fn transport_capacity(&mut self, unit: u64) -> i32 {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-                c.map_or(0, |c| c.fields.mTransportCapacity)
-            })
-            .unwrap_or_default()
         }
         fn load_aircraft(&mut self, unit: u64, created: u64) {
             crate::units::cu_cargo::load_cargo(
@@ -509,7 +593,13 @@ pub(crate) mod game {
             );
         }
         fn create_carrier_aircraft(&mut self, carrier: u64) {
-            crate::units::uca_air::carrier_aircraft(self, carrier, -1);
+            let plan = self.map_records(|world| {
+                let (_, class) = rec::unit_and_class_in(world, carrier)?;
+                class?.fields.mIsParatrooperBomber.then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
+            });
+            if let Some(plan) = plan {
+                crate::units::uca_air::carrier_aircraft(self, carrier, plan);
+            }
         }
         fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
             let (from, capture) = crate::units::uu_cases::read_records_in(self.records.owner, |view| {

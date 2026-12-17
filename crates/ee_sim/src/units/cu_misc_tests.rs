@@ -87,6 +87,38 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
 }
 
 #[test]
+fn refresh_rechecks_selection_before_advancing_the_player_scan() {
+    let mut h = Mock::default()
+        .sequence(Trace::Read(Query::NumPlayers), 0, &[3, 1])
+        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::PlayerViews, 1, 1)
+        .answer(Trace::PlayerSelectedViews, 1, 1);
+    take_off_map(&mut h, 1);
+    let changes: Vec<_> = h
+        .log
+        .into_iter()
+        .filter(|(op, _, _)| {
+            matches!(
+                op,
+                Trace::PlayerViews
+                    | Trace::PlayerUpdateSelection
+                    | Trace::PlayerSelectedViews
+                    | Trace::PlayerClearSelectedViewed
+            )
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            (Trace::PlayerViews, 1, 70),
+            (Trace::PlayerUpdateSelection, 1, 70),
+            (Trace::PlayerSelectedViews, 1, 70),
+            (Trace::PlayerClearSelectedViewed, 1, 70)
+        ]
+    );
+}
+
+#[test]
 fn the_water_state_by_level_or_kind() {
     let state = |h: &Mock| h.log.iter().filter(|e| e.0 == Trace::SetWaterState).map(|e| e.2).collect::<Vec<_>>();
     let base = || {
@@ -126,19 +158,33 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mTurretAngles = vec![3.0];
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
-    load_media(&mut h, 1, false);
+    finish_media(&mut h, 1, false);
     assert_eq!(h.count(Trace::LoadButtons), 0, "a land building loads no buttons here");
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
     assert_eq!((h.record.mWheels[0].angle, h.record.mWheels[0].radius), (0.0, 3.0));
     h.components = Some(GraphicComponents::default());
-    load_media(&mut h, 1, false);
+    finish_media(&mut h, 1, false);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
     assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
-    load_media(&mut h, 1, true);
+    finish_media(&mut h, 1, true);
     assert_eq!(h.ops().last(), Some(&Trace::SetFoundationModel));
+}
+
+#[test]
+fn repeating_a_disable_preserves_the_original_reason() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 28), None);
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mIsDisabled);
+    assert_eq!(fields.mDisabledReason, 26);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(false, 0), Some((unit, 0)));
+    assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
 }
 
 #[test]
@@ -153,6 +199,21 @@ fn disabling_an_air_base_and_the_time_warp() {
     let mut h = Mock::default();
     set_disabled(&mut h, 1, false, 0);
     assert_eq!(h.ops(), [Trace::Read(Query::Disabled)], "no change");
+}
+
+#[test]
+fn revealing_a_unit_clears_both_cloak_flags_and_clocks() {
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let fields = &mut world.units_mut().get_mut(key).unwrap().complex;
+    fields.mIsCloakable = true;
+    fields.mIsCloaked = true;
+    fields.mCamouflageTimer = 8;
+    fields.mU32C = 3;
+    crate::units::step::UnitStep::for_tick(&mut world, handle).clear_camouflage();
+    let fields = &world.units().get(key).unwrap().complex;
+    assert!(!fields.mIsCloakable && !fields.mIsCloaked);
+    assert_eq!((fields.mCamouflageTimer, fields.mU32C), (0, 0));
 }
 
 #[test]

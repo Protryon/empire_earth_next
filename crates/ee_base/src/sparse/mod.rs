@@ -6,15 +6,14 @@ pub mod set;
 use set::SparseArray;
 
 /// A tile (`U2DPoint<long>`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EePoint {
+pub struct TilePoint {
     pub x: i32,
     pub y: i32,
 }
 
 /// One `U2DSparseArrayPointContainer`'s points.
 #[derive(Clone, Default)]
-pub struct EeSparseArray {
+pub struct SparsePoints {
     pub set: SparseArray,
 }

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um::lrintf;
-use ee_base::util::fractal::EeUtilFractal;
+use ee_base::util::fractal::Fractal;
 
 use crate::terrain::mesh::{self, GeTerrainLoad, GeTmTile};
 use crate::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
@@ -42,7 +42,7 @@ const COLOUR_PERIOD: u32 = 64;
 
 /// The quantized normal of `v` (`GEVector::GetQuantizedVersion`), the C++'s verify (and NULL) when none.
 fn quantized(v: GeVector) -> Option<&'static GeVector> {
-    let q = ee_base::math::ffi::quantized_vector(v);
+    let q = ee_base::math::quantized::quantized_vector(v);
     if q.is_none() {
         ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
     }
@@ -68,7 +68,7 @@ pub struct TerrainField {
     /// left, top, right, bottom: x + y, y - x, x + y, x - y on each edge
     edges: [i32; 4],
     color_sets: Vec<Vec<u32>>,
-    fractal: Option<EeUtilFractal>,
+    fractal: Option<Fractal>,
     fractal_seed: u32,
     space_tile_count: u32,
     water_texture_scale: f32,
@@ -121,8 +121,7 @@ impl Default for TerrainField {
 impl TerrainField {
     /// Empty terrain with a 64 x 64 colour fractal using the caller's visual seed.
     pub fn new(seed: u32) -> Self {
-        let mut field =
-            Self { fractal: Some(EeUtilFractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
+        let mut field = Self { fractal: Some(Fractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
         field.compute_colour_fractal();
         field
     }
@@ -463,11 +462,8 @@ impl TerrainField {
     /// `Load(major, minor, file)`: the map size (then a flat mesh of it), each tile's texture set (an id whose
     /// `valid_sets` entry is 0, an unregistered set, becomes 0) and water info, each point's height and colour, the
     /// fractal seed (the fractal recomputed from it), then every normal; returns the first read error.
-    pub fn load(&mut self, io: &mut impl FieldIo, valid_sets: &[u8; 256]) -> i32 {
-        let result = mesh::load_size(io, &mut self.playable_width, &mut self.playable_height);
-        if result != 0 {
-            return result;
-        }
+    pub fn load(&mut self, io: &mut impl FieldIo, valid_sets: &[u8; 256]) -> ee_base::fs::Result<()> {
+        mesh::load_size(io, &mut self.playable_width, &mut self.playable_height)?;
         let (w, h) = (self.playable_width, self.playable_height);
         self.create_flat_mesh(w, h);
         let mut state = GeTerrainLoad {
@@ -495,7 +491,7 @@ impl TerrainField {
     }
 
     /// `Save(file)`: the map size, the tiles, the points and the fractal seed; returns the first write error.
-    pub fn save(&self, io: &mut impl FieldIo) -> i32 {
+    pub fn save(&self, io: &mut impl FieldIo) -> ee_base::fs::Result<()> {
         mesh::save(io, &self.view(), (self.playable_width, self.playable_height), self.fractal_seed)
     }
 

@@ -13,7 +13,6 @@ pub mod graphics;
 pub mod map;
 pub mod minimap;
 pub mod mouse;
-pub mod mouse_pointer;
 pub mod physics;
 pub mod render_objects;
 pub mod tile;
@@ -56,10 +55,5 @@ pub struct EeCxxRtsGraphics {
 /// `GERasterizer`.
 #[repr(C)]
 pub struct EeCxxGeRasterizer {
-    _opaque: [u8; 0],
-}
-/// ee_base time's `Timer` (not C-layout), as the physics' record holds it (renamed `struct Timer`).
-#[repr(C)]
-pub struct EeCxxTimeTimer {
     _opaque: [u8; 0],
 }

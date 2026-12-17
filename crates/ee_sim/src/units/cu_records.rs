@@ -14,6 +14,28 @@ pub(super) enum Release<R> {
     Simple,
 }
 
+/// Decrement during the edit which found the link. Only the last holder
+/// needs a callback, and the link remains observable until that callback ends.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct FinalRelease {
+    pub(super) unit: u64,
+    pub(super) release: Release<()>,
+}
+
+impl FinalRelease {
+    pub(crate) fn take(world: &mut World, unit: u64) -> Option<Self> {
+        match super::step::UnitStep::for_tick(world, unit).release(|_, _| ())? {
+            Release::Retained(()) => None,
+            release => Some(Self { unit, release }),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        super::cu_fwd_view::finish_release(owner, self.unit, self.release);
+    }
+}
+
 impl super::step::UnitStep<'_> {
     /// Consecutive stores use the same resolved generation. Reacquire a
     /// step after any operation that invokes the host or releases a unit.
@@ -22,7 +44,7 @@ impl super::step::UnitStep<'_> {
         change.apply_to(self.world, self.handle, key)
     }
 
-    pub(super) fn retain(&mut self) -> Option<crate::ids::UnitId> {
+    pub(crate) fn retain(&mut self) -> Option<crate::ids::UnitId> {
         let id = self.key?;
         self.world.units_mut().add_holder(id)?;
         Some(id)
@@ -75,6 +97,7 @@ pub enum ClassField {
     WaterKind,
     IsWall,
     ShootsHigh,
+    #[cfg(test)]
     IsMelee,
     Family,
     Pitches,
@@ -106,6 +129,7 @@ impl ClassField {
             Self::WaterKind => i64::from(cls.fields.mWaterKind),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
+            #[cfg(test)]
             Self::IsMelee => i64::from(cls.fields.mIsMelee),
             Self::Family => i64::from(cls.fields.mFamily),
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
@@ -132,6 +156,7 @@ pub enum Query {
     PlayerAt(u16),
     ComplexCommand,
     ComplexLocation(usize),
+    #[cfg(test)]
     ProjectileClass,
     BuildQueueIndex(u64),
     Class(ClassField),
@@ -176,7 +201,9 @@ pub enum Query {
     Gathered,
     Blocking,
     LastResource,
+    #[cfg(test)]
     WeaponTag,
+    #[cfg(test)]
     HasSound,
     #[cfg(test)]
     NoHealEffect,
@@ -188,6 +215,7 @@ pub enum Query {
     Built,
     Research,
     Sound,
+    #[cfg(test)]
     PatrolGroup,
     Foundation,
     #[cfg(test)]
@@ -219,6 +247,7 @@ pub enum Query {
     Deletable,
     #[cfg(test)]
     HeldCount,
+    #[cfg(test)]
     TargetCount,
     UnitId,
     TimesUpdated,
@@ -231,6 +260,7 @@ pub enum Query {
     Cargo(usize),
     Passenger(i64),
     PassengerIndex(i64),
+    #[cfg(test)]
     BuildTarget(usize),
     #[cfg(test)]
     HeldByUnit(usize),
@@ -259,6 +289,98 @@ pub trait RecordQuery: Copy {
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
+}
+
+/// Only a direct attack still needs the reentrant reach and line tests.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Threat {
+    None,
+    Direct(u64),
+    Ground(u64),
+    Forget,
+}
+
+impl Threat {
+    fn ground(last: u64, dx: f32, dy: f32, radius: f32) -> Self {
+        if dx * dx + dy * dy <= radius * radius {
+            Self::Ground(last)
+        } else {
+            Self::Forget
+        }
+    }
+}
+
+/// Resolve the linked attacker and its current goal from the same generation.
+#[derive(Clone, Copy)]
+pub(super) struct LastAttack;
+
+impl RecordQuery for LastAttack {
+    type Value = Threat;
+    fn resolve(self, world: &World, unit: u64) -> Threat {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        use crate::world::GoalKind;
+
+        let Some(source) = rec::unit_in(world, unit) else { return Threat::None };
+        let Some(attacker) = source.complex.mLastAttacker.and_then(|id| world.units().get(id)) else {
+            return Threat::None;
+        };
+        let last = attacker.as_handle();
+        let goal = super::goal_obj::GoalLink::read(world, attacker.complex.mGoalState);
+        let Some(record) = goal.record else { return Threat::Forget };
+        if goal.is_kind(K::kGoalAttackUnit) {
+            return match &record.state {
+                GoalKind::AttackUnit(attack) if attack.target == unit => Threat::Direct(last),
+                _ => Threat::Forget,
+            };
+        }
+        if !goal.is_kind(K::kGoalAttackGround) {
+            return Threat::Forget;
+        }
+        // A ground goal with no installed state has the original zero point.
+        let [x, y, _] = match &record.state {
+            GoalKind::AttackGround(ground) => ground.target.map(f32::from_bits),
+            _ => [0.; 3],
+        };
+        let m = &source.physical_model.location.m;
+        Threat::ground(last, m[0][3] - x, m[1][3] - y, FloatField::AreaEffect.resolve(world, last))
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Threat {
+        let last = Query::LastAttacker.recorded(None, &mut read) as u64;
+        if last == 0 {
+            return Threat::None;
+        }
+        let attack = read(Trace::AttackGoalOf, last, 0) as u64;
+        if attack != 0 {
+            return if read(Trace::AttackTargetIsThis, attack, 0) != 0 { Threat::Direct(last) } else { Threat::Forget };
+        }
+        let ground = read(Trace::GroundGoalOf, last, 0) as u64;
+        if ground == 0 {
+            return Threat::Forget;
+        }
+        let mut delta = |location, axis| {
+            f32::from_bits(read(location, 0, 0) as u32) - f32::from_bits(read(Trace::GroundTarget, ground, axis) as u32)
+        };
+        let dx = delta(Trace::LocationX, 0);
+        let dy = delta(Trace::LocationY, 1);
+        Threat::ground(last, dx, dy, FloatField::AreaEffect.recorded(Some(last), read))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ShootsOverWalls;
+
+impl RecordQuery for ShootsOverWalls {
+    type Value = bool;
+    fn resolve(self, world: &World, unit: u64) -> bool {
+        Query::Class(ClassField::ShootsHigh).get(world, unit) != 0 || Query::FiresOverWalls.get(world, unit) != 0
+    }
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> bool {
+        Query::Class(ClassField::ShootsHigh).recorded(peer, &mut read) != 0
+            || Query::FiresOverWalls.recorded(peer, read) != 0
+    }
 }
 
 /// Keep the session stream alive until after the record borrow ends.
@@ -442,7 +564,7 @@ impl Query {
         let units = world.units();
         match self {
             Self::WorldClearing => {
-                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()))
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()));
             }
             Self::UnitSet(index) => return crate::app::unit_sets::set_handle_in(world, index as usize) as i64,
             Self::InUnitSet(index) => {
@@ -456,13 +578,13 @@ impl Query {
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, id, ty));
             }
             Self::NumPlayers => {
-                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers))
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers));
             }
             Self::PlayerAt(slot) => {
                 return crate::ids::PlayerId::from_index(usize::from(slot))
                     .filter(|_| slot < 17)
                     .and_then(|id| world.player(id))
-                    .map_or(0, |p| p.as_handle() as i64)
+                    .map_or(0, |p| p.as_handle() as i64);
             }
             Self::BuildQueueIndex(other) => {
                 let target = units.id_of_handle(other);
@@ -477,7 +599,7 @@ impl Query {
                 return u16::try_from(index)
                     .ok()
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-                    .map_or(0, |cls| cls.as_handle() as i64)
+                    .map_or(0, |cls| cls.as_handle() as i64);
             }
             Self::InSpace => {
                 let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
@@ -502,7 +624,7 @@ impl Query {
                         let atc = world.atcs().get(control)?;
                         Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
                     })
-                    .unwrap_or(0)
+                    .unwrap_or(0);
             }
             _ => {}
         }
@@ -539,6 +661,7 @@ impl Query {
             Self::ComplexLocation(axis) => {
                 complex().map_or(0, |x| i64::from(x.physical_model.location.m[axis.min(2)][3].to_bits()))
             }
+            #[cfg(test)]
             Self::ProjectileClass => x
                 .unit
                 .mUnitClass
@@ -618,7 +741,9 @@ impl Query {
             Self::Gathered => linked(cx.mGatheredResource),
             Self::Blocking => linked(cx.mBlockingUnit),
             Self::LastResource => linked(cx.mLastResource),
+            #[cfg(test)]
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
+            #[cfg(test)]
             Self::HasSound => i64::from(cx.mSound.is_some()),
             #[cfg(test)]
             Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),
@@ -630,6 +755,7 @@ impl Query {
             Self::Built => i64::from(cx.mIsBuilt),
             Self::Research => i64::from(cx.mCurrentResearch),
             Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
+            #[cfg(test)]
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             Self::Foundation => i64::from(cx.mIsFoundation),
             #[cfg(test)]
@@ -672,6 +798,7 @@ impl Query {
             Self::Deletable => i64::from(cx.mIsDeletable),
             #[cfg(test)]
             Self::HeldCount => cx.mHeldUnits.len() as i64,
+            #[cfg(test)]
             Self::TargetCount => cx.mCitizenBuildQueue.len() as i64,
             Self::UnitId => i64::from(x.rts.mUnitID as i32),
             Self::TimesUpdated => complex().map_or(0, |u| i64::from(u.complex.mTimesUpdated)),
@@ -684,6 +811,7 @@ impl Query {
             Self::Cargo(index) => linked(cx.mCargo[index]),
             Self::Passenger(saved) => passenger(units, x, saved).map_or(0, |(_, handle)| handle as i64),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
+            #[cfg(test)]
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
             #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
@@ -759,12 +887,12 @@ pub enum Field {
     ClearHeal,
     ClearConversion,
     ClearFire,
+    #[cfg(test)]
     Invalidate,
     ClearGoal,
     ClearActiveGoal,
     ClearAnimationTime,
     ClearShiftQueued,
-    ClearTurrets,
     ClearCloakedTime,
     ClearCloakable,
     ClearCloaked,
@@ -797,8 +925,6 @@ pub enum Field {
     Tinted(bool),
     Built(bool),
     Paid,
-    NewTurrets(usize),
-    ResetTurret(usize),
     RemoveHeld(usize),
     RemoveTarget(usize),
     RemoveProduction(usize),
@@ -1009,12 +1135,12 @@ impl Field {
             Self::ClearHeal => cx.mHealEffect.mValue = u32::MAX,
             Self::ClearConversion => cx.mConversionEffect.mValue = u32::MAX,
             Self::ClearFire => cx.mFireEffect.mValue = 0,
+            #[cfg(test)]
             Self::Invalidate => record.rts.mIsValid = false,
             Self::ClearGoal => cx.mGoalState = None,
             Self::ClearActiveGoal => cx.mActiveGoal = None,
             Self::ClearAnimationTime => cx.mAnimationTime = 0,
             Self::ClearShiftQueued => cx.mHasShiftQueuedBuild = false,
-            Self::ClearTurrets => cx.mTurretAngles.clear(),
             Self::ClearCloakedTime => cx.mCloaked = 0,
             Self::ClearCloakable => cx.mIsCloakable = false,
             Self::ClearCloaked => cx.mIsCloaked = false,
@@ -1049,8 +1175,6 @@ impl Field {
             Self::Tinted(value) => cx.mIsTinted = value,
             Self::Built(value) => cx.mIsBuilt = value,
             Self::Paid => cx.mIsPaidFor = true,
-            Self::NewTurrets(value) => cx.mTurretAngles = vec![0.0; value],
-            Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);
             }
@@ -1116,7 +1240,6 @@ mod recording {
         SetGathering,
         UnloadButtons,
         LoadButtons,
-        PartLoadButtons,
         SetAnimationModel,
         SetPartModel,
         ModelSound1,
@@ -1156,7 +1279,6 @@ mod recording {
         LandContinent,
         ApplyCommand,
         RefundTechnology,
-        PartUnitCompleted,
         PlayerViews,
         PlayerSelectedViews,
         PlayerUpdateSelection,
@@ -1167,14 +1289,12 @@ mod recording {
         TransportUnloadRange,
         TCaptureInReach,
         SCaptureCanReach,
-        SCaptureBordering,
         SightOn,
         SightOff,
         KillPart,
         KillUnit,
         UnitKill,
         UnitRemove,
-        UnitLoadMedia,
         RemoveCloakEffect,
         RandomPointAhead,
         PartSetAway,
@@ -1191,7 +1311,6 @@ mod recording {
         FanaticismPeriod,
         FanaticismParam,
         WorldCanReach,
-        WorldBordering,
         QueueUncaptured,
         KeepStrongest,
         ReleaseContainer,
@@ -1221,7 +1340,6 @@ mod recording {
         FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
-        PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
@@ -1314,12 +1432,10 @@ mod recording {
         Pay,
         CanAfford,
         HeroCount,
-        PartOwner,
         OffMapInfo,
         ActiveGroupHas,
         Deselect,
         IsLandBuilding,
-        PartIsLandBuilding,
         AffectingCount,
         ScenarioGame,
         Random,
@@ -1330,8 +1446,6 @@ mod recording {
         ReferenceUnit,
         UnloadCargo,
         SightOnHere,
-        PartSightOff,
-        PartSightOn,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1405,7 +1519,6 @@ mod recording {
         ClassTechNode,
         CurrentNode,
         UnloadResearchMedia,
-        CitizenTechHasType,
         NodeAvailable,
         NodeMakesUnit,
         NodeUnitClass,
@@ -1440,7 +1553,6 @@ mod recording {
         SetClearActiveGoal,
         SetClearAnimationTime,
         SetClearShiftQueued,
-        SetClearTurrets,
         SetClearCloakedTime,
         SetClearCloakable,
         SetClearCloaked,
@@ -1473,8 +1585,6 @@ mod recording {
         SetTinted,
         SetBuilt,
         SetPaid,
-        SetNewTurrets,
-        SetResetTurret,
         SetRemoveHeld,
         SetRemoveTarget,
         SetRemoveProduction,
@@ -1493,7 +1603,6 @@ mod recording {
                 | Self::ModelSound1
                 | Self::ModelSound2
                 | Self::NewLocationGoal
-                | Self::PartLoadButtons
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset
@@ -1506,11 +1615,8 @@ mod recording {
                 | Self::LandContinent
                 | Self::KeepMapPosition
                 | Self::PartSetAway
-                | Self::PartUnitCompleted
                 | Self::PlayerClearSelectedViewed
-                | Self::PlayerSelectedViews
                 | Self::PlayerUpdateSelection
-                | Self::PlayerViews
                 | Self::SetOffMapReason
                 | Self::UnitChecksum
                 | Self::UnitContainerDereference
@@ -1528,7 +1634,6 @@ mod recording {
                 | Self::Resource
                 | Self::SetRefundTotal
                 | Self::UnitStartAction
-                | Self::PartAtcAddAirport
                 | Self::TileDestination => 0,
                 _ => caller,
             }
@@ -1678,7 +1783,6 @@ mod recording {
                     Field::ClearActiveGoal => (Trace::SetClearActiveGoal, 0, 0, 0),
                     Field::ClearAnimationTime => (Trace::SetClearAnimationTime, 0, 0, 0),
                     Field::ClearShiftQueued => (Trace::SetClearShiftQueued, 0, 0, 0),
-                    Field::ClearTurrets => (Trace::SetClearTurrets, 0, 0, 0),
                     Field::ClearCloakedTime => (Trace::SetClearCloakedTime, 0, 0, 0),
                     Field::ClearCloakable => (Trace::SetClearCloakable, 0, 0, 0),
                     Field::ClearCloaked => (Trace::SetClearCloaked, 0, 0, 0),
@@ -1710,8 +1814,6 @@ mod recording {
                     Field::Tinted(x) => (Trace::SetTinted, 0, i64::from(x), 0),
                     Field::Built(x) => (Trace::SetBuilt, 0, i64::from(x), 0),
                     Field::Paid => (Trace::SetPaid, 0, 0, 0),
-                    Field::NewTurrets(x) => (Trace::SetNewTurrets, 0, x as i64, 0),
-                    Field::ResetTurret(x) => (Trace::SetResetTurret, 0, x as i64, 0),
                     Field::RemoveHeld(x) => (Trace::SetRemoveHeld, 0, x as i64, 0),
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
@@ -1959,7 +2061,7 @@ mod tests {
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
-        assert!(!crate::units::uai_cond::OwnerState::read(&world, a).flags.human);
+        assert!(!crate::units::uai_cond::OwnerState::read(&world, world.units().get_by_handle(a)).flags.human);
         assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(b).get(&world, a), 1);
         assert_eq!(Query::Hostile(a).get(&world, b), 0);

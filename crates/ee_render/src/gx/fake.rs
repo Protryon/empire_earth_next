@@ -36,11 +36,8 @@ impl Platform for FakePlatform {
         DisplayInfo { logical: self.logical, pixels: self.pixels }
     }
     fn native_window(&self, _window: *mut c_void) -> NativeWindow {
-        NativeWindow {
-            kind: crate::gx::abi::PLAT_NATIVE_WIN32,
-            display: std::ptr::dangling_mut(),
-            window: 2 as *mut c_void,
-        }
+        let window = raw_window_handle::Win32WindowHandle::new(std::num::NonZeroIsize::new(2).unwrap());
+        NativeWindow::from_raw(raw_window_handle::WindowsDisplayHandle::new().into(), window.into()).unwrap()
     }
     fn now_ms(&self) -> u64 {
         self.now_ms.get()
@@ -93,33 +90,24 @@ pub enum Call {
     Start,
     CreateTexture(SurfaceId, u32, u32, u32, bool),
     Release(SurfaceId),
-    WriteRing(RingKind, u64, usize),
+    WriteUniforms(u64, usize),
     UploadLevel(SurfaceId, u32, u32, u32),
     ReadTexture(SurfaceId, u32, u32),
     BeginPass(SurfaceId, Option<SurfaceId>),
     EndPass,
     Submit,
     DrawBlit(BlitDraw),
-    Draw(DrawCall),
-    SwapCreate(SurfaceId),
-    SwapCaps(SurfaceId),
-    SwapConfigure(SurfaceId, wgpu::TextureFormat, u32, u32, wgpu::PresentMode),
-    SwapAcquire(SurfaceId),
-    SwapBeginPass(SurfaceId),
-    SwapPresent(SurfaceId),
 }
 
 #[derive(Default)]
 pub struct FakeBackend {
     pub calls: Vec<Call>,
-    pub start_result: Option<StartError>,
+    pub start_result: Option<GpuError>,
     pub info: AdapterInfo,
     pub uploads: HashMap<(SurfaceId, u32), Vec<u8>>,
     pub readback: HashMap<SurfaceId, ReadBack>,
-    pub rings: HashMap<(u64, u64), Vec<u8>>,
-    pub swap_create_ok: Option<bool>,
-    pub caps: Option<SwapCaps>,
-    pub acquire_fails: bool,
+    /// the uniform ring's bytes by offset
+    pub uniforms: HashMap<u64, Vec<u8>>,
     pub refuse_texture: bool,
 }
 
@@ -130,7 +118,7 @@ impl FakeBackend {
 }
 
 impl Backend for FakeBackend {
-    fn start(&mut self, _config: &StartConfig) -> Result<AdapterInfo, StartError> {
+    fn start(&mut self, _config: &GpuConfig) -> Result<AdapterInfo, GpuError> {
         self.calls.push(Call::Start);
         match self.start_result {
             Some(error) => Err(error),
@@ -144,9 +132,9 @@ impl Backend for FakeBackend {
     fn release_surface(&mut self, id: SurfaceId) {
         self.calls.push(Call::Release(id));
     }
-    fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]) {
-        self.calls.push(Call::WriteRing(ring, offset, data.len()));
-        self.rings.insert((ring_key(ring), offset), data.to_vec());
+    fn write_uniforms(&mut self, offset: u64, data: &[u8]) {
+        self.calls.push(Call::WriteUniforms(offset, data.len()));
+        self.uniforms.insert(offset, data.to_vec());
     }
     fn upload_level(&mut self, top: SurfaceId, mip: u32, w: u32, h: u32, bgra: &[u8]) {
         self.calls.push(Call::UploadLevel(top, mip, w, h));
@@ -167,47 +155,5 @@ impl Backend for FakeBackend {
     }
     fn draw_blit(&mut self, draw: &BlitDraw) {
         self.calls.push(Call::DrawBlit(*draw));
-    }
-    fn draw(&mut self, draw: &DrawCall) {
-        self.calls.push(Call::Draw(*draw));
-    }
-    fn swap_create(&mut self, primary: SurfaceId, _native: &NativeWindow) -> bool {
-        self.calls.push(Call::SwapCreate(primary));
-        self.swap_create_ok.unwrap_or(true)
-    }
-    fn swap_caps(&mut self, primary: SurfaceId) -> SwapCaps {
-        self.calls.push(Call::SwapCaps(primary));
-        self.caps.clone().unwrap_or(SwapCaps {
-            formats: vec![wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Bgra8Unorm],
-            present_modes: vec![wgpu::PresentMode::Fifo, wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate],
-        })
-    }
-    fn swap_configure(
-        &mut self,
-        primary: SurfaceId,
-        format: wgpu::TextureFormat,
-        w: u32,
-        h: u32,
-        mode: wgpu::PresentMode,
-    ) {
-        self.calls.push(Call::SwapConfigure(primary, format, w, h, mode));
-    }
-    fn swap_acquire(&mut self, primary: SurfaceId) -> bool {
-        self.calls.push(Call::SwapAcquire(primary));
-        !self.acquire_fails
-    }
-    fn swap_begin_pass(&mut self, primary: SurfaceId) {
-        self.calls.push(Call::SwapBeginPass(primary));
-    }
-    fn swap_present(&mut self, primary: SurfaceId) {
-        self.calls.push(Call::SwapPresent(primary));
-    }
-}
-
-pub fn ring_key(ring: RingKind) -> u64 {
-    match ring {
-        RingKind::Vertex => 0,
-        RingKind::Index => 1,
-        RingKind::Uniform => 2,
     }
 }

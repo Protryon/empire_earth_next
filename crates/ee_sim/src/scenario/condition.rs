@@ -202,55 +202,113 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32) -> u32 {
     }
 }
 
-/// `EESMCondition::Evaluate`: whether the condition holds now.
-pub fn evaluate<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
-    let mut result = false;
-    match c.kind {
-        EE_SCENARIO_CONDITION_ALWAYS_TRUE => result = true,
-        EE_SCENARIO_CONDITION_OBJECT => {
-            result = host.read(ScenarioRead::Object(c.object_index as i32)) == 1;
+/// Technology reads can share one world borrow after player choice and
+/// its capture have returned. Empty selections always fail, and only a
+/// group choice may stop at its first match.
+pub(super) trait ConditionHost: Host + super::object_effects::ObjectEffects {
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool;
+}
+
+pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool) -> bool {
+    let mut matched = false;
+    for (index, available) in results.enumerate() {
+        if any && available {
+            return true;
         }
-        EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE
-        | EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY
-        | EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY => result = evaluate_players(host, c),
-        EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE => {
-            result = if !c.has_trigger_fired && !c.is_trigger_on {
-                true
-            } else {
-                host.trigger_state(c.trigger)
-                    .is_some_and(|state| (!c.has_trigger_fired || state.fired) && (!c.is_trigger_on || state.on))
-            };
-        }
-        EE_SCENARIO_CONDITION_GAME_ATTRIBUTE => {
-            let mut time_result = true;
-            if c.uses_elapsed_time {
-                let time = host.scenario_time_ms() * 0.001;
-                result = c.min_time as f32 <= time && c.max_time as f32 >= time;
-                time_result = result;
-            }
-            if c.uses_hour && time_result {
-                let day = host.time_of_day();
-                // `unsigned long theHour = (long)(...)`: the cast's 32-bit result, then unsigned arithmetic
-                let hour = ftol(day * EE_SCENARIO_K_HOURS_PER_DAY) as u32;
-                result = (30u32.wrapping_sub(hour) % 24) >= c.hour;
-                time_result = result;
-            }
-            if c.uses_difficulty && time_result {
-                result = host.read(ScenarioRead::Difficulty) as i32 == c.difficulty as i32;
-            }
-        }
-        EE_SCENARIO_CONDITION_CHAT_CONTAINS => {
-            result = host.read(ScenarioRead::ChatContains) != 0;
-        }
-        _ => {}
+        matched = (matched || index == 0) && available;
     }
-    result
+    matched
+}
+
+#[cfg(not(test))]
+impl<G: super::entry::ScenarioGame> ConditionHost for EeScenarioHost<'_, G> {
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+        self.scene.records(|records| records.matches_technology(players, technology, any))
+    }
+}
+
+/// Read the condition and any related manager fields in one generation.
+/// Recursive evaluation and player draws resume after releasing that generation.
+pub(super) enum Evaluation {
+    Ready(bool),
+    Object(u32),
+    Players(EeScenarioCondition),
+    Chat { needle: Vec<u8>, message: Vec<u8> },
+}
+
+impl Evaluation {
+    pub(super) fn prepare(
+        lists: &super::store::ScenarioLists<'_>,
+        id: crate::ids::ScenarioElementId,
+        c: EeScenarioCondition,
+        day: f32,
+        difficulty: i32,
+    ) -> Self {
+        match c.kind {
+            EE_SCENARIO_CONDITION_ALWAYS_TRUE => Self::Ready(true),
+            EE_SCENARIO_CONDITION_OBJECT => Self::Object(c.object_index),
+            EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE
+            | EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY
+            | EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY => Self::Players(c),
+            EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE => Self::Ready(
+                (!c.has_trigger_fired && !c.is_trigger_on)
+                    || lists.trigger(c.trigger as usize).is_some_and(|trigger| {
+                        let state = &trigger.mFields;
+                        (!c.has_trigger_fired || state.mHasFired) && (!c.is_trigger_on || state.mIsOn)
+                    }),
+            ),
+            EE_SCENARIO_CONDITION_GAME_ATTRIBUTE => {
+                let time = lists.manager().map_or(0., |manager| manager.fields.mTime);
+                Self::Ready(game_matches(&c, time, day, difficulty))
+            }
+            EE_SCENARIO_CONDITION_CHAT_CONTAINS => Self::Chat {
+                needle: lists
+                    .by_id(id)
+                    .and_then(|element| element.as_condition())
+                    .map_or_else(Vec::new, |condition| condition.mChatText.bytes_vec()),
+                message: lists.manager().map_or_else(Vec::new, |manager| manager.data.mLastChatText.bytes_vec()),
+            },
+            _ => Self::Ready(false),
+        }
+    }
+
+    pub(super) fn resolve(self, host: &mut impl ConditionHost) -> bool {
+        match self {
+            Self::Ready(result) => result,
+            Self::Object(index) => host.evaluate_object(index).unwrap_or(false),
+            Self::Players(c) => evaluate_players(host, &c),
+            Self::Chat { needle, message } => super::object_reads::chat_contains(needle, message),
+        }
+    }
+}
+
+fn game_matches(c: &EeScenarioCondition, time_ms: f32, day: f32, difficulty: i32) -> bool {
+    if c.uses_elapsed_time {
+        let time = time_ms * 0.001;
+        if !(c.min_time as f32 <= time && c.max_time as f32 >= time) {
+            return false;
+        }
+    }
+    if c.uses_hour {
+        // Convert to a signed 32-bit hour before the unsigned subtraction.
+        let hour = ftol(day * EE_SCENARIO_K_HOURS_PER_DAY) as u32;
+        if 30u32.wrapping_sub(hour) % 24 < c.hour {
+            return false;
+        }
+    }
+    if c.uses_difficulty {
+        return difficulty == c.difficulty as i32;
+    }
+    c.uses_elapsed_time || c.uses_hour
 }
 
 /// The player conditions (attribute, technology, diplomacy) for any or all of the chosen players.
-fn evaluate_players<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
+fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCondition) -> bool {
     let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true);
     let any = chosen == -1;
+    if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY {
+        return !players.is_empty() && host.matches_technology(&players, c.technology, any);
+    }
     let mut result = false;
     for (i, &p) in players.iter().enumerate() {
         let mut player_result = false;
@@ -296,13 +354,6 @@ fn evaluate_players<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
             } else {
                 player_result = compare(value, c.op, c.amount);
             }
-        } else if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY && host.read(ScenarioRead::PlayerExists(p)) != 0 {
-            let tech = c.technology;
-            if (tech as i64) < host.read(ScenarioRead::EpochCount) {
-                player_result = host.read(ScenarioRead::Epoch(p)) >= tech as i64;
-            } else {
-                player_result = host.technology_available(p, tech);
-            }
         }
         if any {
             result = player_result;
@@ -324,10 +375,7 @@ mod tests {
     /// A scripted world: players with flags and values, a random stream, a log of every read.
     #[derive(Default)]
     struct World {
-        trigger: Option<TriggerState>,
         available: bool,
-        time_ms: f32,
-        day: f32,
         players: u32,
         exists: Vec<bool>,
         human: Vec<bool>,
@@ -337,21 +385,20 @@ mod tests {
         log: Vec<ScenarioRead>,
     }
 
+    impl ConditionHost for World {
+        fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+            technology_matches(
+                players.iter().map(|&player| {
+                    self.exists[player as usize]
+                        && player == 1
+                        && (technology == 4 || (technology == 100 && self.available))
+                }),
+                any,
+            )
+        }
+    }
+
     impl Host for World {
-        fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-            assert_eq!(index, 3);
-            self.trigger
-        }
-        fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-            assert_eq!((player, technology), (1, 100));
-            self.available
-        }
-        fn scenario_time_ms(&mut self) -> f32 {
-            self.time_ms
-        }
-        fn time_of_day(&mut self) -> f32 {
-            self.day
-        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
             self.log.push(op);
             match op {
@@ -475,18 +522,18 @@ mod tests {
         c.player = 9; // player 3
         c.attribute = 2;
         c.amount = 30;
-        assert!(evaluate(&mut w, &c));
+        assert!(Evaluation::Players(c).resolve(&mut w));
         c.amount = 31;
-        assert!(!evaluate(&mut w, &c));
+        assert!(!Evaluation::Players(c).resolve(&mut w));
         // against player 2's stone, every other of a group (all computers: 2 and 3)
         c.uses_player_attribute = true;
         c.other_player = 4;
         c.other_attribute = 2;
         c.op = 4; // >
         w.values.insert(ScenarioRead::Resource(2, 4), 20);
-        assert!(evaluate(&mut w, &c));
+        assert!(Evaluation::Players(c).resolve(&mut w));
         w.values.insert(ScenarioRead::Resource(2, 4), 40);
-        assert!(!evaluate(&mut w, &c));
+        assert!(!Evaluation::Players(c).resolve(&mut w));
     }
 
     #[test]
@@ -497,18 +544,18 @@ mod tests {
         c.player = 4; // every computer: a group (the choice -1), so any of them
         c.other_player = 7; // player 1
         c.diplomacy = 1;
-        assert!(!evaluate(&mut w, &c));
+        assert!(!Evaluation::Players(c).resolve(&mut w));
         w.values.insert(ScenarioRead::Enemy(3, 1), 1);
-        assert!(evaluate(&mut w, &c));
+        assert!(Evaluation::Players(c).resolve(&mut w));
         // a random player with nature, not single: one chosen, so every listed player must hold
         c.player = 5;
         w.draws = vec![3];
-        assert!(!evaluate(&mut w, &c));
+        assert!(!Evaluation::Players(c).resolve(&mut w));
         for p in 0..3 {
             w.values.insert(ScenarioRead::Enemy(p, 1), 1);
         }
         w.draws = vec![1];
-        assert!(evaluate(&mut w, &c));
+        assert!(Evaluation::Players(c).resolve(&mut w));
         assert!(w.draws.is_empty());
     }
 
@@ -517,62 +564,95 @@ mod tests {
         let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
         c.player = 7;
-        w.values.insert(ScenarioRead::EpochCount, 15);
-        w.values.insert(ScenarioRead::Epoch(1), 4);
         c.technology = 4;
-        assert!(evaluate(&mut w, &c));
+        assert!(Evaluation::Players(c).resolve(&mut w));
         c.technology = 5;
-        assert!(!evaluate(&mut w, &c));
+        assert!(!Evaluation::Players(c).resolve(&mut w));
         c.technology = 100;
-        assert!(!evaluate(&mut w, &c));
+        assert!(!Evaluation::Players(c).resolve(&mut w));
         w.available = true;
-        assert!(evaluate(&mut w, &c));
+        assert!(Evaluation::Players(c).resolve(&mut w));
+    }
+
+    #[test]
+    fn technology_groups_short_circuit_and_random_choices_visit_every_slot() {
+        let mut w = world();
+        let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
+        c.technology = 4;
+        c.player = 3;
+        w.human[2] = true;
+        assert!(Evaluation::Players(c).resolve(&mut w));
+        c.player = 6;
+        w.draws = vec![1];
+        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(w.draws.is_empty());
+        for (any, expected) in [(true, 1), (false, 3)] {
+            let mut checked = 0;
+            let outcomes = [true, false, true].into_iter().inspect(|_| checked += 1);
+            assert_eq!(technology_matches(outcomes, any), any);
+            assert_eq!(checked, expected);
+        }
+        assert!(!technology_matches(std::iter::empty(), false));
     }
 
     #[test]
     fn game_attributes_chain_time_hour_and_difficulty() {
-        let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_GAME_ATTRIBUTE);
-        assert!(!evaluate(&mut w, &c));
+        assert!(!game_matches(&c, 0., 0., 0));
         c.uses_elapsed_time = true;
         c.min_time = 10;
         c.max_time = 20;
-        w.time_ms = 15000.0;
-        assert!(evaluate(&mut w, &c));
-        w.time_ms = 25000.0;
-        assert!(!evaluate(&mut w, &c));
+        assert!(game_matches(&c, 15000., 0., 0));
+        assert!(!game_matches(&c, 25000., 0., 0));
         c.uses_elapsed_time = false;
         c.uses_hour = true;
-        // time of day 0.25: (long)(-6.0) = -6; (30 + 6) % 24 = 12
-        w.day = 0.25;
+        // At day 0.25 the signed hour is -6, so (30 + 6) % 24 is 12.
         c.hour = 12;
-        assert!(evaluate(&mut w, &c));
+        assert!(game_matches(&c, 0., 0.25, 0));
         c.hour = 13;
-        assert!(!evaluate(&mut w, &c));
+        assert!(!game_matches(&c, 0., 0.25, 0));
         c.hour = 0;
         c.uses_difficulty = true;
         c.difficulty = 2;
-        w.values.insert(ScenarioRead::Difficulty, 2);
-        assert!(evaluate(&mut w, &c));
-        w.values.insert(ScenarioRead::Difficulty, 1);
-        assert!(!evaluate(&mut w, &c));
+        assert!(game_matches(&c, 0., 0.25, 2));
+        assert!(!game_matches(&c, 0., 0.25, 1));
     }
 
     #[test]
-    fn trigger_attributes_test_fired_then_on() {
+    fn trigger_and_chat_tests_keep_the_records_selected_before_evaluation() {
+        use crate::scenario::{
+            lists::ScenarioElementKind::{Conditions, Triggers},
+            store::{ScenarioLists, ScenarioStore},
+        };
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let trigger = store.new_element(Triggers);
+        let id = store.new_element(Conditions);
+        let mgr = store.manager_mut(manager).unwrap();
+        mgr.lists.list_mut(Conditions).push(id);
+        mgr.lists.list_mut(Triggers).push(trigger);
+        mgr.data.mLastChatText.assign_bytes(b"new MESSAGE");
+        store.element_mut(id).unwrap().as_condition_mut().unwrap().mChatText.assign_bytes(b"message");
+        let prepare =
+            |store: &ScenarioStore, c| Evaluation::prepare(&ScenarioLists::new(store, Some(manager)), id, c, 0., 0);
         let mut w = world();
         let mut c = condition(EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE);
         c.trigger = 3;
-        assert!(evaluate(&mut w, &c));
+        assert!(prepare(&store, c).resolve(&mut w));
         c.has_trigger_fired = true;
-        w.trigger = Some(TriggerState { fired: true, on: false });
-        assert!(evaluate(&mut w, &c));
+        assert!(!prepare(&store, c).resolve(&mut w));
+        c.trigger = 0;
+        let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
+        fields.mHasFired = true;
+        fields.mIsOn = false;
+        assert!(prepare(&store, c).resolve(&mut w));
         c.is_trigger_on = true;
-        assert!(!evaluate(&mut w, &c));
-        w.trigger = Some(TriggerState { fired: true, on: true });
-        assert!(evaluate(&mut w, &c));
-        w.trigger = None;
-        c.is_trigger_on = false;
-        assert!(!evaluate(&mut w, &c));
+        assert!(!prepare(&store, c).resolve(&mut w));
+        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mIsOn = true;
+        let ready = prepare(&store, c);
+        let chat = prepare(&store, condition(EE_SCENARIO_CONDITION_CHAT_CONTAINS));
+        store.remove_manager(manager);
+        assert!(ready.resolve(&mut w));
+        assert!(chat.resolve(&mut w));
     }
 }

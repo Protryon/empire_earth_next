@@ -16,6 +16,7 @@ use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
 use crate::screens::form_managers::with_sci_fields;
 use crate::screens::uit_direct::sbt_game_resources;
+use ee_base::fs::FileHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
 
@@ -220,7 +221,7 @@ pub(crate) fn gv_camera_mode() -> i32 {
     camera_mode() as i32
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
-    ee_render::gfx::input_views::set_mouse_frozen(frozen)
+    crate::rts::mouse::with(|m| m.set_frozen(frozen));
 }
 // the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
 pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
@@ -256,31 +257,33 @@ pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
 
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)
 
-pub(crate) fn sci_map(m: usize) -> usize {
+pub(crate) fn sci_map(m: usize) -> FileHandle {
     with_sci_fields(m, |f| f.mMap)
 }
-pub(crate) fn sci_file(m: usize) -> usize {
+pub(crate) fn sci_file(m: usize) -> FileHandle {
     with_sci_fields(m, |f| f.mFile)
 }
-pub(crate) fn sci_sound(m: usize) -> usize {
+pub(crate) fn sci_sound(m: usize) -> FileHandle {
     with_sci_fields(m, |f| f.mSound)
 }
 pub(crate) fn sci_map_null(m: usize) {
-    with_sci_fields(m, |f| f.mMap = 0)
+    with_sci_fields(m, |f| f.mMap = FileHandle::NULL)
 }
 pub(crate) fn sci_file_null(m: usize) {
-    with_sci_fields(m, |f| f.mFile = 0)
+    with_sci_fields(m, |f| f.mFile = FileHandle::NULL)
 }
 pub(crate) fn sci_sound_null(m: usize) {
-    with_sci_fields(m, |f| f.mSound = 0)
+    with_sci_fields(m, |f| f.mSound = FileHandle::NULL)
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
 
 /// Resolve the current player and selected unit against the same published session.
 pub(crate) fn current_lead_unit_id() -> u64 {
-    let world = crate::gamecpp::records::PublishedWorld::capture();
-    world.owner.map_or(u64::MAX, |owner| ee_sim::units::uu_ffi::lead_unit_id_in(owner, world.current() as u64) as u64)
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let Some(owner) = scope.owner.filter(|_| scope.view().is_some()) else { return u64::MAX };
+        owner.inspect(std::panic::Location::caller(), ee_sim::units::uu_reads::current_lead_unit_id) as u64
+    })
 }
 
 // ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)
@@ -292,39 +295,37 @@ pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShim
 }
 
 /// `*spec = *static_cast<FSFileSpec*>(file)`.
-fn spec_assign(spec: usize, file: usize) {
-    use ee_base::fs::cppfile::CppFile;
-    let mut dst = unsafe { CppFile::from_raw(spec as *mut _) };
-    let src = unsafe { CppFile::from_raw(file as *mut _) };
-    if spec == file {
+fn spec_assign(dst: FileHandle, src: FileHandle) {
+    if dst == src {
         // Assignment resets open/search state even for the same spec. Snapshot the name first.
-        let copy = ee_base::fs::spec::TempSpec::clone_from(src.as_file().as_spec());
-        dst.as_file_mut().as_spec_mut().assign(&copy.0);
+        dst.with(|f| {
+            let copy = ee_base::fs::spec::TempSpec::clone_from(f.spec());
+            f.spec_mut().assign(&copy.0);
+        });
     } else {
-        dst.as_file_mut().as_spec_mut().assign(src.as_file().as_spec());
+        dst.with(|d| src.with(|s| d.spec_mut().assign(s.spec())));
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn sci_spec_from_map(m: usize, spec: usize) {
+pub(crate) fn sci_spec_from_map(m: usize, spec: FileHandle) {
     spec_assign(spec, sci_map(m))
 }
 #[cfg(not(test))]
-pub(crate) fn sci_spec_from_file(m: usize, spec: usize) {
+pub(crate) fn sci_spec_from_file(m: usize, spec: FileHandle) {
     spec_assign(spec, sci_file(m))
 }
 #[cfg(not(test))]
-pub(crate) fn sci_spec_from_sound(m: usize, spec: usize) {
+pub(crate) fn sci_spec_from_sound(m: usize, spec: FileHandle) {
     spec_assign(spec, sci_sound(m))
 }
 
 /// `gDataPath->FindFile(UString(name), (FSFileSpec*&)m->mFile)`.
 #[cfg(not(test))]
-pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
-    let mut file = sci_file(m);
-    let r = crate::screens::fs_direct::data_find_file(name, crate::screens::game_cpp::EeScreensShimPtrOut(&mut file));
+pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> ee_base::fs::Result<()> {
+    let file = crate::screens::fs_direct::find_data_file(name.bytes())?;
     with_sci_fields(m, |f| f.mFile = file);
-    r as i64
+    Ok(())
 }
 
 // ---- a save header's record (player/tech round 10: gamecpp persist_parts.rs)
@@ -377,14 +378,16 @@ fn intro_spec_assignment_preserves_names_on_self_assignment_and_resets_access() 
     source.0.volume.assign_bytes(b"disk");
     source.0.directory.assign_bytes(b"scenarios/");
     source.0.file.assign_bytes(b"test.scn");
-    let mut target = TempSpec::new();
+    let target = TempSpec::new();
     let read_access = target.0.file_access;
-    let dst = core::ptr::from_mut(&mut target.0) as usize;
-    spec_assign(dst, core::ptr::from_mut(&mut source.0) as usize);
-    source.0.file.assign_bytes(b"other.scn");
-    target.0.file_access = 2;
-    let same = core::ptr::from_mut(&mut target.0) as usize;
-    spec_assign(same, same);
+    let dst = ee_base::fs::FileHandle::own(target);
+    let src = ee_base::fs::FileHandle::own(source);
+    spec_assign(dst, src);
+    src.with(|f| f.spec_mut().file.assign_bytes(b"other.scn"));
+    src.free();
+    dst.with(|f| f.spec_mut().file_access = 2);
+    spec_assign(dst, dst);
+    let target = dst.release().expect("an owned spec");
     assert_eq!(target.0.volume.bytes(), b"disk");
     assert_eq!(target.0.directory.bytes(), b"scenarios/");
     assert_eq!(target.0.file.bytes(), b"test.scn");

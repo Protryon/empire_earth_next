@@ -133,7 +133,7 @@ pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
 
 fn continent_center(world: &World, x: i32, y: i32) -> Option<Tile> {
     let manager = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
-    let id = manager.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+    let id = manager.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
     let continent = manager.continent_of_id(id);
     if continent == 0 {
         return None;

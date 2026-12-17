@@ -6,7 +6,6 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
@@ -360,22 +359,13 @@ pub fn dump_state(path: &str) {
         ld(i64::from(physics.mTickRandom)),
         physics.mTicksToProcess as i32
     ));
-    // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
-    for (l, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"]) {
-        let ids = owner
-            .inspect(std::panic::Location::caller(), |world| ee_sim::app::active_ffi::active_record_ids_in(world, l));
-        let mut s = format!("{name} {}:", ids.len());
-        for id in ids {
-            s.push_str(&format!(" {id}"));
-        }
-        s.push('\n');
-        o.push(&s);
-    }
-    dump_players(&mut o, owner);
-    // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
-    // SAFETY: the simulation thread's dump, the world live
-    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(owner)));
-    o.push(&ee_sim::astar::pm::dump_text(owner, ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
+    let roster = gc::records::PublishedWorld::capture();
+    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
+    let (players, searches) = owner.inspect(std::panic::Location::caller(), |world| {
+        (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world))
+    });
+    o.push(&players);
+    o.push(&searches);
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
         dump_unit(&mut o, owner, u);
@@ -385,36 +375,50 @@ pub fn dump_state(path: &str) {
     dump_regions(&mut o, owner);
 }
 
-fn dump_players(o: &mut Out, owner: &crate::sim_world::WorldCell) {
-    let n = lu(h(O::NumPlayers, 0, &[]));
-    for i in 0..n {
-        let p = crate::tech_tree::objects::world_player(i64::from(i));
-        if p == 0 {
+/// Sample active queues, player chains and AI synchronization data from
+/// the same generation. File writes occur after the read ends.
+fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for (list, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"])
+    {
+        let ids = ee_sim::app::active_ffi::active_record_ids_in(world, list);
+        write!(text, "{name} {}:", ids.len()).unwrap();
+        for id in ids {
+            write!(text, " {id}").unwrap();
+        }
+        text.push('\n');
+    }
+    text.push_str(&player_dump(world, slots));
+    text.push_str(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(world)));
+    text
+}
+
+/// Keep the published order for both sections. During loading the saved
+/// fields belong to the published allocation, but the epoch comes from
+/// the player installed at its slot.
+fn player_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+    use ee_sim::world::PlayerView;
+    let mut s = String::new();
+    let mut chains = String::new();
+    for (i, &handle) in slots.iter().enumerate() {
+        if handle == 0 {
             continue;
         }
-        let saved = gc::records::saved(p as usize);
-        let mut s = format!(
-            "P {i} pop={} eog={} epoch={} res=",
-            ld(saved.mPopulationCount as i64),
-            ld(saved.mEndOfGameCount as i64),
-            ld({
-                let t = crate::tech_tree::objects::player_tree(p as usize);
-                if t != 0 {
-                    crate::tech_tree::objects::current_epoch(t)
-                } else {
-                    -1
-                }
-            })
-        );
-        for r in 0..5 {
-            if r != 0 {
+        let p = world.player_by_handle(handle).expect("published dump player");
+        let epoch = PlayerView::from_world_handle(world, handle)
+            .and_then(|view| view.player().objects.mTechnologies)
+            .map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+        let saved = &p.saved;
+        s.push_str(&format!("P {i} pop={} eog={} epoch={epoch} res=", saved.mPopulationCount, saved.mEndOfGameCount));
+        for (index, &amount) in saved.mResourceCaps[RESOURCE_FOOD..RESOURCE_FOOD + 5].iter().enumerate() {
+            if index != 0 {
                 s.push(',');
             }
-            s.push_str(&hexf(pl_saved(p).mResourceCaps[RESOURCE_FOOD + r] as f64));
+            s.push_str(&hexf(f64::from(amount)));
         }
         s.push('\n');
-        // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
-        let snapshot = ee_sim::units::player_lists::player_area_snapshot(owner, p as u64);
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, handle);
         for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
@@ -439,28 +443,14 @@ fn dump_players(o: &mut Out, owner: &crate::sim_world::WorldCell) {
             }
             s.push('\n');
         }
-        o.push(&s);
-    }
-    // each player's unit list in its order (save 0.270)
-    for i in 0..lu(gc::map::num_players()) {
-        let p = crate::gamecpp::records::g_player(i as usize);
-        if p == 0 {
-            continue;
+        chains.push_str(&format!("PLAYERUNITS {i}:"));
+        for unit in PlayerView::from_player(p).units_in(world) {
+            chains.push_str(&format!(" {}", unit.id()));
         }
-        let mut s = format!("PLAYERUNITS {i}:");
-        let mut u = gc::pobj(p).mFirstUnit.raw();
-        while u != 0 {
-            s.push_str(&format!(" {}", lu(gc::unit_id(u))));
-            u = crate::gamecpp::records::unit_next(u);
-        }
-        s.push('\n');
-        o.push(&s);
+        chains.push('\n');
     }
-}
-
-/// A player's saved numbers (`static_cast<EeUnitsPlayerSaved*>`).
-fn pl_saved<'a>(p: usize) -> &'a EeUnitsPlayerSaved {
-    gc::records::saved(p)
+    s.push_str(&chains);
+    s
 }
 
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
@@ -668,6 +658,34 @@ fn dump_regions(o: &mut Out, owner: &crate::sim_world::WorldCell) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_dump_preserves_slot_gaps_and_separates_unit_chains() {
+        use ee_sim::units::player_objects::UnitPtrHandle;
+        let mut world = ee_sim::World::new();
+        let mut p = Box::new(ee_sim::world::Player::new());
+        let tree = world.tech_mut().new_tree();
+        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
+        p.objects.mTechnologies = Some(tree);
+        p.saved.mResourceCaps[2] = 1;
+        p.saved.mPopulationCount = 2;
+        p.saved.mEndOfGameCount = 3;
+        let mut u = Box::new(ee_sim::world::Unit::new(false));
+        u.rts.mUnitID = u32::MAX;
+        let head = world.units_mut().insert(u, false).1;
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+        let first = world.register_unplaced_player(p);
+        world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
+        let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
+        let text = player_dump(&world, &[0, first, 0, last]);
+        assert!(text.starts_with("P 1 pop=2 eog=3 epoch=4 res=0x1.0000000000000p+0,"));
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
+        assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
+        let snapshot = roster_dump(&world, &[0, first, 0, last]);
+        assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
+    }
 
     #[test]
     fn checksum_without_a_live_physics_worker_reads_nothing() {

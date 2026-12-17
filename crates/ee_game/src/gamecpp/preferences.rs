@@ -210,7 +210,7 @@ fn write_settings(game_options: bool) -> i32 {
 pub fn ee_gamecpp_prefs_is_not_korean() -> bool {
     // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
     let os = i64::from(ee_base::util::system::os_language());
-    let strings = i64::from(ee_base::util::strings::ee_util_resource_strings_language());
+    let strings = i64::from(ee_base::util::strings::resource_strings_language());
     let resources = if strings != 0 { strings } else { os & 0xffff };
     !(resources == KOREAN || os == KOREAN)
 }
@@ -228,8 +228,8 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
 /// `EESetTextureResolution`.
 pub fn ee_gamecpp_prefs_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
-    let directory = directory.map_or(std::ptr::null(), |d| d.as_ptr());
-    super::texpack_set(directory, shift, drop);
+    let directory = directory.map_or(&[][..], CStr::to_bytes);
+    ee_render::renderer::texture_files::with_pack(|pack| pack.set(directory, shift, drop));
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
@@ -344,34 +344,31 @@ pub fn ee_gamecpp_prefs_init_defaults() {
 #[cfg(not(test))]
 mod sys {
 
-    use ee_render::gx::ffi::gx_set_brightness;
-    use ee_render::gx::ffi::gx_set_frame_limit;
-    use ee_render::gx::ffi::gx_set_render_percent;
-    use ee_render::gx::ffi::gx_set_texture_filtering;
+    use ee_render::gx::ffi::settings;
     pub fn render_percent(percent: u32) {
-        gx_set_render_percent(percent)
+        settings().set_render_percent(percent)
     }
     pub fn frame_limit(frames_per_second: i32) {
-        gx_set_frame_limit(frames_per_second)
+        settings().set_frame_limit(i64::from(frames_per_second))
     }
     pub fn texture_filtering(mode: u32) {
-        gx_set_texture_filtering(mode)
+        settings().set_texture_filtering(mode)
     }
     pub fn brightness(gamma: f32) {
-        gx_set_brightness(gamma)
+        settings().set_brightness(gamma)
     }
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        ee_render::gx::ffi::with_renderer(|r| {
+        ee_render::renderer::system::with_renderer(|r| {
             r.set_stats_every(every);
         });
     }
     pub fn master_volume(volume: f32) {
-        ee_audio::mixer::ffi::SPIMSetMasterVolume(volume)
+        ee_audio::mixer::real::SPIMSetMasterVolume(volume)
     }
     pub fn output_device(name: &str) {
-        ee_audio::mixer::ffi::SPIMSetOutputDevice(name)
+        ee_audio::mixer::real::SPIMSetOutputDevice(name)
     }
 }
 

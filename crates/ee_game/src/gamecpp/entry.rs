@@ -11,8 +11,7 @@
 
 use std::ffi::{CStr, CString};
 
-use ee_base::fs::spec::{EeFsSpec, FsFileMut, TempSpec};
-use ee_base::fs::status;
+use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
@@ -73,7 +72,7 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)) != status::OK {
+    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)).is_err() {
         return 0;
     }
     let excluded = entry_excluded_name();
@@ -83,7 +82,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
         if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
             files.push(TempSpec::clone_from(&found.0));
         }
-        if directory.next_file(&mut found.0) != status::OK {
+        if directory.next_file(&mut found.0).is_err() {
             break;
         }
     }
@@ -92,21 +91,20 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let mut checksum = 0;
     let mut buffer = [0u8; ENTRY_CHUNK];
     for mut file in files {
-        if file.0.open(1) != status::OK {
+        if file.0.open(1).is_err() {
             continue;
         }
-        let mut length = 0;
-        file.0.get_length(&mut length);
+        let mut length = file.0.length().unwrap_or(0);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as u32);
-            let (_, read) = file.0.read_bytes(&mut buffer[..amount as usize]);
+            let read = file.0.read_bytes(&mut buffer[..amount as usize]).map_or(0, |n| n as u32);
             if read == 0 || read > amount {
                 break;
             }
             checksum = entry_byte_sum(checksum, &buffer[..read as usize]);
             length -= read;
         }
-        file.0.close();
+        let _ = file.0.close();
     }
     checksum
 }
@@ -316,7 +314,7 @@ fn start_client(tries: Option<i32>) {
     super::entry_new_client();
     if let Some(tries) = tries {
         if let Some(c) = super::net::global().client {
-            c.set_max_num_connection_trys(tries as u32);
+            c.set_max_num_connection_trys(tries as u32).ok();
         }
     }
     super::entry_client_start_threads();
@@ -367,16 +365,16 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     let name_c = cstr(name);
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
-    let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
+    // the found file's name (the file itself is not kept)
     let (opened, file_bytes) = {
         let fs_name = ee_base::ustring::UString::from_bytes(&full);
         let mut dir = TempSpec::startup();
-        let r = super::startup::with_data_path(|path| path.find_file(&fs_name, &mut file_ptr, &mut dir.0))
-            .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
-        let bytes = if r == ENTRY_OK { super::records::ref_of(file_ptr).file.bytes().to_vec() } else { Vec::new() };
-        (r, bytes)
+        match super::startup::with_data_path(|path| path.find_file(&fs_name, &mut dir.0)) {
+            Some(Ok(mut found)) => (ENTRY_OK, found.spec_mut().file.bytes().to_vec()),
+            Some(Err(error)) => (error.code() as i64, Vec::new()),
+            None => (ee_base::fs::Error::NotFound.code() as i64, Vec::new()),
+        }
     };
-    let file = file_ptr as P;
     if opened == ENTRY_OK {
         super::entry_options_write_lock(true);
         super::options::ee_gamecpp_options_set_defaults(
@@ -388,11 +386,10 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
         super::entry_options_write_lock(false);
-        super::file_spec_delete(file);
         super::records::g_state_options().mIsMultiplayer = false;
         super::entry_new_server();
         if let Some(s) = super::net::global().server {
-            s.start_threads();
+            s.start_threads().ok();
         }
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
         super::records::g_state_options().mLoadType = 2;
@@ -404,7 +401,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message, 0xff);
+        super::net::global().local_input(message, 0xff).ok();
     } else {
         start_client(None);
     }
@@ -519,7 +516,7 @@ struct ResourceFileObj {
 
 /// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
 fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
-    let lang = ee_base::util::strings::ee_util_resource_strings_language();
+    let lang = ee_base::util::strings::resource_strings_language();
     let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
     let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
     super::globals::set!(gResource, ptr);
@@ -569,7 +566,7 @@ pub fn run(command_line: &str) -> i32 {
         {
             // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
             // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-            ee_render::geval::viewport_ffi::ee_ge_viewport_default(&mut *gobj::gViewport.as_mut_ptr().cast());
+            super::rast::update_game_viewport(|viewport| *viewport = Default::default());
             crate::won_glue::init_won_glue();
             crate::fixture::ffi::ee_fixture_configure(&session.shared.defeat_guard);
         }
@@ -584,7 +581,7 @@ pub fn run(command_line: &str) -> i32 {
             super::window_pump::install();
             let com = com_initialize();
             crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
-            ee_base::util::fp::set_precision(ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32);
+            ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)

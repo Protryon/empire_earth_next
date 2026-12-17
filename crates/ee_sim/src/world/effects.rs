@@ -3,8 +3,9 @@
 //! can reenter after the arena borrow ends. A standalone owner may drop these
 //! events and never needs to install a renderer.
 
+#[cfg(test)]
 use super::game_hooks::GameWorld;
-use super::outputs::Output;
+use super::outputs::{MediaRequest, Output};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
 use std::sync::{Mutex, MutexGuard};
@@ -143,38 +144,29 @@ impl EffectRequest<'_> {
 }
 
 impl crate::World {
+    /// Reserve the logical handle under the same borrow as the gameplay
+    /// change that requested it. Presentation receives it after commit.
+    pub fn create_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+        let Some(plan) = request.admission(self) else {
+            self.emit_effect(request);
+            return EffectCreated::default();
+        };
+        if !plan.create {
+            return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
+        }
+        let handle = EffectHandle(self.shared.effect_handles.reserve());
+        self.outputs.push(Output::Effect { request, reserved: Some(handle) });
+        EffectCreated { result: plan.result, handle }
+    }
+
+    pub fn destroy_effect(&mut self, handle: EffectHandle) {
+        self.outputs.push(Output::DestroyEffect(handle));
+    }
+
     /// Queue a presentation event while resolving the effect in this world.
     /// Delivery waits until the current arena borrow ends.
     pub(crate) fn emit_effect(&mut self, request: EffectRequest<'static>) {
-        self.outputs.push(Output::Effect { request, reserved: None });
-    }
-}
-
-impl dyn GameWorld + '_ {
-    pub fn emit_effect(&self, request: EffectRequest<'static>) {
-        self.update(|world| world.emit_effect(request));
-    }
-
-    /// Reserve the unit's saved handle before delivering the presentation
-    /// event. A reentrant request cannot take the same ID. Device setup
-    /// occurs separately and never decides which handle the unit keeps.
-    pub fn create_effect(&self, request: EffectRequest<'static>) -> EffectCreated {
-        self.update(|world| {
-            let Some(plan) = request.admission(world) else {
-                world.outputs.push(Output::Effect { request, reserved: None });
-                return EffectCreated::default();
-            };
-            if !plan.create {
-                return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
-            }
-            let handle = EffectHandle(world.shared.effect_handles.reserve());
-            world.outputs.push(Output::Effect { request, reserved: Some(handle) });
-            EffectCreated { result: plan.result, handle }
-        })
-    }
-
-    pub fn destroy_effect(&self, handle: EffectHandle) {
-        self.update(|world| world.outputs.push(Output::DestroyEffect(handle)));
+        MediaRequest::effect(request).queue(self);
     }
 }
 
@@ -193,8 +185,8 @@ mod tests {
     fn standalone_requests_are_ordered_and_session_local() {
         let first: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
         let other: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
-        first.emit_effect(request(1));
-        first.destroy_effect(EffectHandle(9));
+        MediaRequest::effect(request(1)).submit(first);
+        first.update(|w| w.destroy_effect(EffectHandle(9)));
         assert_eq!(other.update(crate::World::take_outputs), None);
         assert_eq!(
             first.update(crate::World::take_outputs).unwrap(),
@@ -213,23 +205,47 @@ mod tests {
     fn admission_rejects_unknown_and_filtered_effects_without_spending_handles() {
         let owner: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
         let missing = EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE };
-        assert_eq!(owner.create_effect(request(7)), missing);
+        assert_eq!(owner.update(|w| w.create_effect(request(7))), missing);
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
         let attachment = EffectRequest {
             graphic_effect: table.fixture(fields, 0) as u64,
             place: EffectPlace::Unit { unit: 42, keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
-        assert_eq!(owner.create_effect(attachment), missing);
-        assert_eq!(owner.create_effect(placed(owner, 1)), EffectCreated::default());
+        assert_eq!(owner.update(|w| w.create_effect(attachment)), missing);
+        let placed_request = placed(owner, 1);
+        assert_eq!(owner.update(|w| w.create_effect(placed_request)), EffectCreated::default());
         assert_eq!(owner.update(crate::World::take_outputs), None);
         let request = placed(owner, 0);
-        let id = owner.create_effect(request).handle;
+        let id = owner.update(|w| w.create_effect(request)).handle;
         assert_eq!(id, EffectHandle(1));
-        owner.destroy_effect(id);
+        owner.update(|w| w.destroy_effect(id));
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect { request, reserved: Some(id) }, Output::DestroyEffect(id)]
+        );
+    }
+
+    #[test]
+    fn one_shots_and_releases_keep_order_without_spending_handles() {
+        let owner: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
+        let graphic = placed(owner, 0);
+        let events = owner.update(|world| {
+            let first = world.create_effect(graphic);
+            world.emit_effect(graphic);
+            world.destroy_effect(first.handle);
+            let second = world.create_effect(graphic);
+            assert_eq!((first.handle, second.handle), (EffectHandle(1), EffectHandle(2)));
+            world.take_outputs().unwrap()
+        });
+        assert_eq!(
+            events,
+            [
+                Output::Effect { request: graphic, reserved: Some(EffectHandle(1)) },
+                Output::Effect { request: graphic, reserved: None },
+                Output::DestroyEffect(EffectHandle(1)),
+                Output::Effect { request: graphic, reserved: Some(EffectHandle(2)) },
+            ]
         );
     }
 
@@ -247,7 +263,7 @@ mod tests {
             let owner: &dyn GameWorld = self;
             for event in events.unwrap_or_default() {
                 if let Output::Effect { request, reserved: Some(EffectHandle(1)) } = event {
-                    assert_eq!(owner.create_effect(request).handle, EffectHandle(2));
+                    assert_eq!(owner.update(|w| w.create_effect(request)).handle, EffectHandle(2));
                 }
             }
         }
@@ -256,6 +272,10 @@ mod tests {
     #[test]
     fn reentrant_requests_reserve_distinct_handles() {
         let owner: &dyn GameWorld = &Immediate(TestOwner(Mutex::new(crate::World::new())));
-        assert_eq!(owner.create_effect(placed(owner, 0)), EffectCreated { result: 0, handle: EffectHandle(1) });
+        let placed_request = placed(owner, 0);
+        assert_eq!(
+            owner.update(|w| w.create_effect(placed_request)),
+            EffectCreated { result: 0, handle: EffectHandle(1) }
+        );
     }
 }

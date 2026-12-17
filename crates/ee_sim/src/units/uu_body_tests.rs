@@ -11,9 +11,12 @@ enum Event {
 #[derive(Default)]
 struct Mock {
     world: Box<crate::World>,
+    site_edits: usize,
+    notifications: BTreeMap<u64, u64>,
+    site_reads: std::cell::Cell<usize>,
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
-    assigned: Vec<(u64, u64, bool)>,
+    assigned: Vec<(u64, u64, Option<u64>)>,
     attack_goal: u64,
     target: u64,
     replacements: Vec<(u64, [u64; 2])>,
@@ -26,26 +29,12 @@ struct Mock {
     placements: BTreeMap<u64, Placement>,
     players: BTreeMap<i64, u64>,
     local: u64,
-    on_map: bool,
-    checked: Vec<[i32; 2]>,
-    moved: Vec<(u64, [i32; 2])>,
-    waypoint: Option<f32>,
-    heights: Vec<(u64, f32)>,
-    hp_upgrade: (i32, i32),
-    links: BTreeMap<u64, (u64, u64)>,
-    pending: Vec<u64>,
-    pending_reads: usize,
-    walked: Vec<u64>,
     cargo: Vec<u64>,
     emptied: Vec<u64>,
     effects: Vec<(u64, GraphicEffectHandle)>,
     classes: BTreeMap<u64, ClassSummary>,
     class_ids: BTreeMap<i64, u64>,
     unit_classes: BTreeMap<u64, u64>,
-    profile: TargetProfile,
-    influence: Vec<(u32, [i32; 4])>,
-    region_search: Option<(u64, [i32; 4], [i32; 2], f32)>,
-    list_search: Option<(u64, [i32; 2])>,
     source: Purchases,
     recipient: Purchases,
     grants: Vec<(u64, u32, usize)>,
@@ -57,8 +46,6 @@ struct Mock {
     rebuilt: Vec<u64>,
     children: Vec<(u64, u64)>,
     replanted: Vec<(u64, usize)>,
-    applied: Vec<(u64, [[f32; 4]; 4], bool)>,
-    closest: Vec<[f32; 3]>,
     log: Vec<Event>,
     vitals: BTreeMap<u64, Health>,
     hits: Vec<(u64, i32)>,
@@ -123,25 +110,6 @@ impl ConstructionHost for Mock {
         panic!("unexpected wall restore")
     }
 
-    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
-        let player = self.players[&index];
-        (player, self.purchases(player), self.unit_class(unit))
-    }
-    fn purchases(&self, player: u64) -> Purchases {
-        if player == PLAYER {
-            self.recipient.clone()
-        } else {
-            self.source.clone()
-        }
-    }
-    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-        Some(AdaptationSource {
-            purchases: self.purchases(self.placement(unit).player),
-            power_count: 3,
-            category: 5,
-            random: Default::default(),
-        })
-    }
     fn shuffle(&mut self, upgrades: &mut [u32], _: &ee_base::random::RandomStream) {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
@@ -174,66 +142,117 @@ impl ConstructionHost for Mock {
     fn replace_children(&mut self, unit: u64, new: u64) {
         self.children.push((unit, new));
     }
-    fn replant(&mut self, unit: u64) {
-        self.replanted.push((unit, self.log.len()));
-    }
 }
 
-impl TargetSearchHost for Mock {
-    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-        self.profile.search(tile, scale, |player, area| {
-            self.influence.push((player, area));
-            true
+impl SiteData for Mock {
+    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
+        self.cast
+    }
+
+    fn part_left_out(&self, unit: u64) -> bool {
+        self.excluded.contains(&unit)
+    }
+    fn target_site(&self, unit: u64) -> TargetSite {
+        let site = self.placement(unit);
+        if site.previous == 0 && site.next == 0 {
+            TargetSite::Single(site.tile)
+        } else {
+            TargetSite::Linked(site.next)
+        }
+    }
+    fn tech_available(&self, _player: u64, _technology: i64) -> bool {
+        false
+    }
+    fn attack_goal(&self, _unit: u64) -> u64 {
+        self.attack_goal
+    }
+    fn attack_target(&self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
+        let player = self.players[&index];
+        (player, self.purchases(player), self.unit_class(unit))
+    }
+    fn purchases(&self, player: u64) -> Purchases {
+        if player == PLAYER {
+            self.recipient.clone()
+        } else {
+            self.source.clone()
+        }
+    }
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+        Some(AdaptationSource {
+            purchases: self.purchases(self.placement(unit).player),
+            power_count: 3,
+            category: 5,
+            random: Default::default(),
         })
     }
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
-        self.region_search = Some((unit, area, tile, scale));
-        99
-    }
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-        self.list_search = Some((unit, tile));
-        88
-    }
-}
-
-impl TileHost for Mock {
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-        self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
-    }
-
-    fn tile_destination(
-        &mut self,
-        unit: u64,
-        point: [f32; 3],
-        requested: [i32; 2],
-    ) -> (UtilityInput, Option<[i32; 2]>) {
-        self.checked.push(requested);
-        let correction = (!self.on_map).then(|| {
-            self.closest.push(point);
-            [0, 3]
-        });
-        (UbHost::utility_input(self, unit), correction)
-    }
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
-        self.moved.push((unit, tile));
-    }
-    fn waypoint_height(&self, _unit: u64) -> Option<f32> {
-        self.waypoint
-    }
-    fn set_height(&mut self, unit: u64, height: f32) {
-        self.heights.push((unit, height));
-    }
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-        self.applied.push((unit, *matrix, update_tiles));
-    }
-}
-impl UbHost for Mock {
     fn utility_input(&self, unit: u64) -> UtilityInput {
         UtilityInput {
             session: crate::units::uu_note::Session::from_world(&self.world),
             id: if unit == 0 { -2 } else { unit as i64 },
         }
     }
+    fn class_summary(&self, handle: u64) -> ClassSummary {
+        self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
+    }
+    fn visibility(&self, _unit: u64, _player: u64) -> u32 {
+        self.visibility
+    }
+
+    fn placement(&self, unit: u64) -> Placement {
+        self.placements.get(&unit).copied().unwrap_or_default()
+    }
+    fn player_id(&self, _player: u64) -> u32 {
+        0
+    }
+    fn unit_class(&self, unit: u64) -> ClassSummary {
+        self.class_summary(*self.unit_classes.get(&unit).unwrap_or(&0))
+    }
+    fn class_at(&self, unit_type: i64) -> ClassSummary {
+        self.class_ids
+            .get(&unit_type)
+            .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
+            .unwrap_or_default()
+    }
+    fn health(&self, unit: u64) -> Health {
+        self.vitals.get(&unit).copied().unwrap_or_default()
+    }
+}
+
+impl SiteEdit for Mock {
+    type Refresh = (u64, u64);
+    fn set_hit_points(&mut self, unit: u64, value: i32) -> Option<Self::Refresh> {
+        self.hits.push((unit, value));
+        self.vitals.entry(unit).or_default().current = value;
+        self.notifications.remove(&unit).map(|next| (unit, next))
+    }
+    fn raise_stat(&mut self, player: u64, series: i32) {
+        self.stats.push((player, series))
+    }
+    fn lower_death_stat(&mut self, _unit: u64) -> Option<i32> {
+        None
+    }
+    fn replant(&mut self, unit: u64) {
+        self.replanted.push((unit, self.log.len()));
+    }
+    fn clear_garrison(&mut self, unit: u64) {
+        self.emptied.push(unit);
+    }
+}
+
+impl UbHost for Mock {
+    fn edit_site<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+        self.site_edits += 1;
+        edit(self)
+    }
+    type Site = Self;
+    fn read_site<R>(&self, read: impl FnOnce(&Self) -> R) -> R {
+        self.site_reads.set(self.site_reads.get() + 1);
+        read(self)
+    }
+
     fn utility_result(&self, unit: u64) -> UtilityResult {
         let class = self.unit_class(unit);
         UtilityResult {
@@ -248,12 +267,10 @@ impl UbHost for Mock {
     fn action_changed(&mut self, class: u64, unit: u64) {
         self.changed.push((class, unit));
     }
-    fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
-        self.assigned.push((worker, farm, gather));
+    fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
+        self.assigned.push((worker, farm, repair_owner));
     }
-    fn attack_target(&self, _goal: u64) -> u64 {
-        self.target
-    }
+
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]) {
         self.replacements.push((goal, targets));
     }
@@ -274,38 +291,14 @@ impl UbHost for Mock {
         );
         self.searches.push((unit, selected, tile, radius));
     }
-    fn target_site(&self, unit: u64) -> TargetSite {
-        let site = self.placement(unit);
-        if site.previous == 0 && site.next == 0 {
-            TargetSite::Single(site.tile)
-        } else {
-            TargetSite::Linked(site.next)
-        }
-    }
-    fn can_target_part(&mut self, _unit: u64, part: u64) -> bool {
-        !self.excluded.contains(&part)
-    }
-    fn attack_goal(&self, _unit: u64) -> u64 {
-        self.attack_goal
-    }
-    fn placement(&self, unit: u64) -> Placement {
-        self.placements.get(&unit).copied().unwrap_or_default()
-    }
-    fn player_id(&self, _player: u64) -> u32 {
-        0
-    }
 
-    fn visibility(&self, _unit: u64, _player: u64) -> u32 {
-        self.visibility
-    }
-    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
-        self.cast
-    }
-    fn tech_available(&self, _player: u64, _technology: i64) -> bool {
+    fn ignores_part(&mut self, _unit: u64, part: u64) -> bool {
+        assert!(!self.excluded.contains(&part));
         false
     }
+
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
-        (self.class(class).technology, self.producers.clone())
+        (self.class_summary(class).technology, self.producers.clone())
     }
     fn append_units(&mut self, _player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
         if unit_type == 0 {
@@ -317,34 +310,9 @@ impl UbHost for Mock {
     fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
         self.replaced.push((unit, change));
     }
-    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
-        self.inspected.push(unit);
-        self.waiting.get(&unit).copied()
-    }
-
-    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
-        self.walked.push(player);
-        self.links.get(&previous).copied()
-    }
-    fn pending_complex(&mut self, _player: u64, index: usize) -> Option<u64> {
-        self.pending_reads += 1;
-        self.pending.get(index).copied()
-    }
-    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-        assert_eq!(upgrade, 60);
-        raise_max_hp(self.hp_upgrade.0, &mut self.hp_upgrade.1, factor)
-    }
-    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
-        let hp = self.health(unit).current;
-        (self.unit_class(unit).kind as u32 == unit_type && hp > 0).then_some(hp)
-    }
-
     fn unload_last(&mut self, container: u64) -> Option<u64> {
         assert_eq!(container, UNIT);
         self.cargo.pop()
-    }
-    fn clear_garrison(&mut self, unit: u64) {
-        self.emptied.push(unit);
     }
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
         let (source, target) = transfer.sources(|key| self.unit_class(key), |key| self.health(key).built)?;
@@ -354,26 +322,10 @@ impl UbHost for Mock {
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
         self.effects.push((unit, effect))
     }
-    fn unit_class(&self, unit: u64) -> ClassSummary {
-        self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
+    fn refresh_health(&mut self, (unit, next): (u64, u64)) {
+        self.placements.entry(unit).or_default().next = next;
     }
-    fn class(&self, handle: u64) -> ClassSummary {
-        self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
-    }
-    fn class_at(&self, unit_type: i64) -> ClassSummary {
-        self.class_ids
-            .get(&unit_type)
-            .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
-            .unwrap_or_default()
-    }
-    fn health(&self, unit: u64) -> Health {
-        self.vitals.get(&unit).copied().unwrap_or_default()
-    }
-    fn set_hit_points(&mut self, unit: u64, value: i32) {
-        self.hits.push((unit, value));
-        self.vitals.entry(unit).or_default().current = value;
-    }
-    fn deselect(&mut self, _unit: u64) {}
+    fn deselect(&mut self, _source: Placement) {}
     fn update_group(&mut self, slot: usize, (_player, unit): (u64, u64), replacement: Option<u64>) {
         self.visited.push(slot);
         if let Some(group) = self.groups.get_mut(&slot) {
@@ -393,23 +345,17 @@ impl UbHost for Mock {
         let old = self.placement(unit).complex;
         (old, self.placement(old).previous == 0)
     }
-    fn reset_production(&mut self, _unit: u64) {}
+    fn reset_production(&mut self, unit: u64) -> bool {
+        !self.unit_class(unit).wall
+    }
     fn remove(&mut self, unit: u64, reason: Removal) {
         self.log.push(Event::Remove(unit, reason))
     }
     fn drop_unsuited_goals(&mut self, _unit: u64) {}
-    fn reset_stats(&mut self, player: u64, series: i32) {
-        self.stats.push((player, series))
-    }
-    fn lower_death_stat(&mut self, _unit: u64) -> Option<i32> {
-        None
-    }
     fn energy_wall(&mut self, _unit: u64, _gate: bool) {}
     fn add_unseen(&mut self, unit: u64) {
         self.unseen.push(unit)
     }
-
-    fn pay_placed_site(&mut self, _unit: u64) {}
 }
 
 const UNIT: u64 = 10;
@@ -505,6 +451,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     h.groups.insert(3, vec![9, UNIT]);
     let new = replace_unit(&mut h, UNIT, 1, CLASS);
     assert_eq!(new, NEW_UNIT);
+    // The health transfer reads both units in the same edit that sets the new health.
+    assert_eq!((h.site_reads.get(), h.site_edits), (4, 1));
     // lrintf(10 * 0.25) = 2 (round half to even)
     assert_eq!(h.hits, [(NEW_UNIT, 2)]);
     assert_eq!(h.groups[&3], [9, UNIT, NEW_UNIT]);
@@ -524,6 +472,30 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
 }
 
 #[test]
+fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
+    let mut h = Mock::default()
+        .with_class_at(UNIT_TYPE_FARM, CLASS)
+        .spawn(CLASS, UNIT)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_FARM, ..Default::default() });
+    make_building(
+        &mut h,
+        PLAYER,
+        UNIT_TYPE_FARM,
+        1,
+        2,
+        |_, _, _| panic!("farm construction must skip payment"),
+        |h, _, paid_site| {
+            assert_eq!(paid_site, None);
+            h.classes.get_mut(&CLASS).unwrap().kind = UNIT_TYPE_GRANARY;
+            h.log.push(Event::Place(PLAYER));
+        },
+    );
+    assert_eq!(h.replanted, [(UNIT, h.log.len())]);
+    assert_eq!((h.site_reads.get(), h.site_edits), (1, 2));
+}
+
+#[test]
 fn an_airport_site_sets_every_part_to_one_hit_point() {
     let mut h = Mock { visibility: 1, ..Default::default() }
         .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
@@ -539,10 +511,15 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
         3,
         4,
         |h, player, class| h.paid.push((player, class)),
-        |h, player| h.log.push(Event::Place(player)),
+        |h, player, paid_site| {
+            assert_eq!(paid_site, Some(UNIT));
+            assert_eq!(h.paid, [(player, CLASS)]);
+            h.log.push(Event::Place(player))
+        },
     );
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (12, 1)]);
     assert_eq!(h.unseen, [UNIT]);
+    assert_eq!((h.site_reads.get(), h.site_edits), (1, 3));
     assert_eq!(h.paid, [(PLAYER, CLASS)]);
     assert_eq!(h.log.last(), Some(&Event::Place(PLAYER)));
     assert_eq!(h.replanted, [(UNIT, h.log.len())]);
@@ -551,28 +528,35 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
 }
 
 #[test]
+fn airport_health_notifications_resume_at_the_live_next_part() {
+    let mut h = Mock { notifications: BTreeMap::from([(UNIT, 11), (11, 13)]), ..Default::default() }
+        .place(UNIT, |p| p.next = 10)
+        .place(11, |p| p.next = 12)
+        .place(13, |p| p.next = 14);
+    initialize_site(&mut h, UNIT, PLAYER, true);
+    assert_eq!(h.hits, [(UNIT, 1), (11, 1), (13, 1), (14, 1)]);
+    assert_eq!(h.site_edits, 3);
+}
+
+#[test]
 fn find_target_near_searches_the_ceiling_radius_when_enemies_are_near() {
-    let mut h = Mock {
-        profile: TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() },
-        ..Default::default()
-    };
-    assert_eq!(find_target_near(&mut h, UNIT, [10, 20], 1.), 99);
-    assert_eq!(h.influence, [(7, [23, 7, 13, 17])]);
-    assert_eq!(h.region_search, Some((UNIT, [23, 7, 13, 17], [10, 20], 1.)));
+    let profile = TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() };
+    let plan = profile.search(Some([10, 20]), 1., |player, area| {
+        assert_eq!((player, area), (7, [23, 7, 13, 17]));
+        true
+    });
+    assert_eq!(plan, Some(TargetSearch::Regions { tile: [10, 20], area: [23, 7, 13, 17], scale: 1. }));
+    assert_eq!(profile.search(Some([10, 20]), 1., |_, _| false), None);
 }
 
 #[test]
 fn a_unit_without_attack_searches_nothing() {
-    let mut h = Mock::default();
-    h.profile.range = 2.;
-    assert_eq!(find_target_near(&mut h, UNIT, [1, 1], 1.), 0);
-    assert!(h.influence.is_empty());
-    assert!(h.region_search.is_none());
+    let profile = TargetProfile { range: 2., ..Default::default() };
+    assert_eq!(profile.search(Some([1, 1]), 1., |_, _| panic!("no influence lookup")), None);
 }
 
 #[test]
 fn anti_air_search_uses_the_list_only_for_nearby_queries() {
-    let mut h = Mock::default();
     let mut class = crate::world::UnitClass::new();
     class.fields.mAmmoType = AMMO_ANTI_AIR as i32;
     class.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
@@ -580,39 +564,69 @@ fn anti_air_search_uses_the_list_only_for_nearby_queries() {
     u.rts.mTileX = 10;
     u.rts.mTileY = 20;
     u.complex.mSight = 2.;
-    h.profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
-    assert_eq!(find_nearby_target(&mut h, UNIT), 88);
-    assert_eq!(h.list_search, Some((UNIT, [10, 20])));
-    assert_eq!(find_target_near(&mut h, UNIT, [1, 2], 1.), 99);
-    assert_eq!(h.region_search, Some((UNIT, [2, 1, 1, 2], [1, 2], 1.)));
-    assert!(h.influence.is_empty());
+    let profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
+    assert_eq!(profile.search(None, 1., |_, _| panic!("no influence lookup")), Some(TargetSearch::AlongList([10, 20])));
+    assert_eq!(
+        profile.search(Some([1, 2]), 1., |_, _| panic!("no influence lookup")),
+        Some(TargetSearch::Regions { tile: [1, 2], area: [2, 1, 1, 2], scale: 1. })
+    );
 }
 
 #[test]
-fn update_unit_tile_snaps_an_off_map_unit_and_follows_its_waypoint_height() {
-    let mut h = Mock { waypoint: Some(4.), ..Default::default() };
-    let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
-    matrix[0][3] = -1.5;
-    matrix[1][3] = 2.5;
-    matrix[2][3] = 7.0;
-    assert_eq!(update_unit_tile(&mut h, &matrix, UNIT), [0, 3]);
-    assert_eq!(h.checked, [[-2, 2]]);
-    assert_eq!(h.closest, [[-1.5, 2.5, 7.0]]);
-    assert_eq!(h.applied, [(UNIT, matrix, false)]);
-    assert_eq!(h.moved, [(UNIT, [0, 3])]);
-    assert_eq!(h.heights, [(UNIT, 4.)]);
-}
-
-#[test]
-fn update_unit_tile_moves_a_unit_on_the_map() {
-    let mut h = Mock { on_map: true, ..Default::default() };
+fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint() {
+    use crate::units::step::UnitStep;
+    use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.reserve_tiles(64);
+    map.reset_grid(64);
+    for x in 0..8 {
+        for y in 0..8 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-1.5, 2.5, 7.]);
+    let mut header = Box::new(FakeWorld::default());
+    header.rts.mMap = world.install_map(map) as *mut _;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let class = crate::ids::ClassId::new(4);
+    let mut aircraft = crate::world::UnitClass::new();
+    aircraft.fields.mDomains = MOVEMENT_AIR as _;
+    let class_handle = world.unit_classes_mut().insert(class, aircraft);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.unit.mUnitClass = Some(class);
+    u.rts.mTileX = 6;
+    u.rts.mTileY = 6;
+    let original = u.physical_model.location.m;
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = 1.5;
     matrix[1][3] = 2.5;
-    assert_eq!(update_unit_tile(&mut h, &matrix, UNIT), [1, 2]);
-    assert_eq!(h.checked, [[1, 2]]);
-    assert_eq!(h.applied, [(UNIT, matrix, true)]);
-    assert!(h.closest.is_empty());
+    matrix[2][3] = 7.;
+    {
+        let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+        assert_eq!(update.tile, [1, 2]);
+        assert!(matches!(movement, TileMove::Transform));
+        assert_eq!(world.units().get(id).unwrap().physical_model.location.m, original);
+    }
+    matrix[0][3] = -1.5;
+    let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+    assert_eq!(update.tile, [x, y]);
+    assert!(matches!(movement, TileMove::Snap(Some(_))));
+    assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
+    assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
+    let point = [4., 5., 6.];
+    let mut list = EeUnitsWaypoints::default();
+    list.push_back(EeUnitsWaypoint { location: point, ..Default::default() });
+    world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(list));
+    assert_eq!(TileUpdate::flight_waypoint(&world, unit), Some((class_handle, point)));
+    world.class_mut(class).unwrap().fields.mDomains = 0;
+    assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
+    update.capture_result(&world, unit);
 }
 
 #[test]
@@ -635,12 +649,25 @@ fn recompute_area_effects_skips_the_pending_list() {
     GeneratedEffects.read(&world, player);
 }
 
+fn health_world() -> (crate::World, u64) {
+    use crate::ids::ClassId;
+    use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
+    let mut world = crate::World::new();
+    let class = ClassId::new(4);
+    let mut row = UnitClass::new();
+    row.fields.mUnitType = 3;
+    row.fields.mHitPoints = 100;
+    world.unit_classes_mut().insert(class, row);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+    world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 200;
+    (world, upgrade)
+}
+
 #[test]
-fn the_hit_point_upgrade_scales_the_upgrade_then_the_units() {
-    let mut h = Mock { hp_upgrade: (100, 200), ..Default::default() };
-    upgrade_hit_points(&mut h, 60, 3, 0.5, 0);
-    assert_eq!(h.hp_upgrade.1, 250);
-    assert!(h.walked.is_empty());
+fn the_hit_point_upgrade_changes_the_maximum_even_without_a_player() {
+    let (mut world, upgrade) = health_world();
+    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, 0).is_none());
+    assert_eq!(world.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 250);
 }
 
 #[test]
@@ -655,35 +682,51 @@ fn upgrade_uses_the_unrounded_ratio_and_skips_absent_base() {
 }
 
 #[test]
-fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
-    // ratio (100 * 0.5 + 200) / 200 = 1.25: unit 1 (complex, of the type, 8 hit points) becomes 10; unit 2 is not complex
-    let mut h = Mock {
-        hp_upgrade: (100, 200),
-        links: BTreeMap::from([(0, (1, 1)), (1, (2, 0))]),
-        pending: vec![0, 7],
-        ..Default::default()
-    }
-    .with_unit_class(7, CLASS)
-    .with_health(7, |v| v.current = 4)
-    .with_unit_class(1, CLASS)
-    .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-    .with_health(1, |v| v.current = 8);
-    upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
-    assert_eq!(h.hits, [(1, 10), (7, 5)]);
-    assert_eq!(h.pending_reads, 3);
-}
+fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_types() {
+    use crate::ids::ClassId;
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_objects::UnitPtrHandle;
+    use crate::world::{Player, Unit};
+    let (mut world, upgrade) = health_world();
+    let mut insert = |hp, class, foundation| {
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(ClassId::new(class));
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mHitPoints = hp;
+        u.complex.mIsFoundation = foundation;
+        (id, handle)
+    };
+    let (first, head) = insert(8, 4, false);
+    let (second, _) = insert(2, 4, false);
+    let (dead, a) = insert(0, 4, false);
+    let (site, b) = insert(8, 4, true);
+    let (other, c) = insert(8, 5, false);
+    let (pending, d) = insert(4, 4, false);
+    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    let mut player = Box::new(Player::new());
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
+    player.lists = Some(lists);
+    let player = world.register_unplaced_player(player);
+    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, player).is_none());
+    let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
+    // Head is intentionally also pending. Round each visit independently.
+    assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
 
-#[test]
-fn the_functor_scales_a_living_unit_of_its_type() {
-    let mut h = Mock::default()
-        .with_unit_class(UNIT, CLASS)
-        .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-        .with_health(UNIT, |v| v.current = 3);
-    hit_point_apply(&mut h, 4, 1.5, UNIT);
-    assert!(h.hits.is_empty(), "another type");
-    hit_point_apply(&mut h, 3, 1.5, UNIT);
-    // lrintf(4.5) = 4
-    assert_eq!(h.hits, [(UNIT, 4)]);
+    // A notification on the preceding pending entry resumes at index four.
+    // Re-resolve the tail after the notification, without walking live links again.
+    let post = HealthUpgrade {
+        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: head, pending: Some(4) },
+        ui: world.shared.clone(),
+    };
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    post.apply(&owner);
+    let world = owner.0.into_inner().unwrap();
+    let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
+    assert_eq!([first, second, pending].map(hp), [24, 2, 10]);
 }
 
 #[test]
@@ -692,6 +735,13 @@ fn upgrade_text_preserves_the_resource_adapters_inverted_result() {
     assert!(upgrade_text(0.105, Some(vec![1]), || panic!(), || panic!()).is_empty());
     assert!(upgrade_text(0.105, None, || Some(vec![2]), || panic!()).is_empty());
     assert!(upgrade_text(0.105, None, || None, || true).is_empty());
+}
+
+impl WaitingWorkers for Mock {
+    fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
+        self.inspected.push(unit);
+        self.waiting.get(&unit).copied()
+    }
 }
 
 #[test]
@@ -816,6 +866,7 @@ fn priest_destination_preserves_the_callers_point_until_a_technology_is_availabl
     h.cast = Some(Cast { target: [2., 4., 7.], origin: [2., -14., 7.], range: 10 });
     helicopter_priest_destination(&mut h, UNIT, &mut out);
     assert_eq!(out, [2., -5., 7.]);
+    assert_eq!(h.site_reads.get(), 2);
 }
 
 #[test]
@@ -829,8 +880,9 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     units.get_mut(first).unwrap().rts.mNext = Some(next);
     units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
     let next = |world: &crate::World| {
-        let unit = crate::units::player_units::next_unit_in(world, 0, start)?;
-        (unit != 0).then(|| (unit, complex_in(world, unit)))
+        let mut walk = HealthWalk { player: 0, unit_type: 0, ratio: 1., previous: start, pending: None };
+        let unit = walk.next(world)?;
+        Some((unit, HealthWalk::linked_unit(world, unit).map_or(0, Unit::as_handle)))
     };
     assert_eq!(next(&w), Some((linked, complex)));
     w.units_mut().remove(target);
@@ -1006,4 +1058,89 @@ fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
     assert_eq!(source.technology, 73);
     assert_eq!(Producers(source.handle).read(&world, staged), (73, Vec::new()));
     assert_eq!(Producers(0).read(&world, 0), (0, Vec::new()));
+}
+
+#[test]
+fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(1).unwrap();
+    let recipient = PlayerId::new(2).unwrap();
+    let mut original = Box::new(Player::new());
+    original.stats_store.set(14, 3, 0, 0);
+    world.set_player(owner, original);
+    world.set_player(recipient, Box::new(Player::new()));
+    let destination = world.player_handle(recipient);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mUnitType = 42;
+    let class_id = ClassId::new(2);
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mPlayer = Some(owner);
+    unit.unit.mUnitClass = Some(class_id);
+    let (_, handle) = world.units_mut().insert(unit, true);
+    record_conversion(&mut world, handle, destination);
+    let previous = &world.player(owner).unwrap().stats_store;
+    let next = &world.player(recipient).unwrap().stats_store;
+    assert_eq!((previous.last(14), previous.last(4)), (2, 1));
+    assert_eq!((next.last(14), next.last(5)), (1, 1));
+}
+
+#[test]
+fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
+    use crate::ids::ClassId;
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = ClassId::new(1);
+    world.unit_classes_mut().insert(id, UnitClass::new());
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(id);
+    unit.rts.mTileX = 12;
+    unit.rts.mTileY = 17;
+    unit.complex.mIsFoundation = true;
+    let (_, unit) = world.units_mut().insert(unit, true);
+    let copy = Creation::copy(&world, &Replacement { unit, player: 3, class: 0 });
+    assert_eq!(
+        copy,
+        Creation { class: world.class(id).unwrap().as_handle(), tile: [12, 17], player: 3, foundation: true }
+    );
+}
+
+#[test]
+fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
+    let mut h = Mock::default().place(60, |p| p.player = PLAYER).with_health(60, |v| {
+        v.built = true;
+        v.maximum = 8;
+        v.current = 7;
+    });
+    work_farm(&mut h, 60, UNIT);
+    h.vitals.get_mut(&60).unwrap().current = 8;
+    work_farm(&mut h, 60, UNIT);
+    assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
+    assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
+}
+
+#[test]
+fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
+    use crate::combat::goal_attack::EeCombatAttackGoal;
+    use crate::world::{goal::GoalKind, Unit};
+    let mut world = crate::World::new();
+    let (attacker, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    world
+        .goals_mut()
+        .set_kind_state(id.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+    world.units_mut().get_mut(attacker).unwrap().complex.mActiveGoal = Some(id);
+    world.units_mut().get_mut(piece).unwrap().unit.mComplexUnit = Some(root);
+    assert_eq!(world.attack_goal(unit), id.to_raw());
+    assert_eq!(world.attack_target(id.to_raw()), complex);
+    world.goals_mut().remove(id);
+    assert_eq!(world.attack_goal(unit), 0);
+    assert_eq!(world.attack_target(id.to_raw()), 0);
 }

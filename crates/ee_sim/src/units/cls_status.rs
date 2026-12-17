@@ -14,6 +14,7 @@
 
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
+#[cfg(test)]
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
 /// The USTM kinds (ee/EEUnitStore.h `kUnitStep*`) and the capitol's unit type.
@@ -24,6 +25,7 @@ mod k {
     pub const STEP_CLOAK_FADE: u32 = 8;
     pub const T_CAPITOL: u64 = 0x29;
 }
+pub(super) use k::STEP_CLOAK_FADE;
 use k::*;
 
 /// A float's bits (the notes' words).
@@ -40,16 +42,26 @@ pub struct Clock {
     pub game_time: i64,
 }
 
-/// A unit's metadata read by status ticks.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UnitMeta {
-    pub id: u32,
-    pub hit_points: i32,
-    pub unit_type: u64,
-    pub is_projectile: bool,
+/// Preserve the source player and position across the cloak and graphic callbacks.
+#[derive(Clone, Copy)]
+pub struct CloakSource {
+    pub unit: u64,
     pub player: u64,
-    pub player_id: i32,
+    pub position: [f32; 3],
     pub concealed: bool,
+    pub hidden_from_viewer: bool,
+}
+
+impl CloakSource {
+    pub(super) fn detector(&self, world: &crate::World, other: u64) -> Option<i32> {
+        let (u, cls) = super::rec::unit_and_class_in(world, other)?;
+        if other == self.unit || u.unit.mHitPoints <= 0 || cls.is_some_and(|c| c.fields.mIsProjectile) {
+            return None;
+        }
+        let player = world.player(u.rts.mPlayer?)?;
+        let id = player.raw_id() as i32;
+        (id != 0 && player.as_handle() != self.player).then_some(id)
+    }
 }
 
 /// Only the scalar fields needed after callbacks. Cloning the whole complex
@@ -97,23 +109,18 @@ pub struct CamouflageStart {
 
 /// The world the status ticks ask (the game's: cls_status_host.rs).
 pub trait StatusHost {
-    /// a unit's complex fields snapshot, in-place editor, metadata, stats, and class fields
+    /// a unit's complex fields snapshot, in-place editor, metadata, and class fields
     fn status(&mut self, obj: u64) -> StatusFields;
-    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
-    fn unit_meta(&mut self, obj: u64) -> UnitMeta;
-    fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
-    fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
+    fn apply_camouflage(&mut self, unit: u64, events: &[CamouflageEvent]);
+    fn cloak_source(&mut self, unit: u64) -> Option<CloakSource>;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     /// Snapshot the unit again after cloak detection has run its callbacks.
-    fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock);
+    fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>);
     /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
     /// its tile
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn mini_map_move(&mut self, unit: u64, show: bool);
-    /// `SetCloakableChain(on)`, `SetCloakedChain(on)`, `SetOpacityChain(opacity)`
-    fn set_cloakable_chain(&mut self, unit: u64, on: bool);
     fn set_cloaked_chain(&mut self, unit: u64, on: bool);
-    fn set_opacity_chain(&mut self, unit: u64, opacity: f32);
     /// the class's `UpdateCloakDetection(unit)`
     fn cloak_detection(&mut self, class: u64, unit: u64);
     /// TEST ONLY: whether the capture runs; `EEUnitStepNote(kind, id, words)`
@@ -122,13 +129,10 @@ pub trait StatusHost {
     }
     /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
     /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
-    fn area_cloak_radius(&mut self, unit: u64) -> Option<i64>;
-    /// `gWorldTable.GetFloatValue(kWorldCamouflageTiming)`
-    fn camouflage_timing(&mut self) -> f32;
-    /// `obj->GetPosition(out)`; `EEGetUnitsNear(point, radius, out)`; the player's `mEnemies[id] != 0`
-    fn position(&mut self, obj: u64) -> [f32; 3];
-    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
-    fn enemy(&mut self, player: u64, id: i32) -> bool;
+    fn cloak_radii(&mut self, class: u64, unit: u64) -> (i64, Option<i64>);
+    /// Timing and range for an active personal camouflage effect.
+    fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)>;
+    fn detected(&mut self, source: CloakSource, radius: f32) -> bool;
 }
 
 /// `CamouflageNote`'s 48 words at most.
@@ -152,30 +156,28 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     note.add(second);
     note.add(u32::from(no_vital));
     note.add(tick_ms as u32);
-    for event in events.into_iter().take(16) {
+    // A map operation can reenter, so flush all preceding changes first.
+    let events = &events[..events.len().min(16)];
+    let mut start = 0;
+    for (index, &event) in events.iter().enumerate() {
         let (mut code, value) = event.note_words();
-        match event {
-            CamouflageEvent::MapVisible(show) => {
-                if h.cloaked_enemy(unit) {
-                    h.mini_map_move(unit, show);
-                    code |= 0x100;
-                }
+        if let CamouflageEvent::MapVisible(show) = event {
+            if start < index {
+                h.apply_camouflage(unit, &events[start..index]);
             }
-            CamouflageEvent::Cloakable(on) => h.set_cloakable_chain(unit, on),
-            CamouflageEvent::Cloaked(on) => h.set_cloaked_chain(unit, on),
-            CamouflageEvent::Camouflaged(on) => {
-                h.edit_cx(unit, &mut |cx| {
-                    let timer = cx.mCamouflageTimer as u32;
-                    cx.mCamouflageTimer = if on { timer | 0x8000_0000 } else { timer & 0x7fff_ffff } as _;
-                });
+            start = index + 1;
+            if h.cloaked_enemy(unit) {
+                h.mini_map_move(unit, show);
+                code |= 0x100;
             }
-            CamouflageEvent::Timer(t) => h.edit_cx(unit, &mut |cx| cx.mCamouflageTimer = t as _),
-            CamouflageEvent::SecondTimer(t) => h.edit_cx(unit, &mut |cx| cx.mU32C = t as _),
         }
         note.add(code);
         if let Some(v) = value {
             note.add(v);
         }
+    }
+    if start < events.len() {
+        h.apply_camouflage(unit, &events[start..]);
     }
     if let Some(recording) = noting {
         let status = h.status(unit);
@@ -187,26 +189,51 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
         return;
     }
     h.cloak_detection(class, unit);
-    let (status, visible_capitol, clock) = h.fade_state(unit, unit_type == T_CAPITOL);
+    h.fade(unit, unit_type == T_CAPITOL, capture.as_deref().map(|r| (r, id)));
+}
+
+pub(super) fn fade_opacity(status: StatusFields, visible_capitol: bool, clock: Clock) -> (f32, [u32; 6]) {
     let before = status.opacity;
     let cloaked = status.cloakable && status.cloaked;
     let pulse = visible_capitol && status.pulse;
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
-    if let Some(recording) = capture.as_deref() {
-        let words = [
-            bits(before),
-            u32::from(cloaked),
-            bits(clock.tick_time),
-            u32::from(pulse),
-            clock.game_time as u32,
-            bits(opacity),
-        ];
-        h.note(recording, STEP_CLOAK_FADE, id, &words);
+    let words = [
+        bits(before),
+        u32::from(cloaked),
+        bits(clock.tick_time),
+        u32::from(pulse),
+        clock.game_time as u32,
+        bits(opacity),
+    ];
+    (opacity, words)
+}
+
+fn set_timer(cx: &mut EeUnitsComplexUnitFields, event: CamouflageEvent) {
+    match event {
+        CamouflageEvent::Camouflaged(on) => {
+            let timer = cx.mCamouflageTimer as u32;
+            cx.mCamouflageTimer = if on { timer | 0x8000_0000 } else { timer & 0x7fff_ffff } as _;
+        }
+        CamouflageEvent::Timer(t) => cx.mCamouflageTimer = t as _,
+        CamouflageEvent::SecondTimer(t) => cx.mU32C = t as _,
+        _ => unreachable!("not a timer change"),
     }
-    h.set_opacity_chain(unit, opacity);
 }
 
 impl UnitStep<'_> {
+    pub(super) fn apply_camouflage(self, events: &[CamouflageEvent]) {
+        use super::player_rest::CloakChange;
+        let Some(key) = self.key else { return };
+        let units = self.world.units_mut();
+        for &event in events {
+            match event {
+                CamouflageEvent::Cloakable(on) => CloakChange::Cloakable(on).apply_in(units, self.handle),
+                CamouflageEvent::Cloaked(on) => CloakChange::Cloaked(on).apply_in(units, self.handle),
+                _ => set_timer(&mut units.get_mut(key).expect("camouflage source").complex, event),
+            }
+        }
+    }
+
     /// The store may override the unit members. Apply its result to the
     /// original arena generation, then capture the actual post-write values.
     pub(super) fn power(self, class: u64, clock: Clock, interval: i64) {
@@ -285,41 +312,23 @@ impl UnitStep<'_> {
 /// radius (an area effect's, the camouflage's share of its range, else its class's); the mini map moves it when the
 /// local player's view of it changes.
 pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let meta = h.unit_meta(unit);
-    let player = meta.player;
-    let old_concealed = meta.concealed;
-    let mut concealed = true;
-    if !(meta.hit_points > 0) {
+    let Some(source) = h.cloak_source(unit) else {
         return;
-    }
-    let position = h.position(unit);
-    let old_visible = h.cloaked_enemy(unit);
+    };
+    let old_concealed = source.concealed;
+    let old_visible = source.hidden_from_viewer;
     h.set_cloaked_chain(unit, true);
-    let cloak_radius = h.class_fields(class).mCloakRadius as i64;
-    let radius = if let Some(r) = h.area_cloak_radius(unit) {
+    let (cloak_radius, area) = h.cloak_radii(class, unit);
+    let radius = if let Some(r) = area {
         r.max(cloak_radius)
-    } else if h.status(unit).second != 0 {
-        let timing = h.camouflage_timing();
-        i64::from(ee_base::math::um::lrintf(timing * h.stats(unit).mRange))
+    } else if let Some((timing, range)) = h.camouflage_range(unit) {
+        i64::from(ee_base::math::um::lrintf(timing * range))
     } else {
         cloak_radius
     };
-    if radius as f32 > 0.0 {
-        for other in h.units_near(position, radius as f32 + 0.5) {
-            let o = h.unit_meta(other);
-            if other == unit
-                || !(o.hit_points > 0)
-                || o.player_id == 0
-                || o.is_projectile
-                || o.player == player
-                || !h.enemy(player, o.player_id)
-            {
-                continue;
-            }
-            h.set_cloaked_chain(unit, false);
-            concealed = false;
-            break;
-        }
+    let concealed = !(radius > 0 && h.detected(source, radius as f32 + 0.5));
+    if !concealed {
+        h.set_cloaked_chain(unit, false);
     }
     let visible = h.cloaked_enemy(unit);
     if old_concealed == concealed {
@@ -333,36 +342,57 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
 }
 
 /// Combat damage and tracer impacts both rock a moving, living space unit.
-/// The two physics draws may run a trace observer. Release the borrow first
-/// and apply the result to the same generation, even if the address is reused.
-pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
-    const MIN_ROLL: f32 = 0.05;
-    const MAX_ROLL: f32 = 0.2;
-    let Some((key, random)) = owner.inspect(|world| {
-        let victim = world.units().get_by_handle(victim)?;
-        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
-            return None;
-        }
-        let key = victim.unit.mComplexUnit?;
-        let unit = world.units().get(key)?;
-        (unit.unit.mHitPoints > 0 && crate::units::pm_flight::rates_in(world, unit).linear.max > 0.)
-            .then(|| (key, world.shared.random.clone()))
-    }) else {
-        return;
-    };
-    let (min, max) = if random.generate() < 0.5 { (MIN_ROLL, MAX_ROLL) } else { (-MAX_ROLL, -MIN_ROLL) };
-    let delta = random.generate() * (max - min) + min;
-    owner.update(|world| {
-        if let Some(unit) = world.units_mut().get_mut(key) {
-            let mut value = unit.complex.mRoll + delta;
-            if value > MAX_ROLL {
-                value = MAX_ROLL;
-            } else if value < -MAX_ROLL {
-                value = -MAX_ROLL;
+/// Only the generational key survives the two physics draws. A trace
+/// observer can replace the victim, even at its original address.
+pub(crate) struct DamageRoll {
+    key: crate::ids::UnitId,
+    delta: f32,
+}
+
+impl DamageRoll {
+    const MIN: f32 = 0.05;
+    const MAX: f32 = 0.2;
+    pub(crate) fn draw(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) -> Option<Self> {
+        let (key, random) = super::rec::with_world_unit_in(owner, victim, |world, _, victim| {
+            if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+                return None;
             }
-            unit.complex.mRoll = value;
+            let key = victim.unit.mComplexUnit?;
+            let unit = world.units().get(key)?;
+            (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
+                .then(|| (key, world.shared.random.clone()))
+        })??;
+        let (min, max) = if random.generate() < 0.5 { (Self::MIN, Self::MAX) } else { (-Self::MAX, -Self::MIN) };
+        let delta = random.generate() * (max - min) + min;
+        Some(Self { key, delta })
+    }
+    #[cfg(not(test))]
+    pub(crate) fn apply_in(self, world: &mut crate::World) {
+        if let Some(unit) = world.units_mut().get_mut(self.key) {
+            self.apply_to(unit);
         }
-    });
+    }
+    fn apply_to(self, unit: &mut crate::world::Unit) {
+        let mut value = unit.complex.mRoll + self.delta;
+        if value > Self::MAX {
+            value = Self::MAX;
+        } else if value < -Self::MAX {
+            value = -Self::MAX;
+        }
+        unit.complex.mRoll = value;
+    }
+}
+
+/// Tracer impacts have no hit settlement phase.
+pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
+    if let Some(roll) = DamageRoll::draw(owner, victim) {
+        UnitStep::for_owner(owner, step::StepUnit::Retained(roll.key), |step| {
+            let Some(id) = step.key else { return };
+            if let Some(unit) = step.world.units_mut().get_mut(id) {
+                roll.apply_to(unit);
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -381,7 +411,7 @@ mod tests {
         events: Vec<CamouflageEvent>,
         detection: Option<(bool, f32)>,
         enemy: bool,
-        near: Vec<u64>,
+        detector_near: bool,
         log: Vec<String>,
         notes: Vec<(u32, Vec<u32>)>,
     }
@@ -392,41 +422,36 @@ mod tests {
         fn status(&mut self, _obj: u64) -> StatusFields {
             StatusFields::from(&*self.cx)
         }
-        fn edit_cx(&mut self, _obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields)) {
-            f(&mut self.cx);
-        }
-        fn unit_meta(&mut self, _obj: u64) -> UnitMeta {
-            UnitMeta {
-                id: self.rts.mUnitID as u32,
-                hit_points: self.unit.mHitPoints,
-                unit_type: self.class.mUnitType as u64,
-                is_projectile: self.class.mIsProjectile,
-                player: 0,
-                player_id: 0,
-                concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
+        fn apply_camouflage(&mut self, unit: u64, events: &[CamouflageEvent]) {
+            for &event in events {
+                match event {
+                    CamouflageEvent::Cloakable(on) => {
+                        self.cx.mIsCloakable = on;
+                        self.log.push(format!("cloakable {on}"));
+                    }
+                    CamouflageEvent::Cloaked(on) => self.set_cloaked_chain(unit, on),
+                    _ => set_timer(&mut self.cx, event),
+                }
             }
         }
-        fn stats(&mut self, _unit: u64) -> EeUnitsUnitClassUpgradeFields {
-            *self.stats
+        fn cloak_source(&mut self, unit: u64) -> Option<CloakSource> {
+            (self.unit.mHitPoints > 0).then_some(CloakSource {
+                unit,
+                player: 0,
+                position: [1., 1., 0.],
+                concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
+                hidden_from_viewer: self.enemy,
+            })
         }
-        fn class_fields(&mut self, _class: u64) -> EeUnitsUnitClassFields {
-            *self.class
+        fn cloak_radii(&mut self, _class: u64, _unit: u64) -> (i64, Option<i64>) {
+            (self.class.mCloakRadius as i64, None)
         }
-        fn area_cloak_radius(&mut self, _unit: u64) -> Option<i64> {
-            None
+        fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)> {
+            (self.status(unit).second != 0).then_some((0.5, self.stats.mRange))
         }
-        fn camouflage_timing(&mut self) -> f32 {
-            0.5
-        }
-        fn position(&mut self, _obj: u64) -> [f32; 3] {
-            [1.0, 1.0, 0.0]
-        }
-        fn units_near(&mut self, _point: [f32; 3], radius: f32) -> Vec<u64> {
+        fn detected(&mut self, _source: CloakSource, radius: f32) -> bool {
             self.log.push(format!("near {radius}"));
-            self.near.clone()
-        }
-        fn enemy(&mut self, _player: u64, _id: i32) -> bool {
-            true
+            self.detector_near
         }
         fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
             CamouflageStart {
@@ -440,8 +465,14 @@ mod tests {
                 events: self.events.clone(),
             }
         }
-        fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock) {
-            (self.status(unit), capitol && self.stats.mPower > 0 && !self.cloaked_enemy(unit), TEST_CLOCK)
+        fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+            let status = self.status(unit);
+            let visible = capitol && self.stats.mPower > 0 && !self.cloaked_enemy(unit);
+            let (opacity, words) = fade_opacity(status, visible, TEST_CLOCK);
+            if let Some((recording, id)) = capture {
+                self.note(recording, STEP_CLOAK_FADE, id, &words);
+            }
+            self.log.push(format!("opacity {opacity}"));
         }
         fn cloaked_enemy(&mut self, _unit: u64) -> bool {
             self.enemy
@@ -449,15 +480,11 @@ mod tests {
         fn mini_map_move(&mut self, _unit: u64, show: bool) {
             self.log.push(format!("mini map {show}"));
         }
-        fn set_cloakable_chain(&mut self, _unit: u64, on: bool) {
-            self.cx.mIsCloakable = on;
-            self.log.push(format!("cloakable {on}"));
-        }
         fn set_cloaked_chain(&mut self, _unit: u64, on: bool) {
             self.log.push(format!("cloaked {on}"));
-        }
-        fn set_opacity_chain(&mut self, _unit: u64, opacity: f32) {
-            self.log.push(format!("opacity {opacity}"));
+            if !on {
+                self.enemy = false;
+            }
         }
         fn cloak_detection(&mut self, _class: u64, _unit: u64) {
             self.log.push("detection".into());
@@ -469,6 +496,34 @@ mod tests {
         fn note(&mut self, _: &crate::app::capture::Recording, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
         }
+    }
+
+    #[test]
+    fn timers_change_only_on_the_source_but_cloak_events_follow_part_links() {
+        let mut world = crate::World::new();
+        let [(head, handle), (part, _)] =
+            [0, 1].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(part);
+        world.units_mut().get_mut(part).unwrap().complex.mU32C = 99;
+        UnitStep::for_tick(&mut world, handle).apply_camouflage(&[
+            CamouflageEvent::Timer(8),
+            CamouflageEvent::Camouflaged(true),
+            CamouflageEvent::Cloakable(true),
+            CamouflageEvent::Cloaked(true),
+            CamouflageEvent::SecondTimer(11),
+        ]);
+        let cx = &world.units().get(head).unwrap().complex;
+        assert_eq!(cx.mCamouflageTimer as u32, 0x8000_0008);
+        assert_eq!(cx.mU32C, 11);
+        let attached = &world.units().get(part).unwrap().complex;
+        assert!(attached.mIsCloakable && attached.mIsCloaked);
+        assert_eq!(attached.mU32C, 99);
+        super::super::player_rest::CloakChange::Cloakable(false).apply_to_complex(&mut world, handle);
+        assert!(world.units().get(part).unwrap().complex.mIsCloaked);
+        world.units_mut().get_mut(head).unwrap().unit.mComplexUnit = Some(part);
+        super::super::player_rest::CloakChange::Cloakable(false).apply_to_complex(&mut world, handle);
+        assert!(!world.units().get(part).unwrap().complex.mIsCloaked);
+        assert!(world.units().get(head).unwrap().complex.mIsCloaked);
     }
 
     #[test]
@@ -501,6 +556,8 @@ mod tests {
         assert_eq!(m.notes.len(), 1);
         assert_eq!(m.notes[0].0, STEP_CLOAK_FADE);
         assert_eq!(&m.notes[0].1[..2], &[0.375_f32.to_bits(), 1]);
+        let applied = f32::from_bits(m.notes[0].1[5]);
+        assert_eq!(m.log.last().unwrap(), &format!("opacity {applied}"));
     }
 
     #[test]
@@ -539,16 +596,52 @@ mod tests {
     }
 
     #[test]
+    fn cloak_scan_skips_dead_and_friendly_records() {
+        let mut world = crate::World::new();
+        let pid = crate::ids::PlayerId::new(2).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 2;
+        let handle = player.as_handle();
+        world.set_player(pid, player);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mHitPoints = 1;
+        unit.rts.mPlayer = Some(pid);
+        let (id, other) = world.units_mut().insert(unit, true);
+        let mut source =
+            CloakSource { unit: 0, player: handle, position: [0.; 3], concealed: true, hidden_from_viewer: false };
+        assert_eq!(source.detector(&world, other), None);
+        source.player = 0;
+        assert_eq!(source.detector(&world, other), Some(2));
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        assert_eq!(source.detector(&world, other), None);
+    }
+
+    #[test]
+    fn detection_compares_initial_viewer_state_to_the_result_of_the_chain_change() {
+        let mut m = Mock::default();
+        m.unit.mHitPoints = 5;
+        m.class.mCloakRadius = 3;
+        m.cx.mIsCloakable = true;
+        m.cx.mIsCloaked = true;
+        m.detector_near = true;
+        m.enemy = true;
+        update_cloak_detection(&mut m, 0, 1);
+        assert_eq!(m.log, ["cloaked true", "near 3.5", "cloaked false", "mini map true"]);
+    }
+
+    #[test]
     fn an_enemy_near_uncloaks() {
         let mut m = Mock::default();
         m.unit.mHitPoints = 5;
         m.class.mCloakRadius = 3;
         m.cx.mIsCloakable = true;
         m.cx.mIsCloaked = true;
-        // the other unit is the mock's same records: a living enemy (player id 0 in the mock: skipped)
-        m.near = vec![1, 2];
         update_cloak_detection(&mut m, 0, 1);
         assert_eq!(m.log, ["cloaked true", "near 3.5"]);
+        m.detector_near = true;
+        m.log.clear();
+        update_cloak_detection(&mut m, 0, 1);
+        assert_eq!(m.log, ["cloaked true", "near 3.5", "cloaked false"]);
         m.class.mCloakRadius = 0;
         m.log.clear();
         update_cloak_detection(&mut m, 0, 1);
@@ -599,6 +692,28 @@ mod tests {
         owner.inspect(|world| {
             assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.0);
             assert_eq!(world.shared.random.seed(), 1_210_316_419);
+        });
+    }
+
+    #[test]
+    fn tracer_adds_to_the_live_roll_after_the_random_observer_returns() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use std::sync::{Arc, Mutex};
+        let (world, complex, victim) = moving_space_unit();
+        let random = world.shared.random.clone();
+        let owner = Arc::new(TestOwner(Mutex::new(world)));
+        let observer = owner.clone();
+        random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            let owner: &dyn GameWorld = observer.as_ref();
+            owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = -0.2);
+        })));
+        let owner: &dyn GameWorld = owner.as_ref();
+        notify_damage(owner, victim);
+        owner.inspect(|w| {
+            let roll = w.units().get(complex).unwrap().complex.mRoll;
+            assert!(roll > -0.2 && roll <= 0.);
+            assert_eq!(w.shared.random.seed(), 1_210_316_419);
         });
     }
 

@@ -103,9 +103,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::Attacked, 0, 0);
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            let class = self.host.class;
-            crate::units::ucn_noted::ee_units_ucn_attacked(self.owner, class, unit);
+            crate::combat::world::attacked(self.owner, self.host.unit);
         }
     }
     pub(super) fn flee_attacker(&mut self) {
@@ -156,11 +154,7 @@ impl ActionReads<'_> {
     pub(super) fn fly_off_map(&mut self) {
         self.note(ActionNote::FlyOffMap, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            let class = self.host.class;
-            crate::units::uca_air::game::depart(self.owner, class, unit);
-        }
+        uca_air::game::depart(self.host);
     }
     pub(super) fn circle_side(&mut self) {
         self.note(ActionNote::CircleSide, 0, 0);
@@ -174,10 +168,13 @@ impl ActionReads<'_> {
         self.note(ActionNote::UnitGoalDone, 0, 0);
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            let player =
-                self.host.inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)));
-            crate::units::player_kind::unit_goal_done(self.owner, player, unit);
+            let mut computer = None;
+            while let Some(callback) = self.host.step(|step| step.advance_goal(&mut computer)) {
+                callback.run(self.owner, self.host.unit, computer.as_mut());
+                if computer.is_none() {
+                    break;
+                }
+            }
         }
     }
     pub(super) fn deselect(&mut self) {
@@ -207,8 +204,9 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            let decal = self.host.inspect_link(|world, u| {
-                let u = u?;
+            self.host.step(|step| {
+                let world = step.world;
+                let u = world.units().get(step.key?)?;
                 let c = world.class(u.unit.mUnitClass?)?;
                 let t = &u.physical_model.location;
                 let request = EffectRequest {
@@ -219,11 +217,11 @@ impl ActionReads<'_> {
                         heading: [t.m[0][0], t.m[1][0]],
                     },
                 };
-                (request.graphic_effect != 0).then_some(request)
+                if request.graphic_effect != 0 {
+                    world.emit_effect(request);
+                }
+                Some(())
             });
-            if let Some(request) = decal {
-                self.owner.emit_effect(request);
-            }
         }
     }
     pub(super) fn random_animation_time(&mut self) -> u32 {

@@ -73,8 +73,9 @@ pub struct RouteDetails {
 }
 
 impl RouteInfo {
-    pub(super) fn read_in(self, world: &crate::World, goal: u64) -> (Patrol, RouteDetails) {
-        let p = match world.goals().kind_state(goal) {
+    pub(super) fn read(self, record: super::goal_obj::GoalRecord<'_>) -> (Patrol, RouteDetails) {
+        let world = record.world;
+        let p = match record.kind {
             Some(GoalKind::Patrol(p)) => *p,
             _ => Patrol { group: Held::None, target: Held::None, forward: true },
         };
@@ -96,25 +97,107 @@ impl RouteInfo {
 }
 
 pub trait PatrolHost: GoalHost {
+    fn release_route(&mut self, group: u64);
+    fn install_route(&mut self, goal: u64, patrol: Patrol, retain_point: bool) {
+        InstallRoute { goal, patrol, retain_point }.commit_for(self.world_owner());
+    }
     fn details(&mut self, goal: u64, info: RouteInfo) -> (Patrol, RouteDetails);
-    fn nearest_for(&mut self, group: u64, unit: u64) -> u64;
-    fn advance(&mut self, goal: u64, unit: u64) -> Option<(Patrol, u64)>;
+    fn advance(&mut self, goal: u64, unit: u64) -> Option<(Patrol, u64)> {
+        Advance { goal, unit }.commit_for(self.world_owner())
+    }
+    fn select_point(&mut self, goal: u64, patrol: Patrol, point: PatrolPoint) -> bool {
+        SelectPoint { goal, patrol, point }.commit_for(self.world_owner())
+    }
     fn attach_empty(&mut self, goal: u64) {
         NewPatrol(goal).commit_for(self.world_owner());
     }
     fn copy_route(&mut self, patrol: Patrol, arg: bool) -> u64 {
         CopyRoute { patrol, arg }.commit_for(self.world_owner())
     }
-    fn retain_saved_route(&mut self, unit: u64, id: u32) -> u64 {
-        use super::player::PlayerQuery;
-        super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let route =
-                super::player_body::PatrolById(id).query_in(step.world, super::player_units::Roster::OwnerOf(unit));
-            if route != 0 {
-                step.world.patrol_groups_mut().get_raw_mut(route).expect("live patrol group handle").retain();
+    fn repair_route(&mut self, goal: u64) -> i32 {
+        RepairRoute(goal).commit_for(self.world_owner())
+    }
+}
+
+/// Publish the new direction before the previous point's release can reenter.
+/// A missing neighbor still changes the direction at the end of a route.
+struct Advance {
+    goal: u64,
+    unit: u64,
+}
+impl GoalMutation for Advance {
+    type Pending = Option<(Patrol, u64)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let actor = crate::world::UnitView::from_world_handle(world, self.unit).expect("a unit handle");
+        let (p, next) = advance_in(world, self.goal, &actor)?;
+        if next == 0 || p.target.object() != 0 {
+            world.goals_mut().set_kind_state(self.goal, GoalKind::Patrol(p));
+        }
+        (next != 0).then_some((p, next))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum PatrolPoint {
+    Nearest { unit: u64 },
+    Next(u64),
+}
+
+struct SelectPoint {
+    goal: u64,
+    patrol: Patrol,
+    point: PatrolPoint,
+}
+impl GoalMutation for SelectPoint {
+    type Pending = bool;
+    fn prepare_in(self, world: &mut crate::World) -> bool {
+        let Self { goal, mut patrol, point } = self;
+        let next = match point {
+            PatrolPoint::Nearest { unit } => {
+                patrol.target = Held::None;
+                world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
+                let (x, y) = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").tile_xy();
+                world
+                    .patrol_groups()
+                    .get_raw(patrol.group.object())
+                    .map_or(0, |route| route.closest(world.units(), [x as i32, y as i32]))
             }
-            route
-        })
+            PatrolPoint::Next(point) => point,
+        };
+        if next == 0 {
+            return false;
+        }
+        patrol.target = Held::Object(next);
+        world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
+        super::step::UnitStep::for_tick(world, next).retain();
+        if matches!(point, PatrolPoint::Next(_)) {
+            super::goal_obj::update_attempts(world.goals_mut(), goal, 0, None, true);
+        }
+        true
+    }
+}
+
+/// A newly installed route retains its group before its point. Changing
+/// just the group keeps the existing point reference. The old route may
+/// run teardown callbacks, so callers must release it before starting.
+struct InstallRoute {
+    goal: u64,
+    patrol: Patrol,
+    retain_point: bool,
+}
+
+impl GoalMutation for InstallRoute {
+    type Pending = ();
+    fn prepare_in(self, world: &mut crate::World) {
+        if let Held::Object(group) = self.patrol.group {
+            world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
+        }
+        if self.retain_point {
+            if let Some(id) = world.units().id_of_handle(self.patrol.target.object()) {
+                world.units_mut().add_holder(id);
+            }
+        }
+        world.goals_mut().set_kind_state(self.goal, GoalKind::Patrol(self.patrol));
     }
 }
 
@@ -134,14 +217,8 @@ impl GoalMutation for CopyRoute {
             .map_or(0, |route| route.adjacent_to(world.units(), self.patrol.target.object(), false));
         let goal =
             GoalSeed::Bare(super::rust_goal::GOAL_PATROL).insert_in(world, self.arg).expect("a bare patrol goal");
-        if group != 0 {
-            world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
-        }
-        if let Some(id) = world.units().id_of_handle(target) {
-            world.units_mut().add_holder(id);
-        }
-        let state = Patrol { group: Held::of(group), target: Held::of(target), forward: true };
-        world.goals_mut().set_kind_state(goal, GoalKind::Patrol(state));
+        let patrol = Patrol { group: Held::of(group), target: Held::of(target), forward: true };
+        InstallRoute { goal, patrol, retain_point: true }.prepare_in(world);
         goal
     }
 }
@@ -164,13 +241,8 @@ pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
 
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.
 pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
-    if group != 0 {
-        host.reference(group, true);
-    }
-    if target != 0 {
-        host.reference(target, false);
-    }
-    put(host, goal, Patrol { group: Held::of(group), target: Held::of(target), forward: true });
+    let patrol = Patrol { group: Held::of(group), target: Held::of(target), forward: true };
+    host.install_route(goal, patrol, true);
 }
 
 /// The destructor: the group and the point released.
@@ -181,10 +253,10 @@ pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
 
 pub(super) fn release(p: Patrol, host: &mut dyn PatrolHost) {
     if let Held::Object(g) = p.group {
-        host.dereference(g, true);
+        host.release_route(g);
     }
     if let Held::Object(t) = p.target {
-        host.dereference(t, false);
+        host.dereference(t);
     }
 }
 
@@ -200,8 +272,9 @@ impl Patrol {
     }
 }
 
-pub fn group(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    state_for(owner, goal).group_handle()
+#[cfg(test)]
+fn group(goal: u64) -> u64 {
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).group_handle()
 }
 
 pub fn group_in(world: &crate::World, goal: u64) -> u64 {
@@ -224,13 +297,10 @@ pub fn set_group(goal: u64, group: u64, host: &mut dyn PatrolHost) {
 fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
     let mut p = state(host, goal);
     if let Held::Object(old) = p.group {
-        host.dereference(old, true);
-    }
-    if let Held::Object(new) = group {
-        host.reference(new, true);
+        host.release_route(old);
     }
     p.group = group;
-    put(host, goal, p);
+    host.install_route(goal, p, false);
     p
 }
 
@@ -238,12 +308,26 @@ fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
 /// group's id unguarded; a goal always has one when checked).
 pub fn checksum(goal: u64, host: &mut dyn PatrolHost) -> i64 {
     let (p, details) = host.details(goal, RouteInfo::Identity);
-    let id = i64::from(details.id as i32);
     let target = match p.target {
         Held::Object(t) => i64::from(host.unit_id(t) as i32),
         _ => 0,
     };
-    id.wrapping_add(target).wrapping_add(i64::from(p.forward))
+    patrol_sum(details.id, target, p.forward)
+}
+
+fn patrol_sum(route: u32, target: i64, forward: bool) -> i64 {
+    i64::from(route as i32).wrapping_add(target).wrapping_add(i64::from(forward))
+}
+
+pub(super) fn checksum_in(record: super::goal_obj::GoalRecord<'_>) -> i64 {
+    let (p, details) = RouteInfo::Identity.read(record);
+    let target = match p.target {
+        Held::Object(t) => {
+            i64::from(crate::world::UnitView::from_world_handle(record.world, t).expect("a unit handle").id() as i32)
+        }
+        _ => 0,
+    };
+    patrol_sum(details.id, target, p.forward)
 }
 
 impl Patrol {
@@ -279,41 +363,24 @@ pub(super) fn advance_in(world: &crate::World, goal: u64, unit: &crate::world::U
 
 /// `Step`: turn back at either end and stay on a one-point patrol already reached.
 pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
-    let Some((mut p, next)) = host.advance(goal, unit) else { return };
-    let current = p.target.object();
-    // (the direction is the goal's even when no point follows)
-    if next == 0 || current != 0 {
-        put(host, goal, p);
+    let Some((p, next)) = host.advance(goal, unit) else { return };
+    if p.target.object() != 0 {
+        host.dereference(p.target.object());
     }
-    if next == 0 {
-        return;
+    if host.select_point(goal, p, PatrolPoint::Next(next)) {
+        host.start_action(unit, ACTION_PREPARE_TO_MOVE);
     }
-    if current != 0 {
-        host.dereference(current, false);
-    }
-    p.target = Held::Object(next);
-    put(host, goal, p);
-    host.reference(next, false);
-    host.reset_path_attempts(goal);
-    host.start_action(unit, ACTION_PREPARE_TO_MOVE);
 }
 
 /// `Start`: the point nearest the unit, the unit moves (nothing without one).
 pub fn start(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
-    let mut p = state(host, goal);
+    let p = state(host, goal);
     if let Held::Object(t) = p.target {
-        host.dereference(t, false);
+        host.dereference(t);
     }
-    p.target = Held::None;
-    put(host, goal, p);
-    let nearest = host.nearest_for(p.group.object(), unit);
-    if nearest == 0 {
-        return;
+    if host.select_point(goal, p, PatrolPoint::Nearest { unit }) {
+        host.start_action(unit, ACTION_PREPARE_TO_MOVE);
     }
-    p.target = Held::Object(nearest);
-    put(host, goal, p);
-    host.reference(nearest, false);
-    host.start_action(unit, ACTION_PREPARE_TO_MOVE);
 }
 
 /// `Save`'s part after the base goal's: the group's id (-1: none or empty), the point's unit id (-1: none or
@@ -360,35 +427,49 @@ pub fn load(goal: u64, host: &mut dyn PatrolHost) -> i32 {
 /// `RepairPointers`: the point's unit from its id (referenced), then the group from the point's player by its id
 /// (referenced); 3 when the point or the group is gone.
 pub fn repair(goal: u64, host: &mut dyn PatrolHost) -> i32 {
-    let mut p = state(host, goal);
-    let point = p.target.saved_id();
-    let mut result = 0;
-    if point != u32::MAX {
-        let unit = host.find_unit(point, true);
-        p.target = Held::of(unit);
-        if unit != 0 {
-            host.reference(unit, false);
-            let group = p.group.saved_id();
-            if group != u32::MAX {
-                let g = host.retain_saved_route(unit, group);
-                p.group = Held::of(g);
-                if g == 0 {
-                    result = 3;
-                }
-            } else {
-                p.group = Held::None;
-            }
+    host.repair_route(goal)
+}
+
+impl Patrol {
+    fn restore(&mut self, retain: impl FnOnce(u32, u32) -> (u64, u64)) -> i32 {
+        let point = self.target.saved_id();
+        let route = self.group.saved_id();
+        let (unit, group) = if point == u32::MAX { (0, 0) } else { retain(point, route) };
+        self.target = Held::of(unit);
+        self.group = Held::of(group);
+        if unit == 0 || (route != u32::MAX && group == 0) {
+            3
         } else {
-            result = 3;
-            p.group = Held::None;
+            0
         }
-    } else {
-        p.target = Held::None;
-        result = 3;
-        p.group = Held::None;
     }
-    put(host, goal, p);
-    result
+}
+
+struct RepairRoute(u64);
+impl GoalMutation for RepairRoute {
+    type Pending = i32;
+    fn prepare_in(self, world: &mut crate::World) -> i32 {
+        use super::player::PlayerQuery;
+        let mut patrol = match world.goals().kind_state(self.0) {
+            Some(GoalKind::Patrol(p)) => *p,
+            _ => Patrol { group: Held::None, target: Held::None, forward: true },
+        };
+        let status = patrol.restore(|point, route| {
+            let unit = super::ffi::UnitLookup::Live.resolve_in(world, point) as u64;
+            super::step::UnitStep::for_tick(world, unit).retain();
+            if unit == 0 || route == u32::MAX {
+                return (unit, 0);
+            }
+            let group =
+                super::player_body::PatrolById(route).query_in(world, super::player_units::Roster::OwnerOf(unit));
+            if group != 0 {
+                world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
+            }
+            (unit, group)
+        });
+        world.goals_mut().set_kind_state(self.0, GoalKind::Patrol(patrol));
+        status
+    }
 }
 
 /// The out-of-synch dump (the group's id, the point's id, the direction; the base goal's dump is empty).
@@ -515,11 +596,11 @@ mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, o: u64, g: bool) {
-            self.log.push(format!("ref {o:x} {g}"));
+        fn reference(&mut self, o: u64) {
+            self.log.push(format!("ref {o:x} false"));
         }
-        fn dereference(&mut self, o: u64, g: bool) {
-            self.log.push(format!("deref {o:x} {g}"));
+        fn dereference(&mut self, o: u64) {
+            self.log.push(format!("deref {o:x} false"));
         }
         fn unit_tile(&mut self, u: u64) -> (i64, i64) {
             *self.tiles.get(&u).unwrap_or(&(0, 0))
@@ -539,8 +620,12 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, _c: bool) -> u64 {
-            u64::from(id)
+        fn retain_saved_unit(&mut self, id: u32, _: crate::units::ffi::UnitLookup) -> u64 {
+            let unit = u64::from(id);
+            if unit != 0 {
+                self.reference(unit);
+            }
+            unit
         }
         fn write_u32(&mut self, v: u32) -> i32 {
             self.file.push(v);
@@ -592,6 +677,45 @@ mod tests {
     }
 
     #[test]
+    fn changing_routes_preserves_the_existing_point_reference() {
+        let mut world = crate::World::new();
+        let (key, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0).to_raw();
+        let before = world.units().holders(key).unwrap();
+        let mut patrol = Patrol { group: Held::None, target: Held::Object(target), forward: false };
+        InstallRoute { goal, patrol, retain_point: true }.prepare_in(&mut world);
+        let group =
+            world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![target]));
+        patrol.group = Held::Object(group.to_raw());
+        InstallRoute { goal, patrol, retain_point: false }.prepare_in(&mut world);
+        assert_eq!(world.units().holders(key), Some(before + 1));
+        assert_eq!(RouteInfo::Identity.read(crate::units::goal_obj::GoalRecord::in_world(&world, goal)).0, patrol);
+    }
+
+    #[test]
+    fn patrol_checksum_captures_the_signed_point_id_with_its_route() {
+        use crate::units::goal_obj::{goal_new_in, invoke_in, GoalRecord};
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut point = Box::new(crate::world::Unit::new(true));
+        point.rts.mUnitID = u32::MAX - 1;
+        let (key, unit) = world.units_mut().insert(point, false);
+        let group =
+            world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![unit]));
+        let id = world.patrol_groups().get(group).unwrap().id() as i32;
+        let goal = goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        world.goals_mut().set_kind_state(
+            goal,
+            GoalKind::Patrol(Patrol { group: Held::Object(group.to_raw()), target: Held::Object(unit), forward: true }),
+        );
+        let (_, _, prepared) = GoalRecord::in_world(&world, goal).prepare(goal, GoalAction::Checksum);
+        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 20;
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        assert_eq!(prepared.invoke_in(&owner, (0, 0)), i64::from(id) - 1);
+        assert_eq!(invoke_in(&owner, goal, GoalAction::Checksum, (0, 0)), i64::from(id) + 21);
+    }
+
+    #[test]
     fn the_empty_patrol_and_its_goal_share_the_same_world() {
         let mut world = crate::World::new();
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
@@ -628,12 +752,11 @@ mod tests {
                 world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(points));
             let p = Patrol { group: Held::Object(group.to_raw()), target: Held::Object(last), forward: true };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
-            let actor = crate::world::UnitView::from_world_handle(&world, mover).unwrap();
-            let (status, details) = RouteInfo::Tiles.read_in(&world, goal);
+            let (status, details) = RouteInfo::Tiles.read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
             assert_eq!(status, p);
             assert_eq!(details.tiles.len(), count);
             assert_eq!(details.count, count as u32);
-            let step = advance_in(&world, goal, &actor);
+            let step = Advance { goal, unit: mover }.prepare_in(&mut world);
             if count == 1 {
                 assert!(step.is_none());
             } else {
@@ -644,6 +767,15 @@ mod tests {
                 assert_eq!(order_point(&world, copy), first);
                 assert!(world.goals().get_raw(copy).unwrap().b1c);
                 assert_eq!(world.units().get_by_handle(first).unwrap().reference_count, before + 1);
+                // The release callback observes the old point with the new direction.
+                let (patrol, next) = step.unwrap();
+                assert!(matches!(world.goals().kind_state(goal),Some(GoalKind::Patrol(current)) if *current==patrol));
+                assert_eq!(patrol.target.object(), last);
+                world.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 7;
+                assert!(SelectPoint { goal, patrol, point: PatrolPoint::Next(next) }.prepare_in(&mut world));
+                assert_eq!(order_point(&world, goal), first);
+                assert_eq!(world.units().get_by_handle(first).unwrap().reference_count, before + 2);
+                assert_eq!(world.goals().get_raw(goal).unwrap().path_attempts, 0);
             }
         }
     }
@@ -671,9 +803,26 @@ mod tests {
             }
             (p, d)
         }
-        fn nearest_for(&mut self, group: u64, unit: u64) -> u64 {
-            let (x, y) = self.unit_tile(unit);
-            self.group_nearest(group, x, y)
+        fn select_point(&mut self, goal: u64, mut p: Patrol, point: PatrolPoint) -> bool {
+            let next = match point {
+                PatrolPoint::Nearest { unit } => {
+                    p.target = Held::None;
+                    put(self, goal, p);
+                    let (x, y) = self.unit_tile(unit);
+                    self.group_nearest(p.group.object(), x, y)
+                }
+                PatrolPoint::Next(next) => next,
+            };
+            if next == 0 {
+                return false;
+            }
+            p.target = Held::Object(next);
+            put(self, goal, p);
+            self.reference(next);
+            if matches!(point, PatrolPoint::Next(_)) {
+                self.reset_path_attempts(goal);
+            }
+            true
         }
         fn advance(&mut self, goal: u64, unit: u64) -> Option<(Patrol, u64)> {
             if self.unit_command(unit) != ACTION_GET_NEXT_PATROL_POINT {
@@ -685,15 +834,33 @@ mod tests {
             if current != 0 && self.group_count(group) == 1 && self.unit_tile(unit) == self.unit_tile(current) {
                 return None;
             }
-            Some(patrol.advance(|forward| {
+            let (p, next) = patrol.advance(|forward| {
                 if forward {
                     self.group_next(group, current)
                 } else {
                     self.group_previous(group, current)
                 }
-            }))
+            });
+            if next == 0 || current != 0 {
+                put(self, goal, p);
+            }
+            (next != 0).then_some((p, next))
         }
 
+        fn release_route(&mut self, group: u64) {
+            self.log.push(format!("deref {group:x} true"));
+        }
+        fn install_route(&mut self, goal: u64, patrol: Patrol, retain_point: bool) {
+            if let Held::Object(group) = patrol.group {
+                self.log.push(format!("ref {group:x} true"));
+            }
+            if retain_point {
+                if let Held::Object(point) = patrol.target {
+                    self.reference(point);
+                }
+            }
+            put(self, goal, patrol);
+        }
         fn attach_empty(&mut self, goal: u64) {
             let group = self.new_group();
             put(self, goal, Patrol::empty(group));
@@ -705,12 +872,21 @@ mod tests {
             create(copy, group, start, self);
             copy
         }
-        fn retain_saved_route(&mut self, unit: u64, id: u32) -> u64 {
-            let group = self.player_group(unit, id);
-            if group != 0 {
-                self.reference(group, true);
-            }
-            group
+        fn repair_route(&mut self, goal: u64) -> i32 {
+            let mut patrol = state(self, goal);
+            let result = patrol.restore(|point, id| {
+                let unit = self.retain_saved_unit(point, crate::units::ffi::UnitLookup::Live);
+                if unit == 0 || id == u32::MAX {
+                    return (unit, 0);
+                }
+                let group = self.player_group(unit, id);
+                if group != 0 {
+                    self.log.push(format!("ref {group:x} true"));
+                }
+                (unit, group)
+            });
+            put(self, goal, patrol);
+            result
         }
     }
     impl World {
@@ -768,6 +944,35 @@ mod tests {
             w.tiles.insert(*p, (10 * i as i64, 0));
         }
         w
+    }
+
+    #[test]
+    fn repair_retains_the_live_point_even_when_the_route_is_missing() {
+        use crate::units::player_lists::PlayerList;
+        let mut world = crate::World::new();
+        let pid = crate::ids::PlayerId::new(1).unwrap();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(pid);
+        let (key, handle) = world.units_mut().insert(unit, true);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle)], false);
+        let group = super::super::patrol_group::new_group_in(world.patrol_groups_mut());
+        let route = world.patrol_groups().get_raw(group).unwrap().id();
+        let mut player = Box::new(crate::world::Player::new());
+        player.lists = Some(Box::default());
+        player.lists.as_mut().unwrap()[PlayerList::Patrols].push(group);
+        world.set_player(pid, player);
+        let before = world.units().holders(key).unwrap();
+        for (index, (saved, expected, result)) in
+            [(route, group, 0), (route + 1, 0, 3), (u32::MAX, 0, 0)].into_iter().enumerate()
+        {
+            let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_PATROL, false, 0).to_raw();
+            let p = Patrol { group: Held::Saved(saved), target: Held::Saved(12), forward: false };
+            world.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
+            assert_eq!(RepairRoute(goal).prepare_in(&mut world), result);
+            assert_eq!(group_in(&world, goal), expected);
+            assert_eq!(order_point(&world, goal), handle);
+            assert_eq!(world.units().holders(key), Some(before + index as u32 + 1));
+        }
     }
 
     #[test]
@@ -853,7 +1058,7 @@ mod tests {
         assert_eq!(w.log.last().unwrap(), "tell 900 [10.0, 0.0, 0.0]");
         // the copy starts at the point before the current one, in the same group
         let copy = body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w) as u64;
-        assert_eq!((group(crate::units::rust_goal::TEST_GOAL_OWNER, copy), target(copy)), (G, 0x101));
+        assert_eq!((group(copy), target(copy)), (G, 0x101));
         // no group: no text past the count
         let empty = 0x7a7e_0007u64;
         create(empty, 0, 0, &mut w);
@@ -870,7 +1075,7 @@ mod tests {
         let goal = 0x7a7e_0003u64;
         let mut w = world();
         create_empty(goal, &mut w);
-        assert_eq!(group(crate::units::rust_goal::TEST_GOAL_OWNER, goal), G);
+        assert_eq!(group(goal), G);
         // the start picks the nearest point
         w.tiles.insert(0x900, (19, 0));
         start(goal, 0x900, &mut w);
@@ -886,12 +1091,9 @@ mod tests {
         w.log.clear();
         assert_eq!(load(other, &mut w), 0);
         assert_eq!(w.log, ["deref 6000 true"]);
-        assert_eq!(
-            (target(other), group(crate::units::rust_goal::TEST_GOAL_OWNER, other), forward(other)),
-            (0, 0, false)
-        );
+        assert_eq!((target(other), group(other), forward(other)), (0, 0, false));
         assert_eq!(repair(other, &mut w), 0);
-        assert_eq!((target(other), group(crate::units::rust_goal::TEST_GOAL_OWNER, other)), (0x102, G));
+        assert_eq!((target(other), group(other)), (0x102, G));
         // a saved point of -1: none, status 3
         let third = 0x7a7e_0005u64;
         create_empty(third, &mut w);

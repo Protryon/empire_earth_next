@@ -19,7 +19,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::combat::goal_attack::Sidestep;
-use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
@@ -100,32 +100,156 @@ impl Motion<'_> {
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// After dropping a path, the attack handle and route may both have changed.
+    pub(super) fn begin_route(self, class: u64, attack: u64) -> (i32, Option<Ge3DPoint>) {
+        if self.world.goals().get_raw(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
+            Sidestep::Reset.apply_in(self.world, attack);
+        }
+        Route::read(self.world, class, self.world.units().get_by_handle(self.handle)).start()
+    }
+}
+
+pub(super) struct FleeGoal {
+    pub previous: u64,
+    pub to: [f32; 2],
+}
+
+impl super::goal_obj::GoalMutation for FleeGoal {
+    type Pending = (u64, bool);
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let keep = world.goals().get_raw(self.previous).is_some_and(|goal| i32::from(goal.kind) == MV_GOAL_EXPLORE);
+        let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
+            location: [self.to[0], self.to[1], 0.],
+            forced_move: true,
+            ..Default::default()
+        })
+        .insert_in(world, true)
+        .expect("a location needs no targets");
+        (goal, keep)
+    }
+}
+
+/// The path cursor and physical origin at a single movement decision.
+/// The dispatch class can differ from the unit's current class.
+pub struct Route<'a> {
+    pub(super) path: Option<&'a super::waypoints::EeUnitsWaypoints>,
+    pub(super) origin: [f32; 3],
+    pub(super) domains: u8,
+    pub(super) unit_domains: u8,
+}
+
+impl<'a> Route<'a> {
+    pub(super) fn read(world: &'a crate::World, class: u64, u: Option<&'a crate::world::Unit>) -> Self {
+        let origin = u.map_or([0.; 3], |u| {
+            let t = &u.physical_model.location;
+            [t.x(), t.y(), t.z()]
+        });
+        Self {
+            path: u.and_then(|u| u.waypoints.as_deref()),
+            origin,
+            domains: world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mDomains),
+            unit_domains: u
+                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|id| world.class(id))
+                .map_or(0, |c| c.fields.mDomains),
+        }
+    }
+
+    fn len(&self) -> i32 {
+        self.path.map_or(0, |p| p.len() as i32)
+    }
+
+    fn point(&self, index: i32) -> Ge3DPoint {
+        let [x, y, z] =
+            self.path.map(|p| p.get(index as usize).expect("a waypoint index").location).unwrap_or_default();
+        Ge3DPoint { x, y, z }
+    }
+
+    fn start(&self) -> (i32, Option<Ge3DPoint>) {
+        let count = self.len();
+        (count, (count != 0 && (self.unit_domains & MV_MOVEMENT_SEA == 0 || count >= 3)).then(|| self.point(0)))
+    }
+
+    fn bounded_index(&self, count: i32) -> i32 {
+        if self.domains & (MV_MOVEMENT_AIR | MV_MOVEMENT_SEA) == 0 {
+            return (count - 1).min(7);
+        }
+        for i in 0..count {
+            let p = self.point(i);
+            let [x, y, z] = self.origin;
+            let (dx, dy, dz) = (x - p.x, y - p.y, z - p.z);
+            if dx * dx + dy * dy + dz * dz >= MV_MIN_WAYPOINT_DISTANCE_SQUARED {
+                return i;
+            }
+        }
+        count - 1
+    }
+
+    fn land_step(&self) -> Option<Ge3DPoint> {
+        if self.domains & MV_MOVEMENT_LAND == 0 {
+            return None;
+        }
+        let [x, y, z] = self.path?.second()?;
+        Some(Ge3DPoint { x, y, z })
+    }
+}
+
+/// Resolve the target after dropping the previous path. Its complex unit
+/// and the path goal can both have changed in the meantime.
+pub(super) fn retarget_candidate(world: &crate::World, attack: u64, goal: u64) -> Option<u64> {
+    let target = match world.goals().kind_state(attack) {
+        Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
+        _ => 0,
+    };
+    let target = super::rec::complex_handle_in(world, target);
+    let wall = super::rec::unit_and_class_in(world, target).and_then(|(_, c)| c).is_some_and(|c| c.fields.mIsWall);
+    (wall || !world.goals().get_raw(goal).is_some_and(|g| g.b1c)).then_some(target)
+}
+
+/// Capture the two goal handles with the actor's current collision geometry.
+pub struct PathInput {
+    pub(super) goal: u64,
+    pub(super) attack: u64,
+    pub(super) position: Ge3DPoint,
+    pub(super) radius: f32,
+}
+
+pub enum Obstacle {
+    One(Tile),
+    Footprint(u64),
+}
+
+pub(super) fn bounded_kind(domains: u8) -> i32 {
+    if domains & MV_MOVEMENT_SEA != 0 {
+        2
+    } else if domains & MV_MOVEMENT_SPACE != 0 {
+        16
+    } else {
+        1
+    }
+}
+
 /// The world the movement bodies ask (the game's: cls_move_host.rs). Units, classes and goals are their objects'
 /// addresses; 0 is NULL.
 pub trait MoveHost {
     fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
-    /// a class object's record
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
-    /// The inner collision sphere only while moving in a melee class.
-    fn melee_sphere(&mut self, obj: u64) -> Option<f32>;
+    fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R) -> R;
+    /// The inner collision sphere and first-step flag of a moving melee attack.
+    fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)>;
     fn motion<R>(&mut self, obj: u64, f: impl FnOnce(Motion<'_>) -> R) -> Option<R>;
     fn edit_cx(&mut self, obj: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
         self.motion(obj, |motion| f(motion.cx));
     }
-    fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields;
+    fn path_input(&mut self, unit: u64) -> PathInput;
     fn unit_tile(&mut self, obj: u64) -> Tile;
-    /// `obj->GetPosition(out)` (virtual)
-    fn position(&mut self, obj: u64) -> Ge3DPoint;
     /// the unit's `mPhysicalModel.GetLocation()`
     fn location(&mut self, unit: u64) -> GeTransformation;
-    /// `gWorld.mMap->GetTile(x, y)` (0: off the map); its height; its unit nodes' units in order (0 for a NULL one)
-    fn map_tile(&mut self, x: i32, y: i32) -> u64;
-    fn tile_height(&mut self, tile: u64) -> f32;
-    fn tile_units(&mut self, tile: u64) -> Vec<u64>;
-    /// `gWorld.mMap->GetClosestTile(&point, &x, &y)`'s height (None: no tile)
-    fn closest_tile_height(&mut self, point: Ge3DPoint) -> Option<f32>;
+    /// None denotes an off-map tile. A valid tile may have no occupants.
+    fn occupants(&mut self, tile: Tile) -> Option<Vec<u64>>;
     /// `obj->IsPassableBy(by)`
     fn passable_by(&mut self, obj: u64, by: u64) -> bool;
     /// the unit utilities (their UUTL notes): `EECanStandOn`, `EEIsTileTopAbove(x, y, 0, &wall, true)`,
@@ -154,25 +278,22 @@ pub trait MoveHost {
     /// `GetMaxAngularVelocity()`, `gPhysics->GetRandom(1, 2)`
     fn pursuer_of(&mut self, unit: u64) -> u64;
     fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32;
-    fn path_stride(&mut self, unit: u64) -> PathStride;
     fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32;
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: u64) -> u64;
-    fn active_goal(&mut self, unit: u64) -> u64;
-    fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture);
+    fn blocking_unit(&mut self, unit: u64) -> (Option<Obstacle>, crate::units::uu_line::CombatCapture);
     fn last_attacker(&mut self, unit: u64) -> u64;
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
     /// `GetIsAutoWaypoint`, `GetGroupPathState`/`SetGroupPathState`; a gather goal on wood (`EEGatherGoalCast`)
-    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot;
+    fn begin_route(&mut self, dispatch: (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>);
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint;
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint;
-    fn sidestep_count(&mut self, goal: u64) -> u32;
     fn sidestep(&mut self, attack: u64, change: Sidestep);
-    fn attack_target(&mut self, goal: u64) -> u64;
+    fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64>;
     fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool;
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
     /// target)`, from the unit's tile, with the attack goal), `SetBlockingUnit`, `DropPath`, `AddWaypoint`, the
@@ -182,19 +303,13 @@ pub trait MoveHost {
     fn melee_retarget(&mut self, unit: u64, target: u64, attack: u64) -> bool;
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64);
     fn drop_path(&mut self, unit: u64);
-    fn add_waypoint(&mut self, unit: u64, point: Ge3DPoint, snap: bool);
-    fn waypoints(&mut self, unit: u64) -> i32;
-    fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint;
-    fn second_waypoint(&mut self, unit: u64) -> Option<Ge3DPoint>;
-    fn next_waypoint(&mut self, unit: u64);
-    fn distance_squared_3d(&mut self, unit: u64, point: Ge3DPoint) -> f32;
+    fn install_route(&mut self, unit: u64, route: RouteEdit);
     /// `mBoundedPathTiles.clear()` / `push_back`
     fn clear_bounded_tiles(&mut self, unit: u64);
     fn push_bounded_tile(&mut self, unit: u64, tile: Tile);
     /// `gPathManager.FindBoundedPath(unit, map, kind, unit tile, to, out, 50, true, &reached)`'s path;
     /// `EEPathManager::MergeWaypoints(path, unit->mWaypoints, 0)`
-    fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint>;
-    fn merge_waypoints(&mut self, unit: u64, path: &mut Vec<Ge3DPoint>);
+    fn find_bounded_path(&mut self, unit: u64, to: Tile) -> Vec<Ge3DPoint>;
     /// `StartAction`, the class's `ActionChanged(unit)`, `UpdateWaterState(true)`,
     /// `gPathManager.CancelPaths(unit, true)`, `mInitialContactLocation = point`
     fn start_action(&mut self, unit: u64, action: i32);
@@ -205,7 +320,7 @@ pub trait MoveHost {
     /// checking enemy avoidance. Charge the attempt after that callback.
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation);
     /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(x, y), true, true, false, 0, false, 0), keep, 0)`
-    fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool);
+    fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64);
 }
 
 /// The records a body reads and writes in place.
@@ -215,10 +330,6 @@ fn set_collision_state<H: MoveHost + ?Sized>(h: &mut H, obj: u64, v: u16) {
             cx.mCollisionState = v;
         }
     });
-}
-
-fn class_rec<H: MoveHost + ?Sized>(h: &mut H, class: u64) -> EeUnitsUnitClassFields {
-    h.class(class)
 }
 
 fn floor_tile(p: Ge3DPoint) -> Tile {
@@ -240,29 +351,23 @@ fn side_count<H: MoveHost + ?Sized>(h: &mut H, obj: u64, at: Tile, count: &mut i
         *count = MV_SQUEEZED;
         return Some(true);
     }
-    let tile = h.map_tile(at[0], at[1]);
-    *count = count.wrapping_add(h.tile_units(tile).len() as i32);
+    *count = count.wrapping_add(h.occupants(at).map_or(0, |units| units.len() as i32));
     Some(false)
 }
 
 /// `EEUnitClass::FindPath(unit)` (`class` the `this`).
 pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let goal = h.goal(unit);
-    let attack = h.active_goal(unit);
-    let position = h.position(unit);
+    let PathInput { goal, attack, position, .. } = h.path_input(unit);
     // the C++'s one point: the goal's location, later the destination's input
     let mut located = Ge3DPoint::default();
     if goal != 0 {
         let goal_point = h.goal_location(goal);
         located = goal_point;
-        if let Some(sphere) =
-            h.melee_sphere(unit).filter(|_| attack != 0 && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT)
-        {
+        if let Some((sphere, first_step)) = h.melee_approach(unit, attack) {
             let range = sphere + sphere + 5.0;
             let first = if goal_point.x > 0.1 && position.distance_to_squared(goal_point) < range * range {
-                let first = h.sidestep_count(attack) < 1;
                 h.drop_path(unit);
-                first
+                first_step
             } else {
                 false
             };
@@ -272,17 +377,13 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             }
         }
     }
-    if attack != 0 && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT {
-        h.sidestep(attack, Sidestep::Reset);
-    }
-    let domains = h.unit_class_fields(unit).mDomains;
-    let count = h.waypoints(unit);
-    let mut goal_point = if count != 0 && (domains & MV_MOVEMENT_SEA == 0 || count >= 3) {
-        h.waypoint(unit, 0)
+    let (count, first) = h.begin_route((class, unit), attack);
+    let mut goal_point = if let Some(p) = first {
+        p
     } else if goal != 0 {
         h.goal_destination(goal, unit, located)
     } else {
-        h.position(unit)
+        h.path_input(unit).position
     };
     let mut tile = floor_tile(goal_point);
     if h.motion(unit, |motion| motion.arrive(tile)).unwrap_or(tile == [0, 0]) {
@@ -291,33 +392,17 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     h.clear_bounded_tiles(unit);
-    let index = if class_rec(h, class).mDomains & (MV_MOVEMENT_AIR | MV_MOVEMENT_SEA) == 0 {
-        if count > 7 {
-            7
-        } else {
-            count - 1
-        }
-    } else {
-        let mut found = count - 1;
-        for i in 0..count {
-            let p = h.waypoint(unit, i);
-            if h.distance_squared_3d(unit, p) >= MV_MIN_WAYPOINT_DISTANCE_SQUARED {
-                found = i;
-                break;
-            }
-        }
-        found
-    };
-    let (carrier, capture) = h.blocking_unit(unit);
-    if carrier != 0 {
-        if h.unit_class_fields(carrier).mInnerCollisionSphere >= 2.0 {
-            for t in h.unit_tiles(carrier, 0.0) {
+    // Destination and arrival can change the path. Keep only the original count.
+    let index = h.route(class, unit, |route| route.bounded_index(count));
+    let (obstacle, capture) = h.blocking_unit(unit);
+    match obstacle {
+        Some(Obstacle::Footprint(carrier)) => {
+            for t in h.unit_tiles(carrier, 0.) {
                 h.push_bounded_tile(unit, t);
             }
-        } else {
-            let ct = h.unit_tile(carrier);
-            h.push_bounded_tile(unit, ct);
         }
+        Some(Obstacle::One(tile)) => h.push_bounded_tile(unit, tile),
+        None => {}
     }
     h.edit_cx(unit, |cx| cx.mCollisionResolutionCount = 0.0);
     h.set_blocking_unit(unit, 0);
@@ -328,52 +413,34 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         line.push([from[0], to[1]]);
         line.push([to[0], from[1]]);
     }
-    if count > 1 {
-        line.push(floor_tile(h.waypoint(unit, 0)));
-    }
-    goal_point = if index >= 0 { h.waypoint(unit, index) } else { h.position(unit) };
+    let selected = h.route(class, unit, |route| {
+        if count > 1 {
+            line.push(floor_tile(route.point(0)));
+        }
+        (index >= 0).then(|| route.point(index))
+    });
+    goal_point = selected.unwrap_or_else(|| h.path_input(unit).position);
     tile = floor_tile(goal_point);
     for t in line {
         if t[0] != tile[0] || t[1] != tile[1] {
             h.push_bounded_tile(unit, t);
         }
     }
-    let unit_domains = h.unit_class_fields(unit).mDomains;
-    let kind = if unit_domains & MV_MOVEMENT_SEA == 0 {
-        if unit_domains & MV_MOVEMENT_SPACE != 0 {
-            16
-        } else {
-            1
-        }
-    } else {
-        2
-    };
-    let mut path = h.find_bounded_path(unit, kind, tile);
+    let mut path = h.find_bounded_path(unit, tile);
     if path.len() > 1 {
         let last = *path.last().expect("a path");
         if floor(last.x) == tile[0] && floor(last.y) == tile[1] {
             path.pop();
             path.push(goal_point);
-            h.merge_waypoints(unit, &mut path);
-            h.drop_path(unit);
-            let here = h.unit_tile(unit);
-            let start = usize::from(floor(path[0].x) == here[0] && floor(path[0].y) == here[1]);
-            for p in path.iter().take(path.len() - 1).skip(start) {
-                h.add_waypoint(unit, *p, false);
-            }
-            arrived_moving(h, unit);
+            h.install_route(unit, RouteEdit::Detour { path, trim: true });
             return;
         }
-        let count = h.waypoints(unit);
-        if count > 1 {
-            let p = h.waypoint(unit, count - 2);
+        if let Some(p) = h.route(class, unit, |route| {
+            let count = route.len();
+            (count > 1).then(|| route.point(count - 2))
+        }) {
             if floor(p.x) == tile[0] && floor(p.y) == tile[1] {
-                h.merge_waypoints(unit, &mut path);
-                h.drop_path(unit);
-                for p in &path {
-                    h.add_waypoint(unit, *p, false);
-                }
-                arrived_moving(h, unit);
+                h.install_route(unit, RouteEdit::Detour { path, trim: false });
                 return;
             }
         }
@@ -388,21 +455,9 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
 }
 
-/// `SetHasArrived(false)` and collision state 1 after a new path.
-fn arrived_moving<H: MoveHost + ?Sized>(h: &mut H, unit: u64) {
-    h.edit_cx(unit, |cx| {
-        cx.mHasArrived = false;
-        if cx.mCollisionState != 1 {
-            cx.mCollisionState = 1;
-        }
-    });
-}
-
 /// `FindPath`'s melee sidestep: retarget, else step to the side with fewer units beside the unit and its goal.
 fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, attack: u64, mut goal_point: Ge3DPoint) {
-    let target = h.attack_target(attack);
-    let target_is_wall = h.unit_class_fields(target).mIsWall;
-    if target_is_wall || !h.goal_base(goal).b1c {
+    if let Some(target) = h.retarget_candidate(attack, goal) {
         h.ignore_target(unit, target);
         if h.melee_retarget(unit, target, attack) {
             h.sidestep(attack, Sidestep::Reset);
@@ -411,8 +466,7 @@ fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, a
     }
     h.edit_cx(unit, |cx| cx.mCollisionResolutionCount = 0.0);
     h.set_blocking_unit(unit, 0);
-    let mut position = h.position(unit);
-    let radius = h.unit_class_fields(unit).mInnerCollisionSphere;
+    let PathInput { mut position, radius, .. } = h.path_input(unit);
     let mut side = GeVector::new(-(goal_point.y - position.y), goal_point.x - position.x, 0.0);
     let mut left = 0i32;
     let mut right = 0i32;
@@ -439,27 +493,24 @@ fn sidestep<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, goal: u64, a
         goal_point.x -= side.x + side.x;
         side_count(h, unit, floor_tile(goal_point), &mut right);
     }
-    if right < left && right != MV_SQUEEZED {
-        h.add_waypoint(unit, position, false);
-    } else if left != MV_SQUEEZED {
+    if right >= left || right == MV_SQUEEZED {
+        if left == MV_SQUEEZED {
+            h.sidestep(attack, Sidestep::Blocked);
+            find_path(h, class, unit);
+            return;
+        }
         position.y += side.y + side.y;
         position.x += side.x + side.x;
-        h.add_waypoint(unit, position, false);
         goal_point.y += side.y + side.y;
         goal_point.x += side.x + side.x;
-    } else {
-        h.sidestep(attack, Sidestep::Blocked);
-        find_path(h, class, unit);
-        return;
     }
-    h.add_waypoint(unit, goal_point, false);
-    h.sidestep(attack, Sidestep::Completed { path: goal });
+    h.install_route(unit, RouteEdit::Sidestep { points: [position, goal_point], attack, goal });
 }
 
 /// Walks a tile's unit nodes while `stop` is false: the last node's unit becomes the blocker, and a unit that does
 /// not let the walker pass stops the walk (the C++'s `for (node; node && !flag; ...)`).
-fn blocked_on<H: MoveHost + ?Sized>(h: &mut H, tile: u64, unit: u64, blocker: &mut u64) -> bool {
-    for other in h.tile_units(tile) {
+fn blocked_on<H: MoveHost + ?Sized>(h: &mut H, units: Vec<u64>, unit: u64, blocker: &mut u64) -> bool {
+    for other in units {
         *blocker = other;
         if other != 0 && !h.passable_by(other, unit) {
             return true;
@@ -475,30 +526,29 @@ pub fn next_waypoint<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut second_corner = false;
     let mut blocker = 0u64;
     let mut blocked = false;
-    if class_rec(h, class).mDomains & MV_MOVEMENT_LAND != 0 {
-        if let Some(next) = h.second_waypoint(unit) {
-            let tile = h.map_tile(floor(next.x), floor(next.y));
-            if tile != 0 {
-                blocked = blocked_on(h, tile, unit, &mut blocker);
-            }
-            if !blocked {
-                let here = h.unit(unit).location;
-                if (floor(here[0]) - floor(next.x)).abs() == 1 && (floor(here[1]) - floor(next.y)).abs() == 1 {
-                    let tile = h.map_tile(floor(here[0]), floor(next.y));
-                    first_corner = tile == 0 || blocked_on(h, tile, unit, &mut blocker);
-                    if first_corner {
-                        let tile = h.map_tile(floor(next.x), floor(here[1]));
-                        second_corner = tile == 0 || blocked_on(h, tile, unit, &mut blocker);
-                    }
+    if let Some(next) = h.route(class, unit, |route| route.land_step()) {
+        if let Some(units) = h.occupants(floor_tile(next)) {
+            blocked = blocked_on(h, units, unit, &mut blocker);
+        }
+        if !blocked {
+            let here = h.unit(unit).location;
+            if (floor(here[0]) - floor(next.x)).abs() == 1 && (floor(here[1]) - floor(next.y)).abs() == 1 {
+                first_corner = h
+                    .occupants([floor(here[0]), floor(next.y)])
+                    .is_none_or(|units| blocked_on(h, units, unit, &mut blocker));
+                if first_corner {
+                    second_corner = h
+                        .occupants([floor(next.x), floor(here[1])])
+                        .is_none_or(|units| blocked_on(h, units, unit, &mut blocker));
                 }
             }
-            if blocked || first_corner && second_corner {
-                h.set_blocking_unit(unit, blocker);
-                set_collision_state(h, unit, 2);
-            }
+        }
+        if blocked || first_corner && second_corner {
+            blocked = true;
+            h.set_blocking_unit(unit, blocker);
         }
     }
-    h.next_waypoint(unit);
+    h.install_route(unit, RouteEdit::Advance { blocked });
 }
 
 /// `EEUnitClass::BaseHasArrived(unit, value)`: whether the unit has reached its current waypoint, given the
@@ -526,38 +576,139 @@ pub(super) fn base_has_arrived(world: &crate::World, unit: &crate::world::Unit, 
     value <= radius && ([unit.rts.mTileX, unit.rts.mTileY] == floor_tile(location) || value < 0.05)
 }
 
+/// Check the installed tile first. Only an off-map point with snapping
+/// enabled needs the published terrain's nearest-tile calculation.
+pub(super) fn waypoint_height_in(world: &crate::World, p: Ge3DPoint, snap: bool) -> Option<f32> {
+    if let Some((_, tile)) = super::uc_body::placement_tile(world, floor_tile(p)) {
+        return Some(tile.height());
+    }
+    if !snap {
+        return None;
+    }
+    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let (x, y) = map.terrain.closest_tile_to_point(p);
+    map.tile(i64::from(x as u32), i64::from(y as u32)).map(|tile| tile.height())
+}
+
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`: a waypoint `z` above the tile's ground (on water at `z`);
 /// off the map it snaps to the closest tile or is dropped.
 pub fn add_waypoint_at<H: MoveHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, z: f32, snap: bool) {
-    let tile = h.map_tile(floor(x), floor(y));
-    let height = if tile != 0 {
-        h.tile_height(tile)
-    } else {
-        if !snap {
-            return;
-        }
-        match h.closest_tile_height(Ge3DPoint { x, y, z }) {
-            Some(height) => height,
-            None => return,
-        }
-    };
-    let z = if height >= 0.0 { height + z } else { z };
-    h.add_waypoint(unit, Ge3DPoint { x, y, z }, snap);
+    h.install_route(unit, RouteEdit::Flight { from: None, to: Ge3DPoint { x, y, z }, snap });
 }
 
 /// `EEUnitClass::PathToward(unit, from, to, snap)`: waypoints along the line at turning-radius steps and cruise
 /// altitude (a near point: one waypoint).
 pub fn path_toward<H: MoveHost + ?Sized>(h: &mut H, unit: u64, from: Ge3DPoint, to: Ge3DPoint, snap: bool) {
-    let PathStride { step, height } = h.path_stride(unit);
-    let direction = GeVector::new(to.x - from.x, to.y - from.y, 0.0);
-    if direction.magnitude_squared() > MV_NEAR * MV_NEAR {
-        let mut points = Vec::new();
-        from.interpolate_to(to, step, |p| points.push(p));
-        for p in points.iter().skip(1) {
-            add_waypoint_at(h, unit, p.x, p.y, height, snap);
+    h.install_route(unit, RouteEdit::Flight { from: Some(from), to, snap });
+}
+
+/// Complete changes between movement callbacks. A flight samples terrain at
+/// every turning step, while a bounded detour splices the old route first.
+pub enum RouteEdit {
+    Detour { path: Vec<Ge3DPoint>, trim: bool },
+    Sidestep { points: [Ge3DPoint; 2], attack: u64, goal: u64 },
+    Advance { blocked: bool },
+    Flight { from: Option<Ge3DPoint>, to: Ge3DPoint, snap: bool },
+}
+
+fn flight_points(
+    from: Option<Ge3DPoint>,
+    to: Ge3DPoint,
+    stride: impl FnOnce() -> PathStride,
+    mut height_at: impl FnMut(Ge3DPoint) -> Option<f32>,
+) -> Vec<Ge3DPoint> {
+    let mut points = Vec::new();
+    if let Some(from) = from {
+        let PathStride { step, height } = stride();
+        let direction = GeVector::new(to.x - from.x, to.y - from.y, 0.);
+        if direction.magnitude_squared() > MV_NEAR * MV_NEAR {
+            let mut first = true;
+            from.interpolate_to(to, step, |mut p| {
+                if !first {
+                    p.z = height;
+                    points.push(p);
+                }
+                first = false;
+            });
+        } else {
+            points.push(to);
         }
     } else {
-        add_waypoint_at(h, unit, to.x, to.y, to.z, snap);
+        points.push(to);
+    }
+    points.retain_mut(|p| {
+        let Some(height) = height_at(*p) else {
+            return false;
+        };
+        if height >= 0. {
+            let z = height + p.z;
+            p.z = z;
+        }
+        true
+    });
+    points
+}
+
+fn detour_points(path: Vec<Ge3DPoint>, previous: &[[f32; 3]], trim: bool, tile: Tile) -> Vec<[f32; 3]> {
+    let mut points: Vec<_> = path.into_iter().map(|p| [p.x, p.y, p.z]).collect();
+    super::waypoints::merge(&mut points, previous);
+    if trim {
+        points.pop();
+        if points.first().is_some_and(|p| [floor(p[0]), floor(p[1])] == tile) {
+            points.remove(0);
+        }
+    }
+    points
+}
+
+impl RouteEdit {
+    pub(super) fn install(self, mut step: super::step::UnitStep<'_>) {
+        match self {
+            Self::Detour { path, trim } => {
+                let Some(u) = step.world.units().get_by_handle(step.handle) else {
+                    return;
+                };
+                let previous = u.waypoints.as_deref().map(|w| w.locations()).unwrap_or_default();
+                let points = detour_points(path, &previous, trim, [u.rts.mTileX, u.rts.mTileY]);
+                step.drop_path();
+                for point in points {
+                    step.append_waypoint(point, false);
+                }
+                if let Some(u) = step.world.units_mut().get_by_handle_mut(step.handle) {
+                    u.complex.mHasArrived = false;
+                    u.complex.mCollisionState = 1;
+                }
+            }
+            Self::Sidestep { points, attack, goal } => {
+                for p in points {
+                    step.append_waypoint([p.x, p.y, p.z], false);
+                }
+                Sidestep::Completed { path: goal }.apply_in(step.world, attack);
+            }
+            Self::Advance { blocked } => step.advance_waypoint(blocked),
+            Self::Flight { from, to, snap } => {
+                let points = flight_points(
+                    from,
+                    to,
+                    || {
+                        let Some(unit) = step.world.units().get_by_handle(step.handle) else {
+                            return PathStride::new(0., 0., 0.);
+                        };
+                        let rates = super::pm_flight::rates_in(step.world, unit);
+                        let cruise = unit
+                            .unit
+                            .mUnitClass
+                            .and_then(|id| step.world.class(id))
+                            .map_or(0., |class| class.fields.mCruiseAltitude);
+                        PathStride::new(rates.linear.max, rates.angular.max, cruise)
+                    },
+                    |p| waypoint_height_in(step.world, p, snap),
+                );
+                for p in points {
+                    step.append_waypoint([p.x, p.y, p.z], snap);
+                }
+            }
+        }
     }
 }
 
@@ -650,7 +801,7 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let goal = h.goal(unit);
     h.drop_path(unit);
     let goal_point = h.goal_destination(goal, unit, Ge3DPoint::default());
-    if class_rec(h, class).mDomains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0 {
+    if h.route(class, unit, |route| route.domains & (MV_MOVEMENT_SEA | MV_MOVEMENT_SPACE) != 0) {
         h.update_water_state(unit);
     }
     if h.unit(unit).stats_max_velocity > 0.0 {
@@ -662,7 +813,7 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             h.request_path(unit, goal, floor_tile(goal_point), &location);
         }
     }
-    if h.waypoints(unit) == 0 {
+    if h.route(class, unit, |route| route.len() == 0) {
         h.edit_cx(unit, |cx| {
             if cx.mCurrentPhysicsAction != 4 {
                 cx.mCurrentPhysicsAction = 4;
@@ -701,8 +852,7 @@ fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64,
         }
     }
     if count <= 7 {
-        let keep = old_goal != 0 && i32::from(h.goal_base(old_goal).kind) == MV_GOAL_EXPLORE;
-        h.flee_goal(unit, destination, keep);
+        h.flee_goal(unit, destination, old_goal);
         h.start_action(unit, MV_ACTION_PREPARE_TO_MOVE);
         h.action_changed(class, unit);
         return true;

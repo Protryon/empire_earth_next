@@ -49,14 +49,13 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 
 // ---------------------------------------------------------------------------------------- the main game form
 
-/// One form action. Unit and scenario IDs survive callbacks without retaining
-/// pointers into either arena.
+/// One form action retains a posted dialog independently of its UI queue.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: Option<ee_sim::ids::UnitId>,
-    pub mMessage: Option<ee_sim::ids::ScenarioMessageId>,
+    pub mMessage: Option<std::sync::Arc<ee_sim::scenario::elements::EESMDialogMessage>>,
     pub mNode: Option<ee_sim::ids::TechNodeId>,
     pub mUnit: Option<ee_sim::ids::UnitId>,
     pub mCaster: Option<ee_sim::ids::UnitId>,
@@ -112,11 +111,10 @@ impl<'a> FormCallHead<'a> {
 pub(crate) fn main_form(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> Option<i64> {
     let form = call.o.mForm;
     Some(match op {
-        // ---- the viewport's view rectangle (ee_gfx input_views.rs: gViewport; zeros before the graphics made it)
+        // ---- the viewport's view rectangle: only the original's replay reads it, before any viewport exists
         #[cfg(test)]
         EE_SCREENS_MF_OP_VIEW_RECT => {
-            let v = ee_render::gfx::input_views::main_viewport().map(|v| v.view_rectangle).unwrap_or_default();
-            io.f[..4].copy_from_slice(&[v.left, v.top, v.right, v.bottom]);
+            io.f[..4].fill(0.0);
             0
         }
         // ---- the chat log's entries (EEUIECLEFormManager::GetEntryCount: chat_log_ffi.rs; absent from a test build)

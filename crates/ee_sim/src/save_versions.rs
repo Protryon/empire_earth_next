@@ -3,6 +3,14 @@
 //! the Rust callers call them directly.
 #![allow(non_snake_case)]
 
+/// The archive being restored determines how to interpret pending effects
+/// and unit scale, independently of the destination world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadSource {
+    SavedGame,
+    Scenario,
+}
+
 /// File version written by both the game and scenario capture serializers.
 pub const CURRENT: (u32, u32) = (0, 285);
 

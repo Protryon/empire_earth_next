@@ -61,6 +61,69 @@ impl super::player::PlayerQuery for SplitTarget {
     }
 }
 
+/// Group casts only check the designated caster. A single-caster order
+/// checks the target before power, while an all-caster order skips the
+/// target check entirely for an ineligible member.
+#[derive(Clone, Copy)]
+enum CastScope {
+    Group,
+    Single,
+    All,
+}
+
+#[derive(Clone, Copy)]
+pub struct CastRequest {
+    pub(super) unit: u32,
+    pub(super) target: u32,
+    pub(super) tile: [i32; 2],
+    class: u64,
+    technology: i32,
+    scope: CastScope,
+}
+
+pub(super) trait CastChecks {
+    type Player;
+    fn target_matches(&mut self, request: CastRequest) -> bool;
+    fn eligible(&mut self, player: Self::Player, caster: Caster) -> bool;
+}
+
+impl CastRequest {
+    pub(super) fn allowed<C: CastChecks>(self, checks: &mut C, player: C::Player) -> bool {
+        let caster = |check| Caster { unit: self.unit, technology: self.technology, check };
+        match self.scope {
+            CastScope::Group => checks.target_matches(self),
+            CastScope::Single => {
+                let check =
+                    if checks.target_matches(self) { CastCheck::Single(self.class) } else { CastCheck::RejectedTarget };
+                checks.eligible(player, caster(check))
+            }
+            CastScope::All => checks.eligible(player, caster(CastCheck::All)) && checks.target_matches(self),
+        }
+    }
+}
+
+impl CastChecks for &crate::World {
+    type Player = u64;
+    fn target_matches(&mut self, request: CastRequest) -> bool {
+        use super::ffi::UnitLookup;
+        let [caster, target] =
+            [request.unit, request.target].map(|id| self.unit_ids.resolve(id, UnitLookup::Live) as u64);
+        crate::tech::calamity_cast_world::Cast::prepare(self, [request.class, caster, target])
+            .is_some_and(|cast| cast.check(&[0.; 3], request.tile.map(|v| v as u32), true) == 0)
+    }
+
+    fn eligible(&mut self, player: u64, caster: Caster) -> bool {
+        super::player::PlayerQuery::read(caster, self, player).is_some_and(|status| status.allowed())
+    }
+}
+
+impl super::player::PlayerQuery for CastRequest {
+    type Output = bool;
+    fn read(self, mut world: &crate::World, player: u64) -> bool {
+        self.allowed(&mut world, player)
+    }
+}
+
 /// The single-caster command has already checked the target. Group casts
 /// check eligibility first and never compare power with cost.
 #[derive(Clone, Copy, Debug)]
@@ -240,11 +303,7 @@ pub fn build_unit(
     for &unit in &moved {
         host.group_add_member(group, unit);
     }
-    let draw = host.group_ids(group, &mut ids);
-    if !ids.is_empty() {
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        host.play_acknowledgement(player, group, index);
-    }
+    host.acknowledge_group(player, group);
 }
 
 /// `EEMSmartFarmers::Execute`: with a selection and a target that is a complex unit, one active group of the whole
@@ -308,11 +367,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
             }
             host.unit_start_action(unit, action);
         }
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
     }
     host.pending_push(player, group);
     host.group_finish(group);
@@ -359,8 +414,9 @@ pub fn cast_calamity(
         EE_UNIT_ID_NONE
     };
     let mut ids = Vec::new();
+    let request = |unit, scope| CastRequest { unit, target, tile: [x, y], class: class.0 as u64, technology, scope };
     if class_enum == EE_CALAMITY_CLASS_GROUP_CAST {
-        if host.calamity_can_cast_at(class, caster, x, y, target) != 0 {
+        if !host.permits_cast(player, request(caster, CastScope::Group)) {
             return;
         }
         let group = host.active_group_new(player);
@@ -394,9 +450,7 @@ pub fn cast_calamity(
         while i < count {
             host.group_ids(selection, &mut ids);
             let Some(&unit) = ids.get(i) else { break };
-            let result = host.calamity_can_cast_at(class, unit, x, y, target);
-            let check = if result == 0 { CastCheck::Single(class.0 as u64) } else { CastCheck::RejectedTarget };
-            let casts = host.caster(player, technology, unit, check).is_some_and(|status| status.allowed());
+            let casts = host.permits_cast(player, request(unit, CastScope::Single));
             if casts {
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
                     host.unit_set_goal(unit, goal);
@@ -419,8 +473,7 @@ pub fn cast_calamity(
         loop {
             host.group_ids(selection, &mut ids);
             let Some(&unit) = ids.get(i) else { break };
-            let casts = host.caster(player, technology, unit, CastCheck::All).is_some_and(|status| status.allowed())
-                && host.calamity_can_cast_at(class, unit, x, y, target) == 0;
+            let casts = host.permits_cast(player, request(unit, CastScope::All));
             if casts {
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
                     host.unit_set_goal(unit, goal);
@@ -479,6 +532,15 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     assert_eq!(read(CastCheck::Single(5)), Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) }));
     assert!(read(CastCheck::All).unwrap().allowed());
     assert!(read(CastCheck::Split(5)).is_none());
+    let request = CastRequest {
+        unit: 42,
+        target: EE_UNIT_ID_NONE,
+        tile: [-1, 2],
+        class: u64::MAX,
+        technology: 0,
+        scope: CastScope::Group,
+    };
+    assert!(!request.read(&world, owner));
     assert_eq!(SplitTarget { technology: 0, target: 22 }.read(&world, owner), (epoch.to_raw(), replacement));
 }
 
@@ -717,6 +779,21 @@ mod tests {
         host.units.insert(0x0100_0040, complex(0x0100_0040));
         smart_farmers(&mut host, r(P), r(S), 0x0100_0040);
         assert_eq!(&host.calls[2..], &[Call::KeepCitizens(r(G)), Call::Pending(r(P), r(G)), Call::Finish(r(G))]);
+    }
+
+    #[test]
+    fn group_cast_preserves_signed_coordinates_and_the_missing_target() {
+        let mut host = host_with(&[]);
+        let request = CastRequest {
+            unit: 1,
+            target: EE_UNIT_ID_NONE,
+            tile: [-1, 2],
+            class: 51,
+            technology: 900,
+            scope: CastScope::Group,
+        };
+        assert!(!host.permits_cast(r(P), request));
+        assert_eq!(host.calls, vec![Call::CanCast(1, -1, 2, EE_UNIT_ID_NONE)]);
     }
 
     #[test]

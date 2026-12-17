@@ -1,6 +1,8 @@
 //! The live units used by a player's air traffic controls.
 //! Copy values out before changing a queue or invoking a unit action.
-use super::{atc::*, rec};
+use super::atc::*;
+#[cfg(test)]
+use super::rec;
 
 const CATEGORY_AIRPLANE: u64 = 3;
 const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
@@ -49,7 +51,7 @@ pub(super) fn plane_weight(world: &crate::World, unit: Unit) -> i32 {
 impl PlaneRecords for Planes {
     fn capacity(&self, world: &crate::World, unit: Unit) -> i32 {
         complex(world, unit)
-            .and_then(|u| u.class().map(|c| c.unit_class().fields.mTransportCapacity))
+            .and_then(|u| u.class_in(world).map(|c| c.unit_class().fields.mTransportCapacity))
             .unwrap_or_default()
     }
     fn tile(&self, world: &crate::World, unit: Unit) -> (i64, i64) {
@@ -112,20 +114,6 @@ impl PlaneRecords for Planes {
 }
 
 #[cfg(not(test))]
-pub(super) fn release(owner: &dyn GameWorld, unit: Unit) {
-    super::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
-}
-
-#[cfg(test)]
-pub(super) fn release(owner: &dyn GameWorld, unit: Unit) {
-    owner.update(|world| {
-        let units = world.units_mut();
-        let id = units.id_of_handle(unit as u64).expect("registered unit");
-        units.release_holder(id).expect("live unit");
-    });
-}
-
-#[cfg(not(test))]
 pub(super) fn kill(owner: &dyn GameWorld, unit: Unit, complex: bool) {
     let handle = unit as u64;
     if complex {
@@ -141,8 +129,7 @@ pub(super) fn reroute(owner: &dyn GameWorld, plane: Unit, target: Unit) {
     super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(owner), u, target as u64);
     super::cu_body::start_action(&mut super::cu_body::game::Game::for_owner(owner), u, ACTION_REQUEST_LANDING);
     // The action change can enqueue the plane at its new airport.
-    let class = owner.inspect(|world| rec::unit_class_handle_in(world, u));
-    crate::units::uck_kinds::game::action_changed_in(owner, class, u);
+    crate::units::uck_kinds::game::current_action(owner, u, false);
 }
 
 #[cfg(test)]
@@ -243,7 +230,7 @@ mod tests {
         let airport = handle as usize as Unit;
         let holders = || rec::with_world_unit(rec::UnitKey::Id(id), |world, id, _| world.units().holders(id)).flatten();
         let p = alloc_atc(EeUnitsAtc::default());
-        host_add_airport(&Fixture, p, airport);
+        (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
         assert_eq!(holders(), Some(2));
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(1));
         assert_eq!(with_atc(p, |a| a.slot_airport(0)), Some(airport));
@@ -256,7 +243,7 @@ mod tests {
             owner.objects.mAirTraffic[0] = Some(p);
             world.register_unplaced_player(owner)
         });
-        host_add_airport(&Fixture, p, airport);
+        (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
         assert_eq!(holders(), Some(2));
         let mut traffic = RetireTraffic::new(player);
         while let Some(airport) = crate::world::game_hooks::with_world_mut(|world| traffic.advance(world)) {

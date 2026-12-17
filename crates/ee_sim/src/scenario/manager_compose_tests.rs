@@ -1,32 +1,6 @@
 use super::*;
 use crate::scenario::{manager::EeScenarioTimedEntry, store::ScenarioManager};
 
-#[derive(Default)]
-struct Mock {
-    manager: ScenarioManager,
-    start: [f32; 2],
-    moved: Option<[f32; 2]>,
-}
-impl ManagerOps for Mock {
-    fn line_start(&mut self) -> [f32; 2] {
-        self.start
-    }
-    fn camera_zoom(&mut self) -> f32 {
-        4.5
-    }
-    fn side_scroll_speed(&mut self) -> f32 {
-        1.0
-    }
-    fn camera_set_start(&mut self, at: [f32; 2]) {
-        self.moved = Some(at)
-    }
-}
-impl crate::scenario::round::ManagerState for Mock {
-    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
-        edit(&mut self.manager)
-    }
-}
-
 #[test]
 fn teardown_releases_the_manager_and_its_elements_only() {
     use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
@@ -81,39 +55,149 @@ fn a_pending_copy_unless_blocked() {
 fn the_timed_flag_by_the_effects_index() {
     let id = |n| crate::ids::ScenarioElementId::from_raw((1u64 << 32) + n);
     let fixture = || {
-        let mut m = Mock::default();
-        m.manager
-            .lists
+        let mut m = ScenarioManager::new();
+        m.lists
             .list_mut(crate::scenario::lists::ScenarioElementKind::Effects)
             .extend([10, 20, 30].into_iter().filter_map(id));
         m
     };
     let mut m = fixture();
-    m.manager.timed.add(1, 100, false);
-    m.manager.timed.add(2, 200, false);
+    m.timed.add(1, 100, false);
+    m.timed.add(2, 200, false);
     set_timed_has_run(&mut m, id(20), true);
-    let runs: Vec<bool> = (0..2).map(|i| m.manager.timed.entries[i].mHasRun).collect();
+    let runs: Vec<bool> = (0..2).map(|i| m.timed.entries[i].mHasRun).collect();
     assert_eq!(runs, vec![true, false]);
     // not in the list, and null: nothing found
     let mut m = fixture();
-    m.manager.timed.add(1, 100, false);
+    m.timed.add(1, 100, false);
     set_timed_has_run(&mut m, id(99), true);
     set_timed_has_run(&mut m, None, true);
-    let e: EeScenarioTimedEntry = m.manager.timed.entries[0];
+    let e: EeScenarioTimedEntry = m.timed.entries[0];
     assert!(!e.mHasRun);
 }
 
 #[test]
 fn the_camera_moves_one_step_or_stops() {
-    let mut m = Mock { start: [13., 24.], ..Default::default() };
-    m.manager.fields.mStartX = 10.0;
-    m.manager.fields.mStartY = 20.0;
-    m.manager.fields.mIsMovingCamera = true;
-    move_camera_to_start(&mut m);
-    assert_eq!(m.moved, Some([13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]));
-    let mut m = Mock { start: [10., 20.], ..Default::default() };
-    m.manager.fields.mStartX = 10.0;
-    m.manager.fields.mStartY = 20.0;
-    move_camera_to_start(&mut m);
-    assert!(m.moved.is_none());
+    let mut m = ScenarioManager::new();
+    m.fields.mStartX = 10.;
+    m.fields.mStartY = 20.;
+    m.fields.mIsMovingCamera = true;
+    let moved = move_camera_to_start(&mut m.fields, [13., 24.], 4.5, 1.);
+    assert_eq!(moved, Some([13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]));
+    assert!(m.fields.mIsMovingCamera);
+    assert_eq!(move_camera_to_start(&mut m.fields, [10., 20.], 4.5, 1.), None);
+    assert!(!m.fields.mIsMovingCamera);
+}
+
+#[test]
+fn pending_replay_reads_the_next_live_slot_and_arms_the_timer_once() {
+    use crate::scenario::lists::ScenarioElementKind::Pending;
+    let mut store = ScenarioStore::new();
+    let id = store.new_manager();
+    let [first, second, replacement] = std::array::from_fn(|_| store.new_element(Pending));
+    let manager = store.manager_mut(id).unwrap();
+    manager.fields.mB234 = true;
+    manager.lists.list_mut(Pending).extend([first, second]);
+    let mut replay = PendingReplay::new(id);
+    let detached = replay.resume(&mut store).unwrap();
+    assert_eq!(detached.id, first);
+    let manager = store.manager_mut(id).unwrap();
+    assert_eq!(manager.fields.mTriggerTimer, super::super::round::TRIGGER_INTERVAL);
+    assert!(manager.fields.mB234);
+    manager.fields.mTriggerTimer = 17.;
+    let list = manager.lists.list_mut(Pending);
+    list[1] = replacement;
+    list.push(first);
+    store.element_mut(replacement).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
+    let effect = replay.resume(&mut store).unwrap();
+    assert_eq!(effect.id, replacement);
+    assert!(matches!(effect.action, crate::scenario::effect::Action::Gameplay(f) if f.mPlayer == 7));
+    assert!(replay.resume(&mut store).is_none());
+    let fields = store.manager(id).unwrap().fields;
+    assert_eq!((fields.mTriggerTimer, fields.mB234), (17., false));
+}
+
+#[test]
+fn release_rereads_replaced_media_before_clearing_or_retiring() {
+    let mut store = ScenarioStore::new();
+    let id = store.new_manager();
+    for mut release in [MediaRelease::prepare(id), MediaRelease::retire(id)] {
+        let entries = &mut store.manager_mut(id).unwrap().data.mUnitClassMedia.items;
+        assert!(entries.is_empty());
+        entries.resize(2, Default::default());
+        assert_eq!(release.resume(&mut store).unwrap().mUnitClass, 0);
+        let entries = &mut store.manager_mut(id).unwrap().data.mUnitClassMedia.items;
+        entries[1].mUnitClass = 3;
+        entries.push(Default::default());
+        assert_eq!(release.resume(&mut store).unwrap().mUnitClass, 3);
+        assert!(release.resume(&mut store).is_none());
+    }
+    assert!(store.manager(id).is_none());
+}
+
+#[test]
+fn retiring_a_stale_generation_leaves_the_replacement_intact() {
+    let mut store = ScenarioStore::new();
+    let id = store.new_manager();
+    store.manager_mut(id).unwrap().data.mUnitClassMedia.items.resize(2, Default::default());
+    let mut release = MediaRelease::retire(id);
+    assert!(release.resume(&mut store).is_some());
+    store.remove_manager(id);
+    let replacement = store.new_manager();
+    assert!(release.resume(&mut store).is_none());
+    assert!(store.manager(replacement).is_some());
+}
+
+#[test]
+fn pending_media_reads_only_the_text_needed_for_each_execution() {
+    use crate::scenario::lists::ScenarioElementKind::Pending;
+    let mut store = ScenarioStore::new();
+    let manager = store.new_manager();
+    let id = store.new_element(Pending);
+    let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    effect.mFields.mType = 4;
+    effect.mFields.mMediaAction = 0;
+    effect.mMessage.assign_bytes(b"old");
+    effect.mFileName.assign_bytes(b"alert.wav");
+    store.manager_mut(manager).unwrap().lists.list_mut(Pending).extend([id; 3]);
+    let mut replay = PendingReplay::new(manager);
+    let sound = replay.resume(&mut store).unwrap();
+    let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    effect.mFields.mMediaAction = 2;
+    effect.mMessage.assign_bytes(b"changed");
+    effect.mFileName.assign_bytes(b"replaced.wav");
+    let dialogue = replay.resume(&mut store).unwrap();
+    let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    effect.mFields.mMediaAction = 1;
+    effect.mMessage.assign_bytes(b"newer");
+    let description = replay.resume(&mut store).unwrap();
+    use crate::scenario::{effect::Action::Media, media_effects::MediaAction};
+    assert_eq!(sound.action, Media(MediaAction::PlaySound(b"alert.wav".to_vec())));
+    assert!(matches!(dialogue.action, Media(MediaAction::Dialogue { message, .. }) if message == b"changed"));
+    assert!(matches!(description.action, Media(MediaAction::ChangeText { .. })));
+}
+
+#[test]
+fn chat_detaches_only_the_initial_message_and_routing_decision() {
+    use crate::scenario::{effect::Action, lists::ScenarioElementKind, media_effects::MediaAction};
+    let mut store = ScenarioStore::new();
+    let id = store.new_element(ScenarioElementKind::Effects);
+    let e = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    e.mFields.mType = 4;
+    e.mFields.mMediaAction = 3;
+    e.mFields.mMessagePlayer = 6;
+    e.mFields.mDuration = 12;
+    e.mMessage.assign_bytes(b"first");
+    let selected = ScheduledEffect::read(&store, id);
+    let e = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    e.mFields.mDuration = 0;
+    e.mMessage.assign_bytes(b"second");
+    assert_eq!(
+        selected.action,
+        Action::Media(MediaAction::Chat { recipients: 6, log: true, message: b"first".to_vec() })
+    );
+    assert_eq!(
+        ScheduledEffect::read(&store, id).action,
+        Action::Media(MediaAction::Chat { recipients: 6, log: false, message: b"second".to_vec() })
+    );
 }

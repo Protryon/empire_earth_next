@@ -1,7 +1,10 @@
-//! First-tick work belongs to the session receiving a save. Run callbacks
-//! outside both the queue lock and the previous callback's World borrow.
+//! First-tick work belongs to the receiving session. The driver executes
+//! one task at a time and releases the World before resolving external work.
 
-use super::{AfterLoadWorldFn, GameWorld, LoadPhase, WorldFixup};
+use super::{GameWorld, LoadPhase};
+#[cfg(not(test))]
+use crate::units::world_save::SavedSchedule;
+use crate::{astar::pm, cp::save::PlayerRestore};
 use std::sync::Mutex;
 
 /// Records awaiting the destination owner's map, technology or file services.
@@ -13,17 +16,204 @@ pub enum RestoreRecord {
     Dump(String),
 }
 
-enum Fixup {
+/// First-tick work is saved data. Only the receiving driver supplies a
+/// World and executes the steps that must run between exclusive borrows.
+pub(crate) enum WorldFixup {
+    Clock {
+        tick: u32,
+        seed: u32,
+    },
+    Technologies(Vec<Vec<i32>>),
+    Player(PlayerRestore),
+    ClearTowns,
+    PathRunning,
+    PathSearches,
+    ResolveGraphs,
+    #[cfg(not(test))]
+    Computer(crate::cp::player_game::LoadedCpBlock),
+    #[cfg(not(test))]
+    Schedule(SavedSchedule),
+    #[cfg(not(test))]
+    Groups(Box<crate::units::group_obj::GroupRestore>),
+    #[cfg(not(test))]
+    ReleaseGhosts,
+    #[cfg(not(test))]
+    ClearGhosts,
+    #[cfg(not(test))]
+    ReleaseContacts,
+    #[cfg(not(test))]
+    Contacts(Vec<(u64, u32, Vec<u32>)>),
+    #[cfg(not(test))]
+    Unit {
+        unit: u64,
+        saved_id: u32,
+        state: Box<crate::units::dop_load::EeUnitsLiveState>,
+    },
+    #[cfg(not(test))]
+    Turrets(crate::units::dop_load::LoadedTurrets),
+    #[cfg(test)]
+    Apply(Box<dyn FnOnce(&mut crate::World) + Send>),
+}
+
+/// This value never enters the queue. It owns detached work only until
+/// callbacks finish, before the next restore record can start.
+pub(crate) enum OutsideWorld {
+    Searches(Box<pm::SavedSearches>),
+    #[cfg(not(test))]
+    Warning(&'static str),
+    #[cfg(not(test))]
+    Groups(Box<crate::units::group_obj::GroupRestore>, crate::units::group_obj::RestorePause),
+    #[cfg(not(test))]
+    Ghosts(Vec<usize>),
+    #[cfg(not(test))]
+    Contacts(Vec<(u64, u32, Vec<u32>)>),
+    #[cfg(not(test))]
+    Model(crate::units::dop_load::LoadedTurrets, crate::units::host_fwd::UnitModel),
+}
+
+impl OutsideWorld {
+    fn run(self, owner: &dyn GameWorld) -> Option<WorldFixup> {
+        match self {
+            Self::Searches(searches) => searches.resolve(owner),
+            #[cfg(not(test))]
+            Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
+            #[cfg(not(test))]
+            Self::Groups(restore, pause) => {
+                pause.run(owner);
+                return Some(WorldFixup::Groups(restore));
+            }
+            #[cfg(not(test))]
+            Self::Ghosts(units) => {
+                for unit in units {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
+                }
+                return Some(WorldFixup::ClearGhosts);
+            }
+            #[cfg(not(test))]
+            Self::Contacts(saved) => {
+                for &(unit, id, _) in &saved {
+                    crate::units::cu_world::clear_loaded_contacts(owner, unit, id);
+                }
+                return Some(WorldFixup::Contacts(saved));
+            }
+            #[cfg(not(test))]
+            Self::Model(angles, model) => {
+                let parts = model.assets.graphics.turret_count(model.handle);
+                return angles.limit(parts).map(WorldFixup::Turrets);
+            }
+        }
+        None
+    }
+}
+
+impl WorldFixup {
+    pub(crate) fn apply(self, world: &mut crate::World) -> Option<OutsideWorld> {
+        match self {
+            Self::Clock { tick, seed } => {
+                world.shared.random.set_seed(seed);
+                world.shared.clock.update(|clock| clock.mCurrentTick = tick);
+            }
+            Self::Technologies(lists) => restore_technologies(world, &lists),
+            Self::Player(saved) => saved.apply(world),
+            Self::ClearTowns => world.pending_towns = None,
+            Self::PathRunning => pm::apply_saved_running(world),
+            Self::PathSearches => return pm::SavedSearches::take(world).map(OutsideWorld::Searches),
+            Self::ResolveGraphs => return crate::astar::request::resolve_saved(world).map(OutsideWorld::Searches),
+            #[cfg(not(test))]
+            Self::Schedule(saved) => return world.ai_schedule.restore(saved).err().map(OutsideWorld::Warning),
+            #[cfg(not(test))]
+            Self::Computer(block) => {
+                use crate::cp::player_game::{apply_loaded_zones, LoadedCpBlock};
+                match block {
+                    LoadedCpBlock::Timers => world.cp_timers.apply_loaded_timers(),
+                    LoadedCpBlock::Claims(zones) => {
+                        world.cp_timers.apply_loaded_claims();
+                        apply_loaded_zones(world, zones);
+                    }
+                }
+            }
+            #[cfg(not(test))]
+            Self::Groups(mut restore) => {
+                return restore.advance(world).map(|pause| OutsideWorld::Groups(restore, pause))
+            }
+            #[cfg(not(test))]
+            Self::ReleaseGhosts => {
+                return Some(OutsideWorld::Ghosts(crate::units::world_save::take_ghost_references(world)))
+            }
+            #[cfg(not(test))]
+            Self::ClearGhosts => crate::units::world_save::clear_ghost_records(world),
+            #[cfg(not(test))]
+            Self::ReleaseContacts => {
+                return Some(OutsideWorld::Contacts(std::mem::take(&mut world.dop_contacts_loaded)))
+            }
+            #[cfg(not(test))]
+            Self::Contacts(saved) => crate::units::dop_file::restore_loaded_contacts(world, saved),
+            #[cfg(not(test))]
+            Self::Unit { unit, saved_id, state } => {
+                let current = crate::units::uu_cases::world_unit_in(world, saved_id);
+                let angles = crate::units::dop_load::live_apply(world, unit, current, *state)?;
+                let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                return Some(OutsideWorld::Model(angles, model));
+            }
+            #[cfg(not(test))]
+            Self::Turrets(angles) => angles.apply(world),
+            #[cfg(test)]
+            Self::Apply(f) => f(world),
+        }
+        None
+    }
+}
+
+fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
+    for (slot, disabled) in lists.iter().enumerate() {
+        let player = match crate::world::WorldView::from_world(world) {
+            Some(view) if slot < view.num_players() as usize => view
+                .player(slot)
+                .and_then(|p| world.player_id_of_addr(p.handle() as usize))
+                .and_then(|id| world.player(id)),
+            Some(_) => break,
+            None => crate::ids::PlayerId::from_index(slot).and_then(|id| world.player(id)),
+        };
+        let Some(tree) = player.and_then(|p| p.objects.mTechnologies) else { continue };
+        let nodes: Vec<_> =
+            world.tech().node_keys(tree, None).filter_map(|id| Some((id, world.tech().tree_get(tree, id)?))).collect();
+        for (id, node) in nodes {
+            world.tech_mut().fields_mut(node).mIsAllowed = crate::order::search(disabled, &id).is_err();
+        }
+    }
+}
+
+/// The driver supplies host services only for file and presentation records.
+/// An edit can request follow-up work after its world borrow ends.
+pub enum RestoreTask {
     Record(RestoreRecord),
     #[cfg(test)]
     Run(Box<dyn FnOnce() + Send>),
-    Edit(WorldFixup),
+    Edit(RestoreEdit),
+}
+
+/// An opaque, single-use edit. Only the queue constructs these operations.
+pub struct RestoreEdit(WorldFixup);
+
+/// Detached work that may reenter the session or deliver media callbacks.
+pub struct RestoreAction(OutsideWorld);
+
+impl RestoreEdit {
+    pub fn apply(self, world: &mut crate::World) -> Option<RestoreAction> {
+        self.0.apply(world).map(RestoreAction)
+    }
+}
+
+impl RestoreAction {
+    pub fn run(self, owner: &dyn GameWorld) -> Option<RestoreEdit> {
+        self.0.run(owner).map(RestoreEdit)
+    }
 }
 
 #[derive(Default)]
 pub struct LoadQueue {
-    restore: Mutex<Vec<Fixup>>,
-    resolve: Mutex<Vec<Fixup>>,
+    restore: Mutex<Vec<RestoreTask>>,
+    resolve: Mutex<Vec<RestoreTask>>,
 }
 
 impl std::fmt::Debug for LoadQueue {
@@ -33,7 +223,7 @@ impl std::fmt::Debug for LoadQueue {
 }
 
 impl LoadQueue {
-    fn batch(&self, phase: LoadPhase) -> std::sync::MutexGuard<'_, Vec<Fixup>> {
+    fn batch(&self, phase: LoadPhase) -> std::sync::MutexGuard<'_, Vec<RestoreTask>> {
         let batch = match phase {
             LoadPhase::Restore => &self.restore,
             LoadPhase::Resolve => &self.resolve,
@@ -42,75 +232,36 @@ impl LoadQueue {
     }
 
     pub fn restore(&self, record: RestoreRecord) {
-        self.batch(LoadPhase::Restore).push(Fixup::Record(record));
+        self.batch(LoadPhase::Restore).push(RestoreTask::Record(record));
     }
 
     /// Apply the simulation's own clock and generator together on the first tick.
     pub fn restore_tick(&self, tick: u32, seed: u32) {
-        self.after_load_world(Box::new(move |world| {
-            world.shared.random.set_seed(seed);
-            world.shared.clock.update(|clock| clock.mCurrentTick = tick);
-        }));
+        self.queue(WorldFixup::Clock { tick, seed });
     }
 
-    /// Saved lists contain the disallowed node IDs in ascending order.
+    /// Saved lists contain disallowed node IDs in ascending order.
     pub fn restore_technologies(&self, lists: Vec<Vec<i32>>) {
-        self.after_load_world(Box::new(move |world| {
-            for (slot, disabled) in lists.iter().enumerate() {
-                let player = match crate::world::WorldView::from_world(world) {
-                    Some(view) if slot < view.num_players() as usize => view
-                        .player(slot)
-                        .and_then(|p| world.player_id_of_addr(p.handle() as usize))
-                        .and_then(|id| world.player(id)),
-                    Some(_) => break,
-                    None => crate::ids::PlayerId::from_index(slot).and_then(|id| world.player(id)),
-                };
-                let Some(tree) = player.and_then(|p| p.objects.mTechnologies) else { continue };
-                let nodes: Vec<_> = world
-                    .tech()
-                    .node_keys(tree, None)
-                    .filter_map(|id| Some((id, world.tech().tree_get(tree, id)?)))
-                    .collect();
-                for (id, node) in nodes {
-                    world.tech_mut().fields_mut(node).mIsAllowed = crate::order::search(disabled, &id).is_err();
-                }
-            }
-        }));
+        self.queue(WorldFixup::Technologies(lists));
     }
 
     #[cfg(not(test))]
     pub fn restore_computer(&self, block: crate::cp::player_game::LoadedCpBlock) {
-        use crate::cp::player_game::{apply_loaded_zones, LoadedCpBlock};
-        self.after_load_world(Box::new(move |w| match block {
-            LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
-            LoadedCpBlock::Claims(zones) => {
-                w.cp_timers.apply_loaded_claims();
-                apply_loaded_zones(w, zones);
-            }
-        }));
+        self.queue(WorldFixup::Computer(block));
     }
 
-    /// A final release may reenter gameplay. Keep ghost records available
-    /// until every temporary reference has been released.
     #[cfg(not(test))]
     pub fn release_ghosts(&self) {
-        self.queue(WorldFixup::Then(Box::new(|world| {
-            let release = crate::units::world_save::take_ghost_references(world);
-            Some(Box::new(move |owner| {
-                for unit in release {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
-                }
-                Some(Box::new(crate::units::world_save::clear_ghost_records))
-            }))
-        })));
+        self.queue(WorldFixup::ReleaseGhosts);
     }
 
     #[cfg(test)]
     fn after_load(&self, phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-        self.batch(phase).push(Fixup::Run(f));
+        self.batch(phase).push(RestoreTask::Run(f));
     }
 
-    pub(crate) fn after_load_world(&self, f: AfterLoadWorldFn) {
+    #[cfg(test)]
+    fn after_load_world(&self, f: Box<dyn FnOnce(&mut crate::World) + Send>) {
         self.queue(WorldFixup::Apply(f));
     }
 
@@ -118,7 +269,7 @@ impl LoadQueue {
         self.queue_at(LoadPhase::Restore, task);
     }
     pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
-        self.batch(phase).push(Fixup::Edit(task));
+        self.batch(phase).push(RestoreTask::Edit(RestoreEdit(task)));
     }
 
     /// Abandon a load before its first tick. Release captured resources
@@ -129,44 +280,38 @@ impl LoadQueue {
         drop((restore, resolve));
     }
 
-    /// A callback can add work to the upcoming phase. Work added to the
-    /// current or a completed phase stays queued for the next tick.
-    fn drain(&self, mut handle: impl FnMut(Fixup)) {
-        for phase in [LoadPhase::Restore, LoadPhase::Resolve] {
-            let tasks = std::mem::take(&mut *self.batch(phase));
-            for task in tasks {
-                handle(task);
-            }
-        }
+    /// Detach one phase at a time. Restore work can enqueue a resolution
+    /// for this tick. New work for a detached phase waits for the next tick.
+    /// No lock survives a yield to the driver.
+    pub fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
+        [LoadPhase::Restore, LoadPhase::Resolve].into_iter().flat_map(|phase| std::mem::take(&mut *self.batch(phase)))
     }
 
-    /// Complete each operation before dispatching the next. Only the current
-    /// driver interprets host records. Its handler never enters the queue.
-    pub fn run_for(&self, owner: &dyn GameWorld, mut restore: impl FnMut(RestoreRecord)) -> usize {
+    #[cfg(test)]
+    pub(crate) fn run_for(&self, owner: &dyn GameWorld, mut restore: impl FnMut(RestoreRecord)) -> usize {
         let mut count = 0;
-        self.drain(|task| {
+        for task in self.tasks() {
             count += 1;
             match task {
-                Fixup::Record(record) => restore(record),
-                Fixup::Edit(mut task) => {
-                    while let Some(next) = owner.update(|world| task.apply(world)) {
-                        let Some(edit) = next(owner) else { break };
-                        task = WorldFixup::Apply(edit);
+                RestoreTask::Record(record) => restore(record),
+                RestoreTask::Edit(mut edit) => {
+                    while let Some(next) = owner.update(|world| edit.apply(world)) {
+                        let Some(resume) = next.run(owner) else { break };
+                        edit = resume;
                     }
                 }
-                #[cfg(test)]
-                Fixup::Run(run) => run(),
+                RestoreTask::Run(run) => run(),
             }
-        });
+        }
         count
     }
 
     #[cfg(test)]
     pub(crate) fn run(&self, mut edit: impl FnMut(WorldFixup)) {
-        self.drain(|task| match task {
-            Fixup::Record(_) => panic!("expected only simulation fixups"),
-            Fixup::Run(run) => run(),
-            Fixup::Edit(task) => edit(task),
+        self.tasks().for_each(|task| match task {
+            RestoreTask::Record(_) => panic!("expected only simulation fixups"),
+            RestoreTask::Run(run) => run(),
+            RestoreTask::Edit(RestoreEdit(task)) => edit(task),
         });
     }
 }

@@ -3,7 +3,7 @@
 //! placement and cast, the triggers, the target location, `SetOwner`, `ReplaceUnit`, the copy, the checksum, the
 //! texts, `Save`, `Load`, `RepairPointers`, the destructor's releases) by the goal's object. The C++ class is gone:
 //! a cast is an `EEUGRust` of kind `kGoalCastCalamity` (ee/EEUGRust.h) over the Rust goals' host (rust_goal.rs);
-//! the calamity classes, the manager's casts and the units' geometry stay C++ host operations.
+//! the cast, attempt count and power charge use the same world after animation callbacks.
 //!
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
@@ -38,14 +38,21 @@ const TILE_NONE: i64 = -10000;
 /// One cast's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cast {
-    source: Held,
-    target: Held,
-    x: i32,
-    y: i32,
+    pub(super) source: Held,
+    pub(super) target: Held,
+    pub(super) x: i32,
+    pub(super) y: i32,
     technology: i32,
 }
 
 impl Cast {
+    pub(super) fn goal_location_in(&self, world: &crate::World) -> [f32; 3] {
+        match self.target {
+            Held::Object(unit) => super::unit_geom::position_of_in(world, unit),
+            _ => world.map().and_then(|map| map.tile_location(self.x, self.y)).unwrap_or([0.; 3]),
+        }
+    }
+
     pub(super) fn technology(&self) -> i32 {
         self.technology
     }
@@ -79,7 +86,6 @@ fn put(host: &dyn CalamityHost, goal: u64, state: Cast) {
 /// class record's kind are distinct in the original data.
 #[derive(Clone, Copy, Default)]
 pub struct CastClass {
-    pub handle: u64,
     pub index: i64,
     pub calamity: i64,
     pub target: i64,
@@ -88,39 +94,67 @@ pub struct CastClass {
     pub volcano_unit: Option<i32>,
 }
 
+/// Missing class data uses the original long-range fallback. Read the
+/// weapon stats only for classes which actually use the weapon's range.
+fn cast_range(class: Option<CastClass>, adds_weapon: bool, weapon: impl FnOnce() -> f32) -> u32 {
+    match class {
+        None => 1000,
+        Some(c) if adds_weapon => c.range.wrapping_add(lrintf(weapon())) as u32,
+        Some(c) if c.index == CALAMITY_WEAPON_RANGE => lrintf(weapon()) as u32,
+        Some(c) => c.range as u32,
+    }
+}
+
+impl Cast {
+    pub(super) fn in_range(self, world: &crate::World, unit: u64) -> bool {
+        use super::unit_geom::{distance_squared_to_unit_of_in, position_of_in};
+        let class = CastClass::read_in(world, unit, self.technology);
+        let caster = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+        let adds = class.is_some()
+            && crate::app::unit_sets::contains_in(
+                world,
+                SET_RANGE_PLUS_WEAPON as usize,
+                caster.class_in(world).map_or(0, |c| c.unit_type()) as u32,
+            );
+        let range = cast_range(class, adds, || caster.stats().expect("a unit's stats").range());
+        let limit = range.wrapping_mul(range) as f32;
+        if let Held::Object(t) = self.target {
+            return if range == 0 {
+                crate::combat::leaves::goal_contact(world, unit, t)
+            } else {
+                distance_squared_to_unit_of_in(world, unit, t) <= limit
+            };
+        }
+        let from = position_of_in(world, unit);
+        let mut to = if matches!(self.technology, TECH_AT_SOURCE_A | TECH_AT_SOURCE_B) {
+            position_of_in(world, self.source.object())
+        } else {
+            self.goal_location_in(world)
+        };
+        if let Held::Object(source) = self.source {
+            let height = crate::world::UnitView::from_world_handle(world, source).expect("a unit handle").height();
+            if height > 0. {
+                to[2] = height;
+            }
+        }
+        distance_squared(from, to) <= limit
+    }
+}
+
 /// The calamity classes' and the units' calls (the FFI adapter; the tests' mock).
 pub trait CalamityHost: GoalHost {
     /// The node index and the class registered at that index, if both exist.
     fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass>;
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
-    /// the manager's cast of a target kind (3: on the target unit, 2: at the tile, 1: global) by the source for the
-    /// unit's player; whether it was made
-    fn create_calamity(
-        &mut self,
-        kind: i64,
-        calamity: i64,
-        source: u64,
-        target: u64,
-        tile: (i32, i32),
-        unit: u64,
-    ) -> bool;
-    /// the unit's player's saved group 6 reset (`mSavedGroups.Reset(6, 1)`)
-    fn reset_saved_group(&mut self, unit: u64);
-    /// `SetPower(GetPower() - cost)`
-    fn spend_power(&mut self, unit: u64, cost: i32);
+    /// Stop, resolve the class and cast, then record the attempt and charge successful casts.
+    fn cast(&mut self, unit: u64, order: Cast);
     /// the class's `EECalamityClass::CanCastAt(unit, location, x, y, true, NULL) == 0`
-    fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool;
+    fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool;
     /// the unit class's `FacesTarget(unit, target, false)`, `FacesPoint(unit, point, false)`
     fn faces_target(&mut self, unit: u64, target: u64) -> bool;
     fn faces_point(&mut self, unit: u64, point: [f32; 3]) -> bool;
-    /// whether the unit set exists and holds the unit's class type
-    fn unit_in_set(&mut self, unit: u64, set: i64) -> bool;
-    /// the unit's stats' `mRange`
-    fn stats_range(&mut self, unit: u64) -> f32;
-    /// `EEIsInContactRange(unit, target, distance)` over the two positions' squared distance
-    fn contact_range(&mut self, unit: u64, target: u64) -> bool;
-    /// `unit->DistanceSquaredToUnit(target)`
-    fn distance_to_unit(&mut self, unit: u64, target: u64) -> f32;
+    /// Resolve the class, range, target and any contact record together.
+    fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool;
     /// `mHeight`, `mHitPoints`
     fn unit_height(&mut self, unit: u64) -> f32;
     fn hit_points(&mut self, unit: u64) -> i32;
@@ -133,10 +167,10 @@ pub trait CalamityHost: GoalHost {
 /// `EEUGCastCalamity(source, target, x, y, technology, arg)`: both units referenced.
 pub fn create(goal: u64, source: u64, target: u64, x: i32, y: i32, technology: i32, host: &mut dyn CalamityHost) {
     if source != 0 {
-        host.reference(source, false);
+        host.reference(source);
     }
     if target != 0 {
-        host.reference(target, false);
+        host.reference(target);
     }
     put(host, goal, Cast { source: Held::of(source), target: Held::of(target), x, y, technology });
 }
@@ -156,10 +190,10 @@ pub fn destroy(goal: u64, host: &mut dyn CalamityHost) {
 
 pub(super) fn release(c: Cast, host: &mut dyn CalamityHost) {
     if let Held::Object(s) = c.source {
-        host.dereference(s, false);
+        host.dereference(s);
     }
     if let Held::Object(t) = c.target {
-        host.dereference(t, false);
+        host.dereference(t);
     }
 }
 
@@ -174,12 +208,12 @@ pub fn fields(goal: u64) -> (i32, i32, i32, u64) {
 pub fn set_owner(goal: u64, source: u64, host: &mut dyn CalamityHost) {
     let mut c = state(host, goal);
     if let Held::Object(s) = c.source {
-        host.dereference(s, false);
+        host.dereference(s);
     }
     c.source = Held::of(source);
     put(host, goal, c);
     if source != 0 {
-        host.reference(source, false);
+        host.reference(source);
     }
 }
 
@@ -190,10 +224,10 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn CalamityHost) 
     if host.complex_unit(t) != old {
         return;
     }
-    host.dereference(t, false);
+    host.dereference(t);
     c.target = Held::of(new);
     put(host, goal, c);
-    host.reference(new, false);
+    host.reference(new);
 }
 
 /// `GetGoalLocation`: the target unit's position, else the tile's location.
@@ -237,22 +271,6 @@ fn prepare(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
     }
 }
 
-/// The cast: the unit stops, the manager casts by the class's target kind, the source's player's saved group 6 is
-/// reset and the unit pays the cost when the cast was made.
-fn cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
-    host.set_physics_action(unit, 6);
-    host.drop_path(unit);
-    let Some(CastClass { target: kind, cost, calamity, .. }) = host.calamity_class(unit, c.technology) else { return };
-    let made = match kind {
-        1..=3 => host.create_calamity(kind, calamity, c.source.object(), c.target.object(), (c.x, c.y), unit),
-        _ => false,
-    };
-    host.reset_saved_group(c.source.object());
-    if made {
-        host.spend_power(unit, cost);
-    }
-}
-
 /// `Step`: the pre-cast placement, the cast (animation 0xb) or facing the target (animation 0xd).
 pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
     let c = state(host, goal);
@@ -261,7 +279,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
         ACTION_CAST_CALAMITY => {
             host.set_physics_action(unit, 1);
             host.set_animation(unit, 0xb);
-            cast(&c, unit, host);
+            host.cast(unit, c);
         }
         ACTION_FACE_ENEMY_UNIT => {
             host.set_physics_action(unit, 1);
@@ -274,11 +292,14 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
 
 /// Whether the unit can cast the calamity at the tile now.
 fn can_cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) -> bool {
-    host.calamity_class(unit, c.technology).is_some_and(|class| host.can_cast_at(class.handle, unit, c.x, c.y))
+    host.can_cast_at(unit, c.technology, [c.x, c.y])
 }
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -> bool {
+    if event == TRIGGER_UNIT_IN_WEAPON_RANGE {
+        return host.in_cast_range(goal, unit);
+    }
     let c = state(host, goal);
     match event {
         TRIGGER_CALAMITY_TARGET_STILL_VALID => can_cast(&c, unit, host),
@@ -289,34 +310,6 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -
                 host.faces_point(unit, p)
             }
         },
-        TRIGGER_UNIT_IN_WEAPON_RANGE => {
-            let mut range: u32 = 1000;
-            if let Some(CastClass { range: class_range, index: calamity, .. }) = host.calamity_class(unit, c.technology)
-            {
-                range = if host.unit_in_set(unit, SET_RANGE_PLUS_WEAPON) {
-                    class_range.wrapping_add(lrintf(host.stats_range(unit))) as u32
-                } else if calamity == CALAMITY_WEAPON_RANGE {
-                    lrintf(host.stats_range(unit)) as u32
-                } else {
-                    class_range as u32
-                };
-            }
-            let limit = range.wrapping_mul(range) as f32;
-            match c.target {
-                Held::Object(t) => {
-                    if range < 1 {
-                        host.contact_range(unit, t)
-                    } else {
-                        host.distance_to_unit(unit, t) <= limit
-                    }
-                }
-                _ => {
-                    let from = host.unit_position(unit);
-                    let to = target_location(goal, host);
-                    distance_squared(from, to) <= limit
-                }
-            }
-        }
         TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
             let Held::Object(t) = c.target else { return false };
             if event == TRIGGER_ENEMY_UNIT_DESTROYED
@@ -445,18 +438,13 @@ pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
     let mut result = 3;
     let source = c.source.saved_id();
     if source != u32::MAX {
-        let unit = host.find_unit(source, true);
+        let unit = host.retain_saved_unit(source, super::ffi::UnitLookup::Live);
         c.source = Held::of(unit);
         if unit != 0 {
-            host.reference(unit, false);
             result = 0;
             let target = c.target.saved_id();
             if target != u32::MAX {
-                let t = host.find_unit(target, false);
-                c.target = Held::of(t);
-                if t != 0 {
-                    host.reference(t, false);
-                }
+                c.target = Held::of(host.retain_saved_unit(target, super::ffi::UnitLookup::Held));
             } else {
                 c.target = Held::None;
             }
@@ -478,7 +466,6 @@ pub(super) enum CastRead {
     Location,
     CalamityTargetLocation,
     Destination,
-    CalamityFields,
 }
 impl CastRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -487,7 +474,6 @@ impl CastRead {
             GoalAction::Location => Self::Location,
             GoalAction::CalamityTargetLocation => Self::CalamityTargetLocation,
             GoalAction::Destination => Self::Destination,
-            GoalAction::CalamityFields => Self::CalamityFields,
             _ => return None,
         })
     }
@@ -507,13 +493,6 @@ impl CastRead {
                 let p = target_location_of(c, host);
                 point(io, p);
                 host.tell_group(a, p);
-            }
-            Self::CalamityFields => {
-                let (technology, x, y, target) = (c.technology, c.x, c.y, c.target.object());
-                io.i[0] = i64::from(technology);
-                io.i[1] = i64::from(x);
-                io.i[2] = i64::from(y);
-                return target as i64;
             }
         }
         0
@@ -598,10 +577,10 @@ mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, o: u64, _g: bool) {
+        fn reference(&mut self, o: u64) {
             self.log.push(format!("ref {o:x}"));
         }
-        fn dereference(&mut self, o: u64, _g: bool) {
+        fn dereference(&mut self, o: u64) {
             self.log.push(format!("deref {o:x}"));
         }
         fn unit_id(&mut self, u: u64) -> u32 {
@@ -621,13 +600,14 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
+        fn retain_saved_unit(&mut self, id: u32, lookup: crate::units::ffi::UnitLookup) -> u64 {
+            let complex = matches!(lookup, crate::units::ffi::UnitLookup::Live);
             self.log.push(format!("find {id} {complex}"));
-            if id == 0x55 {
-                0
-            } else {
-                u64::from(id) << 8
+            let u = if id == 0x55 { 0 } else { u64::from(id) << 8 };
+            if u != 0 {
+                self.reference(u);
             }
+            u
         }
         fn unit_position(&mut self, u: u64) -> [f32; 3] {
             self.positions.get(&u).copied().unwrap_or_default()
@@ -696,7 +676,6 @@ mod tests {
         fn calamity_class(&mut self, _u: u64, t: i32) -> Option<CastClass> {
             self.log.push(format!("class {t}"));
             (self.class.0 != 0).then_some(CastClass {
-                handle: self.class.0,
                 index: self.class.1,
                 calamity: self.class.2,
                 target: self.info.0,
@@ -708,18 +687,29 @@ mod tests {
         fn place_volcano(&mut self, c: i32, u: u64, x: i32, y: i32) {
             self.log.push(format!("place {c:x} {u:x} {x} {y}"));
         }
-        fn create_calamity(&mut self, k: i64, c: i64, s: u64, t: u64, (x, y): (i32, i32), u: u64) -> bool {
-            self.log.push(format!("create {k} {c} {s:x} {t:x} {x} {y} {u:x}"));
-            self.made
+        fn cast(&mut self, unit: u64, order: Cast) {
+            self.set_physics_action(unit, 6);
+            self.drop_path(unit);
+            let Some(class) = self.calamity_class(unit, order.technology) else { return };
+            let source = order.source.object();
+            let attempt = matches!(class.target, 1..=3);
+            if attempt {
+                self.log.push(format!(
+                    "create {} {} {source:x} {:x} {} {} {unit:x}",
+                    class.target,
+                    class.calamity,
+                    order.target.object(),
+                    order.x,
+                    order.y
+                ));
+            }
+            self.log.push(format!("saved group {source:x}"));
+            if attempt && self.made {
+                self.log.push(format!("power {unit:x} -{}", class.cost));
+            }
         }
-        fn reset_saved_group(&mut self, u: u64) {
-            self.log.push(format!("saved group {u:x}"));
-        }
-        fn spend_power(&mut self, u: u64, c: i32) {
-            self.log.push(format!("power {u:x} -{c}"));
-        }
-        fn can_cast_at(&mut self, _c: u64, _u: u64, x: i32, _y: i32) -> bool {
-            x > 0
+        fn can_cast_at(&mut self, unit: u64, technology: i32, [x, _]: [i32; 2]) -> bool {
+            self.calamity_class(unit, technology).is_some() && x > 0
         }
         fn faces_target(&mut self, _u: u64, t: u64) -> bool {
             self.log.push(format!("faces {t:x}"));
@@ -729,19 +719,19 @@ mod tests {
             self.log.push(format!("faces {p:?}"));
             false
         }
-        fn unit_in_set(&mut self, _u: u64, s: i64) -> bool {
-            assert_eq!(s, 0x91);
-            self.in_set
-        }
-        fn stats_range(&mut self, _u: u64) -> f32 {
-            self.stats_range
-        }
-        fn contact_range(&mut self, _u: u64, _t: u64) -> bool {
-            self.log.push("contact".into());
-            true
-        }
-        fn distance_to_unit(&mut self, _u: u64, _t: u64) -> f32 {
-            self.distance
+        fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
+            let c = state(self, goal);
+            let class = self.calamity_class(unit, c.technology);
+            let range = cast_range(class, self.in_set, || self.stats_range);
+            let limit = range.wrapping_mul(range) as f32;
+            match c.target {
+                Held::Object(_) if range == 0 => {
+                    self.log.push("contact".into());
+                    true
+                }
+                Held::Object(_) => self.distance <= limit,
+                _ => distance_squared(self.unit_position(unit), target_location_of(c, self)) <= limit,
+            }
         }
         fn unit_height(&mut self, _u: u64) -> f32 {
             self.height
@@ -820,6 +810,31 @@ mod tests {
         step(goal, SOURCE, &mut w);
         assert_eq!(w.log, ["physics 1100 1", "animation 1100 d", "drop path 1100"]);
         destroy(goal, &mut w);
+    }
+
+    #[test]
+    fn missing_cast_class_tests_the_current_target_position_at_default_range() {
+        let mut world = crate::World::new();
+        let [(source, _), (target, key)] = [0., 1000.].map(|x| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.physical_model.location.m[0][3] = x;
+            let (key, handle) = world.units_mut().insert(u, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            (handle, key)
+        });
+        let cast = Cast { source: Held::Object(source), target: Held::Object(target), ..EMPTY };
+        assert!(cast.in_range(&world, source));
+        world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 1001.;
+        assert!(!cast.in_range(&world, source));
+    }
+
+    #[test]
+    fn cast_range_preserves_wrapping_and_skips_unneeded_weapon_reads() {
+        let class = CastClass { range: i32::MAX, ..Default::default() };
+        assert_eq!(cast_range(None, false, || panic!("no class")), 1000);
+        assert_eq!(cast_range(Some(class), false, || panic!("fixed range")), i32::MAX as u32);
+        assert_eq!(cast_range(Some(class), true, || 1.), i32::MIN as u32);
     }
 
     #[test]

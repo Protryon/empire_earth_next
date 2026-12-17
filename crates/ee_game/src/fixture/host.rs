@@ -270,8 +270,7 @@ pub fn state() -> i64 {
     0
 }
 
-/// The platform's input events (platform/PlatWindow.h's `PLAT_EVENT_KEY_DOWN`, `_KEY_UP`, `_MOUSE_DOWN`, `_MOUSE_UP`,
-/// `_MOUSE_WHEEL`).
+/// The fixture's input event kinds: a key's press and release, a mouse button's, the wheel.
 pub const EE_FIXTURE_KEY_DOWN: i64 = 0;
 pub const EE_FIXTURE_KEY_UP: i64 = 1;
 pub const EE_FIXTURE_MOUSE_DOWN: i64 = 2;
@@ -286,15 +285,18 @@ pub fn input(kind: i64, code: i64) {
 /// `ISHandleEvent` of a platform event of `kind` (`EE_FIXTURE_KEY_DOWN` ..): a key's scan code, a button, or the
 /// wheel's notches (was the C++ host's Input).
 pub fn input_event(kind: i64, code: i64, wheel: f32) {
-    use ee_base::plat_ui::event::*;
-    let types =
-        [PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_MOUSE_DOWN, PLAT_EVENT_MOUSE_UP, PLAT_EVENT_MOUSE_WHEEL];
-    let (scan, button, wheel) = match kind {
-        0 | 1 => (code as u32, 0, 0.0),
-        2 | 3 => (0, code as u32, 0.0),
-        _ => (0, 0, wheel),
+    use ee_base::input::DeviceEvent;
+    let event = match kind {
+        EE_FIXTURE_KEY_DOWN | EE_FIXTURE_KEY_UP => {
+            DeviceEvent::Key { scan_code: code as u32, down: kind == EE_FIXTURE_KEY_DOWN }
+        }
+        EE_FIXTURE_MOUSE_DOWN | EE_FIXTURE_MOUSE_UP => {
+            DeviceEvent::MouseButton { button: code as u32, down: kind == EE_FIXTURE_MOUSE_DOWN }
+        }
+        EE_FIXTURE_MOUSE_WHEEL => DeviceEvent::MouseWheel(wheel),
+        _ => panic!("fixture input event {kind}"),
     };
-    ee_base::input::ffi::ee_input_handle_event(types[kind as usize], scan, 0, 0, button, wheel);
+    ee_base::input::system::handle_event(event);
 }
 
 /// The pointer to (x, y) under the input lock -> where it is now (None: no mouse).

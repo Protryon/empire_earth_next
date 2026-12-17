@@ -3,7 +3,7 @@
 //!
 //! The state stays the C++'s (`EERandomMapData`, the generator PIMs' struct): the grids are reached through their row
 //! pointers (`std::vector<std::vector<T>>` rows, [`EeRmapGameState`]), the lists through flat copies made for the call.
-//! The map, the terrain mesh and the unit classes are the host's ([`GameHost`]).
+//! Terrain passes borrow the map directly. Painting and unit creation run through [`GameHost`].
 //! The two random streams (`mRandom`, `mRandomIntegers`) are drawn here from their seeds, which go back into the state.
 //!
 //! Simulation input: every float operation is the C++'s, in its order (RUST_PLAN 2.1); unsigned arithmetic wraps as
@@ -13,7 +13,7 @@ use crate::rmap::generator::aoi_noise;
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
 use ee_base::random::URandom;
-use ee_base::util::EeUtilFractal;
+use ee_base::util::Fractal;
 
 /// `kRMMinimumPlayerDistance`: the least distance between two players' starts.
 const MINIMUM_PLAYER_DISTANCE: f32 = 6.0;
@@ -201,15 +201,8 @@ pub struct EeRmapGameClass {
     pub is_wall: u8,
 }
 
-/// The map, the mesh, the tables and the units, for the passes.
-pub trait GameHost {
-    /// `EEMap::GetTile` (unsigned coordinates: a negative one wraps off the map): `None` off the map.
-    fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile>;
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32);
-    /// `EETerrainTable::Get`: `None` for no entry.
-    fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
-    fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32;
+/// Mesh edits never call the game. The active map also receives tile heights.
+pub(super) trait HeightMesh {
     fn mesh_z(&mut self, x: u32, y: u32) -> f32;
     fn mesh_set_z(&mut self, x: u32, y: u32, z: f32);
     fn mesh_valid_point(&mut self, x: u32, y: u32) -> bool;
@@ -220,6 +213,169 @@ pub trait GameHost {
     fn mesh_shorelines(&mut self, x: u32, y: u32);
     /// The tile's `mHeight` (the tile exists).
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32);
+}
+
+/// Only the generator grids and elevation settings are needed between paint callbacks.
+pub(super) struct HeightPass<'a> {
+    pub(super) heights: Rows<'a, f32>,
+    pub(super) tiles: Rows<'a, u32>,
+    pub(super) maximum_y: u32,
+    pub(super) space: bool,
+    pub(super) min_int_elevation: i32,
+    pub(super) max_int_elevation: i32,
+    pub(super) tile_unit: f32,
+    pub(super) space_terrain: i32,
+}
+
+impl HeightPass<'_> {
+    /// `EERandomMap::Fn288839`: the height grid onto the terrain mesh (clamped, shallow dips flattened, empty
+    /// space-map cells painted Space), then the mesh's water, normals, tile heights and shorelines.
+    /// Pause after setting a space point's elevation so the original paint
+    /// callback sees precisely the prefix written so far.
+    pub(super) fn apply_heights(&mut self, host: &mut impl HeightMesh, next: &mut [u32; 2]) -> Option<([i32; 2], i32)> {
+        let range = (self.max_int_elevation.wrapping_sub(self.min_int_elevation)) as f32;
+        let scale = self.tile_unit;
+        let size = self.maximum_y.wrapping_add(1);
+        let minimum = self.min_int_elevation as f32;
+        let max_z = self.max_int_elevation as f32;
+        let min_z = self.min_int_elevation as f32;
+        for x in next[0]..size {
+            for y in std::mem::take(&mut next[1])..size {
+                let mut z = range * self.heights.get(x, y) + minimum;
+                if z > max_z {
+                    z = max_z;
+                } else if z < min_z {
+                    z = min_z;
+                }
+                if z < 0.0 && (z > -0.25 || self.space) {
+                    z = 0.0;
+                }
+                z *= scale;
+                if self.space && self.tiles.get(x, y) & TILE_LAND_MASK == 0 {
+                    if host.mesh_valid_point(x, y) {
+                        host.mesh_set_z(x, y, 0.0);
+                    }
+                    *next = [x, y + 1];
+                    return Some(([x as i32, y as i32], self.space_terrain));
+                } else if host.mesh_valid_point(x, y) {
+                    host.mesh_set_z(x, y, z);
+                    if z < 0.0 {
+                        host.mesh_set_water_color_set(x, y);
+                    }
+                }
+            }
+        }
+        // the C++'s min(): (a) < (b) ? (a) : (b)
+        let min = |a: f32, b: f32| if a < b { a } else { b };
+        for x in 0..size {
+            for y in 0..size {
+                if !host.mesh_valid_point(x, y) {
+                    continue;
+                }
+                host.mesh_vertex_normal(x, y);
+                if !host.mesh_valid_tile(x, y) {
+                    continue;
+                }
+                let lowest = min(host.mesh_z(x, y), host.mesh_z(x + 1, y));
+                let lowest = min(lowest, host.mesh_z(x, y + 1));
+                let lowest = min(lowest, host.mesh_z(x + 1, y + 1));
+                host.mesh_set_is_water(x, y, lowest < 0.0);
+                host.set_tile_height(x, y, lowest);
+            }
+        }
+        for x in 0..size {
+            for y in 0..size {
+                if host.mesh_valid_tile(x, y) {
+                    host.mesh_shorelines(x, y);
+                }
+            }
+        }
+        None
+    }
+}
+
+pub(super) fn highest_corner(x: u32, y: u32, mut z: impl FnMut(u32, u32) -> f32) -> f32 {
+    let mut highest = z(x, y);
+    for (cx, cy) in [(x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+        let height = z(cx, cy);
+        if height > highest {
+            highest = height;
+        }
+    }
+    highest
+}
+
+pub trait Tiles {
+    fn tile(&self, x: u32, y: u32) -> Option<EeRmapGameTile>;
+}
+
+/// Terrain-only passes walk the map without unit creation or paint callbacks.
+pub trait TileGrid: Tiles {
+    fn push_water_point(&mut self, point: Point);
+    /// A wall line's tiles: `InterpolateTo` at 1, truncated to tiles, `EEDropDiagonalCorners` (a line, not one point),
+    /// `EEDropRepeatedTiles`.
+    fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>);
+}
+
+/// Only the fractal and the next coordinate survive a paint callback.
+/// Each search samples the live tile and its corners from one map.
+pub struct PaintScan<'a> {
+    fractal: &'a Fractal,
+    water: bool,
+    next: [u32; 2],
+}
+
+impl PaintScan<'_> {
+    pub(super) fn next_texture(
+        &mut self,
+        game: &Game,
+        grid: &impl Tiles,
+        mut z: impl FnMut(u32, u32) -> f32,
+    ) -> Option<([u32; 2], i32)> {
+        let size = game.s.grid_size;
+        let unit = game.s.tile_unit;
+        while self.next[0] < size {
+            let [x, y] = self.next;
+            self.next = if y + 1 == size { [x + 1, 0] } else { [x, y + 1] };
+            let Some(tile) = grid.tile(x, y) else { continue };
+            let value_at = || lrintf(self.fractal.value(x, y) * 100.0).clamp(0, 99) as u32;
+            let (terrain, height) = if self.water {
+                if tile.height >= 0.0 {
+                    continue;
+                }
+                let Some(terrain) = game.region_terrain(value_at()) else { continue };
+                let highest = highest_corner(x, y, &mut z);
+                (terrain, if highest >= 0.0 { -unit } else { highest })
+            } else {
+                if tile.height < 0.0 || tile.terrain_type == TERRAIN_SPACE {
+                    continue;
+                }
+                let mut value = value_at();
+                let cell = game.tile_value(x, y);
+                if cell >= TILE_CLIFF {
+                    value = value.wrapping_add(((cell.wrapping_add(1) & 3) + 10).wrapping_mul(100));
+                } else if game.s.map_characteristics & MAP_MARS == MAP_MARS {
+                    value = value.wrapping_add(100);
+                } else if game.s.map_characteristics & MAP_PLANETS == MAP_PLANETS {
+                    let band = game.s.terrain_band_offset.wrapping_add(cell) % game.s.num_terrain_bands;
+                    value = value.wrapping_add(band.wrapping_mul(100));
+                }
+                let Some(terrain) = game.region_terrain(value) else { continue };
+                (terrain, tile.height)
+            };
+            return Some(([x, y], game.terrains[terrain].textures[Game::elevation_index(height / unit)]));
+        }
+        None
+    }
+}
+
+pub trait GameHost: Tiles {
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan) -> Option<([u32; 2], i32)>;
+    fn interior_tile(&mut self, x: i32, y: i32) -> Option<EeRmapGameTile>;
+    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32);
+    /// `EETerrainTable::Get`: `None` for no entry.
+    fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
+    fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32;
     /// `EEUnitClassCount()`.
     fn unit_class_count(&mut self) -> u32;
     /// `gUnitClassTable[class]`: `None` when NULL (or past the table).
@@ -235,11 +391,6 @@ pub trait GameHost {
     fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32);
     /// `EERandomMap::PlaceWall` for `(*mGamePlayers)[player]`.
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32);
-    /// A wall line's tiles: `InterpolateTo` at 1, truncated to tiles, `EEDropDiagonalCorners` (a line, not one point),
-    /// `EEDropRepeatedTiles`.
-    fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>);
-    /// `mWaterPoints.push_back`.
-    fn push_water_point(&mut self, point: Point);
 }
 
 /// The state for one pass: the grids, the lists and the two random streams.
@@ -403,7 +554,7 @@ impl<'a> Game<'a> {
 
     /// `EERandomMap::Fn284149`: on space maps fills the empty cells (a disc on Earth and Mars maps, else cells with 5
     /// or more land neighbours), then lists the empty valid map cells as the water points.
-    pub fn water_points(&mut self, host: &mut impl GameHost) {
+    pub fn water_points(&mut self, host: &mut impl TileGrid) {
         let size = self.s.grid_size;
         if self.is_space_map() {
             if self.s.map_characteristics & MAP_EARTH_OR_MARS != 0 {
@@ -468,7 +619,7 @@ impl<'a> Game<'a> {
 
     /// `EERandomMap::SmoothHeights`: each height toward its neighbours' mean, edge (space maps: empty) cells kept at
     /// sea level, then the low corners of the tiles straddling the sea level raised to it.
-    pub fn smooth_heights(&mut self, host: &mut impl GameHost) {
+    pub fn smooth_heights(&mut self, host: &mut impl TileGrid) {
         let range = (self.s.max_int_elevation.wrapping_sub(self.s.min_int_elevation)) as f32;
         let scale = self.s.tile_unit;
         let minimum = self.s.min_int_elevation as f32;
@@ -549,70 +700,9 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// `EERandomMap::Fn288839`: the height grid onto the terrain mesh (clamped, shallow dips flattened, empty
-    /// space-map cells painted Space), then the mesh's water, normals, tile heights and shorelines.
-    pub fn apply_heights(&mut self, host: &mut impl GameHost) {
-        let range = (self.s.max_int_elevation.wrapping_sub(self.s.min_int_elevation)) as f32;
-        let scale = self.s.tile_unit;
-        let size = self.s.maximum_y.wrapping_add(1);
-        let minimum = self.s.min_int_elevation as f32;
-        let max_z = self.s.max_int_elevation as f32;
-        let min_z = self.s.min_int_elevation as f32;
-        for x in 0..size {
-            for y in 0..size {
-                let mut z = range * self.heights.get(x, y) + minimum;
-                if z > max_z {
-                    z = max_z;
-                } else if z < min_z {
-                    z = min_z;
-                }
-                if z < 0.0 && (z > -0.25 || self.is_space_map()) {
-                    z = 0.0;
-                }
-                z *= scale;
-                if self.is_space_map() && self.is_tile_free(x, y) {
-                    if host.mesh_valid_point(x, y) {
-                        host.mesh_set_z(x, y, 0.0);
-                    }
-                    host.paint_terrain(x as i32, y as i32, self.s.space_terrain);
-                } else if host.mesh_valid_point(x, y) {
-                    host.mesh_set_z(x, y, z);
-                    if z < 0.0 {
-                        host.mesh_set_water_color_set(x, y);
-                    }
-                }
-            }
-        }
-        // the C++'s min(): (a) < (b) ? (a) : (b)
-        let min = |a: f32, b: f32| if a < b { a } else { b };
-        for x in 0..size {
-            for y in 0..size {
-                if !host.mesh_valid_point(x, y) {
-                    continue;
-                }
-                host.mesh_vertex_normal(x, y);
-                if !host.mesh_valid_tile(x, y) {
-                    continue;
-                }
-                let lowest = min(host.mesh_z(x, y), host.mesh_z(x + 1, y));
-                let lowest = min(lowest, host.mesh_z(x, y + 1));
-                let lowest = min(lowest, host.mesh_z(x + 1, y + 1));
-                host.mesh_set_is_water(x, y, lowest < 0.0);
-                host.set_tile_height(x, y, lowest);
-            }
-        }
-        for x in 0..size {
-            for y in 0..size {
-                if host.mesh_valid_tile(x, y) {
-                    host.mesh_shorelines(x, y);
-                }
-            }
-        }
-    }
-
     /// `EERMArePlayersConnected`: every player's flat area dry, non-space land, and no two players closer than
     /// `kRMMinimumPlayerDistance`.
-    pub fn players_connected(&self, host: &mut impl GameHost) -> bool {
+    pub fn players_connected(&self, host: &mut impl TileGrid) -> bool {
         let flat = self.s.flat_area;
         let mut result = true;
         let mut i = 0;
@@ -658,7 +748,7 @@ impl<'a> Game<'a> {
     }
 
     /// `EERandomMap::MarkLine`: a wall line's tiles as land and claimed.
-    fn mark_line(&self, host: &mut impl GameHost, start: Point, end: Point, tiles: &mut Vec<(i32, i32)>) {
+    fn mark_line(&self, host: &mut impl TileGrid, start: Point, end: Point, tiles: &mut Vec<(i32, i32)>) {
         host.wall_tiles(start, end, tiles);
         for &(x, y) in tiles.iter() {
             if host.tile(x as u32, y as u32).is_some() {
@@ -669,7 +759,7 @@ impl<'a> Game<'a> {
     }
 
     /// `EERandomMap::MarkFeatures`: claims the cells of every player's start units and walls, and of every cliff tile.
-    pub fn mark_features(&mut self, host: &mut impl GameHost) {
+    pub fn mark_features(&mut self, host: &mut impl TileGrid) {
         let mut tiles = Vec::new();
         for p in self.players {
             if p.is_neutral != 0 {
@@ -767,50 +857,11 @@ impl<'a> Game<'a> {
     /// (plus the cliff, Mars or band offset) selects by elevation, perhaps with that terrain's ambient unit.
     pub fn paint_tiles(&mut self, host: &mut impl GameHost) {
         let size = self.s.grid_size;
-        let mut fractal = EeUtilFractal::new(size);
+        let mut fractal = Fractal::new(size);
         fractal.compute(0.0, self.s.terrain_chaos, self.s.seed);
-        let value_at = |x: u32, y: u32| lrintf(fractal.value(x, y) * 100.0).clamp(0, 99) as u32;
-        let unit = self.s.tile_unit;
-        for x in 0..size {
-            for y in 0..size {
-                let Some(tile) = host.tile(x, y) else { continue };
-                if tile.height < 0.0 || tile.terrain_type == TERRAIN_SPACE {
-                    continue;
-                }
-                let mut value = value_at(x, y);
-                let cell = self.tile_value(x, y);
-                if cell >= TILE_CLIFF {
-                    value = value.wrapping_add(((cell.wrapping_add(1) & 3) + 10).wrapping_mul(100));
-                } else if self.s.map_characteristics & MAP_MARS == MAP_MARS {
-                    value = value.wrapping_add(100);
-                } else if self.s.map_characteristics & MAP_PLANETS == MAP_PLANETS {
-                    let band = self.s.terrain_band_offset.wrapping_add(cell) % self.s.num_terrain_bands;
-                    value = value.wrapping_add(band.wrapping_mul(100));
-                }
-                let Some(terrain) = self.region_terrain(value) else { continue };
-                let texture = self.terrains[terrain].textures[Self::elevation_index(tile.height / unit)];
-                self.paint_with(host, x, y, texture);
-            }
-        }
-        for x in 0..size {
-            for y in 0..size {
-                let Some(tile) = host.tile(x, y) else { continue };
-                if tile.height >= 0.0 {
-                    continue;
-                }
-                let Some(terrain) = self.region_terrain(value_at(x, y)) else { continue };
-                // the water tile's highest corner; one at or above the water line counts as one unit deep
-                let mut highest = host.mesh_z(x, y);
-                for (cx, cy) in [(x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                    let z = host.mesh_z(cx, cy);
-                    if z > highest {
-                        highest = z;
-                    }
-                }
-                if highest >= 0.0 {
-                    highest = -unit;
-                }
-                let texture = self.terrains[terrain].textures[Self::elevation_index(highest / unit)];
+        for water in [false, true] {
+            let mut scan = PaintScan { fractal: &fractal, water, next: [0, 0] };
+            while let Some(([x, y], texture)) = host.next_texture(self, &mut scan) {
                 self.paint_with(host, x, y, texture);
             }
         }
@@ -856,9 +907,9 @@ impl<'a> Game<'a> {
         let seed = self.s.seed;
         // two smooth noises, one value per 8 cells: the temperature and the moisture
         let dim = (((extent / 8) | 1).next_power_of_two()).max(4);
-        let mut temperature = EeUtilFractal::new(dim);
+        let mut temperature = Fractal::new(dim);
         temperature.compute(0.5, 1.0, seed ^ 0xA01F_0002);
-        let mut moisture = EeUtilFractal::new(dim);
+        let mut moisture = Fractal::new(dim);
         moisture.compute(0.5, 1.0, seed ^ 0xA01F_0003);
         let noise_scale = dim as f32 / e;
         let climate = match opts[3].clamp(0, 2) {
@@ -977,9 +1028,8 @@ impl<'a> Game<'a> {
                             let tx = floor(x);
                             let ty = floor(y);
                             let size = class.tile_size as u32;
-                            if let Some(tile) = host.tile(tx as u32, ty as u32) {
-                                if !host.is_edge_tile(tx, ty)
-                                    && host.class_allows_terrain(class_index, tile.terrain_type)
+                            if let Some(tile) = host.interior_tile(tx, ty) {
+                                if host.class_allows_terrain(class_index, tile.terrain_type)
                                     && self.is_area_free(tx as u32, ty as u32, size)
                                     && !self.is_near_edge(tx as u32, ty as u32, 1)
                                 {
@@ -1000,7 +1050,7 @@ impl<'a> Game<'a> {
                         y = -1.0;
                     }
                 }
-                if host.tile(floor(x) as u32, floor(y) as u32).is_none() || host.is_edge_tile(floor(x), floor(y)) {
+                if host.interior_tile(floor(x), floor(y)).is_none() {
                     continue;
                 }
                 let owner = if f.is_world_unit != 0 { 0 } else { player };
@@ -1036,7 +1086,7 @@ impl<'a> Game<'a> {
                 continue;
             }
             let (tx, ty) = (floor(f.position.x), floor(f.position.y));
-            if host.tile(tx as u32, ty as u32).is_none() || host.is_edge_tile(tx, ty) {
+            if host.interior_tile(tx, ty).is_none() {
                 continue;
             }
             self.create_feature_unit(host, 0, class_index, f.position.x, f.position.y, f.angle);

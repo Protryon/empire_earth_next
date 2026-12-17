@@ -7,6 +7,7 @@
 //! The queue and loader retain their UI session. Replays check each host call and its order.
 
 use crate::screens::ui_thread::UiHost;
+use ee_base::fs::FileHandle;
 
 // ---- the host's ops (EE_SCREENS_UG_OP_*): a, b and c are the op's arguments
 
@@ -86,6 +87,9 @@ pub const EE_SCREENS_UG_OP_LOAD_OPTIONS: u32 = 36;
 /// Queue work on the session that received the load or restart request.
 pub trait GameLoader: UiHost {
     fn post_load(&mut self, skip_media: bool, clear_world: bool);
+    /// A saved game's file op (`EE_SCREENS_UG_OP_LOAD_HEADER`, `_FILE_IS_SCENARIO`, `_LOAD_OPTIONS` with the load
+    /// type `b`, `_DELETE_FILE`) on `file`: its answer.
+    fn file_op(&mut self, op: u32, file: FileHandle, b: i64) -> i64;
 }
 /// `IDS_SAVE_GAME_ISNT_VALID` shown by `gUIManager->DisplayMessage(text, true, NULL, NULL, true)`.
 pub const EE_SCREENS_UG_OP_INVALID_SAVE: u32 = 38;
@@ -99,8 +103,6 @@ pub const EE_SCREENS_UG_OP_THREAD_NAME: u32 = 41;
 pub const EE_SCREENS_UG_OP_LOCALE: u32 = 42;
 /// `CreateRenderObject()`: its result.
 pub const EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT: u32 = 43;
-/// `gMousePointer->mThread->Post(a, the primary surface (0x405) or NULL, NULL, true)`.
-pub const EE_SCREENS_UG_OP_POINTER_POST: u32 = 44;
 /// Invalidate the first frame before resuming graphics.
 pub const EE_SCREENS_UG_OP_GRAPHICS_START: u32 = 45;
 /// The FPU: a 0 `UMSetFloatingPointPrecision(kFPPrecision53)`; a 1 the precision and rounding put back when they
@@ -143,8 +145,6 @@ pub const EE_SCREENS_UG_PLAYER_TOWN_GROUPS: i64 = 5;
 /// (0x405) and start (0x404) messages.
 const PHYSICS_START: i64 = 0x404;
 const PHYSICS_STOP: i64 = 0x402;
-const POINTER_SURFACE: i64 = 0x405;
-const POINTER_START: i64 = 0x404;
 
 fn op(h: &mut impl UiHost, op: u32, a: i64) -> i64 {
     h.op(op, a, 0, 0)
@@ -242,8 +242,8 @@ pub fn save_and_test_scenario(h: &mut impl UiHost) {
 /// `EEUserInterface::LoadSavedGame` (0x27757c) of a file (an `FSFile*`, deleted at the end): with a valid header,
 /// the physics' timer stopped, a local server made for the load, the splash form shown, the options' load type
 /// (1 a scenario, 2 a saved game) and map, the load posted; else the invalid file's message.
-pub fn load_saved_game(h: &mut impl GameLoader, file: i64) {
-    if op(h, EE_SCREENS_UG_OP_LOAD_HEADER, file) != 0 {
+pub fn load_saved_game(h: &mut impl GameLoader, file: FileHandle) {
+    if h.file_op(EE_SCREENS_UG_OP_LOAD_HEADER, file, 0) != 0 {
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
         stop_physics(h);
         op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0);
@@ -262,8 +262,8 @@ pub fn load_saved_game(h: &mut impl GameLoader, file: i64) {
             },
             |h| {
                 op(h, EE_SCREENS_UG_OP_OPTIONS_DEFAULTS, 0);
-                let load_type = if op(h, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file) != 0 { 1 } else { 2 };
-                h.op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type, 0);
+                let load_type = if h.file_op(EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0) != 0 { 1 } else { 2 };
+                h.file_op(EE_SCREENS_UG_OP_LOAD_OPTIONS, file, load_type);
             },
         );
         h.post_load(true, true);
@@ -271,8 +271,8 @@ pub fn load_saved_game(h: &mut impl GameLoader, file: i64) {
     } else {
         op(h, EE_SCREENS_UG_OP_INVALID_SAVE, 0);
     }
-    if file != 0 {
-        op(h, EE_SCREENS_UG_OP_DELETE_FILE, file);
+    if !file.is_null() {
+        h.file_op(EE_SCREENS_UG_OP_DELETE_FILE, file, 0);
     }
 }
 
@@ -305,8 +305,6 @@ pub fn run(h: &mut impl UiQueue) -> i64 {
     if op(h, EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT, 0) as i32 != 0 {
         return 0;
     }
-    op(h, EE_SCREENS_UG_OP_POINTER_POST, POINTER_SURFACE);
-    op(h, EE_SCREENS_UG_OP_POINTER_POST, POINTER_START);
     op(h, EE_SCREENS_UG_OP_GRAPHICS_START, 0);
     op(h, EE_SCREENS_UG_OP_FPU, 0);
     let mut messages = Vec::new();

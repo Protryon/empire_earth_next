@@ -17,7 +17,7 @@ use crate::astar::area_kinds::{
 use crate::astar::cm::EeAStarCmTable;
 use crate::astar::cm_io::EeAStarCmLayout;
 use crate::astar::continent::EeAStarContinentRecord;
-use crate::astar::ffi::EeSparseArray;
+use crate::astar::ffi::SparsePoints;
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 use crate::cp::herd::{EeCpHerdObj, EeHerdFields};
 use crate::cp::town::{EeCpTownObj, EeTownFields};
@@ -36,7 +36,7 @@ pub enum AreaKind {
 #[derive(Default)]
 pub struct EeAStarAreaObj {
     pub area: EeAStarAreaRecord,
-    pub tiles: EeSparseArray,
+    pub tiles: SparsePoints,
 }
 
 /// `EEAIContinent`.
@@ -99,7 +99,7 @@ pub struct EeAStarSectorObj {
 #[derive(Default)]
 pub struct EeAStarSubSectorObj {
     pub rec: EeAStarSubSectorRecord,
-    pub tiles: EeSparseArray,
+    pub tiles: SparsePoints,
 }
 
 /// Where each record is in its object (`cm_io.rs` reads the objects through it).
@@ -300,6 +300,14 @@ impl TownTable {
     pub fn get(&self, handle: u64) -> Option<&EeCpTownObj> {
         let id = *self.town_by_handle.get(&handle)?;
         self.towns.get(id).map(Box::as_ref)
+    }
+
+    /// A point callback can retire a town and reuse its handle. Only the
+    /// original generation receives the new group, keeping nested field edits.
+    pub(crate) fn assign_patrol(&mut self, id: AreaId, group: crate::ids::PatrolGroupId) {
+        if let Some(town) = self.towns.get_mut(id) {
+            town.town.mPatrolGroup = Some(group);
+        }
     }
 
     pub fn get_mut(&mut self, handle: u64) -> Option<&mut EeCpTownObj> {
@@ -580,20 +588,24 @@ const _: fn() = || {
     assert_send::<EeAStarSubSectorObj>();
 };
 
-/// Publish the completed fill together with its parent link. Geometry,
-/// captures and sorting use the owned payload before the store is borrowed.
+/// Region fixtures need a standalone edit. Production fills publish
+/// directly in the scan's existing world borrow.
+#[cfg(test)]
 pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaPayload) -> u64 {
+    session.update(|world| publish_in(world, payload))
+}
+
+/// Publish the completed fill together with its parent link.
+pub(super) fn publish_in(world: &mut crate::World, payload: AreaPayload) -> u64 {
     let parent = match &payload {
         AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
         _ => None,
     };
-    session.update(|world| {
-        let (_, handle) = world.areas_mut().insert(Area::from_payload(payload));
-        if let Some((sector, id)) = parent {
-            with_sector_in(world, sector, |record| record.insert_sub(id, handle));
-        }
-        handle
-    })
+    let (_, handle) = world.areas_mut().insert(Area::from_payload(payload));
+    if let Some((sector, id)) = parent {
+        with_sector_in(world, sector, |record| record.insert_sub(id, handle));
+    }
+    handle
 }
 
 /// Publish a fixture with the same defaults as a region load.
@@ -656,7 +668,7 @@ pub(super) fn restore_serial(world: &mut crate::World, handle: u64, saved: Optio
 pub(crate) fn rebuild_hull_in(
     world: &mut crate::World,
     h: u64,
-    points: Option<&[crate::astar::continent_grid::EePoint]>,
+    points: Option<&[crate::astar::continent_grid::TilePoint]>,
 ) {
     if h == 0 {
         return;
@@ -712,21 +724,21 @@ fn with_payload_in<R>(
     }
 }
 
-/// Runs `f` on the shared `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+/// Runs `f` on the shared `EeAStarAreaRecord` and `SparsePoints` of a live CM area, herd, or town handle in `world`.
 pub(crate) fn inspect_area_in<R>(
     world: &crate::World,
     handle: u64,
-    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray) -> R,
+    f: impl FnOnce(&EeAStarAreaRecord, &SparsePoints) -> R,
 ) -> Option<R> {
     let base = area_ref_in(world.areas(), world.towns(), handle)?;
     Some(f(&base.area, &base.tiles))
 }
 
-/// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+/// Runs `f` on the `EeAStarAreaRecord` and `SparsePoints` of a live CM area, herd, or town handle in `world`.
 pub(crate) fn with_area_in<R>(
     world: &mut crate::World,
     handle: u64,
-    f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R,
+    f: impl FnOnce(&mut EeAStarAreaRecord, &mut SparsePoints) -> R,
 ) -> Option<R> {
     if handle == 0 {
         return None;
@@ -877,7 +889,7 @@ pub(crate) fn with_sector_in<R>(
 pub(crate) fn inspect_sub_in<R>(
     world: &crate::World,
     handle: u64,
-    f: impl FnOnce(&EeAStarSubSectorRecord, &EeSparseArray) -> R,
+    f: impl FnOnce(&EeAStarSubSectorRecord, &SparsePoints) -> R,
 ) -> Option<R> {
     inspect_payload_in(world, handle, |p| match p {
         AreaPayload::SubSector(o) => Some(f(&o.rec, &o.tiles)),
@@ -965,14 +977,28 @@ impl AreaRuntime {
     }
 }
 
+/// Pin the simulation tables with the roster. Animal indices and media
+/// must come from the same database generation throughout the operation.
+pub(crate) struct HerdInputs {
+    pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+}
+
+impl HerdInputs {
+    pub(crate) fn read(world: &crate::World) -> Self {
+        Self { assets: world.shared.clone(), data: world.data().clone() }
+    }
+}
+
 /// Player ticks and archives already own the roster read. Keep that generation through
 /// the callback and merge only the fields that the update itself changed.
-pub(crate) struct HerdSnapshot {
+pub struct HerdSnapshot {
     id: Option<AreaId>,
     handle: u64,
     before: EeHerdFields,
     runtime: AreaRuntime,
-    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    inputs: HerdInputs,
+    growth: Option<crate::cp::herd_world::Growth>,
 }
 
 impl HerdSnapshot {
@@ -984,7 +1010,8 @@ impl HerdSnapshot {
             handle,
             before: current.map(|(_, f)| f.clone()).unwrap_or_default(),
             runtime: AreaRuntime::read(world, false),
-            shared: world.shared.clone(),
+            inputs: HerdInputs::read(world),
+            growth: None,
         }
     }
 
@@ -1001,7 +1028,8 @@ impl HerdSnapshot {
                 handle,
                 before: fields.clone(),
                 runtime: AreaRuntime::read(world, true),
-                shared: world.shared.clone(),
+                inputs: HerdInputs::read(world),
+                growth: crate::cp::herd_world::Growth::new(fields),
             }),
             ended_members: (!due && fields.mState == 0xb).then(|| {
                 fields
@@ -1014,17 +1042,54 @@ impl HerdSnapshot {
         })
     }
 
+    pub(crate) fn grow(&mut self, world: &mut crate::World, time: u32) -> Option<crate::units::FinalRelease> {
+        let growth = self.growth.as_mut()?;
+        let animal = self.inputs.data.animal_fields(self.before.mAnimal).unwrap_or_default();
+        growth.advance(world, &self.before, animal, time, self.runtime.time)
+    }
+
+    fn edit<R>(
+        self,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs) -> R,
+    ) -> (R, AreaWrite<EeHerdFields>) {
+        let mut fields = self.before.clone();
+        if let Some(growth) = self.growth {
+            fields.mNumYoung = growth.young;
+        }
+        let result = body(self.handle, &mut fields, self.runtime, self.inputs);
+        let write =
+            AreaWrite { handle: self.handle, original: self.id.map(|id| (id, self.before)), fields, deleting: false };
+        (result, write)
+    }
+
+    /// The next player sweep owns the roster borrow. Publish there, before
+    /// checking the current occupant of the slot for terminal members.
+    pub(crate) fn tick(
+        self,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs),
+    ) -> Option<Box<HerdWrite>> {
+        let ((), write) = self.edit(body);
+        write.changed().then(|| Box::new(HerdWrite(write)))
+    }
+
+    /// Archives have no guaranteed next roster read, even on error. Publish
+    /// any partially loaded fields before returning the stream result.
     pub(crate) fn run<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs) -> R,
     ) -> R {
-        let mut after = self.before.clone();
-        let result = body(self.handle, &mut after, self.runtime, self.shared);
-        if let Some(id) = self.id.filter(|_| after != self.before) {
-            owner.update(|world| EeHerdFields::merge(world, id, &self.before, after));
-        }
+        let (result, write) = self.edit(body);
+        write.finish(super::cm_passes::RegionOwner(owner));
         result
+    }
+}
+
+pub(crate) struct HerdWrite(AreaWrite<EeHerdFields>);
+
+impl HerdWrite {
+    pub(crate) fn publish(self, world: &mut crate::World) {
+        drop(self.0.publish(world));
     }
 }
 
@@ -1036,7 +1101,41 @@ pub(crate) enum AreaEdit<F: PlayerArea> {
     Delete(u64),
 }
 
+/// Changes stay private while a nested operation may still edit or retire
+/// this area. The generation also guards against a recycled handle on delete.
+struct AreaWrite<F: PlayerArea> {
+    handle: u64,
+    original: Option<(AreaId, F)>,
+    fields: F,
+    deleting: bool,
+}
+
+impl<F: PlayerArea> AreaWrite<F> {
+    fn changed(&self) -> bool {
+        self.original.as_ref().is_some_and(|(_, before)| self.deleting || *before != self.fields)
+    }
+
+    fn finish(self, session: super::cm_passes::RegionOwner<'_>) {
+        if self.changed() {
+            drop(session.update(|world| self.publish(world)));
+        }
+    }
+
+    fn publish(self, world: &mut crate::World) -> Option<Box<F::Object>> {
+        let (id, before) = self.original?;
+        if self.deleting {
+            if F::lookup(world, self.handle)?.0 == id {
+                return F::remove(world, self.handle);
+            }
+        } else if self.fields != before {
+            F::merge(world, id, &before, self.fields);
+        }
+        None
+    }
+}
+
 impl<F: PlayerArea> AreaEdit<F> {
+    #[cfg(test)]
     pub(crate) fn run_in<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -1047,42 +1146,59 @@ impl<F: PlayerArea> AreaEdit<F> {
 
     /// Project companion fields in the same generation as the destination, using
     /// the supplied simulation owner across callbacks and nested deletions.
+    #[cfg(test)]
     pub(crate) fn run_with_in<T, R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         inputs: impl FnOnce(&crate::World) -> T,
         body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
     ) -> R {
+        Self::run_phase(
+            owner,
+            |_| self,
+            |world, handle, _, runtime| std::ops::ControlFlow::Continue((handle, runtime, inputs(world))),
+            |fields, (handle, runtime, companion)| body(handle, fields, runtime, companion),
+        )
+    }
+
+    /// Complete pure area work under one borrow. If a route or herd needs
+    /// game callbacks, release the borrow first and publish the changes last.
+    pub(crate) fn run_phase<T, R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        select: impl FnOnce(&crate::World) -> Self,
+        prepare: impl FnOnce(&mut crate::World, u64, &mut F, AreaRuntime) -> std::ops::ControlFlow<R, T>,
+        resume: impl FnOnce(&mut F, T) -> R,
+    ) -> R {
+        use std::ops::ControlFlow::{Break, Continue};
         let session = super::cm_passes::RegionOwner(owner);
-        let deleting = matches!(self, Self::Delete(_));
-        let timed = matches!(self, Self::TimedUpdate(_));
-        let (handle, before, runtime, companion) = session.update(|world| {
-            let h = match self {
+        let pending = session.update(|world| {
+            let edit = select(world);
+            let deleting = matches!(edit, Self::Delete(_));
+            let timed = matches!(edit, Self::TimedUpdate(_));
+            let handle = match edit {
                 Self::Create(init) => F::allocate(world, init),
                 Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
             };
-            let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
+            let original = F::lookup(world, handle).map(|(id, fields)| (id, fields.clone()));
+            let fields = original.as_ref().map(|(_, before)| before.clone()).unwrap_or_default();
+            let mut write = AreaWrite { handle, original, fields, deleting };
             let runtime = AreaRuntime::read(world, timed);
-            (h, before, runtime, inputs(world))
-        });
-        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
-        let mut fields = before.clone();
-        let result = body(handle, &mut fields, runtime, companion);
-        if !deleting && fields == before {
-            return result;
-        }
-        let removed = session.update(|world| {
-            if deleting {
-                if F::lookup(world, handle)?.0 == id {
-                    return F::remove(world, handle);
-                }
-            } else {
-                F::merge(world, id, &before, fields);
+            match prepare(world, handle, &mut write.fields, runtime) {
+                Break(result) => Break((result, write.publish(world))),
+                Continue(work) => Continue((write, work)),
             }
-            None
         });
-        drop(removed);
-        result
+        match pending {
+            Break((result, removed)) => {
+                drop(removed);
+                result
+            }
+            Continue((mut write, work)) => {
+                let result = resume(&mut write.fields, work);
+                write.finish(session);
+                result
+            }
+        }
     }
 }
 
@@ -1230,12 +1346,13 @@ mod tests {
         let pending = |time| owner.inspect(|w| HerdSnapshot::inspect(w, h, time).unwrap().due);
         assert!(pending(Some(14)).is_none());
         assert!(pending(None).is_none());
-        pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, assets| {
+        pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, inputs| {
             assert_eq!(handle, h);
             assert_eq!(runtime.time, None);
             fields.mBirthTimer = 4000;
             owner.update(|world| {
-                assert!(std::sync::Arc::ptr_eq(&assets, &world.shared));
+                assert!(std::sync::Arc::ptr_eq(&inputs.assets, &world.shared));
+                assert!(std::sync::Arc::ptr_eq(&inputs.data, world.data()));
                 world.areas_mut().herd_fields_mut(h).unwrap().mNumYoung = 1;
             });
         });
@@ -1479,7 +1596,7 @@ mod tests {
 
     #[test]
     fn explicit_area_inspectors_and_mutators_isolate_equal_handles_across_worlds() {
-        use crate::astar::continent_grid::EePoint;
+        use crate::astar::continent_grid::TilePoint;
 
         const CONT: u64 = 0x9100;
         const SEC: u64 = 0x9101;
@@ -1512,12 +1629,12 @@ mod tests {
         // Mutate `first` through explicit `&mut World` helpers.
         with_area_in(&mut first, CONT, |a, tiles| {
             a.serial = 150;
-            tiles.set.insert(EePoint { x: 4, y: 5 });
+            tiles.set.insert(TilePoint { x: 4, y: 5 });
         })
         .unwrap();
         with_area_in(&mut first, TOWN, |a, tiles| {
             a.serial = 151;
-            tiles.set.insert(EePoint { x: 1, y: 2 });
+            tiles.set.insert(TilePoint { x: 1, y: 2 });
         })
         .unwrap();
         with_area_in(&mut first, HERD, |a, _| a.serial = 152).unwrap();

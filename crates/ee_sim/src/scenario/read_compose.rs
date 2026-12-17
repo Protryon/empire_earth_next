@@ -1,64 +1,62 @@
 //! Resolve indexed scenario elements and text tokens. A token uses a saved
 //! element ID, not its position in a list. Release the store before evaluation.
 
-use super::{lists::ScenarioElementKind as Kind, store::ScenarioStore};
+use super::{
+    lists::ScenarioElementKind as Kind,
+    store::{ScenarioLists, ScenarioStore},
+};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::unit_arrays::VecMember;
 
 /// A text token names the first element with the requested saved ID.
-fn find(store: &ScenarioStore, manager: ScenarioManagerId, kind: Kind, number: i32) -> Option<ScenarioElementId> {
-    store
-        .manager(manager)?
-        .lists
-        .list(kind)
-        .iter()
-        .copied()
-        .find(|&id| store.element(id).is_some_and(|element| element.id() == number as u32))
+fn find(lists: &ScenarioLists<'_>, kind: Kind, number: i32) -> Option<ScenarioElementId> {
+    lists.list(kind).iter().copied().find(|&id| lists.by_id(id).is_some_and(|element| element.id() == number as u32))
 }
 
 pub(super) fn first_unit_id(object: Option<&super::elements::EESMObject>) -> Option<u32> {
     object?.mUnits.as_slice().first().copied()
 }
 
-fn token_object(
-    store: &ScenarioStore,
-    manager: ScenarioManagerId,
-    number: i32,
-    require_attribute: bool,
-) -> Option<ScenarioElementId> {
-    let id = find(store, manager, Kind::Objects, number)?;
-    if require_attribute && store.element(id)?.as_object()?.mFields.mHasAttributeCheck == 0 {
+fn token_object(lists: &ScenarioLists<'_>, number: i32, require_attribute: bool) -> Option<ScenarioElementId> {
+    let id = find(lists, Kind::Objects, number)?;
+    if require_attribute && lists.object_by_id(id)?.mFields.mHasAttributeCheck == 0 {
         return None;
     }
     Some(id)
 }
 
 /// Evaluation can replace the object's units, so count only after it returns.
-fn token_count(store: &ScenarioStore, id: ScenarioElementId) -> Option<usize> {
-    Some(store.element(id)?.as_object()?.mUnits.len())
+fn token_count(lists: &ScenarioLists<'_>, id: ScenarioElementId) -> Option<usize> {
+    Some(lists.object_by_id(id)?.mUnits.len())
 }
 
-fn token_value(store: &ScenarioStore, manager: ScenarioManagerId, number: i32) -> (u32, bool, u32) {
-    let id = find(store, manager, Kind::Objects, number).expect("live object");
-    let object = store.element(id).and_then(|e| e.as_object()).expect("live object");
+fn token_value(lists: &ScenarioLists<'_>, number: i32) -> (u32, bool, u32) {
+    let id = find(lists, Kind::Objects, number).expect("live object");
+    let object = lists.object_by_id(id).expect("live object");
     (object.mFields.mAttribute, object.mFields.mIsAttributePercent, object.mUnits.as_slice()[0])
 }
 
-fn token_condition(store: &ScenarioStore, manager: ScenarioManagerId, number: i32) -> Option<(u32, u32)> {
+fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)> {
     const PLAYER_ATTRIBUTE: u32 = 2;
-    let id = find(store, manager, Kind::Conditions, number)?;
-    let condition = &store.element(id)?.as_condition()?.mFields;
+    let id = find(lists, Kind::Conditions, number)?;
+    let condition = &lists.by_id(id)?.as_condition()?.mFields;
     (condition.mType == PLAYER_ATTRIBUTE).then_some((condition.mPlayer, condition.mAttribute))
 }
 
 #[cfg(not(test))]
 impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::EeScenarioHost<'_, G> {
     fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
-        let manager = self.scene.manager().expect("live manager");
-        let id = self.scene.owner().inspect(|w| token_object(w.scenario(), manager, number, attribute))?;
-        super::object_effects::evaluate::<G>(self.scene, id);
-        self.scene.owner().inspect(|w| {
-            let count = token_count(w.scenario(), id)?;
+        let scene = self.scene;
+        let seed = scene.capturing().then(|| scene.seed());
+        let start = scene.records(|records| {
+            let lists = records.live_lists();
+            let id = token_object(&lists, number, attribute)?;
+            Some(super::objeval::Start::read(&lists, id, seed))
+        })?;
+        let id = start.id;
+        super::entry::evaluate_object::<G>(scene, start, false);
+        scene.records(|records| {
+            let count = token_count(&records.lists(), id)?;
             if !attribute {
                 return Some(count as i64);
             }
@@ -66,39 +64,14 @@ impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::Ee
                 return None;
             }
             // Re-resolve the saved ID after evaluation, just as a later token would.
-            let (attribute, percent, unit) =
-                token_value(w.scenario(), self.scene.manager().expect("live manager"), number);
-            let handle = crate::units::uu_cases::world_unit_in_view(w, self.scene.view.expect("live world"), unit);
-            Some(i64::from(super::unit_views::read_attribute(w, handle, attribute, percent)))
+            let (attribute, percent, unit) = token_value(&records.live_lists(), number);
+            Some(i64::from(records.attribute(unit, attribute, percent)))
         })
     }
 
     fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {
-        let manager = self.scene.manager().expect("live manager");
-        self.scene.owner().inspect(|w| token_condition(w.scenario(), manager, number))
+        self.scene.records(|records| token_condition(&records.live_lists(), number))
     }
-}
-
-#[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(
-    scene: super::world_views::ScenarioContext<'_>,
-    op: super::host::ScenarioRead,
-    difficulty: i32,
-) -> Option<i64> {
-    use super::{entry, host::ScenarioRead, object_effects};
-    Some(match op {
-        ScenarioRead::Object(index) => object_effects::evaluate_indexed(
-            index as u32,
-            |kind, idx| entry::current_element(scene, kind, idx),
-            |id| object_effects::evaluate::<G>(scene, id),
-        )
-        .map_or(-1, i64::from),
-        ScenarioRead::Condition(index) => entry::current_element(scene, Kind::Conditions, index as u32 as usize)
-            .map_or(-1, |id| {
-                i64::from(entry::ee_scenario_en_condition_evaluate::<G>(scene, entry::elem_ptr(id), difficulty))
-            }),
-        _ => return None,
-    })
 }
 
 /// Preserve the temporary allocation and queue-copy order, including when
@@ -133,12 +106,12 @@ mod tests {
         let id = world.scenario_mut().new_element(Kind::Objects);
         world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Kind::Objects).push(id);
         *world.scenario_mut().element_mut(id).unwrap().id_mut() = 42;
-        assert!(token_object(world.scenario(), manager, 0, false).is_none());
-        assert!(token_object(world.scenario(), manager, 42, true).is_none());
+        assert!(token_object(&ScenarioLists::new(world.scenario(), Some(manager)), 0, false).is_none());
+        assert!(token_object(&ScenarioLists::new(world.scenario(), Some(manager)), 42, true).is_none());
         assert_eq!(first_unit_id(None), None);
         assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), None);
         world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mHasAttributeCheck = 1;
-        let object = token_object(world.scenario(), manager, 42, true).unwrap();
+        let object = token_object(&ScenarioLists::new(world.scenario(), Some(manager)), 42, true).unwrap();
         assert_eq!(object, id);
         {
             let o = world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap();
@@ -147,8 +120,8 @@ mod tests {
             o.mUnits.push(0x8000_0055);
             o.mUnits.push(9);
         }
-        assert_eq!(token_count(world.scenario(), object), Some(2));
-        assert_eq!(token_value(world.scenario(), manager, 42), (12, true, 0x8000_0055));
+        assert_eq!(token_count(&ScenarioLists::new(world.scenario(), Some(manager)), object), Some(2));
+        assert_eq!(token_value(&ScenarioLists::new(world.scenario(), Some(manager)), 42), (12, true, 0x8000_0055));
         assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), Some(0x8000_0055));
         world.scenario_mut().remove_manager(manager);
     }
@@ -164,10 +137,15 @@ mod tests {
         condition.mType = 2;
         condition.mPlayer = 4;
         condition.mAttribute = 9;
-        assert_eq!(token_condition(&store, manager, 5), Some((4, 9)));
-        assert_eq!(token_condition(&store, manager, 0), None);
+        let lists = super::super::store::ScenarioLists::new(&store, Some(manager));
+        let (source, test) = lists.condition_test(0).unwrap();
+        assert_eq!(source, id);
+        assert!(lists.condition_test(5).is_none());
+        assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), Some((4, 9)));
+        assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 0), None);
         store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields.mType = 1;
-        assert_eq!(token_condition(&store, manager, 5), None);
+        assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), None);
+        assert_eq!((test.kind, test.player, test.attribute), (2, 4, 9));
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! `RepairPathArea` (EEAIContinentManager.cpp 0x2372b): tile (x, y) changed kind, so it leaves its path area for
 //! the largest same-kind neighbouring area (the others merged into it), its single neighbour's area or a new path
 //! area; the sectors and sub sectors follow the new id, an emptied area goes. `repair` chooses (`repair_plan`,
-//! `adjacent_area_id`); this does the bookkeeping over the records. The C++ answers through `cm_io`'s host what
-//! needs the world or the objects' C++ geometry: the tile's kind and wall, its terrain, an area's `Create` and
-//! `RemoveTile` (their hulls are captured), making and deleting a path area.
+//! `adjacent_area_id`); this does the bookkeeping over the records. A repair only creates
+//! path areas, so it can rebuild the geometry, relink the sectors and free merged
+//! records under one borrow without dispatching to other area kinds.
 //!
 //! RUST_PLAN 2.1: the C++'s order of every lookup (each `GetAdjacentAreaID` reads the tile and its eight neighbours
 //! again: their `Contains` calls are captured), its loops from the last element down, its `std::sort`/`std::unique`.
@@ -14,7 +14,7 @@
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query;
 use crate::astar::continent::EeAStarContinentList;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
@@ -33,7 +33,7 @@ fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: u64) {
     }
 }
 
-fn first_path_area_containing_in(world: &crate::World, r: &EeAStarCmRecord, ids: &[u16], p: EePoint) -> u64 {
+fn first_path_area_containing_in(world: &crate::World, r: &EeAStarCmRecord, ids: &[u16], p: TilePoint) -> u64 {
     for &id in ids.iter().rev() {
         let h = r.table_at(EeAStarCmTable::PathAreas, id as usize);
         if h != 0 && crate::astar::cm_host::contains_in(world, h, p) {
@@ -43,7 +43,7 @@ fn first_path_area_containing_in(world: &crate::World, r: &EeAStarCmRecord, ids:
     0
 }
 
-fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> u64 {
+fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> u64 {
     if !crate::astar::cm_host::has_tile_in(world, p) {
         return 0;
     }
@@ -77,7 +77,7 @@ fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> u64
 }
 
 /// `EEAIAreaTileAt` in `world`: the tile as `repair` reads it, and its path area.
-fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> (EeAreaTile, u64) {
+fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> (EeAreaTile, u64) {
     let terrain = crate::astar::cm_host::terrain_in(world, p);
     let mut t = EeAreaTile { tile: terrain >= 0, ..Default::default() };
     let mut a = 0;
@@ -105,11 +105,11 @@ fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> (EeAre
 }
 
 /// `EEAIAreaNeighbours` in `world`: the eight neighbours in the C++'s order and their areas.
-fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> ([EeAreaTile; 8], [u64; 8]) {
+fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> ([EeAreaTile; 8], [u64; 8]) {
     let mut tiles = [EeAreaTile::default(); 8];
     let mut areas = [0u64; 8];
     for (k, (dx, dy)) in NEIGHBOURS.iter().enumerate() {
-        let (t, a) = area_tile_in(world, r, EePoint { x: p.x + *dx as i32, y: p.y + *dy as i32 });
+        let (t, a) = area_tile_in(world, r, TilePoint { x: p.x + *dx as i32, y: p.y + *dy as i32 });
         tiles[k] = t;
         areas[k] = a;
     }
@@ -117,7 +117,7 @@ fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> ([EeA
 }
 
 /// `GetAdjacentAreaID`: inspect the tile and its neighbours in the same world.
-fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_area: (i32, i32), p: EePoint) -> u16 {
+fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_area: (i32, i32), p: TilePoint) -> u16 {
     if crate::astar::cm_host::map_size_in(world) < 0 {
         return 0;
     }
@@ -126,79 +126,65 @@ fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_are
     repair::adjacent_area_id(region_and_area.0, region_and_area.1, &centre, &around)
 }
 
-fn points_of_in(world: &crate::World, h: u64, out: &mut Vec<EeHullPoint>) {
-    let mut list = Vec::new();
-    if let Some(area) = objects::area_ref_in(world.areas(), world.towns(), h) {
-        area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut list);
-    }
+fn points_of_in(world: &crate::World, h: u64, out: &mut Vec<TilePoint>) {
     out.clear();
-    out.extend(list.iter().map(|p| EeHullPoint { x: p.x as i32, y: p.y as i32 }));
-}
-
-fn create(session: super::cm_passes::RegionOwner<'_>, h: u64, tiles: &[EeHullPoint]) {
-    crate::astar::cm_host::area_create_tiles_in(session.0, h, tiles);
+    if let Some(area) = objects::area_ref_in(world.areas(), world.towns(), h) {
+        area.tiles.set.points(ee_base::sparse::set::PointList::All(1), out);
+    }
 }
 
 /// The area goes: its continent's and sectors' lists, the sub sectors that named it take `new_id`, the serial table,
 /// the table (its id freed), the object.
 fn drop_area(
-    session: super::cm_passes::RegionOwner<'_>,
+    world: &mut crate::World,
     r: &mut EeAStarCmRecord,
     old: u64,
     new_id: u16,
     sector_ids: &[u16],
     from_sector_table_index: bool,
 ) {
-    session.update(|world| {
-        let store = world.areas_mut();
-        let Some(key) = store.id_of(old) else { return };
-        let Some(area) = store.path_area_mut(key) else { return };
-        let (old_id, serial) = (area.rec.id, area.base.area.serial);
-        let c = r.table_at(EeAStarCmTable::Continents, area.rec.continent_id as usize);
-        if let Some(continent) = store.continent_mut(c) {
-            continent.rec.lists_mut().remove_id(EeAStarContinentList::PathAreas, old_id);
-        }
-        for &s in sector_ids.iter().rev() {
-            let sector = r.table_at(EeAStarCmTable::PathSectors, s as usize);
-            if let Some(sec) = store.sector_mut(sector) {
-                sec.lists.remove_path_area_id(old_id);
-                if from_sector_table_index {
-                    sec.lists.add_path_area_id(new_id);
-                }
+    let store = world.areas_mut();
+    let Some(key) = store.id_of(old) else { return };
+    let Some(area) = store.path_area_mut(key) else { return };
+    let (old_id, serial) = (area.rec.id, area.base.area.serial);
+    let c = r.table_at(EeAStarCmTable::Continents, area.rec.continent_id as usize);
+    if let Some(continent) = store.continent_mut(c) {
+        continent.rec.lists_mut().remove_id(EeAStarContinentList::PathAreas, old_id);
+    }
+    for &s in sector_ids.iter().rev() {
+        let sector = r.table_at(EeAStarCmTable::PathSectors, s as usize);
+        if let Some(sec) = store.sector_mut(sector) {
+            sec.lists.remove_path_area_id(old_id);
+            if from_sector_table_index {
+                sec.lists.add_path_area_id(new_id);
             }
         }
-        for &s in r.tables().tables[EeAStarCmTable::PathSubSectors as usize].iter().rev() {
-            if let Some(sub) = store.sub_mut(s) {
-                if sub.rec.path_area_id == old_id {
-                    sub.rec.path_area_id = new_id;
-                }
+    }
+    for &s in r.tables().tables[EeAStarCmTable::PathSubSectors as usize].iter().rev() {
+        if let Some(sub) = store.sub_mut(s) {
+            if sub.rec.path_area_id == old_id {
+                sub.rec.path_area_id = new_id;
             }
         }
-        r.tables_mut().remove_area(serial);
-        set_table(r, EeAStarCmTable::PathAreas, old_id as usize, 0);
-        r.tables_mut().free[EeAStarCmFree::PathAreas as usize].push(old_id);
-        store.free(key);
-    });
+    }
+    r.tables_mut().remove_area(serial);
+    set_table(r, EeAStarCmTable::PathAreas, old_id as usize, 0);
+    r.tables_mut().free[EeAStarCmFree::PathAreas as usize].push(old_id);
+    store.free(key);
 }
 
 /// `RepairPathArea(tile)`.
-pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
-    let pt = EePoint { x, y };
-    let (sub, area, terrain, kind, continent, current) = session.inspect(|w| {
-        let sub = match r.sub_sector_id_at_in(w, pt) {
-            0 => 0,
-            id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
-        };
-        let area = path_area_at_in(w, r, pt);
-        (
-            sub,
-            area,
-            crate::astar::cm_host::terrain_in(w, pt),
-            crate::astar::cm_host::tile_kind_in(w, r, pt),
-            r.continent_id_at_in(w, pt),
-            w.areas().path_area(area).map(|p| (p.rec.kind, p.rec.continent_id)),
-        )
-    });
+pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord, x: i32, y: i32) {
+    let pt = TilePoint { x, y };
+    let sub = match r.sub_sector_id_at_in(world, pt) {
+        0 => 0,
+        id => r.table_at(EeAStarCmTable::PathSubSectors, id as usize),
+    };
+    let area = path_area_at_in(world, r, pt);
+    let terrain = crate::astar::cm_host::terrain_in(world, pt);
+    let kind = crate::astar::cm_host::tile_kind_in(world, r, pt);
+    let continent = r.continent_id_at_in(world, pt);
+    let current = world.areas().path_area(area).map(|p| (p.rec.kind, p.rec.continent_id));
     let Some((area_kind, area_continent_id)) = current else {
         return;
     };
@@ -206,59 +192,50 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
         return;
     }
     if sub != 0 {
-        session.update(|w| {
-            if let Some(s) = w.areas_mut().sub_mut(sub) {
-                s.rec.is_stale = true;
-            }
-        });
+        if let Some(s) = world.areas_mut().sub_mut(sub) {
+            s.rec.is_stale = true;
+        }
     }
     let mut merged: Vec<u64> = Vec::new();
-    let mut tiles: Vec<EeHullPoint> = Vec::new();
-    let mut other: Vec<EeHullPoint> = Vec::new();
+    let mut tiles: Vec<TilePoint> = Vec::new();
+    let mut other: Vec<TilePoint> = Vec::new();
     let mut new_id: u16 = 0;
-    let tile = EeHullPoint { x, y };
     if terrain >= 0 {
-        let ((around, areas), wall) = session.inspect(|w| {
-            let wall = if kind == TILE_UNIT_OBSTACLE { crate::astar::cm_host::wall_id_in(w, pt) } else { -1 };
-            (neighbours_in(w, r, pt), wall)
-        });
+        let wall = if kind == TILE_UNIT_OBSTACLE { crate::astar::cm_host::wall_id_in(world, pt) } else { -1 };
+        let (around, areas) = neighbours_in(world, r, pt);
         let plan = repair::repair_plan(kind, area_continent_id, continent, wall, &around);
         if plan.action == repair::REPAIR_JOIN {
             let best = areas[plan.target as usize];
-            session.update(|w| {
-                points_of_in(w, best, &mut tiles);
-                if let Some(id) = w.areas().id_of(best) {
-                    if let Some(pa) = w.areas_mut().path_area_mut(id) {
-                        pa.base.tiles.set.insert(EePoint { x: x as i32, y: y as i32 });
-                    }
+            points_of_in(world, best, &mut tiles);
+            if let Some(id) = world.areas().id_of(best) {
+                if let Some(pa) = world.areas_mut().path_area_mut(id) {
+                    pa.base.tiles.set.insert(pt);
                 }
-            });
-            tiles.push(tile);
+            }
+            tiles.push(pt);
             for k in 0..plan.merged_count as usize {
                 let o = areas[plan.merged[k] as usize];
                 merged.push(o);
-                session.inspect(|w| points_of_in(w, o, &mut other));
+                points_of_in(world, o, &mut other);
                 tiles.extend_from_slice(&other);
             }
-            create(session, best, &tiles);
-            new_id = session.inspect(|w| w.areas().path_area(best).map_or(0, |p| p.rec.id));
+            crate::astar::cm_host::area_create_in(world, best, &tiles);
+            new_id = world.areas().path_area(best).map_or(0, |p| p.rec.id);
         } else if plan.action == repair::REPAIR_SINGLE {
             let single = areas[plan.target as usize];
-            session.inspect(|w| points_of_in(w, single, &mut tiles));
-            tiles.push(tile);
-            create(session, single, &tiles);
-            new_id = session.inspect(|w| w.areas().path_area(single).map_or(0, |p| p.rec.id));
+            points_of_in(world, single, &mut tiles);
+            tiles.push(pt);
+            crate::astar::cm_host::area_create_in(world, single, &tiles);
+            new_id = world.areas().path_area(single).map_or(0, |p| p.rec.id);
         } else {
-            let mut path = Box::<objects::EeAStarPathAreaObj>::default();
             let id = r.new_path_area_id();
             r.last_serial = r.last_serial.wrapping_add(1);
             let serial = r.last_serial;
-            path.base.area.serial = serial;
-            let single = objects::publish(session, objects::AreaPayload::PathArea(path));
-            let wall =
-                (kind == TILE_UNIT_OBSTACLE).then(|| session.inspect(|w| crate::astar::cm_host::wall_id_in(w, pt)));
+            let (key, single) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
+            world.areas_mut().path_area_mut(key).expect("allocated path area").base.area.serial = serial;
+            let wall = (kind == TILE_UNIT_OBSTACLE).then(|| crate::astar::cm_host::wall_id_in(world, pt));
             let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
-                let found = session.inspect(|w| adjacent_area_id_in(w, r, (which as i32, kind), pt));
+                let found = adjacent_area_id_in(world, r, (which, kind), pt);
                 if found != 0 {
                     return found;
                 }
@@ -286,32 +263,28 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
                     water_body = Some(region(r, cm_query::PATH_WATER_BODY));
                 }
             }
-            let continent_id = session.inspect(|w| r.continent_id_at_in(w, pt));
-            session.update(|w| {
-                let Some(key) = w.areas().id_of(single) else { return };
-                let Some(pa) = w.areas_mut().path_area_mut(key) else { return };
-                let p = &mut pa.rec;
-                p.continent_id = continent_id;
-                p.kind = kind as i32;
-                p.id = id;
-                if let Some(w) = wall {
-                    p.unit_id = w;
-                }
-                if let Some(sr) = space_region {
-                    p.space_region = sr;
-                }
-                if let Some(sr) = surface_region {
-                    p.surface_region = sr;
-                }
-                if let Some(wb) = water_body {
-                    p.water_body = wb;
-                }
-                if let Some(lm) = land_mass {
-                    p.land_mass = lm;
-                }
-            });
-            tiles.push(tile);
-            create(session, single, &tiles);
+            let continent_id = r.continent_id_at_in(world, pt);
+            let p = &mut world.areas_mut().path_area_mut(key).expect("allocated path area").rec;
+            p.continent_id = continent_id;
+            p.kind = kind;
+            p.id = id;
+            if let Some(wall_id) = wall {
+                p.unit_id = wall_id;
+            }
+            if let Some(sr) = space_region {
+                p.space_region = sr;
+            }
+            if let Some(sr) = surface_region {
+                p.surface_region = sr;
+            }
+            if let Some(wb) = water_body {
+                p.water_body = wb;
+            }
+            if let Some(lm) = land_mass {
+                p.land_mass = lm;
+            }
+            tiles.push(pt);
+            crate::astar::cm_host::area_create_in(world, single, &tiles);
             let areas_table = &mut r.tables_mut().tables[EeAStarCmTable::PathAreas as usize];
             if id as usize >= areas_table.len() {
                 areas_table.push(single);
@@ -320,57 +293,51 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
             }
             new_id = id;
             r.tables_mut().add_area(serial, single);
-            let c = session.inspect(|w| r.continent_at_in(w, pt));
+            let c = r.continent_at_in(world, pt);
             if c != 0 {
-                session.update(|w| {
-                    if let Some(cont) = w.areas_mut().continent_mut(c) {
-                        cont.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, id);
-                    }
-                });
+                if let Some(cont) = world.areas_mut().continent_mut(c) {
+                    cont.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, id);
+                }
             }
         }
     }
     // the merged areas hand their sectors and sub sectors to the new id
     let mut sector_ids: Vec<u16> = Vec::new();
     for &old in merged.iter().rev() {
-        let ids =
-            session.inspect(|w| w.areas().path_area(old).map(|p| p.rec.sector_ids().to_vec()).unwrap_or_default());
+        let ids = world.areas().path_area(old).map(|p| p.rec.sector_ids().to_vec()).unwrap_or_default();
         sector_ids.extend_from_slice(&ids);
-        drop_area(session, r, old, new_id, &ids, true);
+        drop_area(world, r, old, new_id, &ids, true);
     }
     // the tile leaves its old area; an emptied area goes
-    let empty_ids = session.update(|w| {
-        crate::astar::cm_host::remove_tile_in(w, area, EeHullPoint::new(x, y));
-        let empty = objects::area_ref_in(w.areas(), w.towns(), area).map_or(0, |ar| ar.tiles.set.size()) == 0;
-        empty.then(|| w.areas().path_area(area).map(|p| p.rec.sector_ids().to_vec()).unwrap_or_default())
-    });
+    let empty_ids = {
+        crate::astar::cm_host::remove_tile_in(world, area, EeHullPoint::new(x, y));
+        let empty = objects::area_ref_in(world.areas(), world.towns(), area).map_or(0, |ar| ar.tiles.set.size()) == 0;
+        empty.then(|| world.areas().path_area(area).map(|p| p.rec.sector_ids().to_vec()).unwrap_or_default())
+    };
     if let Some(ids) = empty_ids {
-        drop_area(session, r, area, new_id, &ids, false);
+        drop_area(world, r, area, new_id, &ids, false);
     }
     // the new area joins the tile's sector and the merged areas' sectors
     let new_area = r.table_at(EeAStarCmTable::PathAreas, new_id as usize);
     if new_area == 0 {
         return;
     }
-    let join = |r: &mut EeAStarCmRecord, s: u64| {
-        session.update(|w| {
-            let Some(sid) = w.areas_mut().sector_mut(s).map(|sec| {
-                sec.lists.add_path_area_id(new_id);
-                sec.id
-            }) else {
-                return;
-            };
-            if let Some(key) = w.areas().id_of(new_area) {
-                if let Some(pa) = w.areas_mut().path_area_mut(key) {
-                    pa.rec.add_sector_id(sid);
-                }
+    let mut join = |s: u64| {
+        let Some(sid) = world.areas_mut().sector_mut(s).map(|sec| {
+            sec.lists.add_path_area_id(new_id);
+            sec.id
+        }) else {
+            return;
+        };
+        if let Some(key) = world.areas().id_of(new_area) {
+            if let Some(pa) = world.areas_mut().path_area_mut(key) {
+                pa.rec.add_sector_id(sid);
             }
-        });
-        let _ = r;
+        }
     };
     if let Some(s) = r.sector_index(x, y).map(|i| r.table_at(EeAStarCmTable::PathSectors, i)) {
         if s != 0 {
-            join(r, s);
+            join(s);
         }
     }
     sector_ids.sort();
@@ -378,7 +345,7 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
     for &id in sector_ids.iter().rev() {
         let s = r.table_at(EeAStarCmTable::PathSectors, id as usize);
         if s != 0 {
-            join(r, s);
+            join(s);
         }
     }
 }
@@ -396,24 +363,25 @@ mod tests {
     #[test]
     fn no_area_no_change() {
         let r = &mut EeAStarCmRecord::new();
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-        let session = crate::astar::cm_passes::RegionOwner(&owner);
-        repair_path_area(session, r, 3, 4);
+        let mut world = crate::World::new();
+        repair_path_area(&mut world, r, 3, 4);
         assert_eq!(r.last_serial, 0);
-        assert_eq!(session.inspect(|w| adjacent_area_id_in(w, r, (1, 2), EePoint { x: 3, y: 4 })), 0);
+        assert_eq!(adjacent_area_id_in(&world, r, (1, 2), TilePoint { x: 3, y: 4 }), 0);
     }
 
     #[test]
     fn repair_path_area_isolates_two_worlds_with_identical_area_handles() {
-        use crate::astar::cm_passes::RegionOwner;
         use crate::world::game_hooks::GameWorld;
 
-        struct Owner(std::sync::Mutex<crate::World>);
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Owner(std::sync::Mutex<crate::World>, AtomicUsize);
         impl GameWorld for Owner {
             fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                self.1.fetch_add(1, Ordering::Relaxed);
                 f(&self.0.try_lock().expect("no nested cm_repair borrow"));
             }
             fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                self.1.fetch_add(1, Ordering::Relaxed);
                 f(&mut self.0.try_lock().expect("no nested cm_repair borrow"));
             }
         }
@@ -424,7 +392,7 @@ mod tests {
         const TOWN: u64 = 0x7100;
 
         let setup = |town_id: i32| {
-            let cell = Owner(std::sync::Mutex::new(crate::World::new()));
+            let cell = Owner(std::sync::Mutex::new(crate::World::new()), Default::default());
             let owner: &dyn GameWorld = &cell;
             let mut r = EeAStarCmRecord::new();
             r.width = 2;
@@ -451,7 +419,7 @@ mod tests {
                 cont.rec.id = 1;
                 cont.rec.category = 1;
                 cont.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, 1);
-                cont.base.tiles.set.create(&[EePoint { x: 0, y: 0 }, EePoint { x: 1, y: 0 }]);
+                cont.base.tiles.set.create(&[TilePoint { x: 0, y: 0 }, TilePoint { x: 1, y: 0 }]);
                 w.areas_mut().insert_payload_for_test(CONTINENT, objects::AreaPayload::Continent(cont));
 
                 let mut pa = Box::<objects::EeAStarPathAreaObj>::default();
@@ -461,7 +429,7 @@ mod tests {
                 pa.rec.land_mass = 1;
                 pa.rec.surface_region = 1;
                 pa.base.area.serial = 10;
-                pa.base.tiles.set.create(&[EePoint { x: 0, y: 0 }, EePoint { x: 1, y: 0 }]);
+                pa.base.tiles.set.create(&[TilePoint { x: 0, y: 0 }, TilePoint { x: 1, y: 0 }]);
                 w.areas_mut().insert_payload_for_test(AREA_INITIAL, objects::AreaPayload::PathArea(pa));
 
                 let mut sub = Box::<objects::EeAStarSubSectorObj>::default();
@@ -490,7 +458,13 @@ mod tests {
             w.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_SHALLOW_WATER as i32);
             objects::with_town_fields_mut_in(w, TOWN, |t| t.mValue = 500).unwrap();
         });
-        repair_path_area(RegionOwner(owner_first), &mut r_first, 0, 0);
+        let before = first.1.load(Ordering::Relaxed);
+        drop(
+            owner_first.update(|world| {
+                crate::astar::cm_queries::repair_path_area(world, &mut r_first, TilePoint { x: 0, y: 0 })
+            }),
+        );
+        assert_eq!(first.1.load(Ordering::Relaxed) - before, 1, "repair must publish in one edit");
 
         // `first` split off a new path area for (0, 0), marked subsector stale, and left (1, 0) in AREA_INITIAL.
         assert_eq!(r_first.last_serial, 11);

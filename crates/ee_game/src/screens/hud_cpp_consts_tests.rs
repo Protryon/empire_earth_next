@@ -63,10 +63,10 @@ fn main_form_sounds_strings_farms_and_keys() {
     assert_eq!(EE_SCREENS_MF_IDS_GAME_PAUSED as i64, c("IDS_GAME_PAUSED"));
     assert_eq!(EE_SCREENS_MF_TYPE_FARM as i64, c("kUnitTypeFarm"));
     assert_eq!(EE_SCREENS_MF_TYPE_ROBOTIC_FARM as i64, c("kUnitTypeRoboticFarm"));
-    assert_eq!(EE_SCREENS_MF_KEY_ESCAPE as i64, c("kKeyEscape"));
-    assert_eq!(EE_SCREENS_MF_KEY_F1 as i64, c("kKeyF1"));
-    assert_eq!(EE_SCREENS_MF_KEY_F3 as i64, c("kKeyF3"));
-    assert_eq!(EE_SCREENS_MF_KEY_F9 as i64, c("kKeyF9"));
+    assert_eq!(EE_SCREENS_MF_KEY_ESCAPE as i64, ee_base::lle_enums::KeyCode::Escape as i64);
+    assert_eq!(EE_SCREENS_MF_KEY_F1 as i64, ee_base::lle_enums::KeyCode::F1 as i64);
+    assert_eq!(EE_SCREENS_MF_KEY_F3 as i64, ee_base::lle_enums::KeyCode::F3 as i64);
+    assert_eq!(EE_SCREENS_MF_KEY_F9 as i64, ee_base::lle_enums::KeyCode::F9 as i64);
 }
 
 /// Once EEUIFMGStatusBox.cpp's "status_box.rs's constants".
@@ -101,24 +101,25 @@ fn status_button_constants() {
 /// Once EEUIManager.cpp's "ui_manager_calls.rs' ids".
 #[test]
 fn ui_manager_ids() {
+    use ee_base::plat_ui::control::DbControlType;
     for (rust, cpp) in [
-        (EE_SCREENS_UMC_STATUS_BUTTON, "kDbControlStatusButton"),
-        (EE_SCREENS_UMC_MINI_MAP, "kDbControlMiniMap"),
-        (EE_SCREENS_UMC_ERROR_LOG, "kDbControlErrorLog"),
-        (EE_SCREENS_UMC_ATTRIBUTE, "kDbControlAttribute"),
-        (EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR, "kDbControlMainGameStatusBar"),
-        (EE_SCREENS_UMC_SELECT_UNITS, "kDbControlSelectUnits"),
-        (EE_SCREENS_UMC_COMMAND_UNITS, "kDbControlCommandUnits"),
-        (EE_SCREENS_UMC_PORTRAIT, "kDbControlPortrait"),
-        (EE_SCREENS_UMC_CHAT_LINE, "kDbControlChatLine"),
-        (EE_SCREENS_UMC_WON_STAT_BOX, "kDbControlWonNetStatBox"),
-        (EE_SCREENS_UMC_UNIT_ICON_BAR, "kDbControlUnitIconBar"),
-        (EE_SCREENS_UMC_SAVED_GROUP, "kDbControlSavedGroup"),
-        (EE_SCREENS_UMC_PGS_LINE_GRAPH, "kDbControlPGSLineGraph"),
-        (EE_SCREENS_UMC_PING, "kDbControlPing"),
-        (EE_SCREENS_UMC_WON_ROOMS_BOX, "kDbControlWonNetRoomsBox"),
-        (EE_SCREENS_UMC_WON_GAMES_BOX, "kDbControlWonNetGamesBox"),
+        (EE_SCREENS_UMC_STATUS_BUTTON, DbControlType::StatusButton as i64),
+        (EE_SCREENS_UMC_MINI_MAP, DbControlType::MiniMap as i64),
+        (EE_SCREENS_UMC_ERROR_LOG, DbControlType::ErrorLog as i64),
+        (EE_SCREENS_UMC_ATTRIBUTE, DbControlType::Attribute as i64),
+        (EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR, DbControlType::MainGameStatusBar as i64),
+        (EE_SCREENS_UMC_SELECT_UNITS, DbControlType::SelectUnits as i64),
+        (EE_SCREENS_UMC_COMMAND_UNITS, DbControlType::CommandUnits as i64),
+        (EE_SCREENS_UMC_PORTRAIT, DbControlType::Portrait as i64),
+        (EE_SCREENS_UMC_CHAT_LINE, DbControlType::ChatLine as i64),
+        (EE_SCREENS_UMC_WON_STAT_BOX, DbControlType::WonNetStatBox as i64),
+        (EE_SCREENS_UMC_UNIT_ICON_BAR, DbControlType::UnitIconBar as i64),
+        (EE_SCREENS_UMC_SAVED_GROUP, DbControlType::SavedGroup as i64),
+        (EE_SCREENS_UMC_PGS_LINE_GRAPH, DbControlType::PGSLineGraph as i64),
+        (EE_SCREENS_UMC_PING, DbControlType::Ping as i64),
+        (EE_SCREENS_UMC_WON_ROOMS_BOX, DbControlType::WonNetRoomsBox as i64),
+        (EE_SCREENS_UMC_WON_GAMES_BOX, DbControlType::WonNetGamesBox as i64),
     ] {
-        assert_eq!(rust as i64, c(cpp), "{cpp}");
+        assert_eq!(rust as i64, cpp);
     }
 }

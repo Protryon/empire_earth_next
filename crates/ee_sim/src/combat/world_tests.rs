@@ -1,8 +1,7 @@
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
-use crate::combat::reads::EE_COMBAT_CLASS_PROJECTILE;
 use crate::combat::reads::{Effect, Link};
-use ee_base::math::types::{Ge3DLine, GeTransformation};
+use ee_base::math::types::GeTransformation;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,8 +30,9 @@ use Shot::*;
 pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
     handles: HashMap<(Link, u64), u64>,
-    ignored: HashMap<u64, Vec<Ignored>>,
     shot: ShotClass,
+    finished: Vec<bool>,
+    tag_during_trail: Option<u32>,
     ammunition: u32,
     turret: bool,
     drop_target: u64,
@@ -41,11 +41,6 @@ pub(crate) struct World {
     can_attack: Vec<u64>,
     separate: bool,
     footprint: (i32, i32),
-    attacker: u64,
-    neighbors: Vec<u64>,
-    reachable_helper: Option<u64>,
-    ignoring_helper: Option<u64>,
-    response: Vec<Response>,
     direct_reach: bool,
     continents: HashMap<u64, u64>,
     continent_reads: Vec<u64>,
@@ -75,9 +70,6 @@ impl World {
 
 impl FixtureReads for World {
     fn sample(&mut self, code: Field, object: EeCombatHandle, _arg: i32) -> u32 {
-        if code == Field::IgnoredCount {
-            return self.ignored.get(&object).map_or(0, |l| l.len() as u32);
-        }
         if code == Field::Id && !self.reads.contains_key(&(code, object)) {
             return object as u32;
         }
@@ -88,9 +80,6 @@ impl QueryHost for World {
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
-    fn previous_part(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
     }
@@ -100,17 +89,8 @@ impl QueryHost for World {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn attack_target(&mut self) -> u64 {
         0
-    }
-    fn mark_firing_high(&mut self, object: u64) {
-        self.acts.push(Effect::FiringHigh(object));
     }
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.acts.push(Effect::WeaponTag(object, tag));
@@ -121,65 +101,14 @@ impl QueryHost for World {
     fn location(&mut self, _object: EeCombatHandle) -> GeTransformation {
         GeTransformation::IDENTITY
     }
-    fn intersects(&mut self, _: EeCombatHandle, _: &Ge3DLine, _: bool, _: u32, _: f32) -> bool {
-        false
-    }
     fn footprint_tile(&mut self, _object: EeCombatHandle) -> (i32, i32) {
         self.footprint
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Response {
-    Retaliate(u64, u64, bool),
-    Nearby,
-    Check(u64),
-    Assist(u64, u64),
-    Ignore(u64, u64),
-    Release(u64),
-}
 impl WorldHost for World {
-    fn last_attacker(&mut self, _: u64) -> u64 {
-        self.attacker
-    }
-    fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
-        self.response.push(Response::Retaliate(unit, target, location));
-        987
-    }
-    fn nearby_allies(&mut self, _: u64) -> Vec<u64> {
-        self.response.push(Response::Nearby);
-        self.neighbors.clone()
-    }
-    fn helper_ignores(&mut self, unit: u64, _: u64) -> bool {
-        self.response.push(Response::Check(unit));
-        self.ignoring_helper == Some(unit)
-    }
-    fn helper_can_reach(&mut self, unit: u64, _: u64, _: &mut [i32; 2]) -> bool {
-        self.reachable_helper == Some(unit)
-    }
-    fn assist(&mut self, unit: u64, goal: u64) {
-        self.response.push(Response::Assist(unit, goal));
-    }
-    fn ignore_attacker(&mut self, unit: u64, target: u64) {
-        self.response.push(Response::Ignore(unit, target));
-    }
-    fn release_attacker(&mut self, unit: u64) {
-        self.response.push(Response::Release(unit));
-    }
-
-    fn hit_class(&mut self, _: u64) -> HitClass {
-        HitClass::default()
-    }
-    fn damage_inputs(&mut self, _: u64, _: u64, _: Option<(i32, i32)>, _: &mut crate::combat::EeCombatDamageIn) {}
-    fn capture_hit(&mut self, _: u64, target: u64) {
-        self.log.push(Hit(target));
-    }
     fn other_continent(&mut self, _: u64, _: u64) -> bool {
         self.separate
-    }
-    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
-        self.log.push(CanAttack);
-        self.can_attack.contains(&unit)
     }
     fn obstruction(&mut self, _: u64, _: u64) -> Option<Obstruction> {
         self.log.push(Line);
@@ -210,13 +139,6 @@ impl WorldHost for World {
         self.paths.push(path);
         self.first_tile
     }
-
-    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
-        self.ignored.get(&unit).map(|items| read(items))
-    }
-    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
-        edit(self.ignored.entry(unit).or_default())
-    }
 }
 
 const UNIT: u64 = 0x100;
@@ -226,68 +148,42 @@ fn entry(tile: (i32, i32), from: (i32, i32), unit_id: u32, time: u32) -> Ignored
     Ignored { mTileX: tile.0, mTileY: tile.1, mFromX: from.0, mFromY: from.1, mUnitID: unit_id, mTime: time }
 }
 
-// ---- the ignored targets
-
 #[test]
-fn an_unlisted_target_is_not_ignored_and_reads_no_tile() {
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((1, 1), (2, 2), 7, 900)]);
-    assert!(!is_target_ignored(&mut w, UNIT, TARGET, true));
-    assert_eq!(w.ignored[&UNIT].len(), 1);
-    assert!(w.log.is_empty());
+fn ignore_checks_the_first_match_and_drops_expired_entries_and_the_older_tail() {
+    let mut pair = IgnoreTarget { here: (3, 4), from: (5, 6), id: 7, now: 5 };
+    let first = entry((0, 0), (0, 0), 5, 9000);
+    let mut entries = vec![first, entry((3, 4), (5, 6), 7, 0x8000_0000), entry((0, 0), (0, 0), 7, 50)];
+    assert!(pair.check(&mut entries, true));
+    pair.now = 0x8000_0000;
+    assert!(!pair.check(&mut entries, false));
+    assert_eq!(entries, [first]);
+    assert!(!pair.check(&mut entries, true));
+    assert_eq!(entries, [first]);
 }
 
 #[test]
-fn an_expired_entry_goes_with_every_one_behind_it() {
-    let mut w = World::default();
-    let id = TARGET as u32;
-    w.ignored.insert(
-        UNIT,
-        vec![entry((0, 0), (0, 0), 5, 9000), entry((1, 1), (2, 2), id, 1000), entry((0, 0), (0, 0), 6, 50)],
-    );
-    w.set(Field::GameTime, 0, 1000);
-    assert!(!is_target_ignored(&mut w, UNIT, TARGET, false));
-    assert_eq!(w.ignored[&UNIT], vec![entry((0, 0), (0, 0), 5, 9000)]);
+fn ignored_locations_remove_only_the_moved_target() {
+    let mut pair = IgnoreTarget { here: (3, 4), from: (5, 6), id: 7, now: 1999 };
+    let older = entry((0, 0), (0, 0), 9, 2000);
+    let mut entries = vec![entry((3, 4), (5, 6), 7, 2000), older];
+    assert!(pair.check(&mut entries, true));
+    pair.from = (5, 7);
+    assert!(pair.check(&mut entries, false));
+    assert!(!pair.check(&mut entries, true));
+    assert_eq!(entries, [older]);
 }
 
 #[test]
-fn with_the_location_only_the_same_tiles_count_else_the_entry_goes() {
-    let id = TARGET as u32;
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((3, 4), (5, 6), id, 2000), entry((0, 0), (0, 0), 9, 2000)]);
-    w.set(Field::GameTime, 0, 1999).tile(UNIT, 3, 4).tile(TARGET, 5, 6);
-    assert!(is_target_ignored(&mut w, UNIT, TARGET, true));
-    assert_eq!(w.ignored[&UNIT].len(), 2);
-    // the target moved: this entry alone goes
-    w.tile(TARGET, 5, 7);
-    assert!(!is_target_ignored(&mut w, UNIT, TARGET, true));
-    assert_eq!(w.ignored[&UNIT], vec![entry((0, 0), (0, 0), 9, 2000)]);
-    // without the location the tiles do not matter
-    w.ignored.insert(UNIT, vec![entry((3, 4), (5, 6), id, 2000)]);
-    assert!(is_target_ignored(&mut w, UNIT, TARGET, false));
-}
-
-#[test]
-fn the_time_compares_unsigned() {
-    let id = TARGET as u32;
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), id, 0x8000_0000)]);
-    w.set(Field::GameTime, 0, 5);
-    assert!(is_target_ignored(&mut w, UNIT, TARGET, false));
-}
-
-#[test]
-fn ignoring_pushes_a_new_entry_at_the_front_or_renews_the_old_one() {
-    let id = TARGET as u32;
-    let mut w = World::default();
-    w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), 9, 10)]);
-    w.set(Field::GameTime, 0, 4000).tile(UNIT, 3, 4).tile(TARGET, -1, 6);
-    ignore_target(&mut w, UNIT, TARGET);
-    assert_eq!(w.ignored[&UNIT], vec![entry((3, 4), (-1, 6), id, 34000), entry((0, 0), (0, 0), 9, 10)]);
-    w.set(Field::GameTime, 0, 5000).tile(UNIT, 8, 8);
-    ignore_target(&mut w, UNIT, TARGET);
-    assert_eq!(w.ignored[&UNIT][0], entry((3, 4), (-1, 6), id, 35000));
-    assert_eq!(w.ignored[&UNIT].len(), 2);
+fn renewing_an_ignored_target_keeps_the_first_tiles_and_order() {
+    let mut pair = IgnoreTarget { here: (3, 4), from: (-1, 6), id: 7, now: 4000 };
+    let older = entry((0, 0), (0, 0), 9, 10);
+    let mut entries = vec![older];
+    pair.remember(&mut entries);
+    assert_eq!(entries, [entry((3, 4), (-1, 6), 7, 34000), older]);
+    pair.now = 5000;
+    pair.here = (8, 8);
+    pair.remember(&mut entries);
+    assert_eq!(entries, [entry((3, 4), (-1, 6), 7, 35000), older]);
 }
 
 // ---- reach
@@ -363,6 +259,69 @@ fn reachable_world() -> World {
 }
 
 #[test]
+fn attack_destination_defers_only_an_on_map_flight() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mDomains = 1;
+    world.unit_classes_mut().insert(id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(id);
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let mut other = Box::new(crate::world::Unit::new(true));
+    other.rts.mTileX = W_OFF_MAP;
+    other.rts.mTileY = 14;
+    other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (key, target) = world.units_mut().insert(other, false);
+    assert!(matches!(Destination::read(&world, unit, target), Destination::Unavailable));
+    world.units_mut().get_mut(key).unwrap().rts.mTileX = 9;
+    assert!(matches!(Destination::read(&world, unit, target), Destination::Flight((9, 14))));
+    assert!(!high_shot(&world, unit));
+    let mut grounded = crate::world::UnitClass::new();
+    grounded.fields.mMaxVelocity = 0.;
+    let second = crate::ids::ClassId::new(2);
+    world.unit_classes_mut().insert(second, grounded);
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(second);
+    assert!(matches!(Destination::read(&world, target, unit), Destination::Ready(Approach::InRange)));
+}
+
+#[test]
+fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTileSize = 3;
+    class.fields.mUnitType = W_TYPE_ROMAN_LEGIONNAIRE;
+    class.fields.mDomains = 2;
+    class.fields.mMaxVelocity = 1.;
+    class.fields.mHealRange = 5.;
+    world.unit_classes_mut().insert(id, class);
+    let make = |tile: i32, x: f32| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = tile;
+        unit.rts.mTileY = tile;
+        unit.physical_model.location.m[0][3] = x;
+        unit
+    };
+    let mut unit = make(20, 5.);
+    unit.complex.mIsSpecialAttack = true;
+    let (key, source) = world.units_mut().insert(unit, false);
+    let (_, target) = world.units_mut().insert(make(10, 0.), false);
+    assert!(matches!(Approach::read(&world, source, target), Approach::InRange));
+    world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = false;
+    let Approach::Search(path, range) = Approach::read(&world, source, target) else {
+        panic!("expected a path search")
+    };
+    assert_eq!(range, 2.);
+    assert_eq!(path.from, (20, 20));
+    assert_eq!(path.to, (12, 12));
+    assert_eq!(path.limit, W_PATH_LIMIT);
+}
+
+#[test]
 fn an_attack_off_the_map_or_on_another_continent_leaves_the_tile() {
     let mut w = reachable_world();
     w.tile(TARGET, -10000, 3);
@@ -410,6 +369,7 @@ fn the_path_window_is_the_two_tiles_grown_by_twice_the_sight() {
     assert_eq!(
         path,
         AttackPath {
+            map: 0,
             from: (10, 10),
             to: (20, 14),
             window: EePathWindow { top: 0, left: 0, bottom: 24, right: 24 },
@@ -437,6 +397,7 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
     assert_eq!(
         path,
         AttackPath {
+            map: 0,
             from: (10, 10),
             to: (19, 13),
             window: EePathWindow { top: 4, left: 4, bottom: 19, right: 25 },
@@ -468,145 +429,49 @@ fn the_short_limit_is_doubled() {
 
 const PLAYER: u64 = 0x1;
 const ENEMY: u64 = 0x2;
-const GOAL_TARGET: u64 = 0x300;
-
-fn attacked_world() -> World {
-    let mut w = World { attacker: TARGET, ..Default::default() };
-    w.set(Field::Seen, TARGET, 1);
-    w.handles.insert((Link::Player, UNIT), PLAYER);
-    w.handles.insert((Link::Player, TARGET), ENEMY);
-    w.set(Field::PlayerId, PLAYER, 2).set(Field::PlayerId, ENEMY, 3);
-    w
-}
-
-fn helper(w: &mut World, near: u64) {
-    w.handles.insert((Link::Player, near), PLAYER);
-    w.set(Field::HitPoints, near, 10).set(Field::TargetsEnemies, near, 1);
-    w.set(Field::MovesFreely, near, 1).set(Field::GoalKind, near, u32::MAX);
-    w.can_attack.push(near);
-}
-
-#[test]
-fn an_attacked_unit_attacks_a_seen_attacker_and_goes_to_an_unseen_one() {
-    let mut w = attacked_world();
-    w.set(Field::PlayerId, PLAYER, 0);
-    attacked(&mut w);
-    assert_eq!(w.response, [Response::Retaliate(UNIT, TARGET, false), Response::Release(UNIT)]);
-    w.set(Field::Seen, TARGET, 0);
-    w.response.clear();
-    attacked(&mut w);
-    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, false));
-    w.real(Field::StatsMaxVelocity, UNIT, 1.5);
-    w.response.clear();
-    attacked(&mut w);
-    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, true));
-}
-
-fn attacked(w: &mut World) {
-    super::attacked(w, UNIT);
-}
-
-#[test]
-fn a_citizen_calls_for_help_only_against_a_player_not_nature() {
-    let mut w = attacked_world();
-    w.set(Field::Category, UNIT, W_CATEGORY_NAVAL_CITIZEN).set(Field::PlayerId, ENEMY, 0);
-    attacked(&mut w);
-    assert!(!w.response.contains(&Response::Nearby));
-    w.set(Field::PlayerId, ENEMY, 3);
-    attacked(&mut w);
-    assert!(w.response.contains(&Response::Nearby));
-}
-
-#[test]
-fn the_helpers_go_backwards_and_join_or_ignore_by_reach() {
-    let (a, b, c) = (0x401, 0x402, 0x403);
-    let mut w = attacked_world();
-    w.neighbors = vec![a, b, c];
-    for near in [a, b, c] {
-        helper(&mut w, near);
-    }
-    w.reachable_helper = Some(a);
-    w.ignoring_helper = Some(c);
-    attacked(&mut w);
-    use Response::*;
-    assert_eq!(
-        w.response,
-        [
-            Retaliate(UNIT, TARGET, false),
-            Nearby,
-            Check(c),
-            Check(b),
-            Ignore(b, TARGET),
-            Check(a),
-            Assist(a, 987),
-            Release(UNIT)
-        ]
-    );
-}
-
-#[test]
-fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
-    let near = 0x401;
-    let screen = |setup: &dyn Fn(&mut World)| {
-        let mut w = attacked_world();
-        helper(&mut w, near);
-        setup(&mut w);
-        helps(&mut w, near, PLAYER, TARGET)
-    };
-    assert!(screen(&|_| {}));
-    assert!(!screen(&|w| {
-        w.set(Field::HitPoints, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.handles.insert((Link::Player, near), ENEMY);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::TargetsEnemies, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::MovesFreely, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::ClassFlags, near, EE_COMBAT_CLASS_PROJECTILE);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::Category, near, W_CATEGORY_LAND_CITIZEN);
-    }));
-    assert!(!screen(&|w| {
-        w.can_attack.clear();
-    }));
-    let goal = |b1c: u32, kind: u32, building: u32, attack: f32| {
-        move |w: &mut World| {
-            w.set(Field::GoalKind, near, kind).set(Field::GoalB1C, near, b1c);
-            w.handles.insert((Link::GoalTarget, near), GOAL_TARGET);
-            w.set(Field::LandBuilding, GOAL_TARGET, building).real(Field::Attack, GOAL_TARGET, attack);
-        }
-    };
-    assert!(screen(&goal(0, W_GOAL_ATTACK_UNIT, 1, 0.0)));
-    assert!(!screen(&goal(1, W_GOAL_ATTACK_UNIT, 1, 0.0)));
-    assert!(!screen(&goal(0, 3, 1, 0.0)));
-    assert!(!screen(&goal(0, W_GOAL_ATTACK_UNIT, 0, 0.0)));
-    assert!(!screen(&goal(0, W_GOAL_ATTACK_UNIT, 1, 4.0)));
-}
-
 // ---- FireShot
 
 const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl ShotHost for World {
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
+        use crate::combat::query_views::QueryReads;
+        if kind == HitKind::Obstacle {
+            let other = self.unit_player(target);
+            let player = self.unit_player(unit);
+            let id = self.player_id(other);
+            if other == player || !self.is_enemy(player, id) {
+                return HitResult::Friendly;
+            }
+        }
+        self.log.push(Hit(target));
+        if kind == HitKind::CapitalSpecial {
+            self.log.push(CanAttack);
+            if !self.can_attack.contains(&unit) {
+                return HitResult::Idle;
+            }
+        }
+        HitResult::Complete
+    }
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
     }
-    fn reload(&mut self, unit: u64, source: ReloadSource) {
+    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
         use crate::combat::query_views::QueryReads;
-        if let Some(time) = source.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+        let count = self.weapon_tag_count(unit);
+        if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
+            return None;
+        }
+        if let Some(time) = ReloadSource::Expired.duration(self.reload_timer(unit), || self.reload_time(unit)) {
             self.log.push(Reload(time));
         }
-    }
-    fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
-        self.log.push(Drop);
-        (self.drop_target, [1., 2., 3.])
+        if self.fire_over_walls(unit) && self.firing_high(unit) {
+            if let Some(time) = ReloadSource::HighShot.duration(self.reload_timer(unit), || self.reload_time(unit)) {
+                self.log.push(Reload(time));
+            }
+        }
+        Some(count)
     }
     fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
         assert_eq!(point, [1., 2., 3.]);
@@ -616,18 +481,40 @@ impl ShotHost for World {
         self.log.push(Idle);
     }
 
-    fn shot_plan(&mut self, unit: u64) -> ShotPlan {
+    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan) {
         use crate::combat::query_views::QueryReads;
-        ShotPlan {
-            class: self.shot,
-            turret: self.turret,
-            check_line: self.range(unit) > 1. && !self.fire_over_walls(unit),
-            unit_type: self.unit_type(unit),
-            special: self.special_attack(unit),
-        }
+        self.log.push(Drop);
+        (
+            self.drop_target,
+            [1., 2., 3.],
+            ShotPlan {
+                class: self.shot,
+                turret: self.turret,
+                check_line: self.range(unit) > 1. && !self.fire_over_walls(unit),
+                unit_type: self.unit_type(unit),
+                special: self.special_attack(unit),
+            },
+        )
     }
 
-    fn show(&mut self, _unit: u64, effect: ShotVisual) {
+    fn show(&mut self, unit: u64, effect: ShotVisual) {
+        use crate::combat::query_views::QueryReads;
+        if matches!(&effect, ShotVisual::Trail { .. })
+            && self.category(unit) == W_CATEGORY_LAND_CITIZEN
+            && !self.high_tech_tools(unit)
+        {
+            return;
+        }
+        if let (ShotVisual::Trail { .. }, Some(tag)) = (&effect, self.tag_during_trail) {
+            assert!(self.acts.is_empty(), "trail must precede weapon tag advance");
+            self.set(Field::WeaponTag, unit, tag);
+        }
+        if matches!(&effect, ShotVisual::Special { .. }) {
+            let last = self.weapon_tag_count(unit).wrapping_sub(1);
+            if self.weapon_tag(unit) != last {
+                self.set_weapon_tag(unit, last);
+            }
+        }
         self.log.push(match effect {
             ShotVisual::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
             ShotVisual::Impact(Obstruction::Unit(_)) => return,
@@ -648,7 +535,9 @@ impl ShotHost for World {
         });
     }
 
-    fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
+        self.finished.push(end.is_some());
+        let Some(end) = end else { return };
         use crate::combat::query_views::QueryReads;
         let changes = end.changes(
             capital(self.unit_type(unit)),
@@ -685,14 +574,18 @@ fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
     unit.complex.mFlightTime = 200;
     unit.complex.mIsSpecialAttack = true;
     unit.complex.mAmmunition = 1;
-    let (key, handle) = world.units_mut().insert(unit, false);
+    let (key, _) = world.units_mut().insert(unit, false);
     let end = ShotEnd { tags: 3, uses_ammunition: true };
-    end.commit(&mut world, handle);
+    end.commit(&mut world, key);
     let u = &world.units().get(key).unwrap().complex;
     assert_eq!((u.mAmmunition, u.mFlightTime, u.mWeaponTagPoint), (0, 0, 0));
     assert!(!u.mIsSpecialAttack);
     world.units_mut().remove(key);
-    end.commit(&mut world, handle);
+    let mut replacement = Box::new(crate::world::Unit::new(true));
+    replacement.complex.mAmmunition = 4;
+    let (new_key, _) = world.units_mut().insert(replacement, false);
+    end.commit(&mut world, key);
+    assert_eq!(world.units().get(new_key).unwrap().complex.mAmmunition, 4);
 }
 
 fn shot_world(shot: ShotClass) -> World {
@@ -708,6 +601,7 @@ fn a_missile_base_only_launches_its_missile() {
     w.set(Field::UnitType, UNIT, W_TYPE_CP_MISSILE_BASE);
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![StoredMissile]);
+    assert_eq!(w.finished, [false]);
     assert!(w.acts.is_empty());
 }
 
@@ -731,6 +625,7 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
     let mut w = shot_world(ShotClass::default());
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![Drop, Line, Hit(w.drop_target)]);
+    assert_eq!(w.finished, [true]);
     // the weapon tag point moves on (0 + 1) % 3
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 1)]);
 
@@ -834,6 +729,17 @@ fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
 }
 
 #[test]
+fn trail_delivery_precedes_ammunition_and_tag_advance() {
+    let mut w = shot_world(ShotClass { ammunition: true, shot_effect: true, ..Default::default() });
+    w.ammunition = 2;
+    // Reentry can replace the tag. Finish the shot using the new live tag.
+    w.tag_during_trail = Some(1);
+    fire_shot(&mut w, UNIT);
+    assert!(w.log.ends_with(&[Between, Ammo(1)]));
+    assert_eq!(w.acts, [Effect::WeaponTag(UNIT, 2)]);
+}
+
+#[test]
 fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
     let mut w = shot_world(ShotClass { ammunition: true, ..Default::default() });
     w.ammunition = 4;
@@ -846,7 +752,7 @@ fn the_ammunition_runs_down_and_the_last_round_ends_the_flight() {
 }
 
 #[test]
-fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targets() {
+fn stored_queries_distinguish_an_unset_tile_from_zero() {
     // Exercise the complete callback table with a world owned by this invocation.
     use crate::combat::cg_query::QueryContext;
     use std::cell::RefCell;
@@ -856,22 +762,13 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
     fn location(_: Option<&RefCell<QueryContext>>, _: u64) -> [f32; 16] {
         [0.0; 16]
     }
-    fn intersects(_: Option<&RefCell<QueryContext>>, _: u64, _: Option<&[f32; 6]>, _: u32, _: f32) -> i32 {
-        0
-    }
     fn footprint(_: Option<&RefCell<QueryContext>>, _: u64) -> [i32; 2] {
         [0, 0]
     }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
     let owner = crate::world::game_hooks::TestOwner::default();
     let host = EeCombatWorldHost {
-        query: EeCombatQueryHost {
-            owner: Some(&owner),
-            ctx: Some(&ctx),
-            location,
-            intersects,
-            footprint_tile: footprint,
-        },
+        query: EeCombatQueryHost { owner: Some(&owner), ctx: Some(&ctx), location, footprint_tile: footprint },
         class: 0,
     };
     let mut host = host;
@@ -880,16 +777,6 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
     *fixture(Some(&ctx)) =
         World { reads: reachable_world().tile(TARGET, -10000, 0).reads.clone(), ..Default::default() };
     assert_eq!(attack_reachable(h, UNIT, TARGET), (false, None));
-    {
-        let mut w = fixture(Some(&ctx));
-        *w = World::default();
-        w.ignored.insert(UNIT, vec![entry((0, 0), (0, 0), TARGET as u32, 10)]);
-        w.set(Field::GameTime, 0, 5);
-    }
-    assert!(is_target_ignored(h, UNIT, TARGET, false));
-    assert!(is_target_ignored(h, UNIT, TARGET, true));
-    ignore_target(h, UNIT, 0x999);
-    assert_eq!(fixture(Some(&ctx)).ignored[&UNIT].len(), 2);
 }
 
 #[test]
@@ -919,9 +806,9 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     let mut fallback = World::default();
     let mut stored = Stored::with_world(&mut fallback, &world);
     assert_eq!(stored.map_size(), 4);
-    assert_eq!(stored.region_units(handle), Some(vec![12, 13]));
-    assert_eq!(stored.tile_units(3, 1), [13, 12]);
-    assert!(stored.tile_units(-1, 1).is_empty());
+    assert_eq!(crate::combat::reads::impact_region(&world, handle), Some(vec![12, 13]));
+    assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12]);
+    assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
     stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
 }

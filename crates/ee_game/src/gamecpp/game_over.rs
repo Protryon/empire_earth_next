@@ -64,27 +64,21 @@ impl GameOverHost for Game<'_> {
     }
     fn set_result(&mut self, player: u64, result: i64) {
         if let Some(p) = self.player(player) {
-            ee_sim::units::player_rest::set_game_result(
-                &mut ee_sim::units::player_rest::game::Game(self.owner),
-                p.handle(),
-                result as i32,
-            );
+            crate::gamecpp::world::set_result_in(self.owner, p.handle(), result as i32);
         }
     }
     fn can_train(&mut self, player: u64) -> bool {
         use ee_sim::units::player;
         let Some(p) = self.player(player) else { return false };
         let Some(citizen) = p.player().objects.mTechnologies.and_then(|tree| {
-            ee_sim::tech::tree_objects::tree_get_in(
-                self.owner,
-                tree.to_raw() as usize,
-                ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
-            )
+            self.owner.inspect(std::panic::Location::caller(), |world| {
+                world.tech().tree_get(tree, ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32)
+            })
         }) else {
             return true;
         };
         let Some(refs) = player::refs_of(self.owner, p.handle()) else { return false };
-        refs.base_can_afford(self.owner, citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
+        refs.base_can_afford(citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
     }
     fn complex_units(&mut self, player: u64) -> Vec<u64> {
         // `GetNextComplexUnit`'s walk: each unit's complex unit, in list order

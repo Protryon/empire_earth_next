@@ -21,18 +21,27 @@ const UNIT_TYPE_AIRPORT_RUNWAY: i32 = 0xf0;
 /// the build/repair search radius (0x447404)
 const BUILD_REPAIR_RADIUS: f32 = 4.0;
 
+pub enum BuildRange {
+    Repair,
+    Sight,
+    DoubleSight,
+}
+
+impl BuildRange {
+    pub(super) fn circle(self, unit: &EeUnitsBuildUnit) -> ([f32; 2], f32) {
+        let radius = match self {
+            Self::Repair => BUILD_REPAIR_RADIUS,
+            Self::Sight => unit.line_of_sight,
+            Self::DoubleSight => unit.line_of_sight * 2.,
+        };
+        ([unit.tile_x as f32, unit.tile_y as f32], radius)
+    }
+}
+
 /// The world queries of the searches (the FFI adapter; the tests' mock).
 pub trait WorldHost: BuildHost {
-    /// `EEGetUnitsInRadius(center, radius, units)`: the units, in its order
-    fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64>;
-    /// `EEGetFootprintTiles(unit, tiles)`; the units on them (`EEGetUnitsOn`)
-    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)>;
-    fn footprint_units(&mut self, unit: u64) -> Vec<u64>;
-    /// `EEGetBlockingUnits` / `EEGetMovableTileUnits(player, type, map tile (x, y), 0, units)`: the units
-    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
-    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
-    /// `EEGetTileUnitStanding(unit, player, type, false)`
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32;
+    /// Resolve the unit and its ordered region scan before any goal callbacks.
+    fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>);
     /// the unit's class's `ActionChanged(unit)`
     fn action_changed(&mut self, unit: u64);
     /// `EEUGRust::NewBuildRepair(player, target, false)`; a gather goal's `SetGatherStorage(storage)`
@@ -40,15 +49,10 @@ pub trait WorldHost: BuildHost {
     fn set_gather_storage(&mut self, goal: u64, storage: u64);
 }
 
-fn tile_center(r: &EeUnitsBuildUnit) -> [f32; 2] {
-    [r.tile_x as f32, r.tile_y as f32]
-}
-
 /// 0x61eb31 `EEHelpBuildNearby`: the unit helps build the first unbuilt, paid-for land building of its player
 /// within 4 tiles of the target (a build goal, the move to the site)
 pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64) {
-    let t = h.build_unit(target);
-    let units = h.units_in_radius(tile_center(&t), BUILD_REPAIR_RADIUS);
+    let (_, units) = h.build_area(target, BuildRange::Repair);
     let player = h.build_unit(unit).player;
     for u in units {
         let r = h.build_unit(u);
@@ -64,8 +68,7 @@ pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64) {
 /// 0x62333b `BuildFarms`' search: a build goal (queued, the gather goal's storage) for each unfinished living
 /// settlement or town centre of the gatherer's player within its line of sight, the list walked from its end
 pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: u64) {
-    let u = h.build_unit(unit);
-    let units = h.units_in_radius(tile_center(&u), u.line_of_sight);
+    let (u, units) = h.build_area(unit, BuildRange::Sight);
     for &x in units.iter().rev() {
         let r = h.build_unit(x);
         if (r.unit_type != UNIT_TYPE_SETTLEMENT && r.unit_type != UNIT_TYPE_TOWN_CENTER)
@@ -85,8 +88,7 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: u64) {
 /// 0x623675 `FindUnfinishedFarm`: the last unfinished living settlement within twice the gatherer's line of sight
 /// (0 for none)
 pub fn unfinished_farm(h: &mut dyn WorldHost, unit: u64) -> u64 {
-    let u = h.build_unit(unit);
-    let units = h.units_in_radius(tile_center(&u), u.line_of_sight * 2.0);
+    let (_, units) = h.build_area(unit, BuildRange::DoubleSight);
     for &x in units.iter().rev() {
         let r = h.build_unit(x);
         if r.unit_type == UNIT_TYPE_SETTLEMENT && r.hit_points > 0 && !r.built {
@@ -96,23 +98,37 @@ pub fn unfinished_farm(h: &mut dyn WorldHost, unit: u64) -> u64 {
     0
 }
 
+/// A build-site decision reads the entire footprint, gate chain and
+/// occupants from one generation of the map. No host calls inside the scan.
+pub(super) trait SiteRecords {
+    fn site_unit(&mut self, unit: u64) -> EeUnitsBuildUnit;
+    /// `EEGetFootprintTiles(unit, tiles)`; the units on them (`EEGetUnitsOn`)
+    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)>;
+    fn footprint_units(&mut self, unit: u64) -> Vec<u64>;
+    /// `EEGetBlockingUnits` / `EEGetMovableTileUnits(player, type, map tile (x, y), 0, units)`: the units
+    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
+    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
+    /// `EEGetTileUnitStanding(unit, player, type, false)`
+    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32;
+}
+
 /// a gate's own parts (its first part and every next one); none for another building
-fn gate_parts(h: &mut dyn WorldHost, target: u64) -> Vec<u64> {
+fn gate_parts(h: &mut impl SiteRecords, target: u64) -> Vec<u64> {
     let mut parts = Vec::new();
-    let t = h.build_unit(target);
+    let t = h.site_unit(target);
     if t.category != CATEGORY_GATE {
         return parts;
     }
     let mut part = t.first;
     while part != 0 {
         parts.push(part);
-        part = h.build_unit(part).next;
+        part = h.site_unit(part).next;
     }
     parts
 }
 
 /// 0x61f4f5 `IsBuildSiteTaken`: units other than the building block a tile of its footprint
-pub fn site_taken(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn site_taken(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
     for (x, y) in h.footprint_tiles(target) {
         let units = h.blocking_units(player, unit_type, x, y);
         if units.len() > 1 || (units.len() == 1 && units[0] != target) {
@@ -124,7 +140,7 @@ pub fn site_taken(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i3
 
 /// 0x61f5fc `IsFootprintClear`: no blocking or movable unit stands on the footprint (the building, a runway under
 /// type 0x42 and a gate's own parts excepted); farms (0x2a, 0x33a) always pass. A tile off the map holds no unit.
-pub fn footprint_clear(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn footprint_clear(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
     if unit_type == 0x2a || unit_type == 0x33a {
         return true;
     }
@@ -135,7 +151,7 @@ pub fn footprint_clear(h: &mut dyn WorldHost, target: u64, player: u64, unit_typ
         let alone = units.len() == 1;
         if units.is_empty()
             || (alone && units[0] == target)
-            || (alone && unit_type == 0x42 && h.build_unit(units[0]).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
+            || (alone && unit_type == 0x42 && h.site_unit(units[0]).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
             result = units.is_empty();
@@ -154,7 +170,7 @@ pub fn footprint_clear(h: &mut dyn WorldHost, target: u64, player: u64, unit_typ
 
 /// 0x61f85e `IsSiteFreeOfUnits`: no unit on the footprint stands in the way (standing 2) and no foundation above 1
 /// hit point is there (the building, the player's runway under type 0x42 and a gate's own parts excepted)
-pub fn site_free(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn site_free(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
     let units = h.footprint_units(target);
     let linked = gate_parts(h, target);
     let mut result = true;
@@ -162,7 +178,7 @@ pub fn site_free(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32
         if u == target {
             continue;
         }
-        let r = h.build_unit(u);
+        let r = h.site_unit(u);
         if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY && unit_type == 0x42 && r.player == player) || linked.contains(&u) {
             continue;
         }
@@ -182,10 +198,9 @@ mod tests {
     use super::*;
     use crate::units::build::tests::{World, P};
 
-    impl WorldHost for World {
-        fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
-            self.log.push(format!("radius {center:?} {radius}"));
-            self.radius_units.clone()
+    impl SiteRecords for World {
+        fn site_unit(&mut self, unit: u64) -> EeUnitsBuildUnit {
+            self.build_unit(unit)
         }
         fn footprint_tiles(&mut self, _unit: u64) -> Vec<(i32, i32)> {
             self.footprint.clone()
@@ -203,6 +218,15 @@ mod tests {
         }
         fn tile_standing(&mut self, unit: u64, _p: u64, _t: i32) -> i32 {
             self.standing.get(&unit).copied().unwrap_or(0)
+        }
+    }
+
+    impl WorldHost for World {
+        fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>) {
+            let record = self.build_unit(unit);
+            let (center, radius) = range.circle(&record);
+            self.log.push(format!("radius {center:?} {radius}"));
+            (record, self.radius_units.clone())
         }
         fn action_changed(&mut self, unit: u64) {
             self.log.push(format!("changed {unit:x}"));
@@ -366,10 +390,20 @@ const RESOURCE_STONE: i32 = 4;
 const RESOURCE_GOLD: i32 = 5;
 const RESOURCE_IRON: i32 = 6;
 
-/// The gathering's world calls (the FFI adapter; the tests' mock).
+/// Initial records for a gathering decision. A hit or animation callback
+/// invalidates these observations, so subsequent steps reread the resource.
+#[derive(Default)]
+pub struct Harvest {
+    pub(super) worker_category: i32,
+    pub(super) animation: i32,
+    pub(super) category: i32,
+    pub(super) hit_points: i32,
+    pub(super) resource_type: i32,
+    pub(super) unit_type: i32,
+}
+
 pub trait GatheringHost: WorldHost + GatherHost {
-    /// the unit's `mAnimation`
-    fn animation(&mut self, unit: u64) -> i64;
+    fn harvest(&mut self, unit: u64, resource: u64) -> Harvest;
     /// the resource's `TakeHit(unit, UMFloatToLong(unit's attack), 0, 1)`
     fn take_hit(&mut self, resource: u64, unit: u64);
     /// one unit taken: the resource's `DepleteResource(1)`, the unit's `AddResourceAmount(1)`, `SetLastResource`
@@ -377,14 +411,12 @@ pub trait GatheringHost: WorldHost + GatherHost {
     /// the tree's `RegrowForest(unit)`
     fn regrow(&mut self, resource: u64, unit: u64);
     /// the work timer of the resource's gathering (the stats' gather time, variant-scaled but for stone)
-    fn work_timer(&mut self, unit: u64, resource: u64);
+    fn work_timer(&mut self, unit: u64, resource: u64, cycle: GatherCycle);
     /// the unit's player's epoch has high-tech tools; its `ReleaseFireEffect()`; the mining beam to the resource
     /// (the unit's fire effect)
-    fn high_tech_tools(&mut self, unit: u64) -> bool;
-    fn release_fire(&mut self, unit: u64);
-    fn mining_beam(&mut self, unit: u64, resource: u64);
+    fn prepare_tools(&mut self, unit: u64) -> bool;
     /// Set the gathered type, then face the resource for a land citizen.
-    fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>);
+    fn adopt_resource(&mut self, unit: u64, work: AdoptResource);
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
     fn find_fish(&mut self, unit: u64, fish: u64) -> u64;
     /// Capture the controller and stream together, drawing only after facing the resource.
@@ -398,18 +430,58 @@ pub(super) enum Facing {
     Square { x: i32, y: i32, size: i32 },
 }
 
-/// The animation and beam callbacks have finished. Use the resource's live
-/// footprint when setting the carried type. Projection and turning run later.
-pub(super) struct AdoptResource {
-    pub kind: i32,
-    pub face: Option<u64>,
+/// Resolve the live resource after animation and tool release. The mining
+/// effect is queued before changing the carried type. Turning runs later.
+pub struct AdoptResource {
+    pub(super) kind: i32,
+    pub(super) face: Option<u64>,
+    pub(super) beam: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GatherCycle {
+    Begin,
+    Repeat,
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn gather_timer(mut self, resource: u64, cycle: GatherCycle) {
+        use super::dop_records::RecordUpdate;
+        super::goal_split::GatherTime::start(self.world, self.handle, resource);
+        if cycle == GatherCycle::Begin {
+            self.drop_path();
+            super::gather::ResetPath(None).apply(self.world, self.handle);
+            self.halt_goal(6);
+        }
+    }
 }
 
 impl crate::units::dop_records::RecordUpdate for AdoptResource {
     type Output = Option<Facing>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         use crate::units::cu_records::{ClassField, Query};
+        if self.beam {
+            use crate::world::effects::{EffectPlace, EffectRequest};
+            let resource = self.face.expect("ore gathering faces the resource");
+            let [x, y, z] = super::unit_geom::position_of_in(world, resource);
+            let graphic_effect = world
+                .shared
+                .graphic_effects
+                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
+                as u64;
+            world.emit_effect(EffectRequest {
+                graphic_effect,
+                place: EffectPlace::UnitToPoint {
+                    unit,
+                    at: ee_base::math::types::Ge3DPoint { x, y, z },
+                    goal_index: 0,
+                },
+            });
+        }
         if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+            if self.beam {
+                u.complex.mFireEffect.mValue = 0;
+            }
             u.unit.mResourceType = self.kind as u32;
         }
         let target = self.face?;
@@ -448,9 +520,9 @@ fn on_land(category: i32) -> bool {
 /// 0x622ae2 `BeginGathering`: the animation for the resource (hunt, farm, chop, mine; with high-tech tools the fire
 /// effect released, a mining beam for ore), the resource type, facing it, the work timer, the gatherer stopped
 pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
-    let u = h.build_unit(unit);
-    let r = h.build_unit(resource);
-    if u.category == CATEGORY_NAVAL_CITIZEN {
+    let r = h.harvest(unit, resource);
+    let mut beam = false;
+    if r.worker_category == CATEGORY_NAVAL_CITIZEN {
         h.set_animation(unit, 0xb);
     } else if on_land(r.category) {
         h.set_animation(unit, if r.hit_points > 0 { 0xb } else { 0xa });
@@ -459,32 +531,31 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
             RESOURCE_FOOD => h.set_animation(unit, if r.unit_type == UNIT_TYPE_FARM { 6 } else { 0xa }),
             RESOURCE_WOOD => {
                 h.set_animation(unit, 3);
-                if h.high_tech_tools(unit) {
-                    h.release_fire(unit);
-                }
+                h.prepare_tools(unit);
             }
             RESOURCE_STONE | RESOURCE_GOLD | RESOURCE_IRON => {
                 h.set_animation(unit, 9);
-                if h.high_tech_tools(unit) {
-                    h.release_fire(unit);
-                    h.mining_beam(unit, resource);
-                }
+                beam = h.prepare_tools(unit);
             }
             _ => {}
         }
     }
-    h.adopt_resource(unit, r.resource_type, (u.category != CATEGORY_NAVAL_CITIZEN).then_some(resource));
-    h.work_timer(unit, resource);
-    h.drop_path(unit);
-    h.reset_active_path(unit, None);
-    h.halt(unit, 6);
+    h.adopt_resource(
+        unit,
+        AdoptResource {
+            kind: r.resource_type,
+            face: (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource),
+            beam,
+        },
+    );
+    h.work_timer(unit, resource, GatherCycle::Begin);
 }
 
 /// 0x62410b `Work`: one gathering tick: a living resource but a farm is hit with the gatherer's attack, else one unit
 /// of it is taken; the animation follows; a tree regrows; the work timer restarts
 pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
-    let state = h.animation(unit);
-    let r = h.build_unit(resource);
+    let r = h.harvest(unit, resource);
+    let state = i64::from(r.animation);
     if r.hit_points != 0 && r.unit_type != UNIT_TYPE_FARM {
         h.take_hit(resource, unit);
         let r = h.build_unit(resource);
@@ -503,7 +574,7 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
     if h.build_unit(resource).is_tree {
         h.regrow(resource, unit);
     }
-    h.work_timer(unit, resource);
+    h.work_timer(unit, resource, GatherCycle::Repeat);
 }
 
 /// 0x624250 `SearchNavalResource`'s world part: 0 idle (no resource, or a computer player's farm), 1 another fish
@@ -537,8 +608,17 @@ mod gathering_tests {
     use crate::units::build::tests::{World, P};
 
     impl GatheringHost for World {
-        fn animation(&mut self, unit: u64) -> i64 {
-            i64::from(self.unit(unit).animation)
+        fn harvest(&mut self, unit: u64, resource: u64) -> Harvest {
+            let worker = *self.unit(unit);
+            let r = self.unit(resource);
+            Harvest {
+                worker_category: worker.category,
+                animation: worker.animation,
+                category: r.category,
+                hit_points: r.hit_points,
+                resource_type: r.resource_type,
+                unit_type: r.unit_type,
+            }
         }
         fn take_hit(&mut self, resource: u64, unit: u64) {
             self.log.push(format!("hit {resource:x} {unit:x}"));
@@ -551,19 +631,26 @@ mod gathering_tests {
         fn regrow(&mut self, resource: u64, _unit: u64) {
             self.log.push(format!("regrow {resource:x}"));
         }
-        fn work_timer(&mut self, unit: u64, resource: u64) {
+        fn work_timer(&mut self, unit: u64, resource: u64, cycle: GatherCycle) {
             self.log.push(format!("timer {unit:x} {resource:x}"));
+            if cycle == GatherCycle::Begin {
+                crate::units::rust_goal::GoalHost::drop_path(self, unit);
+                self.reset_active_path(unit, None);
+                self.halt(unit, 6);
+            }
         }
-        fn high_tech_tools(&mut self, _unit: u64) -> bool {
-            self.knobs.get("tools").copied().unwrap_or(0) != 0
-        }
-        fn release_fire(&mut self, unit: u64) {
+        fn prepare_tools(&mut self, unit: u64) -> bool {
+            if self.knobs.get("tools").copied().unwrap_or(0) == 0 {
+                return false;
+            }
             self.log.push(format!("release {unit:x}"));
+            true
         }
-        fn mining_beam(&mut self, unit: u64, resource: u64) {
-            self.log.push(format!("beam {unit:x} {resource:x}"));
-        }
-        fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>) {
+        fn adopt_resource(&mut self, unit: u64, work: AdoptResource) {
+            let AdoptResource { kind: resource_type, face, beam } = work;
+            if beam {
+                self.log.push(format!("beam {unit:x} {:x}", face.unwrap()));
+            }
             self.log.push(format!("type {unit:x} {resource_type}"));
             if let Some(target) = face {
                 crate::units::build::BuildHost::face_target(self, unit, target);
@@ -602,7 +689,7 @@ mod gathering_tests {
         resource.rts.mTileX = -3;
         resource.rts.mTileY = 13;
         let (_, target) = world.units_mut().insert(resource, false);
-        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face }.apply(world, unit);
+        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face, beam: false }.apply(world, unit);
         assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Point(target)));
         assert_eq!(world.units().get(id).unwrap().unit.mResourceType, u32::MAX);
         let mut c = crate::world::unit_class::UnitClass::new();
@@ -627,6 +714,33 @@ mod gathering_tests {
         let u = world.units().get(id).unwrap();
         assert_eq!(u.unit.mResourceAmount, 8);
         assert_eq!(u.complex.mLastResource, Some(old));
+    }
+
+    #[test]
+    fn only_the_first_work_timer_stops_motion_and_resets_path_attempts() {
+        use crate::units::step::UnitStep;
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
+        world.goals_mut().get_mut(goal).unwrap().path_attempts = 4;
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.mActiveGoal = Some(goal);
+        worker.complex.mVelocity = 2.5;
+        worker.complex.mCurrentPhysicsAction = 17;
+        worker.complex.mWorkTimer = 5;
+        let (id, unit) = world.units_mut().insert(worker, true);
+        let mut target = Box::new(crate::world::Unit::new(false));
+        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        target.unit.mResourceType = RESOURCE_STONE as u32;
+        let (_, resource) = world.units_mut().insert(target, false);
+        UnitStep::for_tick(&mut world, unit).gather_timer(resource, GatherCycle::Repeat);
+        let fields = &world.units().get(id).unwrap().complex;
+        assert_eq!((fields.mWorkTimer, fields.mVelocity, fields.mCurrentPhysicsAction), (0, 2.5, 17));
+        assert_eq!(world.goals().get(goal).unwrap().path_attempts, 4);
+        UnitStep::for_tick(&mut world, unit).gather_timer(resource, GatherCycle::Begin);
+        let fields = &world.units().get(id).unwrap().complex;
+        assert_eq!((fields.mVelocity, fields.mCurrentPhysicsAction), (0., 6));
+        assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
     }
 
     #[test]

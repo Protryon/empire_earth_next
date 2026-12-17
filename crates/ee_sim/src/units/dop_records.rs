@@ -3,25 +3,33 @@
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
 use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
+use crate::save_versions::LoadSource;
 use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::units::rec;
-use crate::units::waypoints::EeUnitsWaypoint;
+use crate::units::waypoints::EeUnitsWaypoints;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Unit;
 use crate::World;
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::GeTransformation;
+
+/// Completed entries from the first four variable-length sections.
+/// The counts start independent reads, so a short section can be followed
+/// by a successful one. Install the prefixes together before any callback.
+#[derive(Default)]
+pub(super) struct SavedOrders {
+    pub behavior: Option<BehaviorId>,
+    pub build: Vec<EeUnitsProductionEntry>,
+    pub citizens: Vec<u32>,
+    pub cargo: Vec<u32>,
+    pub waypoints: EeUnitsWaypoints,
+}
 
 pub(super) enum UnitEdit {
     SavedLink(crate::units::unit_load::Link, u32),
-    Frame(u32),
-    CollisionX(i32),
-    CollisionY(i32),
     Location(GeTransformation),
     Scale(f32),
-    ClearWaypoints,
-    PushWaypoint(EeUnitsWaypoint),
-    BuildQueue(Vec<EeUnitsProductionEntry>),
+    Orders(SavedOrders),
     ClearCitizens,
     ClearCargo,
     RestoreCargo(Vec<Option<crate::ids::UnitId>>),
@@ -35,32 +43,16 @@ pub(super) enum UnitEdit {
     PhysicsAction(u32),
     #[cfg(test)]
     ProductionTime(i32),
-    TurretAngle(usize, f32),
     WeaponTag(u32),
     ClearReleasedEffects,
     AreaEffects(u32),
     RottingTime(i32),
     Resource(i32),
-    PushCitizen(u32),
-    PushBuild(EeUnitsProductionEntry),
     ResizeHeld(usize),
     Held(usize, u32),
     Variable(usize, i32),
-    PushCargo(u32),
     ClearLastAttacker,
     ClearOwner,
-    ConversionEffect(u32),
-    HealEffect(u32),
-    FireEffect(u32),
-    ProjectileStart(Ge3DPoint),
-    LastMapPosition(Ge3DPoint),
-    AngularVelocity(GeOrientation),
-    Orientation(GeOrientation),
-    Pair([f32; 2]),
-    Color([f32; 3]),
-    ContactX(f32),
-    ContactY(f32),
-    ContactZ(f32),
 }
 
 impl UnitEdit {
@@ -68,22 +60,23 @@ impl UnitEdit {
         let x = &mut u.complex;
         match self {
             Self::SavedLink(link, id) => link.save_id(u, id),
-            Self::Frame(frame) => u.physical_model.frame = frame,
-            Self::CollisionX(xpos) => x.mCollisionTile.mX = xpos,
-            Self::CollisionY(ypos) => x.mCollisionTile.mY = ypos,
             Self::Location(t) => u.physical_model.location = t,
             Self::Scale(v) => u.physical_model.scale = v,
-            Self::ClearWaypoints => {
-                if let Some(ws) = u.waypoints.as_deref_mut() {
-                    ws.clear();
+            Self::Orders(orders) => {
+                x.mBehavior = orders.behavior;
+                x.mBuildQueue = orders.build;
+                x.mCitizenBuildQueue.clear();
+                x.mCitizenBuildQueue.resize(orders.citizens.len(), None);
+                x.mCargo.clear();
+                if u.pending_load_refs.is_some() || !orders.citizens.is_empty() || !orders.cargo.is_empty() {
+                    let pending = u.pending_load_refs_mut();
+                    pending.citizen_build_queue = orders.citizens;
+                    pending.cargo = orders.cargo;
+                }
+                if let Some(waypoints) = u.waypoints.as_deref_mut() {
+                    *waypoints = orders.waypoints;
                 }
             }
-            Self::PushWaypoint(point) => {
-                if let Some(ws) = u.waypoints.as_deref_mut() {
-                    ws.push_back(point);
-                }
-            }
-            Self::BuildQueue(queue) => x.mBuildQueue = queue,
             Self::ClearCitizens => {
                 x.mCitizenBuildQueue.clear();
                 if let Some(p) = u.pending_load_refs.as_deref_mut() {
@@ -114,45 +107,19 @@ impl UnitEdit {
             Self::PhysicsAction(v) => x.mCurrentPhysicsAction = v,
             #[cfg(test)]
             Self::ProductionTime(v) => x.mProductionTime = v,
-            Self::TurretAngle(i, v) => x.mTurretAngles[i] = v,
             Self::WeaponTag(v) => x.mWeaponTagPoint = v,
             Self::ClearReleasedEffects => x.mAreaEffects.clear(),
             Self::AreaEffects(v) => x.mNumAreaEffects = v,
             Self::RottingTime(v) => x.mRottingAwayTime = v,
             Self::Resource(v) => u.unit.mResourceAmount = v,
-            Self::PushCitizen(id) => {
-                x.mCitizenBuildQueue.push(None);
-                u.pending_load_refs_mut().citizen_build_queue.push(id);
-            }
-            Self::PushBuild(entry) => x.mBuildQueue.push(entry),
             Self::ResizeHeld(n) => {
                 x.mHeldUnits.resize(n, None);
                 u.pending_load_refs_mut().held_units.resize(n, 0);
             }
             Self::Held(i, id) => u.pending_load_refs_mut().held_units[i] = id,
             Self::Variable(i, value) => x.mUnitVariables[i] = value,
-            Self::PushCargo(id) => u.pending_load_refs_mut().cargo.push(id),
             Self::ClearLastAttacker => x.mLastAttacker = None,
             Self::ClearOwner => x.mOwner = None,
-            Self::ConversionEffect(v) => x.mConversionEffect.mValue = v,
-            Self::HealEffect(v) => x.mHealEffect.mValue = v,
-            Self::FireEffect(v) => x.mFireEffect.mValue = v,
-            Self::ProjectileStart(v) => x.mProjectileStart = v,
-            Self::LastMapPosition(v) => x.mLastMapPosition = v,
-            Self::AngularVelocity(v) => x.mAngularVelocity = v,
-            Self::Orientation(v) => x.mOrientation = v,
-            Self::Pair([a, b]) => {
-                x.mU0DC.x = a;
-                x.mU0DC.y = b;
-            }
-            Self::Color([r, g, b]) => {
-                x.mColor.red = r;
-                x.mColor.green = g;
-                x.mColor.blue = b;
-            }
-            Self::ContactX(v) => x.mInitialContactLocation.x = v,
-            Self::ContactY(v) => x.mInitialContactLocation.y = v,
-            Self::ContactZ(v) => x.mInitialContactLocation.z = v,
         }
     }
 }
@@ -248,16 +215,17 @@ pub(super) enum RecordEdit {
     Model(ModelView),
     FinishFractions { legacy: bool },
     LauncherClass(u32),
-    Scale { saved: f32, scenario: bool },
+    Scale { saved: f32, source: LoadSource },
     ClassDeletability,
 }
 
-/// A repair phase owns its inputs and returns only data independent of the
-/// borrowed arena. Media and goal calls belong between phases.
-pub(super) trait RecordUpdate: Sized {
+/// Ordinary edits target a handle. Sight updates use the published map
+/// view so an editor map remains distinct from the active map. Return
+/// only owned work for callbacks after releasing the arena.
+pub(super) trait RecordUpdate<Target = u64>: Sized {
     type Output;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output;
-    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Self::Output {
+    fn apply(self, world: &mut World, target: Target) -> Self::Output;
+    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: Target) -> Self::Output {
         owner.update(|world| self.apply(world, target))
     }
 }
@@ -330,17 +298,11 @@ impl RecordUpdate for NewImage {
 /// Register an image after its nested load and before attaching its tile.
 /// The queue only appends an ID here. Actual repair runs later, outside
 /// both the queue lock and the arena borrow.
-pub(super) struct QueueImage {
-    pub tile: u64,
-}
-
-impl RecordUpdate for QueueImage {
-    type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
-        let Some(id) = doppelganger_id(target) else { return };
-        world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
-        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, target);
-    }
+pub(super) fn queue_loaded_image(world: &mut World, target: u64, tile: u64) -> Option<crate::ids::DoppelgangerId> {
+    let id = doppelganger_id(target)?;
+    world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
+    super::dm_dop::Links { tile: Some(tile), ..Default::default() }.apply(world, target);
+    Some(id)
 }
 
 impl RecordUpdate for super::dm_dop::Links {
@@ -431,8 +393,8 @@ impl RecordUpdate for RecordEdit {
                     crate::units::unit_load::restore_launcher_class(world, id, index);
                 }
             }
-            Self::Scale { saved, scenario } => {
-                let scale = crate::units::unit_load::saved_scale(saved, scenario, || {
+            Self::Scale { saved, source } => {
+                let scale = crate::units::unit_load::saved_scale(saved, source == LoadSource::Scenario, || {
                     let class = rec::unit_in(world, target)?.unit.mUnitClass?;
                     Some(world.class(class)?.fields.mScale)
                 });
@@ -471,8 +433,8 @@ mod tests {
         let image = NewImage::Saved(true).apply(&mut w, 0);
         let id = doppelganger_id(image.id).unwrap();
         w.shared.restorables.push(Restorable::Effects(3));
-        QueueImage { tile }.apply(&mut w, 0);
-        QueueImage { tile }.apply(&mut w, image.id);
+        assert_eq!(queue_loaded_image(&mut w, 0, tile), None);
+        assert_eq!(queue_loaded_image(&mut w, image.id, tile), Some(id));
         assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
         assert_eq!(w.shared.restorables.at(0), Some(Restorable::Effects(3)));
         assert_eq!(w.shared.restorables.at(1), Some(Restorable::Doppelganger(id)));
@@ -522,7 +484,7 @@ mod tests {
         unit.complex.mIsBuilt = false;
         unit.complex.mIsFoundation = false;
         let (_, handle) = world.units_mut().insert(unit, false);
-        RecordEdit::Scale { saved: 2.0, scenario: true }.apply(&mut world, handle);
+        RecordEdit::Scale { saved: 2.0, source: LoadSource::Scenario }.apply(&mut world, handle);
         RecordEdit::LauncherClass(3).apply(&mut world, handle);
         let result = RecordEdit::FinishFractions { legacy: false }.apply(&mut world, handle);
         assert_eq!(result, None);
@@ -530,7 +492,7 @@ mod tests {
         assert!(!u.complex.mIsFoundation);
         assert_eq!(u.physical_model.scale, 1.25);
         assert_eq!(u.complex.mLauncherClass, Some(id));
-        RecordEdit::Scale { saved: 2.0, scenario: false }.apply(&mut world, handle);
+        RecordEdit::Scale { saved: 2.0, source: LoadSource::SavedGame }.apply(&mut world, handle);
         let result = RecordEdit::FinishFractions { legacy: true }.apply(&mut world, handle);
         assert_eq!(result, Some(FoundationMedia { player: 0, kind: 43 }));
         let u = rec::unit_in(&world, handle).unwrap();
@@ -544,7 +506,9 @@ mod tests {
         let mut unit = Unit::new(true);
         unit.complex.mUnitVariables = vec![0; 2];
         let entry = EeUnitsProductionEntry { mTechnology: 42, mFlag: -1 };
-        for edit in [PushCitizen(91), PushCargo(45), ResizeHeld(2), Held(1, 23), Variable(1, -42), PushBuild(entry)] {
+        Orders(SavedOrders { build: vec![entry], citizens: vec![91], cargo: vec![45], ..Default::default() })
+            .apply(&mut unit);
+        for edit in [ResizeHeld(2), Held(1, 23), Variable(1, -42)] {
             edit.apply(&mut unit);
         }
         let pending = unit.pending_load_refs().unwrap();
@@ -555,16 +519,17 @@ mod tests {
         assert_eq!(unit.complex.mCitizenBuildQueue, [None]);
         assert_eq!(unit.complex.mUnitVariables, [0, -42]);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
-        for edit in [ClearCitizens, ClearCargo, BuildQueue(Vec::new()), EraseHeld(0)] {
+        for edit in [ClearCitizens, ClearCargo, EraseHeld(0)] {
             edit.apply(&mut unit);
         }
         assert!(unit.complex.mCitizenBuildQueue.is_empty());
         let pending = unit.pending_load_refs().unwrap();
         assert!(pending.citizen_build_queue.is_empty() && pending.cargo.is_empty());
         assert_eq!(unit.complex.mHeldUnits, [None]);
-        RestoreCargo(vec![None]).apply(&mut unit);
+        Orders(SavedOrders::default()).apply(&mut unit);
         assert!(unit.complex.mBuildQueue.is_empty());
-        BuildQueue(vec![entry]).apply(&mut unit);
+        Orders(SavedOrders { build: vec![entry], ..Default::default() }).apply(&mut unit);
+        RestoreCargo(vec![None]).apply(&mut unit);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
         assert_eq!(unit.complex.mCargo, [None]);
     }
@@ -587,8 +552,7 @@ mod tests {
             mUnitID: u32::MAX,
             mTime: 33,
         });
-        u.complex.mTurretAngles = vec![1.0, 2.0];
-        UnitEdit::TurretAngle(1, -3.25).apply(&mut u);
+        u.complex.mTurretAngles = vec![1.0, -3.25];
         let (_, h) = w.units_mut().insert(u, false);
         let saved = rec::unit_in(&w, h).unwrap();
         assert_eq!(saved.complex.mTurretAngles[1], -3.25);
@@ -720,47 +684,21 @@ mod tests {
         t.m[1][3] = -4.0;
         Location(t).apply(&mut u);
         Scale(1.25).apply(&mut u);
-        let point = EeUnitsWaypoint { distance: 5.0, ..Default::default() };
-        PushWaypoint(point).apply(&mut u);
+        let route = || {
+            let mut orders = SavedOrders::default();
+            orders
+                .waypoints
+                .push_back(crate::units::waypoints::EeUnitsWaypoint { distance: 5.0, ..Default::default() });
+            Orders(orders)
+        };
+        route().apply(&mut u);
         assert!(u.waypoints.is_none());
         u.waypoints = Some(Box::default());
-        PushWaypoint(point).apply(&mut u);
+        route().apply(&mut u);
         assert_eq!(u.waypoints.as_ref().unwrap().front().unwrap().distance, 5.0);
-        ClearWaypoints.apply(&mut u);
+        Orders(SavedOrders::default()).apply(&mut u);
         assert!(u.waypoints.as_ref().unwrap().is_empty());
         assert_eq!(u.physical_model.location.m[1][3], -4.0);
         assert_eq!(u.physical_model.scale, 1.25);
-    }
-
-    #[test]
-    fn decoded_parts_update_only_the_selected_components() {
-        use UnitEdit::*;
-        let mut u = Unit::new(true);
-        for edit in [
-            ConversionEffect(9),
-            HealEffect(10),
-            FireEffect(11),
-            Pair([5.0, -2.0]),
-            Color([0.25, 0.5, 0.75]),
-            ProjectileStart(Ge3DPoint { x: 7.0, ..Default::default() }),
-            LastMapPosition(Ge3DPoint { y: 8.0, ..Default::default() }),
-            AngularVelocity(GeOrientation { roll: -1.0, ..Default::default() }),
-            Orientation(GeOrientation { pitch: 1.0, ..Default::default() }),
-            ContactX(1.0),
-            ContactY(2.0),
-            ContactZ(3.0),
-            ContactY(-2.0),
-        ] {
-            edit.apply(&mut u);
-        }
-        let x = &u.complex;
-        assert_eq!((x.mConversionEffect.mValue, x.mHealEffect.mValue, x.mFireEffect.mValue), (9, 10, 11));
-        assert_eq!((x.mU0DC.x, x.mU0DC.y), (5.0, -2.0));
-        assert_eq!((x.mColor.red, x.mColor.green, x.mColor.blue), (0.25, 0.5, 0.75));
-        assert_eq!(
-            (x.mProjectileStart.x, x.mLastMapPosition.y, x.mAngularVelocity.roll, x.mOrientation.pitch),
-            (7.0, 8.0, -1.0, 1.0)
-        );
-        assert_eq!(x.mInitialContactLocation, Ge3DPoint { x: 1.0, y: -2.0, z: 3.0 });
     }
 }

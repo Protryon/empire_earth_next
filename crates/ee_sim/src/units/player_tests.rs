@@ -2,7 +2,7 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-type NodeRow = (i32, bool, i64, i32, i32, i32, bool, bool, Vec<i32>, [i32; 7]);
+type NodeRow = (i32, bool, i64, i32, i32, i32, bool, Vec<i32>, [i32; 7]);
 type ClassRow = (i64, i32, i64, i32, bool, bool, bool);
 type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 
@@ -10,7 +10,7 @@ type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 /// per improvement), the resources the takes and adds change, and the calls made.
 #[derive(Default)]
 struct World {
-    /// id -> (makes unit, unit class, cost resource, required statistic, required value, available, researched,
+    /// id -> (makes unit, unit class, cost resource, required statistic, required value, available,
     /// unit classes, costs [7])
     nodes: Vec<NodeRow>,
     /// type -> (tech, weight, population, teleporter, hero, improvements)
@@ -49,10 +49,10 @@ impl PlayerHost for World {
     fn extra_population(&mut self, _: i64) -> i32 {
         self.extra
     }
-    fn hero_count(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: bool, _: bool) -> i32 {
+    fn hero_count(&mut self, _: bool, _: bool) -> i32 {
         self.heroes
     }
-    fn can_afford(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: u64, _: i32, _: i32) -> bool {
+    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
         self.log.push("can afford".into());
         true
     }
@@ -121,19 +121,15 @@ impl PlayerHost for World {
             required_statistic: n.4,
             required_value: n.5,
             kind: 0,
-            unit_classes: n.8.len() as i64,
-            researched: n.7,
+            has_producer: !n.7.is_empty(),
         }
     }
     fn available(&mut self, node: u64) -> bool {
         self.node_at(node).6
     }
-    fn node_class(&mut self, node: u64, index: usize) -> i32 {
-        self.node_at(node).8[index]
-    }
     fn cost(&mut self, node: u64, resource: i32, _: i32) -> i32 {
         self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
-        self.node_at(node).9[resource as usize]
+        self.node_at(node).8[resource as usize]
     }
     fn scale_cost(&mut self, cost: i32) -> i32 {
         cost * self.scale
@@ -151,7 +147,7 @@ impl PlayerHost for World {
         }
         self.log.push(format!("take {resource} {amount}"));
     }
-    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
+    fn add(&mut self, resource: i32, amount: i32) {
         self.saved.borrow_mut().mResourceCaps[resource as usize] += amount;
         self.log.push(format!("add {resource} {amount}"));
     }
@@ -189,7 +185,7 @@ impl Run {
 }
 
 fn node(id: i32, costs: [i32; 7]) -> NodeRow {
-    (id, false, 0, 0, 0, 0, true, false, vec![], costs)
+    (id, false, 0, 0, 0, 0, true, vec![], costs)
 }
 
 #[test]
@@ -280,7 +276,7 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     let mut n = node(1003, [0; 7]);
     n.1 = true;
     n.2 = 40;
-    n.8 = vec![1];
+    n.7 = vec![1];
     let mut r = Run::new(World {
         nodes: vec![n],
         classes: vec![(40, 1003, 1, 2, false, true, false)],
@@ -317,7 +313,9 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
-    r.w.nodes[0].8.clear();
+    // The listed producer has no class record. Presence alone suffices.
+    assert!(r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
+    r.w.nodes[0].7.clear();
     assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
 }
 
@@ -509,7 +507,9 @@ fn equal_metals_debit_gold_first_and_refresh_iron_after_the_callback() {
     run.caps([0, 0, 0, 0, 0, 20, 20]);
     run.p(|p| {
         let metals = p.saved_ref(Metals::read);
-        p.take_gold_and_iron(30, metals);
+        use super::payment::Ledger;
+        let price = Price { node: 0, unit_class: 0 };
+        TestAccount { player: p, price }.take_gold_and_iron(30, metals);
     });
     assert_eq!(run.w.log, ["take 5 10", "take 6 12"]);
     assert_eq!(run.w.saved.borrow().mResourceCaps, [0, 0, 0, 0, 0, 10, 0]);
@@ -538,7 +538,182 @@ fn player_handle_follows_installation_only_in_its_own_world() {
     });
     session.0.lock().unwrap().install_player_from_handle(slot, handle);
     with_ref(&refs, |p| {
+        assert_eq!(p.num_heroes(true, true), 3);
+        assert_eq!(p.num_heroes(false, true), 0);
         assert_eq!(p.fields_ref(|f| f.mNumHeroes), 3);
         assert_eq!(p.saved_ref(|s| s.mResourceCaps[2]), 19);
     });
+}
+
+#[test]
+fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
+    let mut world = crate::World::new();
+    let tech = world.tech_mut();
+    let tree = tech.new_tree();
+    let node = tech.new_node(false);
+    let data = tech.new_data();
+    tech.fields_mut(node).mTree = Some(tree);
+    tech.fields_mut(node).mData = Some(data);
+    let data = tech.data_mut(data).unwrap();
+    data.fields.mCostResource = 2;
+    data.fields.mRequiredStatistic = 3;
+    data.fields.mRequiredStatisticValue = 4;
+    data.fields.mCosts = [0, 0, 90, 90, 90, 90, 90];
+    data.classes.costs.push((9, [0, 0, 20, 30, 40, 50, 60]));
+
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mTechnologies = Some(tree);
+    pl.saved.mResourceCaps[2] = 35;
+    pl.stats_store.set(3, 7, 0, 0);
+    let player = world.register_unplaced_player(pl);
+    use std::panic::Location;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Session {
+        world: std::sync::Mutex<crate::World>,
+        reads: AtomicUsize,
+        writes: AtomicUsize,
+    }
+    impl crate::world::game_hooks::GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            f(&self.world.try_lock().unwrap());
+        }
+        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            f(&mut self.world.try_lock().unwrap());
+        }
+    }
+    let owner =
+        Session { world: std::sync::Mutex::new(world), reads: AtomicUsize::new(0), writes: AtomicUsize::new(0) };
+    let refs = refs_of(&owner, player).unwrap();
+    with_ref(&refs, |p| {
+        assert!(p.can_afford(node.to_raw(), 9, 1));
+        p.pay(node.to_raw(), 9, 0.5);
+        assert!(!p.can_afford_single(node.to_raw(), 9, 1));
+    });
+    assert_eq!(owner.reads.into_inner(), 2);
+    assert_eq!(owner.writes.into_inner(), 1);
+    let world = owner.world.into_inner().unwrap();
+    let p = world.player_by_handle(player).unwrap();
+    assert_eq!(p.saved.mResourceCaps[2], 25);
+    assert_eq!(p.stats_store.last(3), 3);
+}
+
+#[test]
+fn improvement_progress_reads_the_current_queue_and_upgrade() {
+    let mut w = crate::World::new();
+    let class = crate::ids::ClassId::new(2);
+    w.unit_classes_mut().insert(class, crate::world::unit_class::UnitClass::new());
+    let mut up = crate::world::UnitClassUpgrade::new(Some(class));
+    up.levels[1] = 3;
+    let upgrade = w.register_upgrade(up);
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.upgrades = vec![0, 0, upgrade];
+    p.fields.mQueued.map.insert(2, (0., vec![1, 2, 1]));
+    let player = w.register_unplaced_player(p);
+    let order = Order { unit_type: 2, index: 1 };
+    assert_eq!(improvement::Progress(order).read(&w, player), Some((5, 1)));
+    w.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
+    assert_eq!(improvement::Progress(order).read(&w, player), None);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
+    assert!(matches!(PlayerEdit::run(&owner, player, |edit| edit.advance(2)), improvement::Advance::Missing));
+}
+
+#[test]
+fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
+    let offer = Offer {
+        class: 17,
+        tech: 1,
+        level: 1,
+        points: i32::MAX,
+        improvement: Improvement {
+            can_upgrade: true,
+            cost: 1,
+            total: i32::MAX,
+            level: 1,
+            max_level: 1,
+            points_max: 50,
+            step: 1.,
+            factor: 1.,
+        },
+    };
+    assert!(offer.can_improve());
+    assert!(!offer.maxed());
+    assert!(matches!(offer.can_buy(|_, _| panic!("must reject before pricing")), Err(Rejection::Improvements)));
+}
+
+#[test]
+fn granting_technology_rechecks_construction_after_enabling_the_original_class() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.mTechnologies = Some(world.tech_mut().create_player_tree());
+    let player = world.register_unplaced_player(p);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTechnology = 1025;
+    let class_id = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(class_id, class);
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mUnitClass = Some(class_id);
+    unit.unit.mComplexUnit = Some(key);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mIsBuilt = false;
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let mut grant = UnitGrant::Begin;
+    assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Enable(1025)))));
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mUnitClass = None;
+    unit.complex.mIsBuilt = true;
+    assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Research(1025)))));
+    assert!(grant.next(source.resolve(&world), player).is_none());
+}
+
+#[test]
+fn live_cancellation_and_queue_repair_each_publish_once() {
+    use crate::world::game_hooks::GameWorld;
+    use std::panic::Location;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    };
+    struct Session {
+        world: Mutex<crate::World>,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+            panic!("queue decisions must share the edit")
+        }
+        fn write(&self, _: &'static Location<'static>, apply: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            apply(&mut self.world.try_lock().unwrap());
+        }
+    }
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.fields.mQueued.map.insert(2, (3., vec![1, 1, 2]));
+    pl.fields.mQueued.map.insert(3, (7., vec![5]));
+    let player = world.register_unplaced_player(pl);
+    let owner = Session { world: Mutex::new(world), writes: AtomicUsize::new(0) };
+    let current = || owner.world.lock().unwrap().player_by_handle(player).unwrap().fields.mQueued.map.clone();
+    let refs = refs_of(&owner, player).unwrap();
+    with_ref(&refs, |p| {
+        p.remove_queued(&owner, 2, 1, true);
+        assert_eq!(current()[&2], (3., vec![1, 2]));
+        p.remove_queued(&owner, 2, 1, false);
+        assert_eq!(current()[&2], (0., vec![2]));
+        // A prepaid order still checks availability before touching the queue.
+        p.queue_improvement(2, 5, true, None);
+        assert_eq!(current()[&2], (0., vec![2]));
+        // A missing sight upgrade must return before invoking any callbacks.
+        p.apply_improvement(&owner, 2, 11, false);
+        // Neither class exists in the newly loaded database.
+        p.requeue();
+        assert!(current().is_empty());
+    });
+    assert_eq!(owner.writes.load(Ordering::Relaxed), 5);
 }

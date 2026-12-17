@@ -1,5 +1,7 @@
 # Borrow the World at simulation phase boundaries
 
+See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
+
 Decision adopted after round 80 on `rust`, 2026-12-16. This supersedes
 the migration strategy in [World threading](world-threading-plan.md).
 The [handoff](ee-sim-handoff.md) tracks checkpoints and verification.
@@ -151,3 +153,151 @@ owned actions across reentry. Keep references to records inside one
 borrow. For read-only searches such as [A*](../../crates/ee_sim/src/astar/world_view.rs),
 pass a shared World down the entire search and commit any effects at
 the boundary. Avoid a new owner lookup at each visited tile.
+
+## First-tick restoration
+
+The [load queue](../../crates/ee_sim/src/world/load_queue.rs) illustrates
+the boundary for deferred work. A saved unit used to enqueue a closure
+that could produce a second closure, which could in turn return another
+World edit. Reviewing the arguments of the queue operation did not tell
+us what state the closures retained.
+
+Starting in round 96, production queue entries describe the data to
+restore. For example, a unit entry carries its saved ID, handle and
+decoded state. It carries no owner. The first-tick driver supplies the
+receiving World and runs three steps when restoring turret angles.
+
+1. Look up the saved ID again. If it still identifies the expected unit,
+   restore its fields and resolve the model in that borrow. Keep the
+   generation with the saved angles.
+2. Release the World before reading graphics metadata. Limit the saved
+   angles to the number of model parts.
+3. Resolve the generation again before copying angles. A replacement at
+   the same address must keep its own angles.
+
+Contact restoration follows the same pattern. Detach saved contacts,
+clear the old links outside the borrow and rebuild them only after all
+releases have returned. Complete each record before processing the next.
+Restore groups before resolving graph searches. A callback registered
+during resolution must wait for the next pass.
+
+Round 106 moves the loop to the driver. `LoadQueue::tasks()` detaches
+the restore batch on its first iteration. It detaches the resolution
+batch only when the driver has finished the restore batch. A restore can
+therefore schedule a resolution in the same tick. Tasks added to a batch
+already being processed wait until the next tick.
+
+For each `RestoreTask::Edit`, the driver calls `apply` with a mutable
+World borrow, releases the borrow and runs any returned `RestoreAction`.
+If that action returns a follow-up edit, the driver finishes it before
+advancing the iterator. Only the receiving driver handles
+`RestoreTask::Record`. A standalone driver still needs to process any
+external work that affects gameplay.
+
+## Who drives the unit exercise
+
+The EE-SIM units profile creates producers and issues orders to exercise
+the engine. The [driver](../../crates/ee_game/src/sim_driver/unit_sweep.rs)
+owns the scan cadence, placement requests, order delivery and reporting.
+The [simulation](../../crates/ee_sim/src/units/unit_sweep.rs) decides which
+classes qualify, what a producer can build and which target to use. Those
+decisions can be tested with ordinary borrowed records.
+
+Placement may replace a unit. The driver resolves the unit after placement,
+finishes it only when it was placed, then reads the saved ID after completion.
+A regression test changes that ID during completion. Returning the earlier
+ID would make the driver issue the next order against the wrong record.
+
+When counting progress, distinguish moving this boundary from combining
+reads. Round 97 moved six direct reads for this exercise into the driver.
+They still acquire the World. The same review applies to UI queries and
+game-owned outputs. Check the game diff alongside the simulation census
+and keep gameplay decisions on the simulation side.
+
+## Gameplay impacts in the effects pass
+
+A standalone driver must account for shot and tracer impacts even when it
+draws nothing. In `ee_game/src/physics.rs`, physics runs the graphics
+manager after the player and unit step and before calamity updates.
+`a_shot_hit` and `a_tracer_hit` in `ee_render/src/gfx/effect_obj.rs` call
+`ee_sim::units::cls_status::notify_damage` during that step. A shot places
+its linked effect first. A tracer uses its target.
+
+For a living space unit with a positive maximum linear speed, the damage
+roll consumes two draws from the session's gameplay random stream. The
+first chooses the direction and the second selects the amount. The result
+changes the complex unit's roll, clamped to ±0.2. Skipping that call can
+shift every subsequent gameplay draw. The space-unit regression in
+`units/cls_status.rs` checks the resulting seed and roll.
+
+Move impact scheduling into the simulation or supply ordered impact inputs
+at this exact phase while the old driver still owns scheduling. Preserve
+the generation check and interleaving with other random draws. Verify
+identical per-tick seeds and unit fields with presentation enabled and
+disabled, including dead targets and targets retired during the step.
+Passing captures through the game driver alone leaves standalone parity
+unproven. Rendering snapshots can be introduced independently once these
+gameplay inputs are explicit.
+
+## Measuring the last shared helpers
+
+At Round 112 (`9ce976ee87`) the production Linux library has 19 direct
+reads and 20 direct edits. One acquisition can serve many callers. Count
+the source locations that still ask each shared helper for a borrow as
+well. The new probe runs against a committed tree and excludes test code.
+
+```sh
+python3 -I tools/port/sim_owner_calls.py --boundaries 9ce976ee87 > build/boundaries.txt
+```
+
+| Selected helper | Production uses at Round 112 |
+| --- | ---: |
+| UnitStep::for_owner | 278 |
+| rec::with_unit_in / with_world_unit_in | 88 / 38 |
+| rec::with_unit_and_class_in / with_unit_class_in | 54 / 11 |
+| MapSource::read / edit / edit_surface | 25 / 2 / 2 |
+| Scenario records / edit | 68 / 24 |
+| Computer player select / notify | 56 / 51 |
+| Player read | 41 |
+| Tech with_in / edit_in | 13 / 21 |
+| MediaRequest::submit | 13 |
+
+Keep the rows separate. A helper can call another measured helper.
+Compare the same methods on both revisions and check the callers of
+any retired method. A decline counts as progress when the initiating
+phase owns the work or a previously necessary access disappears.
+
+Review concrete access separately. The live record view uses one
+`WorldStore::inspect`. Standalone upgrade media uses one `read_at` and
+one `write_at` to drive the same loading sequence as the game. The
+other two uses of each are in the owner and store implementations.
+The connected owner also has one `commit_at` to detach ordered output.
+Neither the view nor the standalone driver is a borrowed simulation
+phase. Keep both visible until the driver can supply all required data.
+
+### Checking changes to shared traits
+
+The Round 117 order conversion removed a direct read site. It also raised
+`UnitQueries::inspect_target_for` callers by 35. The new callers still
+need to borrow the world. Track the method receiving that work alongside
+the one being removed. For shared traits the probe marks the declaration
+so it sees calls through a generic bound. Only the production library is
+compiled. Use the probe from the revision whose declarations it describes.
+
+| Production sites | Round 116 | Round 117 | Round 118 |
+| --- | ---: | ---: | ---: |
+| Direct inspect / update | 17 / 15 | 16 / 15 | 16 / 15 |
+| UnitStep::for_owner | 262 | 261 | 263 |
+| UnitQueries::inspect_target_for | 96 | 131 | 123 |
+| UnitQuery::read_for | 11 | 7 | 3 |
+| AgHost::read_plan | 21 | 14 | 3 |
+| GroupHost::inspect / update_world | 68 / 52 | 62 / 52 | 61 / 52 |
+| UnitRecords::records | 80 | 80 | 80 |
+| Utility read_records_in | 84 | 84 | 73 |
+| RecordQuery::live_in / RecordUpdate::commit_in | 45 / 46 | 45 / 49 | 45 / 49 |
+
+For example, a formation now carries its recording with the slots and
+members. Ranking a nearby unit emits its angle to that recording without
+asking the owner for another read. In contrast, the combat store read
+moved to `Stored`. Removing that forwarding function alone saved no
+acquisition. Preserve these distinctions in the handoff.

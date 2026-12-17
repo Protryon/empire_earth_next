@@ -25,13 +25,11 @@ use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::app::active::Lists;
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::EeAppOptionsFields;
 
 use ee_sim::units::player_body as pb;
-use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::P;
 
@@ -97,11 +95,6 @@ fn num_players(w: P) -> u32 {
     wrts(w).mNumPlayers
 }
 
-/// One operation on player `pl`'s allies (`mAllies`: ee_sim player_lists.rs).
-fn allies(owner: &crate::sim_world::WorldCell, pl: P, op: ListOp) -> u64 {
-    player_op_in(owner, pl as u64, PlayerList::Allies, op)
-}
-
 fn player(w: P, i: u32) -> P {
     super::records::world_player(w, i as usize)
 }
@@ -119,7 +112,9 @@ fn set_player(owner: &crate::sim_world::WorldCell, w: P, index: i32, player: P, 
         match binding {
             pb::TreeBinding::Keep => 0,
             pb::TreeBinding::Bind => {
-                ee_sim::tech::tree_objects::tree_raw(pb::game::install_player(owner, None, player as u64, binding))
+                let change = pb::InstallPlayer { slot: None, handle: player as u64, binding };
+                let (_, tree) = owner.update(std::panic::Location::caller(), |world| change.install(world));
+                ee_sim::tech::tree_objects::tree_raw(tree)
             }
         }
     }
@@ -232,7 +227,7 @@ fn unload_foundations(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
 
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
-    for (u, _) in Lists::Session(owner).take_placements() {
+    for (u, _) in owner.update(ee_sim::units::placement::take_queued) {
         super::unit_dereference(owner, u as P);
     }
 }
@@ -318,11 +313,15 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(player: P, state: i32) {
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
-        player as u64,
-        state,
-    );
+    set_result_in(crate::sim_world::cell(), player as u64, state);
+}
+
+pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
+    use ee_sim::units::player_rest::ResultChange;
+    let mut change = ResultChange::Request { player, state };
+    while let Some(message) = owner.update(|world| change.advance(world)) {
+        change = message.post();
+    }
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -414,7 +413,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     crate::rts::minimap::remove(&session.minimap);
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
-    active_clear(owner);
+    reset_active(owner, ee_sim::app::active::ActiveReset::default());
     super::globals::set!(gCollisionDetectionUnit, 2000);
     set_calamity_helper(owner, w, 0);
     super::app_direct_ops::w_delete_influence(w);
@@ -442,10 +441,8 @@ pub fn ee_gamecpp_world_sight_all(owner: &crate::sim_world::WorldCell, w: *mut c
         ee_sim::units::unit_calls::game::sight_here_in(owner, u as u64, on);
         u = tile_next(u);
     }
-    ee_sim::units::player_body::refresh_terrain_visibility(
-        &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-        super::records::world_current_player(w) as u64,
-    );
+    let player = super::records::world_current_player(w) as u64;
+    owner.update(std::panic::Location::caller(), |world| pb::refresh_terrain_visibility(world, player));
 }
 
 /// The civilization's effects (including game-owned media) must run before
@@ -457,15 +454,41 @@ fn repair_loaded_player(
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
     crate::civilization::reapply_purchased(owner, player);
-    let computer = ee_sim::units::player_kind::is_computer(owner, player)
-        .then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
+    let computer = ee_sim::cp::player_game::computer_context(owner, player);
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
-    let repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
-    #[cfg(not(test))]
-    let blink = repair.needs_blink().then(|| crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true));
-    #[cfg(test)]
-    let blink = repair.needs_blink().then_some(0);
-    let result = repair.finish(&mut groups, blink);
+    use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
+    let mut repair = ee_sim::units::player_body::begin_repair(player, version);
+    let mut blink = None;
+    let mut result = None;
+    loop {
+        match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
+            RepairCallback::Unit(repair) => repair.finish(owner),
+            RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                unit,
+                group,
+            ),
+            RepairCallback::AddBuilding(unit) => {
+                if player != 0 {
+                    ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
+                }
+            }
+            RepairCallback::Refresh(route) => route.apply(owner),
+            RepairCallback::Diagnostic(text) => {
+                ee_base::error::debug_out(text.as_bytes());
+            }
+            RepairCallback::Blink => {
+                #[cfg(not(test))]
+                let status = crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
+                #[cfg(test)]
+                let status = 0;
+                blink = Some(status);
+            }
+            RepairCallback::Groups => result = Some(repair.repair_groups(&mut groups, blink)),
+            RepairCallback::Done => break,
+        }
+    }
+    let result = result.expect("group repair precedes manager repair");
     if let Some(ctx) = computer {
         ee_sim::cp::player_game::repair_managers_in(owner, ctx, version, result, pending);
     }
@@ -475,48 +498,37 @@ fn repair_loaded_player(
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
     let memory = super::persistent::MemFile::new(1000, 1);
-    let file = memory.0;
+    let file = memory.handle();
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
-    ee_sim::units::player_save::player_save(
+    super::player_archive::save_base(
         owner,
         old as u64,
-        ee_sim::units::player_save::SaveFile { file, major, minor },
+        ee_sim::units::player_save::SaveFile {
+            file,
+            major,
+            minor,
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+        },
     );
-    super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(
+    super::mem_file_rewind(memory.handle());
+    super::player_archive::load_base(
         owner,
         new as u64,
-        ee_sim::units::player_save::SaveFile { file, major, minor },
+        ee_sim::units::player_save::SaveFile {
+            file,
+            major,
+            minor,
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+        },
     );
     ee_sim::units::player_roster::kill_all(owner, old as u64);
     drop_queued(owner);
-    for i in 0..num_players(w) {
-        if old != player(w, i) {
-            let mut j = 0;
-            while j < allies(owner, player(w, i), ListOp::Len) {
-                if allies(owner, player(w, i), ListOp::At(j as usize)) as P != old {
-                    j += 1;
-                    continue;
-                }
-                ee_sim::units::player_rest::remove_ally(
-                    &mut ee_sim::units::player_rest::game::Lists(owner),
-                    player(w, i) as u64,
-                    old as u64,
-                );
-                allies(owner, player(w, i), ListOp::Add(new as u64));
-                j += 1;
-            }
-        } else {
-            let mut j = 0;
-            while j < allies(owner, player(w, i), ListOp::Len) {
-                let ally = allies(owner, old, ListOp::At(j as usize));
-                allies(owner, new, ListOp::Add(ally));
-                j += 1;
-            }
-        }
-    }
+    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
+    owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::units::player_lists::transfer_allies(world, &players, old as u64, new as u64);
+    });
     if !media_loaded(w) && prts(old).mPlayerID > 0 {
         unload_foundations(owner, old);
     }
@@ -559,7 +571,11 @@ fn world_remove_all_units(w: P, owner: &crate::sim_world::WorldCell) {
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
 pub fn clear_ghosts(owner: &crate::sim_world::WorldCell) {
     let _world = super::WorldReadGuard::acquire();
-    ee_sim::app::ghosts::clear(owner);
+    if owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) != 0 {
+        let session = owner.shared();
+        let _guard = session.ghost_units.section.lock();
+        super::ghost_preview::clear_locked(owner);
+    }
 }
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
@@ -599,12 +615,14 @@ pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, w: P) 
 pub fn ee_gamecpp_world_dump_media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     w: *mut c_void,
-    file: *mut c_void,
+    file: ee_base::fs::FileHandle,
     leaks: bool,
 ) {
-    let (w, file) = (w as P, file as P);
-    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
-    let report = ee_sim::units::player_rest::MediaReport::capture(owner, &players, leaks);
+    let w = w as P;
+    let report = owner.inspect(|world| {
+        let players = (0..num_players(w)).map(|i| player(w, i) as u64);
+        ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
+    });
     for player in report.players {
         if let Some(row) = player {
             row.write(|bytes| crate::preload_media::print(file, bytes));
@@ -614,11 +632,11 @@ pub fn ee_gamecpp_world_dump_media(
     crate::preload_media::dump_effect_ids(file);
     crate::preload_media::dump_graphic_objects(file);
     crate::preload_media::dump_sounds(file);
-    super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
-    super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
+    super::db_media::ee_gamecpp_db_button_dump(file);
+    super::db_media::ee_gamecpp_db_terrain_dump(file);
     super::app_direct::dump_textures_and_models(file);
     if leaks {
-        super::unit_complex_host::dump_unit_leaks(file as *mut _, report.leaks);
+        super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
@@ -634,16 +652,9 @@ pub fn ee_gamecpp_world_remove_player(
     id: u32,
 ) {
     let w = w as P;
-    // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)
-    if !won && id as i32 == current(w) && owner.inspect(|arena| arena.shared.defeat_guard.prevent_local_defeat()) {
+    let Some(pl) = depart_player(owner, w, id, Some(won)) else {
         return;
-    }
-    let pl = player(w, id);
-    world_mark_out(w, id);
-    let reveal = !options(w).mIsScenarioGame || won;
-    let now =
-        if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
-    ee_sim::units::player_diplomacy::Departure::Finished { reveal, time: now }.record(owner, pl as u64, id);
+    };
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -703,7 +714,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
 /// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
-pub(crate) fn apply_engines(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
+pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P) {
     let load_type = options(w).mLoadType;
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
@@ -786,12 +797,11 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
-    // Keep the pending continent block and its AI session through map
-    // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, session) = owner.update(std::panic::Location::caller(), |world| {
+    // Keep the pending continent block through map initialization.
+    let (saved_regions, session) = owner.update(std::panic::Location::caller(), |world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone(), world.shared.clone())
+        (regions, world.shared.clone())
     });
     let environment = &session.environment;
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
@@ -822,8 +832,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     super::app_direct_ops::w_create_minimap(&owner.shared().minimap, w);
     progress(20);
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
-    ee_sim::ai::next_game::trace::ee_ai_new_game(&ai_session);
-    drop(ai_session);
+    owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::trace::ee_ai_new_game);
     world_create_players(owner, w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {
@@ -1052,10 +1061,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
 
 /// `EEUpdateLandContinents()`.
 pub(crate) fn update_land_continents(owner: &crate::sim_world::WorldCell) {
-    let mut sweep = ee_sim::units::uu_cloak::LandSweep::default();
-    while let Some(query) = owner.update(std::panic::Location::caller(), |world| sweep.next_in(world)) {
-        sweep = owner.inspect(std::panic::Location::caller(), |world| query.resolve_in(world));
-    }
+    owner.update(std::panic::Location::caller(), ee_sim::units::uu_cloak::update_land_continents);
 }
 
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
@@ -1075,23 +1081,30 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             crate::tech_tree::host::tree(tree).reset_epoch_range(start as i32, end as i32);
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
+        let mut after_effects = None;
         loop {
             let (map, effects) = (sf(st).mMap as u64, !sf(st).mIsLoadedGame);
-            let Some(unit) =
-                owner.update(std::panic::Location::caller(), |world| placements.queue_in(world, map, effects))
-            else {
-                break;
-            };
+            let next = owner.update(std::panic::Location::caller(), |world| {
+                // Retaining the previous unit cannot reenter. Resume the
+                // live pending list only after that placement is queued.
+                if let Some(unit) = after_effects.take() {
+                    ee_sim::units::placement::queue_in(world, unit, 0);
+                }
+                placements.queue_in(world, map, effects)
+            });
+            let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), unit);
-            owner.update(std::panic::Location::caller(), |world| ee_sim::units::placement::queue_in(world, unit, 0));
+            after_effects = Some(unit);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(owner, pl);
         } else {
             super::app_direct_ops::pl_add_pending_units(owner, pl, false, true);
         }
-        let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
-        for dock in pb::apply_map_restrictions(&mut groups, pl as u64) {
+        let mut restrictions = pb::MapRestrictions::new(pl as u64);
+        while let std::ops::ControlFlow::Break(dock) =
+            owner.update(std::panic::Location::caller(), |world| restrictions.advance(world))
+        {
             #[cfg(not(test))]
             crate::screens::hud_shortcuts::live::dock(dock);
             #[cfg(test)]
@@ -1101,11 +1114,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64);
         }
         super::app_direct_ops::tech_apply_saved(tree);
-        let mut start = 0;
-        while let Some(next) = ee_sim::units::player_upgrades::next_upgrade(owner, pl as u64, start) {
-            super::app_direct::upgrade_hit_points(owner, next.upgrade as P, i64::from(next.unit_type), next.factor, pl);
-            start = next.index + 1;
-        }
+        ee_sim::units::uu_body::initialize_hit_points(owner, pl as u64);
         if !media_loaded(w) && i != 0 {
             load_foundations(owner, pl);
         }
@@ -1194,14 +1203,14 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     let net = crate::gamecpp::net::global();
     if !pause {
         if let Some(s) = net.server {
-            s.pause_game(false);
+            s.pause_game(false).ok();
         }
         ui_post_pause_information(false);
         return 0;
     }
     if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
         if let Some(s) = net.server {
-            s.pause_game(true);
+            s.pause_game(true).ok();
         }
         ui_post_pause_information(true);
         0
@@ -1211,16 +1220,17 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 }
 
 /// Pending queues, waiting deactivations, and stepped references drain in that order.
-fn active_clear(owner: &crate::sim_world::WorldCell) {
-    ee_sim::app::active::clear_active_units(owner);
+fn reset_active(owner: &crate::sim_world::WorldCell, mut reset: ee_sim::app::active::ActiveReset) {
+    while let Some(last) = owner.update(std::panic::Location::caller(), |world| reset.advance(world)) {
+        last.finish(owner);
+    }
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
 pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
     // Releasing the old references can destroy units and reenter the world.
-    active_clear(owner);
-    owner.update(std::panic::Location::caller(), ee_sim::app::active::start_placed);
+    reset_active(owner, ee_sim::app::active::ActiveReset::rebuild());
 }
 
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and
@@ -1247,23 +1257,52 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
 
 /// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.
 pub fn ee_gamecpp_world_remove_disconnected(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: *mut c_void, id: u32) {
-    let w = w as P;
-    let pl = player(w, id);
-    ee_sim::units::player_diplomacy::Departure::Disconnected.record(owner, pl as u64, id);
-    world_mark_out(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
-    prts(pl).mSlot = SLOT_NONE;
+    depart_player(owner, w as P, id, None);
+}
+
+/// Finish and disconnect use opposite orders for team and observer changes.
+/// Keep the guard, observer flag and slot changes on the same player records.
+fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32, won: Option<bool>) -> Option<P> {
+    use ee_sim::units::player_diplomacy::Departure;
+    owner.update(|arena| {
+        // The headless simulation can keep the idle local human in the game.
+        if won == Some(false) && id as i32 == current(w) && arena.shared.defeat_guard.prevent_local_defeat() {
+            return None;
+        }
+        let pl = player(w, id);
+        if let Some(won) = won {
+            world_mark_out(arena, w, id);
+            let reveal = !options(w).mIsScenarioGame || won;
+            let time = if super::globals::get!(gPhysics).is_null() {
+                0
+            } else {
+                super::records::g_physics_saved().mGameTime as u32
+            };
+            Departure::Finished { reveal, time }.record(arena, pl as u64, id);
+        } else {
+            Departure::Disconnected.record(arena, pl as u64, id);
+            world_mark_out(arena, crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
+            arena.player_by_handle_mut(pl as u64).expect("disconnected player").rts.mSlot = SLOT_NONE;
+        }
+        Some(pl)
+    })
 }
 
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
-        if player(w, i) != 0 {
-            ee_sim::units::player_rest::finish_units_load(
-                &mut ee_sim::units::player_rest::LoadUnits(owner),
-                player(w, i) as u64,
-                major as i32,
-                minor as i32,
-            );
+        let current = player(w, i);
+        if current != 0 {
+            let mut units = ee_sim::units::player_rest::LoadUnits::new(current as u64, (major, minor));
+            while let Some(foundation) = owner.update(std::panic::Location::caller(), |world| units.advance(world)) {
+                let unit = foundation.unload(owner);
+                // Unloading may have changed both the owner and the class.
+                owner
+                    .inspect(std::panic::Location::caller(), |world| {
+                        ee_sim::units::tech_cases::UnitPreload::class(world, unit, true)
+                    })
+                    .post();
+            }
         }
     }
 }
@@ -1290,13 +1329,14 @@ pub fn ee_gamecpp_world_set_count(
             crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64);
         }
     }
-    super::player_hosts::share_bonus(owner, false);
+    #[cfg(not(test))]
+    owner.update(|world| ee_sim::units::player_units::share_bonus_in(world, false));
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
-fn world_mark_out(w: P, id: u32) {
+fn world_mark_out(arena: &mut ee_sim::World, w: P, id: u32) {
     let entry = super::options_player_new();
-    prts(player(w, id)).mObserverMode = true;
+    arena.player_by_handle_mut(player(w, id) as u64).expect("departing player").rts.mObserverMode = true;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
         let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
@@ -1357,11 +1397,8 @@ pub fn ee_gamecpp_world_move_to_slot(
         wf(world).mCurrentPlayer = index as i32;
         super::minimap::ee_gamecpp_minimap_redraw();
         super::minimap::ee_gamecpp_minimap_refresh();
-        ee_sim::units::player_body::refresh_terrain_visibility(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            pl as u64,
-        );
         owner.update(std::panic::Location::caller(), |world| {
+            pb::refresh_terrain_visibility(world, pl as u64);
             let tree = ee_sim::tech::nodes::active_tree(world, pl as u64).expect("local player's technology tree");
             world.update_tech_interface(tree, true);
         });
@@ -1416,12 +1453,9 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
     [x * size, 0.0, -(y * size)]
 }
 
-fn dump_file_bytes(file: P, bytes: &[u8]) {
-    // SAFETY: `file` is a live `FSFileSpec*`
-    let fp = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
-    if !fp.is_null() {
-        super::fwrite_bytes(fp as usize, bytes);
-    }
+/// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
+fn dump_file_bytes(file: ee_base::fs::FileHandle, bytes: &[u8]) {
+    super::fwrite_bytes(file, bytes);
 }
 
 fn delete_environment(w: P) {
@@ -1492,9 +1526,8 @@ pub(crate) mod direct {
     pub fn prepare_and_apply_pending(shared: &ee_sim::world::game_hooks::SharedWorld) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
-            use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
+            crate::gamecpp::scenario_host::prepare_and_apply_pending(
                 view,
                 scope.owner.expect("live scenario owner"),
                 shared,
@@ -1511,11 +1544,11 @@ pub(crate) mod direct {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(
-                scope.owner.expect("live scenario owner"),
-                view,
-                |host| ee_sim::scenario::cinematic::end_cinematic(host),
-            );
+            let owner = scope.owner.expect("live scenario owner");
+            let shared = owner.shared();
+            let mut host =
+                ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(owner, &shared, view);
+            ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")

@@ -22,7 +22,7 @@ struct MockUnit {
 
 #[derive(Default)]
 struct Mock {
-    surveys: usize,
+    resumes: usize,
     move_after_path: Option<[f32; 3]>,
     checks: Vec<(&'static str, Tile)>,
     /// (terrain, continent id) by tile
@@ -95,6 +95,10 @@ impl Mock {
 }
 
 impl TransportMap for Mock {
+    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
+        let t = Un(self.unit(unit)).tile();
+        ring_tiles(t[0], t[1]).to_vec()
+    }
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         (self.unit(unit).tile, Default::default())
     }
@@ -218,11 +222,37 @@ impl TransportMap for Mock {
     }
 }
 
+fn can_load(m: &mut Mock, cls: Cls, t: u64, u: u64) -> bool {
+    Boarding::read(m, cls, t, u).finish(m)
+}
+fn can_unload_near(m: &mut Mock, cls: Cls, t: u64, u: u64, unload: Tile, first: Tile, destination: Tile) -> bool {
+    Trial::read(m, cls, t, u, unload, first, destination).is_some_and(|trial| trial.run(m))
+}
+fn landing_tile(m: &mut Mock, cls: Cls, t: u64, unload: Tile, target: Tile) -> Option<Tile> {
+    Landing::read(m, cls, t, unload, target).finish(m)
+}
+fn unload_tiles(m: &mut Mock, cls: Cls, t: u64, dest: Tile, out: &mut [Tile; 3]) -> bool {
+    let Some(plan) = Unload::read(m, cls, t, dest, out) else { return false };
+    plan.finish(m, out);
+    true
+}
+
 impl TrHost for Mock {
-    type Map<'w> = Self;
-    fn survey<R>(&mut self, read: impl FnOnce(&mut Self) -> R) -> R {
-        self.surveys += 1;
-        read(self)
+    fn retry_load(&mut self, plan: &Boarding) -> LoadCheck {
+        self.resumes += 1;
+        plan.recheck(self)
+    }
+    fn next_open(&mut self, ring: &mut LandingRing) -> Option<Tile> {
+        self.resumes += 1;
+        ring.next(self)
+    }
+    fn finish_meeting(&mut self, cls: Cls, (t, u): (u64, u64), a: &mut Tile, b: &mut Tile) {
+        self.resumes += 1;
+        meeting_tiles(self, cls, t, u, a, b);
+    }
+    fn cargo_trial(&mut self, route: &mut Route, line: bool) -> Option<Trial> {
+        self.resumes += 1;
+        route.trial(self, line)
     }
     fn line_blocked(&mut self, _from: Tile, to: Tile) -> bool {
         self.checks.push(("line", to));
@@ -236,10 +266,6 @@ impl TrHost for Mock {
     }
     fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
         self.log.push(format!("set {unit:x} {} {}", point.x, point.y));
-    }
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
-        let t = Un(self.unit(unit)).tile();
-        ring_tiles(t[0], t[1]).to_vec()
     }
 }
 
@@ -509,8 +535,8 @@ fn the_land_rendezvous_splits_the_line_by_speed() {
     let s = soldier(&mut m, 11, 5);
     let cls = m.cls(t);
     let (mut a, mut b) = ([0, 0], [0, 0]);
-    rendezvous_tiles(&mut m, cls, &[s], t, &mut a, &mut b);
-    assert_eq!(m.surveys, 1, "the entire land rendezvous shares a single borrow");
+    assert!(rendezvous_tiles(&mut m, cls, &[s], t, &mut a, &mut b).is_none());
+    assert_eq!(m.resumes, 0, "the entire land rendezvous shares a single borrow");
     // ten line tiles, the transport's share 2 / 3: index 6
     assert_eq!(a, [8, 5]);
     assert_eq!(b, [8, 5]);
@@ -559,4 +585,50 @@ fn a_naval_transport_arrives_at_its_last_tile_at_speed_or_slow() {
     assert!(!naval_has_arrived(&mut m, ship, 0.6));
     m.u(ship).cx.mCollisionState = 8;
     assert!(naval_has_arrived(&mut m, ship, 0.6), "sinking");
+}
+
+#[test]
+fn a_deep_water_ring_without_a_shore_needs_no_continuation() {
+    let mut m = Mock::map(10, 10, TR_TERRAIN_DEEP_WATER, 3);
+    let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
+    let cls = m.cls(ship);
+    assert_eq!(landing_tile(&mut m, cls, ship, [4, 4], [8, 4]), Some([4, 4]));
+    assert_eq!(m.resumes, 0);
+    assert!(m.checks.is_empty());
+}
+
+#[test]
+fn a_reachable_destination_still_runs_the_second_cargo_trial() {
+    let mut m = Mock::map(10, 10, 0, 1);
+    let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |c| c.mUnloadRange = 3.0));
+    let cargo = soldier(&mut m, 4, 4);
+    m.u(ship).cargo.push(cargo);
+    let cls = m.cls(ship);
+    let mut out = [[0, 0]; 3];
+    assert!(unload_tiles(&mut m, cls, ship, [5, 4], &mut out));
+    assert_eq!(out, [[5, 4]; 3]);
+    let trial = [format!("set {cargo:x} 5.5 4.5"), format!("set {cargo:x} -10000 -10000")];
+    assert_eq!(m.log.len(), 4);
+    assert_eq!(&m.log[..2], &trial);
+    assert_eq!(&m.log[2..], &trial);
+}
+
+#[test]
+fn naval_rendezvous_resumes_at_the_shore_after_line_checks() {
+    let mut m = Mock::map(10, 10, 0, 1);
+    m.set(4, 4, TR_TERRAIN_DEEP_WATER, 3);
+    m.categories.insert(3, TR_CONTINENT_WATER);
+    m.links.push((3, 1));
+    m.shores.insert((3, 3), vec![[4, 4]]);
+    let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
+    let passenger = soldier(&mut m, 8, 4);
+    let cls = m.cls(ship);
+    let (mut berth, mut shore) = ([0, 0], [0, 0]);
+    let meeting = rendezvous_tiles(&mut m, cls, &[passenger], ship, &mut berth, &mut shore)
+        .expect("the ship needs a line check to land");
+    assert_eq!(berth, [4, 4]);
+    assert_eq!(shore, [0, 0]);
+    meeting.finish(&mut m, &mut berth, &mut shore);
+    assert!(m.checks.contains(&("line", [5, 4])));
+    assert_eq!(shore, [5, 4]);
 }

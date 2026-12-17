@@ -32,18 +32,12 @@ impl CivHost for Host {
     }
 
     fn file(&self, player: i32) -> Vec<u8> {
-        ee_sim::units::player_objects::player_civ_file(
-            self.0,
-            crate::gamecpp::records::g_player(player as usize) as u64,
-        )
+        crate::civilization::profile::Text::File.read(self.0, crate::gamecpp::records::g_player(player as usize) as u64)
     }
 
     fn set_file(&mut self, player: i32, file: &[u8]) {
-        ee_sim::units::player_objects::set_player_civ_file(
-            self.0,
-            crate::gamecpp::records::g_player(player as usize) as u64,
-            file,
-        );
+        crate::civilization::profile::Change::File(file)
+            .apply(self.0, crate::gamecpp::records::g_player(player as usize) as u64);
     }
 }
 
@@ -97,7 +91,7 @@ impl SeplHost for Host {
             &mut [0.0; 4],
             |_, _| {
                 let player = crate::gamecpp::records::g_player(player as usize);
-                name = ee_sim::units::player_objects::player_name(self.0, player as u64);
+                name = crate::civilization::profile::Text::Name.read(self.0, player as u64);
                 0
             },
         );
@@ -111,7 +105,7 @@ impl SeplHost for Host {
             &mut [0.0; 4],
             |_, _| {
                 let player = crate::gamecpp::records::g_player(player as usize);
-                ee_sim::units::player_objects::set_player_name(self.0, player as u64, name);
+                crate::civilization::profile::Change::Name(name).apply(self.0, player as u64);
                 0
             },
         );
@@ -125,7 +119,7 @@ impl SeplHost for Host {
             &mut [0.0; 4],
             |_, _| {
                 let player = crate::gamecpp::records::g_player(player as usize);
-                name = String::from_utf8_lossy(&ee_sim::units::player_objects::player_name(self.0, player as u64))
+                name = String::from_utf8_lossy(&crate::civilization::profile::Text::Name.read(self.0, player as u64))
                     .into_owned();
                 0
             },
@@ -149,23 +143,20 @@ impl SeplHost for Host {
             );
             return 0;
         }
-        // Only the Players tab writes these values. Finish the owner's read before
-        // activating a computer player, then read back via the usual editor path.
+        // Resolve the editor slot and edit its computer state together,
+        // then read back through the usual editor path.
         let op = if op == EE_SCREENS_SEPL_OP_PLAYER_SET
             && (i[1] == EE_SCREENS_SEPL_PV_CITIZENS || (i[1] == EE_SCREENS_SEPL_PV_AI && i[2] == 0))
         {
-            let cp = self
-                .0
-                .inspect(std::panic::Location::caller(), |world| {
-                    let id = ee_sim::ids::PlayerId::from_index(i[0] as usize)?;
-                    Some(world.player(id)?.objects.mComputerPlayer.raw() as u64)
-                })
-                .expect("editor computer player");
-            if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
-                ee_sim::cp::player_game::set_citizen_percentage_in(self.0, cp, i[3] as f32 * 0.01);
-            } else {
-                ee_sim::cp::player_game::set_active_in(self.0, cp, i[3] != 0);
-            }
+            self.0.update(std::panic::Location::caller(), |world| {
+                let id = ee_sim::ids::PlayerId::from_index(i[0] as usize).expect("editor player slot");
+                let cp = world.player(id).expect("editor computer player").objects.mComputerPlayer.raw() as u64;
+                if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
+                    ee_sim::cp::player_game::set_citizen_percentage_in(world, cp, i[3] as f32 * 0.01);
+                } else {
+                    ee_sim::cp::player_ops::set_active_in(world, cp, i[3] != 0);
+                }
+            });
             EE_SCREENS_SEPL_OP_PLAYER_GET
         } else {
             op

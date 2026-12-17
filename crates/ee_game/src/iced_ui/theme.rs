@@ -247,21 +247,20 @@ pub struct SoundCache {
 }
 
 impl SoundCache {
-    const NONE: u32 = u32::MAX;
-
     /// Clears all cached sample IDs (call on sound-manager teardown / session reset).
     pub fn clear(&mut self) {
         self.samples.clear();
     }
 
-    /// Plays `sound_path` using `load_fn` (on cache miss) and `play_fn`.
+    /// Plays `sound_path` using `load_fn` (on cache miss) and `play_fn`; both answer `None` when the
+    /// manager has no sample or instance. A failed load is not cached.
     /// When `manager_ready` is `false`, clears any stale cached sample IDs and returns `false`.
     pub fn play_with(
         &mut self,
         manager_ready: bool,
         sound_path: &str,
-        mut load_fn: impl FnMut(&[u8]) -> u32,
-        mut play_fn: impl FnMut(u32) -> u32,
+        mut load_fn: impl FnMut(&[u8]) -> Option<u32>,
+        mut play_fn: impl FnMut(u32) -> Option<u32>,
     ) -> bool {
         if !manager_ready {
             self.samples.clear();
@@ -273,14 +272,13 @@ impl SoundCache {
         let sample_id = if let Some(&cached) = self.samples.get(sound_path) {
             cached
         } else {
-            let loaded = load_fn(sound_path.as_bytes());
-            if loaded == Self::NONE {
+            let Some(loaded) = load_fn(sound_path.as_bytes()) else {
                 return false;
-            }
+            };
             self.samples.insert(sound_path.to_owned(), loaded);
             loaded
         };
-        play_fn(sample_id) != Self::NONE
+        play_fn(sample_id).is_some()
     }
 
     /// Plays a UI sound effect by relative path (e.g. `sounds\button3.wav`) on the UI thread via `ee_audio`.
@@ -294,12 +292,11 @@ impl SoundCache {
         #[cfg(not(test))]
         {
             let manager = crate::gamecpp::globals::sound_manager();
-            // (the ids as the cache keeps them: none is `Self::NONE`)
             self.play_with(
                 manager.is_some(),
                 sound_path,
-                |name| manager.and_then(|m| m.load(name, 0, 1)).unwrap_or(Self::NONE),
-                |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)).unwrap_or(Self::NONE),
+                |name| manager.and_then(|m| m.load(name, 0, 1)),
+                |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)),
             )
         }
     }
@@ -341,7 +338,7 @@ impl CjkLocale {
         None
     }
 
-    /// Maps a Win32 LANGID (from `ee_util_resource_strings_language` / `os_language`) to [`CjkLocale`].
+    /// Maps a Win32 LANGID (from `resource_strings_language` / `os_language`) to [`CjkLocale`].
     pub fn from_win32_lang_id(lang_id: u32) -> Option<Self> {
         let primary = lang_id & 0x03FF;
         let sub = (lang_id >> 10) & 0x3F;
@@ -477,7 +474,7 @@ pub fn load_runtime_fonts_for_locale(locale: Option<CjkLocale>) -> Result<Vec<ee
 /// plus the CJK fallback fonts when the active locale is CJK (see [`load_runtime_fonts_for_locale`]).
 pub fn load_runtime_fonts() -> Result<Vec<ee_iced::HostFallbackFont>, String> {
     let locale = {
-        let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
+        let strings = ee_base::util::strings::resource_strings_language() as u32;
         let os = ee_base::util::system::os_language() as u32;
         let lang = if strings != 0 { strings } else { os };
         CjkLocale::from_win32_lang_id(lang)
@@ -1061,8 +1058,8 @@ mod tests {
         let mut plays = Vec::new();
 
         // Unavailable manager or empty path is a safe no-op
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| 42, |_| 1));
-        assert!(!cache.play_with(true, "", |_| 42, |_| 1));
+        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| Some(42), |_| Some(1)));
+        assert!(!cache.play_with(true, "", |_| Some(42), |_| Some(1)));
 
         // First call loads and plays; second call hits cache
         for _ in 0..2 {
@@ -1072,32 +1069,47 @@ mod tests {
                 |name| {
                     loads += 1;
                     assert_eq!(name, BUTTON_DOWN_SOUND.as_bytes());
-                    7
+                    Some(7)
                 },
                 |id| {
                     plays.push(id);
-                    99
+                    Some(99)
                 },
             ));
         }
         assert_eq!(loads, 1);
         assert_eq!(plays, vec![7, 7]);
 
-        // A failed load (u32::MAX) does not cache or play
-        assert!(!cache.play_with(true, r"sounds\missing.wav", |_| u32::MAX, |_| 1));
+        // A failed load does not cache or play, and a later load of the same path is tried again
+        let mut missing_loads = 0;
+        for _ in 0..2 {
+            assert!(!cache.play_with(
+                true,
+                r"sounds\missing.wav",
+                |_| {
+                    missing_loads += 1;
+                    None
+                },
+                |_| panic!("a failed load must not play"),
+            ));
+        }
+        assert_eq!(missing_loads, 2);
+
+        // A cached sample whose play finds no instance answers false and stays cached
+        assert!(!cache.play_with(true, BUTTON_DOWN_SOUND, |_| panic!("cached"), |_| None));
 
         // Manager teardown (manager_ready == false) clears cached sample IDs; next session reloads cleanly
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| 42, |_| 1));
+        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| Some(42), |_| Some(1)));
         assert!(cache.play_with(
             true,
             BUTTON_DOWN_SOUND,
             |_| {
                 loads += 1;
-                8
+                Some(8)
             },
             |id| {
                 plays.push(id);
-                100
+                Some(100)
             },
         ));
         assert_eq!(loads, 2);

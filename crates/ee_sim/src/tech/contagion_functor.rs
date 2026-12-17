@@ -198,7 +198,8 @@ impl ContagionFunctor {
 }
 
 use crate::ids::UnitId;
-use crate::world::effects::{EffectPlace, EffectRequest};
+use crate::units::step::UnitStep;
+use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
 
 fn unit_effect(unit: u64, graphic: usize) -> EffectRequest<'static> {
@@ -215,8 +216,12 @@ struct Victim {
 }
 
 impl Victim {
+    #[cfg(test)]
     fn read(world: &World, unit: u64) -> Option<Self> {
-        let key = world.units().id_of_handle(unit)?;
+        Self::resolve(world, world.units().id_of_handle(unit)?)
+    }
+
+    fn resolve(world: &World, key: UnitId) -> Option<Self> {
         Some(Self { key, complex: world.units().get(key)?.unit.mComplexUnit })
     }
 
@@ -228,18 +233,24 @@ impl Victim {
 /// Follow-up actions run only after the infection's presentation request
 /// has been delivered. Keep generational IDs across that boundary.
 #[derive(Debug, PartialEq)]
-enum AfterInfection {
+enum AfterEffect {
     Done,
-    Fire { damage: i32, ignite: Option<u64> },
+    Fire { damage: i32, reserved: Option<EffectHandle> },
+    TickDamage(i32),
     Plague,
     Morale,
     MindControl,
 }
 
+pub(super) struct Tick {
+    victim: Victim,
+    after: AfterEffect,
+}
+
 impl ContagionFunctor {
-    fn infect_in(self, world: &mut World, victim: Victim, unit: u64, cast: Cast) -> AfterInfection {
+    fn infect_in(self, world: &mut World, victim: Victim, unit: u64, cast: Cast) -> AfterEffect {
         use ee_base::math::um::floor;
-        use AfterInfection::*;
+        use AfterEffect::*;
         let kind = self.fields.mKind;
         let show = |world: &mut World, graphic| {
             if graphic != 0 {
@@ -257,7 +268,8 @@ impl ContagionFunctor {
                     cx.complex.mIsDeletable = false;
                     (cx.complex.mFireEffect.mValue == 0).then(|| cx.as_handle())
                 });
-                Fire { damage: crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), ignite }
+                let reserved = ignite.map(|cx| world.create_effect(unit_effect(cx, self.effects[0])).handle);
+                Fire { damage: crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), reserved }
             }
             EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_PLAGUE => {
                 if let Some(class) = victim.class(world) {
@@ -300,6 +312,37 @@ impl ContagionFunctor {
         }
     }
 
+    pub(super) fn apply_step(self, step: UnitStep<'_>) -> Option<Tick> {
+        let victim = Victim::resolve(step.world, step.key?)?;
+        self.tick_in(step.world, step.handle, victim)
+    }
+
+    fn tick_in(self, world: &mut World, unit: u64, victim: Victim) -> Option<Tick> {
+        let kind = self.fields.mKind;
+        if kind == EE_CALAMITY_FUNCTOR_FIRE {
+            if let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) {
+                cx.complex.mIsDeletable = false;
+            }
+            if victim.carried(world) {
+                return None;
+            }
+        }
+        let row = world.units().get(victim.key)?;
+        let attack = if kind == EE_CALAMITY_FUNCTOR_AREA {
+            row.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |stats| stats.fields.mAttack)
+        } else {
+            0.
+        };
+        let hit = self.fields.apply_damage(row.unit.mHitPoints, attack);
+        if !hit.hits {
+            return Some(Tick { victim, after: AfterEffect::Done });
+        }
+        if kind == EE_CALAMITY_FUNCTOR_AREA && self.effects[2] != 0 {
+            world.emit_effect(unit_effect(unit, self.effects[2]));
+        }
+        Some(Tick { victim, after: AfterEffect::TickDamage(hit.damage) })
+    }
+
     fn morale_graphic(self, world: &World, victim: Victim, unit: u64, caster: u64) -> Option<usize> {
         if caster != 0 {
             let player = |handle| {
@@ -320,7 +363,7 @@ impl ContagionFunctor {
 /// Unit commands cross back into combat and can run another helper.
 #[derive(Debug, PartialEq)]
 enum FollowUp {
-    Hit(i32),
+    Hit { unit: u64, damage: i32 },
     Disable(u64),
 }
 
@@ -331,29 +374,36 @@ impl Victim {
         })
     }
 
-    /// Resume against the same generation after the graphic has been delivered.
-    /// A pending fire may have boarded a carrier while the effect was created.
-    fn finish_in(
-        self,
-        world: &mut World,
-        after: AfterInfection,
-        fire: Option<crate::world::effects::EffectHandle>,
-    ) -> Option<FollowUp> {
-        let complex = self.complex.and_then(|id| world.units_mut().get_mut(id));
+    /// Resolve the original generation after any effect delivery. Capture
+    /// the damage before calling combat with the resolved unit.
+    fn damage_in(step: UnitStep<'_>, damage: i32) -> Option<FollowUp> {
+        step.key?;
+        #[cfg(not(test))]
+        step.world.contagion_event(crate::world::outputs::ContagionEvent::Damage { id: step.id, damage });
+        Some(FollowUp::Hit { unit: step.handle, damage })
+    }
+
+    /// The complex unit may outlive an attached part. Apply its independent
+    /// changes even when the original damage recipient has gone away.
+    fn finish_in(self, step: UnitStep<'_>, after: AfterEffect) -> Option<FollowUp> {
+        let complex = self.complex.and_then(|id| step.world.units_mut().get_mut(id));
         match after {
-            AfterInfection::Done => {}
-            AfterInfection::Fire { damage, .. } => {
-                if let (Some(cx), Some(handle)) = (complex, fire) {
+            AfterEffect::Done => {}
+            AfterEffect::Fire { damage, reserved } => {
+                if let (Some(cx), Some(handle)) = (complex, reserved) {
                     cx.complex.mFireEffect.mValue = handle.0;
                 }
-                return (!self.carried(world)).then_some(FollowUp::Hit(damage));
+                if !self.carried(step.world) {
+                    return Self::damage_in(step, damage);
+                }
             }
-            AfterInfection::Plague => complex?.complex.mIsDeletable = false,
-            AfterInfection::Morale => {
+            AfterEffect::TickDamage(damage) => return Self::damage_in(step, damage),
+            AfterEffect::Plague => complex?.complex.mIsDeletable = false,
+            AfterEffect::Morale => {
                 let cx = &mut complex?.complex;
                 cx.mNegativeMorale = cx.mNegativeMorale.wrapping_add(1);
             }
-            AfterInfection::MindControl => return Some(FollowUp::Disable(complex?.as_handle())),
+            AfterEffect::MindControl => return Some(FollowUp::Disable(complex?.as_handle())),
         }
         None
     }
@@ -365,8 +415,7 @@ pub use live::clear_orders;
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, uck_kinds};
-    use crate::world::effects::EffectHandle;
+    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, rec, uck_kinds};
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
@@ -374,11 +423,11 @@ mod live {
         let mut game = cu_body::game::Game::for_owner(owner);
         cu_world::clear_build_targets(&mut game, unit);
         let mut i = 0;
-        while owner.inspect(|world| {
-            world.units().get_by_handle(unit).is_some_and(|u| {
-                u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
-            })
-        }) {
+        while rec::with_unit_in(owner, unit, |u| {
+            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
+        })
+        .unwrap_or(false)
+        {
             cu_misc::clear_goal_queue(&mut game, unit, i as i64);
             i += 1;
         }
@@ -386,55 +435,21 @@ mod live {
         cu_misc::set_disabled(&mut game, unit, false, 0);
     }
 
-    fn show(owner: &dyn GameWorld, unit: u64, graphic: usize) {
-        if graphic != 0 {
-            owner.emit_effect(unit_effect(unit, graphic));
-        }
-    }
-
-    impl Victim {
-        // Capture is an observable output. Deliver it before applying the
-        // infection or cure, then re-resolve the victim's retained IDs.
-        fn begin(owner: &dyn GameWorld, unit: u64, event: impl FnOnce(u32) -> ContagionEvent) -> Option<Self> {
-            owner.update(|world| {
-                let victim = Self::read(world, unit)?;
-                let id = world.units().get(victim.key)?.rts.mUnitID;
-                world.contagion_event(event(id));
-                Some(victim)
-            })
-        }
-
-        fn hit(self, owner: &dyn GameWorld, cast: Cast, damage: i32, fields: EeContagionFunctorFields) {
-            let Some(unit) = owner.update(|world| {
-                let unit = world.units().get(self.key)?;
-                let (handle, id) = (unit.as_handle(), unit.rts.mUnitID);
-                world.contagion_event(ContagionEvent::Damage { id, damage });
-                Some(handle)
-            }) else {
-                return;
-            };
-            eu_hit::game::run_take_hit(
-                owner,
-                (unit, cast.caster),
-                i64::from(damage),
-                cast.player,
-                i64::from(fields.mMode),
-            );
-        }
-    }
-
     impl ContagionFunctor {
-        fn finish_infection(self, owner: &dyn GameWorld, victim: Victim, cast: Cast, after: AfterInfection) {
-            let fire = match after {
-                AfterInfection::Done => return,
-                AfterInfection::Fire { ignite: Some(cx), .. } => {
-                    Some(owner.create_effect(unit_effect(cx, self.effects[0])).handle)
-                }
-                _ => None,
-            };
-            match owner.update(|world| victim.finish_in(world, after, fire)) {
+        fn finish_effect(self, owner: &dyn GameWorld, victim: Victim, cast: Cast, after: AfterEffect) {
+            if after == AfterEffect::Done {
+                return;
+            }
+            let original = crate::units::step::StepUnit::Retained(victim.key);
+            match UnitStep::for_owner(owner, original, |step| victim.finish_in(step, after)) {
                 None => {}
-                Some(FollowUp::Hit(damage)) => victim.hit(owner, cast, damage, self.fields),
+                Some(FollowUp::Hit { unit, damage }) => eu_hit::game::run_take_hit(
+                    owner,
+                    (unit, cast.caster),
+                    i64::from(damage),
+                    cast.player,
+                    i64::from(self.fields.mMode),
+                ),
                 Some(FollowUp::Disable(cx)) => {
                     let mut game = cu_body::game::Game::for_owner(owner);
                     cu_misc::set_disabled(&mut game, cx, true, 0x1a);
@@ -444,9 +459,16 @@ mod live {
         }
 
         pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            let Some(victim) = Victim::begin(owner, unit, |id| ContagionEvent::Infect { id }) else { return };
-            let after = owner.update(|world| self.infect_in(world, victim, unit, cast));
-            self.finish_infection(owner, victim, cast, after);
+            // CONT records append to the capture stream only. They precede
+            // any graphic output from this same infection.
+            let Some((victim, after)) = UnitStep::for_owner(owner, unit, |step| {
+                let victim = Victim::resolve(step.world, step.key?)?;
+                step.world.contagion_event(ContagionEvent::Infect { id: step.id });
+                Some((victim, self.infect_in(step.world, victim, step.handle, cast)))
+            }) else {
+                return;
+            };
+            self.finish_effect(owner, victim, cast, after);
         }
 
         /// Return the freed unit only for mind control. All other cures are
@@ -479,16 +501,30 @@ mod live {
         }
 
         pub fn cure(self, owner: &dyn GameWorld, unit: u64) {
-            if matches!(self.fields.mKind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
+            self.cure_marked(owner, unit, 0);
+        }
+
+        pub(in crate::tech) fn cure_marked(self, owner: &dyn GameWorld, unit: u64, flags: u32) {
+            let Some((victim, (cx, alive))) = UnitStep::for_owner(owner, unit, |step| {
+                let victim = Victim::resolve(step.world, step.key?)?;
+                if let Some(cx) = victim.complex.filter(|_| flags != 0) {
+                    crate::tech::contagion_store::mark_complex(step.world.units_mut(), cx, flags, false);
+                }
+                if matches!(self.fields.mKind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
+                    return None;
+                }
+                step.world.contagion_event(ContagionEvent::Cure { id: step.id });
+                Some((victim, self.cure_in(step.world, victim)?))
+            }) else {
                 return;
-            }
-            let Some(victim) = Victim::begin(owner, unit, |id| ContagionEvent::Cure { id }) else { return };
-            let Some((cx, alive)) = owner.update(|world| self.cure_in(world, victim)) else { return };
+            };
             let mut game = cu_body::game::Game::for_owner(owner);
             if alive {
                 clear_orders(owner, cx);
                 cu_body::start_action(&mut game, cx, 5000);
-                if let Some(class) = owner.inspect(|w| victim.class(w).map(|k| k.as_handle())) {
+                // Recheck the original generation after the action callbacks.
+                let class = rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()));
+                if let Some(Some(class)) = class {
                     uck_kinds::game::action_changed_in(owner, class, cx);
                 }
             } else {
@@ -496,36 +532,20 @@ mod live {
             }
         }
 
+        /// Apply one standalone tick. The manager already holds the World
+        /// when selecting a victim and calls the two phases directly.
         pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
-            let kind = self.fields.mKind;
-            let Some((victim, hit)) = owner.update(|world| {
-                let victim = Victim::read(world, unit)?;
-                if kind == EE_CALAMITY_FUNCTOR_FIRE {
-                    if let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) {
-                        cx.complex.mIsDeletable = false;
-                    }
-                    if victim.carried(world) {
-                        return None;
-                    }
-                }
-                let row = world.units().get(victim.key)?;
-                let attack = if kind == EE_CALAMITY_FUNCTOR_AREA {
-                    row.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |stats| stats.fields.mAttack)
-                } else {
-                    0.
-                };
-                Some((victim, self.fields.apply_damage(row.unit.mHitPoints, attack)))
-            }) else {
-                return;
-            };
-            if hit.hits {
-                if kind == EE_CALAMITY_FUNCTOR_AREA {
-                    show(owner, unit, self.effects[2]);
-                }
-                victim.hit(owner, cast, hit.damage, self.fields);
+            if let Some(tick) = UnitStep::for_owner(owner, unit, |step| self.apply_step(step)) {
+                self.finish_tick(owner, cast, tick);
             }
+        }
+
+        pub(in crate::tech) fn finish_tick(self, owner: &dyn GameWorld, cast: Cast, tick: Tick) {
+            let kind = self.fields.mKind;
+            let Tick { victim, after } = tick;
+            self.finish_effect(owner, victim, cast, after);
             if kind == EE_CALAMITY_FUNCTOR_PLAGUE {
-                self.finish_infection(owner, victim, cast, AfterInfection::Plague);
+                self.finish_effect(owner, victim, cast, AfterEffect::Plague);
             }
         }
     }

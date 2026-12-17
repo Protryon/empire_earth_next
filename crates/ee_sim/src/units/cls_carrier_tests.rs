@@ -18,8 +18,13 @@ impl CarrierHost for Mock {
     fn set_orientation(&mut self, _unit: u64, o: GeOrientation) {
         self.say(format!("orientation {}", o.yaw));
     }
-    fn cruise_and_command(&mut self, cls: u64, _unit: u64) -> (f32, i32) {
-        (class(self, cls).mCruiseAltitude, self.command)
+    fn flight_command(&mut self, cls: u64, unit: u64) -> FlightCommand {
+        let unit_type = self.unit(unit).class_fields.map_or(0, |c| u64::from(c.mUnitType));
+        FlightCommand {
+            cruise: self.classes[(cls - crate::units::cls_move::tests::CLASS) as usize].mCruiseAltitude,
+            command: self.command,
+            unit_type,
+        }
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         self.u(unit).location = [p.x, p.y, p.z];
@@ -34,8 +39,8 @@ impl CarrierHost for Mock {
     fn fly_to_goal(&mut self, _class: u64, p: Ge3DPoint, _unit: u64) {
         self.say(format!("fly {} {} {}", p.x, p.y, p.z));
     }
-    fn has_air_traffic(&mut self, _unit: u64) -> bool {
-        true
+    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
+        (unit != 0).then(|| (self.location(unit), 0.))
     }
     fn deck_goal(&mut self, _unit: u64, deck: Ge3DPoint) {
         self.say(format!("deck goal {} {} {}", deck.x, deck.y, deck.z));
@@ -53,14 +58,19 @@ impl CarrierHost for Mock {
             0
         }
     }
-    fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        self.u(unit).waypoints.first().copied()
-    }
     fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
         (self.unit_tile(home), self.circle_random.clone())
     }
-    fn height_at(&mut self, _class: u64, _unit: u64, p: Ge3DPoint) -> f32 {
-        p.z + 1.0
+    fn finish_holding(&mut self, _class: u64, unit: u64) {
+        let waypoint = self.u(unit).waypoints.first().copied();
+        with_cx_mut(self, unit, |cx| {
+            cx.mIsCommandable = false;
+            if let Some(p) = waypoint {
+                if cx.mHeight != p.z + 1. {
+                    cx.mHeight = p.z + 1.;
+                }
+            }
+        });
     }
     fn circling_map(&mut self, unit: u64) -> CircleInput {
         let turn_rates = self.space.then(|| {
@@ -189,4 +199,26 @@ fn holding_pattern_over_the_home_airport() {
     assert_eq!(um_ceil(2.0), 2);
     assert_eq!(um_ceil(2.1), 3);
     assert_eq!(um_ceil(-0.5), 0);
+}
+
+#[test]
+fn deck_update_never_moves_a_reused_goal_slot() {
+    use crate::units::{location::EeUnitsLocationGoal, step::UnitStep};
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
+    let id = world.goals_mut().alloc(kind, false, 0);
+    world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(id);
+    world.goals_mut().set_kind_state(id.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    let deck = Ge3DPoint { x: 3., y: 4., z: 5. };
+    assert!(UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
+    assert_eq!(crate::units::location::movement_in(&world, id.to_raw()).location, [3., 4., 5.]);
+    world.goals_mut().remove(id);
+    let other = world.goals_mut().alloc(kind, false, 0);
+    world.goals_mut().set_kind_state(other.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    assert!(!UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
+    assert_eq!(
+        crate::units::location::movement_in(&world, other.to_raw()).location,
+        EeUnitsLocationGoal::default().location
+    );
 }

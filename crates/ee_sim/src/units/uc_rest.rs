@@ -1,7 +1,6 @@
 //! Unit-class queries and updates shared by creation, movement and combat.
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
-use crate::combat::captured::FormulaTrace;
 use crate::combat::EeCombatElevationIn;
 use crate::ids::ClassId;
 use crate::units::uc_body::*;
@@ -71,7 +70,6 @@ impl ScenarioUnitCatalog {
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
-const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
 const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
 const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
@@ -91,7 +89,7 @@ pub struct ElevationSite {
 }
 
 impl ElevationSite {
-    fn input(
+    pub(crate) fn input(
         self,
         has_target: bool,
         combat: &ee_data::generated::rules_gen::CombatRules,
@@ -121,7 +119,7 @@ impl ElevationSite {
         }
     }
 
-    fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
+    pub(crate) fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
         let own = crate::units::rec::unit_in(world, unit);
         let other = crate::units::rec::unit_in(world, target);
         let category = |id| world.class(id).map_or(0, |c| c.fields.mCategory);
@@ -158,36 +156,13 @@ pub trait PriestPath: UcHost {
 }
 
 /// Resolve container approach tiles and their continents in the same session.
-pub trait ContainerHost: UcHost {
+pub trait ContainerHost {
     fn target_continent(&mut self, target: u64) -> u64;
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64;
-    fn land_continent(&mut self, continent: u64) -> bool;
+    fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
-/// Resolve the current gather goal and check its storage in the same session.
-pub trait GatherStorage: UcHost + UcRestRust {
-    fn gathering_storage(&mut self, goal: u64) -> u64;
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
-}
-
 pub trait UcRestRust {
-    fn elevation_input(
-        &mut self,
-        class: crate::units::rec::ClassRef,
-        unit: u64,
-        target: u64,
-    ) -> (EeCombatElevationIn, FormulaTrace);
-    fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32;
-    fn sound_height(&mut self, unit: u64) -> f32;
-    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
-    fn sample_volume(&mut self, catalog: &crate::units::audio::Sounds, sound: u64) -> f32 {
-        catalog.volume(sound)
-    }
-    fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3];
-    fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
-
-    fn sight_range(&mut self, unit: u64) -> f32;
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
@@ -196,9 +171,8 @@ pub trait UcRestRust {
     }
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
-    /// `ee_units_uu_units_near(center, radius, units)`: the units
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
+    #[cfg(test)]
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
@@ -248,99 +222,44 @@ pub fn helicopter_priest_created<H: PriestPath + ?Sized>(h: &mut H, class: u64, 
     h.edit_unit(unit, UnitEdit::Height(z));
 }
 
-/// Search within five lines of sight, trying reachable gather storage before the unit itself.
-/// The caller supplies the search with its borrowed exclusion list.
-pub fn find_next_resource<H: GatherStorage + ?Sized>(
-    h: &mut H,
-    _class: u64,
-    unit: u64,
-    mut search: impl FnMut(u64, i32) -> u64,
-) -> u64 {
-    let goal = h.current_goal(unit);
-    let range = lrintf(h.sight_range(unit) * 5.);
-    if goal != 0 && h.goal_type(goal) == GOAL_GATHER {
-        let storage = h.gathering_storage(goal);
-        if storage != 0 && h.accessible_storage(storage, unit) {
-            let found = search(storage, range);
+fn sight_range(world: &crate::World, unit: u64) -> f32 {
+    crate::world::UnitView::from_world_handle(world, unit)
+        .and_then(|u| Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight()))
+        .unwrap_or_default()
+}
+
+/// GatherFields returns the held resource, even though the search calls it storage.
+#[derive(Default)]
+pub(super) struct ResourceOrigin {
+    pub class: u64,
+    pub category: u32,
+    pub storage: u64,
+    pub range: i32,
+}
+
+impl ResourceOrigin {
+    pub fn read(world: &crate::World, record: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
+        let goal = super::goal_obj::GoalLink::read(world, record.complex.mGoalState);
+        let storage =
+            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { 0 };
+        Self {
+            class: class.map_or(0, crate::world::UnitClass::as_handle),
+            category: class.map_or(0, |c| c.fields.mCategory),
+            storage,
+            range: lrintf(sight_range(world, record.as_handle()) * 5.),
+        }
+    }
+
+    /// The first search can reenter the simulation. Keep its original range
+    /// for the fallback and let the caller retain the borrowed exclusion list.
+    pub fn search(self, unit: u64, reachable: bool, mut search: impl FnMut(u64, i32) -> u64) -> u64 {
+        if reachable && self.storage != 0 {
+            let found = search(self.storage, self.range);
             if found != 0 {
                 return found;
             }
         }
-    }
-    search(unit, range)
-}
-
-/// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
-/// target categories; the launcher's height for a launched shot).
-pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
-    let (input, trace) = h.elevation_input(class.into(), unit, target);
-    h.capture_elevation(trace, &input)
-}
-
-/// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
-pub struct SoundOuts<'a> {
-    pub volume: &'a mut f32,
-    pub pan: &'a mut f32,
-    pub pitch: &'a mut f32,
-}
-
-/// Complex units use model coordinates. Simple units use the corner of their tile.
-pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    let (owner, catalog) = h.sound_source(unit);
-    let point = if owner != 0 {
-        position_of(&location(&mut UnitContext { h, class, unit: 0 }, owner))
-    } else {
-        let [x, y] = h.tile_coords(unit);
-        [x as f32, y as f32, h.sound_height(unit)]
-    };
-    let volume = if sound != 0 { h.sample_volume(&catalog, sound) } else { 1.0 };
-    [*outs.volume, *outs.pan, *outs.pitch] = h.spatial_sound(volume, point);
-}
-
-pub fn land_priest_sound<H: UnitActionHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    base_sound(h, class, unit, sound, outs);
-    let owner = h.complex_handle(unit);
-    if owner != 0 && !h.seen_by_current(owner) {
-        *outs.volume = 0.;
-    }
-}
-
-pub fn moving_sound<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    base_sound(h, class, unit, sound, outs);
-    h.doppler_pitch(unit, *outs.volume, outs.pitch);
-}
-
-pub fn helicopter_priest_sound<H: UnitActionHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    moving_sound(h, class, unit, sound, outs);
-    if h.has_tile_node(unit) {
-        let owner = h.complex_handle(unit);
-        if !h.seen_by_current(owner) {
-            *outs.volume = 0.;
-        }
+        search(unit, self.range)
     }
 }
 
@@ -350,6 +269,7 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
+#[cfg(test)]
 pub fn base_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, unit: u64, add: bool) {
     let tile = h.unit_tile(unit);
     if tile != 0 {
@@ -445,6 +365,18 @@ pub fn set_gate_lock(world: &mut crate::World, gate: u64, locked: bool) {
     }
 }
 
+/// Follow live previous links to the first reachable piece, then visit
+/// each piece in link order. A stale link terminates that direction.
+pub(super) fn linked_parts(world: &crate::World, unit: u64) -> impl Iterator<Item = &crate::world::Unit> {
+    let units = world.units();
+    let mut head = super::rec::UnitKey::ComplexOf(unit).resolve(world).map(|(_, part)| part);
+    while let Some(previous) = head.and_then(|p| p.complex.mPreviousPart).and_then(|id| units.get(id)) {
+        head = Some(previous);
+    }
+    std::iter::successors(head, move |p| p.complex.mNextPart.and_then(|id| units.get(id)))
+}
+
+#[cfg(test)]
 /// `EEGetFirstPart(unit)`: the first of the unit's parts.
 pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     loop {
@@ -456,16 +388,48 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     }
 }
 
-pub trait HealingSearch: UcHost + UcRestRust {
+/// FindHealee passes the unmodified upgrade sight as its range. Only
+/// zero uses the fallback sight including the unit's bonus.
+#[derive(Clone, Copy)]
+pub enum HealingRange {
+    FromStats,
+    Explicit(f32),
+}
+
+impl From<f32> for HealingRange {
+    fn from(range: f32) -> Self {
+        Self::Explicit(range)
+    }
+}
+
+impl HealingRange {
+    fn resolve(self, world: &crate::World, unit: u64) -> f32 {
+        use crate::units::cu_records::{FloatField, RecordQuery};
+        let range = match self {
+            Self::FromStats => FloatField::LineOfSight.resolve(world, unit),
+            Self::Explicit(range) => range,
+        };
+        if range == 0. {
+            sight_range(world, unit)
+        } else {
+            range
+        }
+    }
+}
+
+pub trait HealingSearch {
+    fn healing_area(&mut self, unit: u64, range: HealingRange) -> Vec<u64>;
     fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
     fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
 }
 
 /// Search from the end of the nearby-unit list. A zero range uses the healer's sight.
-pub fn find_target_near<H: HealingSearch + ?Sized>(h: &mut H, unit: u64, range: f32) -> Option<u64> {
-    let range = if range == 0.0 { h.sight_range(unit) } else { range };
-    let position = h.world_position(unit);
-    h.units_near(position, range)
+pub fn find_target_near<H: HealingSearch + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    range: impl Into<HealingRange>,
+) -> Option<u64> {
+    h.healing_area(unit, range.into())
         .into_iter()
         .rev()
         .find(|&candidate| h.healing_candidate(unit, candidate) && h.target_reachable(unit, candidate))
@@ -475,20 +439,20 @@ pub fn find_target_near<H: HealingSearch + ?Sized>(h: &mut H, unit: u64, range: 
 /// land, no cliff, and the target's continent when there is a target; else the first tile's.
 pub fn container_continent<H: ContainerHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
     let target_continent = if target != 0 { h.target_continent(target) } else { 0 };
-    let mut continent = 0;
-    for xy in h.surrounding_tiles(class, unit).into_iter().rev() {
-        continent = h.tile_continent(xy);
-        let tile = h.tile_at(xy);
-        if continent != 0
-            && tile != 0
-            && h.land_continent(continent)
-            && h.ground_type(tile) != TERRAIN_CLIFF
-            && (target_continent == 0 || continent == target_continent)
-        {
+    let tiles = h.surrounding_tiles(class, unit);
+    h.scan_approach(target_continent, tiles)
+}
+
+/// Keep the last visited continent even if none of the tiles is usable.
+fn choose_approach(target: u64, candidates: impl Iterator<Item = (u64, bool)>) -> u64 {
+    let mut last = 0;
+    for (continent, usable) in candidates {
+        last = continent;
+        if usable && (target == 0 || continent == target) {
             break;
         }
     }
-    continent
+    last
 }
 
 /// `EEComplexUnit::DistanceSquared3D(point)`: the squared distance from the unit's point.
@@ -502,25 +466,25 @@ pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) ->
 
 /// `EEIsTileFree(unit, x, y)`: a map tile that is no cliff, deep water or space, and not on the map's edge.
 pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
-    let xy = [x as i32, y as i32];
-    let tile = h.tile_at(xy);
-    tile != 0
-        && !matches!(h.ground_type(tile), TERRAIN_CLIFF | TERRAIN_DEEP_WATER | TERRAIN_SPACE)
-        && !h.on_map_edge(xy)
+    h.tile_is_free([x as i32, y as i32])
 }
 
+pub(super) fn free_terrain(terrain: i32) -> bool {
+    !matches!(terrain, TERRAIN_CLIFF | TERRAIN_DEEP_WATER | TERRAIN_SPACE)
+}
+
+pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool {
+    super::uc_body::placement_tile(world, [x, y]).is_some_and(|(map, tile)| {
+        free_terrain(tile.terrain_type()) && !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+    })
+}
+
+#[cfg(test)]
 pub trait FacingHost: UcHost {
     fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
 }
 
-#[cfg(not(test))]
-impl FacingHost for crate::units::uc_body::game::SessionGame<'_> {
-    fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
-        crate::units::ucn_noted::faces_point(self.records.owner, self.capture, class, unit, x, y, tolerance)
-    }
-}
-
-/// FacesPoint toward the target, using the tile centre for a simple unit.
+#[cfg(test)]
 pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
@@ -545,6 +509,7 @@ pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
 
 /// `BaseGetSurroundingTiles(unit, tiles, corners, append)`: the ring around the class's footprint at the unit's
 /// tile (the list emptied first unless appending).
+#[cfg(test)]
 pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
@@ -616,7 +581,6 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     world.register_upgrade(upgrade)
 }
 
-use super::player::PlayerMutation;
 use super::selection::{UpgradeCursor, UpgradeValues};
 
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
@@ -625,21 +589,17 @@ fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate:
     UpgradeValues { flight: f.mFlightTime, hit_points: f.mMaxHitPoints, kind: f.mAreaEffectTemplates[0], unit_type }
 }
 
-struct PrepareUpgrade<'a> {
-    player: u64,
-    cursor: &'a mut UpgradeCursor,
-}
-struct PreparedUpgrade {
-    before: UpgradeValues,
-    handle: crate::ids::StatsHandle,
-    media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
+/// Resolve the current upgrade before releasing the borrow for media changes.
+pub(super) struct PreparedUpgrade {
+    pub(super) before: UpgradeValues,
+    pub(super) handle: crate::ids::StatsHandle,
+    pub(super) media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
 }
 
-impl PlayerMutation for PrepareUpgrade<'_> {
-    type Output = Option<PreparedUpgrade>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let slots = world.player_by_handle(self.player)?.objects.upgrades.as_slice();
-        let handle = self.cursor.advance(world.unit_classes().len(), slots)?;
+impl PreparedUpgrade {
+    pub(super) fn next(world: &mut crate::World, player: u64, cursor: &mut UpgradeCursor) -> Option<Self> {
+        let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
+        let handle = cursor.advance(world.unit_classes().len(), slots)?;
         let Some((u, classes)) = world.upgrade_and_class_table_mut(handle.raw_u64()) else {
             return Some(PreparedUpgrade { before: UpgradeValues::default(), handle, media: None });
         };
@@ -648,13 +608,10 @@ impl PlayerMutation for PrepareUpgrade<'_> {
         let media = base.map(|class| initial_media(u, class));
         Some(PreparedUpgrade { before, handle, media })
     }
-}
 
-struct FinishUpgrade(crate::ids::StatsHandle);
-impl PlayerMutation for FinishUpgrade {
-    type Output = UpgradeValues;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.0.raw_u64()) else {
+    /// Re-resolve links after media callbacks, including removal of this upgrade.
+    pub(super) fn finish(self, world: &mut crate::World) -> UpgradeValues {
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.handle.raw_u64()) else {
             return UpgradeValues::default();
         };
         let (base, projectile) = u.linked_classes(classes);
@@ -665,22 +622,6 @@ impl PlayerMutation for FinishUpgrade {
     }
 }
 
-/// Capture the old statistics before swapping media. The swaps can reenter the
-/// simulation, so resolve both links again before applying the new statistics.
-pub(crate) fn refresh_upgrade(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    cursor: &mut UpgradeCursor,
-    mut set_media: impl FnMut(crate::ids::StatsHandle, super::upgrade_media::MediaSlot, u64),
-) -> Option<(UpgradeValues, UpgradeValues)> {
-    let PreparedUpgrade { before, handle, media } = owner.update(|w| PrepareUpgrade { player, cursor }.apply_in(w))?;
-    let Some(media) = media else { return Some((before, before)) };
-    for (slot, value) in media {
-        set_media(handle, slot, value as u64);
-    }
-    Some((before, owner.update(|w| FinishUpgrade(handle).apply_in(w))))
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -688,31 +629,28 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
-    /// Give the body the caller's tile buffer, preserving append order across nested calls.
-    pub(crate) fn collect_surrounding(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+    fn square_footprint(world: &crate::World, objects: (u64, u64)) -> [i32; 4] {
+        let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.mTileSize);
+        [x, y, size, size]
+    }
+
+    pub(in crate::units) fn base_ring(
+        world: &crate::World,
         objects: (u64, u64),
-        corners: i64,
+        corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        let mut host = Game::for_owner(owner);
-        base_surrounding(&mut host, objects.0, objects.1, tiles, corners as i32, append);
-    }
-
-    #[derive(Clone, Copy)]
-    struct SoundSource;
-    impl crate::units::cu_records::RecordQuery for SoundSource {
-        type Value = (u64, std::sync::Arc<crate::units::audio::Sounds>);
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            let owner = crate::units::rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle());
-            (owner, world.shared.sounds.clone())
+        if !append {
+            tiles.clear();
         }
+        crate::units::uu_ffi::block_ring_in(world, corners, square_footprint(world, objects), tiles, append, true);
     }
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
-        fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
+        fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
+            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
@@ -754,51 +692,51 @@ pub mod game {
         }
     }
 
-    impl ContainerHost for crate::units::uc_body::game::SessionGame<'_> {
+    impl ContainerHost for crate::units::uu_cases::View<'_> {
         fn target_continent(&mut self, target: u64) -> u64 {
-            self.records.owner.inspect(|world| {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .expect("registered continent manager")
-                    .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
-            })
+            let world = self.0;
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
+            crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .expect("registered continent manager")
+                .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
         }
-        fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
-            self.records.owner.inspect(|world| {
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
-            })
-        }
-        fn land_continent(&mut self, continent: u64) -> bool {
-            self.records
-                .owner
-                .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
-                .unwrap_or(0)
-                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+        fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
+            let world = self.0;
+            use crate::units::rec::MapSource;
+            let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+                return 0;
+            };
+            let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+            let map = MapSource::Active(published).select(world);
+            let candidates = tiles.into_iter().rev().map(|[x, y]| {
+                let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
+                let tile = map.and_then(|m| m.tile(x.into(), y.into()));
+                let usable = continent != 0
+                    && tile.is_some_and(|tile| {
+                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
+                            == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                            && tile.terrain_type() != TERRAIN_CLIFF
+                    });
+                (continent, usable)
+            });
+            choose_approach(target, candidates)
         }
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-            crate::units::uu_host::surrounding_tiles_of(self.records.owner, class, unit, 1)
-        }
-    }
-
-    impl GatherStorage for crate::units::uc_body::game::SessionGame<'_> {
-        fn gathering_storage(&mut self, goal: u64) -> u64 {
-            crate::units::goal_obj::invoke_in(
-                self.records.owner,
-                goal,
-                crate::units::rust_goal::GoalAction::GatherFields,
-                (0, 0),
-            ) as u64
-        }
-        fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-            let (_, x, y) = self.records.owner.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, unit));
-            crate::astar::cm_unit::can_get_to_unit(self.records.owner, storage, x, y)
+            let mut tiles = Vec::new();
+            crate::units::ucn_noted::surrounding_tiles_in(self.0, (class, unit), &mut tiles, 1, false);
+            tiles
         }
     }
 
     impl HealingSearch for crate::units::uc_body::game::SessionGame<'_> {
+        fn healing_area(&mut self, unit: u64, range: HealingRange) -> Vec<u64> {
+            self.map_records(|world| {
+                let range = range.resolve(world, unit);
+                let at = crate::units::unit_geom::position_of_in(world, unit);
+                crate::units::uu_ffi::units_near_in(world, at, range)
+            })
+        }
         fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other) != 0
         }
@@ -807,51 +745,10 @@ pub mod game {
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 unit,
                 other,
-                false,
             )
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn elevation_input(
-            &mut self,
-            class: crate::units::rec::ClassRef,
-            unit: u64,
-            target: u64,
-        ) -> (EeCombatElevationIn, FormulaTrace) {
-            self.records.owner.inspect(|world| {
-                let site = ElevationSite::read(world, class, unit, target);
-                let input =
-                    site.input(target != 0, &world.data.rules.combat, |row| world.data.entry(row as u32).mFloatValue);
-                (input, FormulaTrace::for_session(&world.shared))
-            })
-        }
-        fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
-            trace.elevation(input)
-        }
-        fn sound_height(&mut self, unit: u64) -> f32 {
-            self.records
-                .records(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.tile_in(world)?.height()))
-                .unwrap_or_default()
-        }
-        fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
-            use crate::units::cu_records::RecordQuery;
-            self.records.records(|world| SoundSource.resolve(world, unit))
-        }
-        fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::compute_sound_in(self.records.owner, volume, point)
-        }
-        fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
-            crate::units::uu_ffi::doppler_pitch_in(self.records.owner, unit, volume, pitch, true);
-        }
-
-        fn sight_range(&mut self, unit: u64) -> f32 {
-            self.records
-                .records(|world| {
-                    let u = crate::world::UnitView::from_world_handle(world, unit)?;
-                    Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
-                })
-                .unwrap_or_default()
-        }
         fn missing_volcano(&mut self) {
             ee_base::error::verify(
                 "EEUnitClass.cpp",
@@ -883,23 +780,6 @@ pub mod game {
                     .tile(i64::from(x as u32), i64::from(y as u32))
                     .map(|t| t.height())
             })
-        }
-
-        fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-            crate::units::uu_ffi::units_near_in(self.records.owner, center, radius)
-        }
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(
-                self.records.owner,
-                corners,
-                ring[0],
-                ring[1],
-                ring[2],
-                ring[3],
-                tiles,
-                append,
-                true,
-            );
         }
     }
 

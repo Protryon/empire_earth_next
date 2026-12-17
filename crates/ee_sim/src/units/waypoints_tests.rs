@@ -186,13 +186,28 @@ fn arrival_and_path_removal_reset_different_collision_fields() {
     let mut unit = crate::world::Unit::new(true);
     unit.complex.mCollisionState = 2;
     unit.complex.mCollisionResolutionCount = 3.;
-    assert!(!PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
+    assert!(!PathEdit::ClearCollision(CollisionReset::Arrived).apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionState, 2);
     assert!(!PathEdit::Remove(PathRemoval::Next).apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionResolutionCount, 0.);
     assert_eq!(unit.complex.mCollisionState, 2);
     unit.complex.mHasArrived = true;
-    assert!(PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
+    assert!(PathEdit::ClearCollision(CollisionReset::Arrived).apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionState, 0);
+}
+
+#[test]
+fn refreshed_path_delays_collision_reset_until_the_last_waypoint_leaves() {
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mCollisionState = 2;
+    let mut path = Box::<EeUnitsWaypoints>::default();
+    path.add([1., 1., 0.], [0.; 3]);
+    unit.waypoints = Some(path);
+    let check = || PathEdit::ClearCollision(CollisionReset::Empty { refreshed: true });
+    assert!(!check().apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionState, 2);
+    assert!(take_waypoints(&mut unit, PathRemoval::Next));
+    assert!(check().apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionState, 0);
 }
 
@@ -248,6 +263,9 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![first.to_raw()], ..Default::default() }));
     let (key, handle) = world.units_mut().insert(unit, false);
     let points = [[0.; 3], [1.; 3], [2.; 3], [3.; 3]];
+    let mut delivery = GroupDelivery::Start(&points);
+    assert!(matches!(delivery.apply(&mut world, handle), Delivery::Goal { keep_attack: false, .. }));
+    assert_eq!(delivery.apply(&mut world, handle), Delivery::Move);
     let route = GroupPath { map: None, path: &points }.apply(&mut world, handle).unwrap();
     assert_eq!(route.original, Some(first.to_raw()));
     assert!(!route.keep_attack);
@@ -284,4 +302,195 @@ fn snapping_rechecks_the_current_goal_after_the_location_callback() {
     let at = [4.5, 2.5, 1.];
     assert!(UnitStep::new(&mut world, handle, false).finish_snap(at, true).is_none());
     assert_eq!(world.units().get(id).unwrap().waypoints.as_deref().unwrap().back().unwrap().location, at);
+}
+
+#[test]
+fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 2;
+    unit.waypoints = Some(Box::default());
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
+    UnitStep::for_tick(&mut world, handle).take_route(&mut path, false);
+    let list = world.units().get(id).unwrap().waypoints.as_deref().unwrap();
+    assert_eq!(list.locations(), vec![path[1], path[0]]);
+}
+
+#[test]
+fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
+    use crate::units::dop_records::RecordUpdate;
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    world.goals_mut().set_kind_state(
+        original.to_raw(),
+        GoalKind::Location(EeUnitsLocationGoal { forced_move: true, ..Default::default() }),
+    );
+    let replacement = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mGoalState = Some(original);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut delivery = GroupDelivery::Following {
+        route: Route { original: Some(original.to_raw()), keep_attack: false, points: vec![[1.; 3], [2.; 3]] },
+        replaced: true,
+    };
+    for (point, flag) in [(2., false), (1., true)] {
+        let Delivery::Goal { goal, keep_attack: false } = delivery.apply(&mut world, handle) else { panic!() };
+        assert_eq!(world.goals().get_raw(goal).unwrap().b1c, flag);
+        let Some(GoalKind::Location(move_to)) = world.goals().kind_state(goal) else { panic!() };
+        assert_eq!(move_to.location, [point; 3]);
+        assert!(move_to.auto_waypoint);
+        assert_eq!(move_to.forced_move, !flag);
+        if !flag {
+            world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(replacement);
+            world.goals_mut().remove(original);
+        }
+    }
+}
+
+#[test]
+fn empty_paratrooper_bomber_skips_the_flight_target_until_loaded() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mIsParatrooperBomber = true;
+    world.unit_classes_mut().insert(id, class);
+    let mut aircraft = Box::new(crate::world::Unit::new(true));
+    aircraft.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    aircraft.unit.mUnitClass = Some(id);
+    let at = [2.5, 3.5, 1.];
+    let mut path = Box::<EeUnitsWaypoints>::default();
+    path.add(at, [0.; 3]);
+    aircraft.waypoints = Some(path);
+    let (key, unit) = world.units_mut().insert(aircraft, false);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).flight_target(), None);
+    let (passenger, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(passenger));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).flight_target(), Some(at));
+}
+
+#[test]
+fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
+    for smooth in [false, true] {
+        let mut world = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = 4;
+        let id = crate::ids::ClassId::new(4);
+        world.unit_classes_mut().insert(id, class);
+        let mut ship = Box::new(crate::world::Unit::new(true));
+        ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.mTileX = 3;
+        ship.rts.mTileY = 2;
+        ship.unit.mUnitClass = Some(id);
+        ship.waypoints = Some(Box::default());
+        let (key, unit) = world.units_mut().insert(ship, false);
+        let mut path = vec![[7.5, 4.5, 0.], [4.5, 3.5, 0.], [3.5, 2.5, 0.]];
+        UnitStep::for_tick(&mut world, unit).take_route(&mut path, smooth);
+        let list = world.units().get(key).unwrap().waypoints.as_deref().unwrap();
+        assert_eq!(list.locations(), [path[1], path[0]]);
+    }
+}
+
+#[test]
+fn group_completion_rechecks_route_length_before_unit_completion() {
+    use crate::units::{cls_condition::WaypointCheck, group_obj::PathRequest};
+    use WaypointResult::{Answer, Wait};
+    let mut world = crate::World::new();
+    let request = crate::astar::request::from_record_in(&mut world, &Default::default());
+    let mut group = crate::world::group::Group::default();
+    group.requests.insert(1, PathRequest { path: request, unit_ids: vec![8], ..Default::default() });
+    let group = world.groups_mut().alloc(group);
+    let mut member = Box::new(crate::world::Unit::new(true));
+    member.rts.mUnitID = 8;
+    member.complex.mActiveGroup = Some(group);
+    member.complex.mCollisionState = 2;
+    member.waypoints = Some(Box::default());
+    let (id, unit) = world.units_mut().insert(member, false);
+    assert_eq!(
+        UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Empty),
+        Wait(PathCall::HasAutoPath { unit }, AfterPath::Auto)
+    );
+    assert_eq!(
+        AfterPath::Auto.resume(UnitStep::for_tick(&mut world, unit), true),
+        Wait(PathCall::IsPathDone { unit }, AfterPath::Done)
+    );
+    assert_eq!(
+        AfterPath::Done.resume(UnitStep::for_tick(&mut world, unit), false),
+        Wait(PathCall::CompleteAutoPath { request }, AfterPath::Group(Refresh::Empty))
+    );
+    let route = world.units_mut().get_mut(id).unwrap().waypoints.as_deref_mut().unwrap();
+    for x in [1., 2., 3.] {
+        route.add([x, 1., 0.], [0.; 3]);
+    }
+    assert_eq!(AfterPath::Group(Refresh::Empty).resume(UnitStep::for_tick(&mut world, unit), false), Answer(false));
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 2);
+    world.units_mut().get_mut(id).unwrap().waypoints.as_deref_mut().unwrap().pop_front();
+    assert_eq!(
+        AfterPath::Group(Refresh::Empty).resume(UnitStep::for_tick(&mut world, unit), false),
+        Wait(PathCall::CompletePath { unit }, AfterPath::Unit(Refresh::Empty))
+    );
+    UnitStep::for_tick(&mut world, unit).drop_path();
+    assert_eq!(AfterPath::Unit(Refresh::Empty).resume(UnitStep::for_tick(&mut world, unit), false), Answer(true));
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
+}
+
+#[test]
+fn retrieving_the_next_point_keeps_original_presence_across_completion() {
+    use crate::units::cls_condition::WaypointCheck;
+    use WaypointResult::{Answer, Wait};
+    let mut world = crate::World::new();
+    let mut member = Box::new(crate::world::Unit::new(true));
+    let mut route = Box::<EeUnitsWaypoints>::default();
+    route.add([1., 1., 0.], [0.; 3]);
+    member.waypoints = Some(route);
+    let (_, unit) = world.units_mut().insert(member, false);
+    let after = AfterPath::Unit(Refresh::Next { had_point: true });
+    assert_eq!(
+        UnitStep::for_tick(&mut world, unit).check_waypoints(WaypointCheck::Next),
+        Wait(PathCall::CompletePath { unit }, AfterPath::Unit(Refresh::Next { had_point: true }))
+    );
+    UnitStep::for_tick(&mut world, unit).drop_path();
+    assert_eq!(after.resume(UnitStep::for_tick(&mut world, unit), false), Answer(true));
+    assert_eq!(
+        AfterPath::Unit(Refresh::Next { had_point: false }).resume(UnitStep::for_tick(&mut world, unit), false),
+        Answer(false)
+    );
+}
+
+#[test]
+fn found_path_finishes_before_the_location_callback_and_detours_wait_for_reset() {
+    use crate::astar::path_splice::EePathPoint;
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.complex.mGoalState = Some(goal);
+    actor.complex.mIsPathDone = false;
+    actor.waypoints = Some(Box::default());
+    let (id, unit) = world.units_mut().insert(actor, false);
+    let initial = [EePathPoint { x: 5., y: 3., z: 0. }];
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::Found(&initial)),
+        Snap::Location(_)
+    ));
+    assert!(world.units().get(id).unwrap().complex.mIsPathDone);
+    let detour = [EePathPoint { x: 6., y: 4., z: 0. }];
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::Detour { points: &detour, replace: true }),
+        Snap::Ready(None)
+    ));
+    assert_eq!(world.units().get(id).unwrap().waypoints.as_ref().unwrap().locations(), [[6., 4., 0.]]);
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
+    assert!(matches!(UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::AfterReset), Snap::Ready(None)));
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+    UnitStep::for_tick(&mut world, unit).drop_path();
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::Failed(&[])),
+        Snap::Ready(Some(_))
+    ));
 }

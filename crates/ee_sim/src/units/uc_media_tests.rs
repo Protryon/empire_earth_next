@@ -2,7 +2,6 @@ use super::*;
 
 #[test]
 fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
-    use super::super::player::PlayerQuery;
     use crate::ids::ClassId;
     use crate::world::UnitClass;
     let mut w = crate::World::new();
@@ -11,13 +10,13 @@ fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
     class.links.mModel = GraphicObjectHandle::from_raw(91);
     let slot = ClassId::new(4);
     let handle = w.unit_classes_mut().insert(slot, class);
-    let (owner, links) = ClassSource::Handle(handle).read(&w, 0).unwrap();
+    let ClassMediaWork { shared: owner, links, .. } = ClassSource::Handle(handle).snapshot(&w).unwrap();
     assert!(std::sync::Arc::ptr_eq(&owner, &w.shared));
     assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared));
     w.unit_classes_mut().insert(slot, UnitClass::new());
     assert_eq!(links.mModel.raw(), 91);
-    assert!(ClassSource::Slot(4).read(&w, 0).unwrap().1.mModel.is_null());
-    assert!(ClassSource::Slot(usize::MAX).read(&w, 0).is_none());
+    assert!(ClassSource::Slot(4).snapshot(&w).unwrap().links.mModel.is_null());
+    assert!(ClassSource::Slot(usize::MAX).snapshot(&w).is_none());
 }
 
 #[test]
@@ -49,24 +48,38 @@ fn class_media_visits_present_assets_in_order_for_load_and_unload() {
 
 #[test]
 fn buttons_skip_missing_nodes_and_load_calamities_even_for_computers() {
+    let mut world = crate::World::new();
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let id = store.new_data();
+    let fields = &mut store.data_mut(id).unwrap().fields;
+    fields.mID = 0;
+    fields.mKind = 5;
+    store.fields_mut(epoch).mData = Some(id);
     let button = ButtonHandle::from_raw(40);
+    store.fields_mut(epoch).mButton = button;
+    store.tree_fields_mut(tree).epochs_mut().push(epoch);
     for human in [true, false] {
-        let mut log = vec![];
-        let mut commands = vec![];
-        research_assets(
-            &[8, 9],
-            [1, 2, 0x32, 7, 0, 0, 0, 0, 0],
-            |id| (id == 9).then_some((button, Some(12))),
-            || human,
-            |asset| log.push(asset),
-            |command| commands.push(command),
-        );
+        let mut scan = ResearchButtons {
+            data: world.shared.data(),
+            tree: Some(tree),
+            human,
+            research: vec![8, 0, 0].into_iter(),
+            commands: [1, 2, 0x32, 7, 0, 0, 0, 0, 0],
+        };
+        for calamity in [12, 19] {
+            world.tech_mut().data_mut(id).unwrap().fields.mCalamity = calamity;
+            assert_eq!(
+                scan.next(&world),
+                Some(ResearchAsset::Node { button: human.then_some(button), calamity: Some(calamity) })
+            );
+        }
         if human {
-            assert_eq!(log, [ResearchAsset::Button(button), ResearchAsset::Calamity(12)]);
-            assert_eq!(commands, [2, 7]);
+            let Some(ResearchAsset::Commands(commands)) = scan.next(&world) else { panic!() };
+            assert_eq!(command_buttons(commands).collect::<Vec<_>>(), [2, 7]);
         } else {
-            assert_eq!(log, [ResearchAsset::Calamity(12)]);
-            assert!(commands.is_empty());
+            assert!(scan.next(&world).is_none());
         }
     }
 }
@@ -78,7 +91,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
     dependencies(
         0x42,
         true,
-        |index| matches!(index, 0 | 4).then_some(0x99),
+        std::array::from_fn(|index| matches!(index, 0 | 4).then_some(crate::ids::ClassId::new(0x99))),
         (0..EE_UNIT_CLASS_EFFECTS).map(|index| {
             visited.push(index);
             if index == 1 {
@@ -101,7 +114,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
             Dependency::Graphic(0xd5),
             Dependency::Graphic(0xd6),
             Dependency::Graphic(0xf5),
-            Dependency::Unit(0x99),
+            Dependency::Related(crate::ids::ClassId::new(0x99)),
             Dependency::Effect(4)
         ]
     );
@@ -111,7 +124,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
 fn unloading_a_granary_unloads_its_farms() {
     for kind in [0x34, 0x2ba] {
         let mut log = vec![];
-        dependencies(kind, false, |_| None, [], |dep, load| log.push((dep, load)));
+        dependencies(kind, false, [None; 6], [], |dep, load| log.push((dep, load)));
         assert_eq!(log, [(Dependency::Unit(0x2a), false)]);
     }
 }

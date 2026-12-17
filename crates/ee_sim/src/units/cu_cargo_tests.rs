@@ -81,7 +81,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
 #[test]
 fn remove_research_keeps_the_rest_in_order() {
     let mut h = Mock::default()
-        .sequence(Trace::Read(Query::QueueSize), 0, &[3, 3, 2, 1, 0])
+        .sequence(Trace::Read(Query::QueueSize), 0, &[3, 2, 1, 0])
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 7, 5])
         .sequence(Trace::Read(Query::FrontFlag), 0, &[0, 1, 0]);
     remove_research(&mut h, 1, 5, 0);
@@ -197,6 +197,7 @@ fn release_and_replace_cargo() {
 fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     let mut h = Mock { placed: true, ..Default::default() }
         .answer(Trace::Read(Query::CargoCount), 0, 2)
+        .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[UNIT_TYPE_TELEPORTER, 0])
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));
@@ -206,6 +207,9 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     assert!(h.placements[0].corners && h.placements[0].include_center);
     let unloaded: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::UnloadCargoAt).map(|e| e.2).collect();
     assert_eq!(unloaded, [1, 0]);
+    let calls: Vec<_> =
+        h.log.iter().filter(|e| matches!(e.0, Trace::UnloadCargoAt | Trace::TeleportInEffect)).map(|e| e.0).collect();
+    assert_eq!(calls, [Trace::UnloadCargoAt, Trace::TeleportInEffect, Trace::UnloadCargoAt]);
     assert!(h.log.contains(&(Trace::AddEvent, 0, -1, 0)), "still aboard: the event");
 }
 
@@ -253,6 +257,40 @@ fn aircraft_unload_assigns_the_queried_planet_before_activation() {
 }
 
 #[test]
+fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
+    use crate::units::step::StepUnit;
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (linked, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(actor).unwrap().unit.mComplexUnit = Some(linked);
+    world.unit_ids.register(10, handle as usize);
+    let mut site = |id| {
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.unit_ids.register(id, handle as usize);
+        (key, handle)
+    };
+    let (first, _) = site(11);
+    let (second, target) = site(12);
+    let holders = world.units().holders(second).unwrap();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    for id in [11, 12, 12] {
+        UnitStep::for_owner(owner, StepUnit::Live(10), |mut step| step.queue_build(id));
+    }
+    UnitStep::for_owner(owner, worker, |mut step| {
+        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(first), Some(second)]);
+        assert!(queue.mHasShiftQueuedBuild);
+        assert!(step.world.units().get(actor).unwrap().complex.mCitizenBuildQueue.is_empty());
+        step.prioritize(target);
+        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(second), Some(first)]);
+        assert!(!queue.mHasShiftQueuedBuild);
+        assert_eq!(step.world.units().holders(second), Some(holders + 1));
+    });
+}
+
+#[test]
 fn order_repair_puts_the_target_first() {
     let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
     order_repair(&mut h, 1, 9);
@@ -275,6 +313,27 @@ fn order_repair_puts_the_target_first() {
     add_build_target(&mut h, 1, 9);
     add_contact(&mut h, 1, 9);
     assert_eq!(h.count(Trace::ReferenceOther), 2);
+}
+
+#[test]
+fn unload_message_rechecks_the_class_and_remaining_cargo() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = crate::world::UnitClass::new();
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    world.unit_classes_mut().insert(class, item);
+    let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.unit.mUnitClass = Some(class);
+    carrier.complex.mCargo.push(None);
+    let (key, unit) = world.units_mut().insert(carrier, true);
+    let failure = UnloadFailure { transport: true };
+    assert_eq!(failure.resolve(&world, unit), Some(0x7c38));
+    assert_eq!(UnloadFailure { transport: false }.resolve(&world, unit), Some(-1));
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None;
+    assert_eq!(failure.resolve(&world, unit), Some(0));
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.clear();
+    assert_eq!(failure.resolve(&world, unit), None);
 }
 
 #[test]
@@ -351,7 +410,7 @@ fn a_hero_slot_tracks_only_the_current_owner_and_a_live_hero_class() {
     class.fields.mAIKind = AI_KIND_HERO as u32;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let mut change = |op: HeroSlot, index| {
-        op.apply_in(UnitStep::new(&mut world, handle, false), HeroClass(index));
+        op.apply_in(&mut UnitStep::new(&mut world, handle, false), HeroClass(index));
         world.player(player).unwrap().fields.mNumHeroesInProduction
     };
     assert_eq!(change(HeroSlot::Reserve, 65539), 0);
@@ -397,7 +456,11 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
     assert!(!(Admission::Load { cargo, ignore_room: true }).update(&mut step));
     step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 1;
     assert!(!(Admission::Load { cargo, ignore_room: false }).update(&mut step));
-    assert!((Admission::Load { cargo, ignore_room: true }).update(&mut step));
+    assert_eq!(
+        AdmissionRequest::Ready(Admission::Load { cargo, ignore_room: true })
+            .begin(UnitStep::for_tick(step.world, handle)),
+        Some(AdmissionResult::Loaded(cargo))
+    );
     assert!(Admission::Garrison(cargo).update(&mut step));
     assert!(!Admission::Garrison(cargo).update(&mut step));
     let cx = &step.world.units().get(id).unwrap().complex;
@@ -435,7 +498,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
     let (_, unit) = world.units_mut().insert(unit, true);
-    Stow::Load.apply(&mut world, unit, cargo);
+    Stow::Load { preserve_population: true }.apply(&mut world, unit, cargo);
     let records = &world.player(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, 6));
     Stow::Garrison.apply(&mut world, unit, cargo);
@@ -447,4 +510,225 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     assert_eq!((p.x, p.y, p.rings, p.corners, p.linked), (3, 4, 3, true, false));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     assert!(search.resolve(&world, unit).is_none());
+}
+
+fn research_queue() -> (crate::World, crate::ids::UnitId, u64, crate::ids::TechNodeId, crate::ids::PlayerId) {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mPlayer = Some(slot);
+    source.complex.mCurrentResearch = 0;
+    let (id, unit) = world.units_mut().insert(source, true);
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let data = store.new_data();
+    store.data_mut(data).unwrap().fields.mID = 0;
+    store.data_mut(data).unwrap().fields.mUnitClass = 0;
+    store.fields_mut(epoch).mData = Some(data);
+    store.fields_mut(epoch).mIsAllowed = false;
+    store.tree_fields_mut(tree).epochs_mut().push(epoch);
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.objects.mTechnologies = Some(tree);
+    world.set_player(slot, owner);
+    (world, id, unit, epoch, slot)
+}
+
+#[test]
+fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
+    let (mut world, _, unit, epoch, slot) = research_queue();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAIKind = AI_KIND_HERO as u32;
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
+    let data = world.tech().fields(epoch).mData.unwrap();
+    world.tech_mut().data_mut(data).unwrap().fields.mUnitClass = 3;
+    world.player_mut(slot).unwrap().fields.mNumHeroesInProduction = 2;
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    assert_eq!(step.cancel_order(0), epoch.to_raw());
+    assert!(step.world.tech().fields(epoch).mIsAllowed);
+    assert_eq!(step.world.player(slot).unwrap().fields.mNumHeroesInProduction, 1);
+    assert_eq!(step.release_current_hero().unwrap().handle(), epoch.to_raw());
+    assert_eq!(world.player(slot).unwrap().fields.mNumHeroesInProduction, 0);
+}
+
+#[test]
+fn jit_refetches_the_live_tail_and_tree_after_refunds() {
+    use std::ops::ControlFlow;
+    let (mut world, id, unit, epoch, slot) = research_queue();
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 0)]);
+    let mut jit = Jit::default();
+    assert!(
+        matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(node) if node == epoch.to_raw())
+    );
+    assert!(world.tech().fields(epoch).mIsAllowed);
+    assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
+    // The callback replaces both the build queue and the technology tree.
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 1), (0, 0)]);
+    world.player_mut(slot).unwrap().objects.mTechnologies = None;
+    assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(0)));
+    assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
+    assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Break(Some(_))));
+    assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
+}
+
+#[test]
+fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
+    use crate::ids::{ClassId, PlayerId};
+    let mut world = crate::World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.saved.mPopulationCount = 12;
+    world.set_player(slot, player);
+    let mut fortress = crate::world::UnitClass::new();
+    fortress.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+    world.unit_classes_mut().insert(ClassId::new(1), fortress);
+    let mut troop = crate::world::UnitClass::new();
+    troop.fields.mWeight = 3;
+    world.unit_classes_mut().insert(ClassId::new(2), troop);
+    let mut passenger = Box::new(crate::world::Unit::new(true));
+    passenger.unit.mUnitClass = Some(ClassId::new(2));
+    passenger.unit.mHitPoints = 1;
+    let (id, cargo) = world.units_mut().insert(passenger, true);
+    let mut transport = Box::new(crate::world::Unit::new(true));
+    transport.unit.mUnitClass = Some(ClassId::new(1));
+    transport.rts.mPlayer = Some(slot);
+    transport.complex.mCargo.push(Some(id));
+    let (_, unit) = world.units_mut().insert(transport, true);
+    Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
+    assert_eq!(Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo), None);
+    let carrier = world.units().id_of_handle(unit);
+    world.units_mut().get_mut(id).unwrap().complex.mContainer = carrier;
+    assert_eq!(
+        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo).map(|pair| pair.0),
+        Some(unit)
+    );
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_none());
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, false));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
+    assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
+    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert!(world.units().get_by_handle(unit).unwrap().complex.mCargo.is_empty());
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
+}
+
+#[test]
+fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callback() {
+    use std::ops::ControlFlow;
+    let mut world = crate::World::new();
+    let mut spawn = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (carrier, unit) = spawn();
+    let (a, old) = spawn();
+    let (b, new) = spawn();
+    let (other, _) = spawn();
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(a));
+    world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(carrier);
+    world.units_mut().set_holders(a, 1);
+    world.units_mut().set_holders(carrier, 2);
+    world.units_mut().set_holders(other, 2);
+    world.units_mut().set_holders(b, 1);
+    let request = TransferStep::Begin(CargoTransfer::Replace { old, new });
+    let ControlFlow::Continue((phase, release)) = request.advance(UnitStep::for_tick(&mut world, unit), None) else {
+        panic!("expected final release")
+    };
+    assert_eq!(release.unit, old);
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a)]);
+    world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(other);
+    assert!(matches!(phase.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(false)));
+    assert_eq!(world.units().holders(other), Some(1));
+    assert_eq!(world.units().holders(carrier), Some(3));
+    assert_eq!(world.units().holders(b), Some(2));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(b)]);
+    assert_eq!(world.units().get(a).unwrap().complex.mContainer, None);
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
+    let release = TransferStep::Begin(CargoTransfer::Release(new));
+    assert!(matches!(release.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(false)));
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
+    assert_eq!(world.units().holders(carrier), Some(2));
+    assert_eq!(world.units().holders(b), Some(1));
+}
+
+#[test]
+fn replacing_a_part_takes_the_last_matching_cargo_slot() {
+    let mut world = crate::World::new();
+    let (carrier, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (a, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().set_holders(a, 2);
+    world.units_mut().set_holders(carrier, 2);
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(a), Some(a)]);
+    let pass = TransferStep::Begin(CargoTransfer::Relink { old, new });
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), Some(old)).is_break());
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a), Some(b)]);
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
+    let pass = TransferStep::Begin(CargoTransfer::Detach(new));
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), None).is_break());
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
+}
+
+#[test]
+fn boarding_follows_the_created_objects_live_aircraft_link() {
+    let mut world = crate::World::new();
+    let (carrier, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.unit.mHitPoints = 1;
+    let (aircraft, cargo) = world.units_mut().insert(plane, true);
+    let mut base = Box::new(crate::world::Unit::new(false));
+    base.unit.mComplexUnit = Some(aircraft);
+    let (_, created) = world.units_mut().insert(base, false);
+    assert_eq!(
+        AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)),
+        Some(AdmissionResult::Loaded(cargo))
+    );
+    assert_eq!(world.units().get(aircraft).unwrap().complex.mContainer, Some(carrier));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
+    world.units_mut().remove(aircraft);
+    assert_eq!(AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)), None);
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
+}
+
+#[test]
+fn replacement_admits_only_the_excess_and_always_clears_the_source() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mGarrisonCapacity = 3;
+    fields.fields.mInitialGarrisonCount = 1;
+    world.unit_classes_mut().insert(class, fields);
+    let mut receiver = Box::new(crate::world::Unit::new(true));
+    receiver.unit.mUnitClass = Some(class);
+    receiver.complex.mGarrisonCount = 1;
+    let (id, handle) = world.units_mut().insert(receiver, true);
+    let (source, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (count, pop) in [(3, 6), (2, 5)] {
+        let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
+        donor.mGarrisonCount = count;
+        donor.mGarrisonPopulation = pop;
+        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), other);
+        let cx = &world.units().get(id).unwrap().complex;
+        assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
+        let donor = &world.units().get(source).unwrap().complex;
+        assert_eq!((donor.mGarrisonCount, donor.mGarrisonPopulation), (0, 0));
+    }
+}
+
+#[test]
+fn cancellation_resumes_with_the_callback_suffix_and_keeps_later_matches() {
+    let (mut world, id, unit, epoch, _) = research_queue();
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(8, 0), (0, 1), (9, 0)]);
+    let mut removal = Cancellation::Matching { technology: 0, all: false, refunded: false, kept: Vec::new() };
+    assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), Some(RefundTarget::Queued(epoch.to_raw())));
+    assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue[0].mTechnology, 9);
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(11, 1), (0, 1)]);
+    assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), None);
+    let queue = &world.units().get(id).unwrap().complex.mBuildQueue;
+    assert_eq!(
+        queue.iter().map(|entry| (entry.mTechnology, entry.mFlag)).collect::<Vec<_>>(),
+        [(8, 0), (11, 1), (0, 1)]
+    );
 }

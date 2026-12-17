@@ -2,8 +2,6 @@
 
 use std::ffi::c_void;
 
-use super::P;
-
 pub fn cu_release_pool(_owner: &crate::sim_world::WorldCell) {
     #[cfg(not(test))]
     ee_sim::units::cu_small::game::release_pool(_owner);
@@ -22,12 +20,6 @@ pub fn create_unit_classes(owner: &crate::sim_world::WorldCell) {
         let script = ee_sim::units::script::prepare_script(pending.script_name(), &mut source);
         load.resume(pending, script);
     }
-}
-
-/// `ee_units_group_len(group)`
-pub fn group_len(group: P) -> u64 {
-    // SAFETY: a live group (an EEGroup is its record)
-    ee_sim::units::group_host::ee_units_group_len(crate::sim_world::cell(), group as *mut _) as u64
 }
 
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`

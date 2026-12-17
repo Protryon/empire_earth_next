@@ -62,10 +62,41 @@ fn arrival_and_room_use_the_most_specific_transport() {
     assert_eq!(arrival_for(class_kinds_of(3)), Arrival::Decided(false));
     assert_eq!(arrival_for(class_kinds_of(0x12)), Arrival::Transport);
     assert_eq!(arrival_for(EE_CLASS_KIND_NAVAL), Arrival::Naval);
-    assert!(room_for(EE_CLASS_KIND_LAND_TRANSPORT, || unreachable!()));
-    assert!(!room_for(class_kinds_of(0x1d), || false));
-    assert!(room_for(class_kinds_of(0x1d), || true));
-    assert!(!room_for(EE_CLASS_KIND_LAND, || unreachable!()));
+    use crate::{
+        ids::ClassId,
+        units::unit_queries::UnitQueries,
+        world::{Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let mut product = UnitClass::new();
+    product.fields.mWeight = 2;
+    let key = ClassId::new(1);
+    world.unit_classes_mut().insert(key, product);
+    let mut cargo = Box::new(Unit::new(true));
+    cargo.unit.mUnitClass = Some(key);
+    let (_, cargo) = world.units_mut().insert(cargo, true);
+    let mut read = |category: u32| {
+        let mut c = UnitClass::new();
+        c.fields.mCategory = category;
+        let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
+        Room::read(&world, UnitQueries { unit: 0, class }, cargo)
+    };
+    assert!(read(0x10).fits(|_| unreachable!(), || unreachable!()));
+    let fortress = read(0x1d);
+    let queried = std::cell::Cell::new(false);
+    assert!(fortress.fits(
+        |p| {
+            assert_eq!(p, 0);
+            queried.set(true);
+            48
+        },
+        || {
+            assert!(queried.get());
+            50
+        }
+    ));
+    assert!(!fortress.fits(|_| 49, || 50));
+    assert!(!read(3).fits(|_| unreachable!(), || unreachable!()));
 }
 
 #[test]
@@ -156,4 +187,26 @@ fn unclassified_units_use_the_base_action_without_a_frame_update() {
         assert_eq!(action_for(mask), Action::Sequence(ActionSequence::Base));
         assert_eq!(update_for(mask), Update::None);
     }
+}
+
+#[test]
+fn water_arrival_preserves_submerged_radius_priority_and_unordered_comparisons() {
+    let world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 2;
+    u.rts.mTileY = 3;
+    u.complex.mCollisionRadius = 0.01;
+    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+    path.add([2.5, 3.5, 0.], [0.; 3]);
+    path.add([4., 4., 0.], [0.; 3]);
+    u.waypoints = Some(Box::new(path));
+    assert!(water_arrival(&world, &u, Arrival::Naval, 0.025));
+    assert!(!water_arrival(&world, &u, Arrival::Submerged, 0.025));
+    assert!(water_arrival(&world, &u, Arrival::OffshoreBuilding, 1.));
+    u.complex.mCollisionRadius = f32::NAN;
+    assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
+    u.rts.mTileX = 0;
+    assert!(!water_arrival(&world, &u, Arrival::Submerged, 1.));
+    u.complex.mCollisionState = 8;
+    assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
 }

@@ -34,7 +34,7 @@ pub(crate) fn text(index: u32, which: u32) -> Vec<u8> {
 }
 
 #[cfg(not(test))]
-struct HostFile(usize);
+struct HostFile(ee_base::fs::FileHandle);
 
 // the saved game's file through the screens' shims (EEScreens.cpp: the string and colour are its statics)
 #[cfg(not(test))]
@@ -106,9 +106,7 @@ fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
 
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
 pub(crate) fn log_dialog(dialog: usize) {
-    let text = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(crate::sim_world::cell(), id, |msg| msg.mText.bytes_vec()))
-        .unwrap_or_default();
+    let text = super::ui_objects::ui().and_then(|ui| ui.dialog(dialog)).map_or_else(Vec::new, |m| m.mText.bytes_vec());
     add(dialog_line(text));
 }
 

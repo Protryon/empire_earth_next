@@ -2,12 +2,32 @@ use super::*;
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
+#[test]
+fn order_action_follows_the_registration_after_camouflage() {
+    let mut world = crate::World::new();
+    let actor = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
+    let (id, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let recipient = ActionRecipient::Order { id: 7, linked: false };
+    assert_eq!(recipient.change(&world), None);
+    world.unit_ids.register(7, actor as usize);
+    assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
+    world.unit_ids.register(7, replacement as usize);
+    let key = world.units().id_of_handle(actor);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = key;
+    assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, replacement)));
+    let saved = ActionRecipient::Saved(7);
+    assert_eq!(saved.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, 0)));
+    let waypoint = ActionRecipient::Actor(actor);
+    assert_eq!(waypoint.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
+    let linked = ActionRecipient::Order { id: 7, linked: true };
+    assert_eq!(linked.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
+}
+
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
     jit_count: usize,
     cancelled: Option<usize>,
-    replanted: Vec<(u32, usize)>,
     log: Vec<(Trace, u64, i64, i64)>,
     answers: BTreeMap<(Trace, u64), i64>,
     /// answers that change with each ask of (op, a): popped front first
@@ -40,11 +60,7 @@ impl CuHost for Mock {
     }
 
     fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        if op == Trace::Read(Query::UnitId) {
-            assert_eq!(unit, 1 + self.count(op) as u64, "read the newly completed part");
-        } else {
-            assert_eq!(unit, op.subject(1));
-        }
+        assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b, c));
         if op == Trace::SoundParameters {
             f[0] = 0.25;
@@ -158,6 +174,9 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     class.fields.mUnitType = UNIT_TYPE_FARM as u32;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    record.rts.mPlayer = Some(slot);
     record.unit.mUnitClass = Some(id);
     record.complex.mIsBuilt = false;
     let (uid, unit) = world.units_mut().insert(record, true);
@@ -167,6 +186,12 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     world.tech_mut().civ_mut().powers[index] =
         crate::tech::civ::EeTechCivPower { mID: Insurance::POWER, mUnitSet: 0, mAmount: 0.375, ..Default::default() };
     assert_eq!(Insurance.resolve(&world, unit), None);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
+    assert_eq!(Insurance.resolve(&world, unit), None, "without the purchased power");
+    let player = world.player_handle(slot);
+    crate::units::player_civ::grant_for_test(&mut world, player, Insurance::POWER);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = false;
+    assert_eq!(Insurance.resolve(&world, unit), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
     world.tech_mut().civ_mut().powers[index].mUnitSet = -1;
@@ -187,6 +212,63 @@ fn the_insurance_pays_a_covered_unit() {
     kill(&mut h, 1, true, false, false);
     // (the power record is the host's to fill: the mock leaves its amount 0)
     assert!(h.log.contains(&(Trace::PayInsurance, 0, bits(0.0), 0)));
+}
+
+#[test]
+fn link_drain_pauses_before_clearing_the_last_holder_and_resumes_in_order() {
+    use crate::units::{cu_records::Release, step::UnitStep};
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (source, unit) = add();
+    let (old, old_handle) = add();
+    let (next, _) = add();
+    let (fresh, _) = add();
+    world.units_mut().add_holder(next);
+    world.units_mut().add_holder(fresh);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mOwner = Some(old);
+    cx.mLastAttacker = Some(next);
+    let mut drain = LinkDrain::default();
+    let slots = [LinkSlot::Owner, LinkSlot::LastAttacker];
+    let last = drain.advance(UnitStep::new(&mut world, unit, false), &slots).unwrap();
+    assert_eq!(last.unit, old_handle);
+    assert_eq!(last.release, Release::Simple);
+    assert_eq!(world.units().get(source).unwrap().complex.mOwner, Some(old));
+    assert_eq!(world.units().holders(next), Some(2));
+    world.units_mut().remove(old);
+    world.units_mut().get_mut(source).unwrap().complex.mLastAttacker = Some(fresh);
+    assert!(drain.advance(UnitStep::new(&mut world, unit, false), &slots).is_none());
+    let cx = &world.units().get(source).unwrap().complex;
+    assert_eq!((cx.mOwner, cx.mLastAttacker), (None, None));
+    assert_eq!(world.units().holders(next), Some(2));
+    assert_eq!(world.units().holders(fresh), Some(1));
+}
+
+#[test]
+fn invalidation_rechecks_build_targets_before_releasing_the_owner() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (source, unit) = add();
+    let (old, old_handle) = add();
+    let (next, _) = add();
+    let (owner, _) = add();
+    world.units_mut().add_holder(next);
+    world.units_mut().add_holder(owner);
+    let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
+    cx.mOwner = Some(owner);
+    cx.mCitizenBuildQueue = vec![Some(old), Some(next)];
+    let mut drain = LinkDrain { targets: Some(0), ..Default::default() };
+    let last = drain.advance(UnitStep::new(&mut world, unit, false), &[LinkSlot::Owner]).unwrap();
+    assert_eq!(last.unit, old_handle);
+    assert_eq!(world.units().holders(owner), Some(2));
+    let queue = &mut world.units_mut().get_mut(source).unwrap().complex.mCitizenBuildQueue;
+    assert_eq!(queue.len(), 2);
+    queue.truncate(1);
+    assert!(drain.advance(UnitStep::new(&mut world, unit, false), &[LinkSlot::Owner]).is_none());
+    assert_eq!(world.units().holders(next), Some(2));
+    assert_eq!(world.units().holders(owner), Some(1));
+    assert!(world.units().get(source).unwrap().complex.mCitizenBuildQueue.is_empty());
 }
 
 #[test]
@@ -246,54 +328,92 @@ fn start_production_refunds_unavailable_entries() {
     assert_eq!(h.jit_count, 2);
 }
 
-#[test]
-fn completed_granaries_replant_with_the_part_id() {
-    let mut h = Mock::default()
-        .answer(Trace::PartOwner, 1, 60)
-        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
-        .answer(Trace::Read(Query::UnitId), 0, 0x8000_0001);
-    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
-    let buttons = h.ops().iter().position(|&op| op == Trace::PartLoadButtons).unwrap();
-    assert_eq!(h.replanted, [(0x8000_0001, buttons)]);
-    assert_eq!(h.log[buttons - 1].0, Trace::Read(Query::UnitId));
+impl Completion {
+    fn resume(&mut self, world: &mut crate::World) -> PartAction {
+        self.advance(crate::units::step::UnitStep::for_tick(world, self.part))
+    }
 }
 
 #[test]
-fn completion_emits_each_replant_before_buttons_and_payment() {
-    let mut h = Mock::default()
-        .answer(Trace::Peer(Query::NextPart), 1, 2)
-        .answer(Trace::PartOwner, 1, 60)
-        .answer(Trace::PartOwner, 2, 60)
-        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 1, UNIT_TYPE_GRANARY)
-        .answer(Trace::Peer(Query::Class(ClassField::UnitType)), 2, UNIT_TYPE_GRANARY_IMPROVED)
-        .sequence(Trace::Read(Query::UnitId), 0, &[444, 555]);
-    let mut sent = Vec::new();
-    set_built_with(&mut h, 1, true, true, |h, id| {
-        sent.push((id, h.count(Trace::PartUnitCompleted), h.count(Trace::PartLoadButtons), h.count(Trace::SetPaid)));
-    });
-    assert_eq!(sent, [(444, 1, 0, 0), (555, 2, 1, 1)]);
-    assert!(h.replanted.is_empty());
+fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before_payment() {
+    use crate::world::outputs::Output;
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    let player = world.player_handle(slot);
+    let mut granary = |kind: i64, id: u32| {
+        let class_id = crate::ids::ClassId::new(kind as u16);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = kind as u32;
+        class.fields.mCategory = 0x13;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut record = Box::new(crate::world::Unit::new(true));
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.mPlayer = Some(slot);
+        record.rts.mUnitID = id;
+        record.unit.mUnitClass = Some(class_id);
+        record.complex.mIsBuilt = false;
+        record.complex.mIsPaidFor = false;
+        world.units_mut().insert(record, true)
+    };
+    let (first, unit) = granary(UNIT_TYPE_GRANARY, 0x8000_0001);
+    let (second, next) = granary(UNIT_TYPE_GRANARY_IMPROVED, 555);
+    world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(second);
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: true, load_buttons: true };
+    for (key, handle, id) in [(first, unit, 0x8000_0001), (second, next, 555)] {
+        assert_eq!(walk.resume(&mut world), PartAction::Sight { on: false });
+        assert_eq!(walk.part, handle);
+        assert!(!world.units().get(key).unwrap().complex.mIsBuilt);
+        assert_eq!(walk.resume(&mut world), PartAction::Sight { on: true });
+        assert!(world.units().get(key).unwrap().complex.mIsBuilt);
+        assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
+        assert!(world.take_outputs().is_none());
+        assert_eq!(walk.resume(&mut world), PartAction::Refresh);
+        assert!(matches!(world.take_outputs().unwrap().as_slice(),[Output::Replant{unit_id}] if *unit_id==id));
+        assert!(!world.units().get(key).unwrap().complex.mIsPaidFor);
+    }
+    assert_eq!(walk.resume(&mut world), PartAction::Done);
+    for key in [first, second] {
+        assert!(world.units().get(key).unwrap().complex.mIsPaidFor);
+    }
+    let mut removal = Completion { part: unit, phase: PartPhase::Clear, update_sight: true, load_buttons: true };
+    assert_eq!(removal.resume(&mut world), PartAction::Done);
+    assert!(world.take_outputs().is_none());
+    for key in [first, second] {
+        let part = &world.units().get(key).unwrap().complex;
+        assert!(!part.mIsBuilt);
+        assert!(part.mIsPaidFor);
+    }
 }
 
 #[test]
-fn set_built_walks_the_parts() {
-    let mut h = Mock::default().answer(Trace::PartOwner, 1, 60).answer(Trace::Peer(Query::NextPart), 1, 2).answer(
-        Trace::Peer(Query::Class(ClassField::UnitType)),
-        2,
-        0x34,
-    );
-    set_built_with(&mut h, 1, true, true, |h, id| h.replanted.push((id, h.log.len())));
-    assert!(h.log.contains(&(Trace::PartUnitCompleted, 1, 60, 0)));
-    assert_eq!(h.replanted.len(), 0, "the second part has no player");
-    assert_eq!(h.count(Trace::PartLoadButtons), 2);
-    assert_eq!(h.count(Trace::SetPaid), 2);
-    let mut h = Mock::default();
-    clear_built_parts(&mut h, 1);
-    assert_eq!(
-        h.ops(),
-        [Trace::PartOwner, Trace::SetBuilt, Trace::Peer(Query::NextPart)],
-        "unbuilding stores the flag only"
-    );
+fn completion_resolves_the_live_granary_id_after_notification_even_without_buttons() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    let player = world.player_handle(slot);
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.rts.mPlayer = Some(slot);
+    record.complex.mIsBuilt = false;
+    record.complex.mIsPaidFor = false;
+    let (key, unit) = world.units_mut().insert(record, true);
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: false, load_buttons: false };
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
+    let class_id = crate::ids::ClassId::new(3);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UNIT_TYPE_GRANARY as u32;
+    world.unit_classes_mut().insert(class_id, class);
+    let part = world.units_mut().get_mut(key).unwrap();
+    part.rts.mUnitID = 89;
+    part.unit.mUnitClass = Some(class_id);
+    assert_eq!(walk.resume(&mut world), PartAction::Refresh);
+    assert!(matches!(
+        world.take_outputs().unwrap().as_slice(),
+        [crate::world::outputs::Output::Replant { unit_id: 89 }]
+    ));
+    assert!(!world.units().get(key).unwrap().complex.mIsPaidFor);
+    assert_eq!(walk.resume(&mut world), PartAction::Done);
+    assert!(world.units().get(key).unwrap().complex.mIsPaidFor);
 }
 
 #[test]
@@ -404,9 +524,13 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
         map.tile_mut(x as i64, y as i64).unwrap().add_unit_raw(h);
     }
     world.install_map(map);
-    for _ in 0..2 {
-        find_contacts_in(&mut world, unit);
-    }
+    let u = world.units_mut().get_mut(actor).unwrap();
+    u.rts.mIsValid = true;
+    u.rts.mTileX = 1;
+    u.tile_node = Some(Default::default());
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(0, 1).is_none());
+    assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
+    find_contacts_in(&mut world, unit);
     assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
     assert_eq!(world.units().holders(actor), Some(3));
     for id in [first, last] {
@@ -416,6 +540,11 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     for id in [hidden, other] {
         assert_eq!(world.units().holders(id), Some(1));
     }
+    // The second placement must defer rebuilding until both old holders are released.
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(0, 1).is_some());
+    assert!(world.units().get(actor).unwrap().contacts().is_empty());
+    assert!(world.units().get(last).unwrap().contacts().is_empty());
+    assert_eq!(world.units().get(first).unwrap().contacts(), [unit]);
 }
 
 #[test]
@@ -510,10 +639,48 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     before.credit(&mut world, handle);
     assert_eq!(world.player(key).unwrap().saved.mInsuranceRefunds, [309, 10, 0, 0, 0]);
     let mut notice = NextNotice { player: handle, before: before.totals, start: 0 };
-    assert_eq!(notice.resolve(&world, 0), Some((0, 300)));
+    let first = notice.resolve(&world, 0).unwrap();
+    assert_eq!((first.index, first.shown), (0, 300));
+    assert_eq!(first.colour, Some(crate::world::PlayerView::from_player(world.player(key).unwrap()).color()));
     notice.start = 1;
     world.player_mut(key).unwrap().saved.mInsuranceRefunds[1] = 19;
-    assert_eq!(notice.resolve(&world, 0), Some((1, 19)));
+    world.player_mut(key).unwrap().objects.mColor.red = 0.75;
+    let second = notice.resolve(&world, 0).unwrap();
+    assert_eq!((second.index, second.shown), (1, 19));
+    assert_eq!(second.colour.unwrap()[0], 0.75);
     notice.start = 2;
     assert_eq!(notice.resolve(&world, 0), None);
+}
+
+#[test]
+fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() {
+    let mut world = crate::World::new();
+    let (first, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (third, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (key, next) in [(first, second), (second, third)] {
+        let part = &mut world.units_mut().get_mut(key).unwrap().complex;
+        part.mIsBuilt = true;
+        part.mNextPart = Some(next);
+        part.mIsPaidFor = false;
+    }
+    let fresh = &mut world.units_mut().get_mut(third).unwrap().complex;
+    fresh.mIsBuilt = false;
+    fresh.mIsPaidFor = false;
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: false, load_buttons: true };
+    assert_eq!(walk.resume(&mut world), PartAction::Refresh);
+    assert_eq!(walk.part, last);
+    assert!(world.units().get(first).unwrap().complex.mIsPaidFor);
+    assert!(world.units().get(second).unwrap().complex.mIsPaidFor);
+    assert!(world.units().get(third).unwrap().complex.mIsBuilt);
+    assert!(!world.units().get(third).unwrap().complex.mIsPaidFor);
+
+    let (extra, extra_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(extra).unwrap().complex.mIsBuilt = false;
+    world.units_mut().get_mut(third).unwrap().complex.mNextPart = Some(extra);
+    assert_eq!(walk.resume(&mut world), PartAction::Refresh);
+    assert_eq!(walk.part, extra_handle);
+    assert!(world.units().get(third).unwrap().complex.mIsPaidFor);
+    assert_eq!(walk.resume(&mut world), PartAction::Done);
+    assert!(world.units().get(extra).unwrap().complex.mIsPaidFor);
 }

@@ -212,14 +212,12 @@ fn remove_for(host: &dyn LocationHost, goal: u64) {
 
 /// The location goal's host calls beyond the common ones.
 pub trait LocationHost: GoalHost {
-    /// the unit's class's `mCategory`
-    fn unit_category(&mut self, unit: u64) -> i64;
+    /// Resolve the move and update the search timer before notifying the class.
+    fn starting_action(&mut self, unit: u64, destination: EeUnitsLocationGoal) -> i64;
     /// the unit's `mPhysicalModel.GetLocation()`
     fn unit_transformation(&mut self, unit: u64) -> GeTransformation;
     /// the unit's `SetTransformation(t, true)`
     fn set_transformation(&mut self, unit: u64, t: &GeTransformation);
-    /// the unit's `SetTargetSearchTimer(value)`
-    fn set_target_search_timer(&mut self, unit: u64, value: i64);
     /// `mGoalQueues[0].mGoals.size()`
     fn goal_queue_len(&mut self, unit: u64) -> i64;
     /// the file's `float` calls
@@ -331,19 +329,39 @@ pub fn start(goal: u64, unit: u64, host: &mut dyn LocationHost) {
 }
 
 fn start_at(x: EeUnitsLocationGoal, unit: u64, host: &mut dyn LocationHost) {
-    let category = host.unit_category(unit);
-    if category != CATEGORY_AIRPLANE && category != CATEGORY_PLANET_SPACESHIP {
-        let t = host.unit_transformation(unit);
-        let position = [t.x(), t.y(), t.z()];
-        if position[0] == x.location[0] && position[1] == x.location[1] && position[2] == x.location[2] {
-            host.start_action(unit, if x.should_face { ACTION_TURN_TO_UNIT_FACING } else { ACTION_IDLE });
-            return;
-        }
-        if !x.forced_move {
-            host.set_target_search_timer(unit, 0);
+    let action = host.starting_action(unit, x);
+    host.start_action(unit, action);
+}
+
+fn airborne(category: i64) -> bool {
+    matches!(category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
+}
+
+impl EeUnitsLocationGoal {
+    /// Aircraft skip the position test and keep their target timer.
+    fn movement(self, position: Option<[f32; 3]>) -> (i64, bool) {
+        match position {
+            None => (ACTION_PREPARE_TO_MOVE, false),
+            Some(p) if p == self.location => {
+                (if self.should_face { ACTION_TURN_TO_UNIT_FACING } else { ACTION_IDLE }, false)
+            }
+            Some(_) => (ACTION_PREPARE_TO_MOVE, !self.forced_move),
         }
     }
-    host.start_action(unit, ACTION_PREPARE_TO_MOVE);
+
+    pub(super) fn prepare_start(self, world: &mut crate::World, unit: u64) -> i64 {
+        let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+        let category = view.class_in(world).map_or(0, |c| c.category() as i64);
+        let position = (!airborne(category)).then(|| {
+            let t = GeTransformation { m: view.transform_in(world) };
+            [t.x(), t.y(), t.z()]
+        });
+        let (action, reset) = self.movement(position);
+        if reset {
+            world.units_mut().get_by_handle_mut(unit).expect("a unit handle").complex.mTargetSearchTimer = 0;
+        }
+        action
+    }
 }
 
 /// `EvaluateCondition`: facing done (`FaceYaw`), facing not required (no facing, or more goals queued after this

@@ -46,7 +46,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
     let mut h = Mock { turret_angles: vec![0., 1.5, -0.25], turret_rate: 10., ..Default::default() }
         .with_life(&[true])
         .with_seconds(0.1);
-    turn_turrets(&mut h, 1, 2);
+    TurretAim::read(&crate::World::new(), None).turn(&mut h, 2);
     assert!(h.goal_queries.is_empty());
     assert_eq!(h.turret_models, [2]);
     assert_eq!(h.turret_reads, [0, 1, 2]);
@@ -59,17 +59,32 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
 #[test]
 fn a_dead_unit_does_not_turn_its_turrets_back() {
     let mut h = Mock { turret_angles: vec![1., 2.], ..Default::default() };
-    turn_turrets_back(&mut h, 1, 2);
+    TurretAim::Rest.turn(&mut h, 2);
     assert!(h.turret_models.is_empty());
     assert!(h.edits.is_empty());
 }
 
 #[test]
 fn turrets_aim_at_a_simple_target_tile() {
-    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(9).with_coords(3, 0);
-    turn_turrets(&mut h, 1, 2);
-    assert!(h.coord_reads == [9]);
-    assert!(h.physical_reads.is_empty());
+    let mut world = crate::World::new();
+    let mut simple = Box::new(crate::world::Unit::new(false));
+    simple.rts.mTileX = 3;
+    simple.rts.mTileY = 7;
+    let (_, target) = world.units_mut().insert(simple, false);
+    let id = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    world.goals_mut().set_kind_state(
+        id.to_raw(),
+        crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target,
+            ..Default::default()
+        }),
+    );
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mGoalState = Some(id);
+    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Point([3., 7.]));
+    let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    unit.complex.mGoalState = Some(heal);
+    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal.to_raw()));
 }
 
 #[test]
@@ -109,11 +124,15 @@ fn ripples_wait_on_land_and_count_on_water() {
 fn ripples_appear_only_under_water() {
     let mut h = Mock::default().visible().with_tile(8).at_height(-1.0);
     h.ripple_points = vec![[1., 2., -0.5], [3., 4., 0.], [5., 6., -0.25]];
-    create_ripples(&mut h, 1, 2);
+    h.current_tile = 4;
+    h.terrain = TERRAIN_DEEP_WATER;
+    update_ripples(&mut h, 1, 2);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
     assert_eq!(h.ripple_emissions, [(1, [1., 2., -0.5]), (1, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
-    create_ripples(&mut h, 1, 2);
+    h.current_tile = 4;
+    h.terrain = TERRAIN_DEEP_WATER;
+    update_ripples(&mut h, 1, 2);
     assert!(h.transform_reads.is_empty());
 }
 
@@ -156,19 +175,41 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
     assert_eq!(h.health_changes, [(2, 9)]);
     assert_eq!(h.panel_resets, 0);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(4)));
+    h.selected_unit = Some(2);
+    regenerate(&mut h, 1, 2);
+    assert_eq!(h.panel_resets, 1);
+    h.regeneration.timer = 4;
+    regenerate(&mut h, 1, 2);
+    assert_eq!(h.panel_resets, 1);
 }
 
 #[test]
 fn a_placed_unit_joins_the_region_of_its_tile() {
-    let mut h = Mock::default().placed().with_coords(17, 9).with_complex(55);
-    h.regions = crate::combat::regions::EeCombatUnitRegions::new(3, 8);
-    region(&mut h, 1, 2, true);
-    assert_eq!(h.regions.region(2, 1).unwrap(), &[55]);
-    region(&mut h, 1, 2, false);
-    assert!(h.regions.region(2, 1).unwrap().is_empty());
-    h.path_marker = true;
-    region(&mut h, 1, 2, true);
-    assert!(h.regions.region(2, 1).unwrap().is_empty());
+    let mut w = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.init_unit_regions(3, 8);
+    w.install_map(map);
+    let class = crate::ids::ClassId::new(1);
+    w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = w.units_mut().get_mut(id).unwrap();
+    u.rts.mTileX = 17;
+    u.rts.mTileY = 9;
+    u.unit.mUnitClass = Some(class);
+    u.unit.mComplexUnit = Some(id);
+    let members = |w: &crate::World| w.map().unwrap().unit_regions_ref().unwrap().region(2, 1).unwrap().clone();
+    region(&mut w, handle, true);
+    assert!(members(&w).is_empty());
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    region(&mut w, handle, true);
+    assert_eq!(members(&w), [handle]);
+    region(&mut w, handle, false);
+    assert!(members(&w).is_empty());
+    for kind in [0x104, 0xdf] {
+        w.class_mut(class).unwrap().fields.mUnitType = kind;
+        region(&mut w, handle, true);
+        assert!(members(&w).is_empty());
+    }
 }
 
 #[test]
@@ -423,10 +464,30 @@ fn animation_samples_stay_with_the_tick_session_across_a_frame_change() {
     let (id, handle) = world.units_mut().insert(Box::new(unit), false);
     let graphics = world.shared.graphics.clone();
     let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
-    let before = AnimationSnapshot::sample(owner, 0, handle);
+    let before = owner.inspect(|world| AnimationSnapshot::sample(world, 0, handle));
     owner.update(|w| w.units_mut().get_mut(id).unwrap().physical_model.frame = 12);
-    let after = AnimationSnapshot::sample(owner, 0, handle);
+    let after = owner.inspect(|world| AnimationSnapshot::sample(world, 0, handle));
 
     assert!(Arc::ptr_eq(&before.graphics, &graphics));
     assert_eq!((before.input.state, before.input.frame, after.input.frame), (8, 11, 12));
+}
+
+#[test]
+fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
+    let world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    let mut reads = 0;
+    let (input, stream) = AnimationSnapshot::for_tick(|| {
+        reads += 1;
+        unit.complex.mAnimation = reads;
+        unit.physical_model.frame = reads + 5;
+        let mut sample = AnimationSnapshot::read(&world, Some(&unit), 0, Some(reads * 10));
+        if reads == 1 {
+            sample.model = Some(0);
+        }
+        sample
+    });
+    assert_eq!(reads, 3);
+    assert_eq!((input.state, input.frame, input.tick_ms), (2, 8, 30));
+    assert!(std::sync::Arc::ptr_eq(&stream, &world.shared.random));
 }

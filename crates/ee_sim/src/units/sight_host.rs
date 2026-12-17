@@ -3,71 +3,125 @@
 #![cfg(not(test))]
 
 use crate::app::sight_capture::Sight;
-use crate::units::sight::{sight, EeUnitsSightUnit, SightHost};
+use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, SightHost};
 use crate::units::tile_sight_host as ts;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
 use ts::OwnedGame;
 
-fn unit_sight(world: &crate::World, u: u64) -> EeUnitsSightUnit {
-    let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
-    let class = view.class_in(world).expect("ee_units::sight: the unit's class");
-    let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-    let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
-    let hit_points: i32 = view.hit_points() as i32;
-    let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
-    EeUnitsSightUnit {
-        line_of_sight: stats + view.sight(),
-        player: player.map_or(0, |p| p.handle()),
-        save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
-        hit_points,
-        is_built: u8::from(view.is_built()),
-        land_building: u8::from({
-            let cat = class.category();
-            crate::units::cls_dispatch::is_land_building(cat as usize)
-        }),
-        tile_size: class.tile_size() as i32,
-        wonder_bonus,
-        node_kind: player
-            .and_then(|p| p.tech_tree_in(world))
-            .and_then(|tree| tree.node(class.technology()))
-            .and_then(|node| node.data().map(|d| d.mKind))
-            .unwrap_or(-1),
+pub(crate) struct PreparedSight {
+    source: EeUnitsSightUnit,
+    publication: crate::world::view::WorldPublication,
+}
+
+impl PreparedSight {
+    pub(super) fn read(world: &crate::World, u: u64) -> Self {
+        let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
+        Self::from_view(world, view)
+    }
+
+    pub(crate) fn complex(world: &crate::World, unit: u64, at: Option<(u32, u32)>) -> Option<(Self, [u32; 2])> {
+        let view = crate::world::UnitView::from_world_handle(world, unit)?;
+        let fields = view.rts_fields();
+        if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let (x, y) = at.unwrap_or((fields.mTileX as u32, fields.mTileY as u32));
+        Some((Self::from_view(world, view), [x, y]))
+    }
+
+    fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
+        let class = view.class_in(world).expect("ee_units::sight: the unit's class");
+        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
+        let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
+        let hit_points: i32 = view.hit_points() as i32;
+        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
+        let publication = crate::world::view::WorldPublication::for_player(player);
+        let footprint_visible = if hit_points > 0 && view.is_built() {
+            false
+        } else {
+            let current = publication.clone().read().view().and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+            player.is_some_and(|p| {
+                p.handle() == current
+                    || PlayerView::from_world_handle(world, current).is_some_and(|a| {
+                        a.enemy(p.id() as usize) == 0
+                            && p.enemy(a.id() as usize) == 0
+                            && a.shared_los()
+                            && p.shared_los()
+                    })
+            })
+        };
+        let foundation = view.rts_fields().mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            && view.complex_fields().mIsFoundation;
+        Self {
+            source: EeUnitsSightUnit {
+                footprint_visible,
+                foundation,
+                updates_enabled: world.sight_updates_enabled,
+                line_of_sight: stats + view.sight(),
+                player: player.map_or(0, |p| p.handle()),
+                save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
+                hit_points,
+                is_built: u8::from(view.is_built()),
+                land_building: u8::from({
+                    let cat = class.category();
+                    crate::units::cls_dispatch::is_land_building(cat as usize)
+                }),
+                tile_size: class.tile_size() as i32,
+                wonder_bonus,
+                node_kind: player
+                    .and_then(|p| p.tech_tree_in(world))
+                    .and_then(|tree| tree.node(class.technology()))
+                    .and_then(|node| node.data().map(|d| d.mKind))
+                    .unwrap_or(-1),
+            },
+            publication,
+        }
+    }
+    pub(crate) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
+        let token = self.publication.read_for(owner);
+        sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
     }
 }
+
+struct NextSharer<'a> {
+    building: &'a mut BuildingSight,
+    current: u64,
+}
+
+impl super::player::PlayerQuery for NextSharer<'_> {
+    type Output = Option<(u64, bool)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use ee_data::world_constants::EEWorldConstant;
+        let source = PlayerView::from_world_handle(world, player);
+        self.building.advance(
+            self.current,
+            |_, wonder| {
+                let sharers = source
+                    .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
+                    .unwrap_or_default();
+                let radius =
+                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
+                (sharers, radius)
+            },
+            |viewer| {
+                let local = if viewer == player { source } else { PlayerView::from_world_handle(world, viewer) };
+                local.is_some_and(|p| p.shared_los())
+            },
+        )
+    }
+}
+
 impl SightHost for OwnedGame<'_> {
-    fn updates_enabled(&mut self) -> bool {
-        crate::units::uu_cases::sight_updates_enabled_in(self.owner)
-    }
-    fn is_foundation(&mut self, u: u64) -> bool {
-        crate::units::rec::with_unit_in(self.owner, u, |u| {
-            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation
-        })
-        .unwrap_or(false)
-    }
-    fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32) {
-        crate::units::cu_more::add_center_offset(&mut crate::units::cu_body::game::Game::for_owner(self.owner), u, x, y)
-    }
     fn current_player(&mut self) -> u64 {
         self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
-    fn shared_los(&mut self, player: u64) -> bool {
-        self.owner.inspect(|world| PlayerView::from_world_handle(world, player).is_some_and(|p| p.shared_los()))
-    }
-    fn allied(&mut self, a: u64, b: u64) -> bool {
-        a == b
-            || self.owner.inspect(|world| {
-                let Some(pa) = PlayerView::from_world_handle(world, a) else { return false };
-                let Some(pb) = PlayerView::from_world_handle(world, b) else { return false };
-                pa.enemy(pb.id() as usize) == 0 && pb.enemy(pa.id() as usize) == 0
-            })
-    }
-    fn sharers(&mut self, player: u64) -> Vec<u64> {
-        self.owner.inspect(|world| {
-            PlayerView::from_world_handle(world, player)
-                .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
-                .unwrap_or_default()
-        })
+    fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
+        let current = self.current_player();
+        let Some(player) = building.records_for(current).and_then(|p| super::player::refs_of(self.owner, p)) else {
+            return building.next_remote();
+        };
+        player.read(NextSharer { building, current })
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
@@ -91,11 +145,8 @@ impl SightHost for OwnedGame<'_> {
     fn show(&mut self, on: bool, x: i32, y: i32) {
         self.show_scope_tile(x, y, on);
     }
-    fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32) {
-        use ee_data::world_constants::EEWorldConstant;
-        let radius =
-            self.owner.inspect(|world| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
-        ts::sight_near_in(self.owner, player, [x, y], radius, false, on);
+    fn wonder_sight(&mut self, on: bool, player: u64, at: [f32; 2], radius: f32) {
+        ts::sight_near_in(self.owner, player, at, radius, false, on);
     }
     fn num_players(&mut self) -> u32 {
         self.token.view().map_or(0, |w| w.num_players() as u32)
@@ -105,8 +156,14 @@ impl SightHost for OwnedGame<'_> {
     }
 }
 
-/// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
-pub fn ee_units_sight(owner: &dyn GameWorld, unit: u64, x: u32, y: u32, on: bool) {
-    let source = owner.inspect(|w| unit_sight(w, unit));
-    ts::with_player_in(owner, source.player, |game| sight(source, game, unit, x, y, on));
+/// A complex unit can change kind or disappear during off-map removal.
+/// Resolve its identity, coordinates and entire sight input in one read.
+pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
+    let source = super::unit_queries::UnitQueries { unit, class: 0 };
+    let Some((prepared, point)) =
+        source.inspect_target_for(owner, |target| PreparedSight::complex(target.world, unit, at))
+    else {
+        return;
+    };
+    prepared.run(owner, point, on);
 }

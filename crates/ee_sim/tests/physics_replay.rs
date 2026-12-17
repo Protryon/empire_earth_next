@@ -206,17 +206,35 @@ impl Driver {
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
         let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        ee_sim::astar::pm::update(owner);
+        if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(owner) {
+            while let Some(phase) = paths.run() {
+                use ee_sim::astar::pm::PathPhase;
+                match phase {
+                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
+                    PathPhase::Repair(mut repair) => {
+                        while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
+                            repair = next;
+                        }
+                    }
+                }
+            }
+        }
         let area_due = tick.area_check_due();
         let shift_due = tick.shift_check_due();
-        tick.player_tick().update_units(owner, None, 16).unwrap();
-        let income = shared.random.generate_int(10, 20);
-        player_kind::add_resource(owner, self.player, 2, income);
-        if area_due {
-            let price = owner.inspect(|w| PreparedCost::in_world(w, self.technology, 3).resource(2, 1.0));
-            assert_eq!(price, 12);
-            player_kind::take_resource(owner, self.player, 2, price);
+        let mut updates = tick.player_tick().update_units(None, 16);
+        while let Some(phase) = updates.run(owner) {
+            owner.update(|world| phase.prepare(world));
         }
+        updates.finish().unwrap();
+        let income = shared.random.generate_int(10, 20);
+        owner.update(|world| {
+            player_kind::add_resource_in(world, self.player, 2, income);
+            if area_due {
+                let price = PreparedCost::in_world(world, self.technology, 3).resource(2, 1.0);
+                assert_eq!(price, 12);
+                player_kind::take_resource_in(world, self.player, 2, price);
+            }
+        });
 
         let fire = ContagionFunctor {
             fields: EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_FIRE, mUpdates: 1, ..Default::default() },
@@ -496,4 +514,51 @@ fn restored_units_step_backwards_through_the_saved_order() {
     payload.extend(2_u32.to_le_bytes());
     payload.extend(hash.to_le_bytes());
     assert_eq!(bytes, ee_sim::app::capture::record_bytes(tag, &payload));
+}
+
+#[test]
+fn restored_computer_can_scan_before_collection_without_a_game_driver() {
+    use ee_sim::ai::next_game::schedule::Tick;
+
+    let mut world = World::new();
+    let slot = PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::new(Player::new()));
+    assert!(Tick::begin_in(&world, 10_000, false, &7).is_none());
+
+    // A restored computer can already have micro work before the published
+    // roster gets rebuilt. With no VM, its scan finishes in a single edit.
+    let mut restored = World::new();
+    let mut seat = Box::new(Player::new_computer());
+    seat.rts.mPlayerID = 1;
+    restored.set_player(slot, seat);
+    let tick = Tick::begin_in(&restored, 10_000, true, &7).expect("unscheduled computer");
+    assert!(tick.trace_line().is_none());
+    let mut run = tick.start(None);
+    assert!(Tick::begin_in(&world, 11_000, false, &8).is_none());
+    assert!(!run.advance_in(&mut restored));
+    assert!(Tick::begin_in(&restored, 11_000, false, &8).is_some());
+}
+
+#[test]
+fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
+    use ee_sim::units::player_tick::PlayerTick;
+    use std::sync::atomic::Ordering;
+
+    let store = WorldStore::new(World::new());
+    let shared = store.shared();
+    let tick = PlayerTick { game_time: 0, elapsed: 0.0, tick_ms: 16 };
+    for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
+        store.update(|world| active_set_list_in(world, StepList::Update, ids));
+        shared.stepping_unit.store(42, Ordering::Relaxed);
+        let mut updates = tick.update_units(None, 16);
+        let mut phases = 0;
+        while let Some(phase) = updates.run(&store) {
+            store.update(|world| phase.prepare(world));
+            phases += 1;
+        }
+        updates.finish().unwrap();
+        assert_eq!(phases, ids.len().max(1));
+        assert_eq!(store.inspect(World::tick_count), expected_ticks);
+        assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
+    }
 }

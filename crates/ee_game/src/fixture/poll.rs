@@ -10,8 +10,7 @@ use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
 // the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-use ee_render::gx::ffi::test_read_frame;
-use ee_render::gx::ffi::test_set_present_hook;
+use ee_render::gx::ffi::{read_frame, test_set_present_hook, FrameImage, PresentedFrame};
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
@@ -85,12 +84,12 @@ pub fn start() {
 
 /// Before every presented frame (the render thread): when a frame was asked for, writes it to <dir>/frame.bmp
 /// (atomically: .tmp + rename), a top-down 32-bit BMP.
-extern "C" fn present_hook(_window: *mut std::ffi::c_void, frame: *mut std::ffi::c_void) {
+fn present_hook(frame: PresentedFrame) {
     if !FRAME_WANTED.swap(false, Ordering::SeqCst) {
         return;
     }
     let Some(dir) = DIRECTORY.get() else { return };
-    let Some((width, height, pixels)) = test_read_frame(frame) else { return };
+    let Some(FrameImage { width, height, bgra: pixels }) = read_frame(frame) else { return };
     let temporary = format!("{dir}/frame.tmp");
     let mut bytes = text::bmp_header(u64::from(width), u64::from(height)).to_vec();
     bytes.extend_from_slice(&pixels);

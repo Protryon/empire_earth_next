@@ -2,7 +2,9 @@
 
 use crate::net::msgmgr::Msg;
 use crate::net::native;
-use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg as QMsg, QHost, Thr};
+use ee_base::fs::{self, FileHandle};
+
+use crate::net::qhost::{FileAccess, Msg as QMsg, QHost, Wait};
 
 /// Shared operations for the lock-step client, server, and playback queues.
 /// A received packet is decoded by the session that owns the network queue.
@@ -19,15 +21,18 @@ pub struct MessageIo {
     pub import_transfer: fn(&[u8]) -> Msg,
     pub transfer_data: fn(Msg) -> Vec<u8>,
     pub set_transfer_data: fn(Msg, &[u8]),
-    pub create_transfer_file: fn(&[u8], u32) -> FileH,
-    pub file_name: fn(FileH) -> Vec<u8>,
-    pub file_write: fn(FileH, &[u8]) -> (i32, u32),
-    pub file_read: fn(FileH, &mut [u8]) -> (i32, u32),
-    pub file_read_u32: fn(FileH, &mut u32) -> i32,
+    /// The received transfer's file, made and open for writing (None: none made).
+    pub create_transfer_file: fn(&[u8], u32) -> Option<FileHandle>,
+    pub file_name: fn(FileHandle) -> Vec<u8>,
+    /// How many bytes were written.
+    pub file_write: fn(FileHandle, &[u8]) -> fs::Result<usize>,
+    /// How many bytes were read.
+    pub file_read: fn(FileHandle, &mut [u8]) -> fs::Result<usize>,
+    pub file_read_u32: fn(FileHandle) -> fs::Result<u32>,
 }
 
 /// What the game serves the queues (`lagloss`, `recplay`): its messages' reference counts and sizes, and the record
-/// file. Each operation takes its own arguments; a record-file status is a `Result` carrying the engine's code.
+/// file. Each operation takes its own arguments; a record-file status is the file system's `Result`.
 /// The clock, events, threads, verification and floating-point control are the engine's own (`native.rs`).
 pub trait QueueServices: Send + Sync {
     /// `NEMessage::Reference`
@@ -37,15 +42,15 @@ pub trait QueueServices: Send + Sync {
     /// `NEMessage::ExportSize`
     fn msg_export_size(&self, m: QMsg) -> u32;
     /// `FSFileSpec::Create`
-    fn file_create(&self, f: FileH) -> Result<(), FileError>;
+    fn file_create(&self, f: FileHandle) -> fs::Result<()>;
     /// `FSFileSpec::Delete`
-    fn file_delete(&self, f: FileH) -> Result<(), FileError>;
+    fn file_delete(&self, f: FileHandle) -> fs::Result<()>;
     /// `FSFileSpec::Open(access)`
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError>;
+    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()>;
     /// `FSFileSpec::Close`
-    fn file_close(&self, f: FileH);
+    fn file_close(&self, f: FileHandle);
     /// `FSFileSpec::Write(unsigned long)`: four bytes
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError>;
+    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()>;
 }
 
 /// The queues' host (`qhost::QHost`): the game's [`QueueServices`] and [`MessageIo`], the engine's clock, events and
@@ -56,6 +61,9 @@ pub struct QueueAdapter {
 }
 
 impl QHost for QueueAdapter {
+    type Event = native::Event;
+    type Thread = native::Thread;
+    type File = FileHandle;
     fn time(&self) -> u32 {
         native::time()
     }
@@ -68,28 +76,27 @@ impl QHost for QueueAdapter {
     fn fpu_check(&self) {
         native::fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         native::event_new()
     }
-    fn event_free(&self, e: Ev) {
-        native::event_free(e)
-    }
-    fn event_set(&self, e: Ev) {
+    /// The event goes with its last holder.
+    fn event_free(&self, _e: &native::Event) {}
+    fn event_set(&self, e: &native::Event) {
         native::event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         native::event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         native::event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        native::thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        native::thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         native::thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         native::thread_free(t)
     }
     fn msg_reference(&self, m: QMsg) {
@@ -114,36 +121,38 @@ impl QHost for QueueAdapter {
     fn deliver(&self, _kind: u32, _m: QMsg) -> i32 {
         0
     }
-    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.services.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
         self.services.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
         self.services.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: FileHandle) {
         self.services.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
-        FileError::check((self.io.file_write)(f, data).0)
+    fn file_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<()> {
+        (self.io.file_write)(f, data).map(drop)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.services.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
-        FileError::check((self.io.file_read_u32)(f, value))
+    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
+        *value = (self.io.file_read_u32)(f)?;
+        Ok(())
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
-        FileError::check((self.io.file_read)(f, buf).0)
+    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<()> {
+        (self.io.file_read)(f, buf).map(drop)
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::net::qhost::{export_timestamped, ERROR_ALREADY_EXISTS, ERROR_OK};
+    use crate::net::qhost::export_timestamped;
+    use ee_base::fs::spec::TempSpec;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
@@ -153,22 +162,22 @@ pub(crate) mod tests {
         Reference(QMsg),
         Dereference(QMsg),
         ExportSize(QMsg),
-        Create(FileH),
-        Delete(FileH),
-        Open(FileH, FileAccess),
-        Close(FileH),
-        WriteU32(FileH, u32),
+        Create(FileHandle),
+        Delete(FileHandle),
+        Open(FileHandle, FileAccess),
+        Close(FileHandle),
+        WriteU32(FileHandle, u32),
     }
 
     /// Logs every call in order and answers the record-file calls from a script.
     #[derive(Default)]
     pub(crate) struct Log {
         pub(crate) calls: Mutex<Vec<Call>>,
-        answers: Mutex<VecDeque<Result<(), FileError>>>,
+        answers: Mutex<VecDeque<fs::Result<()>>>,
     }
 
     impl Log {
-        fn file(&self, call: Call) -> Result<(), FileError> {
+        fn file(&self, call: Call) -> fs::Result<()> {
             self.calls.lock().unwrap().push(call);
             self.answers.lock().unwrap().pop_front().unwrap_or(Ok(()))
         }
@@ -185,19 +194,19 @@ pub(crate) mod tests {
             self.calls.lock().unwrap().push(Call::ExportSize(m));
             3
         }
-        fn file_create(&self, f: FileH) -> Result<(), FileError> {
+        fn file_create(&self, f: FileHandle) -> fs::Result<()> {
             self.file(Call::Create(f))
         }
-        fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+        fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
             self.file(Call::Delete(f))
         }
-        fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+        fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
             self.file(Call::Open(f, access))
         }
-        fn file_close(&self, f: FileH) {
+        fn file_close(&self, f: FileHandle) {
             self.calls.lock().unwrap().push(Call::Close(f));
         }
-        fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+        fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
             self.file(Call::WriteU32(f, value))
         }
     }
@@ -212,34 +221,31 @@ pub(crate) mod tests {
             import_transfer: |_| 0,
             transfer_data: |_| Vec::new(),
             set_transfer_data: |_, _| {},
-            create_transfer_file: |_, _| 0,
+            create_transfer_file: |_, _| None,
             file_name: |_| Vec::new(),
-            file_write: |_, data| (ERROR_OK, data.len() as u32),
-            file_read: |_, _| (ERROR_OK, 0),
-            file_read_u32: |_, _| ERROR_OK,
+            file_write: |_, data| Ok(data.len()),
+            file_read: |_, _| Ok(0),
+            file_read_u32: |_| Ok(0),
         }
     }
 
-    fn adapter(answers: &[Result<(), FileError>]) -> (QueueAdapter, Arc<Log>) {
+    fn adapter(answers: &[fs::Result<()>]) -> (QueueAdapter, Arc<Log>) {
         let log = Arc::new(Log::default());
         log.answers.lock().unwrap().extend(answers.iter().copied());
         (QueueAdapter { services: Box::new(log.clone()), io: io() }, log)
     }
 
-    fn err(code: i32) -> Result<(), FileError> {
-        FileError::check(code)
+    fn err(code: i32) -> fs::Result<()> {
+        fs::Error::check(code)
+    }
+
+    /// A file the test names (the queues and the logging services never use it).
+    pub(crate) fn file() -> FileHandle {
+        FileHandle::own(TempSpec::default())
     }
 
     #[test]
-    fn engine_status_codes_round_trip_through_file_errors() {
-        assert_eq!(FileError::check(ERROR_OK), Ok(()));
-        assert_eq!(FileError::check(ERROR_ALREADY_EXISTS), Err(FileError::ALREADY_EXISTS));
-        for code in [1, ERROR_ALREADY_EXISTS, 0x11, -1, i32::MIN] {
-            let e = FileError::check(code).unwrap_err();
-            assert_eq!(e.code(), code);
-            assert_eq!(FileError::status(Err(e)), code);
-        }
-        assert_eq!(FileError::status(Ok(())), ERROR_OK);
+    fn file_access_values() {
         assert_eq!((FileAccess::Read.bits(), FileAccess::Write.bits()), (1, 2));
     }
 
@@ -247,26 +253,29 @@ pub(crate) mod tests {
     /// comes back to the queue unchanged.
     #[test]
     fn record_file_calls_keep_their_order_and_error_codes() {
-        let (q, log) = adapter(&[Err(FileError::ALREADY_EXISTS), Ok(()), err(5), Ok(()), err(-7)]);
-        assert_eq!(q.file_create(9), Err(FileError::ALREADY_EXISTS));
-        assert_eq!(q.file_delete(9), Ok(()));
-        assert_eq!(q.file_create(9).map_err(FileError::code), Err(5));
-        assert_eq!(q.file_open(9, FileAccess::Write), Ok(()));
-        assert_eq!(q.file_write_u32(9, 0x1234_5678).map_err(FileError::code), Err(-7));
-        q.file_close(9);
-        assert_eq!(q.file_open(4, FileAccess::Read), Ok(()));
+        let (q, log) = adapter(&[Err(fs::Error::AlreadyExists), Ok(()), err(5), Ok(()), err(-7)]);
+        let (nine, four) = (file(), file());
+        assert_eq!(q.file_create(nine), Err(fs::Error::AlreadyExists));
+        assert_eq!(q.file_delete(nine), Ok(()));
+        assert_eq!(q.file_create(nine).map_err(fs::Error::code), Err(5));
+        assert_eq!(q.file_open(nine, FileAccess::Write), Ok(()));
+        assert_eq!(q.file_write_u32(nine, 0x1234_5678).map_err(fs::Error::code), Err(-7));
+        q.file_close(nine);
+        assert_eq!(q.file_open(four, FileAccess::Read), Ok(()));
         assert_eq!(
             *log.calls.lock().unwrap(),
             [
-                Call::Create(9),
-                Call::Delete(9),
-                Call::Create(9),
-                Call::Open(9, FileAccess::Write),
-                Call::WriteU32(9, 0x1234_5678),
-                Call::Close(9),
-                Call::Open(4, FileAccess::Read),
+                Call::Create(nine),
+                Call::Delete(nine),
+                Call::Create(nine),
+                Call::Open(nine, FileAccess::Write),
+                Call::WriteU32(nine, 0x1234_5678),
+                Call::Close(nine),
+                Call::Open(four, FileAccess::Read),
             ]
         );
+        nine.free();
+        four.free();
     }
 
     /// The message calls interleave with the record-file calls in the order the queue made them; the export's bytes
@@ -277,15 +286,17 @@ pub(crate) mod tests {
         q.msg_reference(6);
         let record = export_timestamped(&q, 6, 0x0a0b_0c0d);
         assert_eq!(record, [0x0d, 0x0c, 0x0b, 0x0a, 3, 0, 0, 0, 6, 6, 6]);
-        assert_eq!(q.file_write(2, &record), Ok(()));
-        assert_eq!(q.file_write_u32(2, 1), Ok(()));
+        let two = file();
+        assert_eq!(q.file_write(two, &record), Ok(()));
+        assert_eq!(q.file_write_u32(two, 1), Ok(()));
         q.msg_dereference(6);
         assert_eq!(q.msg_from_bytes(Some(&[1, 2])), 2);
         assert_eq!(q.msg_from_bytes(None), 0);
         assert_eq!(q.deliver(1, 6), 0);
         assert_eq!(
             *log.calls.lock().unwrap(),
-            [Call::Reference(6), Call::ExportSize(6), Call::WriteU32(2, 1), Call::Dereference(6)]
+            [Call::Reference(6), Call::ExportSize(6), Call::WriteU32(two, 1), Call::Dereference(6)]
         );
+        two.free();
     }
 }

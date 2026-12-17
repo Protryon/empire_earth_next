@@ -15,12 +15,10 @@ pub(crate) struct Ground {
 }
 
 impl ParatroopHost for Mock {
-    fn create_plane(&mut self, _: u64, _: u64, t: &GeTransformation) -> u64 {
+    fn create_plane(&mut self, _: u64, caller: u64, t: &GeTransformation) -> u64 {
         self.ground.plane = Some([t.m[0][3], t.m[1][3], t.m[2][3]]);
+        assert_eq!(caller, 2);
         40
-    }
-    fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
-        assert_eq!((caller, plane), (2, 40))
     }
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
         self.ground.unload = Some((plane, tile));

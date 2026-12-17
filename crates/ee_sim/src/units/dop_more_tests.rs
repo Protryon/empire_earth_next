@@ -35,6 +35,16 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     assert_eq!((saved.unit, saved.player, saved.model), (u32::MAX, -1, Some(0)));
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    class.fields.mTileSize = 1;
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 4;
+    map.reserve_tiles(4);
+    map.reset_grid(16);
+    for y in 0..4 {
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, y, Some(index));
+    }
+    world.install_map(map);
     let kind = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(kind, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
@@ -43,29 +53,9 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     world.doppelganger_mut(id).unwrap().base.mUnit = UnitPtrHandle::from_raw(handle as usize);
     let model = GraphicObjectHandle::from_raw(12);
     assert_eq!(PlaceModel { model, last: 4 }.apply(&mut world, id.to_raw()), Some((true, 0, 0)));
-}
-#[test]
-fn clear_unloads_before_reset_and_preserves_the_transform() {
-    let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
-    let dop = view(&owner);
-    configure(&owner, dop, |d| {
-        d.complex.mModel = GraphicObjectHandle::from_raw(40);
-        d.complex.mTransformation.m[1][3] = 5.;
-        d.complex.mIsFoundation = true;
-        d.complex.mFrame = 77;
-    });
-    let mut called = false;
-    release_model_in(&owner, dop, GraphicObjectHandle::from_raw(40), |model| {
-        assert_eq!(model.raw(), 40);
-        assert_eq!(image(&owner, dop).complex.mFrame, 77);
-        called = true;
-    });
-    assert!(called);
-    let record = image(&owner, dop).complex;
-    assert_eq!((record.mTileX, record.mTileY, record.mFrame), (-10000, -10000, 0));
-    assert_eq!(record.mTransformation.m[1][3], 5.);
-    assert!(record.mModel.is_null() && !record.mIsFoundation);
-    release_model_in(&owner, dop, record.mModel, |_| panic!("already cleared"));
+    for y in 0..4 {
+        assert_eq!(world.map().unwrap().tile(0, y).unwrap().doppelgangers(), &[id]);
+    }
 }
 #[test]
 fn simple_images_do_not_consume_a_model_index() {
@@ -180,10 +170,44 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
         (202, 5)
     );
 
-    // release_model_in in world A resets only world A's doppelganger.
-    let mut unloaded = 0;
-    release_model_in(&owner_a, dop_raw, GraphicObjectHandle::from_raw(555), |m| unloaded = m.raw());
-    assert_eq!(unloaded, 555);
-    assert!((&owner_a as &dyn GameWorld).inspect(|w| w.doppelganger(did_a).unwrap().complex.mModel.is_null()));
+    // Retiring the image in world A must not touch the same slot in world B.
+    use crate::units::dm_body::{free, game::Game};
+    free(&mut Game::for_owner(&owner_a), dop_raw);
+    assert!((&owner_a as &dyn GameWorld).inspect(|w| w.doppelganger(did_a).is_none()));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
+}
+
+#[test]
+fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_media() {
+    use crate::units::dm_body::Records;
+    use crate::units::dm_dop::Links;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.reserve_tiles(1);
+    let (index, tile) = map.take_next_tile(0.0).unwrap();
+    world.install_map(map);
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let viewer = player.as_handle();
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mUnitID = 0x0100_0001;
+    let (key, unit) = world.units_mut().insert(source, true);
+    player.buckets[1].first = unit as usize;
+    player.buckets[1].count = 1;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let target = world.register_doppelganger(Default::default());
+    Links { unit: Some(0x0100_0001), player: Some(1), tile: Some(tile) }.apply(&mut world, target.to_raw());
+    let count = world.units().holders(key).unwrap();
+    let (model, restored) = RestoreImage.apply(&mut world, target.to_raw());
+    assert_eq!(model, None);
+    assert!(restored.linked && !restored.complex);
+    assert_eq!(restored.media.unit, unit);
+    assert_eq!(world.image(target.to_raw()).player, viewer);
+    assert_eq!(world.units().holders(key), Some(count + 1));
+    assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);
 }

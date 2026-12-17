@@ -3,7 +3,7 @@
 //! Each flood owns its node storage, fill state and per-tile identifiers.
 
 use crate::astar::area_goals::{self, EeAStarPathAreaFill, EeAStarPathSectorFill};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{graph_view, EeAStarNodeView};
 use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarHillFill};
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
@@ -91,11 +91,11 @@ pub struct EeAStarFlood {
     /// the continent tiles' kinds, the hill tiles' continents
     extra: Vec<u16>,
     /// `mTiles`: the last collected fill
-    tiles: Vec<EePoint>,
+    tiles: Vec<TilePoint>,
     /// `EEAIAStarChokePointGoal::mAreaSerials`
     serials: Vec<u32>,
     /// `EEAIAStarPathSectorGoal::mStaleTiles`
-    stale: Vec<EePoint>,
+    stale: Vec<TilePoint>,
 }
 
 /// The goal and the machine's members as the machine sees them (`EEAIAStarHooks<S, G, M>`), with the C++'s notes.
@@ -106,7 +106,7 @@ struct FloodHost<'a> {
     goal: (i32, i32),
     state: &'a mut EeAStarFloodState,
     serials: &'a mut Vec<u32>,
-    stale: &'a mut Vec<EePoint>,
+    stale: &'a mut Vec<TilePoint>,
     view: SearchView<'a>,
 }
 
@@ -135,7 +135,7 @@ impl FloodHost<'_> {
                     self.m.check_corners = self.state.sector.check_corners != 0;
                 }
                 if self.state.sector.stale {
-                    self.stale.push(EePoint { x, y });
+                    self.stale.push(TilePoint { x, y });
                 }
                 result
             }
@@ -242,13 +242,14 @@ impl EeAStarFlood {
     }
 
     /// `Run()` from `start` towards `goal` (the flood goals' goal tile: the map's size), with the capture's record.
-    pub fn run(
+    pub(super) fn run_in(
         &mut self,
         start: (i32, i32),
         goal: (i32, i32),
         view: &EeAStarWorldView,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-    ) {
+        sim: &crate::World,
+        sector: Option<u64>,
+    ) -> CaptureRun {
         self.start = start;
         self.goal = goal;
         let mut cap = CaptureRun::begin(&view.notes);
@@ -278,8 +279,12 @@ impl EeAStarFlood {
                 self.state.choke.height = self.map_size;
             }
         }
-        // Keep preparation and ASRN delivery outside the expansion borrow.
-        owner.inspect(|sim| {
+        // Return the ASRN record for delivery after the caller releases the world.
+        {
+            // Sector bounds and terrain must describe the same fill.
+            if let Some(handle) = sector {
+                self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(sim, handle);
+            }
             let mut host = FloodHost {
                 kind: self.kind,
                 m: &mut self.m,
@@ -294,7 +299,7 @@ impl EeAStarFlood {
                 machine::start(&mut self.st, &mut host);
             }
             machine::expand(&mut self.st, &mut host);
-        });
+        }
         if cap.on() {
             cap.bool(self.m.found);
             cap.bool(self.m.check_corners);
@@ -311,7 +316,7 @@ impl EeAStarFlood {
             cap.i32(goal.1);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN, &view.notes);
+        cap
     }
 
     /// `CollectTiles()`: every closed, then open, node's tile gets `id` (and the continent's kind or the hill's
@@ -331,7 +336,7 @@ impl EeAStarFlood {
             if matches!(self.kind, EeAStarFloodKind::Continent | EeAStarFloodKind::Hill) {
                 self.extra[i] = extra;
             }
-            self.tiles.push(EePoint { x, y });
+            self.tiles.push(TilePoint { x, y });
         }
         self.tiles.len()
     }
@@ -408,11 +413,11 @@ impl EeAStarFlood {
         self.m.check_corners = on;
     }
 
-    pub fn tiles(&self) -> &[EePoint] {
+    pub fn tiles(&self) -> &[TilePoint] {
         &self.tiles
     }
 
-    pub fn stale(&self) -> &[EePoint] {
+    pub fn stale(&self) -> &[TilePoint] {
         &self.stale
     }
 }
@@ -447,7 +452,7 @@ pub trait ChainGraph {
     /// `SetCount(chain_kind, id)`
     fn set_chain_id(&mut self, object: Obj, chain_kind: ChainSlot, id: u16);
     /// `GetHullCenter()` (the graph location)
-    fn center(&self, object: Obj) -> EePoint;
+    fn center(&self, object: Obj) -> TilePoint;
     /// `GetNumNeighbors()`
     fn num_neighbors(&self, object: Obj) -> u32;
     /// `GetNeighbors()[i]`
@@ -674,8 +679,8 @@ pub(crate) fn capture_graph_storage(cap: &mut CaptureRun, st: &GraphStorage) {
 mod tests {
     use super::*;
 
-    fn continents(view: &EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<EePoint>)>) {
-        let owner = crate::world::game_hooks::TestOwner::default();
+    fn continents(view: &EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<TilePoint>)>) {
+        let world = crate::World::new();
         let n = view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
         f.init(n, n);
@@ -685,7 +690,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), view, &owner);
+                f.run_in((x, y), (n, n), view, &world, None).commit(TAG_TILE_RUN, &view.notes);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();
@@ -768,7 +773,7 @@ mod tests {
         f.state.sector.unit_id = 7;
         f.state.sector.tile_count = 3;
         f.state.sector.tile_bounds = AStarRect { bottom: 2, left: 1, right: 3, top: 0 };
-        f.tiles.push(EePoint { x: 1, y: 1 });
+        f.tiles.push(TilePoint { x: 1, y: 1 });
         f.finish(None);
         assert_eq!(f.state.sector.unit_id, -1);
         assert_eq!(f.state.sector.tile_count, 0);
@@ -809,8 +814,8 @@ mod tests {
         fn set_chain_id(&mut self, o: Obj, _chain_kind: ChainSlot, id: u16) {
             self.ids[o - 1] = id;
         }
-        fn center(&self, o: Obj) -> EePoint {
-            EePoint { x: (o - 1) as i32 * 10, y: 0 }
+        fn center(&self, o: Obj) -> TilePoint {
+            TilePoint { x: (o - 1) as i32 * 10, y: 0 }
         }
         fn num_neighbors(&self, o: Obj) -> u32 {
             self.neighbors[o - 1].len() as u32

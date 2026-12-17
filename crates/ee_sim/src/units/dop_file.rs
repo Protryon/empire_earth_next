@@ -6,68 +6,55 @@ use crate::units::obj_fields::EeUnitsComplexDopFields;
 use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
-/// The typed calls of a C++ `FSFile` the fields make ([`ee_base::fs::cppfile::CppFile`]; a byte file in the tests):
-/// `Read`/`Write` of a `long` (an `int32_t` in the file), an `unsigned long` (a `uint32_t`), a `float` and a `bool`
-/// (one byte).
-pub trait DopFile {
-    fn read_i32(&mut self, v: &mut i32) -> i32;
-    fn read_u32(&mut self, v: &mut u32) -> i32;
-    fn read_f32(&mut self, v: &mut f32) -> i32;
-    fn read_u8(&mut self, v: &mut u8) -> i32;
-    fn write_i32(&mut self, v: i32) -> i32;
-    fn write_u32(&mut self, v: u32) -> i32;
-    fn write_f32(&mut self, v: f32) -> i32;
-    fn write_u8(&mut self, v: u8) -> i32;
+use ee_base::fs::field_io::FieldIo;
+
+/// Read the base and optional complex fields under the tile loader's borrow.
+/// The manager still registers the image for repair after a short read.
+pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo, (major, minor): (u32, u32)) {
+    let (status, linked) = super::dm_dop::load(world, image, file);
+    if status.is_err() {
+        return;
+    }
+    let Some(mut fields) = linked.complex else {
+        return;
+    };
+    let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, file, false);
+    let _ = read_tail(file, &mut fields, major, minor);
+    RecordEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
 }
 
 /// Read in file order, keeping every partial read. Even a failed model read
 /// replaces the saved media index, as the original initialized its local to zero.
-fn read_tail(file: &mut impl DopFile, r: &mut EeUnitsComplexDopFields, major: i64, minor: i64) -> i32 {
-    let mut model = 0;
-    let status = file.read_i32(&mut model);
-    r.mModel = GraphicObjectHandle::from_raw(model as usize);
-    if status != 0 {
-        return status;
-    }
-    macro_rules! read {
-        ($read:expr) => {{
-            let result = $read;
-            if result != 0 {
-                return result;
-            }
-        }};
-    }
-    read!(file.read_i32(&mut r.mPackedHitPoints));
-    read!(file.read_u32(&mut r.mFrame));
-    read!(file.read_u32(&mut r.mAnimation));
-    read!(file.read_f32(&mut r.mScale));
-    read!(file.read_i32(&mut r.mTileX));
-    read!(file.read_i32(&mut r.mTileY));
+fn read_tail(
+    file: &mut impl FieldIo,
+    r: &mut EeUnitsComplexDopFields,
+    major: u32,
+    minor: u32,
+) -> ee_base::fs::Result<()> {
+    let model = file.read_i32();
+    r.mModel = GraphicObjectHandle::from_raw(*model.as_ref().unwrap_or(&0) as usize);
+    model?;
+    r.mPackedHitPoints = file.read_i32()?;
+    r.mFrame = file.read_u32()?;
+    r.mAnimation = file.read_u32()?;
+    r.mScale = file.read_f32()?;
+    r.mTileX = file.read_i32()?;
+    r.mTileY = file.read_i32()?;
     if major == 0 && minor < 0xe6 {
-        return 0;
+        return Ok(());
     }
-    let mut flag = u8::from(r.mIsFoundation);
-    let status = file.read_u8(&mut flag);
-    r.mIsFoundation = flag != 0;
-    status
+    r.mIsFoundation = file.read_u8()? != 0;
+    Ok(())
 }
 
-fn write_tail(file: &mut impl DopFile, r: &EeUnitsComplexDopFields, media_id: i32) -> i32 {
-    macro_rules! write {
-        ($write:expr) => {{
-            let result = $write;
-            if result != 0 {
-                return result;
-            }
-        }};
-    }
-    write!(file.write_i32(media_id));
-    write!(file.write_i32(r.mPackedHitPoints));
-    write!(file.write_u32(r.mFrame));
-    write!(file.write_u32(r.mAnimation));
-    write!(file.write_f32(r.mScale));
-    write!(file.write_i32(r.mTileX));
-    write!(file.write_i32(r.mTileY));
+fn write_tail(file: &mut impl FieldIo, r: &EeUnitsComplexDopFields, media_id: i32) -> ee_base::fs::Result<()> {
+    file.write_i32(media_id)?;
+    file.write_i32(r.mPackedHitPoints)?;
+    file.write_u32(r.mFrame)?;
+    file.write_u32(r.mAnimation)?;
+    file.write_f32(r.mScale)?;
+    file.write_i32(r.mTileX)?;
+    file.write_i32(r.mTileY)?;
     file.write_u8(u8::from(r.mIsFoundation))
 }
 
@@ -85,45 +72,30 @@ fn tile_center(tile: [i32; 2], half: f32, height: impl FnOnce(f32, f32) -> f32) 
     [x, y, height(x, y)]
 }
 
-/// `RestoreLoadedContacts()`: each loaded unit's contacts as saved, put back at the first tick in two passes (clear
-/// every unit's, then add each unit's ids last first), skipping a unit that is no longer the world's of its id.
-pub(crate) fn restore_loaded_contacts(
-    saved: Vec<(u64, u32, Vec<u32>)>,
-    mut find: impl FnMut(u32) -> u64,
-    mut resolve: impl FnMut(u32) -> u64,
-    mut clear_if_current: impl FnMut(u64, u32),
-    mut add: impl FnMut(u64, u64),
-) {
-    for &(unit, id, _) in &saved {
-        clear_if_current(unit, id);
-    }
+/// The add pass cannot reenter. Revalidate saved identities after every
+/// unit's contacts have been cleared, then prepend peers in reverse order.
+pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64, u32, Vec<u32>)>) {
+    use super::player_units::UnitQuery;
     for (unit, id, ids) in saved {
-        if find(id) != unit {
+        if UnitQuery::WorldId(id).resolve(world) != Some(unit) {
             continue;
         }
-        // AddContact inserts at the head.
         for id in ids.into_iter().rev() {
-            let peer = resolve(id);
-            if peer != 0 {
-                add(unit, peer);
+            if let Some(peer) = UnitQuery::WorldComplex(id).resolve(world) {
+                super::cu_cargo::add_contact_in(world, unit, peer);
             }
         }
     }
 }
 
-/// Complex images can be recorded in one visit. A simple image still needs
-/// the terrain mesh, so finish its placement only after releasing the world.
+/// Resolve the image, including terrain placement, before delivering media.
 struct ObserveUnit {
     unit: u64,
     complex: u64,
 }
-enum Observed {
-    Complex(Option<GraphicObjectHandle>),
-    Simple { model: GraphicObjectHandle, tile: [i32; 2], scale: f32, half: f32 },
-}
 
 impl RecordUpdate for ObserveUnit {
-    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Observed);
+    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Option<GraphicObjectHandle>);
     fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
         RecordEdit::PackAmount(unit).apply(world, dop);
@@ -139,65 +111,75 @@ impl RecordUpdate for ObserveUnit {
                 source.map_or(GraphicObjectHandle::NONE, |u| crate::units::uu_body::linked_graphic(world, u, class))
             }
         };
-        if complex != 0 {
-            let appearance = Appearance::Complex(complex);
-            return (
-                world.shared.clone(),
-                Observed::Complex(Observation { unit, model, appearance }.apply(world, dop)),
-            );
+        let appearance = if complex != 0 {
+            Appearance::Complex(complex)
+        } else {
+            let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
+            let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
+            let map = rec::MapSource::Published.select(world).expect("terrain map");
+            let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
+            Appearance::Simple { scale, position }
+        };
+        (world.shared.clone(), Observation { unit, model, appearance }.apply(world, dop))
+    }
+}
+
+/// A simple image delivers its source media before retaining and setting the
+/// tile. Complex images have no such callback before the observation.
+pub(super) struct CreateImage {
+    pub player: u64,
+}
+
+pub(super) struct LiveImage {
+    id: u64,
+    prepared: PreparedImage,
+}
+
+impl RecordUpdate for CreateImage {
+    type Output = LiveImage;
+    fn apply(self, world: &mut crate::World, unit: u64) -> LiveImage {
+        let image = super::dop_records::NewImage::Live.apply(world, unit);
+        LiveImage { id: image.id, prepared: image.initialize(world, unit, self.player) }
+    }
+}
+
+struct PlaceImage {
+    unit: u64,
+    tile: u64,
+}
+
+impl RecordUpdate for PlaceImage {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, image: u64) {
+        let _ = super::step::UnitStep::for_tick(world, self.unit).retain();
+        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, image);
+    }
+}
+
+enum PreparedImage {
+    Simple(super::dm_dop::ImageMedia, PlaceImage),
+    Complex(<ObserveUnit as RecordUpdate>::Output),
+}
+
+impl super::dop_records::CreatedImage {
+    fn initialize(self, world: &mut crate::World, unit: u64, player: u64) -> PreparedImage {
+        let image = self.id;
+        let bound = super::dm_dop::Links { unit: Some(unit), player: Some(player), tile: None }.apply(world, image);
+        let place = PlaceImage { unit, tile: self.tile };
+        if bound.complex.is_none() {
+            return PreparedImage::Simple(super::dm_dop::ImageMedia::read(world, bound.unit, false), place);
         }
-        let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
-        let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-        (world.shared.clone(), Observed::Simple { model, tile, scale, half })
+        place.apply(world, image);
+        PreparedImage::Complex(ObserveUnit { unit, complex: self.complex }.apply(world, image))
     }
 }
 
 pub(crate) mod game {
     use super::*;
-    use crate::units::dop_records::ModelView;
-    use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
+    use crate::units::{dm_body::game::Game, dm_dop};
     use crate::world::game_hooks::GameWorld;
-    use ee_base::fs::{CppFile, FsFile, FsWrite};
-
-    impl DopFile for CppFile {
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            CppFile::read_i32(self, v)
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            FsFile::read_u32(self, v)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            CppFile::read_f32(self, v)
-        }
-        // (a `bool` is one byte in the file, read and written as the byte: `Read(unsigned char&)`)
-        fn read_u8(&mut self, v: &mut u8) -> i32 {
-            CppFile::read_u8(self, v)
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            CppFile::write_i32(self, v)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            FsWrite::write_u32(self, v)
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            CppFile::write_f32(self, v)
-        }
-        fn write_u8(&mut self, v: u8) -> i32 {
-            CppFile::write_u8(self, v)
-        }
-    }
-
-    pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: CppFile, (major, minor): (i64, i64)) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.as_ptr() as usize as u64);
-        if result != 0 {
-            return result;
-        }
-        let Some(mut fields) = linked.complex else { return 0 };
-        ee_data::value_codecs::transform_load(&mut fields.mTransformation, unsafe { file.duplicate() });
-        let status = read_tail(&mut file, &mut fields, major, minor);
-        RecordEdit::Model(ModelView::Decoded(fields)).commit_in(owner, dop);
-        i64::from(status)
-    }
+    #[cfg(not(test))]
+    use ee_base::fs::{field_io::FileFieldIo, FileHandle};
 
     /// The save owns the image fields and graphics library until the tail is written.
     #[cfg(not(test))]
@@ -210,53 +192,45 @@ pub(crate) mod game {
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
-        pub fn write_in(self, owner: &dyn GameWorld, mut file: CppFile) -> i64 {
-            let (fields, graphics) =
-                match dm_dop::save(self.0, &mut Game::for_owner(owner), file.as_ptr() as usize as u64) {
-                    Err(status) => return status,
-                    Ok(None) => return 0,
-                    Ok(Some(fields)) => fields,
-                };
-            ee_data::value_codecs::transform_save(&fields.mTransformation, unsafe { file.duplicate() });
+        pub fn write(self, file: FileHandle) -> ee_base::fs::Result<()> {
+            if file.is_null() {
+                return Err(ee_base::fs::Error::Failed);
+            }
+            let mut file = FileFieldIo(file);
+            let Some((mut fields, graphics)) = dm_dop::save(self.0, &mut file)? else {
+                return Ok(());
+            };
+            let _ = ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
-            i64::from(write_tail(&mut file, &fields, media))
+            write_tail(&mut file, &fields, media)
         }
     }
 
     #[cfg(not(test))]
     pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
-        if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
-            RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
+        use dm_dop::ImageRecord;
+        if let Some(media) = (dm_dop::CopyImage { other, player }).commit_in(owner, dop) {
+            Game::for_owner(owner).media(media, true);
         }
     }
 
-    pub(crate) fn initialize_in(
-        owner: &dyn GameWorld,
-        dop: u64,
-        ImageSource { unit, player }: ImageSource,
-        (view_tile, complex): (u64, u64),
-    ) {
-        if !dm_dop::initialize(&mut Game::for_owner(owner), dop, unit, player, view_tile) {
-            return;
-        }
-        let (assets, observation) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
-        let graphic = match observation {
-            Observed::Complex(model) => model,
-            Observed::Simple { model, tile, scale, half } => {
-                let position = tile_center(tile, half, |x, y| {
-                    owner
-                        .inspect(|w| crate::units::rec::MapSource::terrain(0).select(w).map(|m| m.terrain.mesh_z(x, y)))
-                        .expect("terrain map")
-                });
-                let appearance = Appearance::Simple { scale, position };
-                Observation { unit, model, appearance }.commit_in(owner, dop)
+    impl LiveImage {
+        pub(in crate::units) fn finish(self, owner: &dyn GameWorld) -> u64 {
+            use dm_dop::ImageRecord;
+            match self.prepared {
+                PreparedImage::Simple(media, place) => {
+                    Game::for_owner(owner).media(media, true);
+                    place.commit_in(owner, self.id);
+                }
+                PreparedImage::Complex((assets, Some(graphic))) => {
+                    #[cfg(not(test))]
+                    assets.object_media(owner, graphic.raw(), true);
+                    #[cfg(test)]
+                    let _ = (assets, graphic);
+                }
+                PreparedImage::Complex((_, None)) => {}
             }
-        };
-        if let Some(graphic) = graphic {
-            #[cfg(not(test))]
-            assets.object_media(owner, graphic.raw(), true);
-            #[cfg(test)]
-            let _ = (assets, graphic);
+            self.id
         }
     }
 }

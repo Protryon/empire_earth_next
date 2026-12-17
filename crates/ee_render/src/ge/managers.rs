@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong differ per target
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, CStr};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -56,26 +55,6 @@ pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
     line
 }
 
-/// The C string at `s` as bytes (empty for NULL).
-///
-/// # Safety
-/// `s` is NULL or NUL-terminated.
-pub(crate) unsafe fn c_bytes<'a>(s: *const c_char) -> &'a [u8] {
-    if s.is_null() {
-        &[]
-    } else {
-        CStr::from_ptr(s).to_bytes()
-    }
-}
-
-/// `bytes` NUL-terminated (a name from a C string or the counters' format: no NUL inside).
-pub(crate) fn c_string(bytes: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(bytes.len() + 1);
-    v.extend(bytes.iter().copied().take_while(|&b| b != 0));
-    v.push(0);
-    v
-}
-
 /// The entry after `key` in `map` (the first for `None`): the walk of a `std::map` that its callees may change.
 pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> Option<(Vec<u8>, usize)> {
     match key {
@@ -85,20 +64,11 @@ pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> 
     .map(|(k, v)| (k.clone(), *v))
 }
 
-/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without a
-/// stream).
-///
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-pub unsafe fn write_dump(file: usize, text: &[u8]) {
-    extern "C" {
-        fn fputs(s: *const c_char, stream: *mut std::ffi::c_void) -> std::ffi::c_int;
-    }
-    let stream = unsafe { ee_base::fs::CppFile::from_raw(file as *mut std::ffi::c_void) }.as_file().as_spec().stream;
-    if !stream.is_null() {
-        let text = c_string(text);
-        fputs(text.as_ptr().cast(), stream);
-    }
+/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without an
+/// open stream).
+pub fn write_dump(file: ee_base::fs::FileHandle, text: &[u8]) {
+    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+    file.with(|f| f.spec_mut().write_stream(text));
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);

@@ -37,13 +37,7 @@ use ee_sim::tech::area_records::AreaRecords;
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, id: i32, unit: P) {
-    ee_sim::tech::contagion_store::with_helper(owner, id, |helper| {
-        helper.expect("active contagion").add_unit(
-            &mut crate::gamecpp::calamity_io::contagion(owner),
-            unit as u64,
-            true,
-        );
-    });
+    ee_sim::tech::contagion_store::add_target(&mut crate::gamecpp::calamity_io::contagion(owner), id, unit as u64);
 }
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
@@ -297,7 +291,9 @@ fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
 
 fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
     ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-    ee_sim::units::player_lists::set_off_map_reason(owner, cx as u64, reason as i32);
+    owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::units::player_lists::set_reason_in(world, cx as u64, reason as i32);
+    });
 }
 
 /// Transformation for the warp or teleport near the requested tile.
@@ -435,7 +431,12 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
 
 /// The map tiles within the class's radius of the target (EECCAreaEffect 0xaf411: minus those an area effect makes
 /// immune when immunity blocks it; EECCLeprosy 0xb1a97: all).
-fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
+struct AffectedArea {
+    tiles: Vec<[i32; 2]>,
+    units: Vec<u64>,
+}
+
+fn affected_area(run: &Run<'_>, immunity: bool, include_units: bool) -> AffectedArea {
     let (areas, host, kl, c) = (run.areas, run.host, run.kl, run.c);
     let at = target_location(c);
     let v = host_tiles(host);
@@ -448,24 +449,33 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
         v,
     );
     let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
-    run.owner
-        .inspect(std::panic::Location::caller(), |world| {
-            let published = ee_sim::world::WorldView::from_world(world)?.rts().get().mMap;
-            let map = world.map_by_handle(published as u64)?;
-            let mut tiles: Vec<_> = v
-                .iter()
-                .copied()
-                .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
-                .collect();
-            if let Some(player) = player {
-                let search = areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), player, None);
-                tiles.retain(|[x, y]| {
-                    search.find_in(world, ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none()
-                });
-            }
-            Some(tiles)
-        })
-        .unwrap_or_default()
+    let radius = klass(kl).mRadiusTiles as f32;
+    run.owner.inspect(std::panic::Location::caller(), |world| {
+        let tiles = ee_sim::world::WorldView::from_world(world)
+            .and_then(|view| {
+                let published = view.rts().get().mMap;
+                let map = world.map_by_handle(published as u64)?;
+                let mut tiles: Vec<_> = v
+                    .iter()
+                    .copied()
+                    .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
+                    .collect();
+                if let Some(player) = player {
+                    let search = areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), player, None);
+                    tiles.retain(|[x, y]| {
+                        search.find_in(world, ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none()
+                    });
+                }
+                Some(tiles)
+            })
+            .unwrap_or_default();
+        let units = if include_units {
+            ee_sim::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius)
+        } else {
+            Vec::new()
+        };
+        AffectedArea { tiles, units }
+    })
 }
 
 /// EECCAreaEffect::ApplyEffect 0xaf726 (also the extra damage's and the mind control's, which affects the caster's
@@ -475,9 +485,7 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
 fn apply_effect(run: &Run<'_>) {
     let (host, kl, c) = (run.host, run.kl, run.c);
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
-    let at = target_location(c);
-    affected_tiles(run, !leprosy);
-    let units = ee_sim::units::uu_ffi::units_in_radius_in(run.owner, [at.x, at.y], klass(kl).mRadiusTiles as f32);
+    let units = affected_area(run, !leprosy, true).units;
     *host_scratch(host) = units.clone();
     let helper = cal(c).mIntPlaceHolder1;
     for &u in units.iter().rev() {
@@ -521,7 +529,7 @@ fn apply_effect(run: &Run<'_>) {
 /// random point on every affected tile.
 fn leprosy_effects(run: &Run<'_>) {
     let (random, kl, c) = (run.random, run.kl, run.c);
-    let tiles = affected_tiles(run, false);
+    let tiles = affected_area(run, false, false).tiles;
     let source = if caster(c) != 0 { position(&location(complex(caster(c)))) } else { target_location(c) };
     for t in tiles {
         let x = t[0] as f32 + (random.generate() - 0.5) + 0.5;
@@ -539,83 +547,28 @@ fn leprosy_effects(run: &Run<'_>) {
 /// onto the first free ring tile (nearest the sort corner), their path dropped.
 fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
     let host = run.host;
-    let size = ucf(uc).mTileSize;
-    let half = size / 2;
-    let left = x.wrapping_sub(half);
-    let top = y.wrapping_sub(half);
-    let extent = half - if size % 2 == 0 { 1 } else { 0 };
-    let area = GeRectangle {
-        bottom: y.wrapping_add(extent) as f32,
-        left: left as f32,
-        right: x.wrapping_add(extent) as f32,
-        top: top as f32,
-    };
     let v = host_scratch(host);
-    ee_sim::units::uu_ffi::units_in_rectangle(
-        run.owner,
-        run.recording,
-        [area.left, area.top, area.right, area.bottom],
-        v,
-    );
-    let units = v.clone();
-    for &u in &units {
-        let cx = complex(u as P);
-        if cx == 0 || !ee_sim::units::uu_ffi::is_unit_movable_in(run.owner, cx as u64) {
+    let site = run.owner.inspect(std::panic::Location::caller(), |world| {
+        let class = world.unit_classes().by_handle(uc as u64).expect("live volcano class");
+        let site = ee_sim::units::uu_reads::VolcanoSite::new([x, y], class.fields.mTileSize);
+        site.collect_units(world, run.recording, v);
+        site
+    });
+    for part in v.clone() {
+        let tiles = &mut ch(host).tiles;
+        let Some(displacement) =
+            run.owner.update(std::panic::Location::caller(), |world| site.displacement(world, part, tiles))
+        else {
             continue;
-        }
-        let escape = run.owner.update(std::panic::Location::caller(), |world| {
-            let unit = ee_sim::units::rec::unit_mut_in(world, cx as u64)?;
-            ee_sim::units::waypoints::advance_outside(unit, [area.left, area.top, area.right, area.bottom])
-        });
-        if let Some([wx, wy, wz]) = escape {
-            let mut t = location(cx);
-            set_position(&mut t, wx, wy, wz);
-            set_transformation(cx, &t);
-            continue;
-        }
-        // the host's tile list (replaced: not appended), sorted nearest the corner first by MSVC's std::sort
-        // (EETileDistanceLess: the order of tiles at one distance is the introsort's)
-        let tv = &mut ch(host).tiles;
-        ee_sim::units::uu_ffi::block_ring(
-            run.owner,
-            0,
-            left as i32,
-            top as i32,
-            size as i32,
-            size as i32,
-            tv,
-            false,
-            true,
-        );
-        let (cx0, cy0) = (left.wrapping_add(size).wrapping_sub(1), top);
-        let d = |t: &ee_sim::units::uu_tiles::Tile| {
-            let (dy, dx) = (cy0.wrapping_sub(t[1] as i32), cx0.wrapping_sub(t[0] as i32));
-            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
-        ee_sim::units::msvc_sort::sort_by(tv, |a, b| d(a) < d(b));
-        let tiles = tv.clone();
-        for t in tiles {
-            let (tx, ty) = (t[0] as i64, t[1] as i64);
-            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize;
-            if tile == 0
-                || super::map::tile_has_units(tile)
-                || !ee_sim::units::uu_ffi::can_stand_on_in(run.owner, [t[0], t[1]], cx as u64)
-            {
-                continue;
-            }
-            let mut tr = location(cx);
-            let mut at = Ge3DPoint::new(t[0] as f32 + 0.5, t[1] as f32 + 0.5, tr.z());
-            let class = unit_class(cx);
-            if ucf(class).mDomains & k::CAL_C_MOVEMENT_AIR != 0 {
-                at.z = crate::gamecpp::gameops_direct::uc_height_at_f(class, &[pa(cx), cptr(&at)], &[]) as f32;
-            } else if mesh_valid(tx, ty) {
-                at.z = mesh_z(at.x, at.y);
-            }
-            set_position(&mut tr, at.x, at.y, at.z);
-            set_transformation(cx, &tr);
-            ee_sim::units::waypoints::drop_path(run.owner, cx as u64);
+        let cx = displacement.unit as P;
+        let [x, y, z] = displacement.point;
+        let mut transform = location(cx);
+        set_position(&mut transform, x, y, z);
+        set_transformation(cx, &transform);
+        if displacement.reset_path {
+            ee_sim::units::waypoints::drop_path(run.owner, displacement.unit);
             start_action(run.owner, cx, k::CAL_C_ACTION_IDLE);
-            break;
         }
     }
 }
@@ -865,13 +818,7 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         *effect_handle(c) = handle;
     }
     set_disabled(owner, cx, true, 0x1c);
-    let node =
-        crate::tech_tree::objects::node_of_handle(crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize);
-    if node.is_some_and(|n| crate::tech_tree::objects::data_kind(n) == 4) {
-        if let Some(refs) = ee_sim::units::player::refs_of(owner, unit_player(cx) as u64) {
-            ee_sim::units::player::with_ref(&refs, |p| p.remove_wonder(owner, cx as u64));
-        }
-    }
+    ee_sim::units::player_units::WonderEffect::Disable(cx as u64).apply(owner);
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
         ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
     } else {
@@ -938,7 +885,7 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
 fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
     if !(uf(cx).mHitPoints > 0)
-        || (goal != 0 && (ee_sim::units::goal_obj::goal_kind_at(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
+        || (goal != 0 && (crate::gamecpp::goal_kind(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
     {
         return;
     }
@@ -1108,7 +1055,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
         out.ok = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void).can_afford(
-            r.owner,
             tech as u64,
             unit_type as i32,
             1,
@@ -1139,10 +1085,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.value = crate::tech_tree::objects::node_of_handle(node)
             .map_or(-1, |n| crate::tech_tree::objects::data_kind(n) as i32);
     } else if is(kind::CAL_K_LOGIC_BOMB, 3) {
-        let player = unit_player(target_unit);
-        let unit = complex(target_unit);
-        let refs = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void);
-        ee_sim::units::player::with_ref(&refs, |p| p.add_wonder(r.owner, unit as u64, false));
+        ee_sim::units::player_units::WonderEffect::Restore(target_unit as u64).apply(r.owner);
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it
         let dropper = complex(caster_unit);
@@ -1189,12 +1132,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
             (cx, AreaVariant::capture(world, ee_sim::world::view::game_variant_id(world)))
         });
-        let area_effect = r
-            .areas
-            .create(r.owner, 0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant)
-            .expect("live area effect");
-        crate::gamecpp::gameops_direct::cx_area_effects_add(r.owner, r.areas, cx, area_effect);
-        r.areas.release(r.owner, area_effect);
+        let area_effect = r.areas.install_generated(r.owner, 0x2e, cx as u64, variant).expect("live unit");
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
@@ -1237,18 +1175,19 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::HelperUpdate => {
-            ee_sim::tech::contagion_store::with_helper(r.owner, call.index as i32, |helper| {
-                capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
-                if let Some(helper) = helper {
-                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
-                        r.owner,
-                        r.recording,
-                        r.random,
-                        helper,
-                        call.x,
-                    );
-                }
-            });
+            let helper =
+                r.owner.update(std::panic::Location::caller(), |w| w.contagions.begin_update(call.index as i32));
+            capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
+            if let Some(mut active) = helper {
+                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
+                    r.owner,
+                    r.recording,
+                    r.random,
+                    &mut active.helper,
+                    call.x,
+                );
+                r.owner.update(std::panic::Location::caller(), |w| active.finish(&mut w.contagions));
+            }
         }
         C::Sound => {
             let sound = ch(host).sounds[(call.index != 0) as usize];
@@ -1256,7 +1195,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
-            ch(host).units = ee_sim::units::uu_ffi::units_near_in(r.owner, at, call.w);
+            ch(host).units = r.owner.inspect(std::panic::Location::caller(), |world| {
+                ee_sim::units::uu_ffi::units_near_in(world, at, call.w)
+            });
             let near = ch(host).units.len() as i32;
             capture(cap::CAL_W_UNITS_NEAR, near as i64, 0, 0.0, 0.0);
             out.value = near;
@@ -1328,16 +1269,19 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 out.flags |= 4;
                 let member =
                     ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
-                if member.read_for(r.owner) {
-                    out.flags |= 8;
-                    if uf(u).mHitPoints > 0 {
-                        out.flags |= 16;
-                        out.x = ee_sim::units::uu_ffi::distance_squared_in(r.owner, u as u64, storm_unit as u64);
-                        out.y = ee_sim::units::uu_ffi::unit_radius_in(r.owner, u as u64, storm_unit as u64);
-                        if player == crate::gamecpp::records::g_player(0) {
-                            out.flags |= 32;
-                        }
+                r.owner.inspect(std::panic::Location::caller(), |world| {
+                    if !member.resolve(world) {
+                        return;
                     }
+                    out.flags |= 8;
+                    if ee_sim::world::UnitView::from_world_handle(world, u as u64).is_some_and(|v| v.hit_points() > 0) {
+                        out.flags |= 16;
+                        out.x = ee_sim::units::uu_ffi::distance_squared_in(world, u as u64, storm_unit as u64);
+                        out.y = ee_sim::units::uu_ffi::unit_radius_in(world, u as u64, storm_unit as u64);
+                    }
+                });
+                if out.flags & 16 != 0 && player == crate::gamecpp::records::g_player(0) {
+                    out.flags |= 32;
                 }
             }
         }

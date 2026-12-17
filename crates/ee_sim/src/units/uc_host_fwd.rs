@@ -7,7 +7,6 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::uc_rest::base_sound;
 
 pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, position: [f32; 3]) {
     let goal = crate::units::goal_calls::attack_ground_in(owner, false, position);
@@ -32,43 +31,18 @@ pub(super) fn new_unload(owner: &dyn crate::world::game_hooks::GameWorld, transp
 }
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
-pub(super) fn farm_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
+pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
-    match owner.inspect(|world| {
+    let researched = || {
         let tree = world.player_by_handle(player)?.objects.mTechnologies?;
         let node = world.tech().tree_get(tree, robotic)?;
         Some(world.tech().fields(node).mIsResearched)
-    }) {
+    };
+    match researched() {
         Some(true) => 0x33a,
         Some(false) => 0x2a,
         None => 0,
     }
-}
-
-pub(super) fn farm_owner(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) -> Option<u32> {
-    let (id, tech) = owner.inspect(|world| {
-        let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
-        let tech = crate::units::rec::ClassRef::Handle(class).resolve(world).map(|k| k.fields.mTechnology);
-        (id, tech)
-    });
-    let ok = crate::units::player_kind::can_produce(owner, player, (tech? as i32, 0x20, 1), false, 3, None);
-    ok.then_some(id)
-}
-
-struct TechnologyClass(i32);
-impl crate::units::player::PlayerQuery for TechnologyClass {
-    type Output = Option<u64>;
-    fn read(self, w: &crate::World, player: u64) -> Self::Output {
-        let tree = w.player(w.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
-        let node = w.tech().tree_get(tree, self.0)?;
-        let index = w.tech().node_data(node)?.fields.mUnitClass;
-        w.unit_classes().handle_at(index as usize)
-    }
-}
-
-pub(super) fn technology_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: i32) -> u64 {
-    use crate::units::player::PlayerQuery;
-    owner.inspect(|w| TechnologyClass(tech).read(w, player)).unwrap_or(0)
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
@@ -76,49 +50,15 @@ pub(super) fn conversion_cost_and_trace(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
 ) -> (i32, FormulaTrace) {
+    (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| conversion_cost_in(&t))
+}
+
+pub(super) fn conversion_cost_in(t: &crate::units::unit_queries::Target<'_>) -> (i32, FormulaTrace) {
     use ee_data::world_constants::EEWorldConstant as W;
-    let (input, trace) = (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| {
-        let input = crate::combat::EeCombatConversionCostIn {
-            cost: t.world.data.entry(W::kWorldConversionFaithCost as u32).mLongValue,
-            power: t.stats().map_or(0, |s| s.mPower),
-        };
-        (input, FormulaTrace::for_session(&t.world.shared))
-    });
+    let input = crate::combat::EeCombatConversionCostIn {
+        cost: t.world.data.entry(W::kWorldConversionFaithCost as u32).mLongValue,
+        power: t.stats().map_or(0, |s| s.mPower),
+    };
+    let trace = FormulaTrace::for_session(&t.world.shared);
     (trace.conversion_cost(&input), trace)
-}
-
-pub(super) fn air_sound(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut crate::units::uc_rest::SoundOuts<'_>,
-) {
-    base_sound(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, sound, outs);
-    crate::units::uu_ffi::doppler_pitch_in(owner, unit, *outs.volume, outs.pitch, false);
-}
-
-pub(super) fn ballistic(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    from: [f32; 3],
-    to: [f32; 3],
-) -> Option<(bool, f32)> {
-    let (stats, source) = crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, _| {
-        let launcher = world.class(u.complex.mLauncherClass?)?;
-        let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
-        let stats = world
-            .player_by_handle(player)
-            .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
-            .copied()
-            .unwrap_or(0);
-        Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
-    })??;
-    Some(crate::units::uu_fill::ballistic_pitch(
-        &mut crate::units::uu_line::game::Game::for_owner(owner),
-        source,
-        stats,
-        from,
-        to,
-    ))
 }

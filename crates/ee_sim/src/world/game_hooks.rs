@@ -219,32 +219,7 @@ impl dyn GameWorld + '_ {
     }
 }
 
-/// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
-pub(crate) type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
-
-/// Work that must run without the World borrow, before the next queued
-/// restore. A caller can return a final edit after this work re-enters gameplay.
-/// Supply the owner at execution so queued work never needs to retain it.
-pub(crate) type AfterWorld = Box<dyn FnOnce(&dyn GameWorld) -> Option<AfterLoadWorldFn> + Send>;
-pub(crate) type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
-
-/// A single first-tick queue entry. Pure edits need no continuation.
-pub(crate) enum WorldFixup {
-    Apply(AfterLoadWorldFn),
-    Then(WorldStep),
-}
-
-impl WorldFixup {
-    pub fn apply(self, world: &mut crate::World) -> Option<AfterWorld> {
-        match self {
-            Self::Apply(f) => {
-                f(world);
-                None
-            }
-            Self::Then(f) => f(world),
-        }
-    }
-}
+pub(crate) use load_queue::WorldFixup;
 
 /// Owners must restore their saved requests before graph searches attach to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,7 +230,7 @@ pub(crate) enum LoadPhase {
 
 #[path = "load_queue.rs"]
 mod load_queue;
-pub use load_queue::{LoadQueue, RestoreRecord};
+pub use load_queue::{LoadQueue, RestoreAction, RestoreEdit, RestoreRecord, RestoreTask};
 
 /// Only the test fixture has an implicit resource owner. Live clients pass
 /// their own session or borrow the specific resource from their World.
@@ -355,6 +330,29 @@ impl WorldStore {
         let (result, outputs) = self.edit(&guard, caller, |world| (f(world), world.take_outputs()));
         let ready = outputs.and_then(|records| guard.ready_outputs(records));
         (result, ready.map(|records| OutputBatch { _guard: guard, records }))
+    }
+}
+
+/// A standalone store has no output consumer to complete synchronous
+/// upgrades. Execute the same cursor locally and retain any resulting
+/// sound and graphic records for the caller, as for other standalone edits.
+#[cfg(not(test))]
+impl WorldStore {
+    pub(crate) fn apply_upgrade(&self, request: crate::units::upgrade_media::UpgradeRequest) {
+        use crate::units::upgrade_media::{MediaPhase, UpgradeDriver};
+        let mut driver = UpgradeDriver::new(request);
+        while let Some(phase) = driver.phase() {
+            match phase {
+                MediaPhase::Prepare | MediaPhase::Wait => {
+                    self.read_at(Location::caller(), |world| driver.read(world));
+                    driver.resume();
+                }
+                MediaPhase::Advance => {
+                    let delivery = self.write_at(Location::caller(), |world| driver.advance(world));
+                    driver.deliver(self, delivery);
+                }
+            }
+        }
     }
 }
 

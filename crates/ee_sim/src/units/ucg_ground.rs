@@ -10,21 +10,25 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+#[cfg(test)]
 use ee_base::math::um::floor;
 
 const UNIT_TYPE_RADIO_MAN: u32 = 0x2ef;
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = 0x2e1;
 const ACTION_FLY: u32 = 1006;
+#[cfg(test)]
 const ACTION_RESOURCES_ROTTING: u32 = 6001;
-const ACTION_UNIT_ROTTING: u32 = 6002;
+#[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
 const YAW_PI: f32 = std::f32::consts::PI;
 /// a slow request's speed (`NavalHasArrived`)
+#[cfg(test)]
 const ARRIVED_SPEED: f32 = 0.05;
 
 /// The position and collision data used to test for arrival.
 #[derive(Clone, Copy, Default)]
+#[cfg(test)]
 pub struct Hull {
     pub sinking: bool,
     pub radius: f32,
@@ -32,13 +36,14 @@ pub struct Hull {
 
 pub trait ParatroopHost: UcHost + PathToward {
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64;
-    fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
 }
+#[cfg(test)]
 pub trait TileHost: UcHost {
     fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
     fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
 }
+#[cfg(test)]
 pub trait UcgRust {
     fn initialize_health(&mut self, unit: u64);
     fn hull(&self, unit: u64) -> Hull;
@@ -50,6 +55,7 @@ pub trait PathToward {
 }
 
 /// Walk the footprint from its own tile, even for a size-zero class.
+#[cfg(test)]
 fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
     let tile = h.tile_at([x, y]);
@@ -71,6 +77,7 @@ fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [
 
 /// `AmbientAddToTile(unit)` (`add`) / `AmbientRemoveFromTile(unit)`: the unit on (off) every map tile of its
 /// footprint, its own tile first.
+#[cfg(test)]
 pub fn ambient_tiles<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
     let size = h.class_profile(class).tile_size;
     let (tile, _) = h.tile_status(unit);
@@ -79,6 +86,7 @@ pub fn ambient_tiles<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, add
 
 /// `ResourceAddToTile(unit)`: the resource on every tile of its footprint (its own tile first), unless it is queued
 /// for deletion.
+#[cfg(test)]
 pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let size = h.class_profile(class).tile_size;
     let (tile, queued) = h.tile_status(unit);
@@ -88,8 +96,9 @@ pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 }
 
 /// `ResourceSimpleUnitCreated(unit)`: a new resource unit with the class's resource type and amount.
+#[cfg(test)]
 pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.initialize_health(unit);
+    UcgRust::initialize_health(h, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class));
 }
 
@@ -120,7 +129,6 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(h: &mut H, _class: u64, u
     t.m[2][3] = plane_profile.cruise;
     t.set_orientation(RotationOrder::Ypr, YAW_PI, 0.0, 0.0);
     let plane = h.create_plane(plane_class, unit, &t);
-    h.carrier_aircraft(unit, plane);
     h.edit_unit(
         plane,
         UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch: 0.0, roll: 0.0 }),
@@ -151,6 +159,7 @@ pub fn naval_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// tile with its speed reached).
 // the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
+#[cfg(test)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, value: f32) -> bool {
     let hull = h.hull(unit);
     if hull.sinking || value <= ARRIVED_SPEED {
@@ -173,12 +182,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit:
 /// `UpdateResourceUnit(unit)`: a fish's orbitals; its resources rot, or a rotting unit counts its time down.
 pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     h.advance_orbitals(unit);
-    let command = h.unit_command(unit);
-    if command == ACTION_RESOURCES_ROTTING {
-        h.decay_resources(unit);
-    } else if command == ACTION_UNIT_ROTTING {
-        h.advance_rot(unit);
-    }
+    h.advance_decay(unit, Decay::BodyOrResources);
 }
 
 #[cfg(not(test))]
@@ -188,90 +192,24 @@ pub(crate) mod game {
     use crate::units::rec;
     use crate::world::UnitView;
 
-    pub(crate) fn tile_status_in(w: &crate::World, unit: u64) -> ([i32; 2], bool) {
-        UnitView::from_world_handle(w, unit)
-            .map(|u| {
-                let (x, y) = u.tile_xy();
-                ([x as i32, y as i32], u.queued_for_delete())
-            })
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn hull_in(w: &crate::World, unit: u64) -> Hull {
-        rec::unit_in(w, unit)
-            .map(|u| Hull { sinking: u.complex.mCollisionState == 8, radius: u.complex.mCollisionRadius })
-            .unwrap_or_default()
-    }
-
-    impl TileHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
-            self.records.owner.inspect(|w| tile_status_in(w, unit))
-        }
-        fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
-            let owner = self.records.owner;
-            let changed = owner.update(|world| {
-                rec::MapWrite::Plain(rec::MapSource::Active(0))
-                    .edit_in(world, |map| {
-                        let index = map.array_index_of_handle(tile)?;
-                        let t = map.tile_by_array_index_mut(index as usize)?;
-                        Some(if add {
-                            t.add_unit_raw(unit);
-                            true
-                        } else {
-                            t.remove_unit_raw(unit)
-                        })
-                    })
-                    .flatten()
-                    .unwrap_or(false)
-            });
-            // Refcount changes may call unit teardown. Release the tile borrow first.
-            if changed && unit != 0 {
-                if add {
-                    crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
-                } else {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
-                }
-            }
-        }
-    }
     impl ParatroopHost for crate::units::uc_body::game::SessionGame<'_> {
         fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
             let unit =
                 crate::units::uck_dispatch::game::create_unit_at(self.records.owner, class, creator, Some(t.m), 0, 0);
-            self.records.owner.inspect(|w| rec::complex_handle_in(w, unit as u64))
-        }
-        fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
-            if let Some(id) = self
-                .records
-                .owner
-                .inspect(|w| UnitView::from_world_handle(w, caller)?.player_in(w).map(|p| p.id() as i32))
-            {
-                crate::units::uca_air::carrier_aircraft(self, plane, id);
+            let (plane, load) = self.map_records(|world| {
+                let plane = rec::complex_handle_in(world, unit as u64);
+                let load = UnitView::from_world_handle(world, creator)
+                    .and_then(|u| u.player_in(world))
+                    .map(|p| crate::units::uca_air::CarrierLoad::read(world, plane, p.id() as i32));
+                (plane, load)
+            });
+            if let Some(plan) = load {
+                crate::units::uca_air::carrier_aircraft(self, plane, plan);
             }
+            plane
         }
         fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
             crate::units::uc_host_fwd::new_unload(self.records.owner, plane, tile)
-        }
-    }
-    impl UcgRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn initialize_health(&mut self, unit: u64) {
-            if let Some(max) = self
-                .records
-                .owner
-                .inspect(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.max_hit_points()))
-            {
-                crate::units::eu_body::game::set_hit_points_in(self.records.owner, unit, max);
-            }
-        }
-        fn hull(&self, unit: u64) -> Hull {
-            self.records.owner.inspect(|w| hull_in(w, unit))
-        }
-        fn waypoints(&self, unit: u64) -> (usize, [f32; 3]) {
-            rec::with_unit_in(self.records.owner, unit, |u| {
-                u.waypoints.as_deref().map(|l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))
-            })
-            .flatten()
-            .unwrap_or_default()
         }
     }
 }

@@ -115,9 +115,6 @@ pub trait SearchHost {
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
     /// Check enemy status and technology in the candidate's tree.
     fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
-    /// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
-    /// gathers from it.
-    fn pursues(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's own values.
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
@@ -130,8 +127,6 @@ pub trait SearchHost {
     fn reachable(&mut self, unit: EeCombatHandle) -> bool;
     /// `unit->IgnoreTarget(candidate)`.
     fn ignore(&mut self, unit: EeCombatHandle);
-    /// `inUnit->GetNearestFootprintTile(unit, &x, &y)` (`EEGetPursuerOf`).
-    fn footprint_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
     /// The capture's trace of one candidate (`SEARCH_TRACE_*`, the score); nothing else.
     fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32);
 }

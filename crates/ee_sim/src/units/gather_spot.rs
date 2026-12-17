@@ -1,8 +1,5 @@
-//! The gather goal's spot search and accessibility test (the units' lane, round 5), moved whole from EEUGRust.cpp
-//! (`EEGatherFindSpot` with its sort order `EEGatherTileFarther`, `EEGatherAccessible`; the goal host's
-//! `GoalOp::GatherSpot` and `GoalOp::Accessible` cases), and the class's `GetTerrainFlags`
-//! over the unit utilities' host. The continent manager is Rust (ee_sim::astar), the unit utilities are (uu.rs), the
-//! citizen's `HasGatherPoint` is (citizen.rs): the bodies read the world through them and the views.
+//! The gather goal's spot search, tile ordering and accessibility test
+//! (EEGatherFindSpot, EEGatherTileFarther, EEGatherAccessible).
 
 use crate::units::msvc_sort::sort_by;
 
@@ -70,10 +67,14 @@ pub fn terrain_flags(
     f
 }
 
-/// What `EEGatherFindSpot` reads of the world.
-pub trait SpotWorld {
-    /// `EEGetResourceSpots(resource)`: the tiles around the resource
-    fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]>;
+/// Everything needed to try a placement after releasing the map.
+pub struct Placement {
+    pub tile: [i32; 2],
+    pub class: u64,
+    pub height: f32,
+}
+
+pub trait SpotMap {
     /// the gatherer's location (x, y) and tile
     fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]);
     /// `GetPathSubSectorAt(resource)` (a sub sector's handle, 0 none)
@@ -86,50 +87,60 @@ pub trait SpotWorld {
     fn kind(&mut self, sub: u64) -> i64;
     /// the gatherer's class's `GetTerrainFlags(unit)`
     fn terrain_flags(&mut self, unit: u64) -> [bool; 17];
-    /// Try to place on an existing map tile, returning its elevation on success.
-    fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> Option<f32>;
+    fn placement(&mut self, unit: u64, tile: [i32; 2]) -> Option<Placement>;
 }
 
-/// `EEGatherFindSpot(unit, resource, out)`: the resource's nearest spot in its path subsector, under the gatherer or
-/// in a neighbouring subsector the gatherer can enter, else any spot with room (the waiting area, at the tile's
-/// height).
-pub fn find_spot(w: &mut dyn SpotWorld, unit: u64, resource: u64) -> Option<[f32; 3]> {
+pub trait SpotWorld {
+    type Map<'w>: SpotMap;
+    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R;
+    fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]>;
+    fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool;
+}
+
+/// `EEGatherFindSpot`: nearest suitable tile first. Unreachable subsectors
+/// are tried last, in the same order in which we encountered them.
+pub fn find_spot(w: &mut impl SpotWorld, unit: u64, resource: u64) -> Option<[f32; 3]> {
     let mut tiles = w.resource_tiles(resource);
-    let (position, unit_tile) = w.unit_place(unit);
-    // EEGatherTileFarther: the farther from the gatherer first (the nearest ends last)
-    let distance = |t: &[i32; 2]| {
-        let (x, y) = (t[0] as f32, t[1] as f32);
-        (position[0] - x) * (position[0] - x) + (position[1] - y) * (position[1] - y)
-    };
-    sort_by(&mut tiles, |a, b| distance(a) > distance(b));
-    let start = w.resource_sub_sector(resource);
-    let mut flags: Option<[bool; 17]> = None;
-    let mut others = Vec::new();
-    let mut location = [0.0f32; 3];
-    while let Some(&back) = tiles.last() {
-        let sub = w.sub_sector_at(back[0], back[1]);
-        let mut found = false;
-        if sub == start || unit_tile == back {
-            found = true;
-        } else if w.is_neighbor(start, sub) {
-            let f = *flags.get_or_insert_with(|| w.terrain_flags(unit));
-            let kind = w.kind(sub);
-            if usize::try_from(kind).ok().and_then(|k| f.get(k)).copied().unwrap_or(false) {
-                found = true;
+    let mut origin = None;
+    let mut flags = None;
+    let mut others = std::collections::VecDeque::new();
+    let mut location = [0.; 3];
+    // A failed placement can change the map. Resume from the next tile
+    // with fresh subsectors, elevations and class. The flags are per search.
+    while let Some(site) = w.read(|map| {
+        let (unit_tile, start) = *origin.get_or_insert_with(|| {
+            let (position, unit_tile) = map.unit_place(unit);
+            // The nearest ends last. Keep MSVC's ordering of equal distances.
+            let distance = |t: &[i32; 2]| {
+                let (x, y) = (t[0] as f32, t[1] as f32);
+                (position[0] - x) * (position[0] - x) + (position[1] - y) * (position[1] - y)
+            };
+            sort_by(&mut tiles, |a, b| distance(a) > distance(b));
+            (unit_tile, map.resource_sub_sector(resource))
+        });
+        while let Some(tile) = tiles.pop() {
+            let sub = map.sub_sector_at(tile[0], tile[1]);
+            let reachable = sub == start
+                || tile == unit_tile
+                || (map.is_neighbor(start, sub) && {
+                    let f = flags.get_or_insert_with(|| map.terrain_flags(unit));
+                    usize::try_from(map.kind(sub)).ok().and_then(|k| f.get(k)).copied().unwrap_or(false)
+                });
+            if !reachable {
+                others.push_back(tile);
+            } else if let Some(site) = map.placement(unit, tile) {
+                return Some(site);
             }
         }
-        if found {
-            if let Some(height) = w.place_on_tile(unit, back[0], back[1], &mut location) {
-                return Some([location[0], location[1], height]);
+        while let Some(tile) = others.pop_front() {
+            if let Some(site) = map.placement(unit, tile) {
+                return Some(site);
             }
-        } else {
-            others.push(back);
         }
-        tiles.pop();
-    }
-    for t in others {
-        if let Some(height) = w.place_on_tile(unit, t[0], t[1], &mut location) {
-            return Some([location[0], location[1], height]);
+        None
+    }) {
+        if w.place_on_tile(unit, &site, &mut location) {
+            return Some([location[0], location[1], site.height]);
         }
     }
     None
@@ -181,70 +192,57 @@ mod game {
         crate::astar::world_view::RegisteredManager::in_world(world).record().expect("the continent manager's record")
     }
 
+    use crate::units::uu_cases::View as Map;
+
+    impl SpotMap for Map<'_> {
+        fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
+            let u = crate::world::UnitView::from_world_handle(self.0, unit).expect("a live gatherer");
+            let l = u.location();
+            let (x, y) = u.tile_xy();
+            ([l[0], l[1]], [x as i32, y as i32])
+        }
+        fn resource_sub_sector(&mut self, resource: u64) -> u64 {
+            crate::astar::cm_queries::sub_sector_at(self.0, cm(self.0), resource)
+        }
+        fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
+            let r = cm(self.0);
+            match r.sub_sector_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }) {
+                0 => 0,
+                id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),
+            }
+        }
+        fn is_neighbor(&mut self, start: u64, other: u64) -> bool {
+            start != 0
+                && crate::astar::objects::inspect_sub_in(self.0, start, |s, _| s.neighbors().contains(&other))
+                    .unwrap_or(false)
+        }
+        fn kind(&mut self, sub: u64) -> i64 {
+            crate::astar::objects::inspect_sub_in(self.0, sub, |s, _| s.kind as i64).unwrap_or(0)
+        }
+        fn terrain_flags(&mut self, unit: u64) -> [bool; 17] {
+            unit_terrain_flags_in(self.0, unit)
+        }
+        fn placement(&mut self, unit: u64, tile: [i32; 2]) -> Option<Placement> {
+            use crate::units::rec;
+            let map = rec::MapSource::Published.select(self.0)?;
+            let height = map.tile(tile[0].into(), tile[1].into())?.height();
+            let class = rec::unit_class_handle_in(self.0, unit);
+            Some(Placement { tile, class, height })
+        }
+    }
+
     impl SpotWorld for World<'_> {
+        type Map<'w> = Map<'w>;
+        fn read<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
+            crate::units::uu_cases::read_records_in(self.owner, f)
+        }
         fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
             crate::units::uu_ffi::resource_spots_in(self.owner, resource, &mut tiles);
             tiles
         }
-        fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
-            self.owner.inspect(|world| {
-                let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live gatherer");
-                let l = u.location();
-                let (x, y) = u.tile_xy();
-                ([l[0], l[1]], [x as i32, y as i32])
-            })
-        }
-        fn resource_sub_sector(&mut self, resource: u64) -> u64 {
-            self.owner.inspect(|w| crate::astar::cm_queries::sub_sector_at(w, cm(w), resource))
-        }
-        fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
-            self.owner.inspect(|w| {
-                let r = cm(w);
-                #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-                let (x, y) = (x as i32, y as i32);
-                match r.sub_sector_id_at_in(w, crate::astar::continent_grid::EePoint { x, y }) {
-                    0 => 0,
-                    id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize]
-                        .get(id as usize)
-                        .copied()
-                        .unwrap_or(0),
-                }
-            })
-        }
-        fn is_neighbor(&mut self, start: u64, other: u64) -> bool {
-            if start == 0 {
-                return false;
-            }
-            self.owner
-                .inspect(|w| crate::astar::objects::inspect_sub_in(w, start, |s, _| s.neighbors().contains(&other)))
-                .unwrap_or(false)
-        }
-        fn kind(&mut self, sub: u64) -> i64 {
-            self.owner.inspect(|w| crate::astar::objects::inspect_sub_in(w, sub, |s, _| s.kind as i64)).unwrap_or(0)
-        }
-        fn terrain_flags(&mut self, unit: u64) -> [bool; 17] {
-            crate::units::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
-                let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-                movement_flags(world, unit, class.expect("a unit's class"), stats)
-            })
-            .expect("a live unit")
-        }
-        fn place_on_tile(&mut self, unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> Option<f32> {
-            use crate::units::rec;
-            // The placement search re-enters simulation code. Copy the height and
-            // gatherer class together before calling it, resolving both anew on retry.
-            let (height, class) = self.owner.inspect(|world| {
-                let map = rec::MapSource::Published.select(world)?;
-                let height = map.tile(x.into(), y.into())?.height();
-                let class = rec::unit_in(world, unit)
-                    .and_then(|u| u.unit.mUnitClass)
-                    .and_then(|id| world.class(id))
-                    .map_or(0, |c| c.as_handle());
-                Some((height, class))
-            })?;
-            crate::units::uu_ffi::find_place_on_tile_in(self.owner, (unit, class), [x, y], 1, [x, y], 1, io)
-                .then_some(height)
+        fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool {
+            crate::units::uu_ffi::find_place_on_tile_in(self.owner, (unit, site.class), site.tile, 1, site.tile, 1, io)
         }
     }
 
@@ -297,18 +295,23 @@ mod game {
 
     /// The goal host's `ACCESSIBLE`.
     pub fn game_accessible(owner: &dyn GameWorld, unit: u64, resource: u64) -> bool {
-        let reachable = |world: &crate::World| {
-            let category = crate::world::UnitView::from_world_handle(world, unit)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |c| c.category());
+        use crate::units::{host_fwd, kinds, ucn_noted, unit_queries::UnitQueries};
+        // Resolve the citizen class for the UCBD note only if the route
+        // passes both checks. The gather-point search can re-enter.
+        let class = (UnitQueries { unit, class: 0 }).inspect_target_for(owner, |actor| {
+            let world = actor.world;
+            let class = actor.view().and_then(|u| u.class_in(world));
+            let category = class.as_ref().map_or(0, |c| c.category());
             let terrain = crate::world::UnitView::from_world_handle(world, resource)
                 .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
-            compatible_terrain(category, terrain)
-                && crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
-        };
-        // Finding a gather point issues further queries, so release the read first.
-        let connected = owner.inspect(reachable);
-        connected && crate::units::uu_host::has_gather_point(owner, unit, resource)
+            if !compatible_terrain(category, terrain)
+                || !crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
+            {
+                return None;
+            }
+            Some(host_fwd::class_of_kind_in(world, class.map_or(0, |c| c.handle()), kinds::EE_CLASS_KIND_BASIC_CITIZEN))
+        });
+        class.is_some_and(|class| ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource))
     }
 }
 

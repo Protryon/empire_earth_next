@@ -95,8 +95,8 @@ pub fn action_words(func: u32, u: &UnitFacts, target: Option<&UnitFacts>, before
 
 /// Resolve the impact, current goal and owner in one post-query snapshot.
 /// The goal state (not the active goal used by CBSO) determines the target.
-fn impact_words(w: &crate::World, unit: u64, found: u64) -> [u32; 7] {
-    let source = w.units().get_by_handle(unit);
+fn impact_words(w: &crate::World, unit: Option<crate::ids::UnitId>, found: u64) -> [u32; 7] {
+    let source = unit.and_then(|id| w.units().get(id));
     let target = source
         .and_then(|u| u.complex.mGoalState)
         .and_then(|id| w.goals().get(id))
@@ -118,6 +118,80 @@ fn impact_words(w: &crate::World, unit: u64, found: u64) -> [u32; 7] {
         firing,
         0,
     ]
+}
+
+fn gate_words(world: &crate::World, pair: [u64; 2], result: bool) -> [u32; 7] {
+    let [source, other] = pair.map(|handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID));
+    [super::cg_query::EE_COMBAT_HR_GATE_CLOSED, source, other, u32::from(result), 0, 0, 0]
+}
+
+pub(super) fn capture_gate(world: &crate::World, pair: [u64; 2], result: bool) {
+    let recording = &world.shared.recording;
+    if recording.active() {
+        recording.fold_combat(super::capture_fold::EE_COMBAT_FOLD_HOST_READS, &bytes(&gate_words(world, pair, result)));
+    }
+}
+
+fn enemy_words(source: &crate::world::Unit, result: bool) -> [u32; 7] {
+    [
+        super::cg_query::EE_COMBAT_HR_ENEMY_IN_RANGE,
+        source.rts.mUnitID,
+        0,
+        u32::from(result),
+        source.complex.mTargetSearchTimer as u32,
+        0,
+        0,
+    ]
+}
+
+#[cfg(not(test))]
+pub(super) fn capture_enemy(world: &crate::World, source: &crate::world::Unit, result: bool) {
+    let recording = &world.shared.recording;
+    if recording.active() {
+        recording.fold_combat(super::capture_fold::EE_COMBAT_FOLD_HOST_READS, &bytes(&enemy_words(source, result)));
+    }
+}
+
+pub(super) enum IgnoreChange {
+    Remember,
+    Check { ignored: bool, check_location: bool },
+}
+
+/// CBXR records the list after renewal, expiry or removal. Hash in place so
+/// recording never requires a second arena borrow or a cloned list.
+fn ignored_words(world: &crate::World, [unit, target]: [u64; 2], change: IgnoreChange) -> [u32; 7] {
+    use super::cg_query::{EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
+    let source = world.units().get_by_handle(unit);
+    let entries = source.map_or(&[][..], |u| u.complex.mIgnoredTargets.as_slice());
+    let mut hash = 0x811c_9dc5u32;
+    for e in entries {
+        let fields = [e.mTileX as u32, e.mTileY as u32, e.mFromX as u32, e.mFromY as u32, e.mUnitID, e.mTime];
+        for b in fields.iter().flat_map(|f| f.to_le_bytes()) {
+            hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+        }
+    }
+    let (func, result, location) = match change {
+        IgnoreChange::Check { ignored, check_location } => {
+            (EE_COMBAT_XR_IS_IGNORED, u32::from(ignored), u32::from(check_location))
+        }
+        IgnoreChange::Remember => (EE_COMBAT_XR_IGNORE, 0, 0),
+    };
+    [
+        func,
+        source.map_or(0, |u| u.rts.mUnitID),
+        world.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID),
+        result,
+        location,
+        entries.len() as u32,
+        hash,
+    ]
+}
+
+pub(super) fn capture_ignored(world: &crate::World, pair: [u64; 2], change: IgnoreChange) {
+    let recording = &world.shared.recording;
+    if recording.active() {
+        recording.fold_combat(super::capture_fold::EE_COMBAT_FOLD_X_READS, &bytes(&ignored_words(world, pair, change)));
+    }
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -190,12 +264,8 @@ pub(crate) mod game {
         f
     }
 
-    pub(crate) fn capture_impact(world_owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, found: u64) {
-        if let Some((owner, words)) = world_owner.inspect(|w| {
-            w.shared.recording.active().then(|| (w.shared.recording.clone(), impact_words(w, unit, found)))
-        }) {
-            owner.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&words));
-        }
+    pub(crate) fn capture_impact(world: &crate::World, unit: Option<crate::ids::UnitId>, found: u64) {
+        world.shared.recording.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&impact_words(world, unit, found)));
     }
 
     #[derive(Clone, Copy)]
@@ -210,22 +280,13 @@ pub(crate) mod game {
         recording: &crate::app::capture::Recording,
         shot: ShotCapture,
     ) {
-        let facts = |w: &crate::World| {
-            let view = UnitView::from_world_handle(w, shot.unit)?;
-            Some(facts_in(w, &view))
-        };
-        let u = world_owner.inspect(facts);
-        if let Some(u) = u {
+        let facts = crate::units::rec::with_world_unit_in(world_owner, shot.unit, |world, id, _| {
+            let view = UnitView::from_world_id(world, id).expect("resolved shot");
+            facts_in(world, &view)
+        });
+        if let Some(u) = facts {
             recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(shot.func, &u, shot.before)));
         }
-    }
-
-    #[derive(Clone, Copy)]
-    pub(crate) struct XActionCapture {
-        pub func: u32,
-        pub unit: u64,
-        pub target: u64,
-        pub before: u32,
     }
 
     /// Copy both records in one borrow. Commit after any related CBAD record.
@@ -240,11 +301,15 @@ pub(crate) mod game {
             if !w.shared.recording.active() {
                 return None;
             }
-            Some(Self {
+            Some(Self::from_source(w, UnitView::from_world_handle(w, unit)?, target))
+        }
+
+        fn from_source(w: &crate::World, unit: UnitView<'_>, target: u64) -> Self {
+            Self {
                 recording: w.shared.recording.clone(),
-                unit: facts_in(w, &UnitView::from_world_handle(w, unit)?),
+                unit: facts_in(w, &unit),
                 target: UnitView::from_world_handle(w, target).map(|v| facts_in(w, &v)),
-            })
+            }
         }
 
         pub(crate) fn commit(self, func: u32, before: u32) {
@@ -252,12 +317,6 @@ pub(crate) mod game {
                 EE_COMBAT_FOLD_X_ACTIONS,
                 &bytes(&action_words(func, &self.unit, self.target.as_ref(), before)),
             );
-        }
-    }
-
-    pub(crate) fn capture_x_action_for(owner: &dyn crate::world::game_hooks::GameWorld, cap: XActionCapture) {
-        if let Some(sample) = owner.inspect(|w| ActionSample::read(w, cap.unit, cap.target)) {
-            sample.commit(cap.func, cap.before);
         }
     }
 
@@ -272,21 +331,54 @@ pub(crate) mod game {
     }
 
     pub(crate) fn capture_read_for(world_owner: &dyn crate::world::game_hooks::GameWorld, cap: ReadCapture) {
-        let e = cap.extra;
-        let sample = |w: &crate::World| {
-            w.shared.recording.active().then(|| (w.shared.recording.clone(), id_in(w, cap.unit), id_in(w, cap.target)))
-        };
-        let Some((owner, unit_id, target_id)) = world_owner.inspect(sample) else {
-            return;
-        };
-        let head = [cap.func, unit_id, target_id, cap.result as u32];
-        if cap.which == 0 {
-            owner.fold_combat(
-                EE_COMBAT_FOLD_HOST_READS,
-                &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1], e[2]]),
-            );
-        } else {
-            owner.fold_combat(EE_COMBAT_FOLD_X_READS, &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1]]));
+        capture_read_with(world_owner, cap.unit, |_| cap)
+    }
+
+    pub(crate) fn capture_read_with(
+        world_owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        prepare: impl FnOnce(Option<&crate::world::Unit>) -> ReadCapture,
+    ) {
+        let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+        if let Some(sample) = query.inspect_target_for(world_owner, |source| {
+            let view = source.unit();
+            let id = view.map_or(0, |v| v.rts.mUnitID);
+            ReadSample::read(source.world, id, || prepare(view))
+        }) {
+            sample.commit();
+        }
+    }
+
+    pub(crate) struct ReadSample {
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+        cap: ReadCapture,
+        ids: [u32; 2],
+    }
+
+    impl ReadSample {
+        pub(crate) fn read(w: &crate::World, id: u32, prepare: impl FnOnce() -> ReadCapture) -> Option<Self> {
+            if !w.shared.recording.active() {
+                return None;
+            }
+            let cap = prepare();
+            Some(Self { recording: w.shared.recording.clone(), cap, ids: [id, id_in(w, cap.target)] })
+        }
+
+        pub(crate) fn finish(mut self, result: bool, tolerance: bool) {
+            self.cap.extra[2] = u32::from(tolerance);
+            self.cap.result = i32::from(result);
+            self.commit();
+        }
+
+        pub(crate) fn commit(self) {
+            let Self { recording, cap, ids: [unit, target] } = self;
+            let [a, b, c] = cap.extra;
+            let words = [cap.func, unit, target, cap.result as u32, a, b, c];
+            if cap.which == 0 {
+                recording.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&words));
+            } else {
+                recording.fold_combat(EE_COMBAT_FOLD_X_READS, &bytes(&words[..6]));
+            }
         }
     }
 }
@@ -294,6 +386,59 @@ pub(crate) mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enemy_capture_keeps_raw_post_search_timer_bits() {
+        let mut source = crate::world::Unit::new(true);
+        source.rts.mUnitID = 42;
+        source.complex.mTargetSearchTimer = 250;
+        assert_eq!(enemy_words(&source, true), [4, 42, 0, 1, 250, 0, 0]);
+        source.complex.mTargetSearchTimer = -1;
+        assert_eq!(enemy_words(&source, false), [4, 42, 0, 0, u32::MAX, 0, 0]);
+    }
+
+    #[test]
+    fn gate_capture_uses_unit_ids_and_zeroes_a_retired_target() {
+        let mut world = crate::World::new();
+        let [(_, unit), (target, other)] = [42, 77].map(|id| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mUnitID = id;
+            world.units_mut().insert(unit, false)
+        });
+        assert_eq!(gate_words(&world, [unit, other], true), [3, 42, 77, 1, 0, 0, 0]);
+        world.units_mut().remove(target);
+        assert_eq!(gate_words(&world, [unit, other], false), [3, 42, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn ignored_records_hash_the_post_edit_list_and_resolve_both_ids() {
+        use crate::combat::world::{ignore_target, is_target_ignored};
+        let mut world = crate::World::new();
+        let pair = [1007, 1100].map(|id| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mUnitID = id;
+            unit.rts.mTileX = 1;
+            unit.rts.mTileY = 2;
+            world.units_mut().insert(unit, false).1
+        });
+        let [unit, target] = pair;
+        ignore_target(&mut world, unit, target);
+        let mut hash = 0x811c_9dc5u32;
+        for f in [1u32, 2, 1, 2, 1100, 30000] {
+            for byte in f.to_le_bytes() {
+                hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+            }
+        }
+        assert_eq!(ignored_words(&world, pair, IgnoreChange::Remember), [2, 1007, 1100, 0, 0, 1, hash]);
+        assert!(is_target_ignored(&mut world, unit, target, false));
+        world.units_mut().get_by_handle_mut(target).unwrap().rts.mTileX = 7;
+        let result = is_target_ignored(&mut world, unit, target, true);
+        assert!(!result);
+        assert_eq!(
+            ignored_words(&world, pair, IgnoreChange::Check { ignored: result, check_location: true }),
+            [1, 1007, 1100, 0, 1, 0, 0x811c_9dc5]
+        );
+    }
 
     #[test]
     fn impact_records_the_goal_target_separately_from_the_unit_hit() {
@@ -304,11 +449,11 @@ mod tests {
             u.rts.mUnitID = id;
             w.units_mut().insert(u, false)
         };
-        let (source, shot) = add(11);
+        let (source, _) = add(11);
         let (owner, _) = add(12);
         let (_, target) = add(13);
         let (_, found) = add(14);
-        assert_eq!(impact_words(&w, shot, 0), [1, 11, 0, 0, 0, u32::MAX, 0]);
+        assert_eq!(impact_words(&w, Some(source), 0), [1, 11, 0, 0, 0, u32::MAX, 0]);
         let goal = w.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         w.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
@@ -316,7 +461,7 @@ mod tests {
         let u = w.units_mut().get_mut(source).unwrap();
         u.complex.mOwner = Some(owner);
         u.complex.mGoalState = Some(goal);
-        assert_eq!(impact_words(&w, shot, found), [1, 11, 13, 1, 14, 1, 0]);
+        assert_eq!(impact_words(&w, Some(source), found), [1, 11, 13, 1, 14, 1, 0]);
     }
 
     #[test]

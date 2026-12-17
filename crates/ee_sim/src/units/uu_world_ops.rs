@@ -15,9 +15,12 @@ const TYPE_WALL_SPACE: i32 = 0x2fe;
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
 pub trait Records {
+    type Model;
+    fn model(&mut self, unit: u64) -> Self::Model;
     fn utility_stream(&self) -> Option<super::notes::NoteStream<128>>;
     fn unit_id(&mut self, unit: u64) -> i32;
     fn class_type(&mut self, unit: u64) -> i32;
+    fn space_wall_available(&mut self, player: u64) -> bool;
     fn deletable(&mut self, unit: u64) -> bool;
     fn resource_amount(&mut self, unit: u64) -> i32;
     fn complex(&mut self, unit: u64) -> u64;
@@ -25,6 +28,7 @@ pub trait Records {
     fn transport_capacity(&mut self, unit: u64) -> i32;
     fn cargo_room(&mut self, unit: u64) -> i32;
     fn is_wall_not_tower(&mut self, unit: u64) -> bool;
+    fn tile_visibility(&mut self, unit: u64, player: u64) -> u32;
     fn max_hit_points(&mut self, unit: u64) -> i32;
     fn paid(&mut self, unit: u64) -> bool;
     fn category(&mut self, unit: u64) -> i32;
@@ -47,35 +51,29 @@ pub trait Records {
 
 /// Simulation operations used by the live world and the order-checking tests.
 pub trait UuOps {
-    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R;
+    type Model;
+    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records<Model = Self::Model>) -> R) -> R;
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn clear_goals(&mut self, unit: u64);
     fn start_idle(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
-    fn tile_add(&mut self, tile: u64, unit: u64);
-    fn tile_remove(&mut self, tile: u64, unit: u64);
-    fn prepare_ambient_removal(&mut self, unit: u64) -> bool;
     fn kill(&mut self, unit: u64);
     fn player_kill(&mut self, unit: u64);
-    fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
+    fn step_aside(&mut self, movement: super::uu_world::SiteMove);
     fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64;
-    fn raised_corners(&mut self, x: i32, y: i32) -> i32;
     fn set_hit_points(&mut self, unit: u64, amount: i32);
-    fn tile_visibility(&mut self, unit: u64, player: u64) -> u32;
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, class: u64, player: u64);
-    fn add_construction_site(&mut self, unit: u64);
-    fn space_wall_available(&mut self, player: u64) -> bool;
     fn space_energy_wall(&mut self, unit: u64);
-    fn ensure_paid(&mut self, unit: u64);
-    fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
-    fn box_top(&mut self, unit: u64) -> [f32; 3];
+    fn finish_wall(&mut self, unit: u64, foundation: bool);
+    fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]>;
+    fn box_top(&mut self, model: Self::Model) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
         super::uu_note::event(stream, words);
     }
     /// `ee_units_uu_shape_wall(complex, corner, raised)`
-    fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32);
+    fn shape_new_wall(&mut self, piece: u64, at: [i32; 2], corner: i32) -> u64;
 }
 
 /// `AddBuildTarget` with its UUTL note
@@ -94,37 +92,28 @@ pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
     h.action_changed(unit);
 }
 
-/// a tile's unit added or removed
-pub fn tile_unit<H: UuOps + ?Sized>(h: &mut H, tile: u64, unit: u64, add: bool) {
-    if add {
-        h.tile_add(tile, unit);
-    } else {
-        h.tile_remove(tile, unit);
-    }
-}
-
 /// The resource check is last and only runs on removable ambient units.
-pub(super) fn ambient_resource(r: &mut dyn Records, unit: u64) -> Option<bool> {
+pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: u64) -> Option<bool> {
     if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
         return None;
     }
     Some(r.resource_amount(unit) != 0)
 }
 
-/// `EEClearUnderBuilding`'s unit: a deletable ambient object (not a path point) emptied and killed
-pub fn clear_ambient<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
-    if !h.prepare_ambient_removal(unit) {
-        return;
-    }
+/// Complete removal after the borrowed scan has emptied the unit.
+pub(super) fn kill_ambient(h: &mut impl UuOps, unit: u64) {
     h.kill(unit);
     h.player_kill(unit);
 }
 
-/// `StepAside` with its UUTL note
-pub fn step_aside<H: UuOps + ?Sized>(h: &mut H, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
-    let (a, stream) = h.read(|r| (r.unit_id(complex), r.utility_stream()));
-    h.note_event(stream, [a, x, y]);
-    h.step_aside(complex, player, class, x, y, force);
+pub(super) fn step_aside(
+    h: &mut impl UuOps,
+    movement: super::uu_world::SiteMove,
+    stream: Option<super::notes::NoteStream<128>>,
+) {
+    let [x, y] = movement.at;
+    h.note_event(stream, [movement.id, x, y]);
+    h.step_aside(movement);
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
@@ -157,66 +146,78 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
     use crate::units::uu_world::WallPlacement;
     let foundation = matches!(placement, WallPlacement::Foundation);
     let piece = h.create_unit(class, player, x, y, foundation);
-    let complex = h.read(|r| r.complex(piece));
-    let raised = h.raised_corners(x, y);
-    h.shape_wall(complex, corner, raised);
+    let complex = h.shape_new_wall(piece, [x, y], corner);
     match placement {
         WallPlacement::Foundation => {
             h.set_hit_points(piece, 1);
             // (the original calls RTSTile::GetVisibility out of line through a helper level, 0x2035cf)
-            let visibility = h.tile_visibility(piece, player);
-            if visibility > 0 && h.tile_visibility(piece, player) <= 1 {
+            if h.read(|r| r.tile_visibility(piece, player) > 0 && r.tile_visibility(piece, player) <= 1) {
                 h.add_unseen(piece);
             }
             h.pay(class, player);
-            if h.read(|r| r.is_wall_not_tower(complex)) {
-                h.add_construction_site(complex);
-            }
         }
         WallPlacement::Complete(complete) => {
             let maximum = h.read(|r| r.max_hit_points(piece));
             h.set_hit_points(piece, maximum);
             complete(complex);
-            if h.read(|r| r.class_type(complex)) == TYPE_WALL_SPACE && h.space_wall_available(player) {
+            if h.read(|r| r.class_type(complex) == TYPE_WALL_SPACE && r.space_wall_available(player)) {
                 h.space_energy_wall(complex);
             }
         }
     }
-    h.ensure_paid(complex);
+    h.finish_wall(complex, foundation);
     piece
 }
 
-/// `EEIsTileTopAbove`'s wall rise: its box top's z (a gate's 1.2) by its scale, in part while it is built
-// (the C++'s operand order)
-#[allow(clippy::assign_op_pattern)]
+/// Keep the original operand order for partially built walls.
+fn scaled_rise(r: &mut (impl Records + ?Sized), wall: u64, z: f32) -> f32 {
+    let rise = z * r.stats_scale(wall);
+    if r.complex_built(wall) {
+        return rise;
+    }
+    let hp = r.complex_hp(wall);
+    let max = r.complex_max_hp(wall);
+    (hp / max) * rise
+}
+
+enum Projection<T, M> {
+    Ready(T),
+    Model(M),
+}
+
+/// A gate uses a fixed height. Other pieces consume the frame bounds before
+/// resolving the current location, scale and construction progress together.
 pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64) -> f32 {
-    let z = if h.read(|r| r.category(wall)) != CATEGORY_GATE {
-        // the z of the wall's location applied to its model's box top (the original's `Apply` into a local point)
-        let top = h.box_top(wall);
-        h.read(|r| r.apply(wall, top))[2]
-    } else {
-        GATE_RISE_Z
+    let top = match h.read(|r| {
+        if r.category(wall) == CATEGORY_GATE {
+            Projection::Ready(scaled_rise(r, wall, GATE_RISE_Z))
+        } else {
+            Projection::Model(r.model(wall))
+        }
+    }) {
+        Projection::Ready(rise) => return rise,
+        Projection::Model(model) => h.box_top(model),
     };
     h.read(|r| {
-        let mut rise = z * r.stats_scale(wall);
-        if !r.complex_built(wall) {
-            let hp = r.complex_hp(wall);
-            let max = r.complex_max_hp(wall);
-            rise = (hp / max) * rise;
-        }
-        rise
+        let z = r.apply(wall, top)[2];
+        scaled_rise(r, wall, z)
     })
 }
 
 /// Transform a dead unit's model top when available, otherwise return its position.
 pub fn drop_point<H: UuOps + ?Sized>(h: &mut H, target: u64) -> [f32; 3] {
-    if let Some(position) = h.read(|r| (r.hit_points(target) > 0 || !r.has_complex(target)).then(|| r.position(target)))
-    {
-        return position;
-    }
-    // Model projection may change the unit. Resolve the transform or the
+    // The model lookup can change the unit. Re-read its transform or
     // fallback position only after the graphic query has returned.
-    let top = h.top_point(target);
+    let top = match h.read(|r| {
+        if r.hit_points(target) > 0 || !r.has_complex(target) {
+            Projection::Ready(r.position(target))
+        } else {
+            Projection::Model(r.model(target))
+        }
+    }) {
+        Projection::Ready(position) => return position,
+        Projection::Model(model) => h.top_point(model),
+    };
     h.read(|r| {
         let Some(mut top) = top else { return r.position(target) };
         top[0] *= r.scale(target);

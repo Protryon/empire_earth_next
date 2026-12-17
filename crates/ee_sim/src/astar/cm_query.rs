@@ -24,7 +24,7 @@ fn first_containing_in(
     r: &EeAStarCmRecord,
     t: EeAStarCmTable,
     ids: &[usize],
-    pt: crate::astar::continent_grid::EePoint,
+    pt: crate::astar::continent_grid::TilePoint,
 ) -> u64 {
     for &id in ids.iter().rev() {
         let h = r.table_at(t, id);
@@ -44,7 +44,11 @@ fn continent_list_in(world: &crate::World, c: u64, list: EeAStarContinentList) -
 }
 
 /// `GetChokePointAt(tile)` in `world`: a choke point of the tile's land continent that contains it.
-pub fn choke_point_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+pub fn choke_point_at_in(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    pt: crate::astar::continent_grid::TilePoint,
+) -> u64 {
     let c = r.continent_at_in(world, pt);
     let Some(ids) = world.areas().continent(c).and_then(|o| {
         (o.rec.category == CATEGORY_LAND)
@@ -72,7 +76,7 @@ pub fn choke_points_in(world: &crate::World, r: &EeAStarCmRecord, id: u16) -> Ve
 }
 
 /// `GetForestAt(tile)` / `GetHillAt(tile)` in `world`: the tile's continent's forest (hill) that contains it.
-pub fn forest_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+pub fn forest_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::TilePoint) -> u64 {
     match r.continent_at_in(world, pt) {
         0 => 0,
         c => first_containing_in(
@@ -85,7 +89,7 @@ pub fn forest_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar:
     }
 }
 
-pub fn hill_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+pub fn hill_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::TilePoint) -> u64 {
     match r.continent_at_in(world, pt) {
         0 => 0,
         c => first_containing_in(
@@ -103,7 +107,7 @@ pub fn continent_path_area_at_in(
     world: &crate::World,
     r: &EeAStarCmRecord,
     c: u64,
-    pt: crate::astar::continent_grid::EePoint,
+    pt: crate::astar::continent_grid::TilePoint,
 ) -> u64 {
     first_containing_in(
         world,
@@ -119,7 +123,7 @@ pub fn sector_path_area_at_in(
     world: &crate::World,
     r: &EeAStarCmRecord,
     s: u64,
-    pt: crate::astar::continent_grid::EePoint,
+    pt: crate::astar::continent_grid::TilePoint,
 ) -> u64 {
     let ids: Vec<usize> = world
         .areas()
@@ -130,7 +134,7 @@ pub fn sector_path_area_at_in(
 
 /// `GetPathAreaAt(tile)` in `world`: its sub sector's area when that is current, else found through the path sector
 /// (through the continent while repairing); 0 off the map.
-pub fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::EePoint) -> u64 {
+pub fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::astar::continent_grid::TilePoint) -> u64 {
     if !crate::astar::cm_host::has_tile_in(world, pt) {
         return 0;
     }
@@ -161,7 +165,7 @@ pub fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, pt: crate::ast
 pub fn region_id_at_in(
     world: &crate::World,
     r: &EeAStarCmRecord,
-    pt: crate::astar::continent_grid::EePoint,
+    pt: crate::astar::continent_grid::TilePoint,
     region: i32,
 ) -> u16 {
     let a = path_area_at_in(world, r, pt);
@@ -178,7 +182,7 @@ pub fn region_id_at_in(
 pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
     let mut first = 0u16;
     for t in tiles {
-        let id = region_id_at_in(world, r, crate::astar::continent_grid::EePoint { x: t.x, y: t.y }, kind);
+        let id = region_id_at_in(world, r, crate::astar::continent_grid::TilePoint { x: t.x, y: t.y }, kind);
         if first == 0 {
             first = id;
         }
@@ -247,25 +251,12 @@ pub(crate) fn matching_areas_in(world: &crate::World, r: &EeAStarCmRecord, area_
         else {
             continue;
         };
-        let center_pt = crate::astar::continent_grid::EePoint { x: center.x, y: center.y };
+        let center_pt = crate::astar::continent_grid::TilePoint { x: center.x, y: center.y };
         if found_type == area_type && (continent == 0 || r.continent_id_at_in(world, center_pt) == continent) {
             list.push(a.area);
         }
     }
     list
-}
-
-/// `GetRandomArea(kind, random, continent)`: one of the serial table's areas of that type whose hull center is on
-/// that continent (any for 0).
-pub fn random_area(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    r: &EeAStarCmRecord,
-    kind: i32,
-    continent: u16,
-    random: &ee_base::random::RandomStream,
-) -> u64 {
-    let list = owner.inspect(|world| matching_areas_in(world, r, kind, continent));
-    random_of(&list, || random.generate())
 }
 
 pub(crate) fn matching_continents_in(world: &crate::World, r: &EeAStarCmRecord, category: u8) -> Vec<u64> {
@@ -281,23 +272,11 @@ pub(crate) fn matching_continents_in(world: &crate::World, r: &EeAStarCmRecord, 
     list
 }
 
-/// `GetRandomContinent(kind, random)`: one of the continents (from the last) of that category (any but the map
-/// edge for none).
-pub fn random_continent(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    r: &EeAStarCmRecord,
-    kind: u8,
-    random: &ee_base::random::RandomStream,
-) -> u64 {
-    let list = owner.inspect(|world| matching_continents_in(world, r, kind));
-    random_of(&list, || random.generate())
-}
-
 /// `RemoveForestTile`'s change once the tile has no wood left (`empty`): the tile leaves its forest, the AI values
 /// of its 3x3 block drop by 10 (not below 0), an emptied forest goes (its continent's list, the table, the serial
 /// table, the object).
 pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, x: i32, y: i32, empty: bool) {
-    let f = forest_at_in(world, r, crate::astar::continent_grid::EePoint { x, y });
+    let f = forest_at_in(world, r, crate::astar::continent_grid::TilePoint { x, y });
     if f == 0 || !empty {
         return;
     }
@@ -353,7 +332,7 @@ mod tests {
 #[test]
 fn random_selection_preserves_draw_count_and_rounding() {
     assert_eq!(random_of(&[], || panic!("no draw for an empty list")), 0);
-    let mut rng = ee_base::random::EeURandom::default();
+    let mut rng = ee_base::random::LcgRandom::default();
     let mut reference = rng;
     for size in [1, 2, 3, 17, 101] {
         let list: Vec<_> = (1..=size as u64).collect();

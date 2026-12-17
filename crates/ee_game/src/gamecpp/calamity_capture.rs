@@ -15,11 +15,11 @@
     clippy::too_many_arguments
 )]
 
-use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
+use ee_base::fs::FileHandle;
+
 use crate::gamecpp::calamity_io::contagion;
-use ee_base::math::types::Ge3DPoint;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
 use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_store::{EeContagionHelper, EeContagionManager};
@@ -309,9 +309,8 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
 }
 
 /// The file's bytes so far: their length and the bytes.
-fn file_bytes(r: &mut Record, file: P) {
-    let mut length: i32 = 0; // GetPosition's out value
-    unsafe { ee_base::fs::CppFile::from_raw(file as *mut _) }.position(&mut length);
+fn file_bytes(r: &mut Record, file: FileHandle) {
+    let length = file.position().unwrap_or(0);
     super::with_mem_bytes(file, |bytes| {
         let end = (length.max(0) as usize).min(bytes.len());
         r.u32(end as u32);
@@ -386,7 +385,8 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
+    let memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.handle();
     // SAFETY: the live calamity and memory file
     r.i32(super::calamity_io_call(db, k, file, false));
     file_bytes(&mut r, file);
@@ -400,7 +400,6 @@ pub fn ee_gamecpp_capture_calamity_save(
     crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(owner, copy);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
@@ -412,20 +411,22 @@ pub fn ee_gamecpp_capture_contagion_save(
         return;
     }
     let minor = super::global_objects::kSaveGameMinorVersion;
-    let mut m = owner.inspect(|world| world.contagions.clone());
+    let m = owner.inspect(|world| world.contagions.archive(world.units()));
+    let mut io = super::calamity_io::GameContagion;
     let mut r = Record::default();
     r.u32(1);
-    r.u32(m.checksum(&mut contagion(owner)) as u32);
+    r.u32(m.checksum(&mut io) as u32);
     r.u32(m.helpers().len() as u32);
     for helper in m.helpers() {
-        r.u32(helper.checksum(&mut contagion(owner)) as u32);
+        r.u32(helper.checksum(&mut io) as u32);
     }
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-    r.i32(m.save(&mut contagion(owner), file as u64, true, &db.active_handles()) as i32);
+    let memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let file = memory.handle();
+    r.i32(m.save(&mut io, file, true, &db.active_handles()) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
-    r.i32(copy.load(&mut contagion(owner), file as u64, 0, minor, true) as i32);
+    r.i32(copy.load(&mut contagion(owner), file, 0, minor, true) as i32);
     r.i32(copy.next_id as i32);
     r.u32(copy.helpers().len() as u32);
     for (helper, &index) in copy.helpers().zip(&copy.calamity_indexes) {
@@ -441,21 +442,20 @@ pub fn ee_gamecpp_capture_contagion_save(
         r.u32(helper.units.len() as u32);
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
-    if let Some(first) = m.helpers_mut().next() {
-        let helper_file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
-        r.i32(first.save(&mut contagion(owner), helper_file as u64) as i32);
+    if let Some(first) = m.helpers().next() {
+        let helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
+        let helper_file = helper_memory.handle();
+        r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
-        r.i32(old.load(&mut contagion(owner), helper_file as u64, 0, 0xe6) as i32);
+        r.i32(old.load(&mut contagion(owner), helper_file, 0, 0xe6) as i32);
         r.i32(old.fields.mHelperID as i32);
         r.f32(old.fields.mTimeSinceLastSpread);
         r.f32(old.fields.mTimeSinceLastUpdate);
         r.u32(old.unit_ids.len() as u32);
-        super::persistent::MemFile::free_handle(helper_file);
     }
     copy.delete_helpers(&mut contagion(owner));
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
@@ -623,126 +623,6 @@ pub fn ee_gamecpp_capture_calamity_update(
     events(&UPDATE_EVENTS).drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALW"));
     result
-}
-
-#[allow(clippy::too_many_arguments)]
-fn can_cast_record(
-    recording: &ee_sim::app::capture::Recording,
-    kl: P,
-    cx: P,
-    at: Ge3DPoint,
-    x: u32,
-    y: u32,
-    check: bool,
-    target: P,
-    result: i32,
-) {
-    let mut r = Record::default();
-    r.i32(1); // CCAS sweep
-    r.i32(klass(kl).mClassEnum as i32);
-    r.u32(unit_id(cx));
-    for v in [at.x, at.y, at.z] {
-        r.f32(v);
-    }
-    r.u32(x as u32);
-    r.u32(y as u32);
-    r.u32(check as u32);
-    r.u32(unit_id(target));
-    r.i32(result as i32);
-    r.commit_to(recording, u32::from_le_bytes(*b"CCAS"));
-}
-
-/// The player's `skip`-th living unit with a complex unit.
-fn living_unit(pl: P, skip: i64) -> P {
-    let mut skip = skip;
-    let mut u = pobj(pl).mFirstUnit.raw();
-    while u != 0 {
-        // SAFETY: a live unit's record
-        let alive = crate::gamecpp::records::un(u).mHitPoints > 0;
-        if crate::gamecpp::records::un(u).mComplexUnit.is_some() && alive {
-            if skip == 0 {
-                return u;
-            }
-            skip -= 1;
-        }
-        u = crate::gamecpp::records::unit_next(u);
-    }
-    0
-}
-
-/// CCAS kind 1: the sweep (every five game minutes): each class cast by each player's first living unit at six
-/// points with four targets, checked and (for the first target at the first two points) unchecked; nature's cast for
-/// the global classes.
-pub fn ee_gamecpp_capture_calamity_sweep(db: &ee_sim::tech::calamity_record::Calamities) {
-    if !db.loaded() {
-        return;
-    }
-    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    // SAFETY: the world's mNumPlayers
-    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
-    // SAFETY: the live world's map's record
-    let size = super::map::rts(super::records::world_rts(world).mMap as P).mSize;
-    let tile = |u: P| {
-        // SAFETY: a live unit's record
-        let t = *crate::gamecpp::records::rts(u);
-        (t.mTileX, t.mTileY)
-    };
-    for row in 0..db.class_count() {
-        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, row) as P;
-        if kl == 0 {
-            continue;
-        }
-        for p in 1..n {
-            let pl = crate::gamecpp::records::world_player(world, p as usize);
-            let other = crate::gamecpp::records::world_player(world, if p + 1 < n { p + 1 } else { 1 } as usize);
-            if pl == 0 || other == 0 {
-                continue;
-            }
-            let caster = living_unit(pl, 0);
-            if caster == 0 {
-                continue;
-            }
-            let targets = [0, living_unit(other, 0), caster, living_unit(pl, 1)];
-            let far = living_unit(other, 3);
-            let (cx, cy) = tile(caster);
-            let t1 = if targets[1] != 0 { tile(targets[1]) } else { (size / 2, size / 2) };
-            let ft = if far != 0 { tile(far) } else { (1, size / 2) };
-            let points: [(i32, i32); 6] =
-                [(cx, cy), t1, (size / 2, size / 2), (cx + 3, cy - 2), ft, (size + 5, size + 5)];
-            for (i, &(px, py)) in points.iter().enumerate() {
-                for (t, &target) in targets.iter().enumerate() {
-                    let (x, y) = (px as u32, py as u32);
-                    let at = Ge3DPoint::new(x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, 0.0);
-                    use crate::gamecpp::records::{read_unit_in, UnitKey};
-                    use ee_sim::tech::calamity_cast_world::Cast;
-                    // Keep the original caster for repeat checks. A global
-                    // nature check explicitly passes no caster or target.
-                    let owner = crate::sim_world::cell();
-                    let cast = |unit: Option<P>, check: bool, target: P| {
-                        let (unit, request) = read_unit_in(owner, UnitKey::Handle(caster), |world, source| {
-                            let unit =
-                                unit.unwrap_or_else(|| world.units().handle_of_opt(source.unit.mComplexUnit) as P);
-                            Some((unit, Cast::prepare(owner, world, [kl as u64, unit as u64, target as u64])))
-                        })
-                        .unwrap_or_default();
-                        let result = request.map_or(1, |cast| cast.check(&[at.x, at.y, at.z], [x, y], check));
-                        (unit, result)
-                    };
-                    let (unit, result) = cast(None, true, target);
-                    can_cast_record(&db.recording, kl, unit, at, x, y, true, target, result);
-                    if t == 1 && i < 2 {
-                        let (_, result) = cast(Some(unit), false, target);
-                        can_cast_record(&db.recording, kl, unit, at, x, y, false, target, result);
-                    }
-                    // nature's cast (no caster): only the classes cast at no location or unit read no caster
-                    if t == 0 && cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) == 1 {
-                        let (_, result) = cast(Some(0), true, 0);
-                        can_cast_record(&db.recording, kl, 0, at, x, y, true, 0, result);
-                    }
-                }
-            }
-        }
-    }
 }
 
 /// What a start or stop changes on a unit (none: its id 0xffffffff).
@@ -949,48 +829,8 @@ pub fn ee_gamecpp_capture_cast_calamities(
     if !db.loaded() {
         return;
     }
-    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    // SAFETY: the world's mNumPlayers
-    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
-    let first_living = |pl: P| living_unit(pl, 0);
-    for row in 0..64 as u32 {
-        if (row % 8) as i32 != call % 8 {
-            continue;
-        }
-        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, row) as P;
-        if kl == 0 {
-            continue;
-        }
-        let kind = cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32);
-        for p in 2..n {
-            let pl = crate::gamecpp::records::world_player(world, p as usize);
-            let other = crate::gamecpp::records::world_player(world, if p + 1 < n { p + 1 } else { 2 } as usize);
-            if pl == 0 || other == 0 {
-                continue;
-            }
-            let (caster, target) = (first_living(pl), first_living(other));
-            if caster == 0 || target == 0 {
-                continue;
-            }
-            // SAFETY: the live player's record
-            let player = crate::gamecpp::records::pl_rts_mut(pl).mPlayerID;
-
-            use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
-            let target = match kind {
-                3 => CastTarget::Unit(unit_id(target) as u32),
-                2 => {
-                    let t = *crate::gamecpp::records::rts(target);
-                    CastTarget::Location(t.mTileX, t.mTileY)
-                }
-                1 => CastTarget::Global,
-                _ => continue,
-            };
-            use crate::gamecpp::records::{read_unit_in, UnitKey};
-            if let Some(caster) = read_unit_in(owner, UnitKey::Handle(caster), |_, unit| Some(unit.rts.mUnitID)) {
-                owner.update(|world| CastOrder { class: row, caster, player, target }.issue(world));
-            }
-        }
-    }
+    let mut orders = ee_sim::tech::calamity_cast_world::CastSweep::new(call);
+    while owner.update(|world| orders.advance(world, db)) {}
 }
 
 #[cfg(test)]

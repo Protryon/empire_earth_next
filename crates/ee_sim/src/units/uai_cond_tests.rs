@@ -23,20 +23,6 @@ enum Step {
     NoticeForeign,
     RestartSearch,
     FindDrop,
-    HasComputer,
-    CpResponseRange,
-    DefaultResponseRange,
-    HasHuman,
-    ValidTile,
-    SpaceTile,
-    Stray,
-    HasBlocking,
-    Random,
-    ActiveGoal,
-    Motion,
-    ClearCollisionCount,
-    GroundPoint,
-    CitizenQueueSize,
     PopBuildTarget,
     NewBuildRepair,
     StartAction,
@@ -45,14 +31,6 @@ enum Step {
     HasSunk,
     EnemiesNear,
     PasserNear,
-    TrafficQueueLength,
-    ExitingId,
-    FindPassenger,
-    Clearance,
-    SetExiting,
-    WorldUnit,
-    ComplexOf,
-    RemovePlane,
 }
 #[derive(Default)]
 struct Mock {
@@ -60,8 +38,6 @@ struct Mock {
     log: Vec<(Step, u64, i64, i64)>,
     answers: BTreeMap<(Step, u64), i64>,
     floats: BTreeMap<(Step, u64), f32>,
-    location: [f32; 3],
-    motion: Motion,
     point: [f32; 3],
     radius: Option<f32>,
     conversion: (bool, Option<bool>),
@@ -111,7 +87,8 @@ impl SearchInput for Search<'_> {
         self.host.floats.get(&(Step::ContactHeading, 0)).copied().unwrap_or_default()
     }
     fn returns_to_contact(&mut self) -> bool {
-        self.host.behavior(7).mReturnsToInitialContactLocation
+        self.host.log.push((Step::Behavior, 0, 0, 0));
+        self.host.behavior.mReturnsToInitialContactLocation
     }
     fn suppress_contact(&mut self) -> bool {
         self.goal != 0 && self.host.goal_b1c(self.goal)
@@ -132,32 +109,9 @@ impl Mock {
         self.answers.get(&(Step::GoalB1C, goal)).copied().unwrap_or(0) != 0
     }
 }
-impl UaiHost for Mock {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Behavior, 0, 0, 0));
-
-        self.behavior
-    }
-    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
-        assert_eq!((priest, target), (7, 56));
-        self.conversion
-    }
-
-    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch> {
-        assert_eq!(unit, 7);
-        Search { host: self, goal }.plan()
-    }
-    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::FindTargetNear, 0, i64::from(x), i64::from(y)));
-        self.radius = Some(radius);
-        self.answers.get(&(Step::FindTargetNear, 0)).copied().unwrap_or(0) as u64
-    }
-    fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::FindNearbyTarget, 0, 0, 0));
-        self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64
+impl TargetInput for Mock {
+    fn allocate_attack(&mut self, unit: u64, target: u64) -> u64 {
+        self.new_attack(unit, target)
     }
     fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
         assert_eq!(unit, 7);
@@ -168,18 +122,6 @@ impl UaiHost for Mock {
         }
         let kind = self.goal_kind(goal);
         Some((kind, kind == GOAL_ATTACK_UNIT && self.goal_b1c(goal)))
-    }
-    fn obstacle_state(&mut self, unit: u64) -> ObstacleState {
-        assert_eq!(unit, 7);
-        self.log.push((Step::HasBlocking, 0, 0, 0));
-        if self.answers.get(&(Step::HasBlocking, 0)).copied().unwrap_or(0) != 0 {
-            return ObstacleState::Blocked;
-        }
-        self.log.push((Step::ActiveGoal, 0, 0, 0));
-        let goal = self.answers.get(&(Step::ActiveGoal, 0)).copied().unwrap_or(0) as u64;
-        self.log.push((Step::Random, 0, 0, 0));
-        let random = self.floats.get(&(Step::Random, 0)).copied().unwrap_or_default();
-        ObstacleState::Waiting { goal, random }
     }
     fn is_land_building(&mut self, target: u64) -> bool {
         self.log.push((Step::IsLandBuilding, target, 0, 0));
@@ -198,6 +140,42 @@ impl UaiHost for Mock {
         self.log.push((Step::AsComplex, target, 0, 0));
         self.answers.get(&(Step::AsComplex, target)).copied().unwrap_or(0) as u64
     }
+}
+
+fn attack_nearby(host: &mut Mock, unit: u64, goal: u64) -> bool {
+    assert_eq!(unit, 7);
+    let search = Search { host, goal }.plan();
+    let search = search.map(|search| {
+        let target = if let Some([x, y]) = search.contact_tile() {
+            host.find_target_near(unit, x, y, 1.)
+        } else {
+            host.find_nearby_target(unit)
+        };
+        (search.kind, target)
+    });
+    super::attack_nearby(host, unit, goal, search)
+}
+impl Mock {
+    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
+        assert_eq!(unit, 7);
+        self.log.push((Step::FindTargetNear, 0, i64::from(x), i64::from(y)));
+        self.radius = Some(radius);
+        self.answers.get(&(Step::FindTargetNear, 0)).copied().unwrap_or(0) as u64
+    }
+    fn find_nearby_target(&mut self, unit: u64) -> u64 {
+        assert_eq!(unit, 7);
+        self.log.push((Step::FindNearbyTarget, 0, 0, 0));
+        self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64
+    }
+}
+impl UaiHost for Mock {
+    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
+        assert_eq!((priest, target), (7, 56));
+        self.conversion
+    }
+    fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision {
+        self.decide(unit, target)
+    }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         assert_eq!(unit, 7);
         self.log.push((Step::NewAttack, target, 0, 0));
@@ -207,12 +185,11 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::SetGoal, goal, i64::from(keep), 0));
     }
-    fn notice_foreign(&mut self, unit: u64, target: u64) {
+    fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
         assert_eq!(unit, 7);
-        self.log.push((Step::NoticeForeign, target, 0, 0));
-    }
-    fn restart_search(&mut self, unit: u64) {
-        assert_eq!(unit, 7);
+        if let Some(target) = attacked {
+            self.log.push((Step::NoticeForeign, target, 0, 0));
+        }
         self.log.push((Step::RestartSearch, 0, 0, 0));
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
@@ -221,55 +198,6 @@ impl UaiHost for Mock {
         self.point_input = Some(*point);
         *point = self.point;
         self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0) as u64
-    }
-    fn owner_state(&mut self, unit: u64) -> OwnerState {
-        assert_eq!(unit, 7);
-        self.log.push((Step::HasComputer, 0, 0, 0));
-        self.log.push((Step::HasHuman, 0, 0, 0));
-        let flags = Owner {
-            computer: self.answers.get(&(Step::HasComputer, 0)).copied().unwrap_or(0) != 0,
-            human: self.answers.get(&(Step::HasHuman, 0)).copied().unwrap_or(0) != 0,
-        };
-        OwnerState { flags, range: self.floats.get(&(Step::CpResponseRange, 0)).copied().unwrap_or_default() }
-    }
-    fn default_response_range(&mut self) -> f32 {
-        self.log.push((Step::DefaultResponseRange, 0, 0, 0));
-        self.floats.get(&(Step::DefaultResponseRange, 0)).copied().unwrap_or_default()
-    }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        self.log.push((Step::ValidTile, 0, i64::from(x), i64::from(y)));
-        self.answers.get(&(Step::ValidTile, 0)).copied().unwrap_or(0) != 0
-    }
-    fn in_space(&mut self, unit: u64) -> bool {
-        let [x, y, _] = self.uai_location(unit);
-        let (x, y) = (floor_unsigned(x), floor_unsigned(y));
-        self.log.push((Step::SpaceTile, 0, i64::from(x), i64::from(y)));
-        self.answers.get(&(Step::SpaceTile, 0)).copied().unwrap_or(0) != 0
-    }
-    fn stray(&mut self, unit: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Stray, 0, 0, 0));
-        self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0) != 0
-    }
-    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Motion, 0, 0, 0));
-        let kind = if goal == 0 { 0 } else { self.goal_kind(goal) };
-        if !self.motion.wait_expired(kind, random) {
-            return false;
-        }
-        self.log.push((Step::ClearCollisionCount, 0, 0, 0));
-        true
-    }
-    fn ground_point(&mut self, point: [f32; 3]) -> f32 {
-        self.log.push((Step::GroundPoint, 0, 0, 0));
-        self.point_input = Some(point);
-        self.floats.get(&(Step::GroundPoint, 0)).copied().unwrap_or_default()
-    }
-    fn has_queued_build(&mut self, unit: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::CitizenQueueSize, 0, 0, 0));
-        self.answers.get(&(Step::CitizenQueueSize, 0)).copied().unwrap_or(0) > 0
     }
     fn pop_build_target(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 7);
@@ -309,44 +237,6 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::PasserNear, class, 0, 0));
         self.answers.get(&(Step::PasserNear, class)).copied().unwrap_or(0) != 0
-    }
-    fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::TrafficQueueLength, 0, 0, 0));
-        self.answers.get(&(Step::TrafficQueueLength, 0)).copied().unwrap_or(0) as u32
-    }
-    fn exiting_id(&mut self, unit: u64) -> Option<u32> {
-        assert_eq!(unit, 7);
-        self.log.push((Step::ExitingId, 0, 0, 0));
-        let id = self.answers.get(&(Step::ExitingId, 0)).copied().unwrap_or(0) as i32;
-        (id != -1).then_some(id as u32)
-    }
-    fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::FindPassenger, 0, i64::from(id), 0));
-        self.answers.get(&(Step::FindPassenger, 0)).copied().unwrap_or(0) as u64
-    }
-    fn clearance(&mut self, cargo: u64) -> bool {
-        self.log.push((Step::Clearance, cargo, 0, 0));
-        self.answers.get(&(Step::Clearance, cargo)).copied().unwrap_or(0) != 0
-    }
-    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::SetExiting, 0, -1, 0));
-        self.log.push((Step::WorldUnit, 0, i64::from(id), 0));
-        let target = self.answers.get(&(Step::WorldUnit, 0)).copied().unwrap_or(0) as u64;
-        if target == 0 {
-            return 0;
-        }
-        self.log.push((Step::ComplexOf, target, 0, 0));
-        self.answers.get(&(Step::ComplexOf, target)).copied().unwrap_or(0) as u64
-    }
-    fn remove_plane(&mut self, unit: u64, plane: u64) {
-        assert_eq!(unit, 7);
-        self.log.push((Step::RemovePlane, plane, 0, 0));
-    }
-    fn uai_location(&mut self, _unit: u64) -> [f32; 3] {
-        self.location
     }
 }
 
@@ -444,29 +334,47 @@ fn an_attack_on_a_defenceless_building_is_kept() {
 }
 
 #[test]
-fn the_obstacle_wait_rounds_as_the_original() {
-    // 1.0 * 4000 = 4000; melee attacking: 2000; count 2000.5 > 2000
-    let mut h = Mock {
-        motion: Motion { melee: true, velocity: 1.0, collisions: 2000.5, ..Default::default() },
-        ..Default::default()
-    }
-    .answer(Step::ActiveGoal, 0, 30)
-    .float(Step::Random, 0, 1.0)
-    .answer(Step::GoalKind, 30, 2);
-    assert!(obstacle(&mut h, 7));
-
-    assert_eq!(*h.ops().last().unwrap(), Step::ClearCollisionCount);
-    let mut h = Mock { motion: Motion { collisions: 4000.0, ..Default::default() }, ..Default::default() }.float(
-        Step::Random,
-        0,
-        1.0,
-    );
-    assert!(!obstacle(&mut h, 7));
-    let at = h.ops().iter().position(|o| *o == Step::Random).unwrap();
-    assert_eq!(h.log[at + 1].0, Step::Motion);
-    let mut h = Mock::default().answer(Step::HasBlocking, 0, 1);
-    assert!(obstacle(&mut h, 7));
-    assert_eq!(h.ops(), vec![Step::HasBlocking]);
+fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
+    use super::super::step::UnitStep;
+    use crate::world::game_hooks::TestOwner;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut cls = crate::world::UnitClass::new();
+    cls.fields.mIsMelee = true;
+    world.unit_classes_mut().insert(class, cls);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.unit.mUnitClass = Some(class);
+    u.complex.mVelocity = 1.;
+    u.complex.mCollisionResolutionCount = 2000.5;
+    u.complex.mActiveGoal = Some(goal);
+    u.complex.mBlockingUnit = Some(id);
+    let stream = world.shared.random.clone();
+    stream.set_seed(7);
+    assert!(ObstacleWait::read(&world, unit).is_none());
+    assert_eq!(stream.seed(), 7);
+    world.units_mut().get_mut(id).unwrap().complex.mBlockingUnit = None;
+    let wait = ObstacleWait::read(&world, unit).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = None;
+    assert!(UnitStep::for_tick(&mut world, unit).finish_obstacle_wait(wait.goal, 1.0));
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+    world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 4000.;
+    assert!(!UnitStep::for_tick(&mut world, unit).finish_obstacle_wait(None, 1.0));
+    world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 0.;
+    // The original melee attack expires below 2501. A fresh no-goal wait
+    // would require at least 3000, even on the lowest draw.
+    let owner = std::sync::Arc::new(TestOwner(std::sync::Mutex::new(world)));
+    let observer = owner.clone();
+    stream.set_trace(Some(std::sync::Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        let mut world = observer.0.try_lock().expect("draw outside the world borrow");
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.complex.mCollisionResolutionCount = 2600.;
+    })));
+    assert!(wait.finish(owner.as_ref(), unit));
+    assert_ne!(stream.seed(), 7);
+    assert_eq!(owner.0.lock().unwrap().units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
 }
 
 #[test]
@@ -477,60 +385,41 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     let mut item = Box::new(crate::world::Unit::new(true));
     item.rts.mPlayer = Some(id);
     let (_, unit) = world.units_mut().insert(item, true);
-    assert_eq!(OwnerState::read(&world, unit).flags, Owner::default());
+    assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.rts.mPlayerID = 3;
     cp.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
     cp.computer_mut().unwrap().fields.mMaxAttackResponseRange = 27.5;
     world.set_player(id, cp);
-    let state = OwnerState::read(&world, unit);
+    let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer && !state.flags.human);
     assert_eq!(state.range, 27.5);
     let mut pending = Box::new(crate::world::Player::new());
     pending.rts.mPlayerID = 3;
     pending.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
     world.set_player(id, pending);
-    let state = OwnerState::read(&world, unit);
+    let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer);
     assert_eq!(state.range, 0.);
 }
 
 #[test]
 fn owner_and_ranges() {
-    let mut h = Mock::default().answer(Step::HasHuman, 0, 1);
-    assert_eq!(owner(&mut h, 7), Owner { computer: false, human: true });
-    let mut h = Mock::default().float(Step::DefaultResponseRange, 0, 12.0);
-    assert_eq!(response_range(&mut h, 7), 12.0);
-    let mut h = Mock::default().answer(Step::HasComputer, 0, 1).float(Step::DefaultResponseRange, 0, 12.0);
-    assert_eq!(response_range(&mut h, 7), 0.);
-    assert!(h.asked(Step::DefaultResponseRange).is_none());
+    let human = OwnerState { flags: Owner { human: true, computer: false }, range: 0. };
+    assert_eq!(human.response(|| 12.), 12.);
+    let computer = OwnerState { flags: Owner { human: false, computer: true }, range: 0. };
+    assert_eq!(computer.response(|| panic!("computer without a brain uses zero")), 0.);
     let mut h = Mock::default().answer(Step::EnemiesNear, 4, 1);
     assert!(member(&mut h, 7, 4, Member::EnemiesNear));
 }
 
 #[test]
-fn off_map_tests_floor_the_location() {
-    let mut h = Mock { location: [2.6, 5.2, 0.0], ..Default::default() };
-    assert!(map_test(&mut h, 7, MapCheck::OffMap));
-    let t = *h.asked(Step::ValidTile).unwrap();
-    assert_eq!((t.2, t.3), (2, 5));
-    let mut h = Mock::default().answer(Step::Stray, 0, 1);
-    assert!(map_test(&mut h, 7, MapCheck::Stray));
-}
-
-#[test]
-fn drop_location_starts_clear_but_ground_height_uses_the_input_position() {
-    let mut h = Mock { point: [1.0, 2.0, 3.0], ..Default::default() }.answer(Step::FindDrop, 0, 44).float(
-        Step::GroundPoint,
-        0,
-        -1.5,
-    );
+fn drop_location_starts_clear() {
+    let mut h = Mock { point: [1., 2., 3.], ..Default::default() }.answer(Step::FindDrop, 0, 44);
     let (target, point) = drop_location(&mut h, 7);
     assert_eq!(h.point_input, Some([0.0; 3]));
     assert_eq!((target, point), (44, [1.0, 2.0, 3.0]));
-    assert_eq!(h.ground_point(point), -1.5);
-    assert_eq!(h.point_input, Some(point));
-    assert_eq!(h.ops(), vec![Step::FindDrop, Step::GroundPoint]);
+    assert_eq!(h.ops(), vec![Step::FindDrop]);
 }
 
 #[test]
@@ -540,34 +429,90 @@ fn the_build_queue_starts_the_next_site() {
     let set = *h.asked(Step::SetGoal).unwrap();
     assert_eq!((set.1, set.2), (32, 0));
     assert_eq!(h.asked(Step::StartAction).unwrap().2, 8017);
-    let mut h = Mock::default().answer(Step::CitizenQueueSize, 0, 3);
-    assert!(h.has_queued_build(7));
 }
 
 #[test]
 fn a_launch_drops_a_vanished_exiting_unit() {
-    let mut h = Mock::default().answer(Step::ExitingId, 0, 12).answer(Step::WorldUnit, 0, 13);
-    h.answers.insert((Step::ComplexOf, 13), 14);
-    assert!(!launch(&mut h, 7, true));
-    assert_eq!(h.asked(Step::SetExiting).unwrap().2, -1);
-    assert_eq!(h.asked(Step::RemovePlane).unwrap().1, 14);
-    let mut h = Mock::default().answer(Step::ExitingId, 0, -1).answer(Step::TrafficQueueLength, 0, 2);
-    assert!(launch(&mut h, 7, false));
+    use crate::units::{atc, player_objects::UnitPtrHandle, step::UnitStep};
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let pid = crate::ids::PlayerId::new(1).unwrap();
+    let class = crate::ids::ClassId::new(1);
+    let mut object = crate::world::UnitClass::new();
+    object.fields.mAirTrafficType = 1;
+    world.unit_classes_mut().insert(class, object);
+    let mut airport = Box::new(crate::world::Unit::new(true));
+    airport.unit.mUnitClass = Some(class);
+    airport.rts.mPlayer = Some(pid);
+    airport.complex.mExitingUnitID = 0x0100_0001;
+    let (key, unit) = world.units_mut().insert(airport, true);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.mUnitID = 0x0100_0001;
+    let (id, plane) = world.units_mut().insert(plane, true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let slot = atc::Slot {
+        airport: UnitPtrHandle::from_raw(unit as usize),
+        landing: Default::default(),
+        takeoff: [atc::Item { unit: UnitPtrHandle::from_raw(plane as usize), kind: 0 }].into(),
+    };
+    let controller = world.atcs_mut().insert(atc::EeUnitsAtc { slots: vec![slot], ..Default::default() });
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.objects.mAirTraffic[0] = Some(controller);
+    player.buckets[1].first = plane as usize;
+    player.buckets[1].count = 1;
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(pid, player);
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(false));
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Remove { controller, plane });
+    assert_eq!(world.units().get(key).unwrap().complex.mExitingUnitID, -1);
+    assert_eq!(world.atcs().get(controller).unwrap().queue_length(unit), 1);
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(true));
 }
 
 #[test]
 fn launch_preserves_high_passenger_ids_and_short_circuits_empty_traffic() {
-    let mut h = Mock::default().answer(Step::ExitingId, 0, -2).answer(Step::FindPassenger, 0, 42).answer(
-        Step::Clearance,
-        42,
-        1,
-    );
-    assert!(launch(&mut h, 7, true));
-    assert_eq!(h.asked(Step::FindPassenger).unwrap().2, i64::from(u32::MAX - 1));
-    assert_eq!(h.ops(), [Step::ExitingId, Step::FindPassenger, Step::Clearance]);
-    let mut h = Mock::default();
-    assert!(launch(&mut h, 7, false));
-    assert_eq!(h.ops(), [Step::TrafficQueueLength]);
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mUnitID = u32::MAX - 1;
+    plane.complex.mIsClearanceGranted = true;
+    let (id, _) = world.units_mut().insert(plane, true);
+    let mut airport = Box::new(crate::world::Unit::new(true));
+    airport.complex.mCargo.push(Some(id));
+    airport.complex.mExitingUnitID = -2;
+    let (key, unit) = world.units_mut().insert(airport, true);
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Ready(true));
+    world.units_mut().get_mut(id).unwrap().complex.mIsClearanceGranted = false;
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Ready(false));
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(true));
+    assert_eq!(world.units().get(key).unwrap().complex.mExitingUnitID, -2);
+}
+
+#[test]
+fn a_spotted_enemy_bypasses_targeting_but_an_idle_search_requires_a_live_order() {
+    use crate::units::cls_condition::NearbyRequest;
+    use crate::units::goals::EeUnitsGoalQueue;
+    let mut world = crate::World::new();
+    let order = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mTargetSearchTimer = 0;
+    unit.complex.mInitialContactHeading = NO_HEADING;
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![order.to_raw()], ..Default::default() }));
+    let (key, _) = world.units_mut().insert(unit, false);
+    let permitted = |world: &crate::World, check_targeting| {
+        NearbyRequest { goal: 0, check_targeting }.plan(world, world.units().get(key)).is_some()
+    };
+    assert!(permitted(&world, true));
+    world.goals_mut().remove(order);
+    assert!(!permitted(&world, true));
+    assert!(permitted(&world, false));
+    world.units_mut().get_mut(key).unwrap().complex.mTargetSearchTimer = 1;
+    assert!(!permitted(&world, false));
 }
 
 #[test]
@@ -582,15 +527,16 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     let (id, unit) = world.units_mut().insert(u, true);
     let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
     let movement = |forced_move| GoalKind::Location(EeUnitsLocationGoal { forced_move, ..Default::default() });
+    let request = crate::units::cls_condition::NearbyRequest { goal: goal.to_raw(), check_targeting: false };
     world.goals_mut().get_mut(goal).unwrap().state = movement(true);
-    assert_eq!(NearbySearch::read(&world, unit, goal.to_raw()), None);
+    assert_eq!(request.plan(&world, world.units().get_by_handle(unit)), None);
     world.goals_mut().get_mut(goal).unwrap().state = movement(false);
     assert_eq!(
-        NearbySearch::read(&world, unit, goal.to_raw()),
+        request.plan(&world, world.units().get_by_handle(unit)),
         Some(NearbySearch { kind: GOAL_LOCATION, contact: None })
     );
     world.goals_mut().remove(goal);
-    assert_eq!(NearbySearch::read(&world, unit, goal.to_raw()), None);
+    assert_eq!(request.plan(&world, world.units().get_by_handle(unit)), None);
     let mut class = crate::world::UnitClass::new();
     class.fields.mTargetSearchInterval = 777;
     let key = crate::ids::ClassId::new(3);
@@ -611,4 +557,54 @@ fn moving_builders_wait_through_the_long_threshold() {
     assert!(motion.wait_expired(GOAL_ATTACK_UNIT, 1.0));
     motion.collisions += 0.5;
     assert!(motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
+}
+
+#[test]
+fn a_priest_defers_goal_allocation_until_after_conversion() {
+    use crate::units::goal_obj::GoalMutation;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(2);
+    let mut priest = crate::world::UnitClass::new();
+    priest.fields.mCategory = CATEGORY_BUILDING_PRIEST;
+    world.unit_classes_mut().insert(class, priest);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(class);
+    let (id, unit) = world.units_mut().insert(actor, true);
+    let mut candidate = Box::new(crate::world::Unit::new(true));
+    candidate.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (_, target) = world.units_mut().insert(candidate, true);
+    world.goals_mut().set_counter(17);
+    assert!(matches!(NearbyTarget{unit,target}.prepare_in(&mut world),TargetDecision::Convert(other) if other==target));
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    let TargetDecision::Attack(goal) = (NearbyTarget { unit, target }).prepare_in(&mut world) else {
+        panic!("attack goal")
+    };
+    assert_eq!(world.goals().kind_id(goal), (GOAL_ATTACK_UNIT, 18));
+}
+
+#[test]
+fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = |slot| {
+        let pid = crate::ids::PlayerId::new(slot).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = slot.into();
+        world.set_player(pid, player);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(pid);
+        (pid, world.units_mut().insert(unit, true))
+    };
+    let (observer, (_, actor)) = add(1);
+    let (other, (key, target)) = add(2);
+    world.player_mut(observer).unwrap().saved.mCombatState = 0;
+    world.units_mut().get_mut(key).unwrap().rts.mPlayer = None;
+    UnitStep::for_tick(&mut world, actor).finish_search(Some(target));
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 0);
+    world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(other);
+    UnitStep::for_tick(&mut world, actor).finish_search(Some(target));
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 1);
+    world.player_mut(observer).unwrap().saved.mCombatState = 2;
+    UnitStep::for_tick(&mut world, actor).finish_search(Some(target));
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 2);
 }

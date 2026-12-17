@@ -261,10 +261,19 @@ impl Tribute {
         tributes[at] = tributes[at].wrapping_add(self.amount as u32);
     }
 
+    /// Receiving a network tribute does not debit the sender. A script
+    /// issuing its own tribute pays explicitly before the same ledger entries.
+    pub(crate) fn transfer_in(self, world: &mut crate::World, sender: u64, recipient: u64) {
+        self.record_in(world, sender, false);
+        super::player_kind::add_resource_in(world, recipient, self.resource, self.amount);
+        self.record_in(world, recipient, true);
+    }
+
     /// Update the lifetime total even when gameplay statistics are suppressed.
-    #[cfg(not(test))]
-    pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, received: bool) {
-        series(player, 0x11 + i32::from(received)).write(owner, SeriesChange::Tribute(self, received));
+    pub(crate) fn record_in(self, world: &mut crate::World, player: u64, received: bool) {
+        use super::player::PlayerMutation;
+        Record { series: series(player, 0x11 + i32::from(received)), change: SeriesChange::Tribute(self, received) }
+            .apply_in(world);
     }
 }
 
@@ -290,57 +299,51 @@ impl SeriesChange {
     }
 }
 
-#[cfg(not(test))]
 pub struct PlayerSeries {
     player: super::player_units::Roster,
     index: usize,
 }
 
-#[cfg(not(test))]
 pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> PlayerSeries {
     PlayerSeries { player: player.into(), index: index as usize }
 }
 
-#[cfg(not(test))]
 impl PlayerSeries {
-    pub fn set(self, owner: &dyn crate::world::game_hooks::GameWorld, value: i32) {
-        self.write(owner, SeriesChange::Set(value as u32));
-    }
-    pub fn raise(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
-        self.write(owner, SeriesChange::Raise(amount as u32));
-    }
-
     pub(crate) fn set_in(self, world: &mut crate::World, value: i32) {
-        use super::player_native::PlayerMutation;
+        use super::player::PlayerMutation;
         Record { series: self, change: SeriesChange::Set(value as u32) }.apply_in(world);
     }
 
     pub(crate) fn raise_in(self, world: &mut crate::World, amount: i32) {
-        use super::player_native::PlayerMutation;
+        use super::player::PlayerMutation;
         Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);
     }
-    pub fn lower(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
-        self.write(owner, SeriesChange::Lower(amount as u32));
-    }
-
-    fn write(self, owner: &dyn crate::world::game_hooks::GameWorld, change: SeriesChange) {
-        use super::player_native::PlayerMutation;
-        use super::player_units::Roster;
-        if matches!(self.player, Roster::Player(0) | Roster::OwnerOf(0)) {
-            return;
-        }
-        owner.update(|w| Record { series: self, change }.apply_in(w));
+    pub(super) fn lower_in(self, world: &mut crate::World, amount: i32) {
+        use super::player::PlayerMutation;
+        Record { series: self, change: SeriesChange::Lower(amount as u32) }.apply_in(world);
     }
 }
 
-#[cfg(not(test))]
+/// Both report counters belong to the same message and simulation time.
+pub fn report(world: &mut crate::World, player: u64, first: i32, second: i32) {
+    series(player, 0x14).set_in(world, first);
+    series(player, 0x15).set_in(world, second);
+}
+
+pub fn record_hotkey(world: &mut crate::World) {
+    if let Some(player) =
+        crate::world::WorldView::from_world(world).and_then(|view| view.current_player().map(|p| p.handle()))
+    {
+        series(player, 0x14).raise_in(world, 1);
+    }
+}
+
 struct Record {
     series: PlayerSeries,
     change: SeriesChange,
 }
 
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for Record {
+impl super::player::PlayerMutation for Record {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = self.series.player.resolve(world);

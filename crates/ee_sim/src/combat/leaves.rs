@@ -5,7 +5,7 @@
 use crate::combat::decide::{
     drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
 };
-use crate::combat::reads::{QueryHost, EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
+use crate::combat::reads::{QueryHost, Stored, EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::walks::EeCombatHandle;
@@ -49,71 +49,150 @@ fn capture<H: WorldHost, I: crate::combat::captured::CaptureBytes, O: crate::com
     h.capture_bytes(tag, &first, &second);
 }
 
-/// `EEGetHitDistanceSquared(unit, target, -10000, -10000)` (the off-map point: from the unit's own position): the
-/// host's (the call's unit is the attacker).
+#[cfg(test)]
 fn hit_distance<H: WorldHost>(h: &mut H, target: EeCombatHandle) -> f32 {
     h.hit_distance_squared(target)
 }
 
+fn sphere(w: &crate::World, object: u64) -> f32 {
+    super::query_views::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere)
+        .unwrap_or_default()
+}
+
+fn range_target(w: &crate::World, target: u64, input: &mut EeCombatRangeIn) {
+    input.building = i32::from(super::store::unit_of_in(w, target).is_some_and(|u| u.land_building != 0));
+    input.inner_sphere = if input.building != 0 { sphere(w, target) } else { 0. };
+}
+
+fn range_input(w: &crate::World, unit: u64, target: u64) -> EeCombatRangeIn {
+    let source = super::store::unit_of_in(w, unit).unwrap_or_default();
+    let mut input = EeCombatRangeIn {
+        range: super::store::stats_of_in(w, source.stats).map_or(0., |s| f32::from_bits(s.range)),
+        crusader: i32::from(source.crusader != 0),
+        ..Default::default()
+    };
+    if input.crusader != 0 {
+        input.heal_range = super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange)
+            .unwrap_or_default();
+    }
+    range_target(w, target, &mut input);
+    input
+}
+
+fn through_walls(w: &crate::World, unit: u64) -> bool {
+    super::query_views::class_value(w, unit, false, |_, c| c.unit_class().fields.mShootsHigh).unwrap_or_default()
+        || super::store::unit_of_in(w, unit)
+            .and_then(|r| super::store::stats_of_in(w, r.stats))
+            .is_some_and(|s| s.can_fire_over_walls != 0)
+}
+
 /// `EEIsInRangeToHit(unit, target)`: within range (a crusader's heal range; half a land building's inner sphere
 /// off), on the same continent, and (unless the unit shoots high or over walls) a clear line.
+#[cfg(test)]
 pub fn in_range_to_hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    let mut input = EeCombatRangeIn { range: h.range(unit), ..Default::default() };
-    input.crusader = i32::from(h.is_crusader(unit));
-    if input.crusader != 0 {
-        input.heal_range = h.heal_range(unit);
-    }
-    input.distance_squared = hit_distance(h, target);
-    input.building = i32::from(h.land_building(target));
-    if input.building != 0 {
-        input.inner_sphere = h.inner_sphere(target);
-    }
+    let input = {
+        let mut input = EeCombatRangeIn { range: h.range(unit), ..Default::default() };
+        input.crusader = i32::from(h.is_crusader(unit));
+        if input.crusader != 0 {
+            input.heal_range = h.heal_range(unit);
+        }
+        input.distance_squared = hit_distance(h, target);
+        input.building = i32::from(h.land_building(target));
+        if input.building != 0 {
+            input.inner_sphere = h.inner_sphere(target);
+        }
+        input
+    };
+    finish_range(h, unit, target, input)
+}
+
+fn finish_range<H: WorldHost>(
+    #[cfg(not(test))] h: &mut Stored<'_, H>,
+    #[cfg(test)] h: &mut H,
+    unit: u64,
+    target: u64,
+    input: EeCombatRangeIn,
+) -> bool {
     let out = range(&input);
     capture(h, TAG_RANGE, &input, &out);
     if out == 0 {
         return false;
     }
-    let mut result = !h.other_continent(unit, target);
-    if result && !h.shoots_high(unit) && !h.fire_over_walls(unit) {
-        result = h.obstruction(unit, target).is_none();
+    if h.other_continent(unit, target) {
+        return false;
     }
-    result
+    // Flight reachability can change the class. Read wall clearance only afterward.
+    #[cfg(not(test))]
+    let clear = h.read_records(|w| through_walls(w, unit));
+    #[cfg(test)]
+    let clear = h.shoots_high(unit) || h.fire_over_walls(unit);
+    clear || h.obstruction(unit, target).is_none()
+}
+
+fn contact_input(w: &crate::World, unit: u64, target: u64, distance: f32, radius: f32) -> EeCombatReachIn {
+    let wall =
+        super::store::unit_of_in(w, target).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_WALL != 0);
+    EeCombatReachIn {
+        distance_squared: distance,
+        radius: sphere(w, unit),
+        other_radius: if wall { 1. } else { radius },
+        scale: CONTACT_MARGIN,
+        flag_a: 0,
+        flag_b: 0,
+    }
 }
 
 /// `EEIsInContactRange(unit, target, distance_squared)`: the two inner spheres (a wall's 1) reach across the
 /// distance (the hit distance when it is negative) with the contact margin.
-pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle, distance: f32) -> bool {
-    let mut d = distance;
-    let mut radius = h.inner_sphere(target);
-    if distance < 0.0 {
-        d = hit_distance(h, target);
-    }
-    if h.class_flags(target) & EE_COMBAT_CLASS_WALL != 0 {
-        radius = 1.0;
-    }
-    let input = EeCombatReachIn {
-        distance_squared: d,
-        radius: h.inner_sphere(unit),
-        other_radius: radius,
-        scale: CONTACT_MARGIN,
-        flag_a: 0,
-        flag_b: 0,
+#[cfg(test)]
+pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: u64, target: u64, distance: f32) -> bool {
+    let input = {
+        let mut d = distance;
+        let mut radius = h.inner_sphere(target);
+        if distance < 0.0 {
+            d = hit_distance(h, target);
+        }
+        if h.class_flags(target) & EE_COMBAT_CLASS_WALL != 0 {
+            radius = 1.0;
+        }
+        EeCombatReachIn {
+            distance_squared: d,
+            radius: h.inner_sphere(unit),
+            other_radius: radius,
+            scale: CONTACT_MARGIN,
+            flag_a: 0,
+            flag_b: 0,
+        }
     };
+    finish_contact(h, input)
+}
+
+/// Calamity goals already hold their world while testing the range.
+pub(crate) fn goal_contact(world: &crate::World, unit: u64, target: u64) -> bool {
+    let distance = crate::units::goal_split::contact_distance(world, unit, target);
+    let input = contact_input(world, unit, target, distance, sphere(world, target));
+    let out = can_reach(&input);
+    super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);
+    out != 0
+}
+
+fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
     let out = can_reach(&input);
     capture(h, TAG_REACH, &input, &out);
     out != 0
 }
 
 /// `EEIsAttackedBy(unit, target)`: the target's complex unit attacks the unit (never for a tower).
-pub fn is_attacked_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    if h.is_tower(unit) {
+pub fn is_attacked_by(world: &crate::World, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
+    use super::query_views::class_value;
+    if class_value(world, unit, false, |_, c| c.unit_class().fields.mIsTower).unwrap_or(false) {
         return false;
     }
-    let complex = h.complex_unit(target);
-    if complex == 0 || h.goal_kind(complex) as i32 == -1 {
-        return false;
-    }
-    h.has_attack_goal(complex) && h.goal_target(complex) == unit
+    let Some(record) = super::store::unit_of_in(world, target) else { return false };
+    let complex = super::reads::complex_in(world, target, record.complex);
+    complex != 0
+        && class_value(world, complex, true, |u, _| u.goal_in(world).is_some_and(|g| g.0 == 2)).unwrap_or(false)
+        && super::cg_query::shot_target_in(world, complex) == unit
 }
 
 fn translation(t: &GeTransformation) -> Ge3DPoint {
@@ -172,50 +251,246 @@ fn lead_position(world: &crate::World, attacker: EeCombatHandle, complex: EeComb
     *out = position;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ReachKind {
+    Unavailable,
+    Melee,
+    Direct,
+    Ballistic { radius: f32, reach: f32 },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ReachUse {
+    Check,
+    FiringPosition,
+}
+
+impl ReachKind {
+    pub(super) fn read(w: &crate::World, unit: u64, target: u64, purpose: ReachUse) -> Self {
+        use super::query_views::class_value;
+        let source = super::store::unit_of_in(w, unit).unwrap_or_default();
+        let special = source.unit_type == Some(TYPE_ROMAN_LEGIONNAIRE)
+            && class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack).unwrap_or_default();
+        let reach = if special {
+            class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange).unwrap_or_default()
+        } else {
+            super::store::stats_of_in(w, source.stats).map_or(0., |s| f32::from_bits(s.range))
+        };
+        if purpose == ReachUse::Check
+            && (reach == 0. || super::store::unit_of_in(w, target).is_none_or(|r| r.hit_points <= 0))
+        {
+            return Self::Unavailable;
+        }
+        if u32::from(source.class_flags) & EE_COMBAT_CLASS_MELEE != 0 && !special {
+            return Self::Melee;
+        }
+        let category = crate::world::UnitView::from_world_handle(w, unit)
+            .and_then(|u| u.class_in(w)?.links().mProjectileClass)
+            .and_then(|id| w.class(id))
+            .map(|c| c.fields.mCategory as i32);
+        if !matches!(category, Some(CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
+            return Self::Direct;
+        }
+        let radius = match purpose {
+            ReachUse::Check => {
+                class_value(w, unit, true, |u, _| u.complex_fields().mCollisionRadius).unwrap_or_default()
+            }
+            ReachUse::FiringPosition => sphere(w, unit),
+        };
+        Self::Ballistic { radius, reach }
+    }
+    #[cfg(test)]
+    pub(super) fn recorded(h: &mut impl QueryHost, unit: u64, target: u64, purpose: ReachUse) -> Self {
+        let special = h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit);
+        let reach = if special { h.heal_range(unit) } else { h.range(unit) };
+        if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
+            return Self::Unavailable;
+        }
+        if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0 && !special {
+            return Self::Melee;
+        }
+        if !matches!(h.projectile_category(unit) as i32, CATEGORY_PROJECTILE | CATEGORY_BOMB) {
+            return Self::Direct;
+        }
+        let radius = match purpose {
+            ReachUse::Check => h.collision_radius(unit),
+            ReachUse::FiringPosition => h.inner_sphere(unit),
+        };
+        Self::Ballistic { radius, reach }
+    }
+}
+
+pub(super) struct RangeSample {
+    input: EeCombatRangeIn,
+    positions: (Ge3DPoint, HitAim),
+}
+impl RangeSample {
+    pub(super) fn read(w: &crate::World, unit: u64, target: u64) -> Self {
+        Self { input: range_input(w, unit, target), positions: hit_positions(w, unit, target) }
+    }
+
+    #[cfg(not(test))]
+    fn resolve(mut self, h: &mut Stored<'_, impl WorldHost>, target: u64) -> EeCombatRangeIn {
+        self.input.distance_squared = hit_distance_squared(h, -10000., -10000., self.positions);
+        if matches!(self.positions.1, HitAim::Ranged(DropPlan::Goal(_))) {
+            h.read_records(|w| range_target(w, target, &mut self.input));
+        }
+        self.input
+    }
+}
+
+/// Classification and hit geometry are sampled together. The resolution
+/// phase is free to invoke goals, pathfinding and captures after release.
+pub(super) enum ReachSample {
+    Unavailable,
+    Contact(EeCombatReachIn, (Ge3DPoint, HitAim)),
+    Direct(RangeSample),
+    Ballistic { radius: f32, reach: f32, positions: (Ge3DPoint, HitAim) },
+}
+
+pub(super) enum ReachResult {
+    Contact(bool),
+    Direct(bool),
+    Ballistic(bool),
+}
+
+impl ReachSample {
+    pub(super) fn read(w: &crate::World, unit: u64, target: u64, purpose: ReachUse) -> Self {
+        match ReachKind::read(w, unit, target, purpose) {
+            ReachKind::Unavailable => Self::Unavailable,
+            ReachKind::Melee => {
+                Self::Contact(contact_input(w, unit, target, -1., sphere(w, target)), hit_positions(w, unit, target))
+            }
+            ReachKind::Direct => Self::Direct(RangeSample::read(w, unit, target)),
+            ReachKind::Ballistic { radius, reach } => {
+                Self::Ballistic { radius, reach, positions: hit_positions(w, unit, target) }
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn resolve(
+        self,
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        purpose: ReachUse,
+    ) -> ReachResult {
+        match self {
+            Self::Unavailable => ReachResult::Direct(false),
+            Self::Contact(mut input, positions) => {
+                // Melee always measures to the unit, never a reentrant drop goal.
+                input.distance_squared = hit_distance_squared(h, -10000., -10000., positions);
+                ReachResult::Contact(finish_contact(h, input))
+            }
+            Self::Direct(sample) => {
+                let input = sample.resolve(h, target);
+                ReachResult::Direct(finish_range(h, unit, target, input))
+            }
+            Self::Ballistic { radius, reach, positions } => {
+                let distance = hit_distance_squared(h, -10000., -10000., positions);
+                let second_radius = if purpose == ReachUse::FiringPosition
+                    && matches!(positions.1, HitAim::Ranged(DropPlan::Goal(_)))
+                {
+                    h.read_records(|w| sphere(w, unit))
+                } else {
+                    radius
+                };
+                ReachResult::Ballistic(distance <= (radius + reach) * (second_radius + reach))
+            }
+        }
+    }
+}
+
+/// Sample the origin and half-range with the two placement rings. The
+/// reachability query before this point may have changed the class.
+pub(crate) fn firing_ring_in(w: &crate::World, attacker: u64, target: u64) -> ([f32; 3], i32) {
+    let reach = super::store::unit_of_in(w, attacker)
+        .and_then(|r| super::store::stats_of_in(w, r.stats))
+        .map_or(0, |s| f32::from_bits(s.range) as i32);
+    let size = super::query_views::class_value(w, target, false, |_, c| c.tile_size() as i32).unwrap_or_default();
+    let origin = physical_position(w, attacker);
+    ([origin.x, origin.y, origin.z], reach.wrapping_sub(size).max(0) / 2)
+}
+
+fn physical_position(w: &crate::World, handle: u64) -> Ge3DPoint {
+    crate::units::rec::unit_in(w, handle)
+        .map_or_else(|| Ge3DPoint::new(0., 0., 0.), |u| translation(&u.physical_model.location))
+}
+
+fn fallback_position(w: &crate::World, target: u64, complex: u64, out: &mut Ge3DPoint) {
+    if complex != 0 {
+        *out = physical_position(w, complex);
+    } else {
+        let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
+        out.x = x as f32 + 0.5;
+        out.y = y as f32 + 0.5;
+    }
+}
+
 /// `EEGetFiringPosition(attacker, target, out)`: where the attacker stands to fire: where it is when it already
 /// reaches (contact for melee, the ballistic reach for a projectile or bomb launcher, else the range to hit), a melee
 /// unit's wall spot (else it looks for a new target near the old one), else a tile of the ring at half its range
 /// around the target, else the target's position (an unplaced target's tile centre). `out` is the caller's point:
 /// the paths that set only part of it (the tile centre, a failed wall spot) leave the rest as it was.
-pub fn firing_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: EeCombatHandle, out: &mut Ge3DPoint) {
+pub fn firing_position<H: WorldHost>(
+    #[cfg(not(test))] h: &mut Stored<'_, H>,
+    #[cfg(test)] h: &mut H,
+    attacker: EeCombatHandle,
+    target: EeCombatHandle,
+    out: &mut Ge3DPoint,
+) {
+    #[cfg(not(test))]
+    use super::query_views::QueryReads;
+    #[cfg(not(test))]
+    let (target_unit, sample) = h.read_records(|w| {
+        (
+            super::reads::stored_complex(w, target).unwrap_or_else(|| crate::units::rec::complex_handle_in(w, target)),
+            ReachSample::read(w, attacker, target, ReachUse::FiringPosition),
+        )
+    });
+    #[cfg(not(test))]
+    let result = sample.resolve(h, attacker, target, ReachUse::FiringPosition);
+    #[cfg(test)]
     let target_unit = h.complex_unit(target);
-    let healer = h.unit_type(attacker) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(attacker);
-    if h.class_flags(attacker) & EE_COMBAT_CLASS_MELEE != 0 && !healer {
-        if in_contact_range(h, attacker, target, -1.0) {
-            *out = translation(&h.location(attacker));
-        } else {
+    #[cfg(test)]
+    let result = match ReachKind::recorded(h, attacker, target, ReachUse::FiringPosition) {
+        ReachKind::Melee => ReachResult::Contact(in_contact_range(h, attacker, target, -1.)),
+        ReachKind::Ballistic { radius, reach } => {
+            ReachResult::Ballistic(hit_distance(h, target) <= (radius + reach) * (h.inner_sphere(attacker) + reach))
+        }
+        _ => ReachResult::Direct(in_range_to_hit(h, attacker, target)),
+    };
+    match result {
+        ReachResult::Contact(false) => {
             if !h.wall_spot(attacker, target, out) {
                 h.retarget_nearby(attacker, target_unit);
             }
+            return;
         }
-        return;
-    }
-    let projectile = h.projectile_category(attacker);
-    if projectile != u32::MAX && (projectile as i32 == CATEGORY_PROJECTILE || projectile as i32 == CATEGORY_BOMB) {
-        let reach = if healer { h.heal_range(attacker) } else { h.range(attacker) };
-        let radius = h.inner_sphere(attacker);
-        if hit_distance(h, target) <= (radius + reach) * (h.inner_sphere(attacker) + reach) && h.ballistic_hit(target) {
+        ReachResult::Direct(false) | ReachResult::Ballistic(false) => {}
+        ReachResult::Ballistic(true) if !h.ballistic_hit(target) => {}
+        _ => {
             *out = translation(&h.location(attacker));
             return;
         }
-    } else if in_range_to_hit(h, attacker, target) {
-        *out = translation(&h.location(attacker));
-        return;
     }
-    // `(long)mStats->mRange - mTileSize`, at least 0, halved
-    let mut range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target));
-    if range < 0 {
-        range = 0;
+    #[cfg(not(test))]
+    if !super::cg_world::firing_ring(h.action_session(), attacker, target, out) {
+        h.read_records(|w| fallback_position(w, target, target_unit, out));
     }
-    range /= 2;
-    if h.firing_ring(attacker, target, range, out) {
-        return;
-    }
-    if target_unit != 0 {
-        *out = h.position(target_unit);
-    } else {
-        out.x = h.tile_x(target) as f32 + 0.5;
-        out.y = h.tile_y(target) as f32 + 0.5;
+    #[cfg(test)]
+    {
+        let range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target)).max(0) / 2;
+        if h.firing_ring(attacker, target, range, out) {
+            return;
+        }
+        if target_unit != 0 {
+            *out = h.position(target_unit);
+        } else {
+            out.x = h.tile_x(target) as f32 + 0.5;
+            out.y = h.tile_y(target) as f32 + 0.5;
+        }
     }
 }
 
@@ -228,30 +503,34 @@ pub fn host_attack_position(
     point: &mut [f32; 3],
 ) {
     let mut world = *host;
-    let h = &mut crate::combat::reads::Stored::new(&mut world);
+    let h = &mut Stored::new(&mut world);
     let mut out = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if firing {
         firing_position(h, attacker, target, &mut out);
     } else {
-        let complex = h.complex_unit(target);
-        if host.query.ctx.is_some() {
-            h.read_records(|world| lead_position(world, attacker, complex, &mut out));
-        } else {
-            out = translation(&h.location(complex));
-        }
+        let lead = host.query.ctx.is_some();
+        h.read_records(|world| {
+            let complex = super::reads::stored_complex(world, target)
+                .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target));
+            if lead {
+                lead_position(world, attacker, complex, &mut out);
+            } else {
+                out = physical_position(world, complex);
+            }
+        });
     }
     *point = [out.x, out.y, out.z];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sight {
+pub(super) enum Sight {
     Visible(bool),
     Footprint(u64),
 }
 
 /// Resolve the viewer, cloak diplomacy and single-tile visibility together.
 /// Only a large unit or gate needs the separately recorded footprint call.
-fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
+pub(super) fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
     use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
     let tracked = || {
         world.map()?;
@@ -283,13 +562,30 @@ fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool
     Sight::Visible(crate::units::tile_sight::sees_tile_in(world, player, [record.tile_x, record.tile_y], explored))
 }
 
-fn footprint_seen(
+pub(super) fn footprint_seen(
     world: &crate::World,
     player: u64,
     tiles: impl IntoIterator<Item = [i32; 2]>,
     explored: bool,
 ) -> bool {
     tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player, at, explored))
+}
+
+/// Include the footprint capture in the same read as the single-tile test.
+pub(crate) fn seen_by_in(world: &crate::World, unit: u64, player: Option<u64>, explored: bool) -> bool {
+    sight_in(world, unit, player, explored).resolve(world, unit, explored)
+}
+
+impl Sight {
+    pub(super) fn resolve(self, world: &crate::World, unit: u64, explored: bool) -> bool {
+        match self {
+            Sight::Visible(seen) => seen,
+            Sight::Footprint(viewer) => {
+                let tiles = crate::units::uu_direct::footprint_in(world, unit);
+                footprint_seen(world, viewer, tiles, explored)
+            }
+        }
+    }
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
@@ -300,14 +596,8 @@ pub fn host_is_seen_by(
     host: &crate::combat::world::EeCombatWorldHost,
 ) -> bool {
     let mut world = *host;
-    let h = &mut crate::combat::reads::Stored::new(&mut world);
-    match h.read_records(|w| sight_in(w, unit, player, explored)) {
-        Sight::Visible(seen) => seen,
-        Sight::Footprint(viewer) => {
-            let tiles = crate::units::uu_direct::footprint_tiles(h.action_session(), unit);
-            h.read_records(|w| footprint_seen(w, viewer, tiles, explored))
-        }
-    }
+    let h = &mut Stored::new(&mut world);
+    h.read_records(|w| seen_by_in(w, unit, player, explored))
 }
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)
@@ -374,7 +664,7 @@ pub(super) fn drop_input_in(
 /// A location goal can reenter the world. An attack target, its model,
 /// and its capture ID instead belong to the same borrowed prediction.
 #[derive(Clone, Copy)]
-enum DropPlan {
+pub(crate) enum DropPlan {
     Goal(u64),
     Target { target: u64, id: i32, input: EeCombatDropIn },
 }
@@ -416,6 +706,36 @@ impl DropPlan {
         Self::Target { target, id: row.id as i32, input }
     }
 
+    /// An explicit target and a unit attack goal are pure predictions. A
+    /// location goal can run gameplay, so defer reading the shooter's state.
+    fn predict<R>(
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        source: impl FnOnce(&crate::World) -> R,
+    ) -> (Self, Option<R>) {
+        h.read_records(|w| {
+            let plan = Self::read(w, unit, target);
+            let sample = match plan {
+                Self::Target { .. } => Some(source(w)),
+                Self::Goal(_) => None,
+            };
+            (plan, sample)
+        })
+    }
+
+    pub(crate) fn aim<R>(
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        source: impl Fn(&crate::World) -> R,
+    ) -> (u64, [f32; 3], R) {
+        let (plan, sample) = Self::predict(h, unit, target, &source);
+        let (victim, point) = plan.resolve(h);
+        let sample = sample.unwrap_or_else(|| h.read_records(source));
+        (victim, [point.x, point.y, point.z], sample)
+    }
+
     fn resolve(self, h: &mut impl WorldHost) -> (u64, Ge3DPoint) {
         let (target, id, input, location) = match self {
             Self::Goal(goal) => {
@@ -449,7 +769,7 @@ fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
 }
 
 #[derive(Clone, Copy)]
-enum HitAim {
+pub(super) enum HitAim {
     Melee(Ge3DPoint),
     Ranged(DropPlan),
 }
@@ -487,8 +807,8 @@ pub fn host_find_drop_location(
     point: &mut [f32; 3],
 ) -> u64 {
     let mut world = *host;
-    let h = &mut crate::combat::reads::Stored::new(&mut world);
-    let plan = h.read_records(|w| DropPlan::read(w, unit, target));
+    let h = &mut Stored::new(&mut world);
+    let (plan, _) = DropPlan::predict(h, unit, target, |_| ());
     let (target, location) = plan.resolve(h);
     *point = [location.x, location.y, location.z];
     target
@@ -503,7 +823,7 @@ pub fn host_hit_distance_squared(
     host: &crate::combat::world::EeCombatWorldHost,
 ) -> f32 {
     let mut world = *host;
-    let h = &mut crate::combat::reads::Stored::new(&mut world);
+    let h = &mut Stored::new(&mut world);
     let positions = h.read_records(|w| hit_positions(w, unit, target));
     hit_distance_squared(h, x, y, positions)
 }

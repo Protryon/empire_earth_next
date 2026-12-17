@@ -8,7 +8,7 @@
 
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, Query};
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
 const CATEGORY_GATE: i64 = 0x19;
@@ -44,42 +44,25 @@ fn bits(v: f32) -> i64 {
 /// `GetConditionTarget()`: the last attacker while it still attacks this unit (in reach with a clear line, or a
 /// ground attack covering it); otherwise it is forgotten. The attacker or 0.
 pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let s = &mut S { h, unit };
-    let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
-    if last == 0 {
-        return 0;
-    }
-    let attack = s.h.attack_goal_of(s.unit, last);
-    if attack != 0 {
-        if s.h.attack_target_is_this(s.unit, attack)
-            && s.h.in_reach_of(s.unit, last)
-            && (s.h.read_record(s.unit, Query::Class(ClassField::ShootsHigh)) != 0
-                || (s.h.read_record(s.unit, Query::FiresOverWalls) != 0)
-                || !s.h.line_from_blocked([unit, last]))
+    use super::cu_records::{LastAttack, ShootsOverWalls, Threat};
+    match h.read_record(unit, LastAttack) {
+        Threat::None => return 0,
+        Threat::Ground(last) => return last,
+        Threat::Direct(last)
+            if h.in_reach_of(unit, last)
+                && (h.read_record(unit, ShootsOverWalls) || !h.line_from_blocked([unit, last])) =>
         {
-            return last;
+            return last
         }
-    } else {
-        let ground = s.h.ground_goal_of(s.unit, last);
-        if ground != 0 {
-            let dx = s.h.location_x(s.unit) - s.h.ground_target(ground, false);
-            let dy = s.h.location_y(s.unit) - s.h.ground_target(ground, true);
-            let radius = s.h.read_peer(s.unit, last, FloatField::AreaEffect);
-            if dx * dx + dy * dy <= radius * radius {
-                return last;
-            }
-        }
+        Threat::Direct(_) | Threat::Forget => {}
     }
-    let last = s.h.read_record(s.unit, Query::LastAttacker) as u64;
-    if last != 0 {
-        s.h.dereference(s.unit, last);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::LastAttacker, 0));
-    s.h.read_record(s.unit, Query::LastAttacker) as u64
+    release_links(h, unit, &[LinkSlot::LastAttacker]);
+    h.read_record(unit, Query::LastAttacker) as u64
 }
 
 /// `ReplaceUnit(old, new)`: the old unit in the cargo replaced (references moved, the new one's container this
 /// unit), and this unit relinked to the new one if the old one was its previous part.
+#[cfg(test)]
 pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
     let mut i = s.h.read_record(s.unit, Query::CargoCount) - 1;
@@ -129,6 +112,11 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
     }
     if h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0 {
         for &(old, new) in pairs {
+            #[cfg(not(test))]
+            if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {
+                h.relink_inactive_part(unit, new);
+            }
+            #[cfg(test)]
             replace_unit(h, unit, old, new);
         }
     }
@@ -220,12 +208,60 @@ pub(super) fn is_passable_by(
     !unit.complex.mIsLocked
 }
 
+/// Air reachability can assign a planet and perform path queries. All other
+/// domains can be decided while the tile, class and map are still borrowed.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Continent {
+    Different(bool),
+    Flight((i64, i64)),
+}
+impl Continent {
+    fn read(world: &crate::World, unit: u64, tile: (i64, i64)) -> Self {
+        use crate::astar::cm_unit::PATH_NON_SPACE;
+        let domains = Query::Class(ClassField::Domains).get(world, unit);
+        if domains & MOVEMENT_AIR != 0 {
+            return Self::Flight(tile);
+        }
+        if domains & MOVEMENT_SPACE != 0
+            || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
+            || !super::rec::MapSource::Published.select(world).is_some_and(|map| map.terrain.is_space_map())
+        {
+            return Self::Different(false);
+        }
+        let manager =
+            crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+        let current = manager.unit_region_id_in(world, unit, PATH_NON_SPACE);
+        let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
+        Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
+    }
+    pub(crate) fn target(world: &crate::World, unit: u64, other: u64) -> Self {
+        let tile = (Query::TileX.get(world, other), Query::TileY.get(world, other));
+        match Self::read(world, unit, tile) {
+            Self::Different(true) => Self::Different(different_planet(world, unit, other)),
+            result => result,
+        }
+    }
+}
+
+pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> bool {
+    let kind = Query::Class(ClassField::UnitType).get(world, other);
+    if !matches!(kind, UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION) {
+        return true;
+    }
+    let planet = Query::Planet.get(world, other);
+    let manager =
+        crate::astar::world_view::RegisteredManager::in_world(world).record().expect("live continent manager");
+    i64::from(manager.unit_region_id_in(world, unit, crate::astar::cm_unit::PATH_NON_SPACE)) != planet
+}
+
+#[cfg(test)]
 pub enum PlanetDestination {
     Tile([i64; 2]),
     Planet(i64),
 }
 
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
+#[cfg(test)]
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
     if s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
@@ -239,6 +275,20 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
 /// planet).
+#[cfg(not(test))]
+pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
+    let actor = super::unit_queries::UnitQueries { unit, class: 0 };
+    match actor.inspect_target_for(h.world_owner(), |t| Continent::target(t.world, unit, other)) {
+        Continent::Different(result) => result,
+        Continent::Flight(tile) => {
+            // The reachability callback can change the destination's class.
+            !h.can_get_to(unit, tile)
+                && actor.inspect_target_for(h.world_owner(), |t| different_planet(t.world, unit, other))
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
     let x = h.read_peer(unit, other, Query::TileX);
     let y = h.read_peer(unit, other, Query::TileY);
@@ -262,6 +312,7 @@ enum TileReach {
     Ranged { range: f32, distance_squared: f32 },
 }
 
+#[cfg(test)]
 fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
@@ -269,23 +320,31 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
 }
 
 impl TileReach {
-    fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
-        use super::cu_records::RecordQuery;
-        if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
+    fn plan(self, continent: impl FnOnce() -> Continent) -> (Self, Continent) {
+        let check = match self {
+            Self::Melee => Continent::Different(false),
+            Self::Ranged { range, distance_squared } if distance_squared > range * range => Continent::Different(true),
+            _ => continent(),
+        };
+        (self, check)
+    }
+
+    fn read(source: &super::unit_queries::Target<'_>, [x, y]: super::uu_tiles::Tile) -> Self {
+        let world = source.world;
+        let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+        if class.is_some_and(|c| c.fields.mIsMelee) {
             return Self::Melee;
         }
-        if ballistic(|q| q.get(world, unit)) {
+        let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
+        if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
             let point = world
                 .map()
                 .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
                 .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
             return Self::Ballistic(point);
         }
-        let range = FloatField::Range.resolve(world, unit);
-        let from = super::rec::unit_in(world, unit).map_or([0.; 2], |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3]]
-        });
+        let range = source.stats().map_or(0., |stats| stats.mRange);
+        let from = super::unit_geom::physical_xy(source.unit());
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
@@ -309,35 +368,34 @@ impl TileReach {
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let reach = h.world_owner().inspect(|world| TileReach::read(world, unit, [x as i32, y as i32]));
+    let (reach, continent) =
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
+            let reach = TileReach::read(&source, [x as i32, y as i32]);
+            reach.plan(|| Continent::read(source.world, unit, (x, y)))
+        });
     #[cfg(test)]
-    let reach = TileReach::recorded(h, unit, [x, y]);
+    let (reach, continent) =
+        TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
+    let different = match continent {
+        Continent::Different(result) => result,
+        Continent::Flight(tile) => !h.can_get_to(unit, tile),
+    };
+    if different {
+        return false;
+    }
     match reach {
         TileReach::Melee => is_next_to_tile(h, unit, x, y),
+        TileReach::Ranged { .. } => true,
         TileReach::Ballistic(to) => {
-            if is_on_other_continent(h, unit, x, y) {
-                return false;
-            }
             h.approach_attach(unit);
             h.ballistic_pitch(unit, to)
                 && (h.read_record(unit, Query::FiresOverWalls) != 0 || !h.line_blocked(unit, x, y))
-        }
-        TileReach::Ranged { range, distance_squared } => {
-            if distance_squared > range * range {
-                return false;
-            }
-            !is_on_other_continent(h, unit, x, y)
         }
     }
 }
 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the
 /// wanted kind the first tile around it on one. (x, y).
-#[cfg(not(test))]
-pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
-    super::eu_body::area_tile(h.world_owner(), unit, land, range, true)
-}
-
 #[cfg(test)]
 pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
     let s = &mut S { h, unit };
@@ -393,7 +451,7 @@ pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
 }
 
 #[derive(Clone, Copy)]
-struct NearestTown(crate::astar::area_ops::GeometryCapture);
+pub(super) struct NearestTown(pub(super) crate::astar::area_ops::GeometryCapture);
 
 fn closest_town(
     point: crate::astar::hull::EeHullPoint,
@@ -454,37 +512,101 @@ pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
     field(ClassField::Domains) & MOVEMENT_AIR != 0 || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
 }
 
-/// `MoveToLocation(x, y, update_tiles)`: the unit to the tile under a point, its contacts, flight height and swim
-/// animation refreshed.
-pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
-    let s = &mut S { h, unit };
-    let old_tile = s.h.unit_tile(s.unit);
-    let tx = s.h.floor_coordinate(s.unit, x);
-    let ty = s.h.floor_coordinate(s.unit, y);
-    let moved = (s.h.read_record(s.unit, Query::Collidable) != 0)
-        && (i64::from(tx) != s.h.read_record(s.unit, Query::TileX)
-            || i64::from(ty) != s.h.read_record(s.unit, Query::TileY));
-    s.h.move_to_update(s.unit, update, (tx, ty));
-    if moved {
-        clear_contacts(s.h, unit);
-        crate::units::cu_body::find_contacts(s.h, unit);
+/// The old tile and collision decision precede even the fast position write
+/// for moves with tile updates disabled.
+#[derive(Clone, Copy)]
+pub(super) struct ContactMove {
+    old_tile: u64,
+    moved: bool,
+}
+impl ContactMove {
+    fn start(
+        step: super::step::UnitStep<'_>,
+        to: (i64, i64),
+        update: bool,
+    ) -> (Self, Option<super::eu_body::MoveOrigin>) {
+        let unit = step.handle;
+        let old_tile = super::rec::TileSource::Unit(unit).in_world(step.world).map_or(0, crate::world::Tile::as_handle);
+        let moved = Query::Collidable.get(step.world, unit) != 0
+            && (to.0 != Query::TileX.get(step.world, unit) || to.1 != Query::TileY.get(step.world, unit));
+        let origin = super::eu_body::begin_move(step.world, unit, to, update);
+        (Self { old_tile, moved }, origin)
     }
-    s.h.follow_waypoint(unit, old_tile);
-    match s.h.swim_animation(s.unit) {
-        Some((false, ANIMATION_WALK)) => s.h.set_animation_state(s.unit, ANIMATION_SWIM),
-        Some((true, ANIMATION_SWIM)) => s.h.set_animation_state(s.unit, ANIMATION_WALK),
+}
+
+#[cfg(not(test))]
+fn swim_animation(world: &crate::World, unit: u64) -> Option<(bool, i64)> {
+    Some((super::pm_host::swim_state(world, unit)?, Query::Animation.get(world, unit)))
+}
+#[cfg(not(test))]
+impl ContactMove {
+    fn after_contacts(self, step: super::step::UnitStep<'_>) -> Option<(bool, i64)> {
+        let unit = step.handle;
+        let world = step.world;
+        if self.moved {
+            super::cu_body::find_contacts_in(world, unit);
+        }
+        let tile = super::rec::TileSource::Unit(unit).in_world(world).map_or(0, crate::world::Tile::as_handle);
+        if tile != self.old_tile {
+            if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
+                if follows_height(|field| Query::Class(field).get(world, unit)) {
+                    let class = super::rec::unit_class_handle_in(world, unit);
+                    let height = super::ucn_noted::height_at_in(world, class, unit, point);
+                    super::uc_body::UnitEdit::Height(height).apply_in(world, unit);
+                }
+            }
+        }
+        swim_animation(world, unit)
+    }
+}
+
+/// Contact release can replace the route. Resolve the live waypoint, flight
+/// height and animation together once all contact callbacks have returned.
+pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
+    #[cfg(test)]
+    let old_tile = h.unit_tile(unit);
+    let tx = h.floor_coordinate(unit, x);
+    let ty = h.floor_coordinate(unit, y);
+    let to = (i64::from(tx), i64::from(ty));
+    #[cfg(not(test))]
+    let movement = {
+        let owner = h.world_owner();
+        let (movement, origin) =
+            super::step::UnitStep::for_owner(owner, unit, |step| ContactMove::start(step, to, update));
+        if let Some(origin) = origin {
+            super::eu_body::game::finish_move(owner, unit, origin, to);
+        }
+        movement
+    };
+    #[cfg(test)]
+    let movement = {
+        let moved = h.read_record(unit, Query::Collidable) != 0
+            && (to.0 != h.read_record(unit, Query::TileX) || to.1 != h.read_record(unit, Query::TileY));
+        h.move_to_update(unit, update, (tx, ty));
+        ContactMove { old_tile, moved }
+    };
+    #[cfg(test)]
+    if movement.moved {
+        clear_contacts(h, unit);
+        super::cu_body::find_contacts(h, unit);
+    }
+    #[cfg(not(test))]
+    let animation = ContactChange::Move(movement).run(h.world_owner(), unit, None);
+    #[cfg(test)]
+    let animation = {
+        h.follow_waypoint(unit, movement.old_tile);
+        h.swim_animation(unit)
+    };
+    match animation {
+        Some((false, ANIMATION_WALK)) => h.set_animation_state(unit, ANIMATION_SWIM),
+        Some((true, ANIMATION_SWIM)) => h.set_animation_state(unit, ANIMATION_WALK),
         _ => {}
     }
 }
 
-/// `SetGrowth(scale)`: the growth scale, scaling the model and the collision radius (at least 0.05).
-#[cfg(not(test))]
-pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.grow(scale));
-}
-
 impl super::step::UnitStep<'_> {
-    fn grow(self, scale: f32) {
+    /// Update growth, model scale and the collision radius (minimum 0.05).
+    pub(crate) fn grow(self, scale: f32) {
         use super::cu_records::RecordQuery;
         let Some(id) = self.key else { return };
         if scale == 1. && FloatField::Growth.resolve(self.world, self.handle) == 1. {
@@ -548,13 +670,10 @@ fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-    let mut slots = 0..4;
     #[cfg(not(test))]
-    while let Some(template) =
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| next_effect(step, &mut slots))
-    {
-        h.install_area_effect(unit, template);
-    }
+    install_effects(h, unit, None);
+    #[cfg(test)]
+    let mut slots = 0..4;
     #[cfg(test)]
     loop {
         h.write_record(unit, count_effect(slots.start == 0));
@@ -563,20 +682,48 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The squadron queues: 1..3, 1..4 with the paratroopers power.
-fn last_squadron<H: CuHost + ?Sized>(s: &mut S<'_, H>) -> i64 {
-    if s.h.has_paratroopers(s.unit) {
-        4
-    } else {
-        3
+#[cfg(not(test))]
+pub(super) fn install_effects<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    initial: Option<super::cu_life::InitialPlacement>,
+) {
+    let mut slots = 0..4;
+    while let Some(template) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| match &initial {
+        Some(init) => init.next(step, &mut slots),
+        None => next_effect(step, &mut slots),
+    }) {
+        template.records.install_generated(h.world_owner(), template.index, unit, template.variant);
+        if initial.is_some() && slots.is_empty() {
+            break;
+        }
+    }
+}
+
+/// Freeze the queue range before the first goal callback.
+#[derive(Clone, Copy)]
+struct SquadronQueues;
+
+impl super::cu_records::RecordQuery for SquadronQueues {
+    type Value = std::ops::RangeInclusive<i64>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+        let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
+        1..=3 + i64::from(extra)
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        let extra = read(super::cu_records::Trace::HasParatroopers, 0, 0) != 0;
+        1..=3 + i64::from(extra)
     }
 }
 
 /// `QueueSquadronGoals(goal, clone)`: the goal (or clones of it) queued on the squadron queues.
 pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
     let s = &mut S { h, unit };
-    let last = last_squadron(s);
-    for i in 1..=last {
+    for i in s.h.read_record(s.unit, SquadronQueues) {
         let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) };
         if s.h.queued_goal(s.unit, i) != 0 {
             s.h.queue_goal(s.unit, (g, i));
@@ -588,8 +735,7 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
 
 /// `SetSquadronGoals(goal, clone)`: the squadron queues' goals replaced by the goal or clones of it.
 pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
-    let last = last_squadron(&mut S { h: &mut *h, unit });
-    for i in 1..=last {
+    for i in h.read_record(unit, SquadronQueues) {
         clear_goals(h, unit, i);
         let s = &mut S { h: &mut *h, unit };
         s.h.clear_goal_queue(s.unit, i as usize);
@@ -628,14 +774,20 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 /// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
 #[cfg(not(test))]
 pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let source = owner.inspect(|world| {
-        let records = &world.shared.areas;
-        let (area, count) = area_collect::Collection::read(world, unit, records)?;
-        Some((area, count, records.clone()))
-    });
-    if let Some((area, count, records)) = source {
-        area.run(owner, &records, count);
-    }
+    let mut cursor = None;
+    // Commit through the next graphic, then let its delivery reenter before
+    // resolving any more targets or generated effects.
+    while super::step::UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
+        if cursor.is_none() {
+            cursor = step.key.and_then(|id| area_collect::Cursor::start(world, id));
+        }
+        let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) else {
+            return false;
+        };
+        world.emit_effect(super::host_fwd::unit_request(target, graphic.raw() as u64, false));
+        true
+    }) {}
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
@@ -644,7 +796,7 @@ pub(super) fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) ->
     matching_graphic(&links, kind, |effect| h.affecting_template(&links.records, effect))
 }
 
-fn matching_graphic(
+pub(crate) fn matching_graphic(
     links: &crate::tech::area_records::AreaLinks,
     kind: i64,
     mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),
@@ -659,13 +811,14 @@ fn matching_graphic(
 }
 
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    use crate::tech::{
-        area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
-        area_records::AreaLinks,
-    };
-    let links = owner.inspect(|world| AreaLinks::capture(world, unit, UnitEffectList::Affecting))?;
-    matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
-        links.records.affecting_template(effect)
+    super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u))?
+}
+
+pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
+    use crate::tech::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
+    UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
+        let (kind, graphic) = world.shared.areas.affecting_template(effect);
+        (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))
     })
 }
 
@@ -719,16 +872,35 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `CanDelete()`: whether the unit may be deleted (a built unit of the citizen tech's types not with one capitol).
-pub fn can_delete<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let s = &mut S { h, unit };
-    let mut result = s.h.read_record(s.unit, Query::Deletable) != 0;
-    if result && s.h.citizen_tech_has_type(s.unit) {
-        result = !((s.h.read_record(s.unit, Query::Built) != 0) && s.h.read_record(s.unit, Query::Capitols) == 1);
-    }
-    result
+pub fn can_delete(world: &crate::World, unit: u64) -> bool {
+    Query::Deletable.get(world, unit) != 0
+        && !(super::tech_cases::citizen_tech_has_type(world, unit)
+            && Query::Built.get(world, unit) != 0
+            && Query::Capitols.get(world, unit) == 1)
 }
 
-/// `ReleaseHeld(other)`: a unit removed from those this one holds; whether it was held.
+#[cfg(not(test))]
+pub(super) fn detach_held(owner: &dyn crate::world::game_hooks::GameWorld, holder: Option<u64>, other: u64) -> bool {
+    let (removed, pending) = super::step::UnitStep::for_owner(owner, other, |step| step.detach_held(holder));
+    if let Some(pending) = pending {
+        pending.finish(owner);
+    }
+    removed
+}
+
+impl super::step::UnitStep<'_> {
+    /// An explicit holder can differ from the unit's own reciprocal link.
+    /// Remove only the first match and defer any destructor until after removal.
+    pub(crate) fn detach_held(self, holder: Option<u64>) -> (bool, Option<super::cu_records::FinalRelease>) {
+        let holder = holder.unwrap_or_else(|| Query::Holder.get(self.world, self.handle) as u64);
+        let index = Query::FindHeld(self.handle).get(self.world, holder);
+        let Ok(index) = usize::try_from(index) else { return (false, None) };
+        super::step::UnitStep::for_tick(self.world, holder).change(Change::Field(Field::RemoveHeld(index)));
+        (true, super::cu_records::FinalRelease::take(self.world, self.handle))
+    }
+}
+
+#[cfg(test)]
 pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
     let s = &mut S { h, unit };
     let index = s.h.read_record(s.unit, Query::FindHeld(other));
@@ -740,13 +912,14 @@ pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> boo
     true
 }
 
-/// Resolve exactly one live link before running a destructor. The slot may
-/// point to a different unit after the reciprocal reference has been released.
+/// Stop the reverse traversal only when a destructor can reenter gameplay.
+/// A reciprocal release suspends before clearing the holder and rereading
+/// the live slot. A target release resumes at the previous slot.
 pub(super) struct HeldRelease {
     pub(super) owner: crate::ids::UnitId,
-    index: usize,
-    target: u64,
+    before: usize,
     reciprocal: Option<crate::ids::UnitId>,
+    release: FinalRelease,
 }
 
 impl HeldRelease {
@@ -756,52 +929,72 @@ impl HeldRelease {
         before: usize,
         reset: bool,
     ) -> Option<Self> {
-        let held = &world.units().get(owner)?.complex.mHeldUnits;
-        for (index, &link) in held.iter().take(before).enumerate().rev() {
-            let Some((key, target)) = link.and_then(|key| world.units().get(key).map(|unit| (key, unit))) else {
-                continue;
-            };
-            return Some(Self {
-                owner,
-                index,
-                target: target.as_handle(),
-                reciprocal: (target.complex.mHolder == Some(owner)).then_some(key),
-            });
-        }
-        let cx = &mut world.units_mut().get_mut(owner)?.complex;
-        cx.mHeldUnits.clear();
-        if reset {
-            super::cu_life::reset_after_release(cx);
-        }
-        None
+        Self::advance(world, owner, before, None, reset)
     }
 
-    fn clear_holder(&self, world: &mut crate::World) -> u64 {
-        if let Some(held) = self.reciprocal.and_then(|id| world.units_mut().get_mut(id)) {
-            held.complex.mHolder = None;
+    fn advance(
+        world: &mut crate::World,
+        owner: crate::ids::UnitId,
+        mut before: usize,
+        mut reciprocal: Option<crate::ids::UnitId>,
+        reset: bool,
+    ) -> Option<Self> {
+        loop {
+            let target = if let Some(held) = reciprocal.take() {
+                if let Some(held) = world.units_mut().get_mut(held) {
+                    held.complex.mHolder = None;
+                }
+                let link = world.units().get(owner)?.complex.mHeldUnits.get(before).copied().flatten();
+                world.units().handle_of_opt(link)
+            } else {
+                let holder = world.units().get(owner)?;
+                let next =
+                    holder.complex.mHeldUnits.iter().take(before).enumerate().rev().find_map(|(index, &link)| {
+                        let id = link?;
+                        Some((index, id, world.units().get(id)?))
+                    });
+                let Some((index, id, held)) = next else {
+                    let cx = &mut world.units_mut().get_mut(owner)?.complex;
+                    cx.mHeldUnits.clear();
+                    if reset {
+                        super::cu_life::reset_after_release(cx);
+                    }
+                    return None;
+                };
+                before = index;
+                if held.complex.mHolder == Some(owner) {
+                    reciprocal = Some(id);
+                    let handle = holder.as_handle();
+                    if let Some(release) = FinalRelease::take(world, handle) {
+                        return Some(Self { owner, before, reciprocal, release });
+                    }
+                    continue;
+                }
+                held.as_handle()
+            };
+            if let Some(release) = FinalRelease::take(world, target) {
+                return Some(Self { owner, before, reciprocal: None, release });
+            }
         }
-        let link =
-            world.units().get(self.owner).and_then(|owner| owner.complex.mHeldUnits.get(self.index)).copied().flatten();
-        world.units().handle_of_opt(link)
     }
 
     #[cfg(not(test))]
-    pub(super) fn run_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
-        use super::{cu_fwd_view::release_unit_ref_in, step::UnitStep};
+    pub(super) fn drain(session: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut pending: Option<Self>) {
+        // A reset may have already detached ordinary holders while clearing
+        // goal queues. Resume at its saved generation after each destructor.
+        let reset = pending.is_some();
         loop {
-            if self.reciprocal.is_some() {
-                release_unit_ref_in(owner, unit);
-                self.target = UnitStep::for_owner(owner, unit, |step| self.clear_holder(step.world));
-            }
-            if self.target != 0 {
-                release_unit_ref_in(owner, self.target);
-            }
-            let Some(next) =
-                UnitStep::for_owner(owner, unit, |step| Self::next(step.world, self.owner, self.index, reset))
-            else {
+            let cursor = pending.map(|Self { owner, before, reciprocal, release }| {
+                release.finish(session);
+                (owner, before, reciprocal)
+            });
+            pending = super::step::UnitStep::for_owner(session, unit, |step| match cursor {
+                None => Self::next(step.world, step.key?, usize::MAX, false),
+                Some((owner, before, reciprocal)) => Self::advance(step.world, owner, before, reciprocal, reset),
+            });
+            if pending.is_none() {
                 return;
-            };
-            self = next;
+            }
         }
     }
 }
@@ -809,13 +1002,7 @@ impl HeldRelease {
 /// `ReleaseHeldUnits()`: every held unit released, those this unit holds detached.
 #[cfg(not(test))]
 pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let owner = h.world_owner();
-    let first = super::step::UnitStep::for_owner(owner, unit, |step| {
-        HeldRelease::next(step.world, step.key?, usize::MAX, false)
-    });
-    if let Some(release) = first {
-        release.run_in(owner, unit, false);
-    }
+    HeldRelease::drain(h.world_owner(), unit, None);
 }
 
 #[cfg(test)]
@@ -842,11 +1029,12 @@ pub enum BuildQueueStep {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    pub(super) fn build_queue(self, step: BuildQueueStep) -> Option<u64> {
+    pub(super) fn build_queue(&mut self, step: BuildQueueStep) -> Option<u64> {
         let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
         match step {
             BuildQueueStep::Start => {}
             BuildQueueStep::ResetProduction => cx.mBuildQueue.clear(),
+            BuildQueueStep::RemoveFront if cx.mCitizenBuildQueue.is_empty() => {}
             BuildQueueStep::RemoveFront => {
                 cx.mCitizenBuildQueue.remove(0);
             }
@@ -858,10 +1046,43 @@ impl crate::units::step::UnitStep<'_> {
         // Even a missing link still occupies a slot that must be removed.
         Some(self.world.units().handle_of_opt(target))
     }
+
+    fn drain_targets(mut self, mut action: BuildQueueStep) -> Option<FinalRelease> {
+        while let Some(target) = self.build_queue(action) {
+            if let Some(last) = FinalRelease::take(self.world, target) {
+                return Some(last);
+            }
+            action = BuildQueueStep::RemoveFront;
+        }
+        None
+    }
 }
 
-/// Release can reenter gameplay. The front stays linked until release returns,
-/// then its removal and selection of the next live entry share a borrow.
+/// Keep the front linked through its destructor and resume only on the
+/// original builder, even if the address is reused by the callback.
+#[cfg(not(test))]
+pub(super) fn drain_build_targets(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut builder: super::step::StepUnit,
+    mut action: BuildQueueStep,
+) -> u64 {
+    use super::step::{StepUnit, UnitStep};
+    let mut original = None;
+    loop {
+        let (unit, pending) = UnitStep::for_owner(owner, builder, |step| {
+            let handle = step.handle;
+            let pending = step.key.and_then(|id| step.drain_targets(action).map(|last| (id, last)));
+            (handle, pending)
+        });
+        let handle = *original.get_or_insert(unit);
+        let Some((id, last)) = pending else { return handle };
+        builder = StepUnit::Retained(id);
+        last.finish(owner);
+        action = BuildQueueStep::RemoveFront;
+    }
+}
+
+#[cfg(test)]
 fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: BuildQueueStep) {
     while let Some(target) = h.build_queue(unit, step) {
         h.citizen_front_dereference(unit, target);
@@ -870,17 +1091,23 @@ fn drain_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64, mut step: Build
 }
 
 pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(test)]
     drain_build_targets(h, unit, BuildQueueStep::Start);
+    #[cfg(not(test))]
+    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::Start);
 }
 
 pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(test)]
     drain_build_targets(h, unit, BuildQueueStep::ResetProduction);
+    #[cfg(not(test))]
+    drain_build_targets(h.world_owner(), super::step::StepUnit::Handle(unit), BuildQueueStep::ResetProduction);
 }
 
 /// A detached list still owns each peer reference. We can unlink its
 /// first reciprocal contact immediately, but releasing either reference
 /// may change every later peer, even recursively clearing a pending list.
-struct ContactDrain {
+pub(super) struct ContactDrain {
     first: u64,
     reciprocal: bool,
     pending: std::vec::IntoIter<u64>,
@@ -897,14 +1124,14 @@ impl ContactDrain {
 impl crate::units::step::UnitStep<'_> {
     // A handle can remain allocated after its player has removed it from
     // the ID bucket. Check membership immediately before detaching.
-    fn detach_loaded_contacts(self, saved_id: u32) -> Option<ContactDrain> {
+    fn detach_loaded_contacts(&mut self, saved_id: u32) -> Option<ContactDrain> {
         if crate::units::uu_cases::world_unit_in(self.world, saved_id) != self.handle {
             return None;
         }
         self.detach_contacts()
     }
 
-    fn detach_contacts(self) -> Option<ContactDrain> {
+    pub(super) fn detach_contacts(&mut self) -> Option<ContactDrain> {
         let peers = self.world.units_mut().get_mut(self.key?)?.take_contacts();
         ContactDrain::begin(peers, |peer| {
             self.world.units_mut().get_by_handle_mut(peer).is_some_and(|other| other.remove_contact(self.handle))
@@ -912,24 +1139,101 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
+impl ContactDrain {
+    /// Drop both references for a pair before touching the next peer.
+    /// A final release may recursively clear or rebuild later contacts.
+    fn advance(&mut self, world: &mut crate::World, unit: u64) -> Option<FinalRelease> {
+        loop {
+            if self.reciprocal {
+                self.reciprocal = false;
+                if let Some(last) = FinalRelease::take(world, unit) {
+                    return Some(last);
+                }
+            }
+            let peer = std::mem::take(&mut self.first);
+            if peer != 0 {
+                if let Some(last) = FinalRelease::take(world, peer) {
+                    return Some(last);
+                }
+            }
+            self.first = self.pending.find(|&peer| peer != 0)?;
+            self.reciprocal = unit != 0
+                && world.units_mut().get_by_handle_mut(self.first).is_some_and(|other| other.remove_contact(unit));
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) enum ContactChange {
+    Clear,
+    Load(u32),
+    Move(ContactMove),
+    Place,
+}
+
+#[cfg(not(test))]
+impl ContactChange {
+    pub(super) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        mut drain: Option<ContactDrain>,
+    ) -> Option<(bool, i64)> {
+        use std::ops::ControlFlow;
+        loop {
+            let result = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+                if drain.is_none() {
+                    match self {
+                        Self::Load(id) => {
+                            drain = step.detach_loaded_contacts(id);
+                        }
+                        Self::Move(movement) if !movement.moved => {
+                            return ControlFlow::Break(movement.after_contacts(step))
+                        }
+                        Self::Place => return ControlFlow::Break(None),
+                        _ => drain = step.detach_contacts(),
+                    }
+                }
+                if let Some(last) = drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
+                    return ControlFlow::Continue(last);
+                }
+                let animation = match self {
+                    Self::Move(movement) => movement.after_contacts(step),
+                    Self::Place => {
+                        super::cu_body::find_contacts_in(step.world, unit);
+                        None
+                    }
+                    _ => None,
+                };
+                ControlFlow::Break(animation)
+            });
+            match result {
+                ControlFlow::Continue(last) => last.finish(owner),
+                ControlFlow::Break(animation) => return animation,
+            }
+        }
+    }
+}
+
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.detach_contacts());
+    ContactChange::Clear.run(h.world_owner(), unit, None);
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
     });
+    #[cfg(test)]
     release_contacts(h, unit, drain);
 }
 
 #[cfg(not(test))]
-pub(super) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, saved_id: u32) {
-    let drain = crate::units::step::UnitStep::for_owner(owner, unit, |step| step.detach_loaded_contacts(saved_id));
-    release_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, drain);
+pub(crate) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, saved_id: u32) {
+    ContactChange::Load(saved_id).run(owner, unit, None);
 }
 
-fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
+#[cfg(test)]
+pub(super) fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
     let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
     if reciprocal {
         h.dereference(first, unit);
@@ -942,7 +1246,8 @@ fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<Con
 }
 
 /// `RemoveContactUnit(other)`: a unit removed from this unit's contact list.
-pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
+#[cfg(test)]
+fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
     if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) {
         s.h.dereference(s.unit, other);
@@ -955,8 +1260,8 @@ pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
-/// Each graphic uses its own sentinel. Emit the destruction request
-/// outside the arena before clearing the field.
+/// Each graphic uses its own sentinel. Queue destruction while reading
+/// the handle and deliver the event before clearing its field.
 #[derive(Clone, Copy)]
 pub(super) enum AttachedEffect {
     Heal,
@@ -975,11 +1280,18 @@ impl AttachedEffect {
         (value != empty).then_some(crate::world::effects::EffectHandle(value))
     }
 
+    pub(super) fn enqueue_release(self, world: &mut crate::World, unit: u64) -> bool {
+        let Some(handle) = crate::units::rec::unit_in(world, unit).and_then(|u| self.handle(u)) else { return false };
+        world.destroy_effect(handle);
+        true
+    }
+
     pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64) {
         #[cfg(not(test))]
         {
-            let Some(handle) = h.read_record(unit, self) else { return };
-            h.world_owner().destroy_effect(handle);
+            if !super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.enqueue_release(step.world, unit)) {
+                return;
+            }
         }
         #[cfg(test)]
         {
@@ -1008,14 +1320,6 @@ impl AttachedEffect {
     }
 }
 
-#[cfg(not(test))]
-impl super::cu_records::RecordQuery for AttachedEffect {
-    type Value = Option<crate::world::effects::EffectHandle>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        self.handle(crate::units::rec::unit_in(world, unit)?)
-    }
-}
-
 /// `ReleaseConversionEffect()`: the conversion graphic effect destroyed, if any.
 pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     AttachedEffect::Conversion.release(h, unit);
@@ -1023,54 +1327,148 @@ pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `SetHolder(other)`: the unit that holds this one, the references swapped.
 pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    let s = &mut S { h, unit };
-    let holder = s.h.read_record(s.unit, Query::Holder) as u64;
-    if holder == other {
-        return;
-    }
-    if holder != 0 {
-        s.h.dereference(s.unit, holder);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::Holder, other));
-    s.h.reference_other(s.unit, other);
+    set_link(h, unit, other, Query::Holder, Link::Holder);
 }
 
-/// `SetMine(other)`: the unit's mine (reference counted).
-pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    let s = &mut S { h, unit };
-    let mine = s.h.read_record(s.unit, Query::Mine) as u64;
-    if mine != 0 {
-        s.h.dereference(s.unit, mine);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::Mine, other));
-    if other != 0 {
-        s.h.reference_other(s.unit, other);
+pub(super) fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
+    #[cfg(not(test))]
+    replace_link(h.world_owner(), unit, |world, unit| {
+        Some(LinkChange { previous: get.get(world, unit) as u64, next: other, link: set })
+    });
+    #[cfg(test)]
+    {
+        let previous = h.read_record(unit, get) as u64;
+        LinkChange { previous, next: other, link: set }.apply(h, unit);
     }
 }
 
-/// `SetBlockingUnit(other)` and `SetLastResource(other)`: a reference-counted link (`get`, `set`).
-fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
-    let old = h.read_record(unit, get) as u64;
-    LinkChange { previous: old, next: other, link: set }.apply(h, unit);
-}
-
+#[derive(Clone, Copy)]
 pub(super) struct LinkChange {
     pub previous: u64,
     pub next: u64,
     pub link: Link,
 }
 
-impl LinkChange {
-    /// Release may invoke arbitrary unit callbacks, so the link is still live
-    /// when the reference is released and each subsequent write resolves anew.
-    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
-        if self.previous != 0 {
-            h.dereference(unit, self.previous);
-            h.write_record(unit, Change::Link(self.link, 0));
+/// Only final releases yield to a destructor. A callback may retire either
+/// end of the pending link and replace it at the very same address.
+struct PendingLink {
+    change: LinkChange,
+    owner: crate::ids::UnitId,
+    target: Option<crate::ids::UnitId>,
+}
+
+impl PendingLink {
+    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, super::cu_records::FinalRelease)> {
+        if change.unchanged() {
+            return None;
         }
-        if self.next != 0 {
-            h.write_record(unit, Change::Link(self.link, self.next));
-            h.reference_other(unit, self.next);
+        let pending = Self { owner: step.key?, target: step.world.units().id_of_handle(change.next), change };
+        if change.previous != 0 {
+            if let Some(last) = super::cu_records::FinalRelease::take(step.world, change.previous) {
+                return Some((pending, last));
+            }
+        }
+        pending.finish(step);
+        None
+    }
+
+    fn finish(self, mut step: super::step::UnitStep<'_>) {
+        if step.key != Some(self.owner) {
+            return;
+        }
+        let next = self.target.and_then(|id| step.world.units().handle_of(id)).unwrap_or(0);
+        let change = LinkChange { next, ..self.change };
+        change.install(
+            &mut step,
+            |step, field, target| {
+                step.change(Change::Link(field, target));
+            },
+            |step, target| {
+                if let Some(id) = step.world.units().id_of_handle(target) {
+                    step.world.units_mut().add_holder(id);
+                }
+            },
+        );
+    }
+}
+
+/// Resolve the candidate and start the reference transfer in the same
+/// borrow. No candidate leaves the old link intact. A final release may
+/// reenter the simulation, so resume against the original owner handle.
+#[cfg(not(test))]
+pub(super) fn replace_link(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: impl Into<super::step::StepUnit>,
+    read: impl FnOnce(&crate::World, u64) -> Option<LinkChange>,
+) {
+    use super::step::UnitStep;
+    let pending = UnitStep::for_owner(owner, unit, |step| {
+        let unit = step.handle;
+        let change = read(step.world, unit)?;
+        PendingLink::begin(step, change).map(|(link, last)| (unit, link, last))
+    });
+    if let Some((unit, link, last)) = pending {
+        last.finish(owner);
+        UnitStep::for_owner(owner, unit, |step| link.finish(step));
+    }
+}
+
+impl LinkChange {
+    fn unchanged(self) -> bool {
+        self.previous == self.next && matches!(self.link, Link::Owner | Link::Holder)
+    }
+
+    /// Home bases retain before publication. Blocking units and resources
+    /// explicitly clear the previous member before installing the next.
+    fn install<T: ?Sized>(
+        self,
+        context: &mut T,
+        mut write: impl FnMut(&mut T, Link, u64),
+        mut retain: impl FnMut(&mut T, u64),
+    ) {
+        match self.link {
+            Link::HomeBase => {
+                if self.next != 0 {
+                    retain(context, self.next);
+                }
+                write(context, self.link, self.next);
+            }
+            Link::BlockingUnit | Link::LastResource => {
+                if self.previous != 0 {
+                    write(context, self.link, 0);
+                }
+                if self.next != 0 {
+                    write(context, self.link, self.next);
+                    retain(context, self.next);
+                }
+            }
+            _ => {
+                write(context, self.link, self.next);
+                if self.next != 0 || self.link != Link::Mine {
+                    retain(context, self.next);
+                }
+            }
+        }
+    }
+
+    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        #[cfg(not(test))]
+        replace_link(h.world_owner(), unit, |_, _| Some(self));
+        #[cfg(test)]
+        {
+            if self.unchanged() {
+                return;
+            }
+            if self.previous != 0 {
+                h.dereference(unit, self.previous);
+            }
+            self.install(
+                h,
+                |h, field, target| {
+                    h.write_record(unit, Change::Link(field, target));
+                },
+                |h, target| h.reference_other(unit, target),
+            );
         }
     }
 }
@@ -1087,25 +1485,21 @@ pub fn set_last_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 
 /// `SetHomeBase(base)`: the unit's home base (reference counted).
 pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(s.unit, Query::HomeBase) as u64;
-    if old != 0 {
-        s.h.dereference(s.unit, old);
-    }
-    if base != 0 {
-        s.h.reference_other(s.unit, base);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::HomeBase, base));
+    set_link(h, unit, base, Query::HomeBase, Link::HomeBase);
 }
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
-    if old != 0 {
-        s.h.patrol_dereference(s.unit, old);
+    #[cfg(not(test))]
+    super::patrol_group::relink_point(h.world_owner(), unit, group);
+    #[cfg(test)]
+    {
+        let old = h.read_record(unit, Query::PatrolGroup) as u64;
+        if old != 0 {
+            h.patrol_dereference(unit, old);
+        }
+        h.write_record(unit, Change::PatrolGroup(group));
     }
-    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.
@@ -1126,7 +1520,7 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
-struct Reload {
+pub(crate) struct Reload {
     random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
@@ -1134,13 +1528,13 @@ struct Reload {
 }
 
 impl Reload {
-    fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
+    pub(crate) fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
         use ee_data::world_constants::EEWorldConstant as W;
         let row = data.entry(W::kWorldReloadTimeRandomRange as u32);
         (row.mFloatValue, row.mFloatValue2)
     }
 
-    fn prepare(
+    pub(crate) fn prepare(
         step: super::step::UnitStep<'_>,
         source: crate::combat::world::ReloadSource,
         range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
@@ -1160,7 +1554,7 @@ impl Reload {
         Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
     }
 
-    fn draw(self, h: &mut impl CuHost, unit: u64) {
+    pub(crate) fn draw(self, h: &mut impl CuHost, unit: u64) {
         let (min, max) = self.limits;
         let factor = self.random.generate() * (max - min) + min;
         let timer = h.float_to_long(unit, factor * self.time as f32);
@@ -1175,7 +1569,14 @@ pub(crate) fn refresh_reload_timer(
     source: crate::combat::world::ReloadSource,
 ) {
     let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-    let draw = super::step::UnitStep::for_owner(owner, unit, |step| Reload::prepare(step, source, Reload::range));
+    let draw = super::step::UnitStep::for_owner(owner, unit, |step| {
+        if matches!(source, crate::combat::world::ReloadSource::HighShot)
+            && !crate::combat::world::high_shot(step.world, unit)
+        {
+            return None;
+        }
+        Reload::prepare(step, source, Reload::range)
+    });
     if let Some(draw) = draw {
         draw.draw(&mut game, unit);
     }

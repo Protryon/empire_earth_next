@@ -3,6 +3,7 @@
 //! texts) and the chat log's lines (`gUserInterface->AddChatLogEntry`, ee/EEUserInterface.h: a 0x418 post of a Rust
 //! chat entry). Game core round 24.
 
+use ee_base::fs::ResultCode as _;
 use std::cell::Cell;
 use std::ffi::CString;
 
@@ -28,17 +29,17 @@ pub(crate) fn bytes(s: P) -> Vec<u8> {
 
 /// File operations borrow only the string being serialized. A missing
 /// string cannot supply a writable record for a saved game.
-pub(super) fn load(s: P, file: &mut ee_base::fs::CppFile) -> i32 {
+pub(super) fn load(s: P, file: &mut dyn ee_base::fs::FsFile) -> i32 {
     with_handle(s, |value| match value.is_allocated() {
-        true => value.load(file),
-        false => ee_base::fs::status::FAILED,
+        true => value.load(file).code(),
+        false => ee_base::fs::Error::Failed.code(),
     })
 }
 
-pub(super) fn save(s: P, file: &mut ee_base::fs::CppFile) -> i32 {
+pub(super) fn save(s: P, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
     with_handle(s, |value| match value.is_allocated() {
-        true => value.save(file),
-        false => ee_base::fs::status::FAILED,
+        true => value.save(file).code(),
+        false => ee_base::fs::Error::Failed.code(),
     })
 }
 
@@ -91,11 +92,11 @@ pub(crate) fn resource(s: P, id: i64) -> i64 {
         Some(text) => {
             let bytes = text.strip_suffix(b"\0").unwrap_or(&text);
             assign(s, bytes);
-            ee_base::lle_enums::ESError::kErrorOK as i64
+            ee_base::lle_enums::ErrorCode::Ok as i64
         }
         None => {
             ee_base::error::record_native_error(1814);
-            ee_base::lle_enums::ESError::kErrorNativeError as i64
+            ee_base::lle_enums::ErrorCode::NativeError as i64
         }
     }
 }
@@ -236,10 +237,10 @@ mod tests {
         assert_eq!(c_string(0), None);
         let mut empty = UWideString::unallocated();
         let address = std::ptr::from_mut(&mut empty) as P;
-        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::EeFsMemFile::new(16, true, 1)).into_spec();
-        let mut file = ee_base::fs::CppFile::of_spec(&mut spec.0);
-        assert_eq!(load(address, &mut file), ee_base::fs::status::FAILED);
-        assert_eq!(save(address, &mut file), ee_base::fs::status::FAILED);
+        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::MemoryBuffer::new(16, true, 1)).into_spec();
+        let file = ee_base::fs::GameFile::of_temp(&mut spec);
+        assert_eq!(load(address, file), ee_base::fs::Error::Failed.code());
+        assert_eq!(save(address, file), ee_base::fs::Error::Failed.code());
     }
 
     #[test]

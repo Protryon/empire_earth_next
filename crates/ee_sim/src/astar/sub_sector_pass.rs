@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn open_hostile_gate_passes_a_route_but_blocks_a_wall() {
         use crate::astar::cm::EeAStarCmTable;
-        use crate::astar::continent_grid::EePoint;
+        use crate::astar::continent_grid::TilePoint;
         use crate::ids::{ClassId, PlayerId};
         use crate::world::{Map, Player, Unit, UnitClass};
 
@@ -136,7 +136,7 @@ mod tests {
         map.tile_by_array_index_mut(tile as usize).unwrap().add_unit_raw(handle);
         world.install_map(map);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
-        world.areas_mut().sub_mut(sub).unwrap().tiles.set.create(&[EePoint { x: 1, y: 1 }]);
+        world.areas_mut().sub_mut(sub).unwrap().tiles.set.create(&[TilePoint { x: 1, y: 1 }]);
         let allows = |world: &crate::World, check: GateCheck| {
             check.allows(world, world.areas().sub_object(sub).unwrap(), PlayerId::new(1))
         };

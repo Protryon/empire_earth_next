@@ -2,8 +2,11 @@
 //! lives at a stable address until the last operation has released the owner.
 //! Never hold the publication lock across a renderer or filesystem callback.
 
-use ee_base::fs::{spec::EeFsSpec, status};
-use ee_render::ge::texobj::{self, EeGeTextureDescription, EeGeTextureManager};
+use ee_base::fs::{path_obj::SharedPath, spec::FileSpec, FileHandle};
+use ee_render::ge::{
+    texobj::{EeGeTextureDescription, TextureManager},
+    texobj_tex,
+};
 use std::{
     ffi::{c_void, CStr},
     ptr,
@@ -18,23 +21,18 @@ static LIVE: Mutex<Option<Arc<Manager>>> = Mutex::new(None);
 pub(super) struct Manager {
     // The screen and GE texture callbacks read this pointer-sized slot, not
     // the Manager record. It is initialized once, before publication.
-    slot: AtomicPtr<EeGeTextureManager>,
-    access: Mutex<()>,
+    slot: AtomicPtr<TextureManager>,
+    /// The search path the renderer's manager was given (it holds its own reference): the texture
+    /// searches use it from here. Locked for every call, mutating ones serialized.
+    access: Mutex<Option<SharedPath>>,
 }
 
 impl Manager {
     fn new() -> Arc<Self> {
-        let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(()) });
         let path = super::startup::data_path();
-        let handle = path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
-        // SAFETY: the address is stable for the lifetime of the manager and
-        // GE takes its own reference to the startup path (alive here), if present.
-        let renderer = unsafe {
-            ee_render::ge::game_hosts::ee_ge_game_texman_new(
-                manager.address(),
-                std::ptr::with_exposed_provenance_mut(handle),
-            )
-        };
+        let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(path.clone()) });
+        // The address is stable for the lifetime of the manager; GE holds its own reference to the startup path.
+        let renderer = ee_render::ge::game_hosts::new_texture_manager(manager.address(), path.as_ref());
         manager.slot.store(renderer, Ordering::Release);
         manager
     }
@@ -45,67 +43,58 @@ impl Manager {
 
     /// A screen can only search its own live manager. Never interpret a
     /// supplied integer as a pointer, even if no manager is installed.
-    fn lookup(&self, screen_manager: usize, name: &CStr) -> (i32, *mut EeFsSpec) {
-        let mut spec = ptr::null_mut();
+    fn lookup(&self, screen_manager: usize, name: &CStr) -> (i32, FileHandle) {
+        let mut spec = FileHandle::NULL;
         if screen_manager != self.address() as usize {
-            return (status::NOT_FOUND, spec);
+            return (ee_base::fs::Error::NotFound.code(), spec);
         }
         let result = self.apply(Update::Find(name, &mut spec));
         (result, spec)
     }
 
     fn apply(&self, update: Update<'_>) -> i32 {
-        let _access = self.access.lock().unwrap();
-        // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
-        let data_path = matches!(update, Update::Path).then(super::startup::data_path).flatten();
-        let manager = self.slot.load(Ordering::Acquire);
+        let mut path = self.access.lock().unwrap();
         // SAFETY: this borrow retains the owner, whose slot is never replaced.
         // Calls that mutate the cache or change its path are serialized.
-        // File names and descriptions remain borrowed through each call.
-        unsafe {
-            match update {
-                Update::Dump(file) => {
-                    texobj::ee_ge_texman_dump(manager, ptr::from_mut(file).cast());
-                    status::OK
-                }
-                Update::Clear => texobj::ee_ge_texman_remove_all(manager),
-                Update::Refresh => texobj::ee_ge_texman_refresh_all(manager),
-                Update::Filter(mode) => {
-                    texobj::ee_ge_texman_update_mip_filter(manager, mode);
-                    status::OK
-                }
-                Update::Path => {
-                    let handle = data_path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
-                    texobj::ee_ge_texman_set_path(manager, std::ptr::with_exposed_provenance_mut(handle));
-                    status::OK
-                }
-                Update::Load(name, desc, texture) => {
-                    *texture = texobj::ee_ge_texman_load(manager, name.as_ptr(), desc);
-                    status::OK
-                }
-                Update::Reload(name, desc) => texobj::ee_ge_texman_reload(manager, name.as_ptr(), desc),
-                Update::Find(name, spec) => {
-                    let path = (*manager).texture_path();
-                    if path.is_null() {
-                        return status::NOT_FOUND;
+        let manager = unsafe { &mut *self.slot.load(Ordering::Acquire) };
+        let code = |result: Result<(), i32>| result.err().unwrap_or(texobj_tex::OK);
+        match update {
+            Update::Dump(file) => {
+                FileHandle::lend_spec(file, |file| manager.dump(file));
+                0
+            }
+            Update::Clear => code(manager.remove_all()),
+            Update::Refresh => code(manager.refresh_all()),
+            Update::Filter(mode) => {
+                manager.update_mip_filter(mode);
+                0
+            }
+            Update::Path => {
+                // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
+                *path = super::startup::data_path();
+                manager.set_path(path.as_ref());
+                0
+            }
+            Update::Load(name, desc, texture) => {
+                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0);
+                0
+            }
+            Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
+            Update::Find(name, spec) => {
+                let Some(path) = path.as_ref() else { return ee_base::fs::Error::NotFound.code() };
+                let found = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
+                match found {
+                    Ok(found) => {
+                        *spec = found.into_handle();
+                        0
                     }
-                    // the manager holds its reference to the path through this call
-                    let path = ee_base::fs::path_obj::from_handle(path.expose_provenance());
-                    let found =
-                        path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
-                    match found {
-                        Ok(found) => {
-                            *spec = found.into_raw();
-                            status::OK
-                        }
-                        Err(status) => status,
-                    }
+                    Err(error) => error.code(),
                 }
             }
         }
     }
 
-    pub(super) fn dump(&self, file: &mut EeFsSpec) {
+    pub(super) fn dump(&self, file: &mut FileSpec) {
         self.apply(Update::Dump(file));
     }
 }
@@ -116,7 +105,7 @@ impl Drop for Manager {
         if !renderer.is_null() {
             // SAFETY: only the last owner frees the renderer, while its slot
             // is still alive for the cache's release callbacks.
-            unsafe { texobj::ee_ge_texman_free(renderer) };
+            unsafe { drop(Box::from_raw(renderer)) };
         }
     }
 }
@@ -143,14 +132,14 @@ pub(super) fn stop() {
 }
 
 enum Update<'a> {
-    Dump(&'a mut EeFsSpec),
+    Dump(&'a mut FileSpec),
     Clear,
     Refresh,
     Filter(u32),
     Path,
-    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut *mut c_void),
+    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut usize),
     Reload(&'a CStr, &'a EeGeTextureDescription),
-    Find(&'a CStr, &'a mut *mut EeFsSpec),
+    Find(&'a CStr, &'a mut FileHandle),
 }
 
 pub(super) fn clear() {
@@ -160,7 +149,7 @@ pub(super) fn clear() {
 }
 
 pub(super) fn refresh() -> i32 {
-    current().map_or(status::NOT_FOUND, |manager| manager.apply(Update::Refresh))
+    current().map_or(ee_base::fs::Error::NotFound.code(), |manager| manager.apply(Update::Refresh))
 }
 
 #[cfg(not(test))]
@@ -177,20 +166,21 @@ pub(super) fn set_data_path() {
 }
 
 pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> usize {
-    let mut texture = ptr::null_mut();
+    let mut texture = 0;
     if let Some(manager) = current() {
         manager.apply(Update::Load(name, desc, &mut texture));
     }
-    texture as usize
+    texture
 }
 
 pub(super) fn reload(name: &CStr, desc: &EeGeTextureDescription) -> i32 {
-    current().map_or(status::NOT_FOUND, |manager| manager.apply(Update::Reload(name, desc)))
+    current().map_or(ee_base::fs::Error::NotFound.code(), |manager| manager.apply(Update::Reload(name, desc)))
 }
 
 #[cfg(not(test))]
-pub(crate) fn find_file(screen_manager: usize, name: &CStr) -> (i32, *mut EeFsSpec) {
-    current().map_or((status::NOT_FOUND, ptr::null_mut()), |manager| manager.lookup(screen_manager, name))
+pub(crate) fn find_file(screen_manager: usize, name: &CStr) -> (i32, FileHandle) {
+    current()
+        .map_or((ee_base::fs::Error::NotFound.code(), FileHandle::NULL), |manager| manager.lookup(screen_manager, name))
 }
 
 #[cfg(test)]
@@ -205,10 +195,10 @@ mod tests {
         let address = first.address() as usize;
         drop(first);
         assert_eq!(retained.address() as usize, address);
-        assert_eq!(other.lookup(address, c"missing"), (status::NOT_FOUND, ptr::null_mut()));
-        assert_eq!(retained.lookup(0, c"missing"), (status::NOT_FOUND, ptr::null_mut()));
-        assert_eq!(retained.lookup(address, c"missing"), (status::NOT_FOUND, ptr::null_mut()));
-        assert_eq!(retained.apply(Update::Filter(2)), status::OK);
-        assert_eq!(retained.apply(Update::Clear), status::OK);
+        assert_eq!(other.lookup(address, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
+        assert_eq!(retained.lookup(0, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
+        assert_eq!(retained.lookup(address, c"missing"), (ee_base::fs::Error::NotFound.code(), FileHandle::NULL));
+        assert_eq!(retained.apply(Update::Filter(2)), 0);
+        assert_eq!(retained.apply(Update::Clear), 0);
     }
 }

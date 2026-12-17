@@ -70,16 +70,9 @@ pub fn explore(host: &mut impl Host, player: HostRef, selection: HostRef) {
         host.group_keep_mobile(group);
         host.group_clear_goal(group);
         let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false });
-        if let Some(goal) = goal {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, EE_ACTION_FIND_UNEXPLORED_AREA);
+        host.group_order(group, goal, false, EE_ACTION_FIND_UNEXPLORED_AREA);
         host.group_plan(group);
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
     }
 }
 
@@ -120,40 +113,95 @@ impl MemberFilter {
         mismatches
     }
 
+    #[cfg(test)]
     pub(super) fn check(self, world: &crate::World, members: &mut Vec<u32>) -> u32 {
-        self.retain(members, |id| {
-            let object = crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
-                let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
-                if matches!(self, Self::GroundAttackers) {
-                    return class.is_some_and(|c| c.fields.mCanAttackGround);
-                }
-                let citizen = class.is_some_and(|c| {
-                    matches!(
-                        i64::from(c.fields.mCategory),
-                        EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN
-                    )
-                });
-                unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
+        self.retain(members, |id| (world.unit_record(id), self.matches_object(world, id)))
+    }
+
+    pub(super) fn matches_object(self, world: &crate::World, id: u32) -> bool {
+        crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
+            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
+            if matches!(self, Self::GroundAttackers) {
+                return class.is_some_and(|c| c.fields.mCanAttackGround);
+            }
+            let citizen = class.is_some_and(|c| {
+                matches!(i64::from(c.fields.mCategory), EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN)
             });
-            (world.unit_record(id), object)
+            unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
         })
     }
 }
 
+/// The record is authoritative for a listed unit. A selected unit may
+/// have already left its list, in which case only its class is available.
+pub struct CommandUnit {
+    pub record: Option<EeUnitRecord>,
+    pub unit_type: i64,
+    pub hostile: bool,
+}
+
+/// Both endpoints are resolved before any rally goal constructor runs.
+pub struct RallySource {
+    pub building: EeUnitRecord,
+    pub target: Option<(EeUnitRecord, bool)>,
+}
+
+impl CommandUnit {
+    pub fn target(self, id: u32) -> Option<(EeUnitRecord, bool)> {
+        self.record.filter(|u| u.owner == id >> 24).map(|u| (u, self.hostile))
+    }
+}
+
 impl crate::World {
-    /// A selected unit can outlive its list membership. Resolve the fallback
-    /// via the same saved-ID lookup used by UnitView, not the live registry.
-    pub(super) fn command_unit_type(&self, id: u32) -> i64 {
-        if let Some(record) = self.unit_record(id) {
-            return record.unit_type;
-        }
+    pub(super) fn command_member(&self, id: u32) -> Option<crate::world::UnitView<'_>> {
         if id == EE_UNIT_ID_NONE {
-            return -1;
+            return None;
         }
         let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
-        key.resolve(self)
-            .and_then(|(_, u)| self.class(u.unit.mUnitClass?))
-            .map_or(-1, |c| i64::from(c.fields.mUnitType))
+        let (key, _) = key.resolve(self)?;
+        crate::world::UnitView::from_world_id(self, key)
+    }
+
+    pub(super) fn rally_source(&self, id: u32, target: Option<u32>) -> Option<RallySource> {
+        let part = self.unit_record(id).filter(|u| u.owner == id >> 24)?;
+        let complex =
+            self.command_member(part.id).and_then(|u| u.complex_unit_in(self)).map_or(EE_UNIT_ID_NONE, |u| u.id());
+        let building = self.unit_record(complex)?;
+        let target = match target {
+            Some(id) => Some(self.command_unit(id, Some(building.player)).target(id)?),
+            None => None,
+        };
+        Some(RallySource { building, target })
+    }
+
+    pub(super) fn rally_member_category(&self, id: u32, building_type: i64) -> Option<i64> {
+        let selected = self.command_unit(id, None);
+        if selected.unit_type != building_type {
+            let class = self.command_member(id)?.class_in(self)?;
+            if !crate::units::cls_answers::shares_rally_point(&class.unit_class().fields, building_type as u64) {
+                return None;
+            }
+        }
+        Some(selected.record.map_or(-1, |u| u.category))
+    }
+
+    pub(super) fn command_unit(&self, id: u32, viewer: Option<u64>) -> CommandUnit {
+        let record = self.unit_record(id);
+        let hostile =
+            record.zip(viewer).is_some_and(|(u, p)| u.player != p && self.unit_players.hostile_to(u.player, p));
+        let unit_type = record.map_or_else(
+            || {
+                if id == EE_UNIT_ID_NONE {
+                    return -1;
+                }
+                let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+                key.resolve(self)
+                    .and_then(|(_, u)| self.class(u.unit.mUnitClass?))
+                    .map_or(-1, |c| i64::from(c.fields.mUnitType))
+            },
+            |record| record.unit_type,
+        );
+        CommandUnit { record, unit_type, hostile }
     }
 }
 
@@ -211,10 +259,8 @@ pub fn attack_ground(host: &mut impl Host, player: HostRef, selection: HostRef, 
         let unit = ids[index as usize];
         host.group_clear_goal(group);
         let spec = EeGoalSpec::AttackGround { point: [x, y, z], b1c: true };
-        if let Some(goal) = host.goal_new(&spec) {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, EE_ACTION_ATTACK_LOCATION);
+        let goal = host.goal_new(&spec);
+        host.group_order(group, goal, false, EE_ACTION_ATTACK_LOCATION);
         host.group_plan(group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_ATTACK, 0);
         host.acknowledge_unit(player, unit);
@@ -259,17 +305,10 @@ pub fn patrol(host: &mut impl Host, player: HostRef, selection: HostRef, target_
         let spec = EeGoalSpec::PatrolRoute { route, target, b1c: true };
         let goal = host.goal_new(&spec);
         host.group_clear_goal(group);
-        if let Some(goal) = goal {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
+        host.group_order(group, goal, false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         host.group_plan(group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_TARGET, 0);
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
     }
 }
 
@@ -297,25 +336,17 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     let group = host.active_group_new(player);
     host.group_fill(group, selection, 0, 0);
     host.pending_push(player, group);
-    host.group_set_queued(group, queued);
-    host.group_spread_around_resource(group, target_id);
-    host.group_ids(group, &mut ids);
+    host.queued_members(group, queued, Some(target_id), &mut ids);
     if ids.is_empty() {
         return;
     }
     host.group_clear_goal(group);
     let spec = EeGoalSpec::Gather { resource: target_id, dropoff: EE_UNIT_ID_NONE, b1c: true };
-    if let Some(goal) = host.goal_new(&spec) {
-        host.group_set_goal(group, goal, queued);
-    }
-    host.group_set_action(group, EE_ACTION_GATHER_RESOURCE);
+    let goal = host.goal_new(&spec);
+    host.group_order(group, goal, queued, EE_ACTION_GATHER_RESOURCE);
     host.group_plan(group);
     host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_TARGET, 0);
-    let draw = host.group_ids(group, &mut ids);
-    if !ids.is_empty() {
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        host.play_acknowledgement(player, group, index);
-    }
+    host.acknowledge_group(player, group);
 }
 
 /// `EEMRepairUnit::Execute`: with a selection and a target, one active group of the whole selection (slot 0, sorted
@@ -351,11 +382,7 @@ pub fn repair(host: &mut impl Host, player: HostRef, selection: HostRef, target_
             host.group_add_member(group, unit);
         }
     }
-    let draw = host.group_ids(group, &mut ids);
-    if !ids.is_empty() {
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        host.play_acknowledgement(player, group, index);
-    }
+    host.acknowledge_group(player, group);
 }
 
 /// `EEActiveGroup::KeepNonCitizens`' test over the store: a commandable, living unit that is not a citizen (land or
@@ -411,16 +438,9 @@ pub fn add_patrol_point(host: &mut impl Host, player: HostRef, selection: HostRe
             host.goal_patrol_add_point(goal, x, y, player);
         }
         host.group_clear_goal(group);
-        if let Some(goal) = goal {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
+        host.group_order(group, goal, false, EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         host.group_plan(group);
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
     }
 }
 
@@ -454,8 +474,7 @@ pub fn attack_unit(
     for slot in 1..6 {
         let group = host.active_group_new(player);
         host.group_fill(group, selection, 1, slot);
-        host.group_set_queued(group, queued);
-        host.group_ids(group, &mut ids);
+        host.queued_members(group, queued, None, &mut ids);
         if ids.is_empty() {
             host.group_release(group);
             continue;
@@ -476,10 +495,8 @@ pub fn attack_unit(
             convert,
             b1c: true,
         };
-        if let Some(goal) = host.goal_new(&spec) {
-            host.group_set_goal(group, goal, queued);
-        }
-        host.group_set_action(group, EE_ACTION_ATTACK_ENEMY_UNIT);
+        let goal = host.goal_new(&spec);
+        host.group_order(group, goal, queued, EE_ACTION_ATTACK_ENEMY_UNIT);
         host.group_plan(group);
         host.send_group_command(group, target_id, player, EE_GROUP_COMMAND_ATTACK, 0);
         host.acknowledge_unit(player, unit);
@@ -511,16 +528,10 @@ pub fn heal_unit(host: &mut impl Host, player: HostRef, selection: HostRef, targ
         host.pending_push(player, group);
         host.group_clear_goal(group);
         let spec = EeGoalSpec::Heal { target: complex, b1c: true };
-        if let Some(goal) = host.goal_new(&spec) {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, EE_ACTION_HEAL_UNIT);
+        let goal = host.goal_new(&spec);
+        host.group_order(group, goal, false, EE_ACTION_HEAL_UNIT);
         host.group_plan(group);
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
     }
 }
 
@@ -578,16 +589,9 @@ pub fn path_to(
         let goal = host.goal_new(&spec);
         host.group_reset_paths(group);
         host.group_clear_goal(group);
-        if let Some(goal) = goal {
-            host.group_set_goal(group, goal, o.queued);
-        }
-        host.group_set_action(group, EE_ACTION_PREPARE_TO_MOVE);
+        host.group_order(group, goal, o.queued, EE_ACTION_PREPARE_TO_MOVE);
         host.group_plan(group);
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
     }
     Some((x, y))
@@ -620,16 +624,10 @@ pub fn dropoff_resource(host: &mut impl Host, player: HostRef, selection: HostRe
     }
     host.group_clear_goal(group);
     let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: dropoff_id, b1c: true };
-    if let Some(goal) = host.goal_new(&spec) {
-        host.group_set_goal(group, goal, false);
-    }
-    host.group_set_action(group, EE_ACTION_DROPOFF_RESOURCE);
+    let goal = host.goal_new(&spec);
+    host.group_order(group, goal, false, EE_ACTION_DROPOFF_RESOURCE);
     host.group_plan(group);
-    let draw = host.group_ids(group, &mut ids);
-    if !ids.is_empty() {
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        host.play_acknowledgement(player, group, index);
-    }
+    host.acknowledge_group(player, group);
 }
 
 /// `EEActiveGroup::KeepCitizens`' test over the store: a commandable, living land or naval citizen. A unit in no list
@@ -669,11 +667,7 @@ pub fn build_wall(
         return;
     }
     let pieces = host.wall_plan(player, technology, start, end);
-    let draw = host.group_ids(group, &mut ids);
-    if !ids.is_empty() {
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        host.play_acknowledgement(player, group, index);
-    }
+    host.acknowledge_group(player, group);
     if !pieces.is_empty() {
         host.wall_build(group, &pieces);
     }
@@ -707,10 +701,10 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         }
         host.pending_push(player, group);
         host.group_spread_for_unload(group, x, y);
-        host.group_ids(group, &mut ids);
-        let Some(&first) = ids.first() else { continue };
-        let spec = EeGoalSpec::Unload { first, tile: [x as f32, y as f32], b1c: false };
-        let goal = host.goal_new(&spec);
+        let goal = host.unload_goal(group, [x as f32, y as f32], &mut ids);
+        if ids.is_empty() {
+            continue;
+        }
         let selected = host.choose_transport(&ids, goal.as_ref());
         // Failed searches acknowledge the last unit tested, including
         // when the unload goal constructor returned no goal.
@@ -718,8 +712,7 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         if let Some(goal) = goal {
             if selected.is_some() && host.goal_can_unload(&goal) {
                 host.group_clear_goal(group);
-                host.group_set_goal(group, goal, false);
-                host.group_set_action(group, EE_ACTION_UNLOAD_TRANSPORT);
+                host.group_order(group, Some(goal), false, EE_ACTION_UNLOAD_TRANSPORT);
                 host.group_plan(group);
                 host.acknowledge_unit(player, unit);
                 continue;
@@ -731,10 +724,8 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         }
         host.group_clear_goal(group);
         let spec = EeGoalSpec::Move { point: [x as f32, y as f32], b1c: false };
-        if let Some(goal) = host.goal_new(&spec) {
-            host.group_set_goal(group, goal, false);
-        }
-        host.group_set_action(group, EE_ACTION_PREPARE_TO_MOVE);
+        let goal = host.goal_new(&spec);
+        host.group_order(group, goal, false, EE_ACTION_PREPARE_TO_MOVE);
         host.group_plan(group);
         host.send_group_command(group, EE_UNIT_ID_NONE, player, EE_GROUP_COMMAND_MOVE, 0);
         host.acknowledge_unit(player, unit);
@@ -752,6 +743,37 @@ mod tests {
     }
 
     #[test]
+    fn rally_resolves_the_complex_building_and_sharing_class_from_the_same_world() {
+        let mut w = crate::World::new();
+        let cid = crate::ids::ClassId::new(2);
+        let mut dock = crate::world::UnitClass::new();
+        dock.fields.mUnitType = 0x24;
+        w.unit_classes_mut().insert(cid, dock);
+        let mut building = Box::new(crate::world::Unit::new(true));
+        building.rts.mUnitID = 9;
+        building.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        let (complex, handle) = w.units_mut().insert(building, false);
+        let mut part = Box::new(crate::world::Unit::new(true));
+        part.unit.mComplexUnit = Some(complex);
+        part.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        part.unit.mUnitClass = Some(cid);
+        let (key, member) = w.units_mut().insert(part, false);
+        w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
+        assert_eq!(w.rally_member_category(7, 0x41), Some(-1));
+        w.unit_store.insert(EeUnitRecord { id: 7, object: member, unit_type: 0x24, category: 5, ..Default::default() });
+        assert!(w.rally_source(7, None).is_none());
+        w.unit_store.insert(EeUnitRecord { id: 9, object: handle, ..Default::default() });
+        assert_eq!(w.rally_source(7, None).unwrap().building.id, 9);
+        assert!(w.rally_source(7, Some(8)).is_none());
+        assert_eq!(w.rally_source(7, Some(7)).unwrap().target.unwrap().0.id, 7);
+        assert_eq!(w.rally_member_category(7, 0x24), Some(5));
+        assert_eq!(w.rally_member_category(7, 0x41), Some(5));
+        assert_eq!(w.rally_member_category(7, 0x42), None);
+        w.unit_store.insert(EeUnitRecord { id: 7, object: member, owner: 2, ..Default::default() });
+        assert!(w.rally_source(7, None).is_none());
+    }
+
+    #[test]
     fn command_types_use_the_list_then_saved_units_while_dry_checks_use_live_ids() {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(2);
@@ -763,8 +785,8 @@ mod tests {
         unit.unit.mUnitClass = Some(class);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
-        assert_eq!(world.command_unit_type(7), 42);
-        assert_eq!(world.command_unit_type(EE_UNIT_ID_NONE), -1);
+        assert_eq!(world.command_unit(7, None).unit_type, 42);
+        assert_eq!(world.command_unit(EE_UNIT_ID_NONE, None).unit_type, -1);
         world.with_unit_store_ctx(|store, _| {
             store.insert(EeUnitRecord {
                 id: 7,
@@ -774,7 +796,7 @@ mod tests {
                 ..Default::default()
             });
         });
-        assert_eq!(world.command_unit_type(7), 13);
+        assert_eq!(world.command_unit(7, None).unit_type, 13);
         assert_eq!(world.update_record(7, handle).unwrap().unit_type, 13);
         assert!(world.update_record(7, handle.wrapping_add(1)).is_none());
         let mut members = vec![7, 8, 7];
@@ -784,6 +806,24 @@ mod tests {
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 0);
         world.units_mut().remove(key);
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
+    }
+
+    #[test]
+    fn command_target_requires_the_id_bucket_and_checks_the_targets_stance() {
+        use crate::units::players::PlayerRecord;
+        let mut world = crate::World::new();
+        let id = 0x0200_0001;
+        let mut target = PlayerRecord { id: 2, ..Default::default() };
+        target.enemies[1] = 1;
+        world.unit_players.set(22, target);
+        world.unit_players.set(11, PlayerRecord { id: 1, ..Default::default() });
+        world.with_unit_store_ctx(|store, _| {
+            store.insert(EeUnitRecord { id, owner: 2, player: 22, ..Default::default() });
+        });
+        let (_, enemy) = world.command_unit(id, Some(11)).target(id).unwrap();
+        assert!(enemy);
+        assert!(!world.command_unit(id, Some(22)).hostile);
+        assert!(world.command_unit(id, Some(11)).target(0x0100_0001).is_none());
     }
 
     #[test]
