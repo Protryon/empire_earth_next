@@ -372,7 +372,17 @@ pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, p
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
 pub(crate) fn post_load_saved_game(spec: FileHandle) {
     let copy = spec.with(|source| TempSpec::clone_from(source.spec()));
-    ui_post(0x408, FileHandle::own(copy).raw(), 0);
+    POSTED_LOADS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(FileHandle::own(copy));
+    ui_post(0x408, 0, 0);
+}
+
+/// The saved games posted to the UI thread to load (message 0x408, one each), oldest first.
+static POSTED_LOADS: std::sync::Mutex<std::collections::VecDeque<FileHandle>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// The next posted saved game (message 0x408's file); NULL when none is left.
+pub(crate) fn take_posted_load() -> FileHandle {
+    POSTED_LOADS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front().unwrap_or(FileHandle::NULL)
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
