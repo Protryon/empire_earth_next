@@ -101,7 +101,7 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
     }
     use ee_sim::tech::calamity_record::{Destruction, Release};
     let mut destruction = Destruction::default();
-    while let Some(step) = super::records::edit_calamity(c, |h| destruction.advance(&mut h.fields, &mut h.links)) {
+    while let Some(step) = super::records::edit_calamity(c, |h| destruction.advance(&h.fields, &mut h.links)) {
         match step {
             Release::StopSounds => stop_sounds(c),
             Release::Media { class, caster } => unload_cast_media(session, class, caster),

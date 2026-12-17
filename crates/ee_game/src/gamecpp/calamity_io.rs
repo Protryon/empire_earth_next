@@ -69,7 +69,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
             crate::gamecpp::records::edit_calamity(self.calamity, |h| h.links.mRectangle = r);
             code
         } else {
-            rect_save(&mut r, &mut file).code()
+            rect_save(&r, &mut file).code()
         }
     }
     fn target_location(&mut self) -> i32 {
