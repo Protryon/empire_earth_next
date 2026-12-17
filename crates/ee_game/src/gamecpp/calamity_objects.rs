@@ -405,6 +405,16 @@ pub(crate) fn present_order(owner: &crate::sim_world::WorldCell, request: ee_sim
                 calamity_class_update_sound(owner, handle, sound, -1.0, true);
             }
         }
+        StartSecondary { handle } => {
+            let sound = klass(class_of(handle)).mSecondarySound as P;
+            play_retained(handle, sound, [sample_volume(sound), 0.0, 1.0], true);
+        }
+        UpdateSecondary { handle } => {
+            let sound = klass(class_of(handle)).mSecondarySound as P;
+            if sound != 0 {
+                calamity_class_update_sound(owner, handle, sound, -1.0, false);
+            }
+        }
         PlaySecondary { handle } => {
             let sound = klass(class_of(handle)).mSecondarySound as P;
             if sound != 0 {
@@ -811,9 +821,15 @@ pub(super) fn play_primary(handle: P, sound: P, position: Option<(&crate::sim_wo
     } else {
         [sample_volume(sound), 0.0, 1.0]
     };
+    play_retained(handle, sound, params, false);
+}
+
+/// Keep teleport's arrival node independently of its departure node. Both
+/// slots take their own reference before releasing the playback reference.
+fn play_retained(handle: P, sound: P, params: [f32; 3], secondary: bool) {
     let node = if sound == 0 { 0 } else { super::gameops_direct::so_play_node(sound, &[], &params) as P };
-    calamity_set_sound(handle, node, false);
-    let retained = *sound_slot(handle, false);
+    calamity_set_sound(handle, node, secondary);
+    let retained = *sound_slot(handle, secondary);
     if retained != 0 {
         super::gameops_direct::node_dereference(retained, &[], &[]);
     }
@@ -926,6 +942,23 @@ mod tests {
             present_order(&owner, request);
             assert_eq!(*sound_slot(handle, false), 0);
             assert_eq!(*sound_slot(handle, true), 0);
+        }
+    }
+
+    #[test]
+    fn a_silent_teleport_arrival_preserves_the_departure_node() {
+        use ee_sim::tech::calamity_record::OrderMedia;
+        let owner = crate::sim_world::WorldCell::isolated();
+        let mut fields = Box::<EeCalamityClassFields>::default();
+        fields.mClassEnum = 15;
+        let mut record = ee_sim::world::heads::CalamityHead::empty();
+        record.links.mClass = std::ptr::from_mut(fields.as_mut()).expose_provenance();
+        record.links.mSound = 42;
+        let handle = std::ptr::from_mut(&mut record).expose_provenance();
+        for request in [OrderMedia::StartSecondary { handle }, OrderMedia::UpdateSecondary { handle }] {
+            present_order(&owner, request);
+            assert_eq!(record.links.mSound, 42);
+            assert_eq!(record.links.mSecondarySound, 0);
         }
     }
 

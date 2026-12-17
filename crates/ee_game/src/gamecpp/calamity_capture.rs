@@ -796,6 +796,8 @@ pub(crate) fn observe_order(
             capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed)));
         }
         StartPoint(at) => super::calamity::start_point(&at),
+        TeleportHold => super::calamity::capture_teleport_hold(),
+        TeleportJump => super::calamity::capture_teleport_jump(),
         BombMark => super::calamity::capture_bomb_mark(),
         BombDisable => super::calamity::capture_bomb_disable(),
         Morale => super::calamity::capture_morale(),

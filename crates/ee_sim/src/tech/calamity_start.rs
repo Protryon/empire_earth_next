@@ -194,14 +194,6 @@ pub fn start<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamity
             start_sound(h, s, Some(at));
             true
         }
-        kind::TELEPORT => {
-            if !(call(h, s, EeCalamityOp::CasterExists).ok && call(h, s, EeCalamityOp::CasterHitPoints).value > 0) {
-                return false;
-            }
-            step(h, s, 1);
-            start_sound(h, s, None);
-            true
-        }
         kind::TIME_WARP => {
             if !call(h, s, EeCalamityOp::TargetExists).ok {
                 return false;
@@ -257,10 +249,6 @@ pub fn stop<H: CalamityHost>(h: &mut H, s: &mut EeCalamityState, p: &EeCalamityP
                 _ => VERIFY_MIND_CONTROL,
             };
             destroy_helper(h, s, helper, line);
-        }
-        kind::TELEPORT => {
-            step(h, s, 2);
-            stop_sounds(h, s, true);
         }
         kind::TIME_WARP => {
             if call(h, s, EeCalamityOp::TargetComplexAlive).ok {

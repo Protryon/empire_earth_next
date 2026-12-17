@@ -81,14 +81,6 @@ mod stubs {
         unreachable!("CxSetIsTinted: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set2_d_position(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSet2DPosition: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_u0_dc(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxU0DC: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
     }
@@ -291,7 +283,7 @@ mod stubs {
 mod imp {
     use std::ffi::c_void;
 
-    use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
+    use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation};
     use ee_render::gfx::manager_obj::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
     use super::super::records as rec;
@@ -530,27 +522,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `CxSet2DPosition`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set2_d_position(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                cx().mU0DC = *at::<U2DPointFloat>(a[0]);
-                0
-            }
-        }
-    }
-
-    /// `CxU0DC`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_u0_dc(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        std::ptr::addr_of_mut!(cx().mU0DC) as i64
     }
 
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
