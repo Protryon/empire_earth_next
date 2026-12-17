@@ -771,6 +771,10 @@ pub(crate) struct Searches {
 }
 
 impl Searches {
+    pub(super) fn grow_limit(&mut self, h: u64) {
+        self.machines.get_mut(h).expect("live path search handle").grow_limit();
+    }
+
     /// Clear the slot before releasing its goal. If that release invokes
     /// a unit destructor, the old view and modifiers stay alive through it,
     /// and a nested search can immediately install another bounded machine.
@@ -992,6 +996,7 @@ pub trait TileMachines {
     }
     fn delete_tile(&mut self, h: u64);
     fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64);
+    #[cfg(test)]
     fn grow_tile_limit(&mut self, h: u64);
     fn release_tile(&mut self, h: u64, keep: bool);
     fn start_tile(&mut self, h: u64, args: TileStart) -> bool;
@@ -1046,6 +1051,7 @@ impl<T: TileWorld> TileMachines for T {
         );
         (run.running, run.steps)
     }
+    #[cfg(test)]
     fn grow_tile_limit(&mut self, h: u64) {
         configure(self.session(), Some(h), |_, s| s.grow_limit());
     }

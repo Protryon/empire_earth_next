@@ -623,6 +623,22 @@ fn quiet_and_captured_graph_passes_rotate_the_same_nodes_before_pmrq() {
             });
         }
     }
+    struct Captured<'a> {
+        owner: &'a TestOwner,
+        machines: [u64; 4],
+        detached: Mutex<Vec<[i32; 4]>>,
+    }
+    impl GameWorld for Captured<'_> {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.owner.write(caller, &mut |world| {
+                edit(world);
+                if world.path_manager.as_ref().unwrap().manager.is_none() {
+                    let limits = self.machines.map(|h| world.graph_searches.get(h).unwrap().goal().rev_limit);
+                    self.detached.lock().unwrap().push(limits);
+                }
+            });
+        }
+    }
     let advance = |capture: bool| {
         let cell = install_for_test();
         let owner: &dyn GameWorld = cell.as_ref();
@@ -639,8 +655,15 @@ fn quiet_and_captured_graph_passes_rotate_the_same_nodes_before_pmrq() {
         if capture {
             let recording = owner.inspect(|w| w.shared.recording.clone());
             recording.attach(Writer { owner: Arc::downgrade(&cell), tags: tags.clone() }, &[]).unwrap();
-            assert!(PathUpdate::begin(owner).unwrap().run().is_none());
+            let captured = Captured { owner: cell.as_ref(), machines, detached: Mutex::default() };
+            assert!(PathUpdate::begin(&captured).unwrap().run().is_none());
             assert_eq!(*tags.lock().unwrap(), [TAG_GRAPH_RUN, TAG_GRAPH_RUN, TAG_GRAPH_RUN, PMRQ]);
+            // Initial take, then one edit per writer return. Every resumed
+            // manager sees the larger budget without another machine edit.
+            assert_eq!(
+                *captured.detached.lock().unwrap(),
+                [[15, 15, 15, 15], [16, 15, 15, 15], [16, 16, 15, 15], [16, 16, 16, 15],]
+            );
         } else {
             let quiet = Quiet { owner: cell.as_ref(), edits: AtomicUsize::new(0) };
             let mut tick = PathUpdate::begin(&quiet).unwrap();
