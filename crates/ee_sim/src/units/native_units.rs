@@ -70,6 +70,7 @@ impl NativeSetup {
                 ai.stage_centers(world, state.staged.player.player)?;
             }
         }
+        self.install_images()?;
         self.phase = Phase::Units;
         Ok(self)
     }
