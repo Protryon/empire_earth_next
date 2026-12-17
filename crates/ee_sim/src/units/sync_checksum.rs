@@ -37,7 +37,7 @@ impl SyncChecksum {
             }
         }
         sum = sum
-            .wrapping_add(world.shared.clock.saved().mCurrentTick as u32)
+            .wrapping_add(world.shared.clock.saved().mCurrentTick)
             .wrapping_add(world.shared.random.seed())
             .wrapping_add(processed)
             .wrapping_add(crate::ai::checksum(world));
