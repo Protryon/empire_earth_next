@@ -196,11 +196,13 @@ fn replay(bytes: &[u8]) {
             let now = source.shared().clock.saved().mGameTime as u32;
             let before = source.shared().random.seed();
             for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
+                let shared = store.shared();
                 assert!(ee_sim::world::environment::Storms::advance_storms(
                     store,
                     manager,
                     now,
-                    &store.shared().recording,
+                    &shared.recording,
+                    &shared.random,
                     sweep
                 )
                 .is_empty());

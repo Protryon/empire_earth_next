@@ -223,6 +223,7 @@ impl<'a> StormStep<'a> {
                 manager,
                 time,
                 tick.recording,
+                tick.random,
                 &mut schedule,
             );
             StormUpdate { manager, schedule, changes }
