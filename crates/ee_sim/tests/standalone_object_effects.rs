@@ -1043,6 +1043,85 @@ fn space_placement_registers_campaign_ships_transports_and_planet_fighters() {
 }
 
 #[test]
+fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
+    use ee_sim::{
+        ids::{ClassId, TilePos},
+        scenario::lists::ScenarioElementKind::Areas,
+        unit_ids::{EEUnitCategory::*, EEUnitFamily::*},
+    };
+    let slot = PlayerId::new(1).unwrap();
+    for (id, category, owner) in
+        [(104, kUnitCategoryLand, 7), (295, kUnitCategoryLand, 0), (477, kUnitCategoryBuilding, 1)]
+    {
+        let mut s = assert_created_unit(id, category);
+        let effect = s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 0, ..Default::default() });
+        let seed = s.owner.shared().random.seed();
+        let destination = if owner == 0 { PlayerId::new(0).unwrap() } else { slot };
+        s.owner.update(|world| {
+            let upgrade = world.player(slot).unwrap().objects.upgrades[id as usize];
+            world.upgrade_mut(upgrade).unwrap().fields.mRange = 6.;
+            if owner == 0 {
+                world.class_mut(ClassId::new(id)).unwrap().fields.mFamily = kUnitFamilyAnimal as u32;
+            } else if owner == 1 {
+                // Seat 1 is ready, but the shuffle could also choose seat 2.
+                let mut other = Box::new(Player::new());
+                other.rts.mPlayerID = 2;
+                other.kind.mKind = EeUnitsPlayerKindTag::Human;
+                world.set_player(PlayerId::new(2).unwrap(), other);
+            }
+            let store = world.scenario_mut();
+            let area = store.manager(s.round.victory.manager).unwrap().lists.list(Areas)[0];
+            let a = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+            a.set_anchor(4, 5);
+            a.mRect.mLeft = 4.;
+            a.mRect.mRight = 4.;
+            a.mRect.mTop = 5.;
+            a.mRect.mBottom = 5.;
+            let obj = store.element_mut(s.object).unwrap().as_object_mut().unwrap();
+            obj.mUnits.items.clear();
+            obj.mFields.mOwner = owner;
+            if owner == 7 {
+                obj.mFields.mHasAttributeCheck = 1;
+                obj.mFields.mAttribute = 36;
+                obj.mFields.mAttributeMin = 10;
+                obj.mFields.mAttributeMax = 11;
+            }
+            world.shared.clock.update(|clock| clock.mCurrentTick = 4000);
+        });
+        let apply = |s: &mut Session| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.);
+        assert_eq!(apply(&mut s), Err(EffectError::Unsupported { kind: 1, action: 0 }));
+        s.owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), seed);
+            if owner == 7 {
+                world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mAttributeMax = 10;
+            } else if owner == 1 {
+                world.player_mut(PlayerId::new(2).unwrap()).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+            } else {
+                let mut nature = Box::new(Player::new());
+                nature.rts.mPlayerID = 0;
+                nature.rts.mNextUniqueID = 7;
+                nature.lists = Some(Box::default());
+                let source = world.player(slot).unwrap();
+                nature.objects.mTechnologies = source.objects.mTechnologies;
+                nature.objects.upgrades.clone_from(&source.objects.upgrades);
+                world.set_player(destination, nature);
+                world.initialize_player_groups(destination);
+            }
+        });
+        apply(&mut s).unwrap();
+        s.owner.inspect(|world| {
+            let player = world.player(destination).unwrap();
+            let saved = SavedUnitId::from_parts(destination, 7).raw();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+            assert_eq!(unit.rts.mPlayer, Some(destination));
+            assert_eq!(unit.rts.mTile, Some(TilePos::new(4, 5)));
+            assert_eq!(world.upgrade(player.objects.upgrades[id as usize]).unwrap().fields.mRange, 6.);
+            assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
+        });
+    }
+}
+
+#[test]
 fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
     let slot = PlayerId::new(1).unwrap();
     let source = SavedUnitId::from_parts(slot, 6).raw();

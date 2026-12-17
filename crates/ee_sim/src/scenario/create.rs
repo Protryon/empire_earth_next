@@ -202,10 +202,17 @@ pub(super) fn installed_creation(
     };
 
     let f = &object.mFields;
+    // A placed unit goes through ChangeUnit, even for Range+ (a class
+    // attribute). Keep the amount draw and the live no-op on this unit.
+    let range = f.mHasAttributeCheck == 1
+        && f.mAttribute == super::ids::EE_SCENARIO_SM_UNIT_ATTRIBUTE_RANGE_PLUS as u32
+        && !f.mIsAttributePercent
+        && f.mAttributeMin == f.mAttributeMax
+        && f.mAttributeMax <= i32::MAX as u32;
     if !creates(f, object.mUnits.items.len())
         || f.mParent != 0
         || f.mClass == 0
-        || f.mHasAttributeCheck != 0
+        || (f.mHasAttributeCheck != 0 && !range)
         || f.mMinCount > f.mMaxCount
         || !crate::units::rec::standalone_orders(world)
     {
@@ -274,7 +281,25 @@ pub(super) fn installed_creation(
     if c.mUnitType != f.mClass || c.mIsComplex != 1 {
         return false;
     }
-    let super::condition::PlayerSelector::Seat(slot) = (f.mOwner as i32).into() else { return false };
+    use super::condition::{PlayerChoice, PlayerSelector};
+    let owner = (f.mOwner as i32).into();
+    let slot = match owner {
+        PlayerSelector::Seat(slot) => slot,
+        PlayerSelector::Nature if land && c.mFamily == crate::unit_ids::EEUnitFamily::kUnitFamilyAnimal as u32 => 0,
+        PlayerSelector::ByController { human: true, random: true } if marker && c.mTileSize == 1 => {
+            // A controller shuffle occurs once per spawn. Every eligible
+            // player must be able to receive the entire possible count.
+            let slots = PlayerChoice::installed_slots(world, owner);
+            return !slots.is_empty()
+                && slots.into_iter().all(|slot| {
+                    let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
+                    world.player(id).is_some_and(|p| {
+                        installed_roster(world, id, p, f.mMaxCount) && installed_class(world, p, class)
+                    })
+                });
+        }
+        _ => return false,
+    };
     let Some(id) = crate::ids::PlayerId::from_index(slot as usize) else { return false };
     let Some(player) = world.player(id) else { return false };
     if c.mCategory == Category::kUnitCategoryBuilding as u32 && !marker {
