@@ -63,15 +63,31 @@ fn visual(input: &mut NativeFields<'_>, kind: u32) -> Result<()> {
             skip(input, 4)?;
             input.flag()?;
         } // exhaust or blast
-        4 => {}                        // explosion has no tail
-        5 | 0xd => skip(input, 4)?,    // fire part or glow age
+        4 | 0x27 | 0x35 => {} // explosion, additive pass and damage vent have no tail
+        5 | 0xd | 0x12 | 0x1b | 0x3f | 0x44 | 0x46 => skip(input, 4)?, // fire part or age
         6 | 7 | 9 => skip(input, 28)?, // impact, blood or muzzle flash
-        8 | 0xa => skip(input, 8)?,    // lightning or plasma
-        0xb => skip(input, 24)?,       // plume
-        0xc => skip(input, 36)?,       // plume with velocity
-        0x14 => skip(input, 20)?,      // smoke muzzle blast
-        0x1e => skip(input, 12)?,      // destruction smoke
-        0x22 => skip(input, 68)?,      // ripple transform and age
+        8 | 0xa | 0xe | 0x31 => skip(input, 8)?, // lightning, plasma, fire trail or vortex
+        0xb => skip(input, 24)?, // plume
+        0xc => skip(input, 36)?, // plume with velocity
+        0x14 => skip(input, 20)?, // smoke muzzle blast
+        0x16 => skip(input, 56)?, // winter breath
+        0x1a => {
+            // earthquake
+            skip(input, 16)?;
+            input.flag()?;
+            input.flag()?;
+        }
+        0x1e => skip(input, 12)?, // destruction smoke
+        0x20 => {
+            // volcano
+            skip(input, 40)?;
+            input.flag()?;
+        }
+        0x22 => skip(input, 68)?,       // ripple transform and age
+        0x23 => skip(input, 12)?,       // disease
+        0x24 => skip(input, 20)?,       // hurricane
+        0x25 => skip(input, 32)?,       // linear projectile with no hit callback
+        0x28 | 0x47 => skip(input, 8)?, // nuclear blast or energy wave
         0x29 => {
             // farm rectangle, center and rebuild flags
             skip(input, 28)?;
@@ -79,16 +95,48 @@ fn visual(input: &mut NativeFields<'_>, kind: u32) -> Result<()> {
             input.flag()?;
         }
         0x2b | 0x2c => skip(input, 8)?, // smoke generators
-        0x2e => skip(input, 28)?,       // 2D particle
-        0x32 => skip(input, 144)?,      // ambient decal including four corners
-        0x39 => skip(input, 36)?,       // 3D particle
-        0x3a => skip(input, 24)?,       // emitter
+        0x2d => {
+            // marching line, optionally one unit at each end
+            skip(input, 8)?;
+            for _ in 0..2 {
+                if input.flag()? {
+                    input.number()?;
+                }
+            }
+        }
+        0x2e => skip(input, 28)?, // 2D particle
+        0x2f => {
+            // pulse wave
+            skip(input, 12)?;
+            input.flag()?;
+        }
+        0x30 => skip(input, 64)?,  // 2D trail
+        0x32 => skip(input, 144)?, // ambient decal including four corners
+        0x33 => {
+            // citizen beam
+            skip(input, 52)?;
+            input.flag()?;
+        }
+        0x34 => {
+            // wall gate flag, ten points, segment count, timer and placed flag
+            input.flag()?;
+            skip(input, 128)?;
+            input.flag()?;
+        }
+        0x39 => skip(input, 36)?, // 3D particle
+        0x3a => skip(input, 24)?, // emitter
         0x3e => {
             // damage controller, one or two child handles per part
             let width = if input.flag()? { 8 } else { 4 };
             for _ in 0..input.number()? {
                 skip(input, width)?;
             }
+            input.flag()?;
+        }
+        0x42 => skip(input, 16)?, // virus
+        0x45 => {
+            // shield
+            skip(input, 16)?;
             input.flag()?;
         }
         0x43 => skip(input, 40)?, // pulse ball, including its two scales
@@ -196,7 +244,23 @@ impl World {
                     sprites(&mut input)?;
                     Ge3DPoint::default()
                 }
-                _ => transform(&mut input)?,
+                2
+                | 0x18
+                | 0x1a
+                | 0x1b
+                | 0x1e
+                | 0x20
+                | 0x21
+                | 0x23..=0x2d
+                | 0x33..=0x35
+                | 0x39
+                | 0x3a
+                | 0x3c
+                | 0x3d
+                | 0x3f
+                | 0x40
+                | 0x42..=0x47 => transform(&mut input)?,
+                _ => return Err("unsupported native effect kind"),
             };
             match kind {
                 0x2a | 0x3d => footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?),
@@ -220,6 +284,14 @@ impl World {
         }
         if !input.0.is_empty() {
             return Err("trailing native effects data");
+        }
+        // A beam may hold the same unit twice. Reject any holder overflow
+        // before adding the first reference or advancing the counter.
+        let mut counts = std::collections::BTreeMap::new();
+        for member in pending.iter().flat_map(|p| std::iter::once(p.unit).chain(p.target)) {
+            let key = self.units().id_of_handle(member).ok_or("missing native effect endpoint")?;
+            let count = counts.entry(key).or_insert(self.units().holders(key).ok_or("missing native effect holders")?);
+            *count = count.checked_add(1).ok_or("native effect holder overflow")?;
         }
         manager.store.set_last_handle(last);
         manager.store.activate(&self.shared.effect_handles);
