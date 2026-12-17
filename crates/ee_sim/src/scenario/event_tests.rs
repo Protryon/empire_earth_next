@@ -479,6 +479,31 @@ fn reentrant_research_uses_the_replacement_tree_for_the_next_event_slot() {
 }
 
 #[test]
+fn only_a_standalone_tree_linked_in_both_directions_can_supply_an_event_actor_by_slot() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.objects.mTechnologies = Some(tree);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, player);
+    let actor = |w: &crate::World| EventActor::from_tree(w, tree, None).player;
+    assert_eq!(actor(&world), 0);
+    world.shared.clock.set_standalone_rate(16, 1.);
+    assert_eq!(actor(&world), world.player_handle(slot));
+    world.player_mut(slot).unwrap().objects.mTechnologies = None;
+    assert_eq!(actor(&world), 0);
+    world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+    let header = crate::world::view_tests::FakeWorld::default();
+    crate::world::game_hooks::GameSession::publish(
+        &mut world,
+        crate::world::WorldView::fixture(&header).fixture_records(),
+    );
+    assert_eq!(actor(&world), 0);
+}
+
+#[test]
 fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let mut world = crate::World::new();
     let tree = world.tech_mut().new_tree();

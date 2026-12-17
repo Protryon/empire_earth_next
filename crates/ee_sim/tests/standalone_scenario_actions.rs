@@ -131,6 +131,48 @@ fn technology_changes_walk_the_player_tree_and_queue_independent_copies() {
 }
 
 #[test]
+fn slot_linked_tree_grants_and_accounts_for_the_correct_player_without_terrain() {
+    use ee_sim::tech::{nodes::BoundTree, tree_objects::build_time};
+    let mut s = Session::new();
+    let slot = PlayerId::new(1).unwrap();
+    let node = s.install_tree(slot);
+    let (tree, epoch) = s.owner.update(|world| {
+        let store = world.tech_mut();
+        let tree = store.fields(node).mTree.unwrap();
+        let fields = store.tree_fields_mut(tree);
+        fields.mPlayer = HumanPlayerHandle::NONE;
+        fields.mPlayerIndex = 2;
+        let epoch = fields.epoch(0).unwrap();
+        store.node_data_mut(epoch).unwrap().fields.mBuildTime = 321;
+        (tree, epoch)
+    });
+
+    // A valid but unrelated player slot cannot authorize a grant.
+    assert_eq!(s.execute(technology(true)), Err(EffectError::Unsupported { kind: 2, action: 5 }));
+    assert!(s.pending().is_empty());
+    let bound = s.owner.update(|world| {
+        assert!(!world.tech().fields(node).mIsResearched);
+        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
+        assert_eq!(build_time(world, epoch), 321);
+        BoundTree::resolve(world, tree).unwrap()
+    });
+    s.execute(technology(true)).unwrap();
+    assert_eq!(s.pending(), [(1001, true)]);
+    s.owner.update(|world| {
+        let next = world.tech_mut().prepare_epoch(tree, 1);
+        world.tech_mut().node_data_mut(next).unwrap().fields.mID = 1;
+    });
+    bound.walk_in(&s.owner).reset_epoch_range(1, 1);
+    s.owner.inspect(|world| {
+        assert!(world.tech().fields(node).mIsResearched);
+        let stats = &world.player(slot).unwrap().stats_store;
+        assert_eq!((stats.last(0x13), stats.last(0xc)), (1, 1));
+        let other = &world.player(PlayerId::new(2).unwrap()).unwrap().stats_store;
+        assert_eq!((other.last(0x13), other.last(0xc)), (0, 0));
+    });
+}
+
+#[test]
 fn missing_candidate_tree_rejects_before_player_shuffle_or_research() {
     let mut s = Session::new();
     let a = s.install_tree(PlayerId::new(1).unwrap());

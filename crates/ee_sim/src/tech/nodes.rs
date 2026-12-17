@@ -1952,8 +1952,9 @@ impl<'a> TreeMutation<'a> {
         }
         #[cfg(not(test))]
         {
-            // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
-            let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
+            // A published roster slot alone cannot receive a staged tree's statistics.
+            let player = crate::tech::tree_objects::attached_player_in(world, self.id);
+            let series = crate::units::player_stats::series(player, 0xc);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),
