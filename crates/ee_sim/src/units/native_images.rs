@@ -12,8 +12,10 @@ impl NativeSetup {
         Ok(())
     }
 
-    /// Excludes images discarded because the source unit no longer exists.
+    /// Count only surviving images, including after a restored sight reveal.
     pub fn staged_image_count(&self) -> usize {
-        self.terrain.as_ref().map_or(0, |t| t.images.iter().filter(|image| image.installed.is_some()).count())
+        self.terrain
+            .as_ref()
+            .map_or(0, |t| t.images.iter().filter_map(|image| self.world.doppelganger(image.installed?)).count())
     }
 }

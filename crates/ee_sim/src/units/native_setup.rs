@@ -91,7 +91,11 @@ impl NativeSetup {
             state.stage_groups(&mut self.world)?;
             let owner = state.staged.player.player;
             let sight = state.stage_events(&mut self.world)?;
-            self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
+            if self.terrain.is_some() {
+                super::native_events::restore_sight(&mut self.world, owner, self.pending.seats.local, &sight)?;
+            } else {
+                self.pending_event_sight.extend(sight.into_iter().map(|tile| (owner, tile)));
+            }
             state.copy_selection(&mut self.world)?;
         }
         // Controllers may retain other seats' units. Finish every player's
@@ -105,6 +109,7 @@ impl NativeSetup {
         Ok(self)
     }
 
+    /// Staging without terrain defers these counts until a map is available.
     pub fn pending_event_sight(&self) -> &[(PlayerId, [i32; 2])] {
         &self.pending_event_sight
     }
@@ -149,6 +154,7 @@ impl NativePlayers {
         }
         let difficulty = header.options.mDifficulty;
         let classes = world.unit_classes().iter().count();
+        let mut seats = Vec::with_capacity(self.seats.count);
         for (index, (state, computer)) in self.players.iter().enumerate() {
             let player = &state.staged.player;
             if player.player.index() != index
@@ -164,10 +170,12 @@ impl NativePlayers {
                 return Err("missing native controller inputs");
             }
             let handle = state.install(&mut world, difficulty)?;
+            seats.push(handle as usize);
             if let Some(ai) = computer {
                 crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
             }
         }
+        crate::units::player_diplomacy::restore_shared_sight(&mut world, &seats);
         Ok(NativeSetup {
             world,
             pending: self,
