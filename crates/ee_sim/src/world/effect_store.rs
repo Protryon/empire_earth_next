@@ -369,6 +369,20 @@ pub struct EffectTick {
     pub wind: ee_base::math::types::Ge3DPoint,
 }
 
+impl From<crate::units::physics_save::EeUnitsPhysicsSaved> for EffectTick {
+    fn from(clock: crate::units::physics_save::EeUnitsPhysicsSaved) -> Self {
+        Self {
+            tick_seconds: clock.mTickSeconds,
+            tick_time: clock.mTickTime,
+            game_time_bits: clock.mGameTime as u32,
+            game_time: i64::from(clock.mGameTime),
+            game_clock: clock.mGameClock,
+            game_over: clock.mGameOver,
+            ..Default::default()
+        }
+    }
+}
+
 /// Drains the live FIFO, including requests made by either release.
 /// The record stays indexed through the second release. The first
 /// release can still see it in the step list.

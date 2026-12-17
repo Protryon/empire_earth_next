@@ -64,8 +64,12 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-pub(crate) fn tick(units: &ee_sim::units::tick_driver::AfterUnits<'_>) -> EeGfxEffectTick {
-    let timing = units.effect_tick();
+// Render queries and effect creation also run outside an admitted physics tick.
+fn tick() -> EeGfxEffectTick {
+    with_display(super::records::g_physics_saved().into())
+}
+
+pub(crate) fn with_display(timing: EeGfxEffectTick) -> EeGfxEffectTick {
     let (w, viewer) = {
         let fields = crate::gamecpp::records::g_fields();
         (fields.mWindDirection, fields.mCurrentPlayer)
