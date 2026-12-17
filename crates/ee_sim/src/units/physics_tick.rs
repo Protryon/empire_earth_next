@@ -228,6 +228,16 @@ impl PhysicsTick {
         due
     }
 
+    #[cfg(not(test))]
+    pub(super) fn elapsed(&self) -> f32 {
+        self.clock.saved().mTickTime
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn game_time(&self) -> u32 {
+        self.clock.saved().mGameTime as u32
+    }
+
     /// Freeze the player sweep time only when that phase starts.
     pub fn player_tick(&self) -> super::player_tick::PlayerTick {
         let s = self.clock.saved();

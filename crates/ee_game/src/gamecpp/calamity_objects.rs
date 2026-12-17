@@ -523,12 +523,10 @@ pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_si
 
 /// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the
 /// ones that report 7 (done) stopped (CALT) and deleted.
-pub fn calamity_update_all(
+pub fn calamity_update_all<'a>(
     owner: &crate::sim_world::WorldCell,
-    env: &ee_sim::world::environment::Environment,
-    elapsed: f32,
-) {
-    let index = &env.calamities;
+    mut tick: ee_sim::units::tick_driver::CalamityPhase<'a>,
+) -> ee_sim::units::tick_driver::TickLog<'a> {
     // Camera shake is local presentation. Clear its per-viewer latch before
     // the first update can deliver a shake.
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
@@ -539,8 +537,8 @@ pub fn calamity_update_all(
         // SAFETY: the live player's record
         crate::gamecpp::records::pl_fields_mut(pl).mEarthquakeShaken = false;
     }
-    let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(index, elapsed);
-    while let Some(cast) = tick.current() {
+    while let Some((cast, env, elapsed)) = tick.current() {
+        let index = &env.calamities;
         let c = cast.handle;
         let slot = cast.slot();
         let before = cal(c).mTimeAlive;
@@ -556,6 +554,7 @@ pub fn calamity_update_all(
             retire.finish();
         }
     }
+    tick.after_calamities()
 }
 
 /// `EECreateCalamityUnit`: a unit of the class at the transformation for the player (-1: the calamity's); NULL if
