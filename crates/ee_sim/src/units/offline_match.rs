@@ -61,17 +61,12 @@ impl<'a> MatchArchive<'a> {
             if sections.round.and_then(|r| r.victory.local).is_some_and(|id| world.player(id).is_none()) {
                 return Err("missing local player");
             }
-            let units = match sections.units {
-                MatchUnits::Roster => Some(UnitArchive::capture_roster(world)?),
-                MatchUnits::All => Some(UnitArchive::capture(world)?),
-                MatchUnits::Player(id) => Some(UnitArchive::capture_player(world, id)?),
-                MatchUnits::External => None,
-            };
+            let units = UnitArchive::capture_for_match(world, sections.units)?;
             // No mutable access between roster and grid capture. A separate
             // call to save_with_units would have to walk every unit again.
             let terrain = sections.terrain.then(|| TerrainArchive::save_grid(world, units.as_ref())).transpose()?;
             let round = sections.round.map(|round| round.checkpoint(world)).transpose()?;
-            let turn = server.checkpoint_turn_in(world)?;
+            let turn = server.checkpoint_turn_in(world, units.as_ref())?;
             let controllers = sections.ai.then(|| AiCheckpoint::prepare(world)).transpose()?;
             Ok((roster, units, round, terrain, turn, controllers))
         })?;
@@ -107,7 +102,7 @@ impl<'a> MatchArchive<'a> {
         if !input.0.is_empty() {
             return Err("trailing match data");
         }
-        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !round.starts_with(checkpoint::ROUND)) {
+        if !checkpoint::has_turn_header(turn) || (!round.is_empty() && !checkpoint::has_round_header(round)) {
             return Err("invalid match section");
         }
         let roster = Roster::decode(roster)?;
@@ -148,12 +143,41 @@ impl<'a> MatchArchive<'a> {
         units.install(world)
     }
 
+    /// Resume all supplied gameplay sections after installing the roster,
+    /// definitions, terrain, units and script modules. Rebind weather to
+    /// the destination manager. No client settings are read from the save.
+    /// Discard the destination on failure, as earlier sections can commit.
+    pub fn resume(
+        self,
+        store: &WorldStore,
+        weather: Option<(usize, i32)>,
+        client: Option<crate::ai::llm::ClientConfig>,
+    ) -> Result<(Server, Option<OfflineRound>), &'static str> {
+        let server = self.restore_turn(store, weather)?;
+        let round = super::ai_checkpoint::restore_controllers(store, self.round, self.ai, client)?;
+        Ok((server, round))
+    }
+
     pub fn restore_turn(&self, store: &WorldStore, weather: Option<(usize, i32)>) -> Result<Server, &'static str> {
         if self.terrain.is_some() {
             return Err("install terrain before restoring the server turn");
         }
-        let placed = self.units.as_ref().filter(|units| units.placement_dimensions().is_some());
-        Server::restore_turn_with_placement(store, self.turn, weather, placed)
+        Server::restore_turn_for_match(store, self.turn, weather, Some(self))
+    }
+
+    /// A matching map alone cannot identify a match. Check the ledger,
+    /// seat order and all saved units before changing the clock or RNG.
+    /// A seat-only archive leaves other seats' units to the caller.
+    pub(super) fn check_installed(&self, world: &World) -> Result<(), &'static str> {
+        if Roster::capture(world)? != self.roster {
+            return Err("restore the roster before the server turn");
+        }
+        if let Some(units) = &self.units {
+            if &units.recapture(world)? != units {
+                return Err("restore the unit archive before the server turn");
+            }
+        }
+        Ok(())
     }
 
     pub fn restore_round(&self, world: &mut World) -> Result<Option<OfflineRound>, &'static str> {

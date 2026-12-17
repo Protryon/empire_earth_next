@@ -7,31 +7,17 @@ use crate::units::goal_calls as gc;
 use crate::units::player_kind::resource_taken;
 
 /// Remaining reads after scenario composition and world queries.
-pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
-    scene: super::world_views::ScenarioContext<'_>,
-    op: ScenarioRead,
-) -> i64 {
+pub(crate) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> i64 {
     use crate::scenario::entry::{area_contains_tile, evaluate_indexed};
     use crate::scenario::host::*;
 
     match op {
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
         ScenarioRead::PopulationLimit(slot) => {
-            use crate::cp::player_game::{population_limit_in, PopulationSeat};
-            let seat = if scene.offline.is_some() {
-                let Some(slot) = crate::ids::PlayerId::from_index(slot as usize) else { return 0 };
-                PopulationSeat::Installed {
-                    slot,
-                    rules: scene.inputs.population.expect("validated population condition"),
-                }
-            } else {
-                let Some(player) = scene.player(slot as usize) else { return 0 };
-                PopulationSeat::Player(player)
-            };
-            i64::from(population_limit_in(scene.owner(), seat))
+            i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population)))
         }
         ScenarioRead::EvaluateObject(a, b) => {
-            i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
+            i64::from(evaluate_indexed(scene, a as u32, b != 0).expect("live scenario element id"))
         }
         ScenarioRead::CaptureSeed => {
             if scene.capturing() {

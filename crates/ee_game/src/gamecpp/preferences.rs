@@ -278,7 +278,7 @@ pub fn load_g_prefs(
 ) -> i32 {
     let s = gobj::settings_addr();
     let defaults = default_settings_object();
-    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    let epochs = ee_sim::tech::tech_ids::epoch_titles_in(owner).count;
     read_settings(epochs, false);
     let korean = !is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);

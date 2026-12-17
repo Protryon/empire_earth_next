@@ -294,14 +294,12 @@ pub struct LinkedImpact {
 }
 
 impl LinkedImpact {
-    pub fn position(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Ge3DPoint> {
-        if self.target.is_none() {
-            return Some(self.point);
-        }
-        owner.inspect(|world| self.position_in(world))
+    /// Shots and point beams have no endpoint to resolve during aiming.
+    pub fn fixed_position(self) -> Option<Ge3DPoint> {
+        self.target.is_none().then_some(self.point)
     }
 
-    pub(super) fn position_in(self, world: &crate::World) -> Option<Ge3DPoint> {
+    pub fn position_in(self, world: &crate::World) -> Option<Ge3DPoint> {
         let Some(id) = self.target else { return Some(self.point) };
         let target = crate::world::UnitView::from_world_id(world, id)?.complex_unit_in(world)?;
         Some(GeTransformation { m: target.transform() }.apply_point(self.point))

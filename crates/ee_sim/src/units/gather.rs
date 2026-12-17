@@ -77,12 +77,12 @@ const VERSION_GHOST_RESOURCES: u32 = 272;
 /// One gather goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gather {
-    waiting_area: [f32; 3],
-    destination: [f32; 3],
-    resource: Held,
-    storage: Held,
-    gathering: bool,
-    waiting: bool,
+    pub(super) waiting_area: [f32; 3],
+    pub(super) destination: [f32; 3],
+    pub(super) resource: Held,
+    pub(super) storage: Held,
+    pub(super) gathering: bool,
+    pub(super) waiting: bool,
 }
 
 impl Gather {

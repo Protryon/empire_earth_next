@@ -408,6 +408,9 @@ impl PointDraw {
         }
         match &self.draw {
             AreaDraw::Chosen(p) => Some(AreaResult::Hit([p.x, p.y])),
+            // Empty runs return the default point with no draw. A rectangle
+            // still has a map lookup and a possible shuffle to perform.
+            AreaDraw::Sparse { set: None, rectangle: false } => Some(AreaResult::Hit([0, 0])),
             AreaDraw::Recorded(query) if self.area == 0 && !query.on() => Some(AreaResult::Miss),
             _ => None,
         }

@@ -53,43 +53,71 @@ impl AcceptedUnload {
 
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        use crate::units::{
-            cu_body::game::Game,
-            cu_cargo::ImmediateUnload,
-            player_events::{EventBatch, EventBoundary},
-        };
-        enum Boundary {
-            Place { source: UnitId, carrier: u64, plan: ImmediateUnload },
-            Notify(EventBoundary),
-        }
+        self.into_pass().apply(owner);
+    }
 
-        let mut order = Some(self);
-        let mut failed = None;
-        let mut events = EventBatch::default();
-        while let Some(boundary) = owner.update(|world| {
-            if let Some(input) = order.take() {
+    #[cfg(not(test))]
+    pub(super) fn into_pass(self) -> super::UnitPass {
+        super::UnitPass::Unload(UnloadPass::Accepted(self))
+    }
+}
+
+#[cfg(not(test))]
+use crate::units::{
+    cu_cargo::ImmediateUnload,
+    player_events::{EventBatch, EventBoundary},
+};
+
+#[cfg(not(test))]
+pub(super) enum UnloadPass {
+    Accepted(AcceptedUnload),
+    Failed(UnitId),
+    Events(Box<EventBatch>),
+}
+
+#[cfg(not(test))]
+pub(super) enum UnloadStep {
+    Place { source: UnitId, carrier: u64, plan: ImmediateUnload },
+    Notify(Box<EventBatch>, EventBoundary),
+}
+
+#[cfg(not(test))]
+impl UnloadPass {
+    pub(super) fn advance(self, world: &mut World) -> Option<UnloadStep> {
+        let source = match self {
+            Self::Accepted(input) => {
                 let Unload { transport, carrier, passenger } = input.resolve(world)?;
                 if let Some(plan) = ImmediateUnload::prepare(world, carrier, passenger) {
-                    return Some(Boundary::Place { source: transport, carrier, plan });
+                    return Some(UnloadStep::Place { source: transport, carrier, plan });
                 }
-                failed = Some(transport);
+                transport
             }
-            // A denied room check can report immediately. A failed search
-            // must instead re-read the addressed part after placement.
-            if let Some(source) = failed.take() {
-                let Failure { player, tile, text } = Failure::read(world, source)?;
-                events = EventBatch::message(player, tile, text);
+            Self::Failed(source) => source,
+            Self::Events(mut events) => {
+                let next = events.advance(world)?;
+                return Some(UnloadStep::Notify(events, next));
             }
-            events.advance(world).map(Boundary::Notify)
-        }) {
-            match boundary {
-                Boundary::Place { source, carrier, plan } => {
-                    if plan.run(&mut Game::for_owner(owner), carrier) {
-                        return;
-                    }
-                    failed = Some(source);
-                }
-                Boundary::Notify(notice) => notice.deliver(owner),
+        };
+        // A denied room check reports immediately. A failed search re-reads
+        // the original part only after the placement callback returned.
+        let Failure { player, tile, text } = Failure::read(world, source)?;
+        let mut events = EventBatch::message(player, tile, text);
+        let next = events.advance(world)?;
+        Some(UnloadStep::Notify(Box::new(events), next))
+    }
+}
+
+#[cfg(not(test))]
+impl UnloadStep {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<UnloadPass> {
+        match self {
+            Self::Place { source, carrier, plan } => {
+                let mut game = crate::units::cu_body::game::Game::for_owner(owner);
+                (!plan.run(&mut game, carrier)).then_some(UnloadPass::Failed(source))
+            }
+            Self::Notify(events, notice) => {
+                notice.deliver(owner);
+                Some(UnloadPass::Events(events))
             }
         }
     }

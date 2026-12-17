@@ -623,6 +623,11 @@ impl Units {
         Self::default()
     }
 
+    /// Snapshot validation must neither insert zero entries nor count them as claims.
+    pub(crate) fn active_resource_users(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.resource_users.iter().filter_map(|(&id, &count)| (count != 0).then_some((id, count)))
+    }
+
     /// Looking up an untracked resource creates its zero count.
     pub(crate) fn resource_users(&mut self, handle: u64) -> u32 {
         let Some(id) = self.get_by_handle(handle).map(|u| u.rts.mUnitID) else { return 0 };
@@ -1002,6 +1007,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
         assert_eq!(units.resource_users(a), 0);
+        assert_eq!(units.active_resource_users().count(), 0);
         assert_eq!(units.resource_users.get(&7), Some(&0), "a read adds the unit at 0");
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
@@ -1013,6 +1019,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users(a), 1);
         assert_eq!(units.resource_users(b), 1);
+        assert!(units.active_resource_users().eq([(7, 1), (8, 1)]));
         units.remove(one);
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&1), "a stale link cannot release a new unit's claim");

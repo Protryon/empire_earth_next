@@ -30,3 +30,53 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
         assert_eq!(p.civilization.mAvailablePoints, 8);
     });
 }
+
+#[test]
+fn server_validates_without_spending_and_finishes_denial_after_chat() {
+    use ee_sim::tech::civ_file::{RequestOptions, RequestRules, UpgradeRequest};
+    let session = WorldStore::default();
+    let seat = PlayerId::new(2).unwrap();
+    let player = session.update(|world| {
+        let mut player = Box::new(Player::new());
+        player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"remote");
+        player.rts.mPlayerID = 2;
+        player.civilization.mAvailablePoints = 8;
+        world.set_player(seat, player);
+        world.player_handle(seat)
+    });
+    let rules = RequestRules {
+        game: Some(RequestOptions { allow_custom: true, scenario: false }),
+        lobby_custom: true,
+        editor: false,
+    };
+    let choice = Civilization { name: b"Test".to_vec(), upgrades: vec![1, 2] };
+    let validate = || {
+        session.inspect(|world| {
+            UpgradeRequest { name: &choice.name, upgrades: &choice.upgrades }.validate(world, player, player, rules)
+        })
+    };
+    let random = session.shared().random.clone();
+    random.set_seed(123);
+    assert_eq!(validate().ok(), Some(0));
+    session.inspect(|world| {
+        let civ = &world.player(seat).unwrap().civilization;
+        assert_eq!(civ.mAvailablePoints, 8);
+        assert!(civ.mPurchasedUpgrades.as_slice().is_empty());
+    });
+    choice
+        .accept(&session, seat, GrantRules { can_buy: true, allow_custom: true, local: Some(seat) })
+        .unwrap()
+        .finish();
+    let refusal = validate().unwrap_err();
+    assert_eq!(random.seed(), 123);
+    // Reentrant delivery can rename a player and draw from the stream.
+    session.update(|world| world.player_mut(seat).unwrap().names.mName.assign_bytes(b"renamed"));
+    random.generate_int(1, 5);
+    assert_eq!(refusal.requester, b"remote");
+    assert_eq!(refusal.local, b"remote");
+    refusal.finish();
+    let mut expected = ee_base::random::URandom::new(123);
+    expected.generate_int(1, 5);
+    expected.generate_int(0, 1);
+    assert_eq!(random.seed(), expected.seed);
+}

@@ -81,11 +81,7 @@ impl<'w> TransportView<'w> {
     fn from_records(records: &mut super::uu_cases::View<'w>) -> Self {
         use super::uu::PlacementReader;
         let world = records.0;
-        Self {
-            world,
-            manager: crate::astar::world_view::RegisteredManager::in_world(world).record(),
-            map: records.map_handle(),
-        }
+        Self { world, manager: rec::order_terrain(world), map: records.map_handle() }
     }
     pub(super) fn class(&self, handle: u64) -> Cls {
         Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())
@@ -518,7 +514,7 @@ impl CondHost for ClsGame<'_> {
         )
     }
     fn can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit, target)
+        crate::combat::cg_query::can_reach_unit(self.owner, unit, target)
     }
     fn condition_target(&mut self, unit: u64) -> u64 {
         crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)

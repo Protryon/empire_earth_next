@@ -1,9 +1,6 @@
 //! Shared placement rules for time warp and teleport.
 use super::calamity_class::ClassSnapshot;
-use crate::{
-    units::{player_lists, uc_produce::FindPlacement},
-    world::game_hooks::GameWorld,
-};
+use crate::{units::uc_produce::FindPlacement, world::game_hooks::GameWorld};
 #[cfg(not(test))]
 use ee_base::math::types::GeTransformation;
 
@@ -44,9 +41,10 @@ pub(super) fn set_transformation(owner: &dyn GameWorld, unit: u64, transform: &G
 /// player's off-map record only once those callbacks have finished.
 pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32) {
     #[cfg(not(test))]
-    crate::units::cu_misc::take_off_map(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
+    crate::units::cu_misc::suspend_for_spell(owner, unit, reason);
+    #[cfg(test)]
     owner.update(|world| {
-        player_lists::set_reason_in(world, unit, reason);
+        crate::units::player_lists::set_reason_in(world, unit, reason);
     });
 }
 

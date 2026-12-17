@@ -9,19 +9,16 @@
 use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
 
 use super::world_views::ScenarioContext;
-use crate::scenario::entry::ScenarioGame;
-use std::marker::PhantomData;
 
-/// A record may sample the live world repeatedly, including after checksum
-/// callbacks. Carry the view, never cached fields or a player reference.
-struct Game<'w, T> {
+/// A record may sample the live world repeatedly, including after
+/// scenario callbacks. Carry the view, never cached fields or a player reference.
+struct Game<'w> {
     scene: ScenarioContext<'w>,
-    source: PhantomData<T>,
     files: Files,
 }
-impl<'w, T> Game<'w, T> {
+impl<'w> Game<'w> {
     fn new(scene: ScenarioContext<'w>) -> Self {
-        Self { scene, source: PhantomData, files: Files }
+        Self { scene, files: Files }
     }
 }
 pub(super) struct Files;
@@ -51,7 +48,7 @@ impl sm_capture::CaptureFiles for Files {
     }
 }
 
-impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
+impl CaptureWorld for Game<'_> {
     fn commit(&mut self, record: crate::app::capture_record::Record) {
         if let Some(owner) = self.scene.recording {
             owner.commit(record.tag, &record.data);
@@ -76,47 +73,48 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     fn player(&mut self, index: usize) -> u64 {
         self.scene.player(index).unwrap_or(0)
     }
-    fn last_checksum(&mut self) -> u32 {
-        G::last_checksum()
-    }
-    fn checksum(&mut self, flags: u32) -> u32 {
-        G::checksum(flags)
-    }
-    fn restore_checksum(&mut self, sum: u32) {
-        G::restore_checksum(sum);
-    }
     fn clock(&mut self) -> sm_capture::CaptureClock {
-        let mut clock = super::world_views::capture_clock(self.scene);
-        if self.scene.view.is_some() {
-            (clock.keys, clock.path) = G::camera_path_progress(self.scene.session());
+        super::world_views::capture_clock(self.scene)
+    }
+    fn commit_effect(&mut self, mut record: crate::app::capture_record::Record) {
+        use crate::world::{game_hooks::Access, outputs::Output};
+        // Sample the two presentation-only words at the original commit
+        // point, after any camera command from the effect has completed.
+        let owner = self.scene.owner();
+        if self.scene.view.is_some() && matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. })
+        {
+            owner.deliver_immediate(Output::ScenarioEffectTrace(record.data));
+        } else {
+            record.u32(0);
+            record.u32(0);
+            self.commit(record);
         }
-        clock
     }
 }
 
 /// SMCE for the condition selected before evaluation.
-pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_condition(
     scene: ScenarioContext<'_>,
     condition: crate::ids::ScenarioElementId,
     result: bool,
     seed: u32,
 ) {
-    sm_capture::condition(&mut Game::<G>::new(scene), condition.to_raw(), result, seed);
+    sm_capture::condition(&mut Game::new(scene), condition.to_raw(), result, seed);
 }
 
 /// SMOB.
-pub(crate) fn ee_scenario_cap_object_end<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_object_end(
     scene: ScenarioContext<'_>,
     object: crate::ids::ScenarioElementId,
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    sm_capture::object_end(&mut Game::<G>::new(scene), object, include_dead, result, before);
+    sm_capture::object_end(&mut Game::new(scene), object, include_dead, result, before);
 }
 
 /// SMCP. The caller owns the optional list throughout capture.
-pub(crate) fn ee_scenario_cap_players<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_players(
     scene: ScenarioContext<'_>,
     kind: i32,
     single: bool,
@@ -124,22 +122,22 @@ pub(crate) fn ee_scenario_cap_players<G: ScenarioGame>(
     players: Option<&[i32]>,
     seed: u32,
 ) {
-    sm_capture::players(&mut Game::<G>::new(scene), scene.capture_scope, kind, single, result, players, seed);
+    sm_capture::players(&mut Game::new(scene), scene.capture_scope, kind, single, result, players, seed);
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.
-pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_effect(
     scene: ScenarioContext<'_>,
     effect: crate::ids::ScenarioElementId,
     cinematic: bool,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::effect(&mut Game::<G>::new(scene), effect.to_raw(), cinematic, seed, version);
+    sm_capture::effect(&mut Game::new(scene), effect.to_raw(), cinematic, seed, version);
 }
 
 /// SMPA.
-pub(crate) fn ee_scenario_cap_player_attribute<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_player_attribute(
     scene: ScenarioContext<'_>,
     player: i32,
     attribute: u32,
@@ -148,21 +146,16 @@ pub(crate) fn ee_scenario_cap_player_attribute<G: ScenarioGame>(
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::player_attribute(&mut Game::<G>::new(scene), player, attribute, mode, amount, seed, version);
+    sm_capture::player_attribute(&mut Game::new(scene), player, attribute, mode, amount, seed, version);
 }
 
 /// SMTK (the texts as byte slices).
-pub(crate) fn ee_scenario_cap_tokens<G: ScenarioGame>(
-    scene: ScenarioContext<'_>,
-    text: &[u8],
-    result: &[u8],
-    seed: u32,
-) {
-    sm_capture::tokens(&mut Game::<G>::new(scene), text, result, seed);
+pub(crate) fn ee_scenario_cap_tokens(scene: ScenarioContext<'_>, text: &[u8], result: &[u8], seed: u32) {
+    sm_capture::tokens(&mut Game::new(scene), text, result, seed);
 }
 
 /// SMFP.
-pub(crate) fn ee_scenario_cap_placement<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_placement(
     scene: ScenarioContext<'_>,
     object: crate::ids::ScenarioElementId,
     unit_type: u32,
@@ -171,16 +164,16 @@ pub(crate) fn ee_scenario_cap_placement<G: ScenarioGame>(
     position: [f32; 2],
     seed: u32,
 ) {
-    sm_capture::placement(&mut Game::<G>::new(scene), object, unit_type, random, result, position, seed);
+    sm_capture::placement(&mut Game::new(scene), object, unit_type, random, result, position, seed);
 }
 
 /// Capture against the same published scenario as the operation itself.
-pub(crate) fn ee_scenario_cap_unit_change<G: ScenarioGame>(
+pub(crate) fn ee_scenario_cap_unit_change(
     scene: ScenarioContext<'_>,
     target: sm_capture::ChangeTarget<'_>,
     args: &[i32; 7],
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::unit_change(&mut Game::<G>::new(scene), target, args, seed, version);
+    sm_capture::unit_change(&mut Game::new(scene), target, args, seed, version);
 }

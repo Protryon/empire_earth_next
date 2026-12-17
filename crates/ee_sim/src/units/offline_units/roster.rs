@@ -2,14 +2,15 @@
 //! A caller can explicitly supply detached objects through its own codec.
 use super::{SavedUnitId, UnitArchive, UnitsById, World};
 use crate::world::unit::UnitEntry;
+use std::collections::BTreeMap;
 
 impl UnitArchive {
     pub fn capture_roster(world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, None, &UnitsById::read(world), true)
+        Self::capture_scope(world, None, &UnitsById::read(world), true, &BTreeMap::new(), false)
     }
 
     pub(in super::super) fn recapture(&self, world: &World) -> Result<Self, &'static str> {
-        Self::capture_scope(world, self.player, &UnitsById::read(world), self.roster_only)
+        Self::capture_scope(world, self.player, &UnitsById::read(world), self.roster_only, &BTreeMap::new(), false)
     }
 
     pub(super) fn detached(world: &World, entry: &UnitEntry) -> bool {

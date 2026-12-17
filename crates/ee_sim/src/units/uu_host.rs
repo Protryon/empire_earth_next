@@ -355,9 +355,10 @@ impl UuWorld for Session<'_> {
         path.first().map(|p| [p.x, p.y])
     }
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
-        let tech = (super::unit_queries::UnitQueries { unit: 0, class })
-            .inspect_target_for(self.0, |t| crate::units::uu_body::ClassSummary::in_world(t.world, class).technology);
-        crate::units::player_kind::can_produce(self.0, player, (tech, 0x20, 1), true, 3, None)
+        super::player::PlayerEdit::run(self.0, player, |edit| {
+            let tech = super::uu_body::ClassSummary::in_world(edit.world, class).technology;
+            super::player_kind::can_produce_in(edit.world, player, (tech, 0x20, 1), true, 3, None)
+        })
     }
     fn make_wall_piece(
         &mut self,

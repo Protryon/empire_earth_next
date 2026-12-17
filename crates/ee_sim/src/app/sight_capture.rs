@@ -156,6 +156,20 @@ pub fn whole(token: &WorldRead, owner: Option<&capture::Recording>, kind: Sight,
     Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, run)
 }
 
+/// Whole-map fog and exploration never reenter. An enclosing sight
+/// operation still suppresses the nested TSGT exactly as for a circle.
+pub(crate) fn record_pass(world: &crate::World, view: Option<WorldView<'_>>, kind: Sight, player: u64) {
+    let Some(owner) = map_recording(view) else { return };
+    if !std::sync::Arc::ptr_eq(&owner, &world.shared.recording) {
+        return;
+    }
+    let Some(_outer) = owner.sight.enter() else { return };
+    let Some(map) = world.map().and_then(|map| published_map(view, map)) else { return };
+    let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.rts.mPlayerID);
+    let record = Scope::circle(kind, player, [0.; 5]).capture_sight(map, id);
+    owner.commit(tag(b"TSGT"), &record.0);
+}
+
 /// Captures refer to the active map only once the game publishes it.
 /// A different editor map can remain installed during game testing.
 fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map) -> Option<MapView<'a>> {

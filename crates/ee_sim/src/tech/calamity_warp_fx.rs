@@ -118,17 +118,15 @@ pub(super) enum Status {
     Tint(Pose),
 }
 
-pub(super) fn status(owner: &dyn GameWorld, target: UnitKey, tint_due: bool) -> Status {
-    rec::with_world_unit_in(owner, target, |world, id, unit| {
-        if unit.unit.mHitPoints <= 0 {
-            Status::Dead
-        } else if tint_due {
-            Status::Tint(Pose::read(world, id, unit, None))
-        } else {
-            Status::Alive
-        }
-    })
-    .unwrap_or(Status::Dead)
+pub(super) fn status(world: &crate::World, target: UnitKey, tint_due: bool) -> Status {
+    let Some((id, unit)) = target.resolve(world) else { return Status::Dead };
+    if unit.unit.mHitPoints <= 0 {
+        Status::Dead
+    } else if tint_due {
+        Status::Tint(Pose::read(world, id, unit, None))
+    } else {
+        Status::Alive
+    }
 }
 
 pub(super) fn tint(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> Option<u32> {
@@ -139,14 +137,16 @@ pub(super) fn tint(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> 
     target.warp_effect(owner, class.effects[1], true)
 }
 
-pub(super) fn away(owner: &dyn GameWorld, links: &EeCalamityLinks, class: &ClassSnapshot) {
+pub(super) fn departure_pose(world: &crate::World, target: UnitKey, class: &ClassSnapshot) -> Option<Pose> {
     if class.effects[3] == 0 {
-        return;
+        return None;
     }
-    let target = UnitKey::ComplexOf(links.mTargetUnit as u64);
-    if let Some(pose) = rec::with_world_unit_in(owner, target, |world, id, unit| Pose::read(world, id, unit, None)) {
-        pose.resolve().flash(owner, class.effects[3]);
-    }
+    let (id, unit) = target.resolve(world)?;
+    Some(Pose::read(world, id, unit, None))
+}
+
+pub(super) fn away(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) {
+    pose.resolve().flash(owner, class.effects[3]);
 }
 
 pub(super) fn arrival(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) -> Option<u32> {
@@ -160,18 +160,13 @@ pub(super) fn arrival(owner: &dyn GameWorld, pose: Pose, class: &ClassSnapshot) 
     current.resolve().warp_effect(owner, class.effects[2], false)
 }
 
-pub(super) fn blink(owner: &dyn GameWorld, id: UnitId, capture: bool) {
+pub(super) fn blink(world: &mut crate::World, id: UnitId) {
     const WARP: GeColor = GeColor { red: 0.484375, green: 0., blue: 0.734375 };
     const BLACK: GeColor = GeColor { red: 0., green: 0., blue: 0. };
-    if capture {
-        OrderObservation::WarpBlink.emit(owner);
+    if let Some(unit) = world.units_mut().get_mut(id) {
+        let color = &mut unit.complex.mColor;
+        *color = if *color == WARP { BLACK } else { WARP };
     }
-    UnitStep::for_owner(owner, StepUnit::Retained(id), |step| {
-        if let Some(unit) = step.world.units_mut().get_mut(id) {
-            let color = &mut unit.complex.mColor;
-            *color = if *color == WARP { BLACK } else { WARP };
-        }
-    });
 }
 
 #[cfg(test)]
@@ -255,26 +250,29 @@ mod tests {
         let at = Ge3DPoint::new(8., 3., 8.2);
         let arrival_pose = |at| scene.store.inspect(|w| Pose::read(w, id, w.units().get(id).unwrap(), Some(at)));
         let color = || scene.store.inspect(|world| world.units().get(id).unwrap().complex.mColor);
-        assert!(matches!(status(&scene, UnitKey::ComplexOf(target), false), Status::Alive));
+        let status = |target, due| scene.store.inspect(|w| super::status(w, target, due));
+        assert!(matches!(status(UnitKey::ComplexOf(target), false), Status::Alive));
         let mut missing = links;
         missing.mCasterUnit = 0;
         assert_eq!(launch(&scene, &missing, &class), None);
         missing.mCasterUnit = links.mCasterUnit;
         missing.mTargetUnit = 0;
         assert_eq!(launch(&scene, &missing, &class), Some(0));
-        assert!(matches!(status(&scene, UnitKey::ComplexOf(0), true), Status::Dead));
+        assert!(matches!(status(UnitKey::ComplexOf(0), true), Status::Dead));
         crate::app::capture::tests::recorded_on("warp", scene.store.shared().recording.clone(), |_| {
+            let mut head = CalamityHead::empty();
+            head.links = links;
+            let mut step = super::super::calamity_record::UnitSpell::read(&scene, &class, 1, &head, true);
             assert_eq!(launch(&scene, &links, &class), Some(1));
-            let Status::Tint(pose) = status(&scene, UnitKey::ComplexOf(target), true) else {
-                panic!("live tint target")
-            };
+            let Status::Tint(pose) = status(UnitKey::ComplexOf(target), true) else { panic!("live tint target") };
             assert_eq!(tint(&scene, pose, &class), Some(2));
             assert!(scene.store.inspect(|world| world.units().get(id).unwrap().complex.mIsTinted));
-            blink(&scene, id, true);
+            super::super::calamity_warp::observed_blink(&mut step);
             assert_eq!(color(), GeColor { red: 0.484375, green: 0., blue: 0.734375 });
-            blink(&scene, id, true);
+            super::super::calamity_warp::observed_blink(&mut step);
             assert_eq!(color(), GeColor::default());
-            away(&scene, &links, &class);
+            let pose = scene.store.inspect(|w| departure_pose(w, UnitKey::ComplexOf(target), &class)).unwrap();
+            away(&scene, pose, &class);
             assert_eq!(arrival(&scene, arrival_pose(Ge3DPoint::new(9., 1., 2.)), &class), Some(3));
         });
         let placed = |index: usize, at, reserved| Output::Effect {
