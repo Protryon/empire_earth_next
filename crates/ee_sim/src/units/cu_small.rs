@@ -40,7 +40,7 @@ pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, pending
         h.clear_references(unit);
     }
     #[cfg(not(test))]
-    if !pending.free(h.world_owner(), unit, true) {
+    if !super::unit_calls::game::FreeNode::LastComplex(pending).run(h.world_owner(), unit) {
         return;
     }
     #[cfg(test)]
@@ -134,7 +134,7 @@ fn destroy_complex(
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::free_node(lifecycle.owner, unit, false);
+    super::unit_calls::game::FreeNode::Destructor.run(lifecycle.owner, unit);
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
     let mut placement = None;
     let queues = loop {

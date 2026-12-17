@@ -388,3 +388,36 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), 0);
     base.retire(&mut h);
 }
+
+#[test]
+fn release_resumes_after_model_and_verification_without_restarting_either() {
+    use crate::units::{
+        cu_small::ModelPlacement,
+        step::UnitStep,
+        unit_calls::{NodeEdit, NodeRelease},
+    };
+    let mut h = Fixture::new();
+    let (key, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    h.world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    let advance = |world: &mut crate::World, edit: NodeEdit| edit.apply(UnitStep::for_tick(world, unit), true, false);
+    let NodeRelease::Model(model) = advance(&mut h.world, NodeEdit::Begin) else { panic!("expected model release") };
+    let NodeRelease::Verify(verified) = advance(&mut h.world, NodeEdit::Cleared(model, ModelPlacement::cleared()))
+    else {
+        panic!("live unit needs verification")
+    };
+    assert_eq!(key, verified);
+    assert!(!h.unit(unit).rts.mIsNodeFreed);
+    assert!(matches!(advance(&mut h.world, NodeEdit::Verified(verified)), NodeRelease::Done));
+    assert!(h.unit(unit).rts.mIsNodeFreed);
+    assert_eq!(h.world.units().holders(key), Some(0));
+    let old = h.world.units_mut().remove(key).unwrap();
+    let (other, reused) = h.world.units_mut().insert(old.unit, false);
+    assert_eq!(unit, reused);
+    initialize_rts(&mut h.world, reused, true);
+    assert!(matches!(
+        NodeEdit::Verified(key).apply(UnitStep::for_tick(&mut h.world, unit), true, true),
+        NodeRelease::Replaced
+    ));
+    assert!(h.world.units().get(other).unwrap().rts.mTileNode.is_some());
+}

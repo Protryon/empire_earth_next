@@ -313,7 +313,7 @@ fn final_release_prepares_parts_before_the_model_and_clears_holders_after_the_no
     assert!(world.units().get(id).unwrap().complex.mTurretAngles.is_empty());
     assert!(pending
         .finish_free_node(
-            UnitStep::new(&mut world, handle, false),
+            &mut UnitStep::new(&mut world, handle, false),
             crate::units::cu_small::ModelPlacement::cleared(),
             true
         )
@@ -871,7 +871,7 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     assert!(u.complex.mTurretAngles.is_empty());
     assert_eq!(u.physical_model.model, old);
     assert_eq!(
-        pending.finish_free_node(UnitStep::new(&mut world, handle, false), ModelPlacement::cleared(), false),
+        pending.finish_free_node(&mut UnitStep::new(&mut world, handle, false), ModelPlacement::cleared(), false),
         Err(key)
     );
     let u = world.units().get(key).unwrap();
@@ -884,7 +884,9 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     world.units_mut().remove(key);
     let (other, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(other).unwrap().physical_model.model = old;
-    assert!(!stale.finish_free_node(UnitStep::new(&mut world, next, false), ModelPlacement::cleared(), true).unwrap());
+    assert!(!stale
+        .finish_free_node(&mut UnitStep::new(&mut world, next, false), ModelPlacement::cleared(), true)
+        .unwrap());
     let u = world.units().get(other).unwrap();
     assert_eq!(u.physical_model.model, old);
     assert!(!u.rts.mIsNodeFreed);

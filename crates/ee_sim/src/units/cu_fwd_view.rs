@@ -100,7 +100,9 @@ pub(super) fn finish_release<R>(
                 pending,
             );
         }
-        Release::Simple => super::unit_calls::game::free_node(owner, unit, true),
+        Release::Simple => {
+            super::unit_calls::game::FreeNode::LastSimple.run(owner, unit);
+        }
     }
     None
 }
