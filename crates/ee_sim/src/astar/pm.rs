@@ -159,7 +159,32 @@ pub trait PathHost:
     + crate::astar::pm_host::PathUnits
 {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
+    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]);
 }
+/// Machines that have already released their walkers and modifiers.
+/// No unit destructor can run while these handles are retired.
+pub struct SpareSearches<'a> {
+    tiles: &'a mut VecDeque<u64>,
+    graphs: &'a mut VecDeque<u64>,
+}
+
+impl SpareSearches<'_> {
+    pub(super) fn retire(self, world: &mut crate::World) {
+        for h in self.tiles.drain(..).rev() {
+            world.tile_searches.retire_spare(h);
+        }
+        for h in self.graphs.drain(..).rev() {
+            if let Some((_, machine)) = world.graph_searches.take(h) {
+                debug_assert_eq!(machine.goal().unit, 0);
+            }
+        }
+    }
+}
+
+fn retire_requests(nodes: &mut [Node]) -> impl Iterator<Item = u64> + '_ {
+    nodes.iter_mut().rev().map(|node| std::mem::take(&mut node.request))
+}
+
 /// `EEPathManagerNode`: a search in progress.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Node {
@@ -462,13 +487,20 @@ impl PathManager {
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
         // Drain each run of requests in reverse order before the next unit
         // destructor can observe or change the remaining nodes.
+        // Only the original spares belong to this reset. Reentrant releases
+        // from a walker destructor belong to the new pool.
+        let mut retire_spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
         let mut end = self.nodes.len();
         for start in (0..=end).rev() {
             if start != 0 && self.nodes[start - 1].unit == EE_PATH_NO_UNIT {
                 continue;
             }
-            let requests = self.nodes[start..end].iter_mut().rev().map(|node| std::mem::take(&mut node.request));
-            request::release_many(host.session(), requests);
+            let nodes = &mut self.nodes[start..end];
+            if std::mem::take(&mut retire_spares) {
+                host.retire_pool(SpareSearches { tiles: &mut self.spare_paths, graphs: &mut self.spare_graphs }, nodes);
+            } else {
+                request::release_many(host.session(), retire_requests(nodes));
+            }
             if start != 0 {
                 self.release_unit(host, (start - 1) as u32);
             }
@@ -520,20 +552,6 @@ impl PathManager {
             self.spare_paths.push_back(machine);
         } else {
             self.during_callback(host, |host| host.delete_tile(machine));
-        }
-    }
-
-    /// `FreeMachines`
-    pub fn free_machines(&mut self, host: &mut dyn PathHost) {
-        while let Some(&m) = self.spare_paths.back() {
-            self.during_callback(host, |host| host.reset_tile(m));
-            self.spare_paths.pop_back();
-            self.during_callback(host, |host| host.delete_tile(m));
-        }
-        while let Some(&m) = self.spare_graphs.back() {
-            self.during_callback(host, |host| host.reset_graph(m));
-            self.spare_graphs.pop_back();
-            self.during_callback(host, |host| host.delete_graph(m));
         }
     }
 
@@ -894,7 +912,6 @@ impl PathManager {
     pub fn reset(&mut self, host: &mut dyn PathHost) {
         self.during_callback(host, |host| host.free_bounded());
         self.free_paths(host);
-        self.free_machines(host);
         self.record = PathRecord::default();
         self.free_nodes(host);
         self.lcc = 0;
@@ -907,7 +924,6 @@ impl PathManager {
     pub fn clear(&mut self, host: &mut dyn PathHost) {
         self.during_callback(host, |host| host.free_bounded());
         self.free_paths(host);
-        self.free_machines(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
         self.record = PathRecord { next_history_prune: h, next_region_prune: r, ..PathRecord::default() };
         self.free_nodes(host);
@@ -1672,6 +1688,9 @@ fn endpoints_with(
 }
 
 impl PathHost for PathServices<'_> {
+    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
+        request::release_then(self.owner, Some(spares), retire_requests(nodes), |_| ());
+    }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         endpoints_with(self.owner, map, tiles, |foreign, point| {
             self.closest_tile.expect("standalone paths require the installed map")(foreign, point)
@@ -2781,7 +2800,7 @@ fn retire_call<T, R>(
 ) -> R {
     result = result.filter(|c| c.running.as_ref().is_none_or(|r| r.generation.strong_count() != 0));
     let held = result.as_mut().and_then(|c| c.scope.as_mut()).map(|scope| scope.take_requests());
-    request::release_then(owner, held.into_iter().flatten(), |world| {
+    request::release_then(owner, None, held.into_iter().flatten(), |world| {
         let reply = result.map(|completed| {
             drop(completed.scope);
             drop(completed.running);

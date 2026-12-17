@@ -159,6 +159,15 @@ impl SearchSession for Fake {
     }
 }
 impl PathHost for Fake {
+    fn retire_pool(&mut self, spares: SpareSearches<'_>, nodes: &mut [Node]) {
+        for h in spares.tiles.drain(..).rev() {
+            self.machines.get_mut(&h).unwrap().deleted = true;
+        }
+        for h in spares.graphs.drain(..).rev() {
+            self.machines.get_mut(&h).unwrap().deleted = true;
+        }
+        request::release_many(self.session(), retire_requests(nodes));
+    }
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
     }
@@ -315,9 +324,46 @@ fn spare_pool_caps() {
     m.free_paths(&mut host);
     assert_eq!(m.spare_paths.len(), SPARE_PATH_MACHINES);
     assert_eq!(host.machines.values().filter(|x| x.deleted).count(), 40 - SPARE_PATH_MACHINES);
-    m.free_machines(&mut host);
+    m.reset(&mut host);
     assert!(m.spare_paths.is_empty());
     assert!(host.machines.values().all(|x| x.deleted));
+}
+
+#[test]
+fn released_tile_graph_and_request_storage_retire_in_one_borrow() {
+    use crate::astar::{graph_search::GraphMachines, path_search::TileMachines};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        owner: Arc<TestOwner>,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, edit);
+        }
+    }
+    let cell = install_for_test();
+    let probe = Probe { owner: cell.clone(), writes: AtomicUsize::new(0) };
+    let request = request::new(cell.as_ref(), 1, 1, [1, 2], [2, 3], &[false; 17]);
+    with_manager(&probe, |m, host| {
+        let tile = host.new_tile(TileSpec { map: 0x77, kind: 1 });
+        let graph = host.new_graph(1, 5);
+        m.release_path_machine(host, tile);
+        m.release_graph_machine(host, graph);
+        m.new_node(host, request, 0);
+        probe.writes.store(0, Ordering::Relaxed);
+        m.free_nodes(host);
+        assert_eq!(probe.writes.load(Ordering::Relaxed), 1);
+        assert!(m.spare_paths.is_empty() && m.spare_graphs.is_empty());
+        assert_eq!(request::references(cell.as_ref(), request), Some(1));
+        let owner: &dyn GameWorld = cell.as_ref();
+        owner.inspect(|w| {
+            assert!(w.graph_searches.get(graph).is_none());
+            assert_eq!(super::super::path_search::tile_info_in(w, tile, false).machine_type, 0);
+        });
+    })
+    .unwrap();
 }
 
 /// The pending units ask again last first, then none is pending.
