@@ -120,7 +120,31 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let shared = owner.shared();
 
     shared.environment.install_manager(1);
-    Startup::new(view, &owner, &shared).apply_pending::<Offline>();
+    let mut startup = Startup::new(view, &owner, &shared);
+    let mut release = startup.prepare_media();
+    let first = owner.update(|world| {
+        let store = world.scenario_mut();
+        assert!(release.resume(store).is_none());
+        let step = startup.resume(store).expect("empty media scan starts replay");
+        assert_eq!(store.manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
+        step
+    });
+    startup.apply::<Offline>(first);
+    assert_eq!(shared.environment.enabled_manager(), Some(1));
+    // New slots belong to the next replay, even if the first action
+    // changed the list before the second slot was read.
+    owner.update(|world| {
+        let store = world.scenario_mut();
+        let appended = store.new_element(Pending);
+        let fields = &mut store.element_mut(appended).unwrap().as_effect_mut().unwrap().mFields;
+        fields.mType = 5;
+        fields.mGameAction = 6;
+        fields.mIsOn = true;
+        store.manager_mut(id).unwrap().lists.list_mut(Pending).push(appended);
+    });
+    while let Some(step) = owner.update(|world| startup.resume(world.scenario_mut())) {
+        startup.apply::<Offline>(step);
+    }
     assert_eq!(shared.environment.enabled_manager(), None);
     assert_eq!(view.fields().get().mTimeOfDay, 0.75);
     owner.inspect(|world| {

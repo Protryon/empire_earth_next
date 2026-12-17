@@ -291,28 +291,13 @@ pub(crate) fn prepare_and_apply_pending(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     prepare: bool,
 ) {
-    use ee_sim::scenario::{entry::Startup, lists::MediaCursor, manager_compose::MediaRelease};
-    let mut startup = Startup::new(view, owner, shared);
+    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared);
     if prepare {
-        let manager = startup.manager();
-        release_media(owner, MediaRelease::prepare(manager));
-        let mut cursor = MediaCursor::default();
-        let mut loaded = None;
-        while let Some(candidate) = owner
-            .update(std::panic::Location::caller(), |world| cursor.resume(world.scenario_mut(), manager, loaded.take()))
-        {
-            let Some(media) = startup.resolve_media::<Game>(candidate) else { continue };
-            let player = view.player(media.mPlayer as u32 as usize);
-            ee_sim::units::host_fwd::player_class_media(
-                owner,
-                player.map_or(0, |p| p.handle()),
-                media.mUnitClass,
-                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-            );
-            loaded = Some(media);
-        }
+        release_media(owner, startup.prepare_media());
     }
-    startup.apply_pending::<Game>();
+    while let Some(step) = owner.update(std::panic::Location::caller(), |world| startup.resume(world.scenario_mut())) {
+        startup.apply::<Game>(step);
+    }
 }
 
 /// The campaign's sound folder ("" outside a campaign).
