@@ -558,12 +558,30 @@ fn install_square_map(world: &mut World, size: usize) {
     world.install_map(map);
 }
 
-fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId, action: u32) {
+fn install_path_point(world: &mut World, slot: PlayerId) {
     use ee_sim::{
         ids::ClassId,
         unit_ids::{EEUnitCategory, EEUnitTypeID},
         world::{UnitClass, UnitClassUpgrade},
     };
+    let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+    let mut point = UnitClass::new();
+    point.fields.mUnitType = id.index() as u32;
+    point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+    point.fields.mTileSize = 1;
+    point.fields.mHitPoints = 1;
+    point.fields.mTerrainTypes[0] = true;
+    world.unit_classes_mut().insert(id, point);
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mMaxHitPoints = 1;
+    stats.fields.mScale = 0.25;
+    let upgrade = world.register_upgrade(stats);
+    let player = world.player_mut(slot).unwrap();
+    player.objects.upgrades.resize(id.index() + 1, 0);
+    player.objects.upgrades[id.index()] = upgrade;
+}
+
+fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: PlayerId, action: u32) {
     s.owner.shared().clock.set_standalone_rate(2, 1.);
     let rejected = |s: &mut Session| {
         assert_eq!(
@@ -579,18 +597,7 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
     };
     rejected(s);
     s.owner.update(|world| {
-        let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
-        let mut point = UnitClass::new();
-        point.fields.mUnitType = id.index() as u32;
-        point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
-        point.fields.mTileSize = 1;
-        point.fields.mHitPoints = 1;
-        point.fields.mTerrainTypes[0] = true;
-        world.unit_classes_mut().insert(id, point);
-        let mut stats = UnitClassUpgrade::new(Some(id));
-        stats.fields.mMaxHitPoints = 1;
-        stats.fields.mScale = 0.25;
-        let upgrade = world.register_upgrade(stats);
+        install_path_point(world, slot);
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
@@ -598,8 +605,6 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
             ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let player = world.player_mut(slot).unwrap();
-        player.objects.upgrades.resize(id.index() + 1, 0);
-        player.objects.upgrades[id.index()] = upgrade;
         player.objects.mTechnologies = Some(tree);
         player.lists = Some(Box::default());
         // Only one free ID left. Reject before the first point is created.
@@ -2777,4 +2782,101 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         let (next, _) = units.insert(Box::new(Unit::new(true)), true);
         assert_eq!(units.get(next).unwrap().complex.mInitialContactLocation.x, if heap { 0. } else { 45. });
     }
+}
+
+#[test]
+fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster() {
+    use ee_sim::{
+        ids::ClassId,
+        scenario::lists::ScenarioElementKind::Areas,
+        unit_ids::EEUnitCategory,
+        units::{
+            goal_obj::invoke_in,
+            patrol,
+            player_lists::PlayerList,
+            rust_goal::GoalAction,
+            tick_driver::offline::{Roster, Seat, UnitArchive},
+        },
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let slot = PlayerId::new(1).unwrap();
+    let mover = SavedUnitId::from_parts(slot, 6);
+    let class = ClassId::new(31);
+    let mut s = assert_created_unit(31, EEUnitCategory::kUnitCategoryLand);
+    let (model, stats) = s.owner.update(|w| {
+        // Drop the creation fixture's unregistered ID collision sentinel.
+        w.player_mut(slot).unwrap().buckets[5] = Default::default();
+        w.units_mut().remove(s.key).unwrap();
+        install_path_point(w, slot);
+        let fields = &mut w.class_mut(class).unwrap().fields;
+        fields.mCanPatrol = true;
+        fields.mMaxVelocity = 1.;
+        let model = *fields;
+        let key = w.units().id_by_saved(mover).unwrap();
+        let unit = w.units_mut().get_mut(key).unwrap();
+        unit.complex.mIsLocked = false;
+        unit.complex.mIsCommandable = true;
+        ee_sim::units::goals::grow_unit_goal_queues(unit, 1);
+        let upgrade = unit.unit.mStats.unwrap().raw_u64();
+        let stats = &mut w.upgrade_mut(upgrade).unwrap().fields;
+        stats.mMaxVelocity = 1.;
+        let stats = *stats;
+        let store = w.scenario_mut();
+        let area = store.manager(s.round.victory.manager).unwrap().lists.list(Areas)[0];
+        let region = &mut store.element_mut(area).unwrap().as_area_mut().unwrap().mFields;
+        region.set_anchor(3, 2);
+        region.mRect.mTop = 2.;
+        region.mRect.mBottom = 2.;
+        store.element_mut(s.object).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = true;
+        (model, stats)
+    });
+    let effect =
+        s.schedule(EeScenarioEffectFields { mType: 1, mObjectAction: 6, mTaskAction: 1, ..Default::default() });
+    apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
+    let inspect = |w: &World| {
+        let unit = w.units().get_by_saved(mover).unwrap();
+        let member = unit.owned_goal_queue(0).unwrap().goal(0).unwrap();
+        let player = w.player(slot).unwrap();
+        let pending = &player.group_lists.as_ref().unwrap().pending;
+        assert_eq!(pending.len(), 1);
+        let group = w.groups().get_raw(pending[0]).unwrap();
+        assert_eq!(group.units, [unit.as_handle()]);
+        let route = patrol::group_in(w, group.goal);
+        assert_eq!(patrol::group_in(w, member), route);
+        assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
+        let points = w.patrol_groups().get_raw(route).unwrap().points();
+        let actual: Vec<_> = points
+            .iter()
+            .map(|&h| {
+                let p = w.units().get_by_handle(h).unwrap();
+                (p.rts.mUnitID, p.rts.mTileX, p.rts.mTileY)
+            })
+            .collect();
+        assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2)]);
+        (member, unit.as_handle(), points[0])
+    };
+    let (member, actor, first) = s.owner.inspect(inspect);
+    invoke_in(&s.owner, member, GoalAction::Start, (actor, 0));
+    assert_eq!(invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0)) as u64, first);
+    let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let mut dest = World::new();
+    let mut seat = Seat::human(slot);
+    seat.next_unit = 9;
+    Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
+    install_task_map(&mut dest);
+    install_path_point(&mut dest, slot);
+    let mut unit_class = UnitClass::new();
+    unit_class.fields = model;
+    dest.unit_classes_mut().insert(class, unit_class);
+    let mut upgrade = UnitClassUpgrade::new(Some(class));
+    upgrade.fields = stats;
+    let upgrade = dest.register_upgrade(upgrade);
+    dest.player_mut(slot).unwrap().objects.upgrades[class.index()] = upgrade;
+    archive.install(&mut dest).unwrap();
+    let restored = WorldStore::new(dest);
+    let (member, _, target) = restored.inspect(inspect);
+    assert_ne!(target, first);
+    assert_eq!(invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0)) as u64, target);
+    assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 }
