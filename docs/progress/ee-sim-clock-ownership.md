@@ -8,13 +8,19 @@ per `World`. Only a mutable borrow of that world can change them. The game
 supplies ordered inputs and observes committed values. A renderer, capture
 sink or retained world view must have no way to mutate physics.
 
-## Cutover status at round 216
+## Cutover status at round 222
 
-The saved record still lives in `SessionClock`. There are nine direct
-clock-state mutex acquisitions after adding the paired standalone sample,
-eight in `physics_save.rs` and one in `clock_checkpoint.rs`. The owner
-migration is incomplete.
+The saved record still lives in `SessionClock`. Eight direct clock-state
+mutex acquisitions remain in `physics_save.rs`. The EECL codec reads
+plain clock fields under the existing guard and validates timing before
+publishing a restored state. Rejection leaves both the clock and capture
+step unchanged.
 
+* Live admission and replay install debt through the same saved-state
+  operation. Live networking receives both timing averages before the
+  speed timer runs. Completion consumes the one-shot start flag alongside
+  the tick counter in both live and standalone sessions. Reset also
+  cancels the destination's pending seed.
 * Plain saved fields implement tick arithmetic, daylight changes and
   game reset. Reset preserves autosave and takes two timer samples. A
   replay header installs debt and multiplier together. The live queue

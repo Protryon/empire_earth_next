@@ -6,13 +6,13 @@ complete gameplay decisions and proof that a standalone runner can execute them.
 See the [handoff](ee-sim-handoff.md) for checkpoints and the [input audit](sim-inputs.md)
 for existing contracts. This document describes the target and migration order.
 
-## Current implementation through round 216
+## Current implementation through round 222
 
 | Work | Implemented | Remaining |
 | --- | --- | --- |
 | Session ownership | Production scans report zero mutable globals and zero implicit World access. World owns active casts, storms, area records, path queues, repair queues and defeat policy. | Remove internal arena reacquisitions, shared gameplay locks and required callbacks. |
 | Tick and input | Game and standalone use the same sequencing. The admitted clock supplies effect timing. | Complete the live command, AI and scenario paths without game services. |
-| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, nested transports and wider terrain. Test full retail saves independently. |
+| Restoration | Two-seat saves include the entire unit arena. Separate tests cover combat, gathering, construction, cargo and group searches alongside weather and land queues. | Support remaining unit states, patrol routes and wider terrain. Test full retail saves independently. |
 | Output | Scenario scripts use concrete simulation code. The game consumes ordered camera, cinematic, weather, graphics and player notices. | Separate remaining presentation work and validate headless campaign execution. |
 | Verification | Three standalone comparisons and release checks exercise different paths. | Run the full merge checks on the final tree, including native Windows x64 when available. |
 
@@ -116,7 +116,7 @@ tick and logical ID of a dialog completion. Rendering never decides when
 the simulation leaves cinematic mode. The game can continue drawing its
 letterbox while the simulation resumes. Preserve the existing trigger delay.
 
-### Standalone restoration through round 216
+### Standalone restoration through round 222
 
 The [match archive](../../crates/ee_sim/src/units/offline_match.rs) groups
 the roster, optional terrain, units, turn, scenario and controller state.
@@ -175,9 +175,16 @@ rebind active gather claims, site references and building technology. The
 installed definitions must match before resuming construction. Boarding
 orders preserve passenger order before pickup. The optional EEU8 block
 retains occupied slots and the off-map list after pickup. Check reciprocal
-links, capacity and holder counts before release. Reject nested cargo and
-empty slots. The [activity test](../../crates/ee_sim/tests/standalone_activity.rs)
+links, capacity and holder counts before release. Nested carriers retain
+their own passengers through outer release and relocation. Reject cycles,
+broken reciprocal links and empty slots. The [activity test](../../crates/ee_sim/tests/standalone_activity.rs)
 boards a registered unit and restores its pending deactivation.
+
+EETM version 3 stores live terrain sight references in diamond mesh order
+after the continent regions. Mesh dimensions determine the count. A map
+without references retains version 1 or 2. The terrain regression continues
+increment and decrement operations after restore and compares the entire
+resulting archive, including the 16-bit wrap case.
 
 The optional EEU9 selection section preserves fixed groups, selection order
 and shared formations. EEUA also records pending, running and finished
