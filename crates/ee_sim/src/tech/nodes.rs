@@ -935,14 +935,26 @@ pub fn tree_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, id: i32, prerequis
 /// `EETechTree::Research`'s body: in the id's epoch; an epoch updates statistics series 0xc, a node counting toward
 /// the next epoch adds to its count.
 pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, id: i32, unit: Option<crate::ids::UnitId>) {
+    let _ = research_with_trace(h, id, unit, None);
+}
+
+pub(super) fn research_with_trace<H: TechHost + ?Sized>(
+    h: &mut H,
+    id: i32,
+    unit: Option<crate::ids::UnitId>,
+    trace_tree: Option<Tree>,
+) -> Option<cap::ResearchTrace> {
     let tree = h.tree();
     // The next epoch is fixed before research. Its contents and the technology's
     // contribution are read after any scenario events have run.
-    let Some((epoch, next)) = h.read_store(|s, _| {
+    let (epoch, next, trace) = h.read_store(|s, world| {
         let fields = s.tree_fields(tree.0);
-        Some((fields.epoch(s.epoch_of(id).into())?, fields.mCurrentEpoch.wrapping_add(1)))
-    }) else {
-        return;
+        let next = fields.mCurrentEpoch.wrapping_add(1);
+        let trace = trace_tree.map(|t| cap::ResearchTrace::begin(t, s, world, id, unit, next));
+        (fields.epoch(s.epoch_of(id).into()), next, trace)
+    });
+    let Some(epoch) = epoch else {
+        return trace;
     };
     let result = h.research_epoch(epoch, id, unit);
     let (after, counter) = h.read_store(|s, _| {
@@ -964,6 +976,7 @@ pub fn tree_research<H: TechHost + ?Sized>(h: &mut H, _t: Tree, id: i32, unit: O
         }
         tree::EeTechTreeResearchAfter::Nothing => {}
     }
+    trace
 }
 
 /// `EETechTree::ResearchToEpoch`: every epoch up to `epoch` unlocked and researched with events off, its kind-7
