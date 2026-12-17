@@ -21,6 +21,7 @@ pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{
     emitter_begin, emitter_burst, emitter_move, identity, load_emitter, load_particle, particle_set_up, particle_step,
@@ -28,7 +29,6 @@ use crate::gfx::effect_state::{
     EeGfxParticleSetUp, EffectFile, EmitterHost, EE_GFX_EFFECT_KIND_PARTICLE_3D,
 };
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::ffi_effect::Ground;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
 
@@ -63,7 +63,7 @@ pub struct EeGfxEffectMarch {
 }
 
 /// The particles' and the emitter's ground through the host.
-fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::ffi_effect::EeGfxParticleGround {
+fn ground<H: Effect3DHost>(h: &mut H) -> crate::gfx::effect_common::EeGfxParticleGround {
     h.particle_ground()
 }
 

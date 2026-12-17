@@ -18,11 +18,11 @@ use std::sync::Arc;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
 use crate::gfx::effect_arena as arena;
+use crate::gfx::effect_common::{EeGfxEffectFile, File};
 use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectId};
 use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
-use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
 use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effect_store::{self, EffectStore};
@@ -287,7 +287,7 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick) -> 
     let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit, finished);
     let mut host = DamageChildren { token, unit, graphic_effect };
     // the children are other effects: the controller stays borrowed for its step
-    arena::with(e, |fx| crate::gfx::ffi_effect::damaged_step(&mut fx.record, &tick, &mut host))
+    arena::with(e, |fx| crate::gfx::effect_common::damaged_step(&mut fx.record, &tick, &mut host))
 }
 
 // ---- the goal markers' effects
@@ -715,5 +715,5 @@ pub(crate) fn create_with(
 }
 
 #[cfg(test)]
-#[path = "ffi_manager_tests.rs"]
+#[path = "manager_obj_tests.rs"]
 mod tests;

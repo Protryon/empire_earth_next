@@ -28,13 +28,13 @@ use ee_base::math::um;
 use ee_sim::ids::UnitId;
 
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
+use crate::gfx::effect_common::{EeGfxEffectFile, File};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_reads::{self, EeGfxEffectRefs, EffectUnit, Gobj};
 use crate::gfx::effect_rising::{self, EeGfxEffect3DHost, EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
 use crate::renderer::textures::AnimatedTextureId;
 
@@ -257,7 +257,7 @@ pub struct EeGfxEffectWorld {
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
     pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64) -> u64,
     /// the weather storms' map
-    pub storm: crate::gfx::ffi_effect::EeGfxStormHost,
+    pub storm: crate::gfx::effect_common::EeGfxStormHost,
     /// the 3D and the 2D kinds' C++ answers (their context: the call's [`EeGfxEffectAsk`])
     pub answers3d: EeGfxEffectAnswers3D,
     pub answers2d: EeGfxEffectAnswers2D,
@@ -1014,7 +1014,7 @@ pub fn ee_gfx_effect_load(token: EffectScope<'_>, e: EffectId, f: &EeGfxEffectFi
         effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
     });
     if k == kind::DAMAGED {
-        return arena::with(e, |fx| crate::gfx::ffi_effect::load_damaged(&mut fx.record, f, major, minor));
+        return arena::with(e, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, major, minor));
     }
     if k == kind::EXPLOSION {
         return base;
@@ -1048,7 +1048,7 @@ pub fn ee_gfx_effect_save(token: EffectScope<'_>, e: EffectId, f: &EeGfxEffectFi
         effect_state::save_2d(&fx.record, &mut File(f), &mut parts)
     });
     if k == kind::DAMAGED {
-        return arena::with(e, |fx| crate::gfx::ffi_effect::save_damaged(&mut fx.record, f, g.linked(1) != 0));
+        return arena::with(e, |fx| crate::gfx::effect_common::save_damaged(&mut fx.record, f, g.linked(1) != 0));
     }
     if k == kind::EXPLOSION || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base != 0) {
         return base;
@@ -1424,7 +1424,7 @@ fn linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, i: usize) -> u64 {
 }
 
 pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) -> i32 {
-    use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
+    use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: ee_sim::world::effect_store::EffectEntry::Placed,
         graphic_effect,
@@ -1435,7 +1435,7 @@ pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) 
 }
 
 fn line_effect(token: EffectScope<'_>, graphic_effect: u64, start: Ge3DPoint, direction: GeVector) -> i32 {
-    use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
+    use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: ee_sim::world::effect_store::EffectEntry::Line,
         graphic_effect,
@@ -1480,7 +1480,7 @@ pub(super) fn a_emitter_line(
 /// the multi-effect's linked effect `index` (1..3) through its constructor's entry point (on its unit, at its
 /// point, along its line: the ask's argument)
 pub(super) fn a_create_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> i32 {
-    use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
+    use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     use ee_sim::world::effect_store::EffectEntry;
     let g = linked(token, ask, index as usize - 1);
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
@@ -1526,10 +1526,10 @@ pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement
 
 /// The game's manager's effect after the one under store key `key` (0: its first), 0 past its last.
 pub(crate) fn current_next(key: usize) -> usize {
-    let m = crate::gfx::ffi_manager::current();
+    let m = crate::gfx::manager_obj::current();
     let next = match EffectId::from_key(key) {
-        None => crate::gfx::ffi_manager::ee_gfx_manager_first(m),
-        Some(e) => crate::gfx::ffi_manager::ee_gfx_manager_next(m, e),
+        None => crate::gfx::manager_obj::ee_gfx_manager_first(m),
+        Some(e) => crate::gfx::manager_obj::ee_gfx_manager_next(m, e),
     };
     next.map_or(0, EffectId::key)
 }
@@ -1614,8 +1614,8 @@ fn g_mesh_normal(_: *mut c_void, x: f32, y: f32, out: *mut Ge3DPoint) {
 }
 
 /// The terrain mesh as the particles' move asks it (`EEParticleGround`).
-pub fn ee_gfx_particle_ground() -> crate::gfx::ffi_effect::EeGfxParticleGround {
-    crate::gfx::ffi_effect::EeGfxParticleGround {
+pub fn ee_gfx_particle_ground() -> crate::gfx::effect_common::EeGfxParticleGround {
+    crate::gfx::effect_common::EeGfxParticleGround {
         context: std::ptr::null_mut(),
         is_valid_tile: g_valid_tile,
         is_space_tile: g_space_tile,
@@ -1623,7 +1623,7 @@ pub fn ee_gfx_particle_ground() -> crate::gfx::ffi_effect::EeGfxParticleGround {
         mesh_normal: g_mesh_normal,
     }
 }
-fn a_particle_ground(_: *mut c_void) -> crate::gfx::ffi_effect::EeGfxParticleGround {
+fn a_particle_ground(_: *mut c_void) -> crate::gfx::effect_common::EeGfxParticleGround {
     ee_gfx_particle_ground()
 }
 
@@ -2217,7 +2217,7 @@ pub fn ee_gfx_effect_queues_draw(pass: u32) {
 pub fn storm_move(e: EffectId, x: i32, y: i32, bounds: &mut [i32; 4]) -> bool {
     let mut p = Ge3DPoint::default();
     let moved = arena::with(e, |fx| {
-        crate::gfx::ffi_effect::ee_gfx_storm_move(&mut fx.record, x, y, bounds, fx.units, &world().storm, &mut p)
+        crate::gfx::effect_common::ee_gfx_storm_move(&mut fx.record, x, y, bounds, fx.units, &world().storm, &mut p)
     });
     if moved {
         let mut t = GeTransformation::IDENTITY;

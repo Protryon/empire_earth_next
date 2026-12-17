@@ -22,7 +22,7 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_obj::{self as obj};
 use crate::gfx::effect_reads::{self, Gobj};
-use crate::gfx::ffi_manager::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
 use ee_sim::world::effect_store::EffectEntry;
 
 const EFSW: u32 = mgr::tag(b"EFSW");

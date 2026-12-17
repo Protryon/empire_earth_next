@@ -15,6 +15,7 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_common::EeGfxParticleGround;
 use crate::gfx::effect_confirm::{
     confirm, EeGfxConfirmGoal, EeGfxConfirmUnit, EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION,
 };
@@ -36,7 +37,6 @@ use crate::gfx::effect_trail::{trail, trail_file};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::effect_views;
 use crate::gfx::effect_vortex::{vortex, vortex_file};
-use crate::gfx::ffi_effect::EeGfxParticleGround;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 
 /// The C++'s answers for an `EEE2DRust`.

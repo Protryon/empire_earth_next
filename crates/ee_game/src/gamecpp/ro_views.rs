@@ -11,9 +11,9 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
+use ee_render::gfx::effect_common::ee_gfx_storm_bounds;
 use ee_render::gfx::effect_obj::EffectId;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
-use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};

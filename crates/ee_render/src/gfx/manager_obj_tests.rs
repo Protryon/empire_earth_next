@@ -1,4 +1,4 @@
-//! ffi_manager.rs' tests: the manager as a Rust object over effect_obj.rs' fake world (the effects' calls logged
+//! manager_obj.rs' tests: the manager as a Rust object over effect_obj.rs' fake world (the effects' calls logged
 //! there) and a fake manager world: the entry points' plans and registrations under new handles, the lookups, the
 //! destruction queue at the next update, the clear and the free; the sweep's case table.
 

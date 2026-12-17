@@ -149,7 +149,7 @@ fn effect_release(eff: P) {
 }
 
 fn effect_tile_count(eff: P) -> u32 {
-    with_effect_head_record(eff, |r| ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(r))
+    with_effect_head_record(eff, |r| ee_render::gfx::effect_common::ee_gfx_storm_tile_count(r))
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
@@ -237,7 +237,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         0
     };
     let mut eff_handle: u32 = 0;
-    let eff_mgr = *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(
+    let eff_mgr = *super::records::at_head_mut::<*mut ee_render::gfx::manager_obj::EeGfxEffectManager>(
         super::records::g_fields().mEffectManager as P,
         0,
     );

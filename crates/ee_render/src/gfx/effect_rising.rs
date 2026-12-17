@@ -16,6 +16,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_additive::{additive, EeGfxUnitFrame, EE_GFX_EFFECT_KIND_ADDITIVE_PASS};
 use crate::gfx::effect_aged::aged;
 use crate::gfx::effect_beam::{beam, load_beam, save_beam, EeGfxBeamUnit, EE_GFX_EFFECT_KIND_CITIZEN_BEAM};
+use crate::gfx::effect_common::{EeGfxParticleGround, EeGfxStormHost};
 use crate::gfx::effect_farm::{farm_effect, farm_file, EeGfxFarmUnit, EE_GFX_EFFECT_KIND_FARM};
 use crate::gfx::effect_follow::{follow, load_shield, save_shield, EE_GFX_EFFECT_KIND_SHIELD};
 use crate::gfx::effect_hurricane::{hurricane, load_hurricane, save_hurricane, EE_GFX_EFFECT_KIND_HURRICANE};
@@ -47,7 +48,6 @@ use crate::gfx::effect_volcano::{volcano, volcano_file, EE_GFX_EFFECT_KIND_VOLCA
 use crate::gfx::effect_wall::{wall, wall_file, EE_GFX_EFFECT_KIND_ENERGY_WALL};
 use crate::gfx::effect_weather::{is_weather, weather, weather_file};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::ffi_effect::{EeGfxParticleGround, EeGfxStormHost};
 use crate::gfx::ffi_mesh::EeGfxFarmTerrain;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
@@ -457,7 +457,7 @@ pub trait Effect3DHost {
         EeGfxParticleTick { position: *position, ..Default::default() }
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
-        crate::gfx::ffi_effect::flat_ground()
+        crate::gfx::effect_common::flat_ground()
     }
     fn effect_duration(&mut self) -> u32 {
         0

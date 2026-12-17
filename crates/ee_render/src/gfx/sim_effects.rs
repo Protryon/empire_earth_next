@@ -5,7 +5,7 @@
 use crate::gfx::effect_reads::EffectScope;
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
-use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
+use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
 use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.

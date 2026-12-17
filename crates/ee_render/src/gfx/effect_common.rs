@@ -1,7 +1,6 @@
-//! The C interface of `effect_state.rs`: the effects' records, their base classes' Load and Save, their region, the
-//! effects' random generator and the smoke generators. Each call works on a copy of the record and writes it back
-//! when it returns, so no Rust reference to the record lives across the C++'s callbacks (the file, the parts, the
-//! world).
+//! What the effects share around `effect_state.rs`: the effects' file over the game's (`EeGfxEffectFile`), the
+//! terrain the particles bounce off, the weather storms' tiles and moves, the damage controller's lists, Load and
+//! Save, and the smoke generators.
 
 use ee_base::fs::FileHandle;
 use std::ffi::c_void;

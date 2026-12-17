@@ -162,7 +162,7 @@ fn world_once() {
                 lighting_inputs: unused(),
             })),
             unit_graphic: unused(),
-            storm: crate::gfx::ffi_effect::EeGfxStormHost {
+            storm: crate::gfx::effect_common::EeGfxStormHost {
                 on_map: unused(),
                 is_water: unused(),
                 ground_z: unused(),
@@ -665,7 +665,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let restored = token.session.graphic_effects.get(42);
     assert_ne!(restored, 0);
     assert_ne!(restored, g.0);
-    let copy = crate::gfx::ffi_manager::ee_gfx_effect_new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
+    let copy = crate::gfx::manager_obj::ee_gfx_effect_new_loaded(&MockUnits, kind::EXPLOSION as u32).unwrap();
     // SAFETY: the copy; the test's file
     assert_eq!(ee_gfx_effect_load(token, copy, &f, 0, 0x100), 0);
     let (len, at) = with_bytes(f.context, |b| (b.data.len(), b.at));

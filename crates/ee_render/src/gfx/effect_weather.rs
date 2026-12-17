@@ -12,11 +12,11 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effect_storm::{self, EeGfxStormDraws, StormHost, EE_GFX_EFFECT_KIND_RAIN, EE_GFX_EFFECT_KIND_SNOW};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
-use crate::gfx::ffi_effect::with_storm;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
 use crate::gfx::raster::{
@@ -227,7 +227,7 @@ pub fn weather<H: Effect3DHost>(
                 place(r, h, p);
             }
             if r.kind == EE_GFX_EFFECT_KIND_RAIN {
-                crate::gfx::ffi_effect::ee_gfx_rain_new(&h.effect_random(), r);
+                crate::gfx::effect_common::ee_gfx_rain_new(&h.effect_random(), r);
             }
             OK
         }
@@ -253,7 +253,7 @@ pub fn weather<H: Effect3DHost>(
             let rng = h.effect_random();
             if r.kind == EE_GFX_EFFECT_KIND_RAIN {
                 let start = r.storm.elapsed == 0.0 || r.storm.restored;
-                let rumble = crate::gfx::ffi_effect::ee_gfx_rain_rumble(&rng, r, g.tick_time);
+                let rumble = crate::gfx::effect_common::ee_gfx_rain_rumble(&rng, r, g.tick_time);
                 h.rain_sounds(r, start, rumble);
             }
             with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, &mut Weather(h)))

@@ -18,7 +18,7 @@ use crate::gfx::effect_obj::{self as obj, world, EffectArg, EffectId};
 use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
-use crate::gfx::ffi_manager::EeGfxEffectArgs;
+use crate::gfx::manager_obj::EeGfxEffectArgs;
 use ee_sim::world::effect_store::EffectEntry;
 
 const SMOKE: i32 = 0x1e;
@@ -172,7 +172,7 @@ fn place_at(token: EffectScope<'_>, e: EffectId, at: Ge3DPoint) {
         };
         let ground = obj::ee_gfx_particle_ground();
         edit(e, |r| {
-            crate::gfx::ffi_effect::ee_gfx_effect_ambient_new(&token.session.effect_random, r, at, &n, &ground)
+            crate::gfx::effect_common::ee_gfx_effect_ambient_new(&token.session.effect_random, r, at, &n, &ground)
         });
         return;
     }
@@ -422,7 +422,7 @@ pub(crate) fn construct(
                 // SAFETY: the entry's tiles: `tile_count` x, y pairs its caller keeps for the call
                 unsafe { std::slice::from_raw_parts(a.tiles.cast::<[i32; 2]>(), a.tile_count as usize) }
             };
-            edit(e, |r| crate::gfx::ffi_effect::ee_gfx_storm_new(r, tiles));
+            edit(e, |r| crate::gfx::effect_common::ee_gfx_storm_new(r, tiles));
             call(token, e, EeGfxEffect3DOp::Create, EffectArg::None);
         }
     }

@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_common::{ee_gfx_storm_new, with_storm};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_storm::EeGfxStormDrop;
-use crate::gfx::ffi_effect::{ee_gfx_storm_new, with_storm};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 use std::sync::Arc;
@@ -275,7 +275,7 @@ fn a_storm_saves_and_loads_after_its_base() {
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, lr, &mut f, 0, 0, &mut h), 0);
     assert_eq!((lr.storm.center_x, lr.storm.center_y), (3, 3));
     // SAFETY: both live
-    assert_eq!(crate::gfx::ffi_effect::ee_gfx_storm_tile_count(&l), 4);
+    assert_eq!(crate::gfx::effect_common::ee_gfx_storm_tile_count(&l), 4);
 }
 
 #[derive(Default)]

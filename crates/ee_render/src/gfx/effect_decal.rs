@@ -10,13 +10,13 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
+use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     ambient_step, load_ambient, load_particle, particle_set_up, particle_step, particle_update, save_ambient,
     save_particle, EeGfxEffectRecord, EeGfxParticleSetUp, EffectFile,
 };
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::ffi_effect::Ground;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: i32 = 0x32;

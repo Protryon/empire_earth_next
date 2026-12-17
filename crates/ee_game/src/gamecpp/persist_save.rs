@@ -102,7 +102,7 @@ pub fn build_chunks() -> Vec<P> {
     let areas = (manager != 0)
         .then(|| {
             let effects =
-                *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(manager, 0);
+                *super::records::at_head_mut::<*mut ee_render::gfx::manager_obj::EeGfxEffectManager>(manager, 0);
             (!effects.is_null()).then(|| super::records::ref_of(effects).areas())
         })
         .flatten();

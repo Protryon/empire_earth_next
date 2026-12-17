@@ -350,7 +350,7 @@ mod imp {
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
     use ee_render::gfx::effect_reads::{model_radius, Gobj};
-    use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
+    use ee_render::gfx::manager_obj::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
     use crate::screens::area_effect_ffi::ee_screens_ae_radius;
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;

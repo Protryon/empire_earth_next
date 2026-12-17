@@ -14,17 +14,17 @@ use std::ffi::c_void;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
+use ee_render::gfx::effect_common::{EeGfxEffectFile, EeGfxStormHost};
 use ee_render::gfx::effect_obj::{
     register_effect_world, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectTick,
     EeGfxEffectWorld,
 };
 use ee_render::gfx::effect_reads::{ee_gfx_object_layout_set, EeGfxObjectLayout};
-use ee_render::gfx::ffi_effect::{EeGfxEffectFile, EeGfxStormHost};
-use ee_render::gfx::ffi_manager::{
+use ee_render::gfx::goal_markers::EeGfxGoalHost;
+use ee_render::gfx::manager_obj::{
     ee_gfx_manager_create, ee_gfx_manager_load, ee_gfx_manager_save, register_manager_world, EeGfxEffectArgs,
     EeGfxEffectManager, EeGfxManagerWorld,
 };
-use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_sim::world::effect_store::EffectEntry;
 
 use super::effect_host::{
@@ -257,7 +257,7 @@ fn world() -> EeGfxEffectWorld {
     }
 }
 
-// ---- the manager's world (ee_gfx ffi_manager.rs EeGfxManagerWorld)
+// ---- the manager's world (ee_gfx manager_obj.rs EeGfxManagerWorld)
 
 pub(crate) fn current() -> *mut EeGfxEffectManager {
     let m = super::records::g_fields().mEffectManager;
@@ -537,7 +537,7 @@ fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
 /// EEEffect::SetLocalTo on the effect `EffGet` returned (0: none): shown only to `player`, not saved.
 pub fn ee_gamecpp_fw_set_local(effect: usize, player: i32) {
     if let Some(e) = ee_render::gfx::effect_obj::EffectId::from_key(effect) {
-        ee_render::gfx::ffi_manager::set_local_to(e, player);
+        ee_render::gfx::manager_obj::set_local_to(e, player);
     }
 }
 
