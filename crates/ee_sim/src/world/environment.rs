@@ -260,10 +260,11 @@ impl Environment {
         };
         let mut projections = Vec::with_capacity(remaining);
         let mut survivors = 0;
-        while remaining != 0 || schedule.is_some() {
+        let mut retire = false;
+        while remaining != 0 || retire || schedule.is_some() {
             // The last storm may have required capture or cancellation, or
             // the sweep may need a rain/wind draw before sampling game speed.
-            let drawn = remaining == 0;
+            let drawn = remaining == 0 && !retire;
             if drawn {
                 schedule.as_mut().expect("pending weather schedule").draw(&self.random, survivors);
             }
@@ -273,6 +274,12 @@ impl Environment {
             let work = match next {
                 Some((snapshot, moved, Break(action))) => Some((snapshot, moved, action)),
                 next => owner.update(|world| {
+                    // The just-cancelled storm is still at the old index.
+                    // Retire it before reading the next entry or rolling for rain.
+                    if retire {
+                        world.storms.remove_storm(manager, remaining);
+                        retire = false;
+                    }
                     let mut next = next.or_else(|| remaining.checked_sub(1).map(|index| start(world, index)));
                     while let Some((mut snapshot, moved, input)) = next {
                         let index = remaining - 1;
@@ -320,7 +327,6 @@ impl Environment {
             let Some((mut snapshot, mut moved, action)) = work else {
                 continue;
             };
-            let index = remaining - 1;
             let input = match action {
                 StormAction::Tile(i) => StormInput::Clip { index: i, at: snapshot.state.candidate(recording, i) },
                 StormAction::Draw { moved: changed } => {
@@ -338,9 +344,7 @@ impl Environment {
                     let expired = state.is_over();
                     if expired {
                         state.cancel(owner);
-                        owner.update(|world| {
-                            world.storms.remove_storm(manager, index);
-                        });
+                        retire = true;
                     }
                     survivors += usize::from(!expired);
                     projections.push(StormProjection { handle, moved, state, output, expired });
@@ -626,9 +630,23 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
         world.shared.clock.set_standalone_rate(2, 1.5);
     })));
     let changes = env.advance_storms(owner.as_ref(), 1, 200, &recording, &mut schedule);
-    env.random.set_trace(None);
     assert!(changes[0].expired);
     assert_eq!((schedule.wind, schedule.next_step), (1.5, 350));
+
+    // With a writer, retirement waits for STRM. It must still precede
+    // the rain probe, even if the final storm was the only one.
+    let mut expired = changes.into_iter().next().unwrap().state;
+    expired.fields.mState = 5;
+    owner.owner.0.lock().unwrap().storms.add_state(1, 2, expired);
+    env.random.set_seed(17);
+    let bytes = crate::app::capture::tests::recorded(|capture| {
+        let changes = env.advance_storms(owner.as_ref(), 1, 350, capture, &mut schedule);
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].expired);
+    });
+    env.random.set_trace(None);
+    assert!(!bytes.is_empty());
+    assert_eq!((schedule.wind, schedule.next_step), (1.25, 500));
 }
 
 #[test]
