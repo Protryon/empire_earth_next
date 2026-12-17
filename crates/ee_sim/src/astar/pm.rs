@@ -206,7 +206,7 @@ pub struct EePathQueued {
 #[derive(Debug, Default)]
 pub struct PathManager {
     /// Only the installation keeps its generation alive. Replay managers have none.
-    installation: Option<Weak<()>>,
+    pub(super) installation: Option<Weak<()>>,
     pool: u64,
     nodes: Vec<Node>,
     /// Nested cancellation unlinks these nodes immediately. Their callers
@@ -1790,7 +1790,7 @@ pub(crate) fn restore_completed(
     owner: &crate::world::game_hooks::WorldStore,
     mut record: RequestRecord,
 ) -> Option<u64> {
-    let (_, _, handle) = prepare_path(owner, None, |world, manager, _| {
+    let (_, _, handle) = prepare_path(owner, |world, manager, _| {
         record.r.id = manager.next_request_id;
         manager.next_request_id = manager.next_request_id.wrapping_add(1);
         request::from_record_in(world, record)
@@ -1982,7 +1982,7 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    let (mut host, running, ()) = prepare_path(owner, None, |_, _, _| ())?.into_manager()?;
+    let (mut host, running, ()) = prepare_path(owner, |_, _, _| ())?.into_manager()?;
     running.run(&mut host, body)
 }
 
@@ -2309,7 +2309,7 @@ impl<'a> PathMutation<'a, '_> {
 
 impl<'a> PathUpdate<'a> {
     pub fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Option<Self> {
-        let (host, running, (scope, work)) = prepare_path(owner, None, |world, m, host| {
+        let (host, running, (scope, work)) = prepare_path(owner, |world, m, host| {
             let mut scope = super::pm_capture::open_update(world, m, host);
             let time = if m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions) {
                 PathClock::read(world).time
@@ -2333,9 +2333,7 @@ impl<'a> PathUpdate<'a> {
     pub fn run(&mut self) -> Option<PathPhase<'_, 'a>> {
         use std::ops::ControlFlow::{Break, Continue};
         if self.running.generation.strong_count() == 0 {
-            if let Some(mut scope) = self.scope.take() {
-                drop(scope.take_requests());
-            }
+            self.scope = None;
             return None;
         }
         let (report, resume, edit) = if let Some(work) = self.work.take() {
@@ -2373,9 +2371,7 @@ impl<'a> PathUpdate<'a> {
                     })));
                 }
                 None => {
-                    if let Some(mut scope) = self.scope.take() {
-                        drop(scope.take_requests());
-                    }
+                    self.scope = None;
                     return None;
                 }
             }
@@ -2417,15 +2413,12 @@ impl<'a, T> Prepared<'a, T> {
     }
 }
 
-/// Borrow a queue phase with its world. A callback can replace the
-/// installation, so resume the operation's own queues and recording when
-/// it returns. No World borrow spans the callback.
+/// Bind the opening queue phase to the current installation and recording.
 pub(super) fn prepare_path<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    retained: Option<(PathServices<'a>, Running)>,
     prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
 ) -> Option<Prepared<'a, T>> {
-    prepare_path_with_input(owner, retained, |_| (), |world, manager, host, _| prepare(world, manager, host)).1
+    prepare_path_with_input(owner, |_| (), |world, manager, host, _| prepare(world, manager, host)).1
 }
 
 /// Resolve search inputs and apply order edits before checking availability.
@@ -2433,16 +2426,11 @@ pub(super) fn prepare_path<'a, T>(
 /// bounded callers still need the selected map when there is no manager.
 pub(super) fn prepare_path_with_input<'a, I, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    retained: Option<(PathServices<'a>, Running)>,
     begin: impl FnOnce(&mut crate::World) -> I,
     prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>, &I) -> T,
 ) -> (I, Option<Prepared<'a, T>>) {
-    let std::ops::ControlFlow::Continue(result) = open_path(
-        owner,
-        retained,
-        |world| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(begin(world)),
-        prepare,
-    );
+    let std::ops::ControlFlow::Continue(result) =
+        open_path(owner, |world| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(begin(world)), prepare);
     result
 }
 
@@ -2451,28 +2439,17 @@ pub(super) fn prepare_path_with_input<'a, I, T>(
 /// to bind its inputs to the generation it takes.
 fn open_path<'a, B, I, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    retained: Option<(PathServices<'a>, Running)>,
     begin: impl FnOnce(&mut crate::World) -> std::ops::ControlFlow<B, I>,
     prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>, &I) -> T,
 ) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
     use std::ops::ControlFlow::Continue;
     owner.update(|world| {
         let input = begin(world)?;
-        let (host, running) = match retained {
-            Some((host, running)) => (host, Some(running)),
-            None => {
-                let Some(installed) = world.path_manager.as_mut() else {
-                    return Continue((input, None));
-                };
-                let host = PathServices {
-                    owner,
-                    closest_tile: installed.closest_tile,
-                    recording: installed.recording.clone(),
-                };
-                (host, installed.reserve())
-            }
+        let Some(installed) = world.path_manager.as_mut() else {
+            return Continue((input, None));
         };
-        let queues = running.and_then(|running| {
+        let host = PathServices { owner, closest_tile: installed.closest_tile, recording: installed.recording.clone() };
+        let queues = installed.reserve().and_then(|running| {
             let inputs = running.edit(world, |world, m| prepare(world, m, &host, &input))?;
             Some((running, inputs))
         });
@@ -2748,7 +2725,6 @@ fn run_call<'a, T>(
     use std::ops::ControlFlow::{Break, Continue};
     let opened = open_path(
         owner,
-        None,
         |world| {
             let Some((call, data)) = begin(world) else { return Break(None) };
             let operation = QueueOp::read(world, call);
@@ -2786,32 +2762,28 @@ fn run_call<'a, T>(
         }
         Continue(detached) => detached,
     };
-    let (mut host, mut running, (mut scope, action)) = prepared?.into_manager()?;
+    let (mut host, running, (mut scope, action)) = prepared?.into_manager()?;
     let reply = match action {
         Break((reply, missing)) => {
             missing.emit();
             reply
         }
-        Continue(plan) => running.run(&mut host, |m, host| m.run_plan(host, plan))?,
+        Continue(plan) => running.run_then(
+            &mut host,
+            |m, host| m.run_plan(host, plan),
+            |world, m, reply| {
+                if let Some(s) = scope.as_mut() {
+                    s.finish(world, m, Some((&c, &reply)));
+                }
+                reply
+            },
+        )?,
     };
-    if running.generation.strong_count() == 0 {
-        if let Some(mut s) = scope.take() {
-            drop(s.take_requests());
-        }
-        return None;
-    }
-    if let Some(s) = scope.as_mut().filter(|s| s.active()) {
-        let (_, resumed, ()) = prepare_path(owner, Some((host, running)), |world, m, _| {
-            s.finish(world, m, Some((&c, &reply)));
-        })
-        .and_then(Prepared::into_manager)
-        .expect("retained path queues");
-        running = resumed;
-    }
     if let Some(s) = &scope {
         s.commit();
     }
-    Some(Completed { scope, running: Some(running), reply, data })
+    // A PMRQ writer can replace the session before the reply is consumed.
+    (running.generation.strong_count() != 0).then_some(Completed { scope, running: Some(running), reply, data })
 }
 
 /// Consume the reply in the same edit that retires the capture references.
@@ -2836,6 +2808,7 @@ fn retire_call<T, R>(
     mut result: Option<Completed<'_, T>>,
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
 ) -> R {
+    result = result.filter(|c| c.running.as_ref().is_none_or(|r| r.generation.strong_count() != 0));
     let held = result.as_mut().and_then(|c| c.scope.as_mut()).map(|scope| scope.take_requests());
     request::release_then(owner, held.into_iter().flatten(), |world| {
         let reply = result.map(|completed| {
