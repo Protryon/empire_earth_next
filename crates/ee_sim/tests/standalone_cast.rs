@@ -10,6 +10,8 @@ use ee_sim::world::view::{PublishedWorld, WorldRecords};
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
+const PLAGUE: i32 = 7;
+const FIRE: i32 = 10;
 const MORALE: i32 = 13;
 const TIME_WARP: i32 = 14;
 const TELEPORT: i32 = 15;
@@ -71,6 +73,7 @@ impl Session {
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
         class.fields.mUnitType = 91;
+        class.fields.mIsDeletable = matches!(kind, FIRE | PLAGUE);
         world.unit_classes_mut().insert(class_id, class);
         let ids = [CASTER, TARGET, PART].map(|id| {
             let mut unit = Box::new(Unit::new(id != PART));
@@ -100,6 +103,18 @@ impl Session {
         }
         let mut header = Box::<Header>::default();
         let mut spell = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
+        if matches!(kind, FIRE | PLAGUE) {
+            spell.mClassFlags = ee_sim::tech::calamity_class::class_flags(kind);
+            spell.mSpreadTime = 1000;
+            spell.mLifeTime = 10.;
+            let victim = world.units_mut().get_mut(target).unwrap();
+            victim.complex.mIsDeletable = true;
+            victim.complex.mCalamityFlags = 0x80;
+            if kind == FIRE {
+                // A transported unit still burns and holds its effect, but skips direct combat damage.
+                victim.complex.mPreviousPart = Some(caster);
+            }
+        }
         if kind == LINE_OF_SIGHT {
             spell.mLifeTime = 10.;
             spell.mSightBonus = 3.;
@@ -133,14 +148,19 @@ impl Session {
             spell.mDamageShare = 0.5;
             spell.mPlacementRange = 0;
         }
-        if matches!(kind, DROP_OBJECT | TELEPORT) {
+        if matches!(kind, DROP_OBJECT | TELEPORT | FIRE) {
+            let graphic_kind = if kind == FIRE { 0x3e } else { 0x30 };
             let effects = &world.shared.graphic_effects;
             effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
-                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x30, ..Default::default() },
+                fields: ee_data::tables::EeDataGraphicEffectFields { mKind: graphic_kind, ..Default::default() },
                 object: 0,
                 linked: [0; 3],
             })]);
-            spell.mGraphicEffect1 = effects.get(0) as *mut _;
+            if kind == FIRE {
+                spell.mGraphicEffect2 = effects.get(0) as *mut _;
+            } else {
+                spell.mGraphicEffect1 = effects.get(0) as *mut _;
+            }
         }
         if kind == DROP_OBJECT {
             spell.mLifeTime = 10.;
@@ -1047,4 +1067,75 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
         let target = world.units().get(session.ids[1]).unwrap();
         assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
     });
+}
+
+impl Session {
+    fn check_contagion(&self, kind: i32, age: Option<f32>, infected: bool) {
+        self.store.inspect(|world| {
+            let db = &world.shared.environment.calamities;
+            let active = age.is_some();
+            assert_eq!(db.is_active(kind), active);
+            assert_eq!(db.active_count(), usize::from(active));
+            assert_eq!(world.contagions.helpers().len(), usize::from(active));
+            assert_eq!(world.contagions.next_id, 1);
+            let target = world.units().get(self.ids[1]).unwrap();
+            if let Some(age) = age {
+                let helper = world.contagions.helper(1).unwrap();
+                assert_eq!(helper.calamity, db.active_handle(0).unwrap() as u64);
+                assert_eq!(helper.fields.mTimeSinceLastSpread, age);
+                assert_eq!(helper.fields.mTimeSinceLastUpdate, age);
+                assert_eq!(helper.units.len(), usize::from(infected));
+                if infected {
+                    assert_eq!(helper.units[0], target.as_handle());
+                }
+            }
+            let marks = if infected { ee_sim::tech::calamity_class::class_flags(kind) } else { 0 };
+            assert_eq!(target.complex.mCalamityFlags, 0x80 | marks);
+            assert_eq!(target.complex.mIsDeletable, !infected);
+            assert_eq!(target.complex.mFireEffect.mValue, u32::from(infected && kind == FIRE));
+            // The spell and helper independently retain the target.
+            let cast = u32::from(active);
+            let holders = self.ids.map(|id| world.units().holders(id).unwrap());
+            assert_eq!(holders, [1 + cast, 1 + cast + u32::from(infected), 1]);
+        });
+    }
+}
+
+#[test]
+fn fire_and_plague_advance_and_cure_without_a_game_consumer() {
+    use ee_sim::world::effects::EffectHandle;
+    use ee_sim::world::outputs::Output;
+
+    let fire = Session::with_class(0, true, FIRE);
+    let plague = Session::with_class(0, true, PLAGUE);
+    for (session, kind) in [(&fire, FIRE), (&plague, PLAGUE)] {
+        session.issue(TARGET, true);
+        session.check_contagion(kind, Some(0.), true);
+        session.advance_casts(9.);
+        session.check_contagion(kind, Some(9.), true);
+    }
+    fire.advance_casts(1.);
+    fire.check_contagion(FIRE, None, false);
+    plague.check_contagion(PLAGUE, Some(9.), true);
+    plague.advance_casts(1.);
+    plague.check_contagion(PLAGUE, None, false);
+    let events = fire.store.update(World::take_outputs).unwrap();
+    assert!(matches!(
+        events.as_slice(),
+        [Output::Effect { reserved: Some(EffectHandle(1)), .. }, Output::FinishFire(EffectHandle(1))]
+    ));
+}
+
+#[test]
+fn contagion_drops_a_dead_victim_before_the_cast_is_retired() {
+    for kind in [FIRE, PLAGUE] {
+        let session = Session::with_class(0, true, kind);
+        session.issue(TARGET, true);
+        session.check_contagion(kind, Some(0.), true);
+        session.store.update(|world| world.units_mut().get_mut(session.ids[1]).unwrap().unit.mHitPoints = 0);
+        session.advance_casts(1.);
+        session.check_contagion(kind, Some(1.), false);
+        session.store.shared().environment.calamities.destroy_orders(&session.store);
+        session.check_contagion(kind, None, false);
+    }
 }
