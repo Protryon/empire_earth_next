@@ -129,11 +129,6 @@ impl<'a> Cp<'a> {
     }
 }
 
-/// Pointer repair needs a context only for a player using the computer overrides.
-pub(crate) fn computer_context(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
-    Cp::controller(owner, player).map(|cp| cp.ctx)
-}
-
 struct EditFields<F>(u64, F);
 
 impl<F: FnOnce(&mut EeCpFields) -> R, R> PlayerMutation for EditFields<F> {
@@ -645,9 +640,9 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
     cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
 }
 
-/// Completion and airport registration use the same live player record.
-/// The recording state is sampled after the world borrow has ended.
-pub(crate) fn completion_context(world: &crate::World, player: u64) -> Option<EeCpPlaceCtx> {
+/// Both unit completion and roster repair pin the active controller in
+/// the first edit, before any callbacks can replace it.
+pub(crate) fn computer_context(world: &crate::World, player: u64) -> Option<EeCpPlaceCtx> {
     let (_, computer) = pk::Recipient::Player(player).select_in(world)?;
     Some(context_in(world, computer?).expect("registered computer player"))
 }
@@ -1318,7 +1313,6 @@ impl EpochReached {
             node.tree.walk_in(owner).research_epoch_kind(node.node, 7);
         }
         choose_favorites(&cp, None);
-        pg::retire_obsolete_units_in(&cp);
         s.close_in(owner);
         EpochComplete { player: cp.me(), scope: guard.s.get_mut().take() }
     }
@@ -1638,6 +1632,7 @@ struct FavoritePass<'a> {
     selected: Option<u32>,
     restore: Option<RestoreRoster>,
     restore_centers: bool,
+    retirements: Vec<u64>,
     result: i32,
 }
 
@@ -1657,6 +1652,8 @@ impl PlayerMutation for &mut FavoritePass<'_> {
         if next.is_none() {
             if let Some(roster) = self.restore.take() {
                 roster.apply_in(world);
+            } else {
+                self.retirements = super::events::retirement_targets(world, self.ctx.player, self.ctx.player_id);
             }
         }
         next
@@ -1670,11 +1667,15 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>) -> i32 {
         choices: super::favorites::Favorites::new(restore.is_some()),
         selected: None,
         restore_centers: restore.is_some(),
+        retirements: Vec::new(),
         restore,
         result: result.unwrap_or_default(),
     };
     while let Some(lines) = cp.notify(&mut pass) {
         pass.selected = Some(lines.draw(&cp.session().shared.random));
+    }
+    for unit in pass.retirements.into_iter().rev() {
+        crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false);
     }
     pass.result
 }

@@ -87,9 +87,6 @@ impl PopulationPolicy {
 pub trait PlayerHost: PlaceHost {
     /// the computer player's record
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
-    fn cheat_on(&mut self, cheat: i32) -> bool;
-    /// Visibility and obsolescence are determined before the first kill.
-    fn retirement_targets(&mut self) -> Vec<u64>;
     /// The most frequent nonzero path area among all tiles.
     fn path_region(&mut self, tiles: &[Tile]) -> u16;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
@@ -105,7 +102,6 @@ pub trait PlayerHost: PlaceHost {
     fn center_set_active(&mut self, center: u64, active: bool);
     /// `std::sort(mResourceCenters, EECPCenterDistanceLess(tile))`
     fn centers_sort(&mut self, from: Tile);
-    fn kill(&mut self, unit: u64);
 }
 
 fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
@@ -465,12 +461,34 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
     Some(list[index as usize])
 }
 
-/// `EECPRetireObsoleteUnits`: from the Atomic Age (WW I) on, with the retire cheat, the player's living obsolete
-/// units of the retired types that no human player sees are killed.
-pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
-    for unit in h.retirement_targets().into_iter().rev() {
-        h.kill(unit);
+/// Select every living, obsolete target after the final favorite choice.
+/// A kill can change the roster, so the caller receives an owned list and
+/// executes the kills in reverse order after releasing the world.
+pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -> Vec<u64> {
+    let Some(player) = world.player_by_handle(player) else { return Vec::new() };
+    let (count, difficulty) = match crate::world::WorldView::from_world(world) {
+        Some(view) if view.loading_saved_game() => return Vec::new(),
+        Some(view) => (view.num_players() as u32, view.lobby_options().get().mDifficulty),
+        None => {
+            (crate::ids::PlayerId::MAX_SLOTS as u32, world.population_rules.map_or(0, |rules| rules.lobby_difficulty))
+        }
+    };
+    let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+    if !player.ai_session().switches().cheat_on(u64::from(seat), difficulty, CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
+        return Vec::new();
     }
+    let humans = super::place_world::human_players_in(world, count);
+    let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
+        let complex = u.complex_unit_in(world)?;
+        let tree = complex.player_in(world)?.player().objects.mTechnologies?;
+        let class = complex.class_in(world)?;
+        let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0)
+            .then(|| (complex.handle(), class.unit_type() as i32))
+    });
+    unseen_retirements(&humans, candidates, |unit, viewer| {
+        crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
+    })
 }
 
 pub(super) fn unseen_retirements(

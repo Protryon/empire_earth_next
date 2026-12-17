@@ -1686,11 +1686,16 @@ pub mod game {
             player: u64,
             roster: &'a mut RosterRepair,
         ) -> Self {
-            let computer = crate::cp::player_game::computer_context(owner, player);
-            Self { owner, links: begin_repair(player, roster.version), computer, roster, events: None }
+            Self { owner, links: begin_repair(player, roster.version), computer: None, roster, events: None }
         }
 
         pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
+            if matches!(self.links.phase, LinkPhase::Units(0)) {
+                self.computer = crate::cp::player_game::computer_context(world, self.links.player);
+                if let Some(ctx) = &mut self.computer {
+                    ctx.capture = ctx.session.shared.recording.active();
+                }
+            }
             let callback = self.links.advance(world);
             RepairStep { callback, load: self }
         }

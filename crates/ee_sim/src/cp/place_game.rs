@@ -544,39 +544,6 @@ impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
     }
-    fn cheat_on(&mut self, cheat: i32) -> bool {
-        self.cp.session().switches().cheat_on(
-            self.cp.ctx.player_id as u64,
-            self.cp.ctx.lobby_options().mDifficulty,
-            cheat,
-        )
-    }
-    fn retirement_targets(&mut self) -> Vec<u64> {
-        let cp = self.cp;
-        cp.select(Owner::Player(cp.me()), |world, player| {
-            if crate::world::WorldView::from_world(world).is_some_and(|v| v.loading_saved_game()) {
-                return Vec::new();
-            }
-            let epoch =
-                player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
-            if !self.cheat_on(ev::CP_CHEAT_RETIRE) || epoch < ev::CP_EPOCH_WW1 {
-                return Vec::new();
-            }
-            let humans = pw::human_players_in(world, super::player_game::player_count(world));
-            let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
-                let complex = u.complex_unit_in(world)?;
-                let tree = complex.player_in(world)?.player().objects.mTechnologies?;
-                let class = complex.class_in(world)?;
-                let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
-                (world.tech().is_obsolete(node) && complex.hit_points() > 0)
-                    .then(|| (complex.handle(), class.unit_type() as i32))
-            });
-            ev::unseen_retirements(&humans, candidates, |unit, viewer| {
-                crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
-            })
-        })
-        .unwrap_or_default()
-    }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         self.cp.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
     }
@@ -638,9 +605,6 @@ impl PlayerHost for Game<'_> {
                 l.centers.push(boxes[i].take().expect("each centre once"));
             }
         });
-    }
-    fn kill(&mut self, unit: u64) {
-        crate::units::unit_calls::game::kill_for(self.cp.owner, unit, true, false, false);
     }
 }
 
@@ -751,8 +715,4 @@ pub(super) fn choose_civilization_in(cp: &Cp<'_>, epoch: i32, waterless: bool, s
     let index = ev::choose_civilization(&mut game_in(cp), epoch, waterless, space)?;
     let bytes = ev::CP_CIVILIZATIONS[index].as_bytes();
     Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
-}
-
-pub(super) fn retire_obsolete_units_in(cp: &Cp<'_>) {
-    ev::retire_obsolete_units(&mut game_in(cp))
 }
