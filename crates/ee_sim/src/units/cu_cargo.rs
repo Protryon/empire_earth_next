@@ -1244,7 +1244,7 @@ enum TransferStep<'a> {
 enum TransferCallback<'a> {
     Place { cargo: u64, location: &'a [[f32; 4]; 4], lift: Option<f32> },
     Release(super::cu_records::FinalRelease),
-    Panel(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Panel(crate::world::ui_posts::IconRefresh),
     Idle(u64),
 }
 
@@ -1350,7 +1350,7 @@ impl<'a> TransferStep<'a> {
                             super::u12a_small::game::set_transformation_of(owner, cargo, &matrix, true);
                         }
                         TransferCallback::Release(last) => last.finish(owner),
-                        TransferCallback::Panel(panel) => super::host_fwd::post_424(&panel),
+                        TransferCallback::Panel(panel) => panel.deliver(),
                         TransferCallback::Idle(cargo) => {
                             super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner);
                             super::uck_kinds::game::current_action(owner, cargo, false);
@@ -1449,7 +1449,7 @@ impl<'a> TransferStep<'a> {
                         Self::ReleasePassenger { cargo, swap: None }
                     };
                     if let Some(panel) = super::player_units::selected_panel_in(step.world, unit, 0) {
-                        return ControlFlow::Continue((self, TransferCallback::Panel(panel)));
+                        return ControlFlow::Continue((self, TransferCallback::Panel(panel.icon_refresh())));
                     }
                     continue;
                 }

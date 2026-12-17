@@ -14,6 +14,7 @@ use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsBuildUnit, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
+use crate::world::ui_posts::IconRefresh;
 
 /// `kGoalBuildRepair`
 pub const GOAL_BUILD_REPAIR: u8 = 4;
@@ -586,7 +587,7 @@ fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     let mut parts = FinishParts { outer, goal, current: Some(outer) };
     while let Some(next) = (&mut parts).commit_for(host.world_owner()) {
         match next {
-            PartCallback::Selected(ui) => super::host_fwd::post_424(&ui),
+            PartCallback::Selected(ui) => ui.deliver(),
             PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE),
         }
     }
@@ -630,7 +631,7 @@ struct FinishParts {
 }
 
 enum PartCallback {
-    Selected(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Selected(IconRefresh),
     Gather,
 }
 
@@ -733,7 +734,7 @@ trait Construction {
     fn begin_work(&mut self, tick: WorkTick) -> Option<PreparedWork>;
     fn can_afford_repair(&mut self, site: (u64, u64), amount: i32) -> bool;
     fn pay(&mut self, player: u64, node: u64, fraction: f32);
-    fn set_hit_points(&mut self, unit: u64, hit_points: i32) -> Option<SelectionNotice>;
+    fn set_hit_points(&mut self, unit: u64, hit_points: i32) -> Option<IconRefresh>;
     fn can_produce(&mut self, target: u64, outer: u64) -> bool;
     fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit;
     fn build_time(&self, node: u64) -> i32;
@@ -786,7 +787,7 @@ impl Construction for crate::World {
         #[cfg(test)]
         let _ = (player, node, fraction);
     }
-    fn set_hit_points(&mut self, unit: u64, hit_points: i32) -> Option<SelectionNotice> {
+    fn set_hit_points(&mut self, unit: u64, hit_points: i32) -> Option<IconRefresh> {
         super::eu_body::set_points_in(self, unit, i64::from(hit_points))
     }
     fn can_produce(&mut self, target: u64, outer: u64) -> bool {
@@ -1266,8 +1267,6 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
     }
 }
 
-type SelectionNotice = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
-
 pub enum WorkPhase {
     Begin(WorkTick),
     Finish(WorkReceipt),
@@ -1298,7 +1297,7 @@ pub struct WorkPause {
 }
 
 enum WorkEffect {
-    Selection(SelectionNotice, Option<Foundation>),
+    Selection(IconRefresh, Option<Foundation>),
     #[cfg(not(test))]
     Foundation(super::goal_view::FoundationEffect),
     #[cfg(test)]
@@ -1310,10 +1309,7 @@ impl WorkPause {
         let receipt = self.receipt;
         let next = match self.effect {
             WorkEffect::Selection(ui, next) => {
-                #[cfg(not(test))]
-                super::host_fwd::post_424(&ui);
-                #[cfg(test)]
-                let _ = ui;
+                ui.deliver();
                 next
             }
             #[cfg(not(test))]
@@ -1918,7 +1914,7 @@ pub(crate) mod tests {
         fn pay(&mut self, p: u64, n: u64, f: f32) {
             self.log.push(format!("pay {p:x} {n:x} {f}"));
         }
-        fn set_hit_points(&mut self, u: u64, h: i32) -> Option<SelectionNotice> {
+        fn set_hit_points(&mut self, u: u64, h: i32) -> Option<IconRefresh> {
             self.unit(u).hit_points = h;
             self.log.push(format!("hit points {u:x} {h}"));
             None
@@ -2516,7 +2512,7 @@ pub(crate) mod tests {
         let mut parts = FinishParts { goal, outer, current: Some(outer) };
         match (&mut parts).prepare_in(&mut world) {
             Some(PartCallback::Gather) => {}
-            Some(PartCallback::Selected(ui)) => panic!("unexpected UI post to {:p}", std::sync::Arc::as_ptr(&ui)),
+            Some(PartCallback::Selected(ui)) => panic!("unexpected UI post {ui:?}"),
             None => panic!("mine should gather"),
         }
         assert_eq!(world.units().get(part_key).unwrap().unit.mHitPoints, 250);

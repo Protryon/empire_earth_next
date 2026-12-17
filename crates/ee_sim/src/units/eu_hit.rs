@@ -522,29 +522,26 @@ pub mod game {
         }
     }
 
-    type Session = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+    type Ping = ([f32; 2], std::sync::Arc<crate::app::minimap_state::MiniMap>);
     struct DamageNotice {
-        ping: Option<([f32; 2], Session)>,
-        panel: Option<Session>,
+        ping: Option<Ping>,
+        panel: Option<crate::world::ui_posts::IconRefresh>,
     }
     impl DamageNotice {
         fn read(world: &crate::World, unit: u64, complex: bool) -> Self {
-            let panel = if complex { crate::units::eu_body::selected_owner_in(world, unit, false) } else { None };
+            let panel = if complex { crate::units::eu_body::selected_refresh_in(world, unit, false) } else { None };
             Self { panel, ping: damage_ping(world, unit) }
         }
         fn deliver(self) {
-            if let Some((point, session)) = self.ping {
-                session.minimap.ping(point);
+            if let Some((point, minimap)) = self.ping {
+                minimap.ping(point);
             }
             if let Some(panel) = self.panel {
-                host_fwd::post_424(&panel);
+                panel.deliver();
             }
         }
     }
-    fn damage_ping(
-        world: &crate::World,
-        unit: u64,
-    ) -> Option<([f32; 2], std::sync::Arc<crate::world::game_hooks::SharedWorld>)> {
+    fn damage_ping(world: &crate::World, unit: u64) -> Option<Ping> {
         use crate::units::cu_records::RecordQuery;
         let local = crate::units::cu_view::LocalOwnership.resolve(world, unit);
         if local.viewer != Some(local.owner) {
@@ -555,7 +552,7 @@ pub mod game {
             return None;
         }
         let point = source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]);
-        Some((point, world.shared.clone()))
+        Some((point, world.shared.minimap.clone()))
     }
     pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,

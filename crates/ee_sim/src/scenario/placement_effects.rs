@@ -366,7 +366,7 @@ enum Departure {
 
 enum DepartureAction {
     Remove(Airport, bool),
-    Refresh(std::sync::Arc<crate::world::game_hooks::SharedWorld>, bool),
+    Refresh(crate::world::ui_posts::IconRefresh, bool),
     TakeOff(u64),
 }
 
@@ -417,7 +417,7 @@ impl Departure {
             }
         }
         if let Some(owner) = crate::units::player_units::selected_panel_in(world, complex, 0) {
-            return Some(DepartureAction::Refresh(owner, mobile));
+            return Some(DepartureAction::Refresh(owner.icon_refresh(), mobile));
         }
         mobile.then_some(DepartureAction::TakeOff(complex))
     }
@@ -626,10 +626,8 @@ impl DepartureAction {
                 remove(airport);
                 Some(Departure::Detached { mobile })
             }
-            Self::Refresh(owner, mobile) => {
-                if let Some(ui) = owner.ui.current() {
-                    ui.icon_bar_once();
-                }
+            Self::Refresh(notice, mobile) => {
+                notice.deliver();
                 mobile.then_some(Departure::Refreshed)
             }
             Self::TakeOff(unit) => {

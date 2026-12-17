@@ -926,10 +926,7 @@ impl super::step::UnitStep<'_> {
 
 /// Spend health and start the fanaticism timer during member admission.
 /// If the selected unit needs an icon refresh, tint it after that callback.
-pub(crate) fn go_fanatic(
-    world: &mut crate::World,
-    unit: u64,
-) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+pub(crate) fn go_fanatic(world: &mut crate::World, unit: u64) -> Option<crate::world::ui_posts::IconRefresh> {
     use ee_data::world_constants::EEWorldConstant;
     let key = world.units().id_of_handle(unit)?;
     if world.units().get(key)?.complex.mCloaked != 0 {

@@ -646,7 +646,7 @@ pub trait SiteEdit: SiteData {
 }
 
 impl SiteEdit for crate::World {
-    type Refresh = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
+    type Refresh = crate::world::ui_posts::IconRefresh;
     fn set_hit_points(&mut self, unit: u64, value: i32) -> Option<Self::Refresh> {
         super::eu_body::set_points_in(self, unit, i64::from(value))
     }
@@ -1420,9 +1420,7 @@ impl HealthBatch {
         let mut records = Game::for_owner(owner);
         loop {
             let pending = post.map(|post| {
-                if let Some(ui) = post.ui.ui.current() {
-                    ui.icon_bar_once();
-                }
+                post.ui.deliver();
                 post.walk
             });
             post =
@@ -1457,7 +1455,7 @@ struct HealthWalk {
 
 pub(crate) struct HealthUpgrade {
     walk: HealthWalk,
-    ui: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    ui: crate::world::ui_posts::IconRefresh,
 }
 
 impl HealthUpgrade {
@@ -1808,8 +1806,8 @@ pub mod game {
             })
         }
 
-        fn refresh_health(&mut self, refresh: std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
-            crate::units::host_fwd::post_424(&refresh);
+        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh) {
+            refresh.deliver();
         }
         fn deselect(&mut self, source: Placement) {
             crate::units::selection::deselect_unit(

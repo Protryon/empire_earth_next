@@ -837,7 +837,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
                         events.push("release");
                     }
                     TransferCallback::Panel(panel) => {
-                        assert!(std::sync::Arc::ptr_eq(&panel, &world.shared));
+                        panel.deliver();
                         events.push("panel");
                     }
                 }
