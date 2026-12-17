@@ -25,14 +25,7 @@ impl AcceptedReplant {
 
     fn resolve(self, world: &World) -> Option<ReplantOrders> {
         let selection = if self.target == u32::MAX {
-            let player = if let Some(roster) = WorldView::from_world(world) {
-                (1..roster.num_players() as usize)
-                    .filter_map(|i| roster.player(i))
-                    .find(|p| p.slot() == self.slot)?
-                    .player()
-            } else {
-                world.players().find(|(id, p)| id.raw() != 0 && p.rts.mSlot == self.slot)?.1
-            };
+            let player = super::accepted::sender(world, self.slot)?;
             (player.as_handle(), player.objects.mActiveGroup.raw() as u64)
         } else {
             (0, 0)

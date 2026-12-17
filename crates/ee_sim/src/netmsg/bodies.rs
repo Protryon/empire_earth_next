@@ -1000,32 +1000,9 @@ impl SelectionEdit {
     }
 }
 
-impl Record<'_> {
-    /// These orders have no callbacks. The AI can complete them, including
-    /// restoring its borrowed slot, before any selection cleanup runs.
-    pub(crate) fn apply_local(&self, world: &mut crate::World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
-        let player = sender.map_or(0, |p| p.handle());
-        let order = match self.message_type {
-            t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision,
-            t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: player },
-            t::CHANGE_FORMATION => PlayerOrder::Formation { sender: player },
-            _ => {
-                let Some(edit) = SelectionEdit::decode(self) else {
-                    return false;
-                };
-                let group = sender.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64);
-                PlayerOrder::Selection { group, edit }
-            }
-        };
-        let notice = order.apply_in(world, self);
-        debug_assert!(notice.is_none());
-        true
-    }
-
-    fn formation(&self) -> crate::units::group_obj::FormationOrder {
-        crate::units::group_obj::FormationOrder::Network { kind: self.i32(1), b5c: self.bool(2) }
-    }
-}
+#[path = "accepted.rs"]
+mod accepted;
+pub use accepted::AcceptedCommand;
 
 /// Resolved before entering the economy. The target owner pays, even if
 /// no player sent the message.
@@ -1310,23 +1287,14 @@ enum PlayerOrder {
     ChatType { sender: u64 },
     ChatTarget { sender: u64 },
     Report { sender: u64 },
-    Collision,
-    Exchange { sender: u64 },
-    Formation { sender: u64 },
-    Selection { group: u64, edit: SelectionEdit },
-    Attack { slot: usize, defend: bool },
-    Stock { player: u64 },
+    Accepted(AcceptedCommand),
     Tribute { message: u64, from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
 }
 
 impl PlayerOrder {
     fn apply_in(self, world: &mut crate::World, record: &Record<'_>) -> Option<PlayerNotice> {
-        use crate::units::player_kind::{add_resource_in, take_resource_in};
         match self {
-            // EEMToggleCollisionDetection (0x4c840a).
-            Self::Collision => world
-                .collision_settings
-                .apply(crate::units::tick::CollisionCommand { unit: record.i32(1), mode: record.i32(2) }),
+            Self::Accepted(command) => command.apply_in(world),
             Self::ShiftMode { sender, enabled } => {
                 world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
                 return Some(PlayerNotice::ShiftMode { sender, enabled });
@@ -1346,35 +1314,6 @@ impl PlayerOrder {
                 world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
             }
             Self::Report { sender } => crate::units::player_stats::report(world, sender, record.i32(1), record.i32(2)),
-            Self::Exchange { sender } => crate::ai::command_trade::exchange_in(world, sender, record),
-            Self::Formation { sender } => record.formation().apply_in(world, sender),
-            Self::Selection { group, edit } => edit.apply_in(world, group),
-            Self::Attack { slot, defend } => crate::ai::units_events::attack_players(world, slot, defend),
-            Self::Stock { player } => {
-                let (amount, resource, add) = (record.u32(1), record.i32(3), record.u8(4));
-                // The take's test compares unsigned, as on Windows. An add reads nothing.
-                let have = if add != 0 {
-                    0
-                } else {
-                    world
-                        .player_by_handle(player)
-                        .and_then(|p| p.saved.mResourceCaps.get(resource as usize))
-                        .copied()
-                        .map_or(0, i64::from)
-                };
-                use crate::netmsg::execute::{add_remove, AddRemove};
-                let decision = add_remove(add != 0, amount, have);
-                crate::netmsg::decisions::capture_decision(
-                    &world.shared.recording,
-                    DecisionKind::AddRemove,
-                    &[i64::from(add), i64::from(amount), have, decision as i64],
-                );
-                match decision {
-                    AddRemove::Add => add_resource_in(world, player, resource, amount as i32),
-                    AddRemove::Take => take_resource_in(world, player, resource, amount as i32),
-                    AddRemove::Nothing => {}
-                }
-            }
             Self::Tribute { message, from, to, amounts, ref order } => {
                 for &r in order {
                     let transfer = crate::units::player_stats::Tribute {
@@ -1393,7 +1332,6 @@ impl PlayerOrder {
 /// The players', the lobby's and the world's bodies.
 fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
-        t::TOGGLE_COLLISION_DETECTION => PlayerOrder::Collision,
         // EEMJITManufacturing (0x4c036f): JIT toggled on the living units and on the player
         t::JIT_MANUFACTURING => {
             let p = b.sender();
@@ -1425,10 +1363,6 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
                 _ => PlayerOrder::ChatType { sender },
             }
         }
-        t::ADD_REMOVE_RESOURCES => PlayerOrder::Stock { player: b.player(b.m.i32(2) as i64) },
-        t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: b.sender() },
-        t::CHANGE_FORMATION => PlayerOrder::Formation { sender: b.sender() },
-        t::ATTACK_PLAYERS => PlayerOrder::Attack { slot: b.m.i32(1) as usize, defend: b.m.u8(2) != 0 },
         t::PAY_TRIBUTE => {
             let from = b.sender();
             let to = b.player(b.m.u8(6) as i64);
@@ -1438,12 +1372,11 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Op
             PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
         }
         _ => {
-            let Some(edit) = SelectionEdit::decode(&b.m) else {
+            let Some(command) = AcceptedCommand::from_record(b.slot, &b.m) else {
                 lobby_and_world(b, message_type);
                 return None;
             };
-            let (_, group) = b.selection();
-            PlayerOrder::Selection { group, edit }
+            PlayerOrder::Accepted(command)
         }
     };
     Some(order)
@@ -2560,13 +2493,14 @@ mod tests {
             data.world_entries[rate].mFloatValue = 1.0;
             world.install_data(std::sync::Arc::new(data));
             let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = 3;
             player.saved.mResourceCaps[2] = food;
             player.saved.mResourceCaps[5] = gold;
             let sender = player.as_handle();
             assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
             sender
         });
-        (h.on(Question::Sender, sender as i64), sender)
+        (h, sender)
     }
 
     #[test]
@@ -2610,8 +2544,7 @@ mod tests {
 
     #[test]
     fn a_take_is_tested_and_recorded() {
-        let (h, player) = market(300, 0);
-        let mut h = h.on(Question::ByIndex, player as i64);
+        let (mut h, player) = market(300, 0);
         let recording = h.simulation_owner().inspect(|world| world.shared.recording.clone());
         let mut r = record(
             t::ADD_REMOVE_RESOURCES,
@@ -2785,10 +2718,33 @@ mod tests {
         );
     }
 
+    fn install_selection(world: &mut crate::World, group: u64) {
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mSlot = 3;
+        player.objects.mActiveGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+        assert!(world.set_player(crate::ids::PlayerId::new(1).unwrap(), player).is_none());
+    }
+
+    #[test]
+    fn accepted_gate_resolves_the_slot_and_selection_when_applied() {
+        let mut bytes = record(t::LOCK_UNLOCK, &[(1, &[1])]);
+        let command = AcceptedCommand::decode(3, t::LOCK_UNLOCK, &mut bytes).unwrap();
+        bytes.fill(0);
+        assert!(AcceptedCommand::decode(3, t::PAY_TRIBUTE, &mut bytes).is_none());
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
+        install_selection(&mut world, group.to_raw());
+        command.apply_in(&mut world);
+        assert!(world.units().get(id).unwrap().complex.mIsLocked);
+        AcceptedCommand::decode(3, t::LOCK_UNLOCK, &mut bytes).unwrap().apply_in(&mut world);
+        assert!(!world.units().get(id).unwrap().complex.mIsLocked);
+    }
+
     #[test]
     fn rally_timers_only_extend_occupied_airport_queues_and_keep_the_first_start() {
         let mut h = Script::default();
-        let (group, airport, empty) = h.simulation_owner().update(|world| {
+        let (airport, empty) = h.simulation_owner().update(|world| {
             let id = crate::ids::ClassId::new(1);
             let mut class = crate::world::UnitClass::new();
             class.fields.mUnitType = UNIT_TYPE_AIRPORT;
@@ -2806,9 +2762,9 @@ mod tests {
             let group = world
                 .groups_mut()
                 .alloc(crate::world::Group { units: vec![first, second, third], ..Default::default() });
-            (group.to_raw(), a, b)
+            install_selection(world, group.to_raw());
+            (a, b)
         });
-        h = h.on(Question::Sender, 1).on(Question::Group, group as i64);
         let kind = t::INCREMENT_RALLY_TIMER;
         for now in [17, 27] {
             h.simulation_owner().update(|world| {
@@ -2828,8 +2784,8 @@ mod tests {
 
     #[test]
     fn network_orders_lock_the_group_but_change_only_permitted_behaviors() {
-        let h = Script::default();
-        let (group, a, b) = h.simulation_owner().update(|world| {
+        let mut h = Script::default();
+        let (a, b) = h.simulation_owner().update(|world| {
             let mut data = ee_data::tables::SimulationData::default();
             data.behaviors.resize(4, None);
             data.behaviors[3] = Some((0x1000, Default::default()));
@@ -2844,9 +2800,9 @@ mod tests {
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let group =
                 world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
-            (group.to_raw(), a, b)
+            install_selection(world, group.to_raw());
+            (a, b)
         });
-        let mut h = h.on(Question::Sender, 0x50).on(Question::Group, group as i64);
         run(&mut h, t::LOCK_UNLOCK, &mut record(t::LOCK_UNLOCK, &[(1, &[1])]), &[]);
         let mut stance = record(t::SET_UNIT_BEHAVIOR, &[(1, &3i32.to_le_bytes())]);
         run(&mut h, t::SET_UNIT_BEHAVIOR, &mut stance, &[]);
