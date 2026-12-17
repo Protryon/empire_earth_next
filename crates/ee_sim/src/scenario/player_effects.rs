@@ -94,7 +94,7 @@ fn daylight_keeps_opposite_directions_across_the_full_day() {
 }
 
 fn base_tick_rate(admitted: Option<u32>, clock: &crate::units::physics_save::SessionClock, previous_speed: f32) -> u32 {
-    admitted.unwrap_or_else(|| (clock.saved().mTicksPerGameSecond * previous_speed).round() as u32)
+    admitted.unwrap_or_else(|| clock.restored_tick_rate(previous_speed))
 }
 
 #[test]
