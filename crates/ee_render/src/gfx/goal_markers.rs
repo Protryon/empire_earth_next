@@ -81,6 +81,15 @@ pub struct EeGfxGoalStep {
     pub to: Ge3DPoint,
 }
 
+/// The host's goal location: the selected group's unit's queue's goal's (None: no goal there).
+pub type GoalLocation = fn(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    group: Option<ee_sim::ids::GroupId>,
+    unit: u32,
+    queue: u32,
+    goal: u32,
+) -> Option<Ge3DPoint>;
+
 /// Marker callbacks receive the manager’s own session. The selection lasts one rebuild.
 pub struct EeGfxGoalHost {
     /// `gWorld.mCurrentPlayer`
@@ -111,13 +120,7 @@ pub struct EeGfxGoalHost {
         goal: u32,
     ) -> EeGfxGoalStep,
     /// goal `goal`'s location (None: no goal there)
-    pub goal_location: fn(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        group: Option<ee_sim::ids::GroupId>,
-        unit: u32,
-        queue: u32,
-        goal: u32,
-    ) -> Option<Ge3DPoint>,
+    pub goal_location: GoalLocation,
     /// the unit's location on its tile, else its container's
     pub unit_location: fn(
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
