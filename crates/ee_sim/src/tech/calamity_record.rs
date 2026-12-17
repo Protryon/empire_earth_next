@@ -132,7 +132,7 @@ pub enum Release {
 }
 
 impl Release {
-    fn perform(self, owner: &dyn GameWorld, db: &Calamities, handle: usize, media: bool) {
+    fn perform(self, owner: &dyn GameWorld, db: &Calamities, handle: usize) {
         match self {
             #[cfg(not(test))]
             Self::Unit(unit) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
@@ -143,13 +143,12 @@ impl Release {
                 let key = step.key.expect("retained fixture unit");
                 assert!(step.world.units_mut().release_holder(key).unwrap() > 0);
             }),
-            Self::Media { class, caster } if media => {
+            Self::Media { class, caster } => {
                 let class = db.class(ClassKey::Handle(class as u64)).expect("live calamity class");
                 class.unload_assets(owner, caster);
             }
-            Self::StopSounds if media => OrderMedia::StopSounds { handle }.emit(owner),
-            Self::ReleaseSounds if media => OrderMedia::ReleaseSounds { handle }.emit(owner),
-            Self::Media { .. } | Self::StopSounds | Self::ReleaseSounds => {}
+            Self::StopSounds => OrderMedia::StopSounds { handle }.emit(owner),
+            Self::ReleaseSounds => OrderMedia::ReleaseSounds { handle }.emit(owner),
         }
     }
 }
@@ -433,7 +432,7 @@ impl CastAdmission {
             // is no active slot and no Stop, but the cast still owns links.
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&prepared.head.fields, &mut prepared.head.links) {
-                action.perform(owner, db, handle, true);
+                action.perform(owner, db, handle);
             }
             drop(prepared);
             start.finish(db);
@@ -1483,65 +1482,100 @@ impl Calamities {
     /// Release links while retaining the caller's slot.
     #[cfg(not(test))]
     pub fn release_order(&self, owner: &dyn GameWorld, slot: usize) -> bool {
-        self.release_at(owner, slot, AfterRelease::Keep)
+        self.release(owner, ReleaseScope::Keep(slot))
     }
 
-    /// Release the world borrow before each final unit or media action.
-    /// The previous link remains observable until the unit action returns.
+    /// Ordinary holder decrements stay with the link lookup. Final unit
+    /// destruction and media run outside the edit while that link is still visible.
     #[cfg(not(test))]
-    fn release_at(&self, owner: &dyn GameWorld, slot: usize, after: AfterRelease) -> bool {
+    fn release(&self, owner: &dyn GameWorld, mut scope: ReleaseScope<'_>) -> bool {
         use std::ops::ControlFlow::{Break, Continue};
+        enum Pause {
+            Final(crate::units::FinalRelease),
+            Media(usize, Release),
+        }
+        let Some(mut slots) = scope.slots() else { return false };
         let mut destruction = Destruction::default();
         loop {
             let next = owner.update(|world| {
-                let casts = &mut world.active_casts;
-                let Some(entry) = casts.active.get_mut(slot) else { return Break(false) };
-                let head = entry.owned.as_mut();
-                while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
-                    if entry.media || matches!(action, Release::Unit(_)) {
-                        return Continue((entry.handle, entry.media, action));
+                while !slots.is_empty() {
+                    let Some(entry) = world.active_casts.active.get_mut(slots.start) else { return Break(false) };
+                    let head = entry.owned.as_mut();
+                    match destruction.advance(&head.fields, &mut head.links) {
+                        Some(Release::Unit(unit)) => {
+                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                                return Continue(Pause::Final(last));
+                            }
+                        }
+                        Some(action) if entry.media => return Continue(Pause::Media(entry.handle, action)),
+                        Some(_) => {}
+                        None => {
+                            slots.start += 1;
+                            destruction = Destruction::default();
+                        }
                     }
                 }
-                after.finish(casts, slot);
+                scope.finish(self, &mut world.active_casts);
                 Break(true)
             });
             match next {
                 Break(found) => return found,
-                Continue((handle, media, action)) => action.perform(owner, self, handle, media),
+                Continue(Pause::Final(last)) => last.finish(owner),
+                Continue(Pause::Media(handle, action)) => action.perform(owner, self, handle),
             }
+        }
+    }
+
+    /// Stop the original prefix before releasing any of its links. A nested
+    /// cast appended during teardown stays ahead of the repaired file records.
+    #[cfg(not(test))]
+    fn replace_orders(&self, owner: &dyn GameWorld, restored: Option<&mut RepairedCasts>) {
+        let count = self.stop_at(owner, 0).unwrap_or(0);
+        for slot in 1..count {
+            self.stop_order(owner, slot);
+        }
+        if count != 0 || restored.is_some() {
+            self.release(owner, ReleaseScope::Replace { count, restored });
         }
     }
 
     /// Standalone sessions must also release orders that never reached an update.
     #[cfg(not(test))]
     pub fn destroy_orders(&self, owner: &dyn GameWorld) {
-        let Some(count) = self.stop_at(owner, 0) else { return };
-        for slot in 1..count {
-            self.stop_order(owner, slot);
-        }
-        for slot in 0..count {
-            let after = if slot + 1 == count { AfterRelease::DrainThroughSlot } else { AfterRelease::Keep };
-            self.release_at(owner, slot, after);
-        }
+        self.replace_orders(owner, None);
     }
 }
 
-enum AfterRelease {
-    Keep,
-    Retire(usize),
-    DrainThroughSlot,
+enum ReleaseScope<'a> {
+    Keep(usize),
+    Retire { slot: usize, handle: usize },
+    Replace { count: usize, restored: Option<&'a mut RepairedCasts> },
 }
 
-impl AfterRelease {
-    fn finish(&self, casts: &mut ActiveCasts, slot: usize) {
+impl ReleaseScope<'_> {
+    fn slots(&self) -> Option<std::ops::Range<usize>> {
+        Some(match *self {
+            Self::Keep(slot) | Self::Retire { slot, .. } => slot..slot.checked_add(1)?,
+            Self::Replace { count, .. } => 0..count,
+        })
+    }
+
+    fn finish(&mut self, db: &Calamities, casts: &mut ActiveCasts) {
         match self {
-            Self::Keep => {}
-            Self::Retire(handle) => {
-                assert_eq!(casts.active_handle(slot), Some(*handle));
-                casts.remove_active(slot);
+            Self::Keep(_) => {}
+            Self::Retire { slot, handle } => {
+                assert_eq!(casts.active_handle(*slot), Some(*handle));
+                casts.remove_active(*slot);
             }
-            Self::DrainThroughSlot => {
-                casts.active.drain(..=slot);
+            Self::Replace { count, restored } => {
+                casts.active.drain(..*count);
+                if let Some(records) = restored {
+                    for head in records.0.iter_mut().filter_map(Option::take) {
+                        let class =
+                            db.class(ClassKey::Handle(head.links.mClass as u64)).expect("repaired calamity class");
+                        casts.activate_order(head, &class);
+                    }
+                }
             }
         }
     }
@@ -1550,7 +1584,7 @@ impl AfterRelease {
 #[cfg(not(test))]
 impl Retirement<'_> {
     fn release(self, owner: &dyn GameWorld) {
-        assert!(self.tick.db.release_at(owner, self.tick.slot, AfterRelease::Retire(self.handle)));
+        assert!(self.tick.db.release(owner, ReleaseScope::Retire { slot: self.tick.slot, handle: self.handle }));
     }
 }
 
@@ -1751,7 +1785,7 @@ impl RepairedCasts {
         if missing_link {
             let mut destruction = Destruction::default();
             while let Some(action) = destruction.advance(&head.fields, &mut head.links) {
-                action.perform(owner, db, handle, true);
+                action.perform(owner, db, handle);
             }
             return None;
         }
@@ -1790,13 +1824,7 @@ impl RepairedCasts {
     /// calamity phase. Moving the boxes preserves every repaired helper link.
     #[cfg(not(test))]
     pub fn install(&mut self, owner: &dyn GameWorld, db: &Calamities) {
-        db.destroy_orders(owner);
-        owner.update(|world| {
-            for head in self.0.iter_mut().filter_map(Option::take) {
-                let class = db.class(ClassKey::Handle(head.links.mClass as u64)).expect("repaired calamity class");
-                world.active_casts.activate_order(head, &class);
-            }
-        });
+        db.replace_orders(owner, Some(self));
     }
 }
 
