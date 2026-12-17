@@ -1039,6 +1039,10 @@ fn space_placement_registers_campaign_ships_transports_and_planet_fighters() {
 }
 
 fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> Session {
+    create_unit_in(Session::new(), id, category)
+}
+
+fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> Session {
     use ee_sim::{
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
@@ -1046,7 +1050,6 @@ fn assert_created_unit(id: u16, category: ee_sim::unit_ids::EEUnitCategory) -> S
         units::player_lists::PlayerList,
         world::{UnitClass, UnitClassUpgrade},
     };
-    let mut s = Session::new();
     let slot = PlayerId::new(1).unwrap();
     let class_id = ClassId::new(id);
     let marker = category == EEUnitCategory::kUnitCategoryBuilding;
@@ -1987,4 +1990,96 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
     apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0.).unwrap();
     assert!(s.round.victory.cinematic);
     verify(true);
+}
+
+#[test]
+fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_once() {
+    use ee_sim::{
+        ids::ClassId,
+        unit_ids::EEUnitCategory::*,
+        units::{
+            player_units::player_unit_in,
+            tick_driver::offline::{Roster, Seat, UnitArchive},
+        },
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    let slot = PlayerId::new(1).unwrap();
+    let saved = SavedUnitId::from_parts(slot, 6).raw();
+    for (id, category, controller) in [
+        (6, kUnitCategoryHelicopter, None),
+        (847, kUnitCategoryHelicopterTransport, None),
+        (83, kUnitCategoryAirplane, Some(0)),
+        (680, kUnitCategoryAirplane, Some(1)),
+        (758, kUnitCategoryPlanetSpaceship, Some(3)),
+    ] {
+        let session = Session::new();
+        // Portable worlds use the heap. Pooled worlds need an additional
+        // record of freed contact locations to reproduce the next spawn.
+        session.owner.update(|w| w.units_mut().configure_diagnostics(true, false));
+        let s = create_unit_in(session, id, category);
+        let class_id = ClassId::new(id);
+        let (bytes, class, stats, expected, pose) = s.owner.update(|w| {
+            // Remove the unrelated, unregistered sentinel used only to test
+            // the creation effect's ID collision preflight.
+            w.player_mut(slot).unwrap().buckets[5] = Default::default();
+            w.units_mut().remove(s.key).unwrap();
+            let actor = player_unit_in(w, w.player_handle(slot), saved).unwrap().as_handle();
+            if category == kUnitCategoryAirplane {
+                let cx = &mut w.units_mut().get_by_handle_mut(actor).unwrap().complex;
+                cx.mFlightTime -= 23;
+                cx.mAmmunition = cx.mAmmunition.saturating_sub(1);
+            }
+            let unit = w.units().get_by_handle(actor).unwrap();
+            let upgrade = unit.unit.mStats.unwrap();
+            (
+                UnitArchive::capture(w).unwrap().encode().unwrap(),
+                w.class(class_id).unwrap().fields,
+                w.upgrade(upgrade.raw_u64()).unwrap().fields,
+                unit.complex.clone(),
+                unit.physical_model.location,
+            )
+        });
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let mut dest = World::new();
+        dest.units_mut().configure_diagnostics(true, false);
+        let mut seat = Seat::human(slot);
+        seat.next_unit = 7;
+        Roster { seats: vec![seat], teams: vec![] }.install(&mut dest).unwrap();
+        install_task_map(&mut dest);
+        let mut model = UnitClass::new();
+        model.fields = class;
+        dest.unit_classes_mut().insert(class_id, model);
+        let mut upgrade = UnitClassUpgrade::new(Some(class_id));
+        upgrade.fields = stats;
+        let key = dest.register_upgrade(upgrade);
+        let upgrades = &mut dest.player_mut(slot).unwrap().objects.upgrades;
+        upgrades.resize(class_id.index() + 1, 0);
+        upgrades[class_id.index()] = key;
+        let spare = dest.atcs_mut().insert(Default::default());
+        let control = controller.map(|index| {
+            assert!(archive.install(&mut dest).is_err());
+            assert_eq!(dest.unit_count(), 0);
+            let key = dest.atcs_mut().insert(Default::default());
+            dest.player_mut(slot).unwrap().objects.mAirTraffic[index] = Some(key);
+            dest.atcs_mut().get_mut(key).unwrap().used_cargo = 1;
+            assert!(archive.install(&mut dest).is_err());
+            assert_eq!(dest.unit_count(), 0);
+            dest.atcs_mut().get_mut(key).unwrap().used_cargo = 0;
+            key
+        });
+        archive.install(&mut dest).unwrap();
+        archive.restore(&mut dest).unwrap();
+        let unit = player_unit_in(&dest, dest.player_handle(slot), saved).unwrap();
+        assert_eq!(unit.complex, expected);
+        assert_eq!(unit.physical_model.location, pose);
+        assert!(dest.map().unwrap().tile(3, 4).unwrap().has_unit(unit.as_handle()));
+        assert_eq!(dest.atcs().get(spare).unwrap().used_cargo, 0);
+        if let Some(key) = control {
+            assert_eq!(dest.atcs().get(key).unwrap().used_cargo, 3);
+            dest.atcs_mut().get_mut(key).unwrap().used_cargo = 6;
+            assert!(UnitArchive::capture(&dest).is_err());
+            dest.atcs_mut().get_mut(key).unwrap().used_cargo = 3;
+        }
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
 }

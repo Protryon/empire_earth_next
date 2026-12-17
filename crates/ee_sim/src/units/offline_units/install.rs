@@ -46,6 +46,7 @@ impl UnitArchive {
         if self.player.is_none() && world.units().active_resource_users().next().is_some() {
             return Err("destination has resource claims");
         }
+        let flight_controls = self.flight_controls(world, true)?;
         self.queued.check_content(world, self, None)?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
@@ -153,6 +154,9 @@ impl UnitArchive {
                 self.restore_resources(world, &ids, None);
                 self.queued.apply(world, &ids);
             }
+        }
+        for (key, weight) in flight_controls {
+            world.atcs_mut().get_mut(key).expect("validated air controller").used_cargo = weight;
         }
         self.publish_units(world);
         if !self.activity.is_empty() {
