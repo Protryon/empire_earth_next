@@ -31,6 +31,37 @@ pub const EE_UNITS_STATS_SHUTDOWN: u32 = 1;
 pub const EE_UNITS_STATS_LOADING: u32 = 2;
 pub const EE_UNITS_STATS_EDITOR: u32 = 4;
 
+/// The conditions sampled when a series is written. Loading takes
+/// precedence over the editor's exceptions for history and epoch series.
+#[derive(Clone, Copy, Default)]
+pub struct RecordContext {
+    pub shutdown: bool,
+    pub loading: bool,
+    pub editor: bool,
+    pub game_screen_active: bool,
+}
+
+impl RecordContext {
+    pub(crate) fn flags(self) -> u32 {
+        if self.shutdown {
+            EE_UNITS_STATS_SHUTDOWN
+        } else if self.loading {
+            EE_UNITS_STATS_LOADING
+        } else if self.editor && !self.game_screen_active {
+            EE_UNITS_STATS_EDITOR
+        } else {
+            0
+        }
+    }
+
+    /// A saved group reset can address a player awaiting slot installation.
+    pub fn saved_group_reset(self, world: &mut crate::World, player: u64, time: u32) {
+        if let Some(player) = world.player_by_handle_mut(player) {
+            player.stats_store.raise(0x15, 1, time, self.flags());
+        }
+    }
+}
+
 /// One point (`EEStatisticsPoint`: the value, the game time).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsStatPoint {
@@ -354,15 +385,13 @@ impl super::player::PlayerMutation for Record {
         // No UI callback runs inside the player mutation.
         let editor = world.shared.editor.in_editor();
         let state = crate::world::WorldView::from_world(world);
-        let flags = if world.shared.shutting_down() {
-            EE_UNITS_STATS_SHUTDOWN
-        } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
-            EE_UNITS_STATS_LOADING
-        } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
-            EE_UNITS_STATS_EDITOR
-        } else {
-            0
-        };
+        let flags = RecordContext {
+            shutdown: world.shared.shutting_down(),
+            loading: state.as_ref().is_some_and(|v| v.loading_saved_game()),
+            editor,
+            game_screen_active: state.as_ref().is_none_or(|v| v.game_screen_active()),
+        }
+        .flags();
         let time = state.map_or(0, |v| v.game_time() as u32);
         if let Some(pl) = world.player_by_handle_mut(player) {
             self.change.record(pl, self.series.index, time, flags);

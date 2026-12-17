@@ -5,10 +5,8 @@
 //!
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
-mod account;
 pub mod server;
 pub use crate::account_validation::is_valid_birth_date;
-pub use account::{AccountHelp, AccountProfile, LoginNames, ProfileUpdate};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
@@ -433,42 +431,6 @@ pub fn return_to_internet() {
 pub enum InternetPrompt {
     ChooseRoom,
     CreateRoom,
-    Moderate { id: ClientId, name: String, kind: ModerationKind },
-    Restrictions,
-}
-
-/// A row belongs to one server response and one list. WON names need not be unique.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RestrictionKey {
-    pub server_wide: bool,
-    pub revision: u64,
-    pub user_id: u32,
-    pub muted: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InternetRestriction {
-    pub key: RestrictionKey,
-    pub name: String,
-    pub reason: String,
-    pub remaining_mins: u32,
-}
-
-/// The routing server indexes games by group, independent of the LAN address list.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InternetGame {
-    pub details: server::Details,
-    pub options: Option<GameOptions>,
-    pub id: u16,
-    pub name: String,
-    pub host: String,
-    pub players: u8,
-    pub capacity: u8,
-    pub skill: u8,
-    pub join_allowed: bool,
-    pub in_progress: bool,
-    pub password: bool,
-    pub ping: Option<u16>,
 }
 
 fn join_staged_game(game: isize) {
@@ -485,26 +447,6 @@ pub struct RoomId {
     pub port: u16,
     /// A server entry joins its preferred public chat group.
     pub group: Option<u16>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InternetRoom {
-    pub id: RoomId,
-    pub name: String,
-    pub users: u16,
-    pub capacity: u16,
-    pub password: bool,
-}
-
-/// Game types used by QuickPlayCtrl and the routing server.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(i32)]
-pub enum QuickPlaySkill {
-    #[default]
-    Novice = 1,
-    Intermediate = 2,
-    Advanced = 3,
-    Expert = 4,
 }
 
 /// Account-wide friend status. Anonymous accounts expose no location.
@@ -556,42 +498,6 @@ pub enum PlayerCommand {
     Friend(bool),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InternetPlayer {
-    pub id: ClientId,
-    pub name: String,
-    pub options: PlayerOptions,
-    pub is_me: bool,
-    pub friend: bool,
-    pub muted: bool,
-    pub ignored: bool,
-    pub moderator: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum InternetPlayerAction {
-    Menu { user_id: u32, command: PlayerCommand },
-    AddFriend,
-    Ignore(bool),
-    Moderate(Moderation),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ModerationKind {
-    Warn,
-    Mute,
-    Unmute,
-    Kick,
-    Ban,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Moderation {
-    pub kind: ModerationKind,
-    pub duration_mins: u32,
-    pub comment: String,
-}
-
 /// Identity captured when a private message arrives. The routing client id can be
 /// reassigned after a disconnect.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -627,23 +533,6 @@ pub fn send_game_whisper(target: &WhisperTarget, text: &str) {
     if let Some(lan) = crate::gameprv::lan_logic() {
         lan.send_whisper(&text.encode_utf16().collect::<Vec<_>>(), target.id);
     }
-}
-
-/// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum InternetChatChannel {
-    Emote,
-    System,
-    Room,
-    IncomingWhisper,
-    OutgoingWhisper(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InternetChatLine {
-    pub sender: String,
-    pub channel: InternetChatChannel,
-    pub text: String,
 }
 
 /// Slash commands are parsed on the lobby thread against its current client
@@ -1153,15 +1042,6 @@ pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
     crate::lobby_options::set(pref, value);
 }
 
-/// The Internet options' own check boxes (LobbyOptionsCtrl(false)'s, besides [`LobbyOptionFlag`]'s).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InternetOptionFlag {
-    AutoAfk,
-    AutoPingGames,
-    FilterDirtyWords,
-    AnonymousToFriends,
-}
-
 /// Updates the `Default Tab` preference (`TabSelect`).
 pub fn set_default_tab(name: &str) {
     if !is_open() {
@@ -1245,14 +1125,6 @@ fn location_from<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<&'a str
     })
 }
 
-/// Both browser tabs in InternetScreen.cfg share the LAN Help document reader.
-/// The server bulletin shown at login is a separate resource.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct InternetDocuments {
-    pub news: HelpBrowserState,
-    pub help: HelpBrowserState,
-}
-
 fn help_page() -> String {
     let cfg = read_local(crate::lobby_data::resource_file(b"LanScreen.cfg"))
         .map(|b| crate::lobbystrings::decode(&b))
@@ -1317,8 +1189,6 @@ pub enum LobbyDialogKind {
     },
     /// `TOUDialog` (`AccountLogic::ShowTOU`).
     TermsOfUse,
-    /// `CreditsDialog` (`AccountLogic::ShowCredits`).
-    Credits,
     CreateGame {
         internet: bool,
     },
@@ -1405,39 +1275,6 @@ enum DialogOwner {
 struct DialogEntry {
     dialog: LobbyDialog,
     owner: DialogOwner,
-}
-
-/// A configured credits line with its resolved RGB colour.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CreditLine {
-    pub text: String,
-    pub color: u32,
-}
-
-thread_local! {
-    static CREDITS: std::cell::RefCell<Vec<CreditLine>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-pub(crate) fn reset_credits() {
-    CREDITS.with(|rows| rows.borrow_mut().clear());
-}
-
-pub(crate) fn add_credit(text: String, color: u32) {
-    CREDITS.with(|rows| {
-        let mut rows = rows.borrow_mut();
-        // ScrollingTextComponent::AddLine inherits the previous colour when omitted.
-        let color = if color == u32::MAX { rows.last().map_or(0, |r| r.color) } else { color };
-        rows.push(CreditLine { text, color });
-    });
-}
-
-/// CreditsDialog.cfg and its optional game include, in configuration order.
-pub fn active_credits() -> Vec<CreditLine> {
-    if active_dialog_kind() == Some(LobbyDialogKind::Credits) {
-        CREDITS.with(|rows| rows.borrow().clone())
-    } else {
-        Vec::new()
-    }
 }
 
 thread_local! {
@@ -1561,13 +1398,6 @@ pub fn active_dialog() -> Option<LobbyDialog> {
 /// Inspect the active kind without copying its document text during event routing.
 pub fn active_dialog_kind() -> Option<LobbyDialogKind> {
     DIALOG_STACK.with(|s| s.borrow().last().map(|e| e.dialog.kind))
-}
-
-/// Read only the requested document, or empty text when another prompt is on top.
-pub fn active_dialog_details(kind: LobbyDialogKind) -> String {
-    DIALOG_STACK.with(|s| {
-        s.borrow().last().filter(|e| e.dialog.kind == kind).map(|e| e.dialog.details.clone()).unwrap_or_default()
-    })
 }
 
 /// Number of currently nested `lobbyops.rs` modal dialogs on the UI thread (`0` when none).
@@ -2013,27 +1843,6 @@ mod tests {
         cancel_input_dialogs();
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());
         assert_eq!(dialog_depth(), 0);
-    }
-
-    #[test]
-    fn credits_keep_blank_rows_and_inherit_colours_until_resource_reload() {
-        reset_credits();
-        add_credit("Intro".into(), u32::MAX);
-        add_credit("Title".into(), 0x80);
-        add_credit(String::new(), u32::MAX);
-        add_credit("Name".into(), 0x800000);
-        add_credit("Next".into(), u32::MAX);
-        assert!(active_credits().is_empty());
-        ask_input(LobbyDialogKind::Credits, |_| {});
-        let rows = active_credits();
-        let lines: Vec<_> = rows.iter().map(|r| (r.text.as_str(), r.color)).collect();
-        assert_eq!(lines, [("Intro", 0), ("Title", 0x80), ("", 0x80), ("Name", 0x800000), ("Next", 0x800000)]);
-        end_dialog(false);
-        assert!(active_credits().is_empty());
-        reset_credits();
-        ask_input(LobbyDialogKind::Credits, |_| {});
-        assert!(active_credits().is_empty());
-        end_dialog(false);
     }
 
     #[test]

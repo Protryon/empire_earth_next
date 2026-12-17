@@ -171,7 +171,8 @@ impl MarkerSource {
                     (unit, id, queue)
                 }
             };
-            world.show_group_marker(ag::GroupMarker { group, target, player_id, command, queue });
+            let order = ag::MarkerOrder { group, target, player_id, command, queue };
+            order.publish(world);
         })
     }
 }
@@ -180,7 +181,7 @@ fn group_key(group: u64) -> go::G {
     group as go::G
 }
 
-fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Option<super::goal_obj::GoalCall> {
+pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Option<super::goal_obj::GoalCall> {
     let (goal, unload) = plan.advance(world)?;
     if unload {
         go::GroupOrder { group: plan.group, together: Some(true), ..Default::default() }.apply_in(world);

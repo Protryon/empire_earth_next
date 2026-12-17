@@ -198,7 +198,6 @@ ee_globals! {
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
-    val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
@@ -311,11 +310,12 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 41);
+        assert_eq!(NAMES.len(), 40);
         for retired in [
             "gDataPath",
             "gPhysicsSteppingUnit",
             "gCollisionPeriod",
+            "gCollisionDetectionUnit",
             "gGhostUnitsChanged",
             "gSightUpdatesEnabled",
             "gFreeCamera",

@@ -302,7 +302,7 @@ impl UnitStep<'_> {
         Some(next)
     }
 
-    pub(super) fn drop_path(&mut self) {
+    pub(crate) fn drop_path(&mut self) {
         self.edit_path(PathEdit::Remove(PathRemoval::All));
     }
 

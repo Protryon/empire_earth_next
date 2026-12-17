@@ -114,7 +114,7 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
     use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 
     let cem = CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 1, frame: 2, sub_model: 0, lod: 2 }),
         name: b"quad".to_vec(),
         center: vec![0.0, 0.0, 0.0],
@@ -797,7 +797,7 @@ fn verify_store_loaded_differential_collision(model: &CemModel, label: &str) -> 
         |r, h| r.info(h).frame_count(),
         label,
     );
-    assert_eq!(cache.remove(root), crate::ge::managers::OK);
+    assert_eq!(cache.remove(root), Ok(()));
     hits
 }
 

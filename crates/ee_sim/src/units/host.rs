@@ -212,11 +212,9 @@ pub trait Host {
     fn unit_order_build(&mut self, unit: u32, target: u32);
     /// `unit->StartAction(action)`, then `unit->mUnitClass->ActionChanged(unit)`
     fn unit_start_action(&mut self, unit: u32, action: i32);
-    /// the farm of the unit's load goal: `EEGoalCast<EEUGGather>(unit->GetLoadGoal())`'s resource when it is a farm,
-    /// its complex unit as an id (EE_UNIT_ID_NONE: no such goal, no resource or not a farm)
-    fn unit_load_farm(&mut self, unit: u32) -> u32;
-    /// `EEGetFarmDropSites(farm, sites)`: the player's granaries at the farm's corners and sides, as ids
-    fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool;
+    /// Resolve the worker's gather goal and its farm's drop sites together.
+    /// A farm without a usable site still has an ID for the order trace.
+    fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>) -> u32;
     /// `target->CanTake(unit, unit->mResourceType)`
     fn can_take(&mut self, target: u32, unit: u32) -> bool;
     /// Non-farm orders require a positive load before checking the destination.
@@ -788,18 +786,19 @@ pub mod game {
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action)
         }
-        fn unit_load_farm(&mut self, unit: u32) -> u32 {
-            UhGame(self.owner).unit_load_farm(unit)
-        }
-        fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
-            out.clear();
+        fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>) -> u32 {
+            sites.clear();
             let mut notes = crate::units::gather_world::FarmNotes::default();
-            UnitQueries::order(farm).inspect_target_for(self.owner, |target| {
-                let handles = notes.drop_sites(target.world, target.handle);
-                out.extend(uh::ids_of(target.world, &handles));
+            let farm = UnitQueries::order(unit).inspect_target_for(self.owner, |order| {
+                let farm = order.load_farm();
+                if farm != EE_UNIT_ID_NONE {
+                    let handles = notes.drop_sites(order.world, order.target(farm));
+                    sites.extend(uh::ids_of(order.world, &handles));
+                }
+                farm
             });
             notes.publish();
-            !out.is_empty()
+            farm
         }
         fn can_take(&mut self, target: u32, unit: u32) -> bool {
             UhGame(self.owner).can_deliver(unit, target, false)
@@ -1631,15 +1630,15 @@ pub(crate) mod tests {
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             self.calls.push(Call::StartAction(unit, action));
         }
-        fn unit_load_farm(&mut self, unit: u32) -> u32 {
+        fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>) -> u32 {
             self.calls.push(Call::LoadFarm(unit));
-            self.load_farms.get(&unit).copied().unwrap_or(EE_UNIT_ID_NONE)
-        }
-        fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
-            self.calls.push(Call::DropSites(farm));
-            out.clear();
-            out.extend(self.drop_sites.get(&farm).into_iter().flatten());
-            !out.is_empty()
+            let farm = self.load_farms.get(&unit).copied().unwrap_or(EE_UNIT_ID_NONE);
+            sites.clear();
+            if farm != EE_UNIT_ID_NONE {
+                self.calls.push(Call::DropSites(farm));
+                sites.extend(self.drop_sites.get(&farm).into_iter().flatten());
+            }
+            farm
         }
         fn can_take(&mut self, target: u32, unit: u32) -> bool {
             self.calls.push(Call::CanTake(target, unit));

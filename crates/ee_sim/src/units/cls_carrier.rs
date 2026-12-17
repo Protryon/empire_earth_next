@@ -74,10 +74,9 @@ pub trait CarrierHost: MoveHost {
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint);
     /// `EELocationGoalPoint(unit->GetGoal())`
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
-    /// without a home base: the first air traffic slot's airport, else the unit killed; the home base after
-    fn home_first_slot(&mut self, unit: u64) -> u64;
-    /// Keep the flight's stream with its destination through path callbacks.
-    fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>);
+    /// Keep the starting position before assigning the airport. The route
+    /// uses its live tile after any home change or kill callback.
+    fn start_holding(&mut self, class: u64, unit: u64) -> Option<Arc<RandomStream>>;
     /// Disable commands and take the height of the route left by path callbacks.
     fn finish_holding(&mut self, class: u64, unit: u64);
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`; `gContinentManager.CanGetTo(unit, x, y)`
@@ -295,16 +294,7 @@ pub fn circle_side<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) {
 /// `EEAirplaneHoldingPattern`: circles over its home airport at cruising height (a home base found first; killed
 /// when there is none), not commandable.
 pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) {
-    let t = h.location(unit);
-    let position = at(t.x(), t.y(), t.z());
-    if h.home_base(unit) == 0 && h.home_first_slot(unit) == 0 {
-        return;
-    }
-    h.drop_path(unit);
-    let home = h.home_base(unit);
-    let (tile, random) = h.holding_base(home);
-    let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, h.flight_command(cls, unit).cruise);
-    path_toward(h, unit, position, target, true);
+    let Some(random) = h.start_holding(cls, unit) else { return };
     random_side(h, unit, &random);
     h.finish_holding(cls, unit);
 }

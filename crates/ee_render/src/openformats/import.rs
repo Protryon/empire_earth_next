@@ -14,10 +14,6 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 use ee_base::png::{fail, Failure};
 use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts, SharedFrames};
 
-/// `kErrorOK` and `kErrorFailed` (`LowLevelEngineCore.h`).
-const OK: i32 = 0;
-const FAILED: i32 = 9;
-
 fn f32r(v: f64) -> f32 {
     v as f32
 }
@@ -845,7 +841,7 @@ fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemMode
     };
     if *poisoned || counts.polygon == 0 || counts.vertex == 0 || counts.material == 0 || counts.frame == 0 {
         *poisoned = true;
-        return CemModel { result: FAILED, ..CemModel::default() };
+        return CemModel::refused();
     }
     let to_point = |v: &[f32]| Ge3DPoint { x: v[0], y: v[1], z: v[2] };
     let lods = m
@@ -887,7 +883,7 @@ fn to_cem_model(m: &Model, shared: SharedFrames, poisoned: &mut bool) -> CemMode
         })
         .collect();
     let mut out = CemModel {
-        result: OK,
+        result: Ok(()),
         counts: Some(counts),
         name: up_to_nul(&m.name),
         center: m.center.to_vec(),
@@ -912,6 +908,7 @@ fn up_to_nul(s: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::geom::model_store::ModelError;
 
     // One triangle, 2 frames (one morph target), a tag point; the buffer inline as base64.
     fn triangle_gltf() -> Vec<u8> {
@@ -1055,7 +1052,7 @@ mod tests {
     #[test]
     fn the_stored_model_of_a_triangle() {
         let m = gltf_to_model(&triangle_gltf(), None, SharedFrames(&[])).unwrap();
-        assert_eq!(m.result, OK);
+        assert!(m.result.is_ok());
         let c = m.counts.unwrap();
         assert_eq!((c.polygon, c.vertex, c.tag_point, c.material, c.frame, c.sub_model, c.lod), (1, 3, 1, 1, 2, 0, 1));
         assert_eq!(m.name, b"box".to_vec());
@@ -1104,17 +1101,17 @@ mod tests {
         root.children = vec![a, ok()];
         let mut poisoned = false;
         let m = to_cem_model(&root, SharedFrames(&[]), &mut poisoned);
-        assert_eq!(m.result, OK);
+        assert!(m.result.is_ok());
         assert_eq!(m.sub_models.len(), 2);
         for sub in &m.sub_models {
             // the second read the first one's bytes again
-            assert_eq!(sub.result, FAILED);
+            assert_eq!(sub.result, Err(ModelError::Refused));
             assert!(sub.counts.is_none());
             assert!(sub.sub_models.is_empty());
         }
         let mut poisoned = false;
         let fine = to_cem_model(&ok(), SharedFrames(&[]), &mut poisoned);
-        assert_eq!(fine.result, OK);
+        assert!(fine.result.is_ok());
         assert!(!poisoned);
     }
 

@@ -46,7 +46,7 @@ impl Hash {
 }
 
 fn hash_model(h: &mut Hash, m: &CemModel) {
-    h.u(m.result as u64);
+    h.u(m.status() as u64);
     match m.counts {
         None => h.u(0),
         Some(c) => {

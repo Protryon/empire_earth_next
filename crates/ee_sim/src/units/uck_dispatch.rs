@@ -583,16 +583,6 @@ pub mod game {
         }
         crate::units::host_fwd::apply_influence(influence);
     }
-    pub(crate) fn unload_at(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, x: i64, y: i64) {
-        use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};
-        let h = &mut Game::for_owner(owner);
-        let kinds = h.map_records(|world| class_kinds(world, class));
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            ucx_transports::fortress_unload_at(h, class, unit, x, y);
-        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            ucx_transports::unload_at(h, class, unit, x, y);
-        }
-    }
     pub(crate) fn call_paratroop_plane(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
         let Some(start) = (UnitQueries { unit, class }).inspect_link_for(owner, |world, u| {

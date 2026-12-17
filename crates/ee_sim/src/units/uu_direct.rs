@@ -37,7 +37,7 @@ pub fn can_stand_on(owner: &dyn GameWorld, x: i32, y: i32, unit: u64) -> bool {
 
 /// `EEIsLineBlocked` with its outputs dropped.
 pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    game!(ffi::line_blocked_in(owner, [x1, y1], [x2, y2]).0)
+    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2]))
 }
 
 /// `EEGetAttackPart`.

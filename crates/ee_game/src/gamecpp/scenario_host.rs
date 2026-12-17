@@ -129,10 +129,10 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         }
     }
     fn letterbox_out() {
-        graphics_post(0x509, 3000);
+        graphics_post(0x509, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
     fn letterbox_in() {
-        graphics_post(0x508, 3000);
+        graphics_post(0x508, ee_sim::scenario::cinematic::LETTERBOX_MS as usize);
     }
     fn fade_in() {
         graphics_post(0x506, 0);
@@ -171,16 +171,17 @@ fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
     camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
 }
 
-/// A manual request clears the flag even if the game is paused.
+/// Consume the identified completion before checking pause, so a paused
+/// game resumes presentation from the queue on its next unpaused round.
 pub(crate) fn show_dialog(
     owner: &crate::sim_world::WorldCell,
     view: ee_sim::world::WorldView<'_>,
     manager: ee_sim::ids::ScenarioManagerId,
+    id: ee_sim::scenario::round::DialogId,
 ) {
-    owner.update(std::panic::Location::caller(), |world| {
-        world.scenario_mut().manager_mut(manager).expect("live manager").fields.mIsShowingDialog = false;
-    });
-    present_dialog(owner, &owner.shared(), view, manager);
+    if owner.update(std::panic::Location::caller(), |world| id.complete(world, manager)) {
+        present_dialog(owner, &owner.shared(), view, manager);
+    }
 }
 
 fn present_dialog(
@@ -199,12 +200,19 @@ fn present_dialog(
         return;
     }
     let mut dialog = Dialog::Choose;
+    let mut key = None;
     loop {
-        let action =
-            owner.update(std::panic::Location::caller(), |world| dialog.resume(world, manager, view.in_cinematic()));
+        let action = owner.update(std::panic::Location::caller(), |world| {
+            let action = dialog.resume(world, manager, view.in_cinematic());
+            if let Finish(_) = action {
+                let id = world.scenario().manager(manager).unwrap().fields.mShowingDialog.expect("posted dialog");
+                owner.route_dialog(key, id);
+            }
+            action
+        });
         match action {
             Stop => Game::stop_sounds(),
-            Post(message) => crate::screens::ui_objects::post_dialog(message),
+            Post(message) => key = crate::screens::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(ScenarioSession { owner, shared }) {
                     camera.clear_dialog_camera()
@@ -250,32 +258,23 @@ pub(crate) fn update_manager(
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
-    use ee_sim::scenario::{
-        entry,
-        round::{Schedule, Work},
-    };
-    let mut host = entry::begin_round::<Game>(manager, difficulty, view, owner, shared);
-    let mut schedule = Schedule::new(view.game_speed(), g_physics_saved().mTickSeconds);
-    loop {
-        let (work, capture) =
-            owner.update(std::panic::Location::caller(), |world| host.advance_round(world, &mut schedule));
-        capture.publish(&shared.recording);
-        match work {
-            Work::Dialog => present_dialog(owner, shared, view, manager),
-            Work::Camera => move_camera_to_start(owner, shared, manager),
-            Work::Trigger(trigger) => host.evaluate_trigger(&mut schedule, trigger),
-            Work::Timed(effect, cinematic) => host.execute_timed(effect, cinematic),
-            Work::Idle | Work::CompletedRound => break,
+    use ee_sim::scenario::{entry, round::RoundAction::*};
+    let mut round = entry::begin_round::<Game>(
+        manager,
+        difficulty,
+        view,
+        owner,
+        shared,
+        view.game_speed(),
+        g_physics_saved().mTickSeconds,
+    );
+    while let Some(action) = round.run() {
+        match action {
+            Advance => owner.update(std::panic::Location::caller(), |world| round.advance(world)),
+            Dialog => present_dialog(owner, shared, view, manager),
+            Camera => move_camera_to_start(owner, shared, manager),
+            CheckEnding(check) => owner.update(std::panic::Location::caller(), |world| check.apply(world)),
         }
-    }
-    let ending = owner.inspect(std::panic::Location::caller(), |world| {
-        world.scenario().manager(manager).expect("live manager").fields.mIsEndingCinematic
-    });
-    if ending && g::get!(gF4BE374) == 1. {
-        owner.update(std::panic::Location::caller(), |world| {
-            world.scenario_mut().manager_mut(manager).expect("live manager").fields.mIsEndingCinematic = false
-        });
-        ee_sim::scenario::cinematic::exit_cinematic(&mut host);
     }
 }
 

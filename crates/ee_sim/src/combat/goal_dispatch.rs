@@ -4,7 +4,7 @@ use crate::combat::goal_attack::{self as attack, attack_of_for};
 use crate::combat::goal_heal::{self as heal, heal_of_for, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
     goal_drop, ground_create, ground_destination, ground_load, ground_of_for, ground_save, read_goal, EeCombatGoalIo,
-    EeCombatGoalTable, GoalCapture, GoalHost, GoalPatch, TableHost, ACTION_CHECK_RANGE,
+    EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::units::goal_obj::GoalMutation;
 use crate::units::rust_goal::GoalAction;
@@ -13,6 +13,15 @@ use crate::units::rust_goal::GoalAction;
 pub const GOAL_ATTACK_UNIT: u8 = 2;
 pub const GOAL_ATTACK_GROUND: u8 = 3;
 use crate::combat::goals::CombatGoal;
+
+/// Missing or unknown kinds use the attack-unit handler, as in body().
+pub(crate) fn checksum_in(record: crate::units::goal_obj::GoalRecord<'_>) -> i64 {
+    i64::from(match record.base.map(|g| g.kind) {
+        Some(GOAL_HEAL_UNIT) => heal::checksum_in(record),
+        Some(GOAL_ATTACK_GROUND) => record.ground().checksum(),
+        _ => attack::checksum_in(record),
+    })
+}
 
 fn bits_of(p: [f32; 3]) -> [u32; 3] {
     [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()]
@@ -199,14 +208,7 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::Destroy => {
             heal::destroy(h, goal);
-            goal_drop(h.session(), goal);
             0
-        }
-        GoalAction::Clone => {
-            let target = heal::heal_target_for(h.session(), goal);
-            let copy = h.allocate_goal(GOAL_HEAL_UNIT, b != 0);
-            heal::create(h, copy, target);
-            copy as i64
         }
         GoalAction::Dump | GoalAction::DebugLine | GoalAction::DebugText => {
             heal_text(op, goal, &mut TextHost { host: h, append: text });
@@ -235,21 +237,62 @@ fn heal_body<H: GoalHost>(
             0
         }
         GoalAction::MaxPathAttempts => 3,
-        GoalAction::Suits => {
-            let target = heal::heal_target_for(h.session(), goal);
-            let result = h.can_heal(a, target);
-            read_goal(h.session(), goal, |record| {
-                record.observe(a, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] })
-            })
-            .commit(h);
-            i64::from(result)
-        }
+        GoalAction::Suits => i64::from(heal::suits(h, goal, a)),
         GoalAction::Work => {
             heal::work(h, goal, a);
             0
         }
         // the start (empty), the owner, the path attempts, the base goal's empty slots
         _ => 0,
+    }
+}
+
+/// The source record, allocation and constructor share one World. None
+/// of these constructors dispatches callbacks or releases an existing goal.
+pub(crate) enum CombatCopy {
+    Attack { kind: u8, source: u64, arg: bool },
+    Ground(u64, bool),
+    Heal(u64, bool),
+}
+
+impl CombatCopy {
+    pub(crate) fn for_kind(kind: u8, source: u64, arg: bool) -> Option<Self> {
+        Some(match kind {
+            GOAL_ATTACK_UNIT => Self::Attack { kind, source, arg },
+            GOAL_ATTACK_GROUND => Self::Ground(source, arg),
+            GOAL_HEAL_UNIT => Self::Heal(source, arg),
+            _ => return None,
+        })
+    }
+}
+
+impl GoalMutation for CombatCopy {
+    type Pending = u64;
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
+        use crate::units::goal_obj::{GoalRecord, GoalSeed};
+        let allocate = |world: &mut crate::World, kind, arg| {
+            GoalSeed::Bare(kind).insert_in(world, arg).expect("combat goal allocation")
+        };
+        match self {
+            Self::Attack { kind, source, arg } => {
+                let copy = allocate(world, kind, arg);
+                let state = GoalRecord::in_world(world, source).attack();
+                attack::clone_in(world, copy, state);
+                copy
+            }
+            Self::Ground(source, arg) => {
+                let copy = allocate(world, GOAL_ATTACK_GROUND, arg);
+                let state = GoalRecord::in_world(world, source).ground();
+                world.goals_mut().set_kind_state(copy, crate::world::GoalKind::AttackGround(state));
+                copy
+            }
+            Self::Heal(source, arg) => {
+                let target = GoalRecord::in_world(world, source).heal().target;
+                let copy = allocate(world, GOAL_HEAL_UNIT, arg);
+                heal::clone_in(world, copy, target);
+                copy
+            }
+        }
     }
 }
 
@@ -266,6 +309,13 @@ pub fn body<H: GoalHost>(
     h: &mut H,
     text: &mut dyn FnMut(&str),
 ) -> i64 {
+    if op == GoalAction::Clone {
+        // Missing and unknown kinds inherit the attack handler while
+        // retaining their original kind in the newly allocated record.
+        let copy =
+            CombatCopy::for_kind(kind, goal, b != 0).unwrap_or(CombatCopy::Attack { kind, source: goal, arg: b != 0 });
+        return copy.commit_for(h.session()) as i64;
+    }
     if kind == GOAL_HEAL_UNIT {
         return heal_body(op, goal, a, b, point, h, text);
     }
@@ -299,11 +349,6 @@ pub fn body<H: GoalHost>(
                 attack::destroy(h, goal);
             }
             0
-        }
-        GoalAction::Clone => {
-            let copy = h.allocate_goal(kind, b != 0);
-            GoalPatch::Copy { source: goal, destination: copy, ground }.commit_for(h.session());
-            copy as i64
         }
         GoalAction::Dump | GoalAction::DebugLine | GoalAction::DebugText => {
             let mut t = TextHost { host: h, append: text };

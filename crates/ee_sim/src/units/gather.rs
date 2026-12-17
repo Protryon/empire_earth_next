@@ -276,6 +276,21 @@ pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
 
 /// What the gatherer's search results and world calls are (the FFI adapter; the tests' mock).
 pub trait GatherHost: BuildHost {
+    fn change_link(&mut self, goal: u64, link: GatherLink, unit: u64) {
+        use super::goal_obj::GoalMutation;
+        let mut change = ChangeLink { goal, link, unit, resumed: false };
+        loop {
+            let Some(last) = change.commit_for(self.world_owner()) else { return };
+            #[cfg(not(test))]
+            last.finish(self.world_owner());
+            #[cfg(test)]
+            self.dereference(last.unit);
+            if matches!(link, GatherLink::ReplaceStorage(_)) {
+                return;
+            }
+            change.resumed = true;
+        }
+    }
     fn install_gather(&mut self, goal: u64, resource: u64, storage: u64) {
         use super::goal_obj::GoalMutation;
         NewGather { goal, resource, storage }.commit_for(self.world_owner());
@@ -366,28 +381,78 @@ pub trait GatherHost: BuildHost {
     fn reset_active_path(&mut self, unit: u64, finished: Option<u64>);
 }
 
-/// `SetResource`: the reference moved.
-fn set_resource(goal: u64, unit: u64, host: &mut dyn GatherHost) {
-    let old = state(host, goal).resource.object();
-    if old != 0 {
-        host.dereference(old);
-    }
-    Edit::Resource(Held::of(unit)).apply_for(host, goal);
-    if unit != 0 {
-        host.reference(unit);
+#[derive(Clone, Copy)]
+pub enum GatherLink {
+    Resource,
+    Storage,
+    ReplaceStorage(u64),
+}
+
+#[derive(Clone, Copy)]
+struct ChangeLink {
+    goal: u64,
+    link: GatherLink,
+    unit: u64,
+    resumed: bool,
+}
+
+impl super::goal_obj::GoalMutation for ChangeLink {
+    type Pending = Option<super::cu_records::FinalRelease>;
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::cu_records::FinalRelease;
+        use super::step::UnitStep;
+        let Self { goal, link, mut unit, resumed } = self;
+        let mut release_after = None;
+        if !resumed {
+            let g = state_in(world, goal);
+            let old = match link {
+                GatherLink::Resource => g.resource.object(),
+                GatherLink::Storage | GatherLink::ReplaceStorage(_) => g.storage.object(),
+            };
+            if let GatherLink::ReplaceStorage(expected) = link {
+                if old == 0 || old != expected {
+                    return None;
+                }
+                let player = |handle| {
+                    if handle == 0 {
+                        return 0;
+                    }
+                    crate::world::UnitView::from_world_handle(world, handle)
+                        .expect("a unit handle")
+                        .player_in(world)
+                        .map_or(0, |p| p.handle())
+                };
+                if player(unit) != player(old) {
+                    unit = 0;
+                }
+                // ReplaceUnit publishes and retains the replacement before releasing the old storage.
+                release_after = Some(old);
+            } else if old != 0 {
+                // SetResource and SetStorage let the old unit see its link during destruction.
+                if let Some(last) = FinalRelease::take(world, old) {
+                    return Some(last);
+                }
+            }
+        }
+        let edit = match link {
+            GatherLink::Resource => Edit::Resource(Held::of(unit)),
+            _ => Edit::Storage(Held::of(unit)),
+        };
+        edit.apply_in(world.goals_mut(), goal);
+        if unit != 0 {
+            UnitStep::for_tick(world, unit).retain();
+        }
+        release_after.and_then(|old| FinalRelease::take(world, old))
     }
 }
 
-/// `SetStorage`: the reference moved.
+fn set_resource(goal: u64, unit: u64, host: &mut dyn GatherHost) {
+    host.change_link(goal, GatherLink::Resource, unit);
+}
+
 fn set_storage(goal: u64, unit: u64, host: &mut dyn GatherHost) {
-    let old = state(host, goal).storage.object();
-    if old != 0 {
-        host.dereference(old);
-    }
-    Edit::Storage(Held::of(unit)).apply_for(host, goal);
-    if unit != 0 {
-        host.reference(unit);
-    }
+    host.change_link(goal, GatherLink::Storage, unit);
 }
 
 /// `EEUGGather(inResource, inStorage, inArg)`: both referenced, the destination at the resource's tile (else the
@@ -754,21 +819,11 @@ fn evaluate_state(g: Gather, unit: u64, event: i64, host: &mut dyn GatherHost) -
 
 /// `ReplaceUnit`: the storage replaced by the new unit when the same player owns it, else dropped.
 fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn GatherHost) {
-    let s = state(host, goal).storage.object();
-    if s != old || old == 0 {
-        return;
-    }
-    if host.build_unit(new).player == host.build_unit(s).player {
-        Edit::Storage(Held::Object(new)).apply_for(host, goal);
-        host.reference(new);
-    } else {
-        Edit::Storage(Held::None).apply_for(host, goal);
-    }
-    host.dereference(old);
+    host.change_link(goal, GatherLink::ReplaceStorage(old), new);
 }
 
 /// `GetGoalLocation`: the waiting area while waiting with no current target, else the destination.
-fn location(g: Gather) -> [f32; 3] {
+pub(super) fn location(g: Gather) -> [f32; 3] {
     let target = (g.gathering && g.resource != Held::None) || (!g.gathering && g.storage != Held::None);
     if !target && g.waiting {
         g.waiting_area
@@ -801,13 +856,16 @@ fn id_or(unit: Held, none: u32, host: &mut dyn GatherHost) -> u32 {
 
 /// The checksum after the base goal's: the waiting area's and destination's bits, the ids, the flags.
 pub fn checksum(goal: u64, host: &mut dyn GatherHost) -> i64 {
-    let g = state(host, goal);
+    checksum_of(state(host, goal), |held| id_or(held, 0, host))
+}
+
+pub(super) fn checksum_of(g: Gather, mut id: impl FnMut(Held) -> u32) -> i64 {
     let mut sum = 0i32;
     for v in g.waiting_area.iter().chain(g.destination.iter()) {
         sum = sum.wrapping_add(bits(*v));
     }
-    sum = sum.wrapping_add(id_or(g.resource, 0, host) as i32);
-    sum = sum.wrapping_add(id_or(g.storage, 0, host) as i32);
+    sum = sum.wrapping_add(id(g.resource) as i32);
+    sum = sum.wrapping_add(id(g.storage) as i32);
     sum = sum.wrapping_add(i32::from(g.waiting)).wrapping_add(i32::from(g.gathering));
     i64::from(sum)
 }
@@ -1165,6 +1223,34 @@ mod tests {
     }
 
     impl GatherHost for World {
+        fn change_link(&mut self, goal: u64, link: GatherLink, new: u64) {
+            if let GatherLink::ReplaceStorage(old) = link {
+                let s = state(self, goal).storage.object();
+                if s != old || old == 0 {
+                    return;
+                }
+                if self.build_unit(new).player == self.build_unit(s).player {
+                    Edit::Storage(Held::Object(new)).apply_for(self, goal);
+                    self.reference(new);
+                } else {
+                    Edit::Storage(Held::None).apply_for(self, goal);
+                }
+                self.dereference(old);
+                return;
+            }
+            let g = state(self, goal);
+            let (old, edit) = match link {
+                GatherLink::Resource => (g.resource.object(), Edit::Resource(Held::of(new))),
+                _ => (g.storage.object(), Edit::Storage(Held::of(new))),
+            };
+            if old != 0 {
+                self.dereference(old);
+            }
+            edit.apply_for(self, goal);
+            if new != 0 {
+                self.reference(new);
+            }
+        }
         fn install_gather(&mut self, goal: u64, resource: u64, storage: u64) {
             let mut g = Gather::empty();
             g.resource = Held::of(resource);
@@ -1341,6 +1427,26 @@ mod tests {
         let g = w.fresh_goal();
         create(g, R, B, w);
         g
+    }
+
+    #[test]
+    fn last_resource_release_keeps_old_link_until_resume() {
+        use crate::units::goal_obj::GoalMutation;
+        let mut w = crate::World::new();
+        let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+        let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (key, next) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let before = w.units().holders(key).unwrap();
+        Edit::Resource(Held::of(old)).apply_in(w.goals_mut(), goal);
+        let change = ChangeLink { goal, link: GatherLink::Resource, unit: next, resumed: false };
+        assert_eq!(change.prepare_in(&mut w).unwrap().unit, old);
+        assert_eq!(state_in(&w, goal).handles(), (old, 0));
+        assert_eq!(w.units().holders(key), Some(before));
+        Edit::Wait.apply_in(w.goals_mut(), goal);
+        assert!(ChangeLink { resumed: true, ..change }.prepare_in(&mut w).is_none());
+        assert_eq!(state_in(&w, goal).handles(), (next, 0));
+        assert!(state_in(&w, goal).waiting);
+        assert_eq!(w.units().holders(key), Some(before + 1));
     }
 
     #[test]

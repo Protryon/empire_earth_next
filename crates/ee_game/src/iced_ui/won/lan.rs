@@ -6,7 +6,7 @@ use ee_won_lobby::lobbystrings;
 
 use super::super::lan_lobby;
 
-struct LiveLanLobbyHost;
+pub(super) struct LiveLanLobbyHost;
 
 /// A lobby string of the EE game's options (`GameOptionsCtrl`).
 fn options_string(key: &str) -> String {
@@ -105,10 +105,24 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
 }
 
 pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
+    // `lan.protocol: lobby`: the page's games, Host and Join are the lobby protocol's
+    if super::lan_protocol_live::active() {
+        if let Some(snapshot) = super::lan_protocol_live::read_snapshot() {
+            return snapshot;
+        }
+    }
     lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
 }
 
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
+    if super::lan_protocol_live::active() {
+        return super::lan_protocol_live::dispatch(action);
+    }
+    dispatch_won_lan_action(action);
+}
+
+/// A LAN screen action on the WON lobby.
+pub(super) fn dispatch_won_lan_action(action: lan_lobby::Action) {
     use lan_lobby::Action as A;
     match action {
         A::SelectTab(tab) => lanview::set_active_tab(tab),

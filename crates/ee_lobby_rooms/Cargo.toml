@@ -1,0 +1,22 @@
+# ee_lobby_rooms: the game list and staging rooms of the lobby protocol (docs/progress/lan-on-lobby-protocol-plan.md
+# L1): the model and every rule a host applies to games, with no HTTP, database or async runtime. Shared by the
+# lobby server (ee_lobby_server) and the LAN host's pocket lobby.
+[package]
+name = "ee_lobby_rooms"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+ee_lobby_api = { path = "../ee_lobby_api" }
+serde_json = "1.0.143"
+time = "0.3.55"
+
+[dev-dependencies]
+url = "2.5.9"

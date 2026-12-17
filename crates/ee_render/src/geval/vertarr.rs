@@ -3,9 +3,7 @@
 //! the GPU's: `Dx7Vertex` is `GXVERTEX` (stride 0x20), `Dx7StdColorVertex` is `GXVERTEX_STD_COLOR` (stride 0x24).
 //! Moved from ee_dx7 in R4.3 part 17, when the renderer's DX7StandardVertexArray, DX7StdColorVertexArray and
 //! DX7PolygonArray trampolines were merged into the two GE classes (ee_dx7 re-exports this module as `vertex`). The
-//! two vertex records keep `repr(C)`: GX and the 2D draws read and write them in place as the GPU's vertex buffers.
-
-use std::ffi::c_void;
+//! two vertex records keep `repr(C)` and the GPU strides; the arrays hand out their vertices as slices only.
 
 /// `GXVERTEX`: position, normal, one texture coordinate.
 #[repr(C)]
@@ -86,10 +84,6 @@ impl StandardVertexArray {
         self.vertices.is_empty()
     }
 
-    pub fn as_mut_ptr(&mut self) -> *mut Dx7Vertex {
-        self.vertices.as_mut_ptr()
-    }
-
     pub fn vertices(&self) -> &[Dx7Vertex] {
         &self.vertices
     }
@@ -156,10 +150,6 @@ impl StdColorVertexArray {
 
     pub fn is_empty(&self) -> bool {
         self.vertices.is_empty()
-    }
-
-    pub fn as_mut_ptr(&mut self) -> *mut Dx7StdColorVertex {
-        self.vertices.as_mut_ptr()
     }
 
     pub fn vertices(&self) -> &[Dx7StdColorVertex] {
@@ -303,14 +293,6 @@ impl VertexArray {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    /// The vertex memory, which GX and the draws read in place (the C++ object keeps it beside the array).
-    pub fn as_mut_ptr(&mut self) -> *mut c_void {
-        match self {
-            VertexArray::Standard(v) => v.as_mut_ptr().cast(),
-            VertexArray::Color(v) => v.as_mut_ptr().cast(),
-        }
     }
 
     pub fn color(&self, index: u32) -> [f32; 3] {

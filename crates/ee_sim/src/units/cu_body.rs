@@ -229,6 +229,27 @@ pub enum DeathCount {
 }
 
 impl DeathCount {
+    pub(super) fn apply(self, world: &mut crate::World, unit: u64) {
+        use super::player_stats::series;
+        use super::player_units::Roster;
+        let dead = self.target(unit);
+        if let Some(index) = self.loss(|q| q.get(world, dead)) {
+            series(Roster::OwnerOf(dead), index).raise_in(world, 1);
+        }
+        let index = super::player_rest::death_series(world, dead);
+        if index != 0 {
+            // Garrison losses belong to the building even when the passenger had another owner.
+            let credited = if matches!(self, Self::Cargo { .. }) { dead } else { unit };
+            series(Roster::OwnerOf(credited), index).lower_in(world, 1);
+        }
+    }
+
+    fn dying_unit(killed: bool, state: Option<i32>) -> Option<Self> {
+        let state = state?;
+        let special = (5..=8).contains(&state);
+        (state != 1 && (killed || special)).then_some(Self::Unit { special })
+    }
+
     pub(super) fn target(self, unit: u64) -> u64 {
         match self {
             Self::Unit { .. } => unit,
@@ -253,6 +274,7 @@ pub trait UnitServices {
     fn edit_unit(&mut self, unit: u64, edit: crate::units::uc_body::UnitEdit);
     #[cfg(test)]
     fn resolve_action(&mut self, unit: u64, action: i32) -> Option<crate::ids::ActionHandle>;
+    #[cfg(test)]
     fn set_land_planet(&mut self, unit: u64);
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32);
     fn player_update_selection(&mut self, part: u64, player: i64);
@@ -275,7 +297,6 @@ pub trait UnitServices {
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
-    fn unit_checksum(&mut self, flags: i64) -> i32;
     #[cfg(test)]
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
     #[cfg(test)]
@@ -317,6 +338,7 @@ pub trait UnitServices {
     #[cfg(test)]
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
+    #[cfg(test)]
     fn record_death(&mut self, unit: u64, count: DeathCount);
     fn dereference(&mut self, unit: u64, other: u64);
     #[cfg(test)]
@@ -356,7 +378,6 @@ pub trait UnitActions {
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64));
-    fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32;
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]);
     #[cfg(test)]
     fn show_on_minimap(&mut self, unit: u64);
@@ -604,38 +625,8 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         c: i64,
         f: &mut [f32; 4],
     ) -> i64;
-    /// Inactive classes still step while dying. Resolve replacement state
-    /// under the same borrow as the activation, before statistics callbacks.
-    fn death_activity(&mut self, unit: u64) -> Option<i32> {
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-                if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
-                    crate::app::active_ffi::queue_unit_in(step.world, unit, true);
-                }
-                DeathSwap(None).resolve(step.world, unit)
-            })
-        }
-        #[cfg(test)]
-        {
-            if self.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
-                self.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
-            }
-            self.read_record(unit, DeathSwap(None))
-        }
-    }
-
-    /// Placement can reenter the unit code. Only the first cargo part
-    /// changes its step membership, using its post-placement tile.
+    #[cfg(test)]
     fn unloaded_activity(&mut self, _unit: u64, cargo: u64) {
-        #[cfg(not(test))]
-        super::step::UnitStep::for_owner(self.world_owner(), cargo, |step| {
-            if Query::PreviousPart.get(step.world, cargo) == 0 {
-                let on_map = Query::TileX.get(step.world, cargo) as i32 != -10000;
-                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
-            }
-        });
-        #[cfg(test)]
         if self.read_peer(_unit, cargo, Query::PreviousPart) == 0 {
             use crate::units::cu_records::Trace;
             let event = if self.read_peer(_unit, cargo, Query::TileX) as i32 != -10000 {
@@ -987,6 +978,87 @@ impl RecordQuery for DeathObject {
     }
 }
 
+/// The set is checked once. An enemy's free-unit callback can change
+/// the remaining roster and diplomacy before we visit the next slot.
+#[derive(Default)]
+struct DeathPass {
+    next: Option<u16>,
+}
+
+impl DeathPass {
+    fn next_enemy(&mut self, killed: bool, mut read: impl FnMut(Query) -> i64) -> Option<u64> {
+        if self.next.is_none() {
+            if !killed || read(Query::WorldClearing) != 0 {
+                return None;
+            }
+            let set = read(Query::UnitSet(0x92)) as u64;
+            if set == 0 || read(Query::SetHasType(set)) == 0 {
+                return None;
+            }
+        }
+        let mut slot = self.next.unwrap_or_default();
+        while i64::from(slot) < read(Query::NumPlayers) {
+            let player = read(Query::PlayerAt(slot)) as u64;
+            slot = slot.wrapping_add(1);
+            if player != 0 && read(Query::EnemyState(player)) == 1 {
+                self.next = Some(slot);
+                return Some(player);
+            }
+        }
+        None
+    }
+
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, killed: bool, suppress: bool) -> Option<f32> {
+        #[cfg(not(test))]
+        loop {
+            let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+                if let Some(enemy) = self.next_enemy(killed, |q| q.get(step.world, unit)) {
+                    return Err(enemy);
+                }
+                Ok(death_activity(step, killed, suppress))
+            });
+            match result {
+                Err(enemy) => h.update_free_unit_power(unit, enemy),
+                Ok(coverage) => return coverage,
+            }
+        }
+        #[cfg(test)]
+        {
+            while let Some(enemy) = self.next_enemy(killed, |q| h.read_record(unit, q)) {
+                h.update_free_unit_power(unit, enemy);
+            }
+            if h.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
+                h.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
+            }
+            if let Some(count) = DeathCount::dying_unit(killed, h.read_record(unit, DeathSwap(None))) {
+                h.record_death(unit, count);
+            }
+            if killed && !suppress {
+                h.read_record(unit, Insurance)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Inactive classes still step while dying. Activation, replacement
+/// accounting and the insurance decision all precede the refund callback.
+fn death_activity(step: super::step::UnitStep<'_>, killed: bool, suppress: bool) -> Option<f32> {
+    let unit = step.handle;
+    if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
+        crate::app::active_ffi::queue_unit_in(step.world, unit, true);
+    }
+    if let Some(count) = DeathCount::dying_unit(killed, DeathSwap(None).resolve(step.world, unit)) {
+        count.apply(step.world, unit);
+    }
+    if killed && !suppress {
+        Insurance.resolve(step.world, unit)
+    } else {
+        None
+    }
+}
+
 /// `Kill(killed, keep_research, other)`: the dying unit's world released (the statistics, the insurance, its
 /// references, cargo, holder, paths, air traffic, parts, death and remains units, goals and effects), then
 /// `EEUnit::Kill`.
@@ -996,34 +1068,8 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         return;
     }
     h.unit_taken(unit, suppress);
-    if killed && h.read_record(unit, Query::WorldClearing) == 0 {
-        let set = h.read_record(unit, Query::UnitSet(0x92)) as u64;
-        if set != 0 && h.read_record(unit, Query::SetHasType(set)) != 0 {
-            let mut i: u32 = 0;
-            while i64::from(i as u16) < h.read_record(unit, Query::NumPlayers) {
-                let player = h.read_record(unit, Query::PlayerAt(i as u16)) as u64;
-                if player != 0 && h.read_record(unit, Query::EnemyState(player)) == 1 {
-                    h.update_free_unit_power(unit, player);
-                }
-                i = i.wrapping_add(1);
-            }
-        }
-    }
-    let mut refund = true;
-    if let Some(state) = h.death_activity(unit) {
-        let special = (5..=8).contains(&state);
-        if state != 1 {
-            if killed || special {
-                h.record_death(unit, DeathCount::Unit { special });
-            } else {
-                refund = false;
-            }
-        }
-    }
-    if refund && killed && !suppress {
-        if let Some(amount) = h.read_record(unit, Insurance) {
-            h.pay_insurance(unit, amount);
-        }
+    if let Some(amount) = DeathPass::default().run(h, unit, killed, suppress) {
+        h.pay_insurance(unit, amount);
     }
     release_links(h, unit, &[LinkSlot::LastAttacker, LinkSlot::Owner]);
     h.update_jit(unit);
@@ -1693,7 +1739,13 @@ pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld
 }
 
 #[cfg(not(test))]
+pub(crate) fn special_order_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, attack: bool) {
+    CommandChange::Special { unit, attack }.run(owner);
+}
+
+#[cfg(not(test))]
 pub(super) enum CommandChange {
+    Special { unit: u64, attack: bool },
     PrepareMove { unit: u64 },
     Start { unit: u64, action: i32 },
     Saved { id: u32, action: i32 },
@@ -1711,9 +1763,10 @@ impl CommandChange {
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
-            Self::PrepareMove { unit } | Self::Start { unit, .. } | Self::Camouflage { unit, .. } => {
-                StepUnit::Handle(unit)
-            }
+            Self::Special { unit, .. }
+            | Self::PrepareMove { unit }
+            | Self::Start { unit, .. }
+            | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
         let mut request = Some(self);
         let mut recipient = None;
@@ -1738,6 +1791,22 @@ impl CommandChange {
                         if linked {
                             actor = super::rec::complex_handle_in(step.world, actor);
                         }
+                        install = Some(action);
+                        Some(CamouflageCommand::Requested(action as u32))
+                    }
+                    Some(Self::Special { unit, attack }) => {
+                        use crate::unit_ids::EEUnitActionID;
+                        // Setting the goal can re-enter the sim. Only mark the attack
+                        // once the new queue has been installed, before starting it.
+                        recipient = Some(ActionRecipient::Actor(unit));
+                        let action = if attack {
+                            if let Some(u) = super::rec::unit_mut_in(step.world, unit) {
+                                u.complex.mIsSpecialAttack = true;
+                            }
+                            EEUnitActionID::kActionAttackEnemyUnit
+                        } else {
+                            EEUnitActionID::kActionSpecialLocation
+                        } as i32;
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
@@ -2259,9 +2328,8 @@ pub mod game {
         }
 
         fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {
-            let (tx, ty) = crate::units::rec::with_unit_in(self.world_owner(), unit, |u| (u.rts.mTileX, u.rts.mTileY))
-                .unwrap_or((0, 0));
-            crate::units::uu_adapt::line_blocked_in(self.world_owner(), [tx, ty], [x as i32, y as i32])
+            use crate::units::uu_adapt::{line_blocked_in, LineOrigin};
+            line_blocked_in(self.world_owner(), LineOrigin::Unit(unit), [x as i32, y as i32])
         }
 
         fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {

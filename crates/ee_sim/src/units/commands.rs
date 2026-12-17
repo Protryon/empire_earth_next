@@ -334,9 +334,9 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
             host.group_ids(group, &mut ids);
             // (the original read past a group that shrank: none of these calls takes a unit out of it)
             let Some(&unit) = ids.get(i) else { break };
-            let mut farm = host.unit_load_farm(unit);
+            let mut farm = host.farm_route(unit, &mut sites);
             if farm != EE_UNIT_ID_NONE {
-                if host.farm_drop_sites(farm, &mut sites) {
+                if !sites.is_empty() {
                     if sites.contains(&target) && host.can_take(target, unit) {
                         host.unit_drop_gathered(unit);
                         host.unit_start_action(unit, EE_ACTION_MOVE_TO_STORAGE);
@@ -729,6 +729,24 @@ mod tests {
                 Call::Finish(r(G)),
             ]
         );
+    }
+
+    #[test]
+    fn a_farm_without_drop_sites_does_not_inherit_the_previous_workers_route() {
+        let (a, b, target, farm, abandoned) = (0x0100_0001, 0x0100_0002, 0x0100_0040, 0x0100_0070, 0x0100_0071);
+        let mut host = host_with(&[a, b]);
+        host.units.insert(target, complex(target));
+        host.fills.insert(0, vec![a, b]);
+        host.citizens = vec![a, b];
+        host.free = vec![farm];
+        host.load_farms.insert(a, farm);
+        host.load_farms.insert(b, abandoned);
+        host.drop_sites.insert(farm, vec![target]);
+        host.takes = vec![a, b];
+        smart_farmers(&mut host, r(P), r(S), target);
+        assert!(host.calls.contains(&Call::DropGathered(a)));
+        assert!(!host.calls.contains(&Call::DropGathered(b)));
+        assert!(host.calls.contains(&Call::WorkFarm(farm, b)));
     }
 
     #[test]

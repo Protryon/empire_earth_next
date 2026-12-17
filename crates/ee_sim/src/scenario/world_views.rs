@@ -176,6 +176,10 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         task.install(self.world, state)
     }
 
+    pub(super) fn prepare_task(self, scan: &mut super::group_orders::TaskScan) -> Option<(u32, u64)> {
+        scan.advance(self.world)
+    }
+
     pub(super) fn group_member(
         self,
         state: &mut super::run_state::EeScenarioRunState,
@@ -797,10 +801,13 @@ impl ScenarioEdit<'_, '_> {
         self.view?.player(slot as usize)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn acknowledge_group(self, group: u64, player: u32) {
-        crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
-            .queue_in(self.world, crate::units::player_units::Roster::Slot(player as usize));
+    pub(super) fn finish_group(
+        self,
+        finish: &mut super::group_orders::Finishing,
+        group: crate::units::group_obj::G,
+        player: u32,
+    ) -> Option<super::group_orders::Repair> {
+        finish.advance(self.world, group, player)
     }
 
     /// Statistic entries target the retained player handle. Saved fields
@@ -904,6 +911,24 @@ impl ScenarioEdit<'_, '_> {
 
     pub(super) fn favorite(&self, slot: super::effect_types::Favorite, class: i32) -> Option<u32> {
         can_favor(self.world, slot, class).then_some(class as u32)
+    }
+
+    pub(super) fn apply_attributes(
+        self,
+        walk: &mut super::unit_effects::AttributeWalk,
+        recording: bool,
+    ) -> Option<(UnitIdentity, Option<FollowUp>)> {
+        walk.advance(self.world, recording)
+    }
+
+    pub(super) fn advance_members(
+        self,
+        effect: super::unit_effects::MemberEffect,
+        object: u32,
+        scan: &mut super::unit_effects::MemberScan,
+        previous: Option<super::unit_effects::MemberAction>,
+    ) -> Option<super::unit_effects::MemberAction> {
+        effect.advance(self.world, object, scan, previous)
     }
 
     pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {

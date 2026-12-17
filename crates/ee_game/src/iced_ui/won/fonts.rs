@@ -22,8 +22,6 @@ pub enum LobbyFontId {
     Bold = 1,
     Title = 2,
     Medium = 3,
-    Large = 4,
-    Huge = 5,
 }
 
 /// The face a lobby font names: Tahoma (the built-in Liberation Sans draws it), or a CJK face (the CJK fallback

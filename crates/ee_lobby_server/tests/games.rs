@@ -484,8 +484,9 @@ async fn launching_hands_out_relay_tickets() {
             })
             .unwrap_or_else(|| panic!("no launch for peer {peer}: {events:?}"));
         assert_eq!((launch.game_id.clone(), usize::from(launch.peer)), (game.clone(), peer));
-        assert_eq!(launch.relay.as_str(), format!("ws://127.0.0.1:8080/v1/games/{game}/relay"));
-        assert!(!launch.ticket.is_empty());
+        let (relay, ticket) = launch.relay().expect("the server launches through its relay");
+        assert_eq!(relay.as_str(), format!("ws://127.0.0.1:8080/v1/games/{game}/relay"));
+        assert!(!ticket.is_empty());
         let staging = events.iter().rev().find_map(|event| match event {
             Event::Staging(staging) => Some(staging.staging.clone()),
             _ => None,

@@ -464,10 +464,10 @@ impl SessHost for session_objs::Frame {
     }
     fn set_player_name(&mut self, player: u64, m: u64) {
         let _world = super::WorldReadGuard::acquire();
-        let name =
-            std::ptr::addr_of_mut!(super::records::ref_mut(ee_sim::units::player_objects::names_of(player)).mHumanName)
-                as P;
-        super::wstr::assign(name, &super::mrecord::string(m as P));
+        // the player's own text (a `WideText`, not a `UWideString` handle: writing it as one broke its buffer, freed
+        // with the world after a network game)
+        let names = super::records::ref_mut(ee_sim::units::player_objects::names_of(player));
+        names.mHumanName.assign_bytes(&super::mrecord::string(m as P));
     }
     fn reconnect(&mut self, index: usize, slot: u8) {
         let _world = super::WorldReadGuard::acquire();

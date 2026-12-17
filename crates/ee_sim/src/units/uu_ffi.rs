@@ -8,6 +8,7 @@ use ee_base::math::types::GeTransformation;
 
 use crate::units::uu::{self, PlacementReader};
 use crate::units::uu_host::Session as Scoped;
+pub use crate::units::uu_note::{tile_direction, tile_in_direction};
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -56,21 +57,6 @@ pub(crate) fn tiles_near_point_recorded(
     n.t(tiles);
 }
 
-/// `EEGetNextTile` (30).
-pub fn tile_in_direction(
-    recording: &crate::app::capture::Recording,
-    x: i32,
-    y: i32,
-    direction: i32,
-    distance: i32,
-) -> [i32; 2] {
-    let n = Note::for_session(30, Some(Session::borrowed(recording)));
-    n.i(x.into()).i(y.into()).i(direction.into()).i(distance.into());
-    let t = uu_tiles::tile_in_direction(x, y, direction, distance);
-    n.i(t[0].into()).i(t[1].into());
-    t
-}
-
 /// `EEMoveInDirection` (31).
 pub fn move_in_direction(
     recording: &crate::app::capture::Recording,
@@ -84,15 +70,6 @@ pub fn move_in_direction(
     let p = uu_tiles::move_in_direction(x, y, direction, distance);
     n.f(p[0]).f(p[1]);
     p
-}
-
-/// `EEGetTileDirection` (14).
-pub fn tile_direction(recording: &crate::app::capture::Recording, (x1, y1): (i32, i32), (x2, y2): (i32, i32)) -> i32 {
-    let n = Note::for_session(14, Some(Session::borrowed(recording)));
-    n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let r = uu_tiles::tile_direction(x1, y1, x2, y2);
-    n.i(r.into());
-    r
 }
 
 /// `EEGetSlotTile` (45).
@@ -679,35 +656,35 @@ pub(crate) struct PlaceTileCheck {
 }
 
 /// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
-pub(crate) fn can_place_unit_on_tile_in(owner: &dyn GameWorld, req: PlaceTileCheck) -> (bool, Option<bool>) {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let site = uu_place::PlacementSite::read(reader, req.unit_type, req.tile);
-        let player_id = session.player_id(reader.0, req.player);
-        let unit_id = session.unit_id(reader.0, req.unit);
-        let n = Note::for_session(49, Some(session));
-        n.i(player_id)
-            .i(unit_id)
-            .i(req.unit_type.into())
-            .i(req.tile[0].into())
-            .i(req.tile[1].into())
-            .i(u8::from(req.skip_player_checks).into());
-        n.i(i64::from(req.ignore_owner));
-        let mut f = None;
-        let ok =
-            uu_place::check_site(reader, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
-        n.b(ok);
-        (ok, f)
-    })
+pub(crate) fn can_place_unit_on_tile_in(world: &crate::World, req: PlaceTileCheck) -> (bool, Option<bool>) {
+    let reader = &mut super::uu_cases::View(world);
+    let session = Session::borrowed(&world.shared.recording);
+    let site = uu_place::PlacementSite::read(reader, req.unit_type, req.tile);
+    let player_id = session.player_id(reader.0, req.player);
+    let unit_id = session.unit_id(reader.0, req.unit);
+    let n = Note::for_session(49, Some(session));
+    n.i(player_id)
+        .i(unit_id)
+        .i(req.unit_type.into())
+        .i(req.tile[0].into())
+        .i(req.tile[1].into())
+        .i(u8::from(req.skip_player_checks).into());
+    n.i(i64::from(req.ignore_owner));
+    let mut f = None;
+    let ok = uu_place::check_site(reader, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
+    n.b(ok);
+    (ok, f)
 }
 
 /// Check a new building without an existing unit or blocker flag.
 pub fn can_build_at(owner: &dyn GameWorld, player: u64, unit_type: i32, tile: Tile, ignore_owner: bool) -> bool {
-    can_place_unit_on_tile_in(
-        owner,
-        PlaceTileCheck { player, unit: 0, unit_type, tile, skip_player_checks: false, ignore_owner },
-    )
-    .0
+    super::uu_cases::read_records_in(owner, |reader| {
+        can_place_unit_on_tile_in(
+            reader.0,
+            PlaceTileCheck { player, unit: 0, unit_type, tile, skip_player_checks: false, ignore_owner },
+        )
+        .0
+    })
 }
 
 /// `EEPlayerBlockTakes` (13).
@@ -1129,13 +1106,12 @@ pub fn tile_top_above_in(owner: &dyn GameWorld, [x, y]: Tile, height: f32, bare:
 }
 
 /// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
-pub fn line_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) -> (bool, Option<u64>, [i32; 2]) {
-    let (endpoints, session) = super::uu_cases::read_records_in(owner, |reader| {
-        (uu_world::LineEndpoints::read(reader, [x1, y1], [x2, y2]), Session::from_world(reader.0))
-    });
-    let n = Note::for_session(78, Some(session));
+pub fn line_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2]: Tile) -> (bool, Option<u64>, [i32; 2]) {
+    let reader = &mut super::uu_cases::View(world);
+    let endpoints = uu_world::LineEndpoints::read(reader, [x1, y1], [x2, y2]);
+    let n = Note::for_session(78, Some(Session::borrowed(&world.shared.recording)));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let (blocked, found, last_x, last_y) = uu_world::check_line(&mut Scoped(owner), endpoints);
+    let (blocked, found, last_x, last_y) = uu_world::check_line(reader, endpoints);
     n.b(blocked).i(last_x.into()).i(last_y.into());
     (blocked, found, [last_x, last_y])
 }
@@ -1167,16 +1143,16 @@ pub fn compute_sound_in(owner: &dyn GameWorld, volume: f32, at: [f32; 3]) -> [f3
 }
 
 /// `EEEditorCanPlace` (72).
-pub fn editor_can_place_in(owner: &dyn GameWorld, player: u64, unit_type: i32, at: [f32; 3], [x, y]: Tile) -> bool {
-    let (site, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        (uu_place::PlacementSite::read(reader, unit_type, [x, y]), session.player_id(reader.0, player), session)
-    });
+pub fn editor_can_place_in(world: &crate::World, player: u64, unit_type: i32, at: [f32; 3], [x, y]: Tile) -> bool {
+    let reader = &mut super::uu_cases::View(world);
+    let site = uu_place::PlacementSite::read(reader, unit_type, [x, y]);
+    let session = Session::borrowed(&reader.0.shared.recording);
+    let player_id = session.player_id(reader.0, player);
     let n = Note::for_session(72, Some(session));
     n.i(player_id).i(unit_type.into()).p(at).i(x.into()).i(y.into());
-    let r = uu_world::editor_can_place(&mut Scoped(owner), player, at, site);
-    n.b(r);
-    r
+    let result = uu_world::editor_can_place(reader, player, at, site);
+    n.b(result);
+    result
 }
 
 /// `EEDepositLoad` (84).

@@ -323,7 +323,7 @@ pub(super) enum ExploreRead {
 }
 
 impl Explore {
-    fn checksum(&self) -> i64 {
+    pub(super) fn checksum(&self) -> i64 {
         let sum = (self.bad.size() as u32)
             .wrapping_add(self.x as u32)
             .wrapping_add(self.y as u32)

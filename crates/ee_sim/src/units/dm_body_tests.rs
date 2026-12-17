@@ -1,3 +1,4 @@
+use super::publication::{Created, ImageStore};
 use super::*;
 use ee_base::fs::field_io::BufferIo;
 use std::collections::BTreeMap;
@@ -29,16 +30,35 @@ fn tile(x: i64, y: i64) -> u64 {
     1000 + (x as u64) * 100 + y as u64
 }
 
+impl crate::units::dm_dop::ImageRecord for World {
+    fn media(&mut self, _: crate::units::dm_dop::ImageMedia, _: bool) {
+        unreachable!()
+    }
+}
 impl ImageManager for World {
-    fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)> {
-        let work = self.read(|v| Unseen::prepare(v, unit))?;
-        let created = work.shown.is_none().then(|| self.create_image(ImageSource { unit, player: work.player }));
-        Some((work, created))
+    fn publish(&mut self, mut walk: ImageWalk) {
+        let mut step = PublicationStep::Create;
+        loop {
+            self.scopes.set(self.scopes.get() + 1);
+            let Some(event) = walk.advance(self, step) else { break };
+            step = walk.resume(self, event);
+        }
     }
     fn remove_image(&mut self, image: u64, footprint: Footprint, mut next: Removal<'_>) {
         self.change_tiles(image, footprint);
         self.dispose(image);
         next.advance(self);
+    }
+    fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
+        self.added.push((image, unit, wall));
+    }
+    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool) {
+        self.removed.push((image, at, wall));
+    }
+}
+impl ImageStore for World {
+    fn place_image(&mut self, _: u64, _: crate::units::dop_file::PlaceImage) {
+        unreachable!()
     }
     fn change_tiles(&mut self, image: u64, footprint: Footprint) {
         footprint.visit(self.image(image), footprint.origin(self), |x, y| {
@@ -54,8 +74,8 @@ impl ImageManager for World {
             }
         })
     }
-    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
-        let info = self.read(|v| v.source(unit));
+    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> Created {
+        let info = self.source(unit);
         let complex = info.complex != 0 || info.size > 1;
         self.log.push(Event::New(complex));
         self.next += 1;
@@ -65,17 +85,7 @@ impl ImageManager for World {
         image.player = player;
         image.unit = unit;
         image.size = self.sources[&unit].size;
-        d
-    }
-    fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool {
-        self.change_tiles(image, Footprint { origin: Origin::Unit(hidden.part), runways: hidden.airport, add: true });
-        hidden.advance(self)
-    }
-    fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
-        self.added.push((image, unit, wall));
-    }
-    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool) {
-        self.removed.push((image, at, wall));
+        Created { id: d, media: None, place: None }
     }
 }
 impl Records for World {
@@ -161,12 +171,12 @@ const PLAYER: u64 = 7;
 fn a_doppelganger_covers_its_square_and_an_airports_runways() {
     let mut w = World::with_tiles(12);
     w.dops.insert(600, Image { player: PLAYER, unit: 40, kind: UNIT_TYPE_AIRPORT, size: 2, ..Default::default() });
-    tiles(&mut w, 600, 1, 1, true, true);
+    w.change_tiles(600, Footprint::placed(1, 1, true));
     // 2 x 2 at (1, 1), then 3 runway squares up y
     let covered = w.tiles.values().filter(|v| v.contains(&600)).count();
     assert_eq!(covered, 16);
     assert!(w.tiles[&tile(2, 8)].contains(&600));
-    tiles(&mut w, 600, 1, 1, true, false);
+    w.change_tiles(600, Footprint { origin: Origin::At(1, 1), runways: true, add: false });
     assert_eq!(w.tiles.values().filter(|v| v.contains(&600)).count(), 0);
 }
 
@@ -212,6 +222,7 @@ fn hiding_rechecks_duplicate_units_after_registering_each_image() {
     let hidden = HiddenTile::prepare(&w, t, PLAYER).unwrap();
     assert_eq!(w.scopes.get(), 0);
     hidden.apply(&mut w);
+    assert_eq!(w.scopes.get(), 1, "no callback between allocation and footprint");
     assert_eq!(w.tiles[&t].len(), 1);
     assert!(HiddenTile::prepare(&w, t, PLAYER).is_none());
 }
@@ -244,8 +255,8 @@ fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
     add_for_unseen_unit(&mut w, 40);
     assert_eq!(w.log, [Event::Dispose(600, false), Event::New(false)]);
     assert_eq!(w.tiles[&t], [501]);
-    // Two initial decisions and the mock allocation.
-    assert_eq!(w.scopes.get(), 3);
+    // Two initial checks, then resume after retirement and the marker callback.
+    assert_eq!(w.scopes.get(), 4);
 }
 
 #[test]

@@ -1,0 +1,32 @@
+# ee_lobby_pocket: the LAN host's pocket lobby (docs/progress/lan-on-lobby-protocol-plan.md L2): the lobby protocol's
+# game, staging, file and event routes for the host's one game, in memory, in the host's process, on
+# ee_lobby_rooms' rules. Players join by LAN name (no accounts, no PostgreSQL); the launch is direct, not relayed.
+[package]
+name = "ee_lobby_pocket"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+ee_lobby_api = { path = "../ee_lobby_api" }
+ee_lobby_rooms = { path = "../ee_lobby_rooms" }
+axum = "0.8.9"
+tokio = { workspace = true }
+futures-util = { version = "0.3.31", default-features = false, features = ["std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.143"
+sha2 = "0.10.9"
+rand = "0.9.2"
+time = "0.3.55"
+url = "2.5.9"
+bytes = "1.12.2"
+
+[dev-dependencies]
+ee_lobby_client = { path = "../ee_lobby_client" }
+reqwest = { workspace = true, features = ["json", "stream"] }

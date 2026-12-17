@@ -16,7 +16,8 @@
 //! `heal_work` (the original's `Work` already called it).
 
 use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
-use crate::units::goal_obj::{GoalFile, GoalMutation};
+use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
+use crate::units::step::{FinalRelease, UnitStep};
 use crate::world::goal::GoalKind;
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
@@ -39,8 +40,10 @@ pub struct EeCombatHealGoal {
     pub elapsed: u32,
 }
 
-pub(crate) fn heal_target_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    heal_of_for(owner, goal).target
+/// A copy transfers the patient and samples its current position, resetting the timer.
+pub(super) fn clone_in(world: &mut crate::World, goal: u64, target: u64) {
+    let result = (goal, Patient::New(target)).prepare_in(world);
+    debug_assert!(matches!(result, Ok(0)));
 }
 
 #[cfg(not(test))]
@@ -61,15 +64,80 @@ fn put(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, x: EeCombatHe
     set_goal_kind_for(owner, goal, GoalKind::Heal(x));
 }
 
-/// `EEUGHealUnit(inTarget, inArg)`'s body after the base goal: the location goal at the target's position, the target
-/// referenced, no time elapsed. A NULL target (the original faulted) leaves the location 0, 0, 0.
-pub fn create<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    let mut x = EeCombatHealGoal { target, ..Default::default() };
-    if target != 0 {
-        x.location = h.location(target);
-        h.reference(target);
+fn position(w: &crate::World, unit: u64) -> [u32; 3] {
+    w.units().get_by_handle(unit).map_or([0; 3], |u| {
+        let p = &u.physical_model.location;
+        [p.x(), p.y(), p.z()].map(f32::to_bits)
+    })
+}
+
+enum Patient {
+    New(u64),
+    Replacement { old: u64, new: u64 },
+    Saved,
+}
+
+/// Creating a goal remembers its initial location. A replacement resets
+/// the timer but preserves that location. Repair preserves both fields.
+impl GoalMutation for (u64, Patient) {
+    type Pending = Result<i32, (FinalRelease, super::goal_objects::GoalPatch)>;
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        let (goal, patient) = self;
+        let mut state = GoalRecord::in_world(w, goal).heal();
+        let mut status = 0;
+        match patient {
+            Patient::New(target) => {
+                state = EeCombatHealGoal { target, location: position(w, target), elapsed: 0 };
+            }
+            Patient::Replacement { old, new } => {
+                if state.target != old {
+                    return Ok(0);
+                }
+                let patch = super::goal_objects::GoalPatch::Healee { goal, target: new };
+                if let Some(release) = FinalRelease::take(w, old) {
+                    return Err((release, patch));
+                }
+                patch.prepare_in(w);
+                return Ok(0);
+            }
+            Patient::Saved => {
+                if state.target == 0 {
+                    return Ok(0);
+                }
+                let handle = crate::units::ffi::UnitLookup::Held.resolve_in(w, state.target as u32) as u64;
+                state.target = crate::units::rec::complex_handle_in(w, handle);
+                if state.target == 0 {
+                    status = 3;
+                }
+            }
+        }
+        if let Some(key) = w.units().id_of_handle(state.target) {
+            UnitStep::retained(w, key).retain();
+        }
+        w.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
+        Ok(status)
     }
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::Heal(x));
+}
+
+impl Patient {
+    fn bind(self, h: &mut impl GoalHost, goal: u64) -> i32 {
+        match (goal, self).commit_for(h.session()) {
+            Ok(status) => status,
+            Err((release, patch)) => {
+                #[cfg(not(test))]
+                release.finish(h.session());
+                #[cfg(test)]
+                let _ = release;
+                // Final destruction can edit the goal. Read its location again.
+                patch.commit_for(h.session());
+                0
+            }
+        }
+    }
+}
+
+pub fn create<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
+    Patient::New(target).bind(h, goal);
 }
 
 /// `EEUGHealUnit(inArg)`: the load's empty goal (no target, the location 0, 0, 0).
@@ -83,62 +151,76 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
     if x.target != 0 {
         h.release_heal_effect(x.target);
         h.dereference(x.target);
-        crate::combat::goal_objects::set_goal_kind_for(
-            h.session(),
-            goal,
-            GoalKind::Heal(EeCombatHealGoal { target: 0, elapsed: 0, ..x }),
-        );
     }
+    super::goal_objects::goal_drop(h.session(), goal);
 }
 
-/// `SetTarget(inTarget)`: the reference moved, the heal timer restarted.
-pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    let x = heal_of_for(h.session(), goal);
-    if x.target != 0 {
-        h.dereference(x.target);
-    }
-    // Dereferencing the previous unit can run its destructor and change the goal.
-    super::goal_objects::GoalPatch::Healee { goal, target }.commit_for(h.session());
-    if target != 0 {
-        h.reference(target);
-    }
-}
-
-/// `ReplaceUnit(inOld, inNew, ...)`: the goal follows its target's replacement.
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    if old == heal_of_for(h.session(), goal).target {
-        set_target(h, goal, new);
+    Patient::Replacement { old, new }.bind(h, goal);
+}
+
+pub(crate) fn current_location(record: GoalRecord<'_>, inout: [u32; 3]) -> [u32; 3] {
+    let target = record.heal().target;
+    if target == 0 {
+        inout
+    } else {
+        position(record.world, target)
     }
 }
 
 /// `GetGoalLocation`: the target's position (`GetPosition`); a goal without a target leaves the point as it was (the
 /// original faulted).
 pub fn location<H: GoalHost>(h: &mut H, goal: u64, inout: [u32; 3]) -> [u32; 3] {
-    let target = heal_of_for(h.session(), goal).target;
-    if target == 0 {
-        return inout;
-    }
-    h.location(target)
+    read_goal(h.session(), goal, |record| current_location(record, inout))
 }
 
-/// `EEUnitGoal::GetDestination` (the heal goal kept the base goal's): the goal location, told to the unit's group.
+/// Tell the group the position resolved from this generation of the target.
 pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
-    let out = location(h, goal, inout);
+    let out = UnitStep::for_owner(h.session(), unit, |step| {
+        let out = current_location(GoalRecord::in_world(step.world, goal), inout);
+        #[cfg(not(test))]
+        step.reserve_destination(out.map(f32::from_bits));
+        out
+    });
+    #[cfg(test)]
     h.tell_group(unit, out);
     out
 }
 
-/// `GetOutOfSynchChecksum`'s own part: the target's id (0 without one) plus the elapsed time (`long`s).
+fn saved_patient(h: &impl GoalHost, goal: u64) -> (EeCombatHealGoal, u32) {
+    read_goal(h.session(), goal, patient_in)
+}
+
+fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
+    let state = record.heal();
+    let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
+    (state, id)
+}
+
+/// The patient's ID plus elapsed milliseconds, wrapping as a signed long.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let x = heal_of_for(h.session(), goal);
-    let id = if x.target != 0 { h.unit_id(x.target) as i32 } else { 0 };
-    id.wrapping_add(x.elapsed as i32)
+    read_goal(h.session(), goal, checksum_in)
+}
+
+pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
+    let (x, id) = patient_in(record);
+    (id as i32).wrapping_add(x.elapsed as i32)
 }
 
 /// `Suits(inUnit)`: whether the unit can heal the target (`EECanHeal`); CBGO records it.
 pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let target = heal_of_for(h.session(), goal).target;
-    h.can_heal(unit, target)
+    let (result, check, capture) = read_goal(h.session(), goal, |record| {
+        let target = record.heal().target;
+        let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
+        let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
+        let capture = record.observe(unit, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] });
+        (result, check, capture)
+    });
+    if let Some(check) = check {
+        check.commit();
+    }
+    capture.commit(h);
+    result
 }
 
 struct HealTick {
@@ -198,13 +280,12 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
 
 /// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let x = heal_of_for(h.session(), goal);
+    let (x, id) = saved_patient(h, goal);
     let has = x.target != 0;
     let r = h.file().write_bool(has);
     if r != 0 || !has {
         return r;
     }
-    let id = h.unit_id(x.target);
     let r = h.file().write_u32(id);
     if r != 0 {
         return r;
@@ -238,14 +319,7 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 /// `RepairPointers`: the saved id back to the unit's complex unit, referenced; 3 and no target when it is gone (a
 /// unit without a complex unit leaves 3 and no target too).
 pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let mut x = heal_of_for(h.session(), goal);
-    if x.target == 0 {
-        return 0;
-    }
-    x.target = h.restore_heal_target(x.target as u32);
-    let result = if x.target == 0 { 3 } else { 0 };
-    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::Heal(x));
-    result
+    Patient::Saved.bind(h, goal)
 }
 
 #[cfg(test)]

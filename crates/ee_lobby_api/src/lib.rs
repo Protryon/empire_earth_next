@@ -14,6 +14,7 @@ pub mod event;
 pub mod game;
 pub mod id;
 pub mod info;
+pub mod lan;
 pub mod lobby;
 pub mod openapi;
 pub mod patch;
@@ -29,11 +30,12 @@ pub use account::{
 pub use config::{ConfigError, LobbyConfig, LobbySettings};
 pub use event::Event;
 pub use game::{
-    CreateGame, GameChatText, GameMode, GameSettings, GameStatus, GameSummary, Identity, JoinGame, Launch, SetReady,
-    SkillLevel, Slot, SlotKind, SlotPatch, Staging,
+    CreateGame, DirectRoute, GameChatText, GameMode, GameSettings, GameStatus, GameSummary, Identity, JoinGame, Launch,
+    LaunchRoute, SetReady, SkillLevel, Slot, SlotKind, SlotPatch, Staging,
 };
 pub use id::{Id, Sha256};
 pub use info::{NewsItem, ServerInfo};
+pub use lan::{LanJoin, LanServer, LanSession};
 pub use lobby::{
     ChatLine, ChatScope, ChatText, CreateRoom, JoinRoom, Presence, Report, ReportReason, Room, UserSummary,
 };

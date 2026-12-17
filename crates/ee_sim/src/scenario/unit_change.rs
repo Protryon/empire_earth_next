@@ -171,9 +171,15 @@ fn amount<H: ChangeHost>(h: &mut H, percent: bool, minimum: i32, maximum: u32, r
 /// resulting direct edits are visible to any subsequent callback.
 pub(super) fn change_unit<H: ChangeHost>(h: &mut H, mut change: AttributeChange, maximum: u32, random_amount: bool) {
     change.amount = amount(h, change.percent, change.amount, maximum, random_amount);
-    let mut phase = ChangePhase::Start(change);
-    while let Some(next) = h.advance(phase) {
-        phase = match next {
+    let next = h.advance(ChangePhase::Start(change));
+    resume_change(h, next);
+}
+
+/// Fixed scenario effects have already performed the initial edit while
+/// resolving the saved ID. Only callbacks and their follow-ups remain.
+pub(super) fn resume_change<H: ChangeHost>(h: &mut H, mut pending: Option<FollowUp>) {
+    while let Some(next) = pending {
+        let phase = match next {
             FollowUp::HitPoints(hp) => return h.hit_points(hp),
             FollowUp::Kill => return h.kill(),
             FollowUp::Depleted { owner } => {
@@ -197,6 +203,7 @@ pub(super) fn change_unit<H: ChangeHost>(h: &mut H, mut change: AttributeChange,
             FollowUp::Pause(animation, paused) => return h.pause(animation, paused),
             FollowUp::Built { complex, built } => return h.built(complex, built),
         };
+        pending = h.advance(phase);
     }
 }
 

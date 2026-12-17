@@ -18,7 +18,7 @@ use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use parking_lot::Mutex;
 
-use crate::ge::managers::{self, NOT_FOUND, OK};
+use crate::ge::managers;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
 use crate::renderer::model_store::{ModelDrawState, ModelId, VertexEdit};
@@ -305,6 +305,15 @@ fn root_path(table: &Table, h: ModelHandle) -> Option<(ModelHandle, Vec<u32>)> {
     Some((node, path))
 }
 
+/// Why [`ModelCache::remove`] or [`ModelCache::remove_all`] left a root cached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoveError {
+    /// The handle names no cached root (the managers' `NOT_FOUND`).
+    NotCached,
+    /// Someone besides the cache still holds the root (the managers' `IN_USE`).
+    InUse,
+}
+
 /// The loaded models' cache.
 pub struct ModelCache {
     /// Serializes the loads (the original's critical section around `LoadModel`).
@@ -376,7 +385,7 @@ impl ModelCache {
         } else {
             built.push(BuiltNode::refused());
         }
-        if model.result != OK {
+        if model.result.is_err() {
             return None;
         }
         self.release_retired();
@@ -411,27 +420,26 @@ impl ModelCache {
         self.release_retired();
     }
 
-    /// `RemoveModel(h)`: the root `h` uncached and released when the cache holds its last reference; `NOT_FOUND`
-    /// when it is not cached, else the decision's result.
-    pub fn remove(&self, h: ModelHandle) -> i32 {
+    /// `RemoveModel(h)`: the root `h` uncached and released when the cache holds its last reference.
+    pub fn remove(&self, h: ModelHandle) -> Result<(), RemoveError> {
         let result = self.table.remove(h);
         self.release_retired();
         match result {
-            Some(true) => OK,
-            Some(false) => managers::IN_USE,
-            None => NOT_FOUND,
+            Some(true) => Ok(()),
+            Some(false) => Err(RemoveError::InUse),
+            None => Err(RemoveError::NotCached),
         }
     }
 
-    /// `RemoveAllModels`: every cached root no one else holds released and uncached, in name order; `OK`, or the
-    /// last refusal's result.
-    pub fn remove_all(&self) -> i32 {
+    /// `RemoveAllModels`: every cached root no one else holds released and uncached, in name order; `InUse` when
+    /// any root stayed.
+    pub fn remove_all(&self) -> Result<(), RemoveError> {
         let removed = self.table.remove_all();
         self.release_retired();
         if removed {
-            OK
+            Ok(())
         } else {
-            managers::IN_USE
+            Err(RemoveError::InUse)
         }
     }
 

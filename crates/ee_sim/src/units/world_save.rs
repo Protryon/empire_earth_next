@@ -891,7 +891,7 @@ pub fn restore<H: WorldHost + ?Sized>(h: &mut H, pending: &Pending) {
 /// Classify the initialized object, not the saved format's complex flag.
 /// Old saves may encode a simple resource as a complex ghost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct GhostHandle {
+pub(crate) struct GhostHandle {
     pub unit: u64,
     pub complex: u64,
 }
@@ -941,7 +941,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
     }
 }
 
-pub(super) struct GhostInit {
+pub(crate) struct GhostInit {
     pub record: EeUnitsWorldGhost,
     class: u64,
     player: u64,
@@ -983,7 +983,7 @@ impl RecordUpdate for GhostInit {
     }
 }
 
-pub(super) enum GhostRequest {
+pub(crate) enum GhostRequest {
     Ready(GhostHandle),
     Create(GhostInit),
 }
@@ -1014,19 +1014,20 @@ fn saved_goal_target(world: &mut crate::World, id: u32, live: u64, complex: bool
     request_ghost(world, id)
 }
 
-/// Attack goals own their link separately from gather goals. Resolve the
-/// live bucket and the saved fallback before any constructor can reenter.
-#[cfg(not(test))]
-pub(crate) fn restore_attack_target(owner: &dyn crate::world::game_hooks::GameWorld, id: u32) -> u64 {
-    use super::step::{StepUnit, UnitStep};
-    match UnitStep::for_owner(owner, StepUnit::Saved(id), |step| saved_goal_target(step.world, id, step.handle, false))
-    {
-        GhostRequest::Ready(ghost) => ghost.unit,
-        GhostRequest::Create(init) => {
-            let unit = super::u12a_small::game::create_unit(owner);
-            init.commit_in(owner, unit).unit
-        }
+impl GhostInit {
+    /// The attack goal retains the restored target in this same borrow.
+    pub(crate) fn finish_attack(self, world: &mut crate::World, unit: u64) -> u64 {
+        self.apply(world, unit).unit
     }
+}
+
+/// Only a complex ghost needs to leave the current attack-goal borrow.
+pub(crate) fn attack_target_in(world: &mut crate::World, id: u32) -> GhostRequest {
+    #[cfg(not(test))]
+    let live = super::uu_cases::world_unit_in(world, id);
+    #[cfg(test)]
+    let live = super::ffi::UnitLookup::Live.resolve_in(world, id) as u64;
+    saved_goal_target(world, id, live, false)
 }
 
 /// Install just the selected gather link. A ghost constructor can reenter

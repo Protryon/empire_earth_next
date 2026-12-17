@@ -29,6 +29,7 @@
 pub mod events;
 #[cfg(test)]
 mod events_tests;
+mod favorites;
 pub mod ffi;
 pub mod fields;
 pub mod file;

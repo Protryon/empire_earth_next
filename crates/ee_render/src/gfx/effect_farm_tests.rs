@@ -37,11 +37,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         0
     }
     fn queue(&mut self, index: u32) {
@@ -174,8 +174,7 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> i32 {
-    // SAFETY: a live record, only referenced through the pointer during the call
-    unsafe { x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l)) }
+    x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
 }
 
 /// A farm made on its unit and set up.
@@ -265,10 +264,7 @@ fn a_dead_farm_ends_without_a_doppelganger() {
     let (mut r, mut h, mut x) = made();
     let g = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
     // SAFETY: a live record
-    assert_eq!(
-        unsafe { x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect3d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)) },
-        7
-    );
+    assert_eq!(x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect3d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)), 7);
 }
 
 #[test]

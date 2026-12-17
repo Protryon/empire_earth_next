@@ -76,7 +76,6 @@ fn won_dialog_kind_name(kind: Option<lanview::LobbyDialogKind>) -> &'static str 
         Some(K::YesNo) => "yes_no",
         Some(K::StatusWait { .. }) => "status_wait",
         Some(K::TermsOfUse) => "tou",
-        Some(K::Credits) => "credits",
         Some(K::AddFriend) => "add_friend",
         Some(K::Password) => "password",
         Some(K::LanName) => "lan_name",
@@ -302,7 +301,6 @@ mod tests {
         assert_eq!(won_dialog_kind_name(None), "none");
         assert_eq!(won_dialog_kind_name(Some(K::TermsOfUse)), "tou");
         assert_eq!(won_dialog_kind_name(Some(K::StartupError)), "startup_error");
-        assert_eq!(won_dialog_kind_name(Some(K::Credits)), "credits");
         assert_eq!(won_dialog_kind_name(Some(K::AddFriend)), "add_friend");
         assert_eq!(won_dialog_kind_name(Some(K::Password)), "password");
         assert_eq!(won_dialog_kind_name(Some(K::ChooseAdapter)), "choose_adapter");
