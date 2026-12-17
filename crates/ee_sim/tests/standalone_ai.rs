@@ -1121,7 +1121,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let sectors: Vec<_> = corridor
         .iter()
         .zip(&links)
-        .map(|(&center, neighbors)| StormSector { center, location: center, kind: 0, neighbors })
+        .map(|(&center, neighbors)| StormSector { center, location: center, kind: 1, neighbors })
         .collect();
     let graph = StormTerrain {
         continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
@@ -1714,7 +1714,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
     store.update(|world| {
         StormTerrain {
             continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 5, y: 1 }] }],
-            sectors: &[StormSector { center: [5, 2], location: [5, 2], kind: 0, neighbors: &[] }],
+            sectors: &[StormSector { center: [5, 2], location: [5, 2], kind: 1, neighbors: &[] }],
             grid: &[1; 144],
         }
         .install(world)
@@ -1726,6 +1726,7 @@ fn installed_citizen_walks_after_a_scripted_move() {
         let mut action = script::Action::new(prepare as u32);
         action.triggers.push(script::Trigger {
             conditions: vec![i64::from(script::trigger_id(b"MovePreparationComplete"))],
+            any_of: true,
             true_id: script::action_id(b"Advance"),
             ..Default::default()
         });
