@@ -2603,3 +2603,16 @@ Base: round 2's tip `ce013e50ad` merged with `origin/rust` (`e3ca04faf5`, then `
 - Counts (dx7 `surfobj`, `scrobj`, `scrobj_replay`, `scrobj_tests`, `rastobj`, `state`, `raster`, ge `cppobj`,
   `rastobj`, `game_hosts`; `ce013e50ad` -> tip): `unsafe {` 175 -> 55, `unsafe fn` 88 -> 81, `*mut c_void`
   57 -> 38, `isize` 40 -> 7. Census `--ratchet origin/rust` PASS.
+- Checks, on `e496900817` (+ `87bc0dfb88`, the tests' `c_void` import), after merging `origin/rust` `bcb3b103fa`:
+  both builds link; `rust_build.py gate` PASS (on `87bc0dfb88`; the first run hit the import the merge had put
+  under `cfg(not(test))`); census `--ratchet origin/rust` PASS; oracle seed 2 PASS (106 digests, 4 without a
+  golden); `gates.sh` GATES PASS (tour; ai-game PT 9918, units [5, 28, 28], `alive_computers [2, 3]`,
+  `classic_lua` x2; lan-game PT 3515/3526). render_compare `core` run `20261216-205132-R8` against round 2's
+  `20261216-134419-R5`: 0% on every shot but the known row-814 strip (x 0-241, 0.0202%). An earlier run under
+  heavy load (three lanes' gates at once) stopped at `stone-home-near.again: no frame presented within 15 s`; the
+  rerun presented every frame.
+- Remaining: `RasterHost`'s surfaces are still `H` (its golden fakes number them, and `activate_screen` passes a
+  failed creation's null on as the original did): an associated surface type with `Option` needs the golden's
+  null cases spelled out first; the window and texture-manager handles (`GEWindow`, the record's `window` and
+  `texture`, `join_texture_manager`) wait for r4-ge's shells; `EeDx7Surface::attached` / `owner` / `parent` and
+  the `DxObjects` handles are `H` (the trait's methods are `unsafe` for that); the terrain handles (above).
