@@ -117,11 +117,11 @@ impl DxObjects for GameObjects {
         unreachable!("no game window under cargo test")
     }
     fn window_os(&self, window: WindowShell) -> Option<GameWindow> {
-        GameWindow::from_raw(window.get().os_window().addr())
+        Some(window.get().os_window())
     }
     fn probe_os(&self, probe: &Self::Probe) -> Option<GameWindow> {
         #[cfg(not(test))]
-        return GameWindow::from_raw(probe.os_window().addr());
+        return Some(probe.os_window());
         #[cfg(test)]
         match *probe {}
     }
