@@ -66,7 +66,7 @@ pub(crate) fn game_obj_host() -> EeDx7ObjHostFn {
 }
 
 /// The objects around a surface or a screen, by typed call: in the game the counted `GESurface`s
-/// (`cppobj::CppSurface`), the screen's name, a window's platform window and the window events are reached directly,
+/// (`cppobj::SurfaceShell`), the screen's name, a window's platform window and the window events are reached directly,
 /// and only the probe window's creation and deletion go to `host`; under `cargo test` every call goes to `host` (the
 /// replays' and the tests' fakes answer them).
 #[derive(Clone, Copy)]
@@ -162,21 +162,21 @@ impl Objects {
     /// The surface's logical size members and its pixel size.
     ///
     /// # Safety
-    /// `surface` is a live surface (in the game a `GESurface`: a `CppSurface` holding its object).
+    /// `surface` is a live surface (in the game a `GESurface`: a counted object holding its Rust surface).
     pub unsafe fn surface_metrics(self, surface: H) -> LogicalMetrics {
         if cfg!(test) {
             let mut m = LogicalMetrics::default();
             self.call(EeDx7ObjOp::SurfaceMetrics, surface, &mut m as *mut LogicalMetrics as isize, 0);
             return m;
         }
-        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
-        let d = (*c.counted.rust.get().cast::<EeDx7Surface>()).desc;
+        let shell = crate::ge::cppobj::SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface");
+        let d = shell.surface().desc;
         LogicalMetrics {
-            logical_width: c.logical_width,
-            logical_height: c.logical_height,
+            logical_width: 0,
+            logical_height: 0,
             pixel_width: d.mWidth,
             pixel_height: d.mHeight,
-            logical_shift: c.logical_shift.get(),
+            logical_shift: shell.logical_shift(),
         }
     }
 
@@ -191,13 +191,13 @@ impl Objects {
             let m = self.surface_metrics(surface);
             return LogicalMetrics { pixel_width: 0, pixel_height: 0, ..m };
         }
-        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
+        let shell = crate::ge::cppobj::SurfaceShell::from_handle(surface.expose_provenance()).expect("a surface");
         LogicalMetrics {
-            logical_width: c.logical_width,
-            logical_height: c.logical_height,
+            logical_width: 0,
+            logical_height: 0,
             pixel_width: 0,
             pixel_height: 0,
-            logical_shift: c.logical_shift.get(),
+            logical_shift: shell.logical_shift(),
         }
     }
 

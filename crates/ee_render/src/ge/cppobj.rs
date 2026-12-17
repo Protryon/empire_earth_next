@@ -14,34 +14,51 @@
 
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
-use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
 /// What a counted object is, and so how its Rust object is destroyed with its last reference.
-#[repr(usize)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountedKind {
     /// A test's object: its Rust object belongs to the test.
-    Borrowed = 0,
+    Borrowed,
     /// `GETexture`
     Texture,
-    /// `GESurface` (a [`CppSurface`])
+    /// `GESurface`
     Surface,
 }
 
-/// A `UReferenceCounter`-derived object whose only member is its Rust object, held in an `Arc`.
-#[repr(C)]
+/// A reference-counted GE object (`GETexture`, `GESurface`), held in an `Arc` whose data pointer is its handle: its
+/// kind, its Rust object, and a surface's logical shift (`mLogicalShift`; a texture's stays 0). A surface's logical
+/// width and height were never set, so its logical size is its pixel size shifted.
 pub struct CppCounted {
     /// The class (fixed when made).
-    pub kind: CountedKind,
+    kind: CountedKind,
     /// The Rust object (`mRust`): set once, right after the object is made (the Rust object is handed its owner).
-    pub rust: Cell<*mut c_void>,
+    rust: Cell<*mut c_void>,
+    /// A surface's `mLogicalShift`.
+    logical_shift: Cell<u32>,
 }
 
 impl CppCounted {
     fn new(kind: CountedKind) -> Self {
-        Self { kind, rust: Cell::new(std::ptr::null_mut()) }
+        Self { kind, rust: Cell::new(std::ptr::null_mut()), logical_shift: Cell::new(0) }
+    }
+
+    /// A new object's handle (one reference): the `Arc`'s data pointer. Its Rust object is set with [`Self::adopt`].
+    // the `Arc` is a strong count, not a share between threads: its handle crosses no thread with a live borrow
+    #[allow(clippy::arc_with_non_send_sync)]
+    fn into_handle(self) -> usize {
+        Arc::into_raw(Arc::new(self)).expose_provenance()
+    }
+
+    /// Sets the Rust object of the object just made at `handle`.
+    ///
+    /// # Safety
+    /// `handle` is from [`Self::into_handle`], still referenced.
+    #[cfg(not(test))]
+    unsafe fn adopt(handle: usize, rust: *mut c_void) {
+        (*std::ptr::with_exposed_provenance::<CppCounted>(handle)).rust.set(rust);
     }
 }
 
@@ -62,31 +79,21 @@ impl Drop for CppCounted {
     }
 }
 
-/// A `GESurface`: the counted object over its Rust surface (`mDX7`; dx7 surfobj.rs), then its logical members
-/// (`mLogicalShift`, `mLogicalWidth`, `mLogicalHeight`).
-#[repr(C)]
-pub struct CppSurface {
-    pub counted: CppCounted,
-    pub logical_shift: Cell<u32>,
-    pub logical_width: u32,
-    pub logical_height: u32,
-}
-
-/// A reference-counted shell a host holds (`GETexture*`, `GESurface*`): its header, its strong count and its last
+/// A reference-counted object a host holds (`GETexture*`, `GESurface*`): its kind, its strong count and its last
 /// release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shared(NonNull<CppCounted>);
 
 impl Shared {
-    /// The shell at `handle` (None for 0).
+    /// The object at `handle` (None for 0).
     ///
     /// # Safety
-    /// `handle` is 0 or a live shell, and stays live while the value (or a copy) is used.
+    /// `handle` is 0 or a live counted object, and stays live while the value (or a copy) is used.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
         NonNull::new(std::ptr::with_exposed_provenance_mut::<CppCounted>(handle)).map(Self)
     }
 
-    /// The shell's address.
+    /// The object's address.
     pub fn handle(self) -> usize {
         self.0.as_ptr().expose_provenance()
     }
@@ -96,32 +103,37 @@ impl Shared {
         unsafe { self.0.as_ref() }
     }
 
-    /// `Reference()`.
+    /// `Reference()`: one more strong reference.
     pub fn reference(self) {
-        // SAFETY: a live shell (`from_handle`'s contract)
-        unsafe { reference(self.handle()) }
+        // SAFETY: an `Arc`'s live data pointer (`from_handle`'s contract)
+        unsafe { Arc::increment_strong_count(self.0.as_ptr()) }
     }
 
     /// `mReferenceCount`: the strong count.
     pub fn count(self) -> u32 {
-        // SAFETY: a live shell (`from_handle`'s contract)
-        unsafe { reference_count(self.handle()) }
+        // SAFETY: an `Arc`'s live data pointer (`from_handle`'s contract), not released here
+        let arc = std::mem::ManuallyDrop::new(unsafe { Arc::from_raw(self.0.as_ptr()) });
+        Arc::strong_count(&arc) as u32
     }
 
-    /// What the shell is (and so how its last reference destroys it).
+    /// What the object is (and so how its last reference destroys it).
     pub fn kind(self) -> CountedKind {
         self.header().kind
     }
 
-    /// Whether the shell holds its Rust object yet.
+    /// Whether the object holds its Rust object yet.
     pub fn has_object(self) -> bool {
         !self.header().rust.get().is_null()
     }
 
-    /// `UReferenceCounter::Dereference()`: the last reference destroys the shell and its Rust object.
+    fn object(self) -> *mut c_void {
+        self.header().rust.get()
+    }
+
+    /// `UReferenceCounter::Dereference()`: the last reference destroys the object and its Rust object.
     pub fn release(self) {
-        // SAFETY: a live shell the caller holds a reference to (`from_handle`'s contract); it is not used after
-        unsafe { release(self.handle()) }
+        // SAFETY: a reference the caller holds (`from_handle`'s contract), not used after
+        unsafe { Arc::decrement_strong_count(self.0.as_ptr()) }
     }
 }
 
@@ -145,7 +157,7 @@ impl TextureShell {
 
     /// The texture, for the calls that may reach it again (`Promote`, `Dereference`).
     pub fn object(self) -> *mut crate::ge::texobj_tex::EeGeTexture {
-        self.0.header().rust.get().cast()
+        self.0.object().cast()
     }
 
     /// The texture, borrowed for the caller's statement (the handle is live, not owned).
@@ -161,9 +173,9 @@ impl TextureShell {
     }
 }
 
-/// A `GESurface*` a host holds: its header, its logical members and its Rust surface.
+/// A `GESurface*` a host holds: its header, its logical shift and its Rust surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SurfaceShell(NonNull<CppSurface>);
+pub struct SurfaceShell(Shared);
 
 impl SurfaceShell {
     /// The surface shell at `handle` (None for 0).
@@ -171,17 +183,12 @@ impl SurfaceShell {
     /// # Safety
     /// As [`Shared::from_handle`], over a surface.
     pub unsafe fn from_handle(handle: usize) -> Option<Self> {
-        NonNull::new(std::ptr::with_exposed_provenance_mut::<CppSurface>(handle)).map(Self)
+        Shared::from_handle(handle).map(Self)
     }
 
     /// The reference-counted header.
     pub fn shared(self) -> Shared {
-        Shared(self.0.cast())
-    }
-
-    fn shell<'a>(self) -> &'a CppSurface {
-        // SAFETY: a live surface shell (`from_handle`'s contract); the borrow ends with the caller's statement
-        unsafe { self.0.as_ref() }
+        self.0
     }
 
     /// The Rust surface, borrowed for the caller's statement.
@@ -192,24 +199,22 @@ impl SurfaceShell {
 
     /// The Rust surface's address (the plug-in's calls that take it).
     pub fn surface_ptr(self) -> *mut crate::dx7::surfobj::EeDx7Surface {
-        self.shell().counted.rust.get().cast()
+        self.0.object().cast()
     }
 
     /// `mLogicalShift`.
     pub fn logical_shift(self) -> u32 {
-        self.shell().logical_shift.get()
+        self.0.header().logical_shift.get()
     }
 
     /// `SetLogicalShift(shift)`.
     pub fn set_logical_shift(self, shift: u32) {
-        self.shell().logical_shift.set(shift);
+        self.0.header().logical_shift.set(shift);
     }
 
-    /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size.
+    /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size (no logical size set: the pixel size shifted).
     pub fn logical_size(self, height: bool) -> u32 {
-        let shell = self.shell();
-        let set = if height { shell.logical_height } else { shell.logical_width };
-        self.surface().logical_size(set, shell.logical_shift.get(), height)
+        self.surface().logical_size(0, self.logical_shift(), height)
     }
 
     /// `GetAllocatedSize()`.
@@ -244,67 +249,6 @@ impl SurfaceShell {
         let to = (target != self).then(|| target.surface());
         self.surface().filter_to(&mut RawGx, &mut RawHost, to, source, destination);
     }
-}
-
-/// The Rust object of a reference-counted shell (`GETexture*`, `GESurface*`, `GEScreen*`); NULL for NULL.
-///
-/// # Safety
-/// `cpp` is NULL or a live object of one of those classes.
-pub unsafe fn counted<T>(cpp: usize) -> *mut T {
-    if cpp == 0 {
-        return std::ptr::null_mut();
-    }
-    (*(cpp as *const CppCounted)).rust.get().cast::<T>()
-}
-
-/// The kind of a counted handle.
-///
-/// # Safety
-/// `cpp` is a live counted handle.
-unsafe fn kind_of(cpp: usize) -> CountedKind {
-    (*std::ptr::with_exposed_provenance::<CppCounted>(cpp)).kind
-}
-
-/// A new counted object's handle (one reference): the `Arc`'s data pointer.
-fn into_handle<T>(object: T) -> usize {
-    Arc::into_raw(Arc::new(object)).expose_provenance()
-}
-
-/// `obj->Reference()`: one more strong reference.
-///
-/// # Safety
-/// `cpp` is a live counted handle.
-pub unsafe fn reference(cpp: usize) {
-    if kind_of(cpp) == CountedKind::Surface {
-        Arc::increment_strong_count(std::ptr::with_exposed_provenance::<CppSurface>(cpp));
-    } else {
-        Arc::increment_strong_count(std::ptr::with_exposed_provenance::<CppCounted>(cpp));
-    }
-}
-
-/// `obj->UReferenceCounter::Dereference()`: the last reference destroys the object and its Rust object.
-///
-/// # Safety
-/// `cpp` is a live counted handle the caller holds a reference to, not used by it again.
-pub unsafe fn release(cpp: usize) {
-    if kind_of(cpp) == CountedKind::Surface {
-        Arc::decrement_strong_count(std::ptr::with_exposed_provenance::<CppSurface>(cpp));
-    } else {
-        Arc::decrement_strong_count(std::ptr::with_exposed_provenance::<CppCounted>(cpp));
-    }
-}
-
-/// `obj->mReferenceCount`: the strong count.
-///
-/// # Safety
-/// `cpp` is a live counted handle.
-pub unsafe fn reference_count(cpp: usize) -> u32 {
-    let count = if kind_of(cpp) == CountedKind::Surface {
-        Arc::strong_count(&ManuallyDrop::new(Arc::from_raw(std::ptr::with_exposed_provenance::<CppSurface>(cpp))))
-    } else {
-        Arc::strong_count(&ManuallyDrop::new(Arc::from_raw(std::ptr::with_exposed_provenance::<CppCounted>(cpp))))
-    };
-    count as u32
 }
 
 /// The Rust object of a shell that is its Rust object alone (`GEWindow*`, `GETextureManager*`).
@@ -559,11 +503,10 @@ pub mod made {
     #[cfg(not(test))]
     pub fn texture_make(manager: *mut c_void) -> *mut c_void {
         use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
-        let b = into_handle(CppCounted::new(CountedKind::Texture));
+        let b = CppCounted::new(CountedKind::Texture).into_handle();
         let texture = EeGeTexture::new(&GameTextureHost, b, manager as usize);
-        let shell = std::ptr::with_exposed_provenance::<CppCounted>(b);
-        // SAFETY: the shell was just made and its Rust object not yet set
-        unsafe { (*shell).rust.set(Box::into_raw(texture).cast()) };
+        // SAFETY: the object was just made
+        unsafe { CppCounted::adopt(b, Box::into_raw(texture).cast()) };
         std::ptr::with_exposed_provenance_mut(b)
     }
 
@@ -589,14 +532,10 @@ pub mod made {
         desc: *const crate::dx7::api::SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut c_void {
-        let b = std::ptr::with_exposed_provenance_mut::<CppSurface>(into_handle(CppSurface {
-            counted: CppCounted::new(CountedKind::Surface),
-            logical_shift: Cell::new(0),
-            logical_width: 0,
-            logical_height: 0,
-        }));
-        (*b).counted.rust.set(crate::dx7::surfobj::ee_dx7sf_new(host, b.cast(), gx_surface, desc, parent).cast());
-        b.cast()
+        let b = CppCounted::new(CountedKind::Surface).into_handle();
+        let owner = std::ptr::with_exposed_provenance_mut::<c_void>(b);
+        CppCounted::adopt(b, crate::dx7::surfobj::ee_dx7sf_new(host, owner, gx_surface, desc, parent).cast());
+        owner
     }
 
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
@@ -729,7 +668,7 @@ pub mod testing {
     pub fn new_counted(rust: *mut c_void) -> usize {
         let object = CppCounted::new(CountedKind::Borrowed);
         object.rust.set(rust);
-        into_handle(object)
+        object.into_handle()
     }
 
     /// Gives back the test's reference to an object from [`new_counted`] (not its Rust object).
@@ -737,7 +676,7 @@ pub mod testing {
     /// # Safety
     /// `cpp` is from [`new_counted`] and not used again.
     pub unsafe fn delete_counted(cpp: usize) {
-        release(cpp);
+        Shared::from_handle(cpp).expect("a counted object").release();
     }
 
     /// A C++-layout plain object (its Rust object alone).
@@ -807,12 +746,12 @@ mod tests {
         let mut target = 7u32;
         let cpp = new_counted(std::ptr::from_mut(&mut target).cast());
         unsafe {
-            assert_eq!(*counted::<u32>(cpp), 7);
             let shared = Shared::from_handle(cpp).unwrap();
+            assert_eq!(*shared.object().cast::<u32>(), 7);
             assert_eq!(shared.count(), 1);
             shared.reference();
             assert_eq!(shared.count(), 2);
-            assert!(counted::<u32>(0).is_null());
+            assert!(Shared::from_handle(0).is_none());
             delete_counted(cpp);
         }
         let p = new_plain(std::ptr::from_mut(&mut target).cast());
@@ -821,6 +760,5 @@ mod tests {
             assert!(plain::<u32>(0).is_null());
             delete_plain(p);
         }
-        assert_eq!(std::mem::size_of::<CppCounted>(), 2 * std::mem::size_of::<usize>());
     }
 }

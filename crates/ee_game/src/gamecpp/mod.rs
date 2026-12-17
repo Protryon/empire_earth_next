@@ -294,7 +294,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::ReferenceCounted(p) => {
-                ee_render::ge::cppobj::reference(p);
+                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").reference();
                 0
             }
             HostCmd::FwriteBytes(file, bytes) => {
