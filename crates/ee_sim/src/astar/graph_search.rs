@@ -327,14 +327,17 @@ impl GraphSearch {
         }
     }
 
-    pub(super) fn resume_queued(world: &mut crate::World, h: u64) -> Option<(bool, i64)> {
+    pub(super) fn resume_queued(world: &mut crate::World, h: u64, complete: bool) -> Option<(bool, i64)> {
         Self::advance_queue(
             world,
             h,
             |search| CaptureRun::quiet(&search.notes),
             |world, search, mut cap| {
+                if complete {
+                    search.goal_mut().rev_limit = -1;
+                }
                 let running = search.expand(world, &mut cap);
-                if running {
+                if running && !complete {
                     search.grow_limit();
                 }
                 (running, i64::from(search.m.steps))
@@ -1375,10 +1378,10 @@ pub(super) mod tests {
         let expected = row.run_graph(first, GraphRun::Resume);
         assert!(expected.0);
         row.grow_graph_limit(first);
-        assert_eq!(row.session().update(|w| GraphSearch::resume_queued(w, second)), Some(expected));
+        assert_eq!(row.session().update(|w| GraphSearch::resume_queued(w, second, false)), Some(expected));
         assert_eq!(graph_search_info(row.session(), first), graph_search_info(row.session(), second));
         row.session().inspect(|w| w.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
-        assert!(row.session().update(|w| GraphSearch::resume_queued(w, second)).is_none());
+        assert!(row.session().update(|w| GraphSearch::resume_queued(w, second, false)).is_none());
         assert_eq!(graph_search_info(row.session(), first), graph_search_info(row.session(), second));
         crate::astar::request::dereference(row.session(), request);
     }

@@ -458,7 +458,7 @@ impl PathSearch {
         }
     }
 
-    pub(super) fn resume_queued(world: &mut crate::World, h: u64) -> Option<(bool, i64)> {
+    pub(super) fn resume_queued(world: &mut crate::World, h: u64, complete: bool) -> Option<(bool, i64)> {
         Self::advance_queue(
             world,
             h,
@@ -471,8 +471,11 @@ impl PathSearch {
                 CaptureRun::quiet(&search.search_view.as_ref()?.notes)
             },
             |world, search, cap| {
+                if complete {
+                    search.goal_mut().rev_limit = -1;
+                }
                 search.expand(world, (false, cap));
-                if search.m.found {
+                if search.m.found && !complete {
                     search.grow_limit();
                 }
                 (search.m.found, i64::from(search.m.steps))
@@ -1619,7 +1622,7 @@ mod tests {
         let first = fake.new_tile(spec);
         let second = fake.new_tile(spec);
         for h in [first, second] {
-            assert!(fake.session().update(|world| PathSearch::resume_queued(world, h)).is_none());
+            assert!(fake.session().update(|world| PathSearch::resume_queued(world, h, false)).is_none());
             assert!(
                 fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (28, 3)], limit: 1, max_revs: Some(-1) })
             );
@@ -1627,13 +1630,30 @@ mod tests {
         let expected = fake.run_tile(first, false);
         assert!(expected.0);
         fake.grow_tile_limit(first);
-        let actual = fake.session().update(|world| PathSearch::resume_queued(world, second));
+        let actual = fake.session().update(|world| PathSearch::resume_queued(world, second, false));
         assert_eq!(actual, Some(expected));
         let info = |h| fake.session().inspect(|world| tile_info_in(world, h, true));
         assert_eq!(info(first), info(second));
         fake.session().inspect(|world| world.shared.recording.clone()).attach(std::io::sink(), &[]).unwrap();
-        assert!(fake.session().update(|world| PathSearch::resume_queued(world, second)).is_none());
+        assert!(fake.session().update(|world| PathSearch::resume_queued(world, second, false)).is_none());
         assert_eq!(info(first), info(second));
+    }
+
+    #[test]
+    fn forced_tile_resume_matches_detached_completion_without_budget_growth() {
+        let mut fake = Fake { map_size: 32, ..Default::default() };
+        let spec = TileSpec { map: 0x5000, kind: 1 };
+        let first = fake.new_tile(spec);
+        let second = fake.new_tile(spec);
+        for h in [first, second] {
+            assert!(
+                fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (28, 3)], limit: 1, max_revs: Some(-1) })
+            );
+        }
+        let expected = fake.run_tile(first, true);
+        assert!(!expected.0);
+        assert_eq!(fake.session().update(|w| PathSearch::resume_queued(w, second, true)), Some(expected));
+        fake.session().inspect(|world| assert_eq!(tile_info_in(world, first, true), tile_info_in(world, second, true)));
     }
 
     #[test]
