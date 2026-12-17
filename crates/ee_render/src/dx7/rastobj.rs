@@ -100,7 +100,7 @@ mod objects {
 
     /// `manager->SetScreen(screen)` (the screen's `SetTextureManager` kept a pointer nothing read).
     pub(super) fn join_texture_manager(screen: ScreenShell, manager: ManagerShell) {
-        manager.get().expect("a texture manager").set_screen(screen.handle());
+        manager.get().expect("a texture manager").set_screen(Some(screen));
     }
 
     /// `surface->GetAttachedSurface(0)`.

@@ -21,6 +21,24 @@ fn id(tok: &[u8]) -> usize {
     ((tok[0] as usize) << 32) | n
 }
 
+/// The replay's screen `v` (None for 0) as the shell the manager holds: the mock answers by its token and never
+/// reads through it.
+fn screen_of(v: usize) -> Option<ScreenShell> {
+    // SAFETY: never dereferenced: the mock reads it back as its token (`handle()`)
+    unsafe { ScreenShell::from_handle(v) }
+}
+
+/// The replay's surface `v`, as [`screen_of`].
+fn surface_of(v: usize) -> SurfaceShell {
+    // SAFETY: as `screen_of`'s
+    unsafe { SurfaceShell::from_handle(v) }.expect("a surface")
+}
+
+/// A held screen's token number (0 for none).
+fn screen_id(s: Option<ScreenShell>) -> usize {
+    s.map_or(0, ScreenShell::handle)
+}
+
 /// The trace token of an object.
 fn tok(v: usize) -> Vec<u8> {
     if v == 0 {
@@ -358,7 +376,7 @@ impl Replay {
                     code(m.reload(&mut crate::ge::cppobj::outer_gx(), &name, &d))
                 }
             }
-            b"make" => tok(m.make(id(t[2]))),
+            b"make" => tok(m.make(surface_of(id(t[2])))),
             b"promote" => {
                 m.promote(id(t[2]));
                 b"0".to_vec()
@@ -381,11 +399,11 @@ impl Replay {
             }
             b"footprint" => m.footprint().to_string().into_bytes(),
             b"count" => m.count().to_string().into_bytes(),
-            b"screen" => tok(m.screen()),
+            b"screen" => tok(screen_id(m.screen())),
             b"path" => tok(m.texture_path().map_or(0, |path| path.id)),
             b"at" => tok(m.texture_at(unum(t[2]) as usize).unwrap_or(0)),
             b"set_screen" => {
-                m.set_screen(id(t[2]));
+                m.set_screen(screen_of(id(t[2])));
                 Vec::new()
             }
             _ => self.fail("an unknown call"),
@@ -562,7 +580,8 @@ impl ManagerHost for Mock {
     fn texture_new(&self, _manager: usize) -> usize {
         replay().expect_new(b"TexNew", &[b"G"])
     }
-    fn texture_new_on_surface(&self, _manager: usize, surface: usize) -> usize {
+    fn texture_new_on_surface(&self, _manager: usize, surface: SurfaceShell) -> usize {
+        let surface = surface.handle();
         replay().expect_new(b"TexNewFromSurface", &[&tok(surface), b"G"])
     }
     fn texture_reference_count(&self, texture: usize) -> u32 {
@@ -579,8 +598,14 @@ impl ManagerHost for Mock {
         r.expect(&cat(&[b"TexDereference ", &tok(texture)]));
         r.nested();
     }
-    fn texture_load(&self, _gx: &mut dyn Gx, texture: usize, load: TextureLoad<'_, usize>, screen: usize) -> i32 {
-        replay().load(texture, load, screen)
+    fn texture_load(
+        &self,
+        _gx: &mut dyn Gx,
+        texture: usize,
+        load: TextureLoad<'_, usize>,
+        screen: Option<ScreenShell>,
+    ) -> i32 {
+        replay().load(texture, load, screen_id(screen))
     }
     fn texture_facts(&self, texture: usize) -> TextureFacts {
         let x = replay().t(texture).clone();
@@ -653,7 +678,8 @@ impl ManagerHost for Mock {
         d.is_3d_renderable = s[3] != 0;
         d.is_transparency_enabled = s[4] != 0;
     }
-    fn texture_recreate(&self, _gx: &mut dyn Gx, texture: usize, screen: usize) -> i32 {
+    fn texture_recreate(&self, _gx: &mut dyn Gx, texture: usize, screen: Option<ScreenShell>) -> i32 {
+        let screen = screen_id(screen);
         let r = replay().expect_answer(&cat(&[b"TexRecreate ", &tok(texture), b" ", &tok(screen)]));
         num(&r[0]) as i32
     }

@@ -419,7 +419,7 @@ pub mod made {
     #[cfg(not(test))]
     pub fn texture_make_on_surface(surface: SurfaceShell, manager: usize) -> TextureShell {
         let texture = texture_make(manager);
-        texture.get().construct_on_surface(surface.handle());
+        texture.get().construct_on_surface(surface);
         texture
     }
 
