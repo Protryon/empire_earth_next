@@ -627,8 +627,8 @@ pub fn ee_gamecpp_world_dump_media(
     crate::preload_media::dump_effect_ids(file);
     crate::preload_media::dump_graphic_objects(file);
     crate::preload_media::dump_sounds(file);
-    super::db_media::ee_gamecpp_db_button_dump(file);
-    super::db_media::ee_gamecpp_db_terrain_dump(file);
+    super::db_media::button_dump(file);
+    super::db_media::terrain_dump(file);
     super::app_direct::dump_textures_and_models(file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, report.leaks);
@@ -906,9 +906,9 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true);
     if loaded {
         let checksum = st + super::global_objects::STATE_CHECKSUM;
-        super::utilities::ee_gamecpp_report_load_failure(c"Game loaded.", false, checksum as *mut c_void);
+        super::utilities::report_load_failure(c"Game loaded.", false, checksum as *mut c_void);
     } else {
-        super::utilities::ee_gamecpp_report_load_failure(c"Game initialized.", false, std::ptr::null_mut());
+        super::utilities::report_load_failure(c"Game initialized.", false, std::ptr::null_mut());
     }
     if num_players(w) as i64 != map_players(map(w)) {
         super::map::map_set_player_count(map(w), num_players(w) as u32);

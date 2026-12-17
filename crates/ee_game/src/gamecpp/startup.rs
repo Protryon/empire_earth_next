@@ -826,7 +826,7 @@ pub fn ee_gamecpp_startup_change_screen(
     super::app_direct_ops::mouse_set_window_bounds();
     let r = i64::from(super::texture_manager::refresh());
     verify(r == KESE_OK, 3070);
-    super::db_media::ee_gamecpp_db_button_reload();
+    super::db_media::button_reload();
     fp::set_precision(precision);
     if fp::rounding() != 0 {
         fp::set_rounding(0);
@@ -851,7 +851,7 @@ fn rasterizer_count() -> i64 {
 pub fn ee_gamecpp_startup_display() -> bool {
     let r = super::app_direct_ops::ge_initialize();
     verify(r == KESE_OK, 3369);
-    super::utilities::ee_gamecpp_enumerate_display_devices();
+    super::utilities::enumerate_display_devices();
     let count = rasterizer_count() as u32;
     let mut k: u32 = 0;
     while k < count {
@@ -1243,12 +1243,12 @@ type TableLoad = (fn(FileHandle) -> i32, i64);
 const TABLES_1_PRE: [TableLoad; 2] = [(load_starting_resources, 909), (load_unit_behavior, 917)];
 const TABLES_1_POST: [TableLoad; 2] = [(crate::preload_media::load_music_file, 949), (load_world, 962)];
 const TABLES_2: [TableLoad; 4] = [
-    (super::db_media::ee_gamecpp_db_animal_load, 1006),
+    (super::db_media::animal_load, 1006),
     (load_color_table, 1014),
     (load_ai_targeting, 1022),
-    (super::db_media::ee_gamecpp_db_terrain_load, 1030),
+    (super::db_media::terrain_load, 1030),
 ];
-const TABLES_3: [TableLoad; 2] = [(load_terrain_type, 1042), (super::db_media::ee_gamecpp_db_cliff_load, 1050)];
+const TABLES_3: [TableLoad; 2] = [(load_terrain_type, 1042), (super::db_media::cliff_load, 1050)];
 const TABLES_4: [TableLoad; 3] = [(load_upgrade, 1114), (load_cp_behavior, 1122), (load_game_variant, 1130)];
 
 /// File the startup media in database order in the same session as the
@@ -1289,7 +1289,7 @@ fn ee_gamecpp_startup_database(
         k += 1;
     }
     load_table(k, |file| load_family(cell, &shared.recording, file), 970);
-    load_table(k + 1, super::db_media::ee_gamecpp_db_button_load, 978);
+    load_table(k + 1, super::db_media::button_load, 978);
     // Tree links resolve buttons during loading. Civilizations also need
     // the loaded rules before the remaining tables have been decoded.
     publish_data();
@@ -1312,7 +1312,7 @@ fn ee_gamecpp_startup_database(
         load_table(k, load, line);
         k += 1;
     }
-    let r = i64::from(super::db_media::ee_gamecpp_db_colors_load());
+    let r = i64::from(super::db_media::colors_load());
     verify(r == KESE_OK, 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, load, line);
@@ -1452,7 +1452,7 @@ fn ee_gamecpp_startup_delete_database(
     if alarm != 0 {
         super::media_load(crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, false);
     }
-    super::db_media::ee_gamecpp_db_animal_unload();
+    super::db_media::animal_unload();
     super::ambient_io::game_clear_sounds();
     drop(cell.update(std::panic::Location::caller(), |world| {
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
@@ -1461,7 +1461,7 @@ fn ee_gamecpp_startup_delete_database(
     if calamities.loaded() {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env);
     }
-    super::db_media::ee_gamecpp_db_button_unload();
+    super::db_media::button_unload();
     let shared = cell.shared();
     crate::preload_media::unload_effects(&shared);
     crate::preload_media::delete_media_table(&shared);
@@ -1470,10 +1470,10 @@ fn ee_gamecpp_startup_delete_database(
     use ee_data::tables::{ee_data_list_clear, EeDataList};
     ee_data_list_clear(EeDataList::Colors);
     ee_data::tables::ee_data_ai_targeting_unload();
-    super::db_media::ee_gamecpp_db_terrain_unload();
-    super::db_media::ee_gamecpp_db_colors_unload();
+    super::db_media::terrain_unload();
+    super::db_media::colors_unload();
     ee_data_list_clear(EeDataList::TerrainTypes);
-    super::db_media::ee_gamecpp_db_cliff_unload();
+    super::db_media::cliff_unload();
     ee_data_list_clear(EeDataList::Upgrades);
     ee_data_list_clear(EeDataList::UnitBehaviors);
     ee_data_list_clear(EeDataList::StartingResources);

@@ -676,7 +676,7 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             let at = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
             let mut tile = core::ptr::null_mut();
             let mut point = ee_base::math::types::Ge3DPoint::default();
-            crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+            crate::gamecpp::utilities::point_unit_or_tile(
                 core::ptr::from_ref(&at).cast(),
                 &mut tile,
                 core::ptr::from_mut(&mut point).cast(),
@@ -698,13 +698,7 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             let at = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
             let mut tile = core::ptr::null_mut();
             let (mut x, mut y): (i32, i32) = (0, 0);
-            crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-                core::ptr::from_ref(&at).cast(),
-                &mut tile,
-                &mut x,
-                &mut y,
-                false,
-            );
+            crate::gamecpp::utilities::point_tile_xy(core::ptr::from_ref(&at).cast(), &mut tile, &mut x, &mut y, false);
             let mut k = SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
             (k.2, k.3) = (x, y);
             0

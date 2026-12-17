@@ -430,13 +430,8 @@ pub(crate) fn ga(
             let pt = [f[0], f[1]];
             let mut tile = i[1] as usize as *mut c_void;
             let (mut x, mut y) = (i[2] as i32, i[3] as i32);
-            let found = crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-                pt.as_ptr().cast(),
-                &mut tile,
-                &mut x,
-                &mut y,
-                i[0] != 0,
-            );
+            let found =
+                crate::gamecpp::utilities::point_tile_xy(pt.as_ptr().cast(), &mut tile, &mut x, &mut y, i[0] != 0);
             i[1] = tile as usize as i64;
             i[2] = i64::from(x);
             i[3] = i64::from(y);
