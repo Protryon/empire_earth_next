@@ -8,6 +8,7 @@ use ee_lobby_api::{
 };
 
 use super::action::{LobbyNotice, LobbyProblem};
+use super::lan::LanMember;
 
 /// The most chat entries kept (the oldest go first).
 pub const CHAT_LIMIT: usize = 500;
@@ -29,6 +30,10 @@ pub enum Connection {
     },
     /// The session could not be started or kept (the server unreachable at start-up, the stream refused).
     Failed(LobbyProblem),
+    /// LAN mode: in a LAN game's pocket lobby by LAN name (no account; `SignedOut` between games).
+    InLan {
+        member: LanMember,
+    },
 }
 
 impl Connection {
@@ -38,6 +43,19 @@ impl Connection {
             Self::SignedIn { account } | Self::Reconnecting { account } => Some(account),
             _ => None,
         }
+    }
+
+    /// The LAN member this client is in a LAN game (LAN mode).
+    pub fn lan_member(&self) -> Option<&LanMember> {
+        match self {
+            Self::InLan { member } => Some(member),
+            _ => None,
+        }
+    }
+
+    /// Whether a session is held: an account's, or a LAN game's.
+    pub fn in_session(&self) -> bool {
+        self.account().is_some() || self.lan_member().is_some()
     }
 }
 

@@ -9,15 +9,19 @@
 //! - [`RememberStore`]: "remember me" keeps only the refresh token, in the player's profile folder; the service
 //!   resumes with it at start-up.
 //! - [`discovery`]: LAN games over UDP for the pocket lobby (docs/progress/lan-on-lobby-protocol-plan.md L3).
+//! - [`lan`]: the service's LAN mode ([`LobbyService::lan`]): a LAN host's pocket lobby as the server, the LAN join
+//!   as the sign-in (L4), and the `lan:` block of `config.yaml`.
 
 mod action;
 pub mod discovery;
+pub mod lan;
 mod remember;
 mod service;
 pub mod settings;
 mod state;
 
 pub use action::{ActionKind, LobbyAction, LobbyNotice, LobbyProblem, Secret};
+pub use lan::{LanHost, LanJoinRequest, LanMember, LanSetup};
 pub use remember::RememberStore;
 pub use service::LobbyService;
 pub use state::{ChatEntry, ChatPlace, Connection, CurrentRoom, LobbyState, CHAT_LIMIT};
