@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 228, 2026-12-17. Simulation checkpoint `4660cfa15f`. Fetch `origin/rust`
+Round 230, 2026-12-17. Simulation checkpoint `d81069ae46`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -174,6 +174,7 @@ removed from the count before measuring round 65.
 | 219–222 (`7f024c3a5a`) | 0 | 0 | 0 | 0 | 0 |
 | 223–226 (`4caf5db683`) | 0 | 0 | 0 | 0 | 0 |
 | 227–228 (`4660cfa15f`) | 0 | 0 | 0 | 0 | 0 |
+| 229–230 (`d81069ae46`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -646,6 +647,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 219–222 | 19 | 43 | 62 | 1,112 |
 | 223–226 | 19 | 43 | 62 | 1,107 |
 | 227–228 | 19 | 42 | 61 | 1,107 |
+| 229–230 | 19 | 42 | 61 | 1,107 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -1672,6 +1674,20 @@ geometry during simulation. Paused editor frames project only the preview.
 An AI replant on an edge reserves IDs for every geometrically possible plot,
 including occupied plots. Queue reclaim and budget growth now share one edit.
 
+## Rounds 229–230
+
+Start time enters through the game session before network acknowledgement.
+Timing boundaries consume the sample. Speed changes verify the recipient
+and server autosave resolves its debt and eligibility in one edit. Drawing
+marching icons leaves saved effect fields alone. Disaster and terrain
+sampling borrow the admitting random stream.
+
+Graph launch, untraced group assignment and queue reclamation now stay
+under the borrowed World when possible. A traced machine checks its original
+installation before returning. The patrol test follows a real movement leg
+after a scripted reversal. Native terrain preserves repaired singleton areas
+and diagonal corner identities.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -1732,6 +1748,13 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Rounds 229–230 evidence.** At `d81069ae46` the Linux Rust gate passed
+9,677 tests with 8 ignored. The simulation suite passed 5,295 with 1 ignored.
+Windows x64 cross-target Clippy, ownership checks and three 4,096-tick
+comparisons passed. The release build passed all 28 scenarios, the path
+continuation check, eight save/load comparisons, the tour, two-AI game
+and LAN at tick 2,758.
 
 **Rounds 227–228 evidence.** At `4660cfa15f` the Linux Rust gate passed
 9,667 tests with 8 ignored. The simulation suite passed 5,289 with 1 ignored.
