@@ -484,12 +484,9 @@ impl UnitArchive {
             }) {
                 return Err("unfinished worker path request");
             }
-            if row
-                .idle
-                .as_ref()
-                .and_then(|cx| cx.worker.as_deref())
-                .is_some_and(|movement| b.class.as_ref().is_none_or(|class| !movement.accepts_class(class.category)))
-            {
+            if row.idle.as_ref().and_then(|cx| cx.worker.as_deref()).is_some_and(|movement| {
+                b.class.as_ref().is_none_or(|class| !movement.accepts_class(class.kind, class.category))
+            }) {
                 return Err("wrong movement class");
             }
             if row.idle.is_some() && b.class.is_none() {

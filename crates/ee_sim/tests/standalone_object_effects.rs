@@ -2846,6 +2846,8 @@ fn scenario_patrol_keeps_shared_route_order_and_current_target_on_a_fresh_roster
     // assign saved IDs and release the pending holds before checkpointing.
     let player = s.owner.inspect(|w| w.player_handle(slot));
     ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true);
+    ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager);
+    ee_sim::app::active::update_active_units(&s.owner);
     let inspect = |w: &World| {
         let unit = w.units().get_by_saved(mover).unwrap();
         let member = unit.owned_goal_queue(0).unwrap().goal(0).unwrap();

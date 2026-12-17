@@ -79,6 +79,12 @@ impl Contact {
     }
 }
 
+// Units created by a scenario have motion fields before starting a
+// movement command. Path points have no movement script at all.
+fn unscripted(kind: u32, category: u32) -> bool {
+    kind == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || category == EEUnitCategory::kUnitCategoryLand as u32
+}
+
 fn supports(class: &UnitClass) -> bool {
     super::flight::supports(class)
         || matches!(class.fields.mCategory, CITIZEN | TRANSPORT)
@@ -97,7 +103,9 @@ impl Worker {
     }
 
     pub(super) fn capture(world: &World, u: &Unit) -> std::result::Result<Option<Box<Self>>, &'static str> {
-        let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| supports(c)) else {
+        let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
+            supports(c) || (u.complex.mCommand.is_none() && unscripted(c.fields.mUnitType, c.fields.mCategory))
+        }) else {
             return Ok(None);
         };
         let cx = &u.complex;
@@ -156,7 +164,10 @@ impl Worker {
         Ok(Some(Box::new(value)))
     }
 
-    pub(super) fn accepts_class(&self, category: u32) -> bool {
+    pub(super) fn accepts_class(&self, unit_type: u32, category: u32) -> bool {
+        if unscripted(unit_type, category) {
+            return !self.citizen && self.command.is_none();
+        }
         use EEUnitActionID::*;
         match category {
             CITIZEN => self.command.is_none_or(|(kind, _)| kind != kActionUnloadTransport as u32),
@@ -310,6 +321,9 @@ impl Worker {
         world: &World,
         class: &UnitClass,
     ) -> std::result::Result<Option<ActionHandle>, &'static str> {
+        if self.command.is_none() && unscripted(class.fields.mUnitType, class.fields.mCategory) {
+            return Ok(None);
+        }
         if !supports(class) {
             return Err("missing worker physics");
         }

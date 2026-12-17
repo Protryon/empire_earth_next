@@ -17,6 +17,9 @@ pub(super) struct Idle {
     pub(super) worker: Option<Box<Worker>>,
     pub(super) ambient: Option<Ambient>,
     pub(super) last_attacker: Option<SavedUnitId>,
+    // Creation initializes growth, color and the empty exit slot together.
+    // Store the sampled angle without consuming another physics draw.
+    initial_angle: Option<f32>,
     last_hp: i32,
     power: i32,
     regeneration: i32,
@@ -53,12 +56,16 @@ impl Idle {
     ) -> std::result::Result<Self, &'static str> {
         let cx = &unit.complex;
         let worker = Worker::capture(world, unit)?;
+        let flight = Flight::capture(world, unit)?;
         let idle = Self {
             orders: Orders::capture(unit)?,
             ambient: if worker.is_none() { Ambient::capture(world, unit)? } else { None },
-            flight: Flight::capture(world, unit)?,
+
             paused: worker.is_none() && cx.mIsAnimationPaused,
             ai_state: if worker.is_none() { cx.mAIState } else { 0 },
+            initial_angle: (worker.is_some() && cx.mExitingUnitID == -1 && cx.mF220.is_finite() && flight.is_none())
+                .then_some(cx.mF220),
+            flight,
             worker,
             last_attacker,
             last_hp: cx.mLastHitPoints,
@@ -144,6 +151,12 @@ impl Idle {
             mCurrentResearch: if self.research_cleared { TECH_NONE } else { 0 },
             ..Default::default()
         };
+        if let Some(angle) = self.initial_angle {
+            fields.mF220 = angle;
+            fields.mGrowth = 1.;
+            fields.mExitingUnitID = -1;
+            fields.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+        }
         if let Some(jobs) = &self.jobs {
             jobs.apply(&mut fields);
         }
@@ -202,7 +215,8 @@ impl Idle {
                     | u8::from(self.jobs.is_some()) << 2
                     | u8::from(self.ai_state != 0) << 3
                     | u8::from(self.paused) << 4
-                    | u8::from(self.last_attacker.is_some()) << 5,
+                    | u8::from(self.last_attacker.is_some()) << 5
+                    | u8::from(self.initial_angle.is_some()) << 6,
             )?;
             if let Some(jobs) = &self.jobs {
                 jobs.write(file)?;
@@ -212,6 +226,9 @@ impl Idle {
             }
             if let Some(id) = self.last_attacker {
                 file.write_u32(id.raw())?;
+            }
+            if let Some(angle) = self.initial_angle {
+                file.write_f32(angle)?;
             }
         }
         Ok(())
@@ -225,6 +242,7 @@ impl Idle {
             || self.ai_state != 0
             || self.paused
             || self.last_attacker.is_some()
+            || self.initial_angle.is_some()
     }
     pub(super) fn read(file: &mut MemoryBuffer, kind: u8) -> Result<Self> {
         let has_roll = kind & super::WITH_ROLL != 0;
@@ -246,6 +264,7 @@ impl Idle {
             return Err(Error::Failed);
         }
         let mut state = Self {
+            initial_angle: None,
             last_attacker: None,
             jobs: None,
             ai_state: 0,
@@ -302,7 +321,14 @@ impl Idle {
             if bits & 32 != 0 {
                 state.last_attacker = Some(SavedUnitId::new(file.read_u32()?));
             }
-            if bits > 63 || (state.paused && state.worker.is_some()) || !state.has_extension() {
+            if bits & 64 != 0 {
+                let angle = file.read_f32()?;
+                if !angle.is_finite() || state.worker.is_none() || state.flight.is_some() {
+                    return Err(Error::Failed);
+                }
+                state.initial_angle = Some(angle);
+            }
+            if bits > 127 || (state.paused && state.worker.is_some()) || !state.has_extension() {
                 return Err(Error::Failed);
             }
         }
