@@ -73,7 +73,6 @@ pub enum Edit {
     Close,
     Whisper,
     Run(Command),
-    Moderate(AdminActionKind),
 }
 
 impl WonRootScreen {
@@ -96,11 +95,6 @@ impl WonRootScreen {
         let Some(p) = self.selected_player().filter(|p| target.matches(p)) else { return Vec::new() };
         match edit {
             Edit::Whisper if !p.is_local => self.update(Message::PrepareWhisperSelected),
-            Edit::Moderate(kind) if !p.is_local && self.snapshot.is_moderator => {
-                self.update(Message::OpenAdminActionModal);
-                self.admin_form.kind = kind;
-                Vec::new()
-            }
             Edit::Run(command) => {
                 let enabled = match command {
                     Command::Away(value) => p.is_local && p.options.away != value,
@@ -186,14 +180,6 @@ impl<'a> WonInternetLobbyView<'a> {
                     if blocked { &labels.unblock } else { &labels.block },
                     Edit::Run(Command::Block(!blocked)),
                 ));
-            }
-            if s.snapshot.is_moderator {
-                use AdminActionKind::*;
-                let mute = if p.is_muted { Unmute } else { Mute };
-                let admin = |key, kind| control(key, t.admin_kind(kind), Edit::Moderate(kind));
-                actions = actions
-                    .push(row![admin("won_user_warn", Warn), admin("won_user_mute", mute)].spacing(2.0 * sx))
-                    .push(row![admin("won_user_kick", Kick), admin("won_user_ban", Ban)].spacing(2.0 * sx));
             }
         }
         Some(

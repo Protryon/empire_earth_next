@@ -3,7 +3,7 @@
 
 use crate::{
     eeresource, lanview,
-    lobbystrings::{decode, quoted_rest, LobbyStrings},
+    lobbystrings::{decode, LobbyStrings},
     resource::{self, EeWonResKind, RESOURCES},
 };
 use ee_won_core::text::WonText;
@@ -81,45 +81,6 @@ fn sounds(source: &str) -> Result<HashMap<&str, Audio<'_>>, String> {
     Ok(rows)
 }
 
-fn credits(
-    source: &str,
-    game: Option<&str>,
-    colors: &mut HashMap<String, u32>,
-    lines: &mut Vec<(String, u32)>,
-) -> Result<(), String> {
-    for line in source.lines() {
-        let Some((tag, value)) = line.trim().split_once(':') else { continue };
-        let value = value.trim();
-        if tag.eq_ignore_ascii_case("Define") {
-            if let Some((key, rgb)) = value.split_once(char::is_whitespace) {
-                if let Ok(c) = u32::from_str_radix(rgb.trim(), 16) {
-                    colors.insert(key.to_owned(), c);
-                }
-            }
-        } else if tag.eq_ignore_ascii_case("IncludeFile")
-            && value.split(',').next().is_some_and(|f| f.trim().eq_ignore_ascii_case("GameCredits.cfg"))
-        {
-            if let Some(game) = game {
-                credits(game, None, colors, lines)?;
-            }
-        } else if tag.eq_ignore_ascii_case("AddLine") {
-            let (text, tail) = quoted_rest(value).ok_or_else(|| format!("Invalid credits line: {value}"))?;
-            let color = if let Some(arg) = tail.trim().strip_prefix(',') {
-                let key = arg.trim().trim_end_matches(';').trim_matches('$');
-                colors
-                    .get(key)
-                    .copied()
-                    .or_else(|| u32::from_str_radix(key, 16).ok())
-                    .ok_or_else(|| format!("Unknown credits color: {key}"))?
-            } else {
-                u32::MAX
-            };
-            lines.push((text, color));
-        }
-    }
-    Ok(())
-}
-
 fn text(strings: &LobbyStrings, section: &CStr, key: &CStr) -> Result<WonText, String> {
     let (section, key) = (section.to_string_lossy(), key.to_string_lossy());
     let value = strings.get(&section, &key).ok_or_else(|| format!("Missing lobby string: {section}.{key}"))?;
@@ -144,8 +105,6 @@ pub(super) fn load() -> Result<(), String> {
     strings.parse(&required("_GameResource.cfg")?);
     strings.parse(&required("_WONStatus.cfg")?);
     let audio = sounds(&source)?;
-    let mut lines = Vec::new();
-    credits(&required("CreditsDialog.cfg")?, read("GameCredits.cfg").as_deref(), &mut HashMap::new(), &mut lines)?;
     let game =
         eeresource::EE_RESOURCES.iter().map(|r| text(&strings, r.section, r.key)).collect::<Result<Vec<_>, _>>()?;
     let mut pending_sounds = Vec::new();
@@ -178,9 +137,6 @@ pub(super) fn load() -> Result<(), String> {
     for (index, value) in game.iter().enumerate() {
         eeresource::set_text(index, value.units());
     }
-    for (line, color) in lines {
-        lanview::add_credit(line, color);
-    }
     Ok(())
 }
 
@@ -211,40 +167,9 @@ mod tests {
     }
 
     #[test]
-    fn paths_flags_and_credit_includes_do_not_need_dialog_widgets() {
+    fn sound_paths_and_flags() {
         let rows = sounds(r#"Sound: Button (".\sounds\new.wav",Preload,Muted)"#).unwrap();
         assert_eq!(rows["Button"], Audio { path: r".\sounds\new.wav", flags: 5 });
         assert!(sounds(r#"Sound: Button ("x",Invalid)"#).is_err());
-        let mut lines = Vec::new();
-        credits(
-            "Define: title 000080\nAddLine: \"Heading\",$title$\nIncludeFile: GameCredits.cfg,Optional\nAddLine: \"\"",
-            Some("AddLine: \"Name\""),
-            &mut HashMap::new(),
-            &mut lines,
-        )
-        .unwrap();
-        assert_eq!(lines, vec![("Heading".into(), 128), ("Name".into(), u32::MAX), (String::new(), u32::MAX)]);
-    }
-
-    #[test]
-    fn loaded_credits_keep_the_last_selected_color() {
-        let mut lines = Vec::new();
-        credits(
-            "AddLine: \"Title\",000080\nAddLine: \"Name\",800000\nAddLine: \"Other\"",
-            None,
-            &mut HashMap::new(),
-            &mut lines,
-        )
-        .unwrap();
-        lanview::reset_credits();
-        for (line, color) in lines {
-            lanview::add_credit(line, color);
-        }
-        lanview::ask_input(lanview::LobbyDialogKind::Credits, |_| {});
-        let rows = lanview::active_credits();
-        lanview::end_dialog(false);
-        lanview::reset_credits();
-        let lines: Vec<_> = rows.iter().map(|r| (r.text.as_str(), r.color)).collect();
-        assert_eq!(lines, [("Title", 0x80), ("Name", 0x800000), ("Other", 0x800000)]);
     }
 }

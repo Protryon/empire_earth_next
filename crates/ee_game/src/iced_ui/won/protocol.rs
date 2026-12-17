@@ -418,23 +418,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 }
             }
             A::Friend(InternetFriendAction::Refresh) => {}
-            // the service has no moderators' tools, quick play, account help pages, credits, WON account options,
-            // server presets or chat commands of WON's
-            A::Settings(_)
-            | A::Preset(_)
-            | A::OpenCredits
-            | A::CloseCredits
-            | A::Inspect(..)
-            | A::OpenAccountHelp(_)
-            | A::RequestHelp(..)
-            | A::ReloadDocuments
-            | A::QuickPlay(_)
-            | A::OpenLoginHelp
-            | A::ReturnToGame
-            | A::ChatCommand(_)
-            | A::AdminAction { .. }
-            | A::RefreshBadUsers
-            | A::RemoveBadUser(_) => {}
+            // the service has no server presets, game details, staging tab or chat commands of WON's
+            A::Preset(_) | A::Inspect(..) | A::ReturnToGame | A::ChatCommand(_) => {}
         }
         None
     }
