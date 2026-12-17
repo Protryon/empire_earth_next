@@ -2555,3 +2555,40 @@ Base `f56adbbcaf` (round 3 merged), then `origin/idiomatic-render` `0b06b44c33` 
 - **Remaining:** `Objects` stays the one boundary to the C++ objects. Each method takes a `GESurface`, screen,
   window or name handle that only its caller can vouch for, and they are now called only from inside the typed
   methods and `ScreenRef`.
+
+### R4 lane r4-ge, round 3: the sim's geometry by its own name, one counted type, typed slots (2026-12-16)
+
+Base: origin/rust, merged as it moved, last at bcb3b103fa.
+
+Done:
+- `ge::physical` and `ge::model_store` were re-exports of `ee_sim::geom::{visibility, model_store}`. Their callers
+  name ee_sim directly and both re-exports are deleted. The callers are render_object, eemodel_gate, model_cache,
+  openformats find/import, and renderer gltf_mesh/model_tests.
+- The visible-terrain golden (`ge/golden_visible.{rs,txt}`) is now `renderer/terrain_visible_golden.{rs,txt}`, with
+  the CRLF golden byte-identical. It stays in ee_render because most of its cases test `renderer::terrain_visible`,
+  and ee_sim cannot reach that.
+- `placed_pixel_size`/`volumes_pixel_size` (and their projection helpers) moved from `ge/rastobj.rs` to
+  `ee_sim::geom::visibility`. They are pure geometry over ee_sim's `ModelInfo` and viewport, and siblings of
+  `frame_visible`/`model_visible`/`volumes_visible`. The move is small and self-contained. The picker calls them
+  there.
+- `cppobj`: `CppCounted` is one `Arc`-held object, without `repr(C)`. It holds a kind (borrowed, texture, surface),
+  the Rust object and the surface's logical shift, and drops by kind. `CppSurface` is gone, and so are the free
+  `counted`/`kind_of`/`reference`/`release`/`reference_count`. Their callers use `Shared`, `TextureShell` and
+  `SurfaceShell` methods.
+- `cppobj::plain` is gone. A generic `Slot<T>` reads a `T*` slot; `WindowShell` (the GE window) and `ManagerShell`
+  (the texture manager) are aliases of it. The callers are dx7 rastobj/surfobj, gfxops_direct, app_direct_ops,
+  scenario_host and texobj_tex. `gamecpp` reads `gGameWindow` through one `game_window()`.
+- Paths: the texture manager host takes rust's `SharedPath` (304ceff780). This round's own path handle was dropped
+  in the merge.
+
+Census over the lane's files, origin/rust bcb3b103fa -> this round:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 63 | 62 |
+| `unsafe fn` | 39 | 34 |
+| raw-pointer uses | 188 | 182 |
+| `fn ee_` | 29 | 29 |
+| `repr(C)` | 10 | 8 |
+
+`unsafe_census.py --ratchet origin/rust`: PASS.
