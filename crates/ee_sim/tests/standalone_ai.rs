@@ -119,6 +119,10 @@ fn session(header: Option<&mut Header>) -> (Arc<WorldStore>, u64, Option<Publish
                 memory.remembered = enemies[1] and enemies[1].id or 0
                 memory.width = ai.map().width
                 if memory.width == 12 and memory.moved == nil then
+                    local first, row = ai.unexplored(2, 2, {grid = 4})
+                    local sx, sy = ai.unexplored(2, 2, {grid = 4, skip = {{2, 2}}})
+                    memory.scouted = first == 2 and row == 2 and sx == 6 and sy == 6
+                    memory.inland = #ai.water_sites(2, 2) == 0
                     local _, invalid_formation = ai.formation(ids, 17)
                     local status, why, count = ai.formation(ids, 5)
                     memory.formed = invalid_formation == "bad_argument" and status == "ok" and why == "none" and count == 1
@@ -1193,6 +1197,7 @@ fn installed_citizen_refuses_movement_before_path_installation() {
     let state = next_save::decode(&saved.strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"scouted".to_vec()), Value::Bool(false))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"no_routes".to_vec()), Value::Bool(true))), "{values:?}");
     store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
@@ -1246,6 +1251,8 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let state = next_save::decode(&saved.strategy, 0).unwrap();
     let mut at = 13;
     let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
+    assert!(values.contains(&(OwnedKey::Str(b"scouted".to_vec()), Value::Bool(true))), "{values:?}");
+    assert!(values.contains(&(OwnedKey::Str(b"inland".to_vec()), Value::Bool(true))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"formed".to_vec()), Value::Bool(true))), "{values:?}");
     assert!(values.contains(&(OwnedKey::Str(b"moved".to_vec()), Value::Bool(true))), "{values:?}");
     let group_id = store.inspect(|world| {
